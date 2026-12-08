@@ -9,6 +9,7 @@ import {
 } from "./lib/siteSettings";
 import { BranchHubPage } from "./pages/BranchHubPage";
 import { CommunityPage } from "./pages/CommunityPage";
+import { ContactPage } from "./pages/ContactPage";
 import { CurrentGuamBridgePage } from "./pages/CurrentGuamBridgePage";
 import { EventDetailPage } from "./pages/EventDetailPage";
 import { EventsPage } from "./pages/EventsPage";
@@ -18,7 +19,6 @@ import {
   AboutStubPage,
   BrandsStubPage,
   CareersStubPage,
-  ContactStubPage,
   PrivacyPage,
   TermsPage,
 } from "./pages/SectionStubPages";
@@ -138,7 +138,16 @@ export function AmbrosAppRoutes({
           }
         />
         <Route path="/careers" element={<CareersStubPage siteSettings={siteSettings} />} />
-        <Route path="/contact" element={<ContactStubPage />} />
+        <Route
+          path="/contact"
+          element={
+            <ContactPage
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialBranches={initialBranches}
+            />
+          }
+        />
         <Route path="/privacy" element={<PrivacyPage siteSettings={siteSettings} />} />
         <Route path="/terms" element={<TermsPage siteSettings={siteSettings} />} />
         <Route path="*" element={<Navigate to="/" replace />} />

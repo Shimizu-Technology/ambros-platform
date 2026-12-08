@@ -8,6 +8,7 @@ export type AdminSectionId =
   | "audit_logs"
   | "branches"
   | "announcements"
+  | "inquiries"
   | "brands"
   | "history"
   | "events"
@@ -366,6 +367,84 @@ export interface AdminCuratedEventInput {
 export interface AdminCuratedEventsResponse {
   curated_events: AdminCuratedEvent[];
   branches: BranchRef[];
+}
+
+export type InquiryKind =
+  "new_account" | "bulk_event" | "sponsorship" | "brand_partner" | "general";
+
+export type InquiryStatus = "new" | "assigned" | "closed";
+
+export interface AdminAssignableStaffRef {
+  id: number;
+  full_name: string;
+  can_manage_all_branches?: boolean;
+  branch_ids?: number[];
+}
+
+export interface AdminInquiry {
+  id: number;
+  public_reference: string;
+  kind: InquiryKind;
+  kind_label: string;
+  assigned_team: string;
+  assigned_team_label: string;
+  branch_id: number;
+  branch_slug: string;
+  branch_name: string;
+  contact_name: string;
+  contact_email: string;
+  contact_phone: string | null;
+  organization_name: string | null;
+  message: string;
+  details_json: Record<string, string | number | boolean | null>;
+  attested_21_plus: boolean;
+  is_individual_team_request: boolean;
+  status: InquiryStatus;
+  assigned_to_staff_user_id: number | null;
+  assigned_to_staff_user_name: string | null;
+  internal_notes: string | null;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminInquiriesCounts {
+  total: number;
+  new: number;
+  assigned: number;
+  closed: number;
+  individual_team_requests: number;
+}
+
+export interface AdminInquiriesMeta {
+  page: number;
+  per_page: number;
+  total_count: number;
+  total_pages: number;
+}
+
+export interface AdminInquiriesFilters {
+  status?: InquiryStatus | "";
+  kind?: InquiryKind | "";
+  branch_id?: number | "";
+  individual_team_only?: boolean;
+  page?: number;
+  per_page?: number;
+}
+
+export interface AdminInquiriesResponse {
+  inquiries: AdminInquiry[];
+  branches: BranchRef[];
+  assignable_staff: AdminAssignableStaffRef[];
+  can_view_all_branches: boolean;
+  meta: AdminInquiriesMeta;
+  counts: AdminInquiriesCounts;
+}
+
+export interface AdminInquiryUpdateInput {
+  status?: InquiryStatus;
+  assigned_to_staff_user_id?: number | null;
+  internal_notes?: string | null;
 }
 
 export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {

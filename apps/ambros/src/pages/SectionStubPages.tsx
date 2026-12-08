@@ -1,4 +1,4 @@
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import type { PublicSiteSettings } from "../lib/siteSettings";
@@ -111,35 +111,6 @@ export function CareersStubPage({ siteSettings }: { siteSettings: PublicSiteSett
         <p className="m-0 text-[15px] leading-[1.55] text-[#45433f]">
           {siteSettings.applicant_privacy_notice}
         </p>
-      </div>
-    </SubpageShell>
-  );
-}
-
-const CONTACT_DOOR_LABELS: Record<string, string> = {
-  new_account: "Become a Customer (Wholesale Account)",
-  bulk_event: "Bulk Order & Event Delivery",
-  sponsorship: "Community & Event Sponsorship",
-  brand_partner: "Brand & Supplier Partnerships",
-  general: "General Inquiry",
-};
-
-export function ContactStubPage() {
-  const [searchParams] = useSearchParams();
-  const door = searchParams.get("door") ?? "new_account";
-  const doorLabel = CONTACT_DOOR_LABELS[door] ?? CONTACT_DOOR_LABELS.general;
-
-  return (
-    <SubpageShell
-      eyebrow="Contact · 5-Door Routing"
-      title="Contact Ambros Inc"
-      summary="Routed wholesale, event, sponsorship, brand partner, and general inquiry forms ship in the next Phase 1 module."
-    >
-      <div className="rounded-[2px] border-l-4 border-[#e22526] bg-[#f6f5f2] p-5">
-        <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57]">
-          Selected Inquiry Path
-        </p>
-        <p className="m-0 mt-1 text-[17px] font-semibold text-[#121212]">{doorLabel}</p>
       </div>
     </SubpageShell>
   );

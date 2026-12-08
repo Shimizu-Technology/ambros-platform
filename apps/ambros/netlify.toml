@@ -16,6 +16,9 @@
   status = 200
 
 [[headers]]
+  # Content-Security-Policy (including https://challenges.cloudflare.com in script-src,
+  # frame-src, and connect-src plus build-time inline 'sha256-...' script hashes) is emitted
+  # into apps/ambros/dist/_headers by scripts/vite-age-gate-plugin.mjs during build.
   for = "/*"
   [headers.values]
     X-Robots-Tag = "noindex, nofollow, noarchive"

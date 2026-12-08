@@ -33,6 +33,11 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
     title: "Announcements",
     summary: "Publish and schedule live global or island-specific service announcements.",
   },
+  inquiries: {
+    title: "Routed Inquiries",
+    summary:
+      "Review and update 5-door wholesale, bulk event, sponsorship, brand partner, and island desk inquiries.",
+  },
   brands: {
     title: "Brand Portfolio",
     summary: "Brand catalog and regulated 21+ age-gate controls ship in upcoming Phase 1 modules.",
