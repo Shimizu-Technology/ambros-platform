@@ -118,6 +118,42 @@ ALTER SEQUENCE public.announcements_id_seq OWNED BY public.announcements.id;
 
 
 --
+-- Name: application_form_templates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.application_form_templates (
+    id bigint NOT NULL,
+    branch_id bigint,
+    slug character varying NOT NULL,
+    name character varying NOT NULL,
+    description text,
+    fields_json jsonb DEFAULT '[]'::jsonb NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: application_form_templates_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.application_form_templates_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: application_form_templates_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.application_form_templates_id_seq OWNED BY public.application_form_templates.id;
+
+
+--
 -- Name: ar_internal_metadata; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -333,6 +369,107 @@ CREATE SEQUENCE public.history_milestones_id_seq
 --
 
 ALTER SEQUENCE public.history_milestones_id_seq OWNED BY public.history_milestones.id;
+
+
+--
+-- Name: job_applications; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.job_applications (
+    id bigint NOT NULL,
+    job_posting_id bigint NOT NULL,
+    branch_id bigint NOT NULL,
+    public_reference character varying NOT NULL,
+    applicant_full_name text NOT NULL,
+    applicant_email text NOT NULL,
+    applicant_phone text NOT NULL,
+    applicant_address text,
+    answers_json text NOT NULL,
+    consent_attested boolean NOT NULL,
+    consent_attested_at timestamp(6) without time zone NOT NULL,
+    privacy_notice_version character varying NOT NULL,
+    status character varying DEFAULT 'new'::character varying NOT NULL,
+    internal_notes text,
+    retain_until timestamp(6) without time zone NOT NULL,
+    legal_hold_at timestamp(6) without time zone,
+    legal_hold_reason text,
+    reviewed_by_staff_user_id bigint,
+    submitted_ip_hash character varying,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT job_applications_consent_required CHECK ((consent_attested = true)),
+    CONSTRAINT job_applications_valid_status CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'reviewing'::character varying, 'interview'::character varying, 'closed'::character varying])::text[])))
+);
+
+
+--
+-- Name: job_applications_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.job_applications_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: job_applications_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.job_applications_id_seq OWNED BY public.job_applications.id;
+
+
+--
+-- Name: job_postings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.job_postings (
+    id bigint NOT NULL,
+    branch_id bigint NOT NULL,
+    application_form_template_id bigint,
+    slug character varying NOT NULL,
+    title character varying NOT NULL,
+    department character varying,
+    employment_type character varying DEFAULT 'full_time'::character varying NOT NULL,
+    location_label character varying,
+    summary text NOT NULL,
+    responsibilities text,
+    qualifications text,
+    compensation_note character varying,
+    custom_fields_json jsonb DEFAULT '[]'::jsonb NOT NULL,
+    printable_pdf_url character varying,
+    status character varying DEFAULT 'draft'::character varying NOT NULL,
+    published_at timestamp(6) without time zone,
+    closes_at timestamp(6) without time zone,
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_sample boolean DEFAULT false NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT job_postings_non_negative_sort_order CHECK ((sort_order >= 0)),
+    CONSTRAINT job_postings_valid_employment_type CHECK (((employment_type)::text = ANY ((ARRAY['full_time'::character varying, 'part_time'::character varying, 'seasonal'::character varying, 'temporary'::character varying])::text[]))),
+    CONSTRAINT job_postings_valid_status CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'open'::character varying, 'closed'::character varying])::text[])))
+);
+
+
+--
+-- Name: job_postings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.job_postings_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: job_postings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.job_postings_id_seq OWNED BY public.job_postings.id;
 
 
 --
@@ -623,6 +760,13 @@ ALTER TABLE ONLY public.announcements ALTER COLUMN id SET DEFAULT nextval('publi
 
 
 --
+-- Name: application_form_templates id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.application_form_templates ALTER COLUMN id SET DEFAULT nextval('public.application_form_templates_id_seq'::regclass);
+
+
+--
 -- Name: audit_logs id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -655,6 +799,20 @@ ALTER TABLE ONLY public.curated_events ALTER COLUMN id SET DEFAULT nextval('publ
 --
 
 ALTER TABLE ONLY public.history_milestones ALTER COLUMN id SET DEFAULT nextval('public.history_milestones_id_seq'::regclass);
+
+
+--
+-- Name: job_applications id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_applications ALTER COLUMN id SET DEFAULT nextval('public.job_applications_id_seq'::regclass);
+
+
+--
+-- Name: job_postings id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_postings ALTER COLUMN id SET DEFAULT nextval('public.job_postings_id_seq'::regclass);
 
 
 --
@@ -715,6 +873,14 @@ ALTER TABLE ONLY public.announcements
 
 
 --
+-- Name: application_form_templates application_form_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.application_form_templates
+    ADD CONSTRAINT application_form_templates_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: ar_internal_metadata ar_internal_metadata_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -760,6 +926,22 @@ ALTER TABLE ONLY public.curated_events
 
 ALTER TABLE ONLY public.history_milestones
     ADD CONSTRAINT history_milestones_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: job_applications job_applications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_applications
+    ADD CONSTRAINT job_applications_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: job_postings job_postings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_postings
+    ADD CONSTRAINT job_postings_pkey PRIMARY KEY (id);
 
 
 --
@@ -845,6 +1027,27 @@ CREATE INDEX index_announcements_on_branch_and_active ON public.announcements US
 --
 
 CREATE INDEX index_announcements_on_branch_id ON public.announcements USING btree (branch_id);
+
+
+--
+-- Name: index_application_form_templates_on_branch_and_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_application_form_templates_on_branch_and_active ON public.application_form_templates USING btree (branch_id, active);
+
+
+--
+-- Name: index_application_form_templates_on_branch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_application_form_templates_on_branch_id ON public.application_form_templates USING btree (branch_id);
+
+
+--
+-- Name: index_application_form_templates_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_application_form_templates_on_slug ON public.application_form_templates USING btree (slug);
 
 
 --
@@ -971,6 +1174,90 @@ CREATE UNIQUE INDEX index_history_milestones_on_era_slug ON public.history_miles
 --
 
 CREATE INDEX index_history_milestones_on_media_id ON public.history_milestones USING btree (media_id);
+
+
+--
+-- Name: index_job_applications_on_branch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_applications_on_branch_id ON public.job_applications USING btree (branch_id);
+
+
+--
+-- Name: index_job_applications_on_branch_status_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_applications_on_branch_status_created ON public.job_applications USING btree (branch_id, status, created_at);
+
+
+--
+-- Name: index_job_applications_on_job_posting_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_applications_on_job_posting_id ON public.job_applications USING btree (job_posting_id);
+
+
+--
+-- Name: index_job_applications_on_posting_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_applications_on_posting_created ON public.job_applications USING btree (job_posting_id, created_at);
+
+
+--
+-- Name: index_job_applications_on_public_reference; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_job_applications_on_public_reference ON public.job_applications USING btree (public_reference);
+
+
+--
+-- Name: index_job_applications_on_retention_purge; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_applications_on_retention_purge ON public.job_applications USING btree (retain_until, legal_hold_at);
+
+
+--
+-- Name: index_job_applications_on_reviewed_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_applications_on_reviewed_by_staff_user_id ON public.job_applications USING btree (reviewed_by_staff_user_id);
+
+
+--
+-- Name: index_job_postings_on_application_form_template_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_postings_on_application_form_template_id ON public.job_postings USING btree (application_form_template_id);
+
+
+--
+-- Name: index_job_postings_on_branch_and_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_postings_on_branch_and_status ON public.job_postings USING btree (branch_id, status);
+
+
+--
+-- Name: index_job_postings_on_branch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_postings_on_branch_id ON public.job_postings USING btree (branch_id);
+
+
+--
+-- Name: index_job_postings_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_job_postings_on_slug ON public.job_postings USING btree (slug);
+
+
+--
+-- Name: index_job_postings_on_status_sort_order_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_postings_on_status_sort_order_id ON public.job_postings USING btree (status, sort_order, id);
 
 
 --
@@ -1173,6 +1460,14 @@ ALTER TABLE ONLY public.staff_role_assignments
 
 
 --
+-- Name: application_form_templates fk_rails_4498823ead; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.application_form_templates
+    ADD CONSTRAINT fk_rails_4498823ead FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE CASCADE;
+
+
+--
 -- Name: branches fk_rails_44a2eb5027; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1221,6 +1516,30 @@ ALTER TABLE ONLY public.history_milestones
 
 
 --
+-- Name: job_postings fk_rails_a7a88ceca3; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_postings
+    ADD CONSTRAINT fk_rails_a7a88ceca3 FOREIGN KEY (application_form_template_id) REFERENCES public.application_form_templates(id) ON DELETE SET NULL;
+
+
+--
+-- Name: job_applications fk_rails_a83b7c1642; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_applications
+    ADD CONSTRAINT fk_rails_a83b7c1642 FOREIGN KEY (reviewed_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: job_postings fk_rails_bd8b246262; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_postings
+    ADD CONSTRAINT fk_rails_bd8b246262 FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: announcements fk_rails_c184487f3f; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1261,12 +1580,29 @@ ALTER TABLE ONLY public.staff_role_assignments
 
 
 --
+-- Name: job_applications fk_rails_f327a576fa; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_applications
+    ADD CONSTRAINT fk_rails_f327a576fa FOREIGN KEY (job_posting_id) REFERENCES public.job_postings(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: job_applications fk_rails_f6b29a5025; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_applications
+    ADD CONSTRAINT fk_rails_f6b29a5025 FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE RESTRICT;
+
+
+--
 -- PostgreSQL database dump complete
 --
 
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261209000007'),
 ('20261209000005'),
 ('20261209000004'),
 ('20261209000003'),

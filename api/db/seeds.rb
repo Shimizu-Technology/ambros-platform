@@ -268,3 +268,116 @@ unless PlatformMode.current == "production"
     end
   end
 end
+
+default_application_template = ApplicationFormTemplate.find_or_create_by!(slug: "default-standard-application") do |template|
+  template.branch = nil
+  template.name = "Standard Employment Application"
+  template.description = "Default screening questions for open positions across Oceania branches."
+  template.active = true
+  template.fields_json = [
+    {
+      "key" => "work_authorized",
+      "label" => "Are you legally authorized to work in this territory?",
+      "field_type" => "yes_no",
+      "required" => true,
+      "section" => "Eligibility"
+    },
+    {
+      "key" => "preferred_shift",
+      "label" => "Preferred Shift Availability",
+      "field_type" => "select",
+      "required" => true,
+      "options" => [ "Day Shift", "Swing Shift", "Flexible / Any Shift" ],
+      "section" => "Availability"
+    },
+    {
+      "key" => "earliest_start_month",
+      "label" => "Earliest Available Start Month",
+      "field_type" => "date_month_year",
+      "required" => false,
+      "section" => "Availability"
+    },
+    {
+      "key" => "experience_summary",
+      "label" => "Relevant Experience Summary",
+      "field_type" => "textarea",
+      "required" => false,
+      "help_text" => "Share warehouse, delivery, sales, or hospitality experience relevant to this role.",
+      "section" => "Background"
+    }
+  ]
+end
+
+unless PlatformMode.current == "production"
+  saipan_branch = Branch.find_by(slug: "saipan-marpac")
+
+  synthetic_job_postings = [
+    {
+      slug: "synthetic-warehouse-associate-guam",
+      branch: guam_hq,
+      title: "Synthetic Warehouse Associate (Guam)",
+      department: "Warehouse & Logistics",
+      employment_type: "full_time",
+      location_label: "Harmon Industrial Park, Guam",
+      summary: "Synthetic structural job fixture for local development and CI careers testing in Guam.",
+      responsibilities: "Receive inbound pallet shipments, stage island delivery orders, and maintain organized warehouse bays.",
+      qualifications: "Ability to lift up to 50 lbs safely and work reliably with a team.",
+      compensation_note: "Competitive hourly pay with island benefits package",
+      custom_fields_json: [
+        {
+          "key" => "forklift_experience",
+          "label" => "Do you have prior forklift operation experience?",
+          "field_type" => "yes_no",
+          "required" => true,
+          "section" => "Role Screening"
+        }
+      ],
+      sort_order: 10
+    },
+    {
+      slug: "synthetic-delivery-helper-saipan",
+      branch: saipan_branch,
+      title: "Synthetic Delivery Helper (Saipan)",
+      department: "Island Delivery",
+      employment_type: "full_time",
+      location_label: "Lower Base, Saipan",
+      summary: "Synthetic structural job fixture for local development and CI careers testing in Saipan.",
+      responsibilities: "Assist route drivers with wholesale deliveries, unload cases accurately, and verify store receipts.",
+      qualifications: "Customer-focused attitude and dependability for morning dispatch schedules.",
+      compensation_note: "Competitive hourly pay",
+      custom_fields_json: [
+        {
+          "key" => "chauffeur_license_holder",
+          "label" => "Do you hold a valid commercial or chauffeur license for this territory?",
+          "field_type" => "yes_no",
+          "required" => false,
+          "section" => "Role Screening"
+        }
+      ],
+      sort_order: 20
+    }
+  ]
+
+  synthetic_job_postings.each do |attrs|
+    next if attrs[:branch].nil?
+
+    JobPosting.find_or_create_by!(slug: attrs[:slug]) do |posting|
+      posting.branch = attrs[:branch]
+      posting.application_form_template = default_application_template
+      posting.title = attrs[:title]
+      posting.department = attrs[:department]
+      posting.employment_type = attrs[:employment_type]
+      posting.location_label = attrs[:location_label]
+      posting.summary = attrs[:summary]
+      posting.responsibilities = attrs[:responsibilities]
+      posting.qualifications = attrs[:qualifications]
+      posting.compensation_note = attrs[:compensation_note]
+      posting.custom_fields_json = attrs[:custom_fields_json]
+      posting.printable_pdf_url = nil
+      posting.status = "open"
+      posting.published_at = Time.current
+      posting.sort_order = attrs[:sort_order]
+      posting.is_sample = true
+    end
+  end
+end

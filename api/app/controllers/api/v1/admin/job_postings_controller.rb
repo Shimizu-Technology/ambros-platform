@@ -1,0 +1,300 @@
+module Api
+  module V1
+    module Admin
+      class JobPostingsController < BaseController
+        before_action :require_jobs_access!
+
+        def index
+          postings = scoped_postings.includes(:branch, :application_form_template)
+                                    .order(sort_order: :asc, updated_at: :desc, id: :desc)
+          branches = scoped_branch_refs.ordered
+          templates = available_template_refs.ordered
+
+          render json: {
+            job_postings: postings.map { |posting| serialize_posting(posting) },
+            branches: branches.map { |b| serialize_branch_ref(b) },
+            templates: templates.map { |t| serialize_template_ref(t) },
+            can_manage_all_branches: current_ability.accessible_job_branch_ids.nil?
+          }
+        end
+
+        def create
+          attrs = posting_params
+          valid_branch_id, target_branch_id = parse_required_branch_id(attrs[:branch_id])
+          return render_invalid_branch_id unless valid_branch_id
+
+          unless current_ability.manage_jobs?(branch_id: target_branch_id)
+            render_job_forbidden
+            return
+          end
+
+          posting = JobPosting.new(attrs.merge(branch_id: target_branch_id))
+
+          ActiveRecord::Base.transaction do
+            posting.save!
+
+            AuditLog.record!(
+              actor: current_staff_user,
+              action: "careers.job_posting.created",
+              target_type: "JobPosting",
+              target_id: posting.id,
+              metadata: {
+                slug: posting.slug,
+                branch_id: posting.branch_id,
+                status: posting.status
+              },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { job_posting: serialize_posting(posting.reload) }, status: :created
+        rescue ActiveRecord::RecordInvalid => e
+          render_validation_error(e.record)
+        end
+
+        def update
+          posting = JobPosting.includes(:branch, :application_form_template).find_by(id: params[:id])
+          return render_job_not_found if posting.nil?
+          return render_job_forbidden unless current_ability.manage_jobs?(branch_id: posting.branch_id)
+
+          attrs = posting_params
+          if attrs.key?(:branch_id)
+            valid_branch_id, next_branch_id = parse_required_branch_id(attrs[:branch_id])
+            return render_invalid_branch_id unless valid_branch_id
+
+            unless current_ability.manage_jobs?(branch_id: next_branch_id)
+              render_job_forbidden
+              return
+            end
+            attrs[:branch_id] = next_branch_id
+          end
+
+          ActiveRecord::Base.transaction do
+            posting.assign_attributes(attrs)
+            changed_fields = posting.changed.sort
+            posting.save!
+
+            if changed_fields.any?
+              AuditLog.record!(
+                actor: current_staff_user,
+                action: "careers.job_posting.updated",
+                target_type: "JobPosting",
+                target_id: posting.id,
+                metadata: {
+                  slug: posting.slug,
+                  branch_id: posting.branch_id,
+                  status: posting.status,
+                  updated_fields: changed_fields
+                },
+                request_id: request.request_id
+              )
+            end
+          end
+
+          render json: { job_posting: serialize_posting(posting.reload) }
+        rescue ActiveRecord::RecordInvalid => e
+          render_validation_error(e.record)
+        end
+
+        def destroy
+          posting = JobPosting.find_by(id: params[:id])
+          return render_job_not_found if posting.nil?
+          return render_job_forbidden unless current_ability.manage_jobs?(branch_id: posting.branch_id)
+
+          ActiveRecord::Base.transaction do
+            posting_id = posting.id
+            branch_id = posting.branch_id
+            slug = posting.slug
+            posting.destroy!
+
+            AuditLog.record!(
+              actor: current_staff_user,
+              action: "careers.job_posting.deleted",
+              target_type: "JobPosting",
+              target_id: posting_id,
+              metadata: {
+                slug: slug,
+                branch_id: branch_id
+              },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { deleted: true, id: posting.id }
+        rescue ActiveRecord::DeleteRestrictionError
+          render json: {
+            error: "validation_failed",
+            code: "job_has_applications",
+            message: "Cannot delete a job posting that already has submitted applications. Close the posting instead."
+          }, status: :unprocessable_content
+        end
+
+        private
+
+        def require_jobs_access!
+          return if current_ability.access_jobs_admin?
+
+          render_auth_error(
+            :forbidden,
+            error: "forbidden",
+            code: "insufficient_role",
+            message: "You do not have permission to manage job postings."
+          )
+        end
+
+        def scoped_postings
+          branch_ids = current_ability.accessible_job_branch_ids
+          return JobPosting.all if branch_ids.nil?
+
+          JobPosting.where(branch_id: branch_ids)
+        end
+
+        def scoped_branch_refs
+          branch_ids = current_ability.accessible_job_branch_ids
+          return Branch.all if branch_ids.nil?
+
+          Branch.where(id: branch_ids)
+        end
+
+        def available_template_refs
+          branch_ids = current_ability.accessible_job_branch_ids
+          return ApplicationFormTemplate.active if branch_ids.nil?
+
+          ApplicationFormTemplate.active.where(branch_id: [ nil, *branch_ids ])
+        end
+
+        def parse_required_branch_id(raw_value)
+          if raw_value.is_a?(Integer)
+            return raw_value.positive? ? [ true, raw_value ] : [ false, nil ]
+          end
+
+          if raw_value.is_a?(String) && /\A\d+\z/.match?(raw_value.strip)
+            parsed = raw_value.strip.to_i
+            return parsed.positive? ? [ true, parsed ] : [ false, nil ]
+          end
+
+          [ false, nil ]
+        end
+
+        def render_invalid_branch_id
+          render json: {
+            error: "validation_failed",
+            code: "validation_failed",
+            message: "Branch must be a valid branch ID",
+            details: { branch_id: [ "must be a valid branch ID" ] }
+          }, status: :unprocessable_content
+        end
+
+        def render_job_forbidden
+          render_auth_error(
+            :forbidden,
+            error: "forbidden",
+            code: "job_scope_forbidden",
+            message: "You can only manage job postings for your assigned Oceania branch."
+          )
+        end
+
+        def render_job_not_found
+          render json: {
+            error: "not_found",
+            code: "job_not_found",
+            message: "Job posting not found."
+          }, status: :not_found
+        end
+
+        def render_validation_error(record)
+          render json: {
+            error: "validation_failed",
+            code: "validation_failed",
+            message: record.errors.full_messages.to_sentence,
+            details: record.errors.messages
+          }, status: :unprocessable_content
+        end
+
+        def posting_params
+          source = params[:job_posting].is_a?(ActionController::Parameters) ? params[:job_posting] : params
+          permitted = source.permit(
+            :branch_id,
+            :application_form_template_id,
+            :slug,
+            :title,
+            :department,
+            :employment_type,
+            :location_label,
+            :summary,
+            :responsibilities,
+            :qualifications,
+            :compensation_note,
+            :printable_pdf_url,
+            :status,
+            :published_at,
+            :closes_at,
+            :sort_order,
+            :is_sample
+          )
+
+          if source.key?(:custom_fields_json)
+            raw_fields = source[:custom_fields_json]
+            permitted[:custom_fields_json] =
+              if raw_fields.is_a?(Array)
+                raw_fields.map { |entry| entry.is_a?(ActionController::Parameters) ? entry.to_unsafe_h : entry }
+              else
+                raw_fields
+              end
+          end
+
+          permitted
+        end
+
+        def serialize_branch_ref(branch)
+          {
+            id: branch.id,
+            slug: branch.slug,
+            name: branch.name,
+            territory_code: branch.territory_code,
+            timezone: branch.timezone
+          }
+        end
+
+        def serialize_template_ref(template)
+          {
+            id: template.id,
+            slug: template.slug,
+            name: template.name,
+            branch_id: template.branch_id
+          }
+        end
+
+        def serialize_posting(posting)
+          {
+            id: posting.id,
+            branch_id: posting.branch_id,
+            branch_slug: posting.branch.slug,
+            branch_name: posting.branch.name,
+            application_form_template_id: posting.application_form_template_id,
+            application_form_template_name: posting.application_form_template&.name,
+            slug: posting.slug,
+            title: posting.title,
+            department: posting.department,
+            employment_type: posting.employment_type,
+            location_label: posting.location_label,
+            summary: posting.summary,
+            responsibilities: posting.responsibilities,
+            qualifications: posting.qualifications,
+            compensation_note: posting.compensation_note,
+            custom_fields_json: posting.custom_fields_json || [],
+            printable_pdf_url: posting.printable_pdf_url,
+            application_pdf_url: posting.application_pdf_path,
+            status: posting.status,
+            published_at: posting.published_at&.iso8601,
+            closes_at: posting.closes_at&.iso8601,
+            sort_order: posting.sort_order,
+            is_sample: posting.is_sample,
+            created_at: posting.created_at.iso8601,
+            updated_at: posting.updated_at.iso8601
+          }
+        end
+      end
+    end
+  end
+end

@@ -12,6 +12,12 @@ Rails.application.routes.draw do
         resources :events, only: %i[index show], param: :slug
         resources :branches, only: %i[index show], param: :slug
         resources :announcements, only: %i[index]
+        resources :jobs, only: %i[index show], param: :slug do
+          member do
+            get :application_pdf, path: "application.pdf"
+          end
+          resources :applications, only: %i[create], controller: "job_applications"
+        end
       end
 
       namespace :admin do
@@ -23,6 +29,9 @@ Rails.application.routes.draw do
         resources :curated_events, only: %i[index create update destroy]
         resources :branches, only: %i[index show update]
         resources :announcements, only: %i[index create update destroy]
+        resources :application_form_templates, only: %i[index create update destroy]
+        resources :job_postings, only: %i[index create update destroy]
+        resources :job_applications, only: %i[index show update]
 
         resources :staff_users, only: %i[index create update] do
           member do

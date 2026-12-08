@@ -1,0 +1,126 @@
+module Api
+  module V1
+    module Public
+      class JobApplicationsController < ApplicationController
+        wrap_parameters false
+
+        def create
+          job = JobPosting.includes(:branch, :application_form_template)
+                          .find_by(slug: params[:job_slug].to_s.strip.downcase)
+
+          if job.nil?
+            render json: {
+              error: "not_found",
+              code: "job_not_found",
+              message: "We could not find a job posting matching that link."
+            }, status: :not_found
+            return
+          end
+
+          unless job.publicly_open?
+            render json: {
+              error: "validation_failed",
+              code: "job_not_open",
+              message: "This position is closed and no longer accepting online applications."
+            }, status: :unprocessable_content
+            return
+          end
+
+          attrs = application_params
+          turnstile_result = TurnstileVerifier.verify(
+            token: attrs[:turnstile_token],
+            remote_ip: request.remote_ip
+          )
+          unless turnstile_result.success?
+            render json: {
+              error: "validation_failed",
+              code: "turnstile_failed",
+              message: turnstile_result.error_message,
+              details: { turnstile_token: [ turnstile_result.error_message ] }
+            }, status: :unprocessable_content
+            return
+          end
+
+          snapshot_result = CareersAnswerSnapshotBuilder.build(
+            fields: job.effective_fields,
+            raw_answers: raw_answers_param
+          )
+
+          consent_accepted = ActiveModel::Type::Boolean.new.cast(attrs[:consent_attested]) == true
+          application = JobApplication.new(
+            job_posting: job,
+            branch: job.branch,
+            applicant_full_name: attrs[:applicant_full_name],
+            applicant_email: attrs[:applicant_email],
+            applicant_phone: attrs[:applicant_phone],
+            applicant_address: attrs[:applicant_address],
+            answers_json: snapshot_result.snapshot,
+            consent_attested: consent_accepted,
+            consent_attested_at: consent_accepted ? Time.current : nil,
+            privacy_notice_version: JobApplication::PRIVACY_NOTICE_VERSION,
+            retain_until: JobApplication::DEFAULT_RETENTION_PERIOD.from_now,
+            submitted_ip_hash: JobApplication.hash_ip(request.remote_ip)
+          )
+
+          valid_model = application.valid?
+          if !valid_model || !snapshot_result.valid?
+            details = application.errors.messages.transform_keys(&:to_s).merge(snapshot_result.errors)
+            messages = application.errors.full_messages + snapshot_result.errors.values.flatten
+            render json: {
+              error: "validation_failed",
+              code: "validation_failed",
+              message: messages.uniq.to_sentence,
+              details: details
+            }, status: :unprocessable_content
+            return
+          end
+
+          application.save!
+          CareersNotificationService.notify_new_application(application)
+
+          preview_mode = PlatformMode.current == "preview"
+          confirmation_notice =
+            if preview_mode
+              "Preview mode — this test application is stored in our preview environment and automatically purged."
+            else
+              "Your application has been received and encrypted for review by Ambros Human Resources."
+            end
+
+          render json: {
+            application: {
+              public_reference: application.public_reference,
+              job_slug: job.slug,
+              job_title: job.title,
+              branch_name: job.branch.name,
+              submitted_at: application.created_at.iso8601,
+              retain_until: application.retain_until.iso8601,
+              preview_mode: preview_mode,
+              confirmation_notice: confirmation_notice
+            }
+          }, status: :created
+        end
+
+        private
+
+        def application_source
+          params[:application].is_a?(ActionController::Parameters) ? params[:application] : params
+        end
+
+        def application_params
+          application_source.permit(
+            :applicant_full_name,
+            :applicant_email,
+            :applicant_phone,
+            :applicant_address,
+            :consent_attested,
+            :turnstile_token
+          )
+        end
+
+        def raw_answers_param
+          application_source[:answers] || {}
+        end
+      end
+    end
+  end
+end

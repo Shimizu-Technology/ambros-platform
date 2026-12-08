@@ -4,6 +4,7 @@ import { AdminLayout } from "./components/AdminLayout";
 import { AuditLogsView } from "./components/AuditLogsView";
 import { AuthStateScreen } from "./components/AuthStateScreen";
 import { BranchesAnnouncementsView } from "./components/BranchesAnnouncementsView";
+import { CareersView } from "./components/CareersView";
 import { CommunityEventsView } from "./components/CommunityEventsView";
 import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
@@ -182,6 +183,10 @@ export function AdminShell({
         <AuditLogsView api={api} />
       ) : activeSection === "events" && me.permitted_sections.includes("events") ? (
         <CommunityEventsView api={api} />
+      ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (
+        <CareersView api={api} me={me} initialTab="postings" />
+      ) : activeSection === "applications" && me.permitted_sections.includes("applications") ? (
+        <CareersView api={api} me={me} initialTab="applications" />
       ) : (
         <SectionOverviewView me={me} section={activeSection} onNavigate={setActiveSection} />
       )}

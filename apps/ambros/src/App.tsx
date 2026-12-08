@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AmbrosLayout } from "./components/AmbrosLayout";
+import type { PublicJobDetail, PublicJobSummary } from "./lib/careers";
 import type { PublicAnnouncement, PublicBranch } from "./lib/oceania";
 import {
   DEFAULT_SITE_SETTINGS,
@@ -8,18 +9,19 @@ import {
   type PublicSiteSettings,
 } from "./lib/siteSettings";
 import { BranchHubPage } from "./pages/BranchHubPage";
+import { CareersPage } from "./pages/CareersPage";
 import { CommunityPage } from "./pages/CommunityPage";
 import { CurrentGuamBridgePage } from "./pages/CurrentGuamBridgePage";
 import { EventDetailPage } from "./pages/EventDetailPage";
 import { EventsPage } from "./pages/EventsPage";
 import { HomePage } from "./pages/HomePage";
+import { JobApplyPage } from "./pages/JobApplyPage";
 import { OceaniaDirectoryPage } from "./pages/OceaniaDirectoryPage";
+import { PrivacyPage } from "./pages/PrivacyPage";
 import {
   AboutStubPage,
   BrandsStubPage,
-  CareersStubPage,
   ContactStubPage,
-  PrivacyPage,
   TermsPage,
 } from "./pages/SectionStubPages";
 
@@ -28,6 +30,9 @@ export interface AmbrosAppRoutesProps {
   initialAnnouncements?: PublicAnnouncement[];
   initialBranches?: PublicBranch[];
   initialBranch?: PublicBranch | null;
+  initialJobs?: PublicJobSummary[];
+  initialJob?: PublicJobDetail | null;
+  initialBranchJobs?: PublicJobSummary[];
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   currentGuamUrlOverride?: string | null;
@@ -39,6 +44,9 @@ export function AmbrosAppRoutes({
   initialAnnouncements,
   initialBranches,
   initialBranch,
+  initialJobs,
+  initialJob,
+  initialBranchJobs,
   apiBaseUrl,
   skipRemoteFetch = false,
   currentGuamUrlOverride,
@@ -134,10 +142,32 @@ export function AmbrosAppRoutes({
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialBranch={initialBranch}
+              initialJobs={initialBranchJobs}
             />
           }
         />
-        <Route path="/careers" element={<CareersStubPage siteSettings={siteSettings} />} />
+        <Route
+          path="/careers"
+          element={
+            <CareersPage
+              siteSettings={siteSettings}
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialJobs={initialJobs}
+            />
+          }
+        />
+        <Route
+          path="/careers/:slug/apply"
+          element={
+            <JobApplyPage
+              siteSettings={siteSettings}
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialJob={initialJob}
+            />
+          }
+        />
         <Route path="/contact" element={<ContactStubPage />} />
         <Route path="/privacy" element={<PrivacyPage siteSettings={siteSettings} />} />
         <Route path="/terms" element={<TermsPage siteSettings={siteSettings} />} />
