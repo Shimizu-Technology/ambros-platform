@@ -8,6 +8,10 @@ import type {
   AdminBranch,
   AdminBranchesResponse,
   AdminBranchUpdateInput,
+  AdminBrand,
+  AdminBrandCategory,
+  AdminBrandInput,
+  AdminBrandsResponse,
   AdminCommunityInitiative,
   AdminCommunityInitiativeInput,
   AdminCuratedEvent,
@@ -123,6 +127,15 @@ export interface AdminApiClient {
     payload: AdminHistoryMilestoneInput,
   ) => Promise<{ history_milestone: AdminHistoryMilestone }>;
   deleteHistoryMilestone: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listBrands: (options?: { category?: string; q?: string }) => Promise<AdminBrandsResponse>;
+  createBrand: (payload: AdminBrandInput) => Promise<{ brand: AdminBrand }>;
+  updateBrand: (id: number, payload: AdminBrandInput) => Promise<{ brand: AdminBrand }>;
+  deleteBrand: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listBrandCategories: () => Promise<{ brand_categories: AdminBrandCategory[] }>;
+  updateBrandCategory: (
+    id: number,
+    payload: { name?: string; description?: string | null; sort_order?: number; active?: boolean },
+  ) => Promise<{ brand_category: AdminBrandCategory }>;
   listInquiries: (filters?: AdminInquiriesFilters) => Promise<AdminInquiriesResponse>;
   getInquiry: (id: number) => Promise<{ inquiry: AdminInquiry }>;
   updateInquiry: (
@@ -341,6 +354,38 @@ export function createAdminApiClient(
     deleteHistoryMilestone: (id) =>
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/history_milestones/${id}`, {
         method: "DELETE",
+      }),
+    listBrands: (options) => {
+      const params = new URLSearchParams();
+      if (options?.category) params.set("category", options.category);
+      if (options?.q) params.set("q", options.q);
+      const qs = params.toString();
+      return request<AdminBrandsResponse>(`/api/v1/admin/brands${qs ? `?${qs}` : ""}`);
+    },
+    createBrand: (payload) => {
+      const { age_gate_override_reason, ...brand } = payload;
+      return request<{ brand: AdminBrand }>("/api/v1/admin/brands", {
+        method: "POST",
+        body: JSON.stringify({ brand, age_gate_override_reason }),
+      });
+    },
+    updateBrand: (id, payload) => {
+      const { age_gate_override_reason, ...brand } = payload;
+      return request<{ brand: AdminBrand }>(`/api/v1/admin/brands/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ brand, age_gate_override_reason }),
+      });
+    },
+    deleteBrand: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/brands/${id}`, {
+        method: "DELETE",
+      }),
+    listBrandCategories: () =>
+      request<{ brand_categories: AdminBrandCategory[] }>("/api/v1/admin/brand_categories"),
+    updateBrandCategory: (id, payload) =>
+      request<{ brand_category: AdminBrandCategory }>(`/api/v1/admin/brand_categories/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ brand_category: payload }),
       }),
     listInquiries: (filters) => {
       const params = new URLSearchParams();

@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { AmbrosLayout } from "./components/AmbrosLayout";
+import {
+  isBrandDivisionSlug,
+  type PublicBrandCategory,
+  type PublicBrandDetailResponse,
+  type PublicBrandItem,
+} from "./lib/brands";
 import type { PublicJobDetail, PublicJobSummary } from "./lib/careers";
 import type { PublicAnnouncement, PublicBranch } from "./lib/oceania";
 import {
@@ -8,6 +14,8 @@ import {
   fetchPublicSiteSettings,
   type PublicSiteSettings,
 } from "./lib/siteSettings";
+import { BrandDetailPage } from "./pages/BrandDetailPage";
+import { BrandsDirectoryPage } from "./pages/BrandsDirectoryPage";
 import { BranchHubPage } from "./pages/BranchHubPage";
 import { CareersPage } from "./pages/CareersPage";
 import { CommunityPage } from "./pages/CommunityPage";
@@ -19,13 +27,17 @@ import { HomePage } from "./pages/HomePage";
 import { JobApplyPage } from "./pages/JobApplyPage";
 import { OceaniaDirectoryPage } from "./pages/OceaniaDirectoryPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
-import { AboutStubPage, BrandsStubPage, TermsPage } from "./pages/SectionStubPages";
+import { TobaccoDivisionPage } from "./pages/TobaccoDivisionPage";
+import { AboutStubPage, TermsPage } from "./pages/SectionStubPages";
 
 export interface AmbrosAppRoutesProps {
   initialSettings?: PublicSiteSettings;
   initialAnnouncements?: PublicAnnouncement[];
   initialBranches?: PublicBranch[];
   initialBranch?: PublicBranch | null;
+  initialBrandCategories?: PublicBrandCategory[];
+  initialBrands?: PublicBrandItem[];
+  initialBrandDetail?: PublicBrandDetailResponse | null;
   initialJobs?: PublicJobSummary[];
   initialJob?: PublicJobDetail | null;
   initialBranchJobs?: PublicJobSummary[];
@@ -36,11 +48,67 @@ export interface AmbrosAppRoutesProps {
   turnstileSiteKeyOverride?: string;
 }
 
+function BrandSlugOrDivisionRoute({
+  siteSettings,
+  apiBaseUrl,
+  skipRemoteFetch,
+  initialBrandCategories,
+  initialBrands,
+  initialBrandDetail,
+}: {
+  siteSettings: PublicSiteSettings;
+  apiBaseUrl?: string;
+  skipRemoteFetch?: boolean;
+  initialBrandCategories?: PublicBrandCategory[];
+  initialBrands?: PublicBrandItem[];
+  initialBrandDetail?: PublicBrandDetailResponse | null;
+}) {
+  const { slugOrCategory = "" } = useParams<{ slugOrCategory: string }>();
+  const normalized = slugOrCategory.trim().toLowerCase();
+
+  if (normalized === "tobacco") {
+    return (
+      <TobaccoDivisionPage
+        siteSettings={siteSettings}
+        apiBaseUrl={apiBaseUrl}
+        skipRemoteFetch={skipRemoteFetch}
+        initialManufacturers={initialBrands}
+      />
+    );
+  }
+
+  if (isBrandDivisionSlug(normalized)) {
+    return (
+      <BrandsDirectoryPage
+        siteSettings={siteSettings}
+        fixedCategory={normalized}
+        apiBaseUrl={apiBaseUrl}
+        skipRemoteFetch={skipRemoteFetch}
+        initialCategories={initialBrandCategories}
+        initialBrands={initialBrands}
+      />
+    );
+  }
+
+  return (
+    <BrandDetailPage
+      siteSettings={siteSettings}
+      slugOverride={normalized}
+      apiBaseUrl={apiBaseUrl}
+      skipRemoteFetch={skipRemoteFetch}
+      initialBrandDetail={initialBrandDetail}
+    />
+  );
+}
+
 export function AmbrosAppRoutes({
   initialSettings = DEFAULT_SITE_SETTINGS,
   initialAnnouncements,
   initialBranches,
   initialBranch,
+  initialBrandCategories,
+  initialBrands,
+  initialBrandDetail,
   initialJobs,
   initialJob,
   initialBranchJobs,
@@ -122,7 +190,42 @@ export function AmbrosAppRoutes({
             />
           }
         />
-        <Route path="/brands" element={<BrandsStubPage />} />
+        <Route
+          path="/brands"
+          element={
+            <BrandsDirectoryPage
+              siteSettings={siteSettings}
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialCategories={initialBrandCategories}
+              initialBrands={initialBrands}
+            />
+          }
+        />
+        <Route
+          path="/brands/tobacco"
+          element={
+            <TobaccoDivisionPage
+              siteSettings={siteSettings}
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialManufacturers={initialBrands}
+            />
+          }
+        />
+        <Route
+          path="/brands/:slugOrCategory"
+          element={
+            <BrandSlugOrDivisionRoute
+              siteSettings={siteSettings}
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialBrandCategories={initialBrandCategories}
+              initialBrands={initialBrands}
+              initialBrandDetail={initialBrandDetail}
+            />
+          }
+        />
         <Route
           path="/oceania"
           element={
@@ -137,10 +240,12 @@ export function AmbrosAppRoutes({
           path="/oceania/:slug"
           element={
             <BranchHubPage
+              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialBranch={initialBranch}
               initialJobs={initialBranchJobs}
+              initialBrands={initialBrands}
             />
           }
         />

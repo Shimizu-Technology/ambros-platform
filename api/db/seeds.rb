@@ -269,6 +269,183 @@ unless PlatformMode.current == "production"
   end
 end
 
+SYNTHETIC_BRAND_CATEGORIES = [
+  {
+    slug: "beer",
+    name: "Beer & Malt Beverages",
+    description: "Regulated 21+ domestic, imported, and craft malt beverage portfolio.",
+    regulated_category: true,
+    sort_order: 10
+  },
+  {
+    slug: "wine",
+    name: "Wine & Champagne",
+    description: "Regulated 21+ table, sparkling, and estate wine portfolio.",
+    regulated_category: true,
+    sort_order: 20
+  },
+  {
+    slug: "liquor",
+    name: "Spirits & Liquor",
+    description: "Regulated 21+ distilled spirits and liqueurs portfolio.",
+    regulated_category: true,
+    sort_order: 30
+  },
+  {
+    slug: "non-alcoholic",
+    name: "Non-Alcoholic Beverages",
+    description: "Refreshment beverages and 21+-gated non-alcoholic malt line extensions.",
+    regulated_category: false,
+    sort_order: 40
+  },
+  {
+    slug: "sweets-snacks",
+    name: "Sweets & Snacks",
+    description: "Confectionery, packaged snacks, and pantry staples for Oceania retailers.",
+    regulated_category: false,
+    sort_order: 50
+  },
+  {
+    slug: "tobacco",
+    name: "Tobacco (Corporate 21+)",
+    description: "Text-only corporate manufacturer directory for adults 21+ only.",
+    regulated_category: true,
+    sort_order: 60
+  },
+  {
+    slug: "specialty-other",
+    name: "Specialty, Household & Industrial",
+    description: "Household essentials, commercial supplies, and specialty wholesale goods.",
+    regulated_category: false,
+    sort_order: 70
+  }
+].freeze
+
+brand_categories_by_slug = {}
+SYNTHETIC_BRAND_CATEGORIES.each do |attrs|
+  category = BrandCategory.find_or_create_by!(slug: attrs[:slug]) do |record|
+    record.name = attrs[:name]
+    record.description = attrs[:description]
+    record.regulated_category = attrs[:regulated_category]
+    record.sort_order = attrs[:sort_order]
+    record.active = true
+  end
+  brand_categories_by_slug[category.slug] = category
+end
+
+unless PlatformMode.current == "production"
+  guam_today = Brand.guam_today
+  yap_market = ServiceMarket.find_by(slug: "fsm-yap")
+
+  synthetic_brands = [
+    {
+      slug: "synthetic-beer-01",
+      brand_category: brand_categories_by_slug.fetch("beer"),
+      name: "Synthetic Island Lager 01",
+      supplier_name: "Synthetic Brewing Partner",
+      brand_family_id: "synthetic-lager-family",
+      summary: "Synthetic 21+ regulated malt beverage fixture for local development and CI.",
+      tasting_notes: "Crisp synthetic malt profile for testing gated detail display.",
+      age_gate_21: true,
+      is_tobacco_corporate_only: false,
+      new_until: guam_today + 30.days,
+      territory_slugs: %w[guam-hq saipan-marpac],
+      service_market_ids: yap_market ? [ yap_market.id ] : [],
+      featured: true,
+      sort_order: 10,
+      is_sample: true
+    },
+    {
+      slug: "synthetic-na-open-01",
+      brand_category: brand_categories_by_slug.fetch("non-alcoholic"),
+      name: "Synthetic Island Tea 01",
+      supplier_name: "Synthetic Refreshment Co.",
+      brand_family_id: nil,
+      summary: "Synthetic open non-alcoholic refreshment beverage fixture for local development and CI.",
+      tasting_notes: "Light citrus and island botanicals.",
+      age_gate_21: false,
+      is_tobacco_corporate_only: false,
+      new_until: guam_today + 30.days,
+      territory_slugs: %w[guam-hq saipan-marpac palau-shimbros],
+      service_market_ids: yap_market ? [ yap_market.id ] : [],
+      featured: true,
+      sort_order: 20,
+      is_sample: true
+    },
+    {
+      slug: "synthetic-na-beer-01",
+      brand_category: brand_categories_by_slug.fetch("non-alcoholic"),
+      name: "Synthetic Lager Zero 01",
+      supplier_name: "Synthetic Brewing Partner",
+      brand_family_id: "synthetic-lager-family",
+      summary: "Synthetic 0.0% malt line extension gated 21+ by default per Beer Institute §1.",
+      tasting_notes: "Zero-alcohol malt extension fixture.",
+      age_gate_21: true,
+      is_tobacco_corporate_only: false,
+      new_until: nil,
+      territory_slugs: %w[guam-hq saipan-marpac],
+      service_market_ids: [],
+      featured: false,
+      sort_order: 30,
+      is_sample: true
+    },
+    {
+      slug: "synthetic-snacks-01",
+      brand_category: brand_categories_by_slug.fetch("sweets-snacks"),
+      name: "Synthetic Island Crunch 01",
+      supplier_name: "Synthetic Foods Group",
+      brand_family_id: nil,
+      summary: "Synthetic open snacks fixture for local development and CI.",
+      tasting_notes: "Savory roasted snack fixture.",
+      age_gate_21: false,
+      is_tobacco_corporate_only: false,
+      new_until: nil,
+      territory_slugs: %w[guam-hq american-samoa-sopac],
+      service_market_ids: [],
+      featured: false,
+      sort_order: 40,
+      is_sample: true
+    },
+    {
+      slug: "synthetic-tobacco-mfr-01",
+      brand_category: brand_categories_by_slug.fetch("tobacco"),
+      name: "Synthetic Tobacco Manufacturer Group 01",
+      supplier_name: "Synthetic Tobacco Manufacturer Group 01",
+      brand_family_id: nil,
+      summary: nil,
+      tasting_notes: nil,
+      age_gate_21: true,
+      is_tobacco_corporate_only: true,
+      new_until: nil,
+      territory_slugs: %w[guam-hq],
+      service_market_ids: [],
+      featured: false,
+      sort_order: 50,
+      is_sample: true
+    }
+  ]
+
+  synthetic_brands.each do |attrs|
+    Brand.find_or_create_by!(slug: attrs[:slug]) do |brand|
+      brand.brand_category = attrs[:brand_category]
+      brand.name = attrs[:name]
+      brand.supplier_name = attrs[:supplier_name]
+      brand.brand_family_id = attrs[:brand_family_id]
+      brand.summary = attrs[:summary]
+      brand.tasting_notes = attrs[:tasting_notes]
+      brand.age_gate_21 = attrs[:age_gate_21]
+      brand.is_tobacco_corporate_only = attrs[:is_tobacco_corporate_only]
+      brand.new_until = attrs[:new_until]
+      brand.territory_slugs = attrs[:territory_slugs]
+      brand.service_market_ids = attrs[:service_market_ids]
+      brand.featured = attrs[:featured]
+      brand.sort_order = attrs[:sort_order]
+      brand.is_sample = attrs[:is_sample]
+      brand.active = true
+    end
+  end
+end
+
 default_application_template = ApplicationFormTemplate.find_or_create_by!(slug: "default-standard-application") do |template|
   template.branch = nil
   template.name = "Standard Employment Application"

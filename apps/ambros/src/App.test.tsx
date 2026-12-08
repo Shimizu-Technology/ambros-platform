@@ -372,7 +372,7 @@ describe("apps/ambros flagship shell & routes", () => {
     // Verify route stubs resolve cleanly
     for (const [path, heading] of [
       ["/about", /Generations Serving Oceania/i],
-      ["/brands", /From Budweiser to Ziploc/i],
+      ["/brands", /Brand Portfolio/i],
       ["/oceania", /Four Island Hubs/i],
       ["/careers", /Join the Ambros Family/i],
       ["/contact?door=brand_partner", /Contact Ambros Inc/i],
