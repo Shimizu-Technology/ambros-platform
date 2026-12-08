@@ -1,3 +1,5 @@
+require "open3"
+require "rake"
 require "rails_helper"
 
 RSpec.describe PlatformMode do
@@ -164,6 +166,81 @@ RSpec.describe PlatformMode do
           )
         }.to raise_error(ActiveRecord::StatementInvalid)
       end
+    end
+  end
+
+  describe ".skip_db_check_for_rake?" do
+    let(:fake_rake_app) { double("RakeApplication", top_level_tasks: tasks) }
+
+    before do
+      allow(Rake).to receive(:application).and_return(fake_rake_app)
+    end
+
+    context "when no rake tasks are active (normal server/worker boot)" do
+      let(:tasks) { [] }
+
+      it "returns false" do
+        expect(described_class.skip_db_check_for_rake?).to be(false)
+      end
+    end
+
+    context "when running db:migrate only" do
+      let(:tasks) { [ "db:migrate" ] }
+
+      it "returns true" do
+        expect(described_class.skip_db_check_for_rake?).to be(true)
+      end
+    end
+
+    context "when running db:migrate and platform:init_marker" do
+      let(:tasks) { [ "db:migrate", "platform:init_marker" ] }
+
+      it "returns true" do
+        expect(described_class.skip_db_check_for_rake?).to be(true)
+      end
+    end
+
+    context "when mixing db:migrate with db:seed" do
+      let(:tasks) { [ "db:migrate", "db:seed" ] }
+
+      it "returns false" do
+        expect(described_class.skip_db_check_for_rake?).to be(false)
+      end
+    end
+  end
+
+  describe "Rails boot initializer enforcement (subprocess)" do
+    def run_rails_boot(extra_env)
+      env = {
+        "RAILS_ENV" => "test",
+        "PLATFORM_MODE_ENFORCE" => "true",
+        "PLATFORM_MODE" => nil,
+        "OTP_DELIVERY_MODE" => nil,
+        "EMAIL_DELIVERY_MODE" => nil,
+        "EMAIL_SANDBOX_TO" => nil
+      }.merge(extra_env)
+
+      Open3.capture3(env, "bundle", "exec", "rails", "runner", "puts :ok", chdir: Rails.root.to_s)
+    end
+
+    it "aborts startup when PLATFORM_MODE is unset" do
+      stdout, stderr, status = run_rails_boot({})
+      combined = "#{stdout}\n#{stderr}"
+
+      expect(status.success?).to be(false)
+      expect(combined).to match(/Invalid or missing PLATFORM_MODE/)
+    end
+
+    it "aborts startup when PLATFORM_MODE=production is paired with OTP_DELIVERY_MODE=sandbox" do
+      stdout, stderr, status = run_rails_boot(
+        "PLATFORM_MODE" => "production",
+        "OTP_DELIVERY_MODE" => "sandbox",
+        "EMAIL_DELIVERY_MODE" => "live"
+      )
+      combined = "#{stdout}\n#{stderr}"
+
+      expect(status.success?).to be(false)
+      expect(combined).to match(/PLATFORM_MODE=production requires OTP_DELIVERY_MODE=sms/)
     end
   end
 end

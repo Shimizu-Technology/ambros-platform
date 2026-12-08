@@ -5,7 +5,8 @@ services:
     region: singapore
     plan: starter
     rootDir: api
-    buildCommand: bundle install && bundle exec rails db:migrate
+    buildCommand: bundle install
+    preDeployCommand: bundle exec rails db:migrate platform:init_marker
     startCommand: bundle exec puma -C config/puma.rb
     healthCheckPath: /api/v1/health
     domains:

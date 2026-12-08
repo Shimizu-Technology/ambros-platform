@@ -1,24 +1,28 @@
-# README
+# Ambros Platform API (`api/`)
 
-This README would normally document whatever steps are necessary to get the
-application up and running.
+Rails 8.1 JSON API backed by PostgreSQL 16.
 
-Things you may want to cover:
+## Local Setup
 
-* Ruby version
+1. Ensure PostgreSQL 16 is running locally.
+2. Prepare the dedicated local databases (`ambros_platform_development` and `ambros_platform_test`):
+   ```bash
+   bundle install
+   bundle exec rails db:prepare
+   bundle exec rails db:seed
+   ```
+3. Run tests and linting:
+   ```bash
+   bundle exec rspec
+   bundle exec rubocop
+   ```
 
-* System dependencies
+## Fail-Closed Environment Boot Guard
 
-* Configuration
+In production/preview (`RAILS_ENV=production` or `PLATFORM_MODE_ENFORCE=true`), startup aborts unless:
 
-* Database creation
+- `PLATFORM_MODE` is explicitly `preview` or `production`.
+- `OTP_DELIVERY_MODE` and `EMAIL_DELIVERY_MODE` match the active mode (`sandbox`/`sandbox` with a work-domain `EMAIL_SANDBOX_TO` in preview; `sms`/`live` in production).
+- The singleton PostgreSQL row in `platform_runtime_markers` matches `PLATFORM_MODE`.
 
-* Database initialization
-
-* How to run the test suite
-
-* Services (job queues, cache servers, search engines, etc.)
-
-* Deployment instructions
-
-* ...
+Render runs `bundle exec rails db:migrate platform:init_marker` as `preDeployCommand` (see `../render.yaml`) so the database marker is initialized idempotently before Puma boots. `PlatformRuntimeMarker.ensure!` refuses to overwrite an existing different environment marker.

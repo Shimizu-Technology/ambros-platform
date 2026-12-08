@@ -4,7 +4,20 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(__dirname, "..");
+const defaultRoot = path.resolve(__dirname, "..");
+
+function parseRootArg(argv) {
+  const idx = argv.indexOf("--root");
+  if (idx === -1) return defaultRoot;
+  const target = argv[idx + 1];
+  if (!target) {
+    console.error("::error::Missing directory argument after --root.");
+    process.exit(1);
+  }
+  return path.resolve(process.cwd(), target);
+}
+
+const repoRoot = parseRootArg(process.argv.slice(2));
 
 const FORBIDDEN_FILE_PATTERNS = [
   /(^|\/)\.env(\..+)?$/i,
@@ -44,9 +57,9 @@ const PRIVATE_EMAIL_ALLOWLIST_PATHS = new Set([
   "scripts/check-public-hygiene.mjs",
 ]);
 
-function getTrackedAndUnignoredFiles() {
+function getTrackedAndUnignoredFiles(rootDir) {
   const output = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], {
-    cwd: repoRoot,
+    cwd: rootDir,
     encoding: "utf8",
   });
   return output
@@ -55,8 +68,25 @@ function getTrackedAndUnignoredFiles() {
     .filter(Boolean);
 }
 
+const denylistRaw = process.env.PUBLIC_HYGIENE_DENYLIST;
+const denylistRequired = process.env.PUBLIC_HYGIENE_DENYLIST_CHECK === "true";
+
+let denylistPatterns = [];
+if (denylistRaw && denylistRaw.trim().length > 0) {
+  denylistPatterns = denylistRaw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"))
+    .map((line) => line.toLowerCase());
+} else if (denylistRequired) {
+  console.error(
+    "::error::PUBLIC_HYGIENE_DENYLIST secret is required for maintainer hygiene checks but is empty or unset.",
+  );
+  process.exit(1);
+}
+
 const failures = [];
-const files = getTrackedAndUnignoredFiles();
+const files = getTrackedAndUnignoredFiles(repoRoot);
 
 for (const relPath of files) {
   const fullPath = path.join(repoRoot, relPath);
@@ -88,55 +118,34 @@ for (const relPath of files) {
     }
   }
 
-  // 3. Text content checks (skip binary files and lockfiles)
-  if (
-    relPath === "pnpm-lock.yaml" ||
-    relPath === "api/Gemfile.lock" ||
-    FORBIDDEN_MEDIA_EXTENSIONS.has(ext)
-  ) {
+  // 3. Single-pass text content checks (skip binary media and lockfiles for structural checks)
+  if (FORBIDDEN_MEDIA_EXTENSIONS.has(ext)) {
     continue;
   }
 
   const content = fs.readFileSync(fullPath, "utf8");
+  const isLockfile = relPath === "pnpm-lock.yaml" || relPath === "api/Gemfile.lock";
 
-  if (RESERVED_DEMO_PHONE_REGEX.test(content)) {
-    failures.push(`Hardcoded reserved demo phone pattern (555-01xx) found in: ${relPath}`);
+  if (!isLockfile) {
+    if (RESERVED_DEMO_PHONE_REGEX.test(content)) {
+      failures.push(`Hardcoded reserved demo phone pattern (555-01xx) found in: ${relPath}`);
+    }
+
+    if (!PRIVATE_EMAIL_ALLOWLIST_PATHS.has(relPath) && PRIVATE_EMAIL_REGEX.test(content)) {
+      failures.push(`Private/consumer email domain found in: ${relPath}`);
+    }
   }
 
-  if (!PRIVATE_EMAIL_ALLOWLIST_PATHS.has(relPath) && PRIVATE_EMAIL_REGEX.test(content)) {
-    failures.push(`Private/consumer email domain found in: ${relPath}`);
-  }
-}
-
-// 4. Optional maintainer-only denylist (loaded from CI secret; NEVER echoed to logs)
-const denylistRaw = process.env.PUBLIC_HYGIENE_DENYLIST;
-const denylistRequired = process.env.PUBLIC_HYGIENE_DENYLIST_CHECK === "true";
-
-if (denylistRaw && denylistRaw.trim().length > 0) {
-  const patterns = denylistRaw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"))
-    .map((line) => line.toLowerCase());
-
-  for (const relPath of files) {
-    const fullPath = path.join(repoRoot, relPath);
-    if (!fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) continue;
-    const ext = path.extname(relPath).toLowerCase();
-    if (FORBIDDEN_MEDIA_EXTENSIONS.has(ext)) continue;
-
-    const contentLower = fs.readFileSync(fullPath, "utf8").toLowerCase();
-    for (const pattern of patterns) {
+  // 4. Maintainer-only denylist scan (loaded from CI secret; NEVER echoed to logs)
+  if (denylistPatterns.length > 0) {
+    const contentLower = content.toLowerCase();
+    for (const pattern of denylistPatterns) {
       if (contentLower.includes(pattern)) {
         failures.push(`Matched protected maintainer denylist pattern in: ${relPath}`);
         break;
       }
     }
   }
-} else if (denylistRequired) {
-  console.warn(
-    "::warning::PUBLIC_HYGIENE_DENYLIST secret is not configured yet; skipping maintainer denylist scan.",
-  );
 }
 
 if (failures.length > 0) {
