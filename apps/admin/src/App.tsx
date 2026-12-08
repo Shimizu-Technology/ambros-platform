@@ -4,6 +4,7 @@ import { AdminLayout } from "./components/AdminLayout";
 import { AuditLogsView } from "./components/AuditLogsView";
 import { AuthStateScreen } from "./components/AuthStateScreen";
 import { BranchesAnnouncementsView } from "./components/BranchesAnnouncementsView";
+import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
@@ -174,6 +175,8 @@ export function AdminShell({
         <BranchesAnnouncementsView api={api} me={me} mode="branches_and_announcements" />
       ) : activeSection === "announcements" && me.permitted_sections.includes("announcements") ? (
         <BranchesAnnouncementsView api={api} me={me} mode="announcements_only" />
+      ) : activeSection === "history" && me.permitted_sections.includes("history") ? (
+        <HistoryMilestonesView api={api} />
       ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
         <AuditLogsView api={api} />
       ) : (

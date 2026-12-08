@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminShell, App } from "./App";
 import { AdminApiError, type AdminApiClient } from "./lib/api";
 import type {
   AdminAnnouncement,
   AdminBranch,
+  AdminHistoryMilestone,
+  AdminMediaAsset,
   AdminMeResponse,
   AdminSiteSettings,
   AuditLogsResponse,
@@ -43,6 +45,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       "branches",
       "announcements",
       "brands",
+      "history",
       "events",
       "careers",
       "applications",
@@ -216,6 +219,54 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     },
   ];
 
+  const defaultMediaAssets: AdminMediaAsset[] = [
+    {
+      id: 77,
+      object_key: "archival/synthetic-plate-01.jpg",
+      public_url: "https://media.shimizu-technology.com/archival/synthetic-plate-01.jpg",
+      url: "https://media.shimizu-technology.com/archival/synthetic-plate-01.jpg",
+      alt_text: "Synthetic Archival Warehouse Plate",
+      license_status: "ambros_official",
+      depicts_alcohol_or_tobacco: false,
+      needs_supplier_clearance: false,
+      usage_scope: "archival_corporate",
+      serveable_in_current_mode: true,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    },
+  ];
+
+  const defaultMilestones: AdminHistoryMilestone[] = [
+    {
+      id: 1,
+      year_label: "1950",
+      era_slug: "synthetic-stop-01",
+      stop_location: "Island Hub A",
+      title: "Synthetic Founding Stop",
+      body: "Synthetic structural milestone one.",
+      media_id: null,
+      media: null,
+      sort_order: 10,
+      active: true,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    },
+    {
+      id: 2,
+      year_label: "1980",
+      era_slug: "synthetic-stop-02",
+      stop_location: "Island Hub B",
+      title: "Synthetic Regional Stop",
+      body: "Synthetic structural milestone two.",
+      media_id: null,
+      media: null,
+      sort_order: 20,
+      active: true,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    },
+  ];
+
   return {
     getMe: vi.fn().mockResolvedValue(defaultMe),
     listStaffUsers: vi.fn().mockResolvedValue(defaultStaffList),
@@ -261,6 +312,50 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       announcement: { ...defaultAnnouncements[0]!, id, ...payload },
     })),
     deleteAnnouncement: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
+    listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: defaultMilestones }),
+    listMediaAssets: vi.fn().mockResolvedValue({ media_assets: defaultMediaAssets }),
+    createHistoryMilestone: vi.fn().mockImplementation(async (payload) => {
+      const matchedMedia =
+        payload.media_id != null
+          ? (defaultMediaAssets.find((asset) => asset.id === payload.media_id) ?? null)
+          : null;
+      return {
+        history_milestone: {
+          id: 3,
+          year_label: payload.year_label ?? "2020",
+          era_slug: payload.era_slug ?? "synthetic-stop-03",
+          stop_location: payload.stop_location ?? "Island Hub C",
+          title: payload.title ?? "New Milestone",
+          body: payload.body ?? "Story body",
+          media_id: payload.media_id ?? null,
+          media: matchedMedia
+            ? {
+                id: matchedMedia.id,
+                object_key: matchedMedia.object_key,
+                url: matchedMedia.url,
+                alt_text: matchedMedia.alt_text,
+                license_status: matchedMedia.license_status,
+                usage_scope: matchedMedia.usage_scope,
+              }
+            : null,
+          sort_order: payload.sort_order ?? 30,
+          active: payload.active ?? true,
+          created_at: "2026-12-09T00:00:00Z",
+          updated_at: "2026-12-09T00:00:00Z",
+        },
+      };
+    }),
+    updateHistoryMilestone: vi.fn().mockImplementation(async (id, payload) => {
+      const base = defaultMilestones.find((m) => m.id === id) ?? defaultMilestones[0]!;
+      return {
+        history_milestone: {
+          ...base,
+          id,
+          ...payload,
+        },
+      };
+    }),
+    deleteHistoryMilestone: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
     ...overrides,
   };
 }
@@ -490,6 +585,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.getByRole("button", { name: "Careers" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Staff & Roles" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Site Settings" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "History Timeline" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Audit Logs" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Applications" })).toBeNull();
   });
@@ -667,7 +763,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
         },
         mfa_required: false,
         mfa_verified: false,
-        permitted_sections: ["dashboard", "announcements", "brands", "events", "promotions"],
+        permitted_sections: ["dashboard", "announcements", "brands", "history", "events", "promotions"],
       }),
     });
 
@@ -701,6 +797,211 @@ describe("apps/admin Clerk shell & RBAC views", () => {
 
     await waitFor(() => {
       expect(api.deleteAnnouncement).toHaveBeenCalledWith(50);
+    });
+  });
+
+  it("supports media asset picker, one-click neighbor swap reordering, inline edit, and inline delete confirmation on History Milestones", async () => {
+    const api = createMockApi();
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="super-admin@example.test"
+        api={api}
+        onSignOut={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "History Timeline" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "History Timeline" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Synthetic Founding Stop")).toBeTruthy();
+      expect(screen.getByText("Synthetic Regional Stop")).toBeTruthy();
+    });
+    expect(api.listMediaAssets).toHaveBeenCalledWith({ eligibleFor: "open_corporate" });
+
+    // First item Move Earlier is disabled; last item Move Later is disabled
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Move Synthetic Founding Stop earlier",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Move Synthetic Regional Stop later",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+
+    // One-click Move Later swaps sort_order directly with neighbor
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Founding Stop later" }));
+    await waitFor(() => {
+      expect(api.updateHistoryMilestone).toHaveBeenCalledWith(1, { sort_order: 20 });
+      expect(api.updateHistoryMilestone).toHaveBeenCalledWith(2, { sort_order: 10 });
+    });
+
+    // Create a milestone with Media Asset Picker + Clear media toggle
+    fireEvent.click(screen.getByRole("button", { name: /Add Milestone/i }));
+    const createForm = screen.getByTestId("create-milestone-form");
+    fireEvent.change(within(createForm).getByLabelText("Year Label"), {
+      target: { value: "2020" },
+    });
+    fireEvent.change(within(createForm).getByLabelText("Era Slug"), {
+      target: { value: "synthetic-stop-03" },
+    });
+    fireEvent.change(within(createForm).getByLabelText("Stop Location"), {
+      target: { value: "Island Hub C" },
+    });
+    fireEvent.change(within(createForm).getByLabelText("Title"), {
+      target: { value: "Synthetic Modern Stop" },
+    });
+    fireEvent.change(within(createForm).getByLabelText("Story Body"), {
+      target: { value: "Synthetic structural milestone three." },
+    });
+
+    const mediaSelect = within(createForm).getByLabelText("Open-Corporate Media Asset");
+    fireEvent.change(mediaSelect, { target: { value: "77" } });
+    const preview = within(createForm).getByTestId("selected-media-preview");
+    expect(within(preview).getByAltText("Synthetic Archival Warehouse Plate")).toBeTruthy();
+
+    // Clear media resets selection, then re-select for submit
+    fireEvent.click(within(preview).getByRole("button", { name: /Clear media/i }));
+    expect(within(createForm).queryByTestId("selected-media-preview")).toBeNull();
+    fireEvent.change(mediaSelect, { target: { value: "77" } });
+
+    fireEvent.click(within(createForm).getByRole("button", { name: /Create Milestone/i }));
+
+    await waitFor(() => {
+      expect(api.createHistoryMilestone).toHaveBeenCalledWith(
+        expect.objectContaining({
+          year_label: "2020",
+          era_slug: "synthetic-stop-03",
+          title: "Synthetic Modern Stop",
+          media_id: 77,
+        }),
+      );
+      expect(screen.getByText("Synthetic Modern Stop")).toBeTruthy();
+    });
+
+    // Inline Edit opens directly inside that milestone row (UI-07)
+    const rowOne = screen.getByTestId("milestone-row-1");
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Edit Synthetic Founding Stop" }));
+    const inlineEditForm = within(rowOne).getByTestId("inline-edit-milestone-form");
+    expect(inlineEditForm).toBeTruthy();
+
+    // Validation/save error appears inline right next to Save button
+    (api.updateHistoryMilestone as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new AdminApiError({
+        status: 422,
+        error: "validation_failed",
+        code: "validation_failed",
+        message: "Era slug has already been taken.",
+      }),
+    );
+    fireEvent.click(within(inlineEditForm).getByRole("button", { name: /Save Milestone/i }));
+    await waitFor(() => {
+      expect(within(inlineEditForm).getByTestId("milestone-form-error").textContent).toContain(
+        "Era slug has already been taken.",
+      );
+    });
+    fireEvent.click(within(inlineEditForm).getByRole("button", { name: /^Cancel$/i }));
+
+    // Toggle active -> hidden on row 1
+    fireEvent.click(within(rowOne).getByRole("button", { name: /Hide/i }));
+    await waitFor(() => {
+      expect(api.updateHistoryMilestone).toHaveBeenCalledWith(1, { active: false });
+    });
+
+    // Inline Delete Confirmation (no window.confirm)
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Delete Synthetic Founding Stop" }));
+    expect(api.deleteHistoryMilestone).not.toHaveBeenCalled();
+    const confirmBar = within(rowOne).getByTestId("delete-confirm-1");
+    expect(confirmBar.textContent).toMatch(/Delete this milestone\?/i);
+
+    // Cancel keeps milestone
+    fireEvent.click(within(confirmBar).getByRole("button", { name: /^Cancel$/i }));
+    expect(within(rowOne).queryByTestId("delete-confirm-1")).toBeNull();
+    expect(api.deleteHistoryMilestone).not.toHaveBeenCalled();
+
+    // Confirm delete removes milestone
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Delete Synthetic Founding Stop" }));
+    const confirmBarAgain = within(rowOne).getByTestId("delete-confirm-1");
+    fireEvent.click(within(confirmBarAgain).getByRole("button", { name: /Confirm delete/i }));
+    await waitFor(() => {
+      expect(api.deleteHistoryMilestone).toHaveBeenCalledWith(1);
+    });
+  });
+
+  it("normalizes tied sort_order values in one click when moving an adjacent milestone", async () => {
+    const tiedMilestones: AdminHistoryMilestone[] = [
+      {
+        id: 10,
+        year_label: "1950",
+        era_slug: "tied-stop-01",
+        stop_location: "Island Hub A",
+        title: "Tied Stop Alpha",
+        body: "First tied stop.",
+        media_id: null,
+        media: null,
+        sort_order: 0,
+        active: true,
+        created_at: "2026-12-08T00:00:00Z",
+        updated_at: "2026-12-08T00:00:00Z",
+      },
+      {
+        id: 11,
+        year_label: "1980",
+        era_slug: "tied-stop-02",
+        stop_location: "Island Hub B",
+        title: "Tied Stop Beta",
+        body: "Second tied stop.",
+        media_id: null,
+        media: null,
+        sort_order: 0,
+        active: true,
+        created_at: "2026-12-08T00:00:00Z",
+        updated_at: "2026-12-08T00:00:00Z",
+      },
+    ];
+
+    const api = createMockApi({
+      listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: tiedMilestones }),
+      updateHistoryMilestone: vi.fn().mockImplementation(async (id, payload) => {
+        const base = tiedMilestones.find((m) => m.id === id)!;
+        return { history_milestone: { ...base, ...payload } };
+      }),
+    });
+
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="super-admin@example.test"
+        api={api}
+        onSignOut={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "History Timeline" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "History Timeline" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Tied Stop Beta")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Move Tied Stop Beta earlier" }));
+    await waitFor(() => {
+      expect(api.updateHistoryMilestone).toHaveBeenCalledWith(11, { sort_order: 10 });
+      expect(api.updateHistoryMilestone).toHaveBeenCalledWith(10, { sort_order: 20 });
     });
   });
 });

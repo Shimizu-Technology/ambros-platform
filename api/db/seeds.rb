@@ -130,6 +130,48 @@ SYNTHETIC_PICKUP_STORES.each do |attrs|
   end
 end
 
+SYNTHETIC_HISTORY_MILESTONES = [
+  {
+    year_label: "1950",
+    era_slug: "synthetic-stop-01",
+    stop_location: "Island Hub A",
+    title: "Synthetic Founding Stop (Structural Fixture)",
+    body: "Synthetic structural placeholder milestone for local development and CI testing. Production heritage stories load strictly from the private seed bundle or admin portal.",
+    sort_order: 10
+  },
+  {
+    year_label: "1980",
+    era_slug: "synthetic-stop-02",
+    stop_location: "Island Hub B",
+    title: "Synthetic Regional Stop (Structural Fixture)",
+    body: "Synthetic structural placeholder milestone verifying multi-island route navigation and timeline layout in local development and CI.",
+    sort_order: 20
+  },
+  {
+    year_label: "2020",
+    era_slug: "synthetic-stop-03",
+    stop_location: "Island Hub C",
+    title: "Synthetic Modern Stop (Structural Fixture)",
+    body: "Synthetic structural placeholder milestone verifying modern route playback and optional open-corporate media attachment in local development and CI.",
+    sort_order: 30
+  }
+].freeze
+
+SYNTHETIC_HISTORY_MILESTONES.each do |attrs|
+  milestone = HistoryMilestone.find_or_initialize_by(era_slug: attrs[:era_slug])
+  next unless milestone.new_record?
+
+  milestone.assign_attributes(
+    year_label: attrs[:year_label],
+    stop_location: attrs[:stop_location],
+    title: attrs[:title],
+    body: attrs[:body],
+    sort_order: attrs[:sort_order],
+    active: true
+  )
+  milestone.save!
+end
+
 if Rails.env.development? && PlatformMode.current == "development"
   dev_admin = StaffUser.find_or_create_by!(email: "dev-admin@example.test") do |user|
     user.full_name = "Synthetic Dev Admin"

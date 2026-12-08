@@ -1,0 +1,170 @@
+module Api
+  module V1
+    module Admin
+      class HistoryMilestonesController < BaseController
+        before_action :require_history_access!
+        before_action :set_milestone, only: %i[update destroy]
+
+        def index
+          milestones = HistoryMilestone.admin_ordered
+
+          render json: {
+            history_milestones: milestones.map { |milestone| serialize_milestone(milestone) }
+          }
+        end
+
+        def create
+          milestone = nil
+          ActiveRecord::Base.transaction do
+            milestone = HistoryMilestone.create!(milestone_params)
+
+            AuditLog.record!(
+              actor: current_staff_user,
+              action: "history_milestone.created",
+              target_type: "HistoryMilestone",
+              target_id: milestone.id,
+              metadata: {
+                era_slug: milestone.era_slug,
+                year_label: milestone.year_label,
+                sort_order: milestone.sort_order,
+                active: milestone.active,
+                media_id: milestone.media_id
+              },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { history_milestone: serialize_milestone(milestone) }, status: :created
+        rescue ActiveRecord::RecordInvalid => e
+          render_validation_error(e.record)
+        rescue ActiveRecord::RecordNotUnique
+          render_duplicate_slug_error
+        end
+
+        def update
+          ActiveRecord::Base.transaction do
+            @milestone.assign_attributes(milestone_params)
+            changed_fields = @milestone.changed.sort
+            @milestone.save!
+
+            AuditLog.record!(
+              actor: current_staff_user,
+              action: "history_milestone.updated",
+              target_type: "HistoryMilestone",
+              target_id: @milestone.id,
+              metadata: {
+                updated_fields: changed_fields,
+                era_slug: @milestone.era_slug,
+                sort_order: @milestone.sort_order,
+                active: @milestone.active,
+                media_id: @milestone.media_id
+              },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { history_milestone: serialize_milestone(@milestone) }
+        rescue ActiveRecord::RecordInvalid => e
+          render_validation_error(e.record)
+        rescue ActiveRecord::RecordNotUnique
+          render_duplicate_slug_error
+        end
+
+        def destroy
+          deleted_id = @milestone.id
+          deleted_slug = @milestone.era_slug
+          deleted_year = @milestone.year_label
+
+          ActiveRecord::Base.transaction do
+            @milestone.destroy!
+
+            AuditLog.record!(
+              actor: current_staff_user,
+              action: "history_milestone.deleted",
+              target_type: "HistoryMilestone",
+              target_id: deleted_id,
+              metadata: {
+                era_slug: deleted_slug,
+                year_label: deleted_year
+              },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { deleted: true, id: deleted_id }
+        end
+
+        private
+
+        def require_history_access!
+          return if current_ability.manage_history_milestones?
+
+          render_auth_error(
+            :forbidden,
+            error: "forbidden",
+            code: "insufficient_role",
+            message: "Super Admin or Marketing access is required to manage history milestones."
+          )
+        end
+
+        def set_milestone
+          @milestone = HistoryMilestone.includes(:media).find(params[:id])
+        rescue ActiveRecord::RecordNotFound
+          render json: {
+            error: "not_found",
+            code: "history_milestone_not_found",
+            message: "History milestone not found."
+          }, status: :not_found
+        end
+
+        def milestone_params
+          source = params[:history_milestone].is_a?(ActionController::Parameters) ? params[:history_milestone] : params
+          source.permit(
+            :year_label,
+            :era_slug,
+            :stop_location,
+            :title,
+            :body,
+            :media_id,
+            :sort_order,
+            :active
+          )
+        end
+
+        def serialize_milestone(milestone)
+          {
+            id: milestone.id,
+            year_label: milestone.year_label,
+            era_slug: milestone.era_slug,
+            stop_location: milestone.stop_location,
+            title: milestone.title,
+            body: milestone.body,
+            media_id: milestone.media_id,
+            media: milestone.media&.public_payload(for_open_corporate: true),
+            sort_order: milestone.sort_order,
+            active: milestone.active,
+            created_at: milestone.created_at.iso8601,
+            updated_at: milestone.updated_at.iso8601
+          }
+        end
+
+        def render_validation_error(record)
+          render json: {
+            error: "validation_failed",
+            code: "validation_failed",
+            message: record.errors.full_messages.to_sentence,
+            details: record.errors.messages
+          }, status: :unprocessable_content
+        end
+
+        def render_duplicate_slug_error
+          render json: {
+            error: "validation_failed",
+            code: "duplicate_record",
+            message: "A history milestone with that era_slug already exists."
+          }, status: :unprocessable_content
+        end
+      end
+    end
+  end
+end

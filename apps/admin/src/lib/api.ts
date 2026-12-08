@@ -5,6 +5,10 @@ import type {
   AdminBranch,
   AdminBranchesResponse,
   AdminBranchUpdateInput,
+  AdminHistoryMilestone,
+  AdminHistoryMilestoneInput,
+  AdminHistoryMilestonesResponse,
+  AdminMediaAssetsResponse,
   AdminMeResponse,
   AdminSiteSettings,
   AdminSiteSettingsUpdateInput,
@@ -71,6 +75,18 @@ export interface AdminApiClient {
     payload: Partial<AdminAnnouncementInput>,
   ) => Promise<{ announcement: AdminAnnouncement }>;
   deleteAnnouncement: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listHistoryMilestones: () => Promise<AdminHistoryMilestonesResponse>;
+  listMediaAssets: (options?: {
+    eligibleFor?: "open_corporate";
+  }) => Promise<AdminMediaAssetsResponse>;
+  createHistoryMilestone: (
+    payload: AdminHistoryMilestoneInput,
+  ) => Promise<{ history_milestone: AdminHistoryMilestone }>;
+  updateHistoryMilestone: (
+    id: number,
+    payload: AdminHistoryMilestoneInput,
+  ) => Promise<{ history_milestone: AdminHistoryMilestone }>;
+  deleteHistoryMilestone: (id: number) => Promise<{ deleted: boolean; id: number }>;
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -192,6 +208,31 @@ export function createAdminApiClient(
       }),
     deleteAnnouncement: (id) =>
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/announcements/${id}`, {
+        method: "DELETE",
+      }),
+    listHistoryMilestones: () =>
+      request<AdminHistoryMilestonesResponse>("/api/v1/admin/history_milestones"),
+    listMediaAssets: (options) => {
+      const query = options?.eligibleFor
+        ? `?eligible_for=${encodeURIComponent(options.eligibleFor)}`
+        : "";
+      return request<AdminMediaAssetsResponse>(`/api/v1/admin/media_assets${query}`);
+    },
+    createHistoryMilestone: (payload) =>
+      request<{ history_milestone: AdminHistoryMilestone }>("/api/v1/admin/history_milestones", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    updateHistoryMilestone: (id, payload) =>
+      request<{ history_milestone: AdminHistoryMilestone }>(
+        `/api/v1/admin/history_milestones/${id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        },
+      ),
+    deleteHistoryMilestone: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/history_milestones/${id}`, {
         method: "DELETE",
       }),
   };

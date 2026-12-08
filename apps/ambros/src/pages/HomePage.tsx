@@ -4,10 +4,13 @@ import { ArrowUpRight, Compass, ShieldCheck } from "lucide-react";
 import { CURRENT_GUAM_PALETTE } from "@ambros/ui-tokens";
 import { resolveCurrentGuamTarget, type PublicSiteSettings } from "../lib/siteSettings";
 import { CurrentGuamWordmark } from "../components/BrandMarks";
+import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import { ThenNowSplit } from "../components/ThenNowSplit";
 
 interface HomePageProps {
   siteSettings: PublicSiteSettings;
+  apiBaseUrl?: string;
+  skipRemoteFetch?: boolean;
   currentGuamUrlOverride?: string | null;
   reducedMotionOverride?: boolean;
 }
@@ -104,6 +107,8 @@ const OCEANIA_TERRITORIES = [
 
 export function HomePage({
   siteSettings,
+  apiBaseUrl,
+  skipRemoteFetch,
   currentGuamUrlOverride,
   reducedMotionOverride,
 }: HomePageProps) {
@@ -262,6 +267,15 @@ export function HomePage({
                 </Link>
               </div>
             </div>
+          </div>
+
+          <div className="mb-12 sm:mb-16">
+            <HeritageRoadTimeline
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              reducedMotionOverride={reducedMotionOverride}
+              headingLevel="h3"
+            />
           </div>
 
           <div

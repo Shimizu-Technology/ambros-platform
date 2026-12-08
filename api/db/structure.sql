@@ -212,6 +212,44 @@ ALTER SEQUENCE public.branches_id_seq OWNED BY public.branches.id;
 
 
 --
+-- Name: history_milestones; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.history_milestones (
+    id bigint NOT NULL,
+    year_label character varying NOT NULL,
+    era_slug character varying NOT NULL,
+    stop_location character varying NOT NULL,
+    title character varying NOT NULL,
+    body text NOT NULL,
+    media_id bigint,
+    sort_order integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: history_milestones_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.history_milestones_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: history_milestones_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.history_milestones_id_seq OWNED BY public.history_milestones.id;
+
+
+--
 -- Name: media_assets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -513,6 +551,13 @@ ALTER TABLE ONLY public.branches ALTER COLUMN id SET DEFAULT nextval('public.bra
 
 
 --
+-- Name: history_milestones id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.history_milestones ALTER COLUMN id SET DEFAULT nextval('public.history_milestones_id_seq'::regclass);
+
+
+--
 -- Name: media_assets id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -591,6 +636,14 @@ ALTER TABLE ONLY public.audit_logs
 
 ALTER TABLE ONLY public.branches
     ADD CONSTRAINT branches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: history_milestones history_milestones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.history_milestones
+    ADD CONSTRAINT history_milestones_pkey PRIMARY KEY (id);
 
 
 --
@@ -732,6 +785,27 @@ CREATE INDEX index_branches_on_hero_media_id ON public.branches USING btree (her
 --
 
 CREATE UNIQUE INDEX index_branches_on_slug ON public.branches USING btree (slug);
+
+
+--
+-- Name: index_history_milestones_on_active_and_sort_order_and_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_history_milestones_on_active_and_sort_order_and_id ON public.history_milestones USING btree (active, sort_order, id);
+
+
+--
+-- Name: index_history_milestones_on_era_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_history_milestones_on_era_slug ON public.history_milestones USING btree (era_slug);
+
+
+--
+-- Name: index_history_milestones_on_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_history_milestones_on_media_id ON public.history_milestones USING btree (media_id);
 
 
 --
@@ -958,6 +1032,14 @@ ALTER TABLE ONLY public.site_settings
 
 
 --
+-- Name: history_milestones fk_rails_9635354aaa; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.history_milestones
+    ADD CONSTRAINT fk_rails_9635354aaa FOREIGN KEY (media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
 -- Name: announcements fk_rails_c184487f3f; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -997,6 +1079,7 @@ SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261209000005'),
+('20261209000003'),
 ('20261209000002'),
 ('20261209000001'),
 ('20261208000004'),

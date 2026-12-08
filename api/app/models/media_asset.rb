@@ -21,6 +21,16 @@ class MediaAsset < ApplicationRecord
   validate :refuse_alcohol_or_tobacco_in_open_corporate
   validate :refuse_invalidating_attached_open_hero_slots, on: :update
 
+  scope :open_corporate_eligible, lambda { |mode: PlatformMode.current|
+    relation = where(usage_scope: OPEN_CORPORATE_HERO_SCOPES, depicts_alcohol_or_tobacco: false)
+    if mode.to_s == "production"
+      relation = relation
+        .where.not(license_status: UNSERVEABLE_PRODUCTION_LICENSE_STATUSES)
+        .where(needs_supplier_clearance: false)
+    end
+    relation
+  }
+
   def open_corporate_hero_eligible?
     OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope) && !depicts_alcohol_or_tobacco?
   end
@@ -118,20 +128,29 @@ class MediaAsset < ApplicationRecord
   def refuse_invalidating_attached_open_hero_slots
     return unless persisted?
 
-    attached_to_open_slot = SiteSetting.where(hero_then_media_id: id).or(SiteSetting.where(hero_now_media_id: id)).exists? ||
-                            Branch.where(crest_media_id: id).or(Branch.where(hero_media_id: id)).exists?
-    return unless attached_to_open_slot
+    attached_to_hero = SiteSetting.where(hero_then_media_id: id).or(SiteSetting.where(hero_now_media_id: id)).exists?
+    attached_to_branch = Branch.where(crest_media_id: id).or(Branch.where(hero_media_id: id)).exists?
+    attached_to_history = HistoryMilestone.where(media_id: id).exists?
+    return unless attached_to_hero || attached_to_branch || attached_to_history
+
+    slot_label = if attached_to_hero
+                   "an open corporate hero slot"
+    elsif attached_to_branch
+                   "an open corporate branch slot"
+    else
+                   "an open corporate history milestone"
+    end
 
     unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
-      errors.add(:usage_scope, "cannot be changed to a non-open scope while attached to an open corporate hero slot")
+      errors.add(:usage_scope, "cannot be changed to a non-open scope while attached to #{slot_label}")
     end
 
     if depicts_alcohol_or_tobacco?
-      errors.add(:depicts_alcohol_or_tobacco, "cannot be set to true while attached to an open corporate hero slot")
+      errors.add(:depicts_alcohol_or_tobacco, "cannot be set to true while attached to #{slot_label}")
     end
 
     unless serveable_in_current_mode?
-      errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to an open corporate hero slot")
+      errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to #{slot_label}")
     end
   end
 end

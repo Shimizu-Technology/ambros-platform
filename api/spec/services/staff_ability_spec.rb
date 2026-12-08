@@ -49,16 +49,18 @@ RSpec.describe StaffAbility do
     expect(ability.manage_announcements?).to be(true)
     expect(ability.manage_global_announcements?).to be(true)
     expect(ability.manage_announcements?(branch_id: nil)).to be(true)
+    expect(ability.manage_history_milestones?).to be(true)
     expect(ability.view_audit_logs?).to be(true)
     expect(ability.downgrade_age_gate_21?).to be(true)
     expect(ability.view_applications?(branch_id: guam.id)).to be(true)
     expect(ability.fulfill_redemptions?(pickup_store_id: store_a.id)).to be(true)
-    expect(ability.permitted_sections).to include("site_settings", "staff", "audit_logs", "branches", "announcements")
+    expect(ability.permitted_sections).to include("site_settings", "staff", "audit_logs", "branches", "announcements", "history")
   end
 
-  it "grants marketing media asset and announcement access but forbids branch profiles and site_settings" do
+  it "grants marketing media asset, history, and announcement access but forbids branch profiles and site_settings" do
     ability = described_class.new(build_user_with_role(role: "marketing"))
     expect(ability.manage_media_assets?).to be(true)
+    expect(ability.manage_history_milestones?).to be(true)
     expect(ability.manage_branches?).to be(false)
     expect(ability.manage_all_branches?).to be(false)
     expect(ability.manage_branch?(guam.id)).to be(false)
@@ -67,7 +69,7 @@ RSpec.describe StaffAbility do
     expect(ability.manage_announcements?(branch_id: nil)).to be(true)
     expect(ability.manage_announcements?(branch_id: guam.id)).to be(true)
     expect(ability.manage_site_settings?).to be(false)
-    expect(ability.permitted_sections).to include("announcements")
+    expect(ability.permitted_sections).to include("announcements", "history")
     expect(ability.permitted_sections).not_to include("branches", "site_settings")
   end
 
