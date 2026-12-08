@@ -55,187 +55,78 @@ export interface PublicBranch {
   announcements: PublicAnnouncement[];
 }
 
-export const DEFAULT_OCEANIA_BRANCHES: PublicBranch[] = [
-  {
-    id: 1,
-    slug: "guam-hq",
-    name: "Ambros Inc. · Guam Headquarters",
-    territory_code: "GU",
-    timezone: "Pacific/Guam",
-    address: "Harmon Industrial Park, Tamuning, GU 96913",
-    map_url: "https://maps.google.com/?q=Harmon+Industrial+Park+Guam",
-    phone: "+1 (671) 000-1949",
-    contact_email: "guam-desk@example.test",
-    hours_json: {
-      warehouse: [
-        { days: "Mon – Fri", hours: "7:30 AM – 4:30 PM ChST" },
-        { days: "Saturday", hours: "8:00 AM – 12:00 PM ChST (Will-Call)" },
-        { days: "Sunday", hours: "Closed" },
-      ],
-      office: [
-        { days: "Mon – Fri", hours: "8:00 AM – 5:00 PM ChST" },
-        { days: "Sat – Sun", hours: "Closed" },
-      ],
-    },
-    external_consumer_url: null,
-    external_consumer_label: null,
-    crest_media: null,
-    hero_media: null,
-    description:
-      "60,000 sq ft regional headquarters and main Pacific distribution center serving Guam, the Federated States of Micronesia, and the Marshall Islands.",
-    sort_order: 1,
-    service_markets: [
-      {
-        id: 1,
-        slug: "fsm-yap",
-        name: "Yap",
-        region_group: "fsm",
-        description:
-          "Export consolidation and ocean-freight wholesale distribution from Guam HQ to Yap State.",
-        sort_order: 1,
-      },
-      {
-        id: 2,
-        slug: "fsm-chuuk",
-        name: "Chuuk",
-        region_group: "fsm",
-        description:
-          "Scheduled container and wholesale fulfillment serving Weno and Chuuk State retailers.",
-        sort_order: 2,
-      },
-      {
-        id: 3,
-        slug: "fsm-pohnpei",
-        name: "Pohnpei",
-        region_group: "fsm",
-        description:
-          "Beverage, grocery, and commercial supply distribution supporting Kolonia and Pohnpei State.",
-        sort_order: 3,
-      },
-      {
-        id: 4,
-        slug: "fsm-kosrae",
-        name: "Kosrae",
-        region_group: "fsm",
-        description:
-          "Export wholesale fulfillment coordinated through Guam Headquarters for Kosrae State.",
-        sort_order: 4,
-      },
-      {
-        id: 5,
-        slug: "rmi-majuro-kwajalein",
-        name: "Majuro / Kwajalein",
-        region_group: "marshall_islands",
-        description:
-          "Direct Pacific export logistics serving Majuro Atoll and Kwajalein in the Republic of the Marshall Islands.",
-        sort_order: 5,
-      },
-    ],
-    announcements: [],
-  },
-  {
-    id: 2,
-    slug: "saipan-marpac",
-    name: "MarPac Inc. · Saipan",
-    territory_code: "MP",
-    timezone: "Pacific/Guam",
-    address: "Lower Base Industrial Area, Saipan, MP 96950",
-    map_url: "https://maps.google.com/?q=Lower+Base+Saipan+MP",
-    phone: "+1 (670) 000-1974",
-    contact_email: "saipan-desk@example.test",
-    hours_json: {
-      warehouse: [
-        { days: "Mon – Fri", hours: "7:30 AM – 4:30 PM ChST" },
-        { days: "Sat – Sun", hours: "Closed" },
-      ],
-      office: [
-        { days: "Mon – Fri", hours: "8:00 AM – 5:00 PM ChST" },
-        { days: "Sat – Sun", hours: "Closed" },
-      ],
-    },
-    external_consumer_url: "https://currentcnmi.com",
-    external_consumer_label: "Visit Current CNMI",
-    crest_media: null,
-    hero_media: null,
-    description:
-      "Established in 1974 to serve Saipan, Tinian, and Rota with dedicated warehouse logistics and local island delivery.",
-    sort_order: 2,
-    service_markets: [],
-    announcements: [],
-  },
-  {
-    id: 3,
-    slug: "palau-shimbros",
-    name: "Shimbros International · Palau",
-    territory_code: "PW",
-    timezone: "Pacific/Palau",
-    address: "Malakal Commercial Port Road, Koror, PW 96940",
-    map_url: "https://maps.google.com/?q=Koror+Palau",
-    phone: "+680 000-1990",
-    contact_email: "palau-desk@example.test",
-    hours_json: {
-      warehouse: [
-        { days: "Mon – Fri", hours: "8:00 AM – 4:30 PM PWT" },
-        { days: "Sat – Sun", hours: "Closed" },
-      ],
-      office: [
-        { days: "Mon – Fri", hours: "8:00 AM – 5:00 PM PWT" },
-        { days: "Sat – Sun", hours: "Closed" },
-      ],
-    },
-    external_consumer_url: null,
-    external_consumer_label: null,
-    crest_media: null,
-    hero_media: null,
-    description:
-      "Serving Koror and the Republic of Palau since 1990 with chilled beverage, consumer goods, and hospitality distribution.",
-    sort_order: 3,
-    service_markets: [],
-    announcements: [],
-  },
-  {
-    id: 4,
-    slug: "american-samoa-sopac",
-    name: "South Pacific Distributors · American Samoa",
-    territory_code: "AS",
-    timezone: "Pacific/Pago_Pago",
-    address: "Tafuna Industrial Park, Pago Pago, AS 96799",
-    map_url: "https://maps.google.com/?q=Tafuna+Pago+Pago+American+Samoa",
-    phone: "+1 (684) 000-2014",
-    contact_email: "samoa-desk@example.test",
-    hours_json: {
-      warehouse: [
-        { days: "Mon – Fri", hours: "7:30 AM – 4:00 PM SST" },
-        { days: "Sat – Sun", hours: "Closed" },
-      ],
-      office: [
-        { days: "Mon – Fri", hours: "8:00 AM – 4:30 PM SST" },
-        { days: "Sat – Sun", hours: "Closed" },
-      ],
-    },
-    external_consumer_url: null,
-    external_consumer_label: null,
-    crest_media: null,
-    hero_media: null,
-    description:
-      "Serving Tutuila and the Manu'a Islands from Tafuna Industrial Park in Samoa Standard Time (UTC-11).",
-    sort_order: 4,
-    service_markets: [],
-    announcements: [],
-  },
-];
+export type FetchPublicBranchesResult =
+  { status: "ok"; branches: PublicBranch[] } | { status: "error"; message: string };
+
+export type FetchPublicBranchResult =
+  | { status: "ok"; branch: PublicBranch }
+  | { status: "not_found" }
+  | { status: "error"; message: string };
+
+export const BRANCH_HOURS_UNAVAILABLE_MESSAGE = "Branch hours are unavailable right now.";
+
+export const OCEANIA_HUB_LINKS = [
+  { slug: "guam-hq", label: "Guam" },
+  { slug: "saipan-marpac", label: "Saipan" },
+  { slug: "palau-shimbros", label: "Palau" },
+  { slug: "american-samoa-sopac", label: "American Samoa" },
+] as const;
+
+const DUMMY_ORIGIN = "https://ambros.invalid";
+
+function hasUnsafeUrlChars(url: string): boolean {
+  for (let i = 0; i < url.length; i += 1) {
+    const code = url.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f || code === 0x5c) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isSafeAnnouncementRelativePath(url: string): boolean {
+  if (!url || hasUnsafeUrlChars(url)) return false;
+  if (!url.startsWith("/") || url.startsWith("//")) return false;
+  try {
+    const resolved = new URL(url, DUMMY_ORIGIN);
+    return resolved.origin === DUMMY_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeAnnouncementHttpsUrl(url: string): boolean {
+  if (!url || hasUnsafeUrlChars(url)) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeHoursRows(value: unknown): HoursRow[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (row): row is HoursRow =>
+      Boolean(row) &&
+      typeof row === "object" &&
+      typeof (row as Record<string, unknown>).days === "string" &&
+      typeof (row as Record<string, unknown>).hours === "string",
+  );
+}
 
 export function isAnnouncementCurrentlyLive(
   announcement: PublicAnnouncement,
   now: Date = new Date(),
 ): boolean {
   const startsAt = Date.parse(announcement.starts_at);
-  if (!Number.isNaN(startsAt) && startsAt > now.getTime()) {
+  if (Number.isNaN(startsAt) || startsAt > now.getTime()) {
     return false;
   }
-  if (announcement.ends_at) {
+  if (announcement.ends_at !== null && announcement.ends_at !== undefined) {
     const endsAt = Date.parse(announcement.ends_at);
-    if (!Number.isNaN(endsAt) && endsAt <= now.getTime()) {
+    if (Number.isNaN(endsAt) || endsAt <= now.getTime()) {
       return false;
     }
   }
@@ -282,9 +173,9 @@ export function formatBranchLocalClock(
 export async function fetchPublicBranches(
   baseUrl: string = getPublicApiBaseUrl(),
   signal?: AbortSignal,
-): Promise<PublicBranch[]> {
+): Promise<FetchPublicBranchesResult> {
   if (!baseUrl) {
-    return DEFAULT_OCEANIA_BRANCHES;
+    return { status: "error", message: BRANCH_HOURS_UNAVAILABLE_MESSAGE };
   }
 
   try {
@@ -293,16 +184,16 @@ export async function fetchPublicBranches(
       signal,
     });
     if (!response.ok) {
-      return DEFAULT_OCEANIA_BRANCHES;
+      return { status: "error", message: BRANCH_HOURS_UNAVAILABLE_MESSAGE };
     }
 
     const payload = (await response.json()) as { branches?: PublicBranch[] };
-    if (!Array.isArray(payload?.branches) || payload.branches.length === 0) {
-      return DEFAULT_OCEANIA_BRANCHES;
+    if (!Array.isArray(payload?.branches)) {
+      return { status: "error", message: BRANCH_HOURS_UNAVAILABLE_MESSAGE };
     }
-    return payload.branches;
+    return { status: "ok", branches: payload.branches };
   } catch {
-    return DEFAULT_OCEANIA_BRANCHES;
+    return { status: "error", message: BRANCH_HOURS_UNAVAILABLE_MESSAGE };
   }
 }
 
@@ -310,12 +201,10 @@ export async function fetchPublicBranch(
   slug: string,
   baseUrl: string = getPublicApiBaseUrl(),
   signal?: AbortSignal,
-): Promise<PublicBranch | null> {
+): Promise<FetchPublicBranchResult> {
   const normalizedSlug = slug.trim().toLowerCase();
-  const fallback = DEFAULT_OCEANIA_BRANCHES.find((b) => b.slug === normalizedSlug) ?? null;
-
   if (!baseUrl) {
-    return fallback;
+    return { status: "error", message: BRANCH_HOURS_UNAVAILABLE_MESSAGE };
   }
 
   try {
@@ -328,16 +217,19 @@ export async function fetchPublicBranch(
     );
 
     if (response.status === 404) {
-      return null;
+      return { status: "not_found" };
     }
     if (!response.ok) {
-      return fallback;
+      return { status: "error", message: BRANCH_HOURS_UNAVAILABLE_MESSAGE };
     }
 
     const payload = (await response.json()) as { branch?: PublicBranch };
-    return payload?.branch ?? fallback;
+    if (!payload?.branch) {
+      return { status: "error", message: BRANCH_HOURS_UNAVAILABLE_MESSAGE };
+    }
+    return { status: "ok", branch: payload.branch };
   } catch {
-    return fallback;
+    return { status: "error", message: BRANCH_HOURS_UNAVAILABLE_MESSAGE };
   }
 }
 

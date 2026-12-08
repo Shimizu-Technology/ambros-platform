@@ -4,6 +4,8 @@ import { ArrowUpRight, Megaphone, X } from "lucide-react";
 import {
   fetchPublicAnnouncements,
   isAnnouncementCurrentlyLive,
+  isSafeAnnouncementHttpsUrl,
+  isSafeAnnouncementRelativePath,
   type PublicAnnouncement,
 } from "../lib/oceania";
 
@@ -14,19 +16,6 @@ interface AnnouncementBannerProps {
   branchSlug?: string | null;
   skipRemoteFetch?: boolean;
   initialAnnouncements?: PublicAnnouncement[];
-}
-
-function isSafeRelativePath(url: string): boolean {
-  return url.startsWith("/") && !url.startsWith("//");
-}
-
-function isSafeHttpsUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 export function AnnouncementBanner({
@@ -92,14 +81,14 @@ export function AnnouncementBanner({
             <strong className="font-semibold text-white">{primary.title}:</strong>{" "}
             <span className="text-white/95">{primary.body}</span>
             {primary.cta_url &&
-              (isSafeRelativePath(primary.cta_url) ? (
+              (isSafeAnnouncementRelativePath(primary.cta_url) ? (
                 <Link
                   to={primary.cta_url}
                   className="ml-2 inline-flex items-center gap-1 font-semibold text-white underline underline-offset-4 hover:text-white/90"
                 >
                   <span>{primary.cta_label || "Learn more"}</span>
                 </Link>
-              ) : isSafeHttpsUrl(primary.cta_url) ? (
+              ) : isSafeAnnouncementHttpsUrl(primary.cta_url) ? (
                 <a
                   href={primary.cta_url}
                   target="_blank"

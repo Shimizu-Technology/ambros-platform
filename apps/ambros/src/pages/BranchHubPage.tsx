@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   Clock,
   Globe,
@@ -11,9 +12,12 @@ import {
   Phone,
 } from "lucide-react";
 import {
-  DEFAULT_OCEANIA_BRANCHES,
+  BRANCH_HOURS_UNAVAILABLE_MESSAGE,
+  OCEANIA_HUB_LINKS,
   fetchPublicBranch,
   formatBranchLocalClock,
+  isSafeAnnouncementHttpsUrl,
+  normalizeHoursRows,
   type HoursRow,
   type PublicBranch,
 } from "../lib/oceania";
@@ -23,6 +27,12 @@ interface BranchHubPageProps {
   skipRemoteFetch?: boolean;
   initialBranch?: PublicBranch | null;
 }
+
+type BranchState =
+  | { status: "loading" }
+  | { status: "ready"; branch: PublicBranch }
+  | { status: "not_found" }
+  | { status: "error"; message: string };
 
 function ScheduleCard({ title, rows }: { title: string; rows: HoursRow[] }) {
   return (
@@ -59,13 +69,19 @@ export function BranchHubPage({
   const { slug = "" } = useParams<{ slug: string }>();
   const normalizedSlug = slug.trim().toLowerCase();
 
-  const resolvedFallback =
-    initialBranch !== undefined
-      ? initialBranch
-      : (DEFAULT_OCEANIA_BRANCHES.find((b) => b.slug === normalizedSlug) ?? null);
-
-  const [branch, setBranch] = useState<PublicBranch | null>(resolvedFallback);
-  const [loading, setLoading] = useState<boolean>(() => !skipRemoteFetch && Boolean(apiBaseUrl));
+  const [state, setState] = useState<BranchState>(() => {
+    if (initialBranch) {
+      return { status: "ready", branch: initialBranch };
+    }
+    if (initialBranch === null) {
+      return { status: "not_found" };
+    }
+    if (skipRemoteFetch) {
+      return { status: "error", message: BRANCH_HOURS_UNAVAILABLE_MESSAGE };
+    }
+    return { status: "loading" };
+  });
+  const [retryCount, setRetryCount] = useState(0);
   const [now, setNow] = useState<Date>(() => new Date());
 
   useEffect(() => {
@@ -75,23 +91,28 @@ export function BranchHubPage({
 
   useEffect(() => {
     if (skipRemoteFetch) {
-      const nextFallback =
-        initialBranch !== undefined
-          ? initialBranch
-          : (DEFAULT_OCEANIA_BRANCHES.find((b) => b.slug === normalizedSlug) ?? null);
-      setBranch(nextFallback);
-      setLoading(false);
+      if (initialBranch) {
+        setState({ status: "ready", branch: initialBranch });
+      } else if (initialBranch === null) {
+        setState({ status: "not_found" });
+      } else {
+        setState({ status: "error", message: BRANCH_HOURS_UNAVAILABLE_MESSAGE });
+      }
       return;
     }
 
     const controller = new AbortController();
     let active = true;
-    setLoading(true);
+    setState({ status: "loading" });
 
-    void fetchPublicBranch(normalizedSlug, apiBaseUrl, controller.signal).then((loaded) => {
-      if (active) {
-        setBranch(loaded);
-        setLoading(false);
+    void fetchPublicBranch(normalizedSlug, apiBaseUrl, controller.signal).then((result) => {
+      if (!active) return;
+      if (result.status === "ok") {
+        setState({ status: "ready", branch: result.branch });
+      } else if (result.status === "not_found") {
+        setState({ status: "not_found" });
+      } else {
+        setState({ status: "error", message: result.message });
       }
     });
 
@@ -99,11 +120,11 @@ export function BranchHubPage({
       active = false;
       controller.abort();
     };
-  }, [normalizedSlug, apiBaseUrl, skipRemoteFetch, initialBranch]);
+  }, [normalizedSlug, apiBaseUrl, skipRemoteFetch, initialBranch, retryCount]);
 
-  if (loading && !branch) {
+  if (state.status === "loading") {
     return (
-      <div className="bg-white py-12 sm:py-16">
+      <div className="bg-white py-12 sm:py-16" data-testid="branch-loading-state">
         <div className="ambros-wrap max-w-4xl space-y-4">
           <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.16em] text-[#5f5c57]">
             Loading Island Hub…
@@ -115,7 +136,37 @@ export function BranchHubPage({
     );
   }
 
-  if (!branch) {
+  if (state.status === "error") {
+    return (
+      <div className="bg-white py-12 sm:py-16" data-testid="branch-error-state">
+        <div className="ambros-wrap max-w-2xl space-y-5">
+          <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 sm:p-8 space-y-4">
+            <h1 className="ambros-display m-0 text-[clamp(1.8rem,4vw,2.6rem)] font-bold uppercase leading-[0.98] text-[#121212]">
+              {state.message}
+            </h1>
+            <p className="m-0 text-[15.5px] leading-[1.6] text-[#45433f]">
+              We could not load this island hub&apos;s live profile and operating hours right now.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setRetryCount((count) => count + 1)}
+                className="ambros-btn ambros-btn--red h-[42px] px-5 text-[14px]"
+              >
+                Retry
+              </button>
+              <Link to="/oceania" className="ambros-btn ambros-btn--line h-[42px] px-4 text-[14px]">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>All Oceania Hubs</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.status === "not_found") {
     return (
       <div className="bg-white py-12 sm:py-16" data-testid="branch-not-found-state">
         <div className="ambros-wrap max-w-3xl space-y-6">
@@ -134,6 +185,20 @@ export function BranchHubPage({
               island hubs below.
             </p>
           </div>
+
+          <div data-testid="not-found-hub-links" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {OCEANIA_HUB_LINKS.map((hub) => (
+              <Link
+                key={hub.slug}
+                to={`/oceania/${hub.slug}`}
+                className="flex items-center justify-between rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] px-4 py-3 text-[15px] font-semibold text-[#121212] no-underline hover:border-[#121212]"
+              >
+                <span>{hub.label}</span>
+                <ArrowRight className="h-4 w-4 text-[#e22526]" aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
+
           <Link to="/oceania" className="ambros-btn ambros-btn--red">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>View All Oceania Hubs</span>
@@ -143,9 +208,18 @@ export function BranchHubPage({
     );
   }
 
+  const { branch } = state;
   const clock = formatBranchLocalClock(branch.timezone, now);
-  const warehouseRows = branch.hours_json?.warehouse ?? [];
-  const officeRows = branch.hours_json?.office ?? [];
+  const warehouseRows = normalizeHoursRows(branch.hours_json?.warehouse);
+  const officeRows = normalizeHoursRows(branch.hours_json?.office);
+  const announcements = Array.isArray(branch.announcements) ? branch.announcements : [];
+  const serviceMarkets = Array.isArray(branch.service_markets) ? branch.service_markets : [];
+  const safeMapUrl =
+    branch.map_url && isSafeAnnouncementHttpsUrl(branch.map_url) ? branch.map_url : null;
+  const safeExternalUrl =
+    branch.external_consumer_url && isSafeAnnouncementHttpsUrl(branch.external_consumer_url)
+      ? branch.external_consumer_url
+      : null;
 
   return (
     <div className="bg-white" data-testid={`branch-hub-${branch.slug}`}>
@@ -163,6 +237,14 @@ export function BranchHubPage({
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-3xl space-y-3">
               <div className="flex flex-wrap items-center gap-2.5">
+                {branch.crest_media?.url && (
+                  <img
+                    src={branch.crest_media.url}
+                    alt={branch.crest_media.alt_text || `${branch.name} crest`}
+                    data-testid="branch-crest-media"
+                    className="h-10 w-10 rounded-[2px] bg-white object-contain p-1"
+                  />
+                )}
                 <span
                   className="ambros-display rounded-[2px] px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.16em] text-white"
                   style={{ backgroundColor: "var(--ambros-crimson)" }}
@@ -205,6 +287,17 @@ export function BranchHubPage({
               </p>
             </div>
           </div>
+
+          {branch.hero_media?.url && (
+            <div className="overflow-hidden rounded-[2px] border border-white/15 bg-black/40">
+              <img
+                src={branch.hero_media.url}
+                alt={branch.hero_media.alt_text || `${branch.name} facility`}
+                data-testid="branch-hero-media"
+                className="h-56 w-full object-cover sm:h-72"
+              />
+            </div>
+          )}
         </div>
       </section>
 
@@ -216,14 +309,14 @@ export function BranchHubPage({
             <h2 className="ambros-display m-0 text-[18px] font-bold uppercase tracking-[0.12em] text-[#121212]">
               Island Service Alerts
             </h2>
-            {branch.announcements.length === 0 ? (
+            {announcements.length === 0 ? (
               <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] px-5 py-4 text-[14.5px] text-[#45433f]">
                 All warehouse and delivery operations are running on their regular schedule. No
                 special island alerts are active right now.
               </div>
             ) : (
               <div className="space-y-3">
-                {branch.announcements.map((item) => (
+                {announcements.map((item) => (
                   <div
                     key={item.id}
                     className="rounded-[2px] border-l-4 border-[#e22526] bg-[#f6f5f2] p-5 space-y-1.5"
@@ -275,9 +368,9 @@ export function BranchHubPage({
               </dl>
 
               <div className="flex flex-wrap gap-2.5 pt-2">
-                {branch.map_url && (
+                {safeMapUrl && (
                   <a
-                    href={branch.map_url}
+                    href={safeMapUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="ambros-btn ambros-btn--line h-[40px] px-3.5 text-[13.5px]"
@@ -296,38 +389,38 @@ export function BranchHubPage({
             </div>
           </div>
 
-          {/* Respectful External Consumer Site Card (e.g. MarPac Saipan -> currentcnmi.com) */}
-          {branch.external_consumer_url && (
+          {/* Respectful External Consumer Site Card */}
+          {safeExternalUrl && (
             <div
               data-testid="branch-external-consumer-card"
               className="flex flex-col items-start justify-between gap-4 rounded-[2px] border border-[#121212]/20 bg-[#f6f5f2] p-6 sm:flex-row sm:items-center"
             >
               <div className="space-y-1">
                 <p className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em] text-[#5f5c57]">
-                  Consumer Events &amp; Local Guide
+                  Local Consumer Site
                 </p>
                 <h2 className="ambros-display m-0 text-[22px] font-bold uppercase text-[#121212]">
                   {branch.external_consumer_label || "Visit Local Consumer Site"}
                 </h2>
                 <p className="m-0 text-[14.5px] text-[#45433f]">
-                  Explore local CNMI consumer promotions and community updates hosted on our partner
-                  consumer website.
+                  Visit the local consumer website for community updates and local information in
+                  this territory.
                 </p>
               </div>
               <a
-                href={branch.external_consumer_url}
+                href={safeExternalUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="ambros-btn ambros-btn--red shrink-0 h-[44px] px-5 text-[14px]"
               >
-                <span>{branch.external_consumer_label || "Visit Current CNMI"}</span>
+                <span>{branch.external_consumer_label || "Visit External Site"}</span>
                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>
           )}
 
           {/* FSM / RMI Service Markets served by this hub */}
-          {branch.service_markets.length > 0 && (
+          {serviceMarkets.length > 0 && (
             <div className="space-y-4">
               <div className="space-y-1">
                 <p
@@ -342,7 +435,7 @@ export function BranchHubPage({
                 </h2>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {branch.service_markets.map((market) => (
+                {serviceMarkets.map((market) => (
                   <div
                     key={market.slug}
                     className="rounded-[2px] border border-[#e4e2dd] bg-white p-4 space-y-1.5"

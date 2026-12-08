@@ -2,7 +2,8 @@ require "uri"
 require "tzinfo"
 
 class Announcement < ApplicationRecord
-  SAFE_RELATIVE_PATH_REGEX = %r{\A/(?!/)}
+  UNSAFE_CTA_URL_CHARS = /[\x00-\x20\x7f\\]/
+  DUMMY_ORIGIN = "https://ambros.invalid".freeze
 
   belongs_to :branch, optional: true
 
@@ -14,6 +15,7 @@ class Announcement < ApplicationRecord
   validates :starts_at, presence: true
   validates :active, inclusion: { in: [ true, false ] }
 
+  validate :validate_branch_exists
   validate :validate_iana_timezone
   validate :validate_ends_at_after_starts_at
   validate :validate_cta_url
@@ -50,6 +52,13 @@ class Announcement < ApplicationRecord
     self.timezone = timezone.to_s.strip.presence || "Pacific/Guam"
   end
 
+  def validate_branch_exists
+    return if branch_id.nil?
+    return if Branch.exists?(id: branch_id)
+
+    errors.add(:branch_id, "must reference an existing Oceania branch")
+  end
+
   def validate_iana_timezone
     return if timezone.blank?
 
@@ -67,13 +76,27 @@ class Announcement < ApplicationRecord
 
   def validate_cta_url
     return if cta_url.blank?
-    return if cta_url.match?(SAFE_RELATIVE_PATH_REGEX)
 
-    uri = URI.parse(cta_url)
-    return if uri.is_a?(URI::HTTPS) && uri.host.present?
+    if cta_url.match?(UNSAFE_CTA_URL_CHARS)
+      errors.add(:cta_url, "must be a relative path starting with / or a valid https:// URL")
+      return
+    end
+
+    if cta_url.start_with?("/")
+      if cta_url.start_with?("//")
+        errors.add(:cta_url, "must be a relative path starting with / or a valid https:// URL")
+        return
+      end
+
+      resolved = URI.join(DUMMY_ORIGIN, cta_url)
+      return if resolved.scheme == "https" && resolved.host == "ambros.invalid"
+    else
+      uri = URI.parse(cta_url)
+      return if uri.is_a?(URI::HTTPS) && uri.host.present?
+    end
 
     errors.add(:cta_url, "must be a relative path starting with / or a valid https:// URL")
-  rescue URI::InvalidURIError
+  rescue URI::InvalidURIError, URI::BadURIError
     errors.add(:cta_url, "must be a relative path starting with / or a valid https:// URL")
   end
 end

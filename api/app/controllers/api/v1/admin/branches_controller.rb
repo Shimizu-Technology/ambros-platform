@@ -2,6 +2,25 @@ module Api
   module V1
     module Admin
       class BranchesController < BaseController
+        OPERATIONAL_BRANCH_FIELDS = %i[
+          address
+          map_url
+          phone
+          contact_email
+          external_consumer_url
+          external_consumer_label
+          crest_media_id
+          hero_media_id
+          description
+        ].freeze
+
+        HQ_BRANCH_FIELDS = %i[
+          name
+          timezone
+          sort_order
+          active
+        ].freeze
+
         before_action :require_branch_access!
 
         def index
@@ -31,17 +50,19 @@ module Api
             changed_fields = branch.changed.sort
             branch.save!
 
-            AuditLog.record!(
-              actor: current_staff_user,
-              action: "branch.updated",
-              target_type: "Branch",
-              target_id: branch.id,
-              metadata: {
-                branch_slug: branch.slug,
-                updated_fields: changed_fields
-              },
-              request_id: request.request_id
-            )
+            if changed_fields.any?
+              AuditLog.record!(
+                actor: current_staff_user,
+                action: "branch.updated",
+                target_type: "Branch",
+                target_id: branch.id,
+                metadata: {
+                  branch_slug: branch.slug,
+                  updated_fields: changed_fields
+                },
+                request_id: request.request_id
+              )
+            end
           end
 
           branch.reload
@@ -93,21 +114,12 @@ module Api
 
         def branch_params
           source = params[:branch].is_a?(ActionController::Parameters) ? params[:branch] : params
-          permitted = source.permit(
-            :name,
-            :timezone,
-            :address,
-            :map_url,
-            :phone,
-            :contact_email,
-            :external_consumer_url,
-            :external_consumer_label,
-            :crest_media_id,
-            :hero_media_id,
-            :description,
-            :sort_order,
-            :active
-          )
+          allowed_fields = if current_ability.super_admin?
+                             OPERATIONAL_BRANCH_FIELDS + HQ_BRANCH_FIELDS
+          else
+                             OPERATIONAL_BRANCH_FIELDS
+          end
+          permitted = source.permit(*allowed_fields)
 
           if source.key?(:hours_json)
             raw_hours = source[:hours_json]

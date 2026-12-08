@@ -1,30 +1,32 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Building2, Clock, Megaphone, Plus, Save, Trash2 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import type { AdminAnnouncement, AdminBranch, AdminMeResponse, HoursRow } from "../types/admin";
+import {
+  formatIsoForDisplayInTimeZone,
+  formatIsoForTimeZoneInput,
+  parseTimeZoneInputToIso,
+} from "../lib/timezone";
+import type {
+  AdminAnnouncement,
+  AdminBranch,
+  AdminBranchUpdateInput,
+  AdminMeResponse,
+  BranchRef,
+  HoursRow,
+} from "../types/admin";
 
 interface BranchesAnnouncementsViewProps {
   api: AdminApiClient;
   me: AdminMeResponse;
+  mode?: "branches_and_announcements" | "announcements_only";
 }
 
-const IANA_TIMEZONE_OPTIONS = ["Pacific/Guam", "Pacific/Palau", "Pacific/Pago_Pago"] as const;
-
-function toDateTimeLocalValue(iso: string | null): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function fromDateTimeLocalValue(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return trimmed;
-  return parsed.toISOString();
-}
+const ISLAND_TIMEZONE_OPTIONS = [
+  "Pacific/Guam",
+  "Pacific/Saipan",
+  "Pacific/Palau",
+  "Pacific/Pago_Pago",
+] as const;
 
 function statusBadgeClasses(status: AdminAnnouncement["status"]): string {
   switch (status) {
@@ -39,8 +41,17 @@ function statusBadgeClasses(status: AdminAnnouncement["status"]): string {
   }
 }
 
-export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsViewProps) {
+export function BranchesAnnouncementsView({
+  api,
+  me,
+  mode = "branches_and_announcements",
+}: BranchesAnnouncementsViewProps) {
+  const canManageBranches =
+    mode !== "announcements_only" && me.permitted_sections.includes("branches");
+  const isSuperAdmin = me.staff_user.roles.some((r) => r.role === "super_admin");
+
   const [branches, setBranches] = useState<AdminBranch[]>([]);
+  const [branchOptions, setBranchOptions] = useState<BranchRef[]>([]);
   const [announcements, setAnnouncements] = useState<AdminAnnouncement[]>([]);
   const [canManageGlobal, setCanManageGlobal] = useState<boolean>(false);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
@@ -67,6 +78,8 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
 
   // Announcement form state
   const [editingAnnouncementId, setEditingAnnouncementId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deletingAnnouncementId, setDeletingAnnouncementId] = useState<number | null>(null);
   const [annTitle, setAnnTitle] = useState("");
   const [annBody, setAnnBody] = useState("");
   const [annCtaLabel, setAnnCtaLabel] = useState("");
@@ -74,7 +87,7 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
   const [annBranchId, setAnnBranchId] = useState<string>("");
   const [annTimezone, setAnnTimezone] = useState("Pacific/Guam");
   const [annStartsAt, setAnnStartsAt] = useState(() =>
-    toDateTimeLocalValue(new Date().toISOString()),
+    formatIsoForTimeZoneInput(new Date().toISOString(), "Pacific/Guam"),
   );
   const [annEndsAt, setAnnEndsAt] = useState("");
   const [annActive, setAnnActive] = useState(true);
@@ -105,39 +118,73 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
     setLoading(true);
     setLoadError(null);
     try {
-      const [branchesRes, announcementsRes] = await Promise.all([
-        api.listBranches(),
-        api.listAnnouncements(),
-      ]);
+      if (canManageBranches) {
+        const [branchesRes, announcementsRes] = await Promise.all([
+          api.listBranches(),
+          api.listAnnouncements(),
+        ]);
 
-      setBranches(branchesRes.branches);
-      setAnnouncements(announcementsRes.announcements);
-      setCanManageGlobal(announcementsRes.can_manage_global);
+        setBranches(branchesRes.branches);
+        setAnnouncements(announcementsRes.announcements);
+        setCanManageGlobal(announcementsRes.can_manage_global);
 
-      const initialBranch = branchesRes.branches[0] ?? null;
-      if (initialBranch) {
-        setSelectedBranchId((prev) => {
-          const existing = branchesRes.branches.find((b) => b.id === prev);
-          const target = existing ?? initialBranch;
-          hydrateBranchForm(target);
-          return target.id;
-        });
+        const resolvedOptions: BranchRef[] =
+          announcementsRes.branches && announcementsRes.branches.length > 0
+            ? announcementsRes.branches
+            : branchesRes.branches.map((b) => ({
+                id: b.id,
+                slug: b.slug,
+                name: b.name,
+                territory_code: b.territory_code,
+                timezone: b.timezone,
+              }));
+        setBranchOptions(resolvedOptions);
 
-        if (!announcementsRes.can_manage_global) {
-          setAnnBranchId(String(initialBranch.id));
-          setAnnTimezone(initialBranch.timezone);
+        const initialBranch = branchesRes.branches[0] ?? null;
+        if (initialBranch) {
+          setSelectedBranchId((prev) => {
+            const existing = branchesRes.branches.find((b) => b.id === prev);
+            const target = existing ?? initialBranch;
+            hydrateBranchForm(target);
+            return target.id;
+          });
+
+          if (!announcementsRes.can_manage_global) {
+            setAnnBranchId(String(initialBranch.id));
+            setAnnTimezone(initialBranch.timezone);
+            setAnnStartsAt(
+              formatIsoForTimeZoneInput(new Date().toISOString(), initialBranch.timezone),
+            );
+          }
+        }
+      } else {
+        const announcementsRes = await api.listAnnouncements();
+        setBranches([]);
+        setAnnouncements(announcementsRes.announcements);
+        setCanManageGlobal(announcementsRes.can_manage_global);
+        const resolvedOptions = announcementsRes.branches ?? [];
+        setBranchOptions(resolvedOptions);
+
+        if (!announcementsRes.can_manage_global && resolvedOptions[0]) {
+          setAnnBranchId(String(resolvedOptions[0].id));
+          setAnnTimezone(resolvedOptions[0].timezone);
+          setAnnStartsAt(
+            formatIsoForTimeZoneInput(new Date().toISOString(), resolvedOptions[0].timezone),
+          );
         }
       }
     } catch (err) {
       setLoadError(
         err instanceof AdminApiError
           ? err.message
-          : "Unable to load Oceania branches and announcements right now.",
+          : canManageBranches
+            ? "Unable to load Oceania branches and announcements right now."
+            : "Unable to load announcements right now.",
       );
     } finally {
       setLoading(false);
     }
-  }, [api, hydrateBranchForm]);
+  }, [api, canManageBranches, hydrateBranchForm]);
 
   useEffect(() => {
     void loadData();
@@ -149,6 +196,28 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
   function handleSelectBranch(branch: AdminBranch) {
     setSelectedBranchId(branch.id);
     hydrateBranchForm(branch);
+  }
+
+  function handleChangeAnnouncementTimezone(nextTz: string) {
+    const prevTz = annTimezone;
+    const startsIso = parseTimeZoneInputToIso(annStartsAt, prevTz);
+    const endsIso = parseTimeZoneInputToIso(annEndsAt, prevTz);
+    setAnnTimezone(nextTz);
+    if (startsIso) {
+      setAnnStartsAt(formatIsoForTimeZoneInput(startsIso, nextTz));
+    }
+    if (endsIso) {
+      setAnnEndsAt(formatIsoForTimeZoneInput(endsIso, nextTz));
+    }
+  }
+
+  function handleChangeAnnouncementScope(nextBranchId: string) {
+    setAnnBranchId(nextBranchId);
+    const targetBranch = branchOptions.find((b) => String(b.id) === nextBranchId);
+    const nextTz = targetBranch?.timezone ?? "Pacific/Guam";
+    if (nextTz !== annTimezone) {
+      handleChangeAnnouncementTimezone(nextTz);
+    }
   }
 
   function updateHoursRow(
@@ -186,9 +255,7 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
         .map((r) => ({ days: r.days.trim(), hours: r.hours.trim() }))
         .filter((r) => r.days.length > 0 || r.hours.length > 0);
 
-      const { branch: updated } = await api.updateBranch(selectedBranch.id, {
-        name: branchName.trim(),
-        timezone: branchTimezone.trim(),
+      const payload: AdminBranchUpdateInput = {
         address: branchAddress.trim() || null,
         map_url: branchMapUrl.trim() || null,
         phone: branchPhone.trim() || null,
@@ -200,7 +267,14 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
           warehouse: cleanedWarehouse,
           office: cleanedOffice,
         },
-      });
+      };
+
+      if (isSuperAdmin) {
+        payload.name = branchName.trim();
+        payload.timezone = branchTimezone.trim();
+      }
+
+      const { branch: updated } = await api.updateBranch(selectedBranch.id, payload);
 
       setBranches((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
       hydrateBranchForm(updated);
@@ -219,14 +293,18 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
   }
 
   function resetAnnouncementForm() {
+    const defaultTz =
+      isBranchManagerOnly && branchOptions[0]
+        ? branchOptions[0].timezone
+        : (selectedBranch?.timezone ?? "Pacific/Guam");
     setEditingAnnouncementId(null);
     setAnnTitle("");
     setAnnBody("");
     setAnnCtaLabel("");
     setAnnCtaUrl("");
-    setAnnBranchId(isBranchManagerOnly && branches[0] ? String(branches[0].id) : "");
-    setAnnTimezone(selectedBranch?.timezone ?? "Pacific/Guam");
-    setAnnStartsAt(toDateTimeLocalValue(new Date().toISOString()));
+    setAnnBranchId(isBranchManagerOnly && branchOptions[0] ? String(branchOptions[0].id) : "");
+    setAnnTimezone(defaultTz);
+    setAnnStartsAt(formatIsoForTimeZoneInput(new Date().toISOString(), defaultTz));
     setAnnEndsAt("");
     setAnnActive(true);
   }
@@ -239,8 +317,8 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
     setAnnCtaUrl(item.cta_url ?? "");
     setAnnBranchId(item.branch_id ? String(item.branch_id) : "");
     setAnnTimezone(item.timezone);
-    setAnnStartsAt(toDateTimeLocalValue(item.starts_at));
-    setAnnEndsAt(toDateTimeLocalValue(item.ends_at));
+    setAnnStartsAt(formatIsoForTimeZoneInput(item.starts_at, item.timezone));
+    setAnnEndsAt(formatIsoForTimeZoneInput(item.ends_at, item.timezone));
     setAnnActive(item.active);
     setAnnouncementFeedback(null);
   }
@@ -250,15 +328,16 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
     setSavingAnnouncement(true);
     setAnnouncementFeedback(null);
 
-    const assignedBranchId = branches[0]?.id ?? null;
+    const assignedBranchId = branchOptions[0]?.id ?? branches[0]?.id ?? null;
     const resolvedBranchId = isBranchManagerOnly
       ? assignedBranchId
       : annBranchId
         ? Number(annBranchId)
         : null;
 
-    const startsIso = fromDateTimeLocalValue(annStartsAt) ?? new Date().toISOString();
-    const endsIso = fromDateTimeLocalValue(annEndsAt);
+    const activeTz = annTimezone.trim() || "Pacific/Guam";
+    const startsIso = parseTimeZoneInputToIso(annStartsAt, activeTz) ?? new Date().toISOString();
+    const endsIso = parseTimeZoneInputToIso(annEndsAt, activeTz);
 
     const payload = {
       title: annTitle.trim(),
@@ -266,7 +345,7 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
       cta_label: annCtaLabel.trim() || null,
       cta_url: annCtaUrl.trim() || null,
       branch_id: resolvedBranchId,
-      timezone: annTimezone.trim() || "Pacific/Guam",
+      timezone: activeTz,
       starts_at: startsIso,
       ends_at: endsIso,
       active: annActive,
@@ -302,7 +381,8 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
     }
   }
 
-  async function handleDeleteAnnouncement(id: number) {
+  async function handleConfirmDeleteAnnouncement(id: number) {
+    setDeletingAnnouncementId(id);
     setAnnouncementFeedback(null);
     try {
       await api.deleteAnnouncement(id);
@@ -310,6 +390,7 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
       if (editingAnnouncementId === id) {
         resetAnnouncementForm();
       }
+      setConfirmDeleteId(null);
       setAnnouncementFeedback({
         kind: "success",
         message: "Announcement removed and recorded in the audit log.",
@@ -320,13 +401,17 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
         message:
           err instanceof AdminApiError ? err.message : "Unable to delete announcement right now.",
       });
+    } finally {
+      setDeletingAnnouncementId(null);
     }
   }
 
   if (loading) {
     return (
       <div className="rounded-xl border border-neutral-200 bg-white p-6 text-sm text-neutral-600">
-        Loading Oceania branches and announcements…
+        {canManageBranches
+          ? "Loading Oceania branches and announcements…"
+          : "Loading announcements…"}
       </div>
     );
   }
@@ -352,268 +437,295 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-xl font-bold tracking-tight text-neutral-950">
-            Branches &amp; Announcements
+            {canManageBranches ? "Branches & Announcements" : "Announcements"}
           </h2>
           <p className="text-sm text-neutral-600">
-            Update Oceania island hub profiles, warehouse/office schedules, and live auto-expiring
-            service banners.
+            {canManageBranches
+              ? "Update Oceania island hub profiles, warehouse/office schedules, and live auto-expiring service banners."
+              : "Publish and schedule live auto-expiring global or island-specific service banners."}
           </p>
         </div>
-        {isBranchManagerOnly && selectedBranch && (
+        {isBranchManagerOnly && (selectedBranch || branchOptions[0]) && (
           <span
             data-testid="branch-manager-scope-badge"
             className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800"
           >
             <Building2 className="h-3.5 w-3.5 text-[#E22526]" aria-hidden="true" />
-            <span>Scoped to {selectedBranch.name}</span>
+            <span>Scoped to {(selectedBranch ?? branchOptions[0])!.name}</span>
           </span>
         )}
       </div>
 
-      {/* Section 1: Branch Profile & Hours Editor */}
-      <section className="rounded-xl border border-neutral-200 bg-white p-5 sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
-          <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-[#E22526]" aria-hidden="true" />
-            <h3 className="text-base font-bold text-neutral-950">Island Hub Profile &amp; Hours</h3>
+      {/* Section 1: Branch Profile & Hours Editor (super_admin & branch_manager only) */}
+      {canManageBranches && (
+        <section
+          data-testid="branch-profile-section"
+          className="rounded-xl border border-neutral-200 bg-white p-5 sm:p-6 space-y-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
+            <div className="flex items-center gap-2">
+              <Building2 className="h-5 w-5 text-[#E22526]" aria-hidden="true" />
+              <h3 className="text-base font-bold text-neutral-950">
+                Island Hub Profile &amp; Hours
+              </h3>
+            </div>
+
+            {branches.length > 1 && (
+              <div
+                data-scroll-row
+                role="tablist"
+                aria-label="Select Oceania branch"
+                className="flex max-w-full items-center gap-2 overflow-x-auto whitespace-nowrap pb-1"
+              >
+                {branches.map((branch) => {
+                  const active = branch.id === selectedBranchId;
+                  return (
+                    <button
+                      key={branch.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => handleSelectBranch(branch)}
+                      className={`min-h-9 shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        active
+                          ? "bg-neutral-950 text-white"
+                          : "border border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100"
+                      }`}
+                    >
+                      {branch.territory_code} · {branch.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {branches.length > 1 && (
-            <div
-              data-scroll-row
-              role="tablist"
-              aria-label="Select Oceania branch"
-              className="flex max-w-full items-center gap-2 overflow-x-auto whitespace-nowrap pb-1"
-            >
-              {branches.map((branch) => {
-                const active = branch.id === selectedBranchId;
-                return (
-                  <button
-                    key={branch.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => handleSelectBranch(branch)}
-                    className={`min-h-9 shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                      active
-                        ? "bg-neutral-950 text-white"
-                        : "border border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100"
-                    }`}
-                  >
-                    {branch.territory_code} · {branch.name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {selectedBranch ? (
-          <form onSubmit={(e) => void handleSaveBranch(e)} className="space-y-5">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-neutral-800">Branch Display Name</span>
-                <input
-                  type="text"
-                  required
-                  value={branchName}
-                  onChange={(e) => setBranchName(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-neutral-800">IANA Timezone</span>
-                <select
-                  value={branchTimezone}
-                  onChange={(e) => setBranchTimezone(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-                >
-                  {IANA_TIMEZONE_OPTIONS.map((tz) => (
-                    <option key={tz} value={tz}>
-                      {tz}
-                    </option>
-                  ))}
-                  {!IANA_TIMEZONE_OPTIONS.includes(
-                    branchTimezone as (typeof IANA_TIMEZONE_OPTIONS)[number],
-                  ) && <option value={branchTimezone}>{branchTimezone}</option>}
-                </select>
-              </label>
-
-              <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-neutral-800">Street Address</span>
-                <input
-                  type="text"
-                  value={branchAddress}
-                  onChange={(e) => setBranchAddress(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-neutral-800">Map Link (HTTPS)</span>
-                <input
-                  type="url"
-                  placeholder="https://maps.google.com/?q=..."
-                  value={branchMapUrl}
-                  onChange={(e) => setBranchMapUrl(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-neutral-800">Local Desk Phone</span>
-                <input
-                  type="text"
-                  value={branchPhone}
-                  onChange={(e) => setBranchPhone(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-neutral-800">Local Desk Email</span>
-                <input
-                  type="email"
-                  value={branchEmail}
-                  onChange={(e) => setBranchEmail(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-neutral-800">External Consumer URL (HTTPS)</span>
-                <input
-                  type="url"
-                  placeholder="https://currentcnmi.com"
-                  value={branchExternalUrl}
-                  onChange={(e) => setBranchExternalUrl(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-neutral-800">External Consumer Button Label</span>
-                <input
-                  type="text"
-                  placeholder="Visit Current CNMI"
-                  value={branchExternalLabel}
-                  onChange={(e) => setBranchExternalLabel(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                />
-              </label>
-            </div>
-
-            <label className="block space-y-1.5 text-sm">
-              <span className="font-medium text-neutral-800">Hub Summary</span>
-              <textarea
-                rows={2}
-                value={branchDescription}
-                onChange={(e) => setBranchDescription(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-              />
-            </label>
-
-            {/* Structured Hours Editors */}
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-              {(
-                [
-                  ["warehouse", "Warehouse Hours", warehouseRows],
-                  ["office", "Office & Sales Hours", officeRows],
-                ] as const
-              ).map(([kind, label, rows]) => (
-                <div
-                  key={kind}
-                  className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-neutral-800">
-                      <Clock className="h-3.5 w-3.5 text-[#E22526]" aria-hidden="true" />
-                      {label}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => addHoursRow(kind)}
-                      className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-800 hover:bg-neutral-100"
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      Add Row
-                    </button>
-                  </div>
-
-                  {rows.length === 0 ? (
-                    <p className="text-xs text-neutral-500">No schedule rows configured yet.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {rows.map((row, index) => (
-                        <div key={`${kind}-${index}`} className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            aria-label={`${label} days row ${index + 1}`}
-                            placeholder="Mon – Fri"
-                            value={row.days}
-                            onChange={(e) => updateHoursRow(kind, index, "days", e.target.value)}
-                            className="w-1/3 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-950"
-                          />
-                          <input
-                            type="text"
-                            aria-label={`${label} hours row ${index + 1}`}
-                            placeholder="7:30 AM – 4:30 PM"
-                            value={row.hours}
-                            onChange={(e) => updateHoursRow(kind, index, "hours", e.target.value)}
-                            className="flex-1 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-950"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => removeHoursRow(kind, index)}
-                            aria-label={`Remove ${label} row ${index + 1}`}
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-neutral-300 bg-white text-neutral-600 hover:bg-red-50 hover:text-red-700"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
+          {selectedBranch ? (
+            <form onSubmit={(e) => void handleSaveBranch(e)} className="space-y-5">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="space-y-1.5 text-sm">
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-neutral-800">Branch Display Name</span>
+                    <input
+                      type="text"
+                      required
+                      disabled={!isSuperAdmin}
+                      value={branchName}
+                      onChange={(e) => setBranchName(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100 disabled:text-neutral-600"
+                    />
+                  </label>
+                  {!isSuperAdmin && (
+                    <p className="text-xs text-neutral-500">Managed by headquarters.</p>
                   )}
                 </div>
-              ))}
-            </div>
 
-            {/* Reserved feedback slot so Save button never shifts (UI-07) */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-neutral-200 pt-4">
-              <div className="min-h-[2.25rem] flex-1" aria-live="polite">
-                {branchFeedback && (
-                  <p
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                      branchFeedback.kind === "success"
-                        ? "bg-emerald-50 text-emerald-900"
-                        : "bg-red-50 text-red-900"
-                    }`}
-                  >
-                    {branchFeedback.message}
-                  </p>
-                )}
+                <div className="space-y-1.5 text-sm">
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-neutral-800">Island time zone</span>
+                    <select
+                      disabled={!isSuperAdmin}
+                      value={branchTimezone}
+                      onChange={(e) => setBranchTimezone(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100 disabled:text-neutral-600"
+                    >
+                      {ISLAND_TIMEZONE_OPTIONS.map((tz) => (
+                        <option key={tz} value={tz}>
+                          {tz}
+                        </option>
+                      ))}
+                      {!ISLAND_TIMEZONE_OPTIONS.includes(
+                        branchTimezone as (typeof ISLAND_TIMEZONE_OPTIONS)[number],
+                      ) && <option value={branchTimezone}>{branchTimezone}</option>}
+                    </select>
+                  </label>
+                  {!isSuperAdmin && (
+                    <p className="text-xs text-neutral-500">Managed by headquarters.</p>
+                  )}
+                </div>
+
+                <label className="block space-y-1.5 text-sm">
+                  <span className="font-medium text-neutral-800">Street Address</span>
+                  <input
+                    type="text"
+                    value={branchAddress}
+                    onChange={(e) => setBranchAddress(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+
+                <label className="block space-y-1.5 text-sm">
+                  <span className="font-medium text-neutral-800">Map Link (HTTPS)</span>
+                  <input
+                    type="url"
+                    placeholder="https://maps.google.com/?q=..."
+                    value={branchMapUrl}
+                    onChange={(e) => setBranchMapUrl(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+
+                <label className="block space-y-1.5 text-sm">
+                  <span className="font-medium text-neutral-800">Local Desk Phone</span>
+                  <input
+                    type="text"
+                    value={branchPhone}
+                    onChange={(e) => setBranchPhone(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+
+                <label className="block space-y-1.5 text-sm">
+                  <span className="font-medium text-neutral-800">Local Desk Email</span>
+                  <input
+                    type="email"
+                    value={branchEmail}
+                    onChange={(e) => setBranchEmail(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+
+                <label className="block space-y-1.5 text-sm">
+                  <span className="font-medium text-neutral-800">
+                    External Consumer URL (HTTPS)
+                  </span>
+                  <input
+                    type="url"
+                    placeholder="https://currentcnmi.com"
+                    value={branchExternalUrl}
+                    onChange={(e) => setBranchExternalUrl(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+
+                <label className="block space-y-1.5 text-sm">
+                  <span className="font-medium text-neutral-800">
+                    External Consumer Button Label
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="Visit Current CNMI"
+                    value={branchExternalLabel}
+                    onChange={(e) => setBranchExternalLabel(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
               </div>
 
-              <button
-                type="submit"
-                disabled={savingBranch}
-                className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-[#E22526] px-4 py-2 text-sm font-semibold text-white hover:bg-[#c81e1f] disabled:opacity-60"
-              >
-                <Save className="h-4 w-4" aria-hidden="true" />
-                <span>{savingBranch ? "Saving…" : "Save Branch Profile"}</span>
-              </button>
-            </div>
-          </form>
-        ) : (
-          <p className="text-sm text-neutral-600">
-            No Oceania branches are assigned to your staff profile ({me.staff_user.email}).
-          </p>
-        )}
-      </section>
+              <label className="block space-y-1.5 text-sm">
+                <span className="font-medium text-neutral-800">Hub Summary</span>
+                <textarea
+                  rows={2}
+                  value={branchDescription}
+                  onChange={(e) => setBranchDescription(e.target.value)}
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                />
+              </label>
+
+              {/* Structured Hours Editors */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                {(
+                  [
+                    ["warehouse", "Warehouse Hours", warehouseRows],
+                    ["office", "Office & Sales Hours", officeRows],
+                  ] as const
+                ).map(([kind, label, rows]) => (
+                  <div
+                    key={kind}
+                    className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-neutral-800">
+                        <Clock className="h-3.5 w-3.5 text-[#E22526]" aria-hidden="true" />
+                        {label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => addHoursRow(kind)}
+                        className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-800 hover:bg-neutral-100"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        Add Row
+                      </button>
+                    </div>
+
+                    {rows.length === 0 ? (
+                      <p className="text-xs text-neutral-500">No schedule rows configured yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {rows.map((row, index) => (
+                          <div key={`${kind}-${index}`} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              aria-label={`${label} days row ${index + 1}`}
+                              placeholder="Mon – Fri"
+                              value={row.days}
+                              onChange={(e) => updateHoursRow(kind, index, "days", e.target.value)}
+                              className="w-1/3 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-950"
+                            />
+                            <input
+                              type="text"
+                              aria-label={`${label} hours row ${index + 1}`}
+                              placeholder="7:30 AM – 4:30 PM"
+                              value={row.hours}
+                              onChange={(e) => updateHoursRow(kind, index, "hours", e.target.value)}
+                              className="flex-1 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-950"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeHoursRow(kind, index)}
+                              aria-label={`Remove ${label} row ${index + 1}`}
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-neutral-300 bg-white text-neutral-600 hover:bg-red-50 hover:text-red-700"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Reserved feedback slot so Save button never shifts (UI-07) */}
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-neutral-200 pt-4">
+                <div className="min-h-[2.25rem] flex-1" aria-live="polite">
+                  {branchFeedback && (
+                    <p
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                        branchFeedback.kind === "success"
+                          ? "bg-emerald-50 text-emerald-900"
+                          : "bg-red-50 text-red-900"
+                      }`}
+                    >
+                      {branchFeedback.message}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingBranch}
+                  className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-[#E22526] px-4 py-2 text-sm font-semibold text-white hover:bg-[#c81e1f] disabled:opacity-60"
+                >
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                  <span>{savingBranch ? "Saving…" : "Save Branch Profile"}</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <p className="text-sm text-neutral-600">
+              No Oceania branches are assigned to your staff profile ({me.staff_user.email}).
+            </p>
+          )}
+        </section>
+      )}
 
       {/* Section 2: Announcements CRUD */}
-      <section className="rounded-xl border border-neutral-200 bg-white p-5 sm:p-6 space-y-6">
+      <section
+        data-testid="announcements-manager-section"
+        className="rounded-xl border border-neutral-200 bg-white p-5 sm:p-6 space-y-6"
+      >
         <div className="flex items-center gap-2 border-b border-neutral-200 pb-4">
           <Megaphone className="h-5 w-5 text-[#E22526]" aria-hidden="true" />
           <h3 className="text-base font-bold text-neutral-950">
@@ -659,11 +771,11 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
                 <span className="font-medium text-neutral-800">Announcement Scope</span>
                 <select
                   value={annBranchId}
-                  onChange={(e) => setAnnBranchId(e.target.value)}
+                  onChange={(e) => handleChangeAnnouncementScope(e.target.value)}
                   className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
                 >
                   <option value="">Global (All Oceania)</option>
-                  {branches.map((branch) => (
+                  {branchOptions.map((branch) => (
                     <option key={branch.id} value={String(branch.id)}>
                       {branch.name}
                     </option>
@@ -677,7 +789,8 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
                   data-testid="locked-announcement-scope"
                   className="rounded-lg border border-neutral-300 bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-800"
                 >
-                  Assigned Island Only · {branches[0]?.name ?? "Unassigned"}
+                  Assigned Island Only ·{" "}
+                  {branchOptions[0]?.name ?? branches[0]?.name ?? "Unassigned"}
                 </p>
               </div>
             )}
@@ -687,15 +800,42 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
               <textarea
                 rows={2}
                 required
-                placeholder="Harmon warehouse will close at 12:00 PM ChST on Friday."
+                placeholder="Warehouse will close at 12:00 PM on Friday."
                 value={annBody}
                 onChange={(e) => setAnnBody(e.target.value)}
                 className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
               />
             </label>
 
+            <label className="block space-y-1.5 text-sm md:col-span-2">
+              <span className="font-medium text-neutral-800">Announcement island time zone</span>
+              <select
+                disabled={isBranchManagerOnly}
+                value={annTimezone}
+                onChange={(e) => handleChangeAnnouncementTimezone(e.target.value)}
+                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100 disabled:text-neutral-600"
+              >
+                {ISLAND_TIMEZONE_OPTIONS.map((tz) => (
+                  <option key={tz} value={tz}>
+                    {tz}
+                  </option>
+                ))}
+                {!ISLAND_TIMEZONE_OPTIONS.includes(
+                  annTimezone as (typeof ISLAND_TIMEZONE_OPTIONS)[number],
+                ) && <option value={annTimezone}>{annTimezone}</option>}
+              </select>
+            </label>
+
             <label className="block space-y-1.5 text-sm">
-              <span className="font-medium text-neutral-800">Starts At</span>
+              <span className="flex flex-wrap items-center justify-between gap-2 font-medium text-neutral-800">
+                <span>Starts At</span>
+                <span
+                  data-testid="announcement-starts-timezone"
+                  className="rounded bg-neutral-200 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-700"
+                >
+                  {annTimezone}
+                </span>
+              </span>
               <input
                 type="datetime-local"
                 required
@@ -706,7 +846,15 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
             </label>
 
             <label className="block space-y-1.5 text-sm">
-              <span className="font-medium text-neutral-800">Ends At (Auto-Expires)</span>
+              <span className="flex flex-wrap items-center justify-between gap-2 font-medium text-neutral-800">
+                <span>Ends At (Auto-Expires)</span>
+                <span
+                  data-testid="announcement-ends-timezone"
+                  className="rounded bg-neutral-200 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-700"
+                >
+                  {annTimezone}
+                </span>
+              </span>
               <input
                 type="datetime-local"
                 value={annEndsAt}
@@ -808,18 +956,21 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
                     <span className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-800">
                       {item.branch_name ?? "Global (All Oceania)"}
                     </span>
+                    <span className="inline-flex items-center rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
+                      {item.timezone}
+                    </span>
                   </div>
                   <p className="text-sm font-bold text-neutral-950">{item.title}</p>
                   <p className="text-sm text-neutral-700">{item.body}</p>
                   <p className="text-xs text-neutral-500 tabular-nums">
-                    Starts: {new Date(item.starts_at).toLocaleString()}
+                    Starts: {formatIsoForDisplayInTimeZone(item.starts_at, item.timezone)}
                     {item.ends_at
-                      ? ` · Ends: ${new Date(item.ends_at).toLocaleString()}`
+                      ? ` · Ends: ${formatIsoForDisplayInTimeZone(item.ends_at, item.timezone)}`
                       : " · No expiry"}
                   </p>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => handleEditAnnouncement(item)}
@@ -827,14 +978,43 @@ export function BranchesAnnouncementsView({ api, me }: BranchesAnnouncementsView
                   >
                     Edit
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteAnnouncement(item.id)}
-                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Delete</span>
-                  </button>
+
+                  {confirmDeleteId === item.id ? (
+                    <div
+                      role="group"
+                      aria-label={`Confirm delete ${item.title}`}
+                      className="flex flex-wrap items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5"
+                    >
+                      <span className="text-xs font-medium text-red-900">
+                        Delete this announcement?
+                      </span>
+                      <button
+                        type="button"
+                        disabled={deletingAnnouncementId === item.id}
+                        onClick={() => void handleConfirmDeleteAnnouncement(item.id)}
+                        className="inline-flex min-h-8 items-center rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+                      >
+                        {deletingAnnouncementId === item.id ? "Deleting…" : "Confirm"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingAnnouncementId === item.id}
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="inline-flex min-h-8 items-center rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(item.id)}
+                      className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Delete</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ))

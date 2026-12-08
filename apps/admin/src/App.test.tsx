@@ -41,6 +41,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       "site_settings",
       "audit_logs",
       "branches",
+      "announcements",
       "brands",
       "events",
       "careers",
@@ -239,6 +240,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     }),
     listAnnouncements: vi.fn().mockResolvedValue({
       announcements: defaultAnnouncements,
+      branches: defaultStaffList.branches,
       can_manage_global: true,
     }),
     createAnnouncement: vi.fn().mockImplementation(async (payload) => ({
@@ -616,6 +618,14 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     );
     expect(screen.queryByLabelText("Announcement Scope")).toBeNull();
 
+    // HQ-level fields are disabled for branch_manager
+    expect((screen.getByLabelText("Branch Display Name") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Island time zone") as HTMLSelectElement).disabled).toBe(true);
+
+    // Active announcement timezone is visibly shown next to Starts At / Ends At (UX-05)
+    expect(screen.getByTestId("announcement-starts-timezone").textContent).toBe("Pacific/Guam");
+    expect(screen.getByTestId("announcement-ends-timezone").textContent).toBe("Pacific/Guam");
+
     fireEvent.change(screen.getByLabelText("Announcement Title"), {
       target: { value: "Saipan Will-Call Update" },
     });
@@ -634,6 +644,63 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(
         screen.getByText("Announcement published and recorded in the audit log."),
       ).toBeTruthy();
+    });
+  });
+
+  it("shows ONLY the Announcements manager for marketing (no branch editor, no listBranches call) and confirms delete inline", async () => {
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue({
+        staff_user: {
+          id: 3,
+          clerk_user_id: "user_marketing",
+          email: "marketing@example.test",
+          full_name: "Synthetic Marketing Lead",
+          active: true,
+          status: "active",
+          invited_at: null,
+          mfa_required: false,
+          mfa_verified_at: null,
+          deactivated_at: null,
+          roles: [{ id: 3, role: "marketing", branch_id: null, pickup_store_id: null }],
+          created_at: "2026-12-08T01:00:00Z",
+          updated_at: "2026-12-08T01:00:00Z",
+        },
+        mfa_required: false,
+        mfa_verified: false,
+        permitted_sections: ["dashboard", "announcements", "brands", "events", "promotions"],
+      }),
+    });
+
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Announcements" })).toBeTruthy();
+    });
+    expect(screen.queryByRole("button", { name: "Branches" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Announcements" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("announcements-manager-section")).toBeTruthy();
+    });
+
+    expect(screen.queryByTestId("branch-profile-section")).toBeNull();
+    expect(api.listBranches).not.toHaveBeenCalled();
+    expect(api.listAnnouncements).toHaveBeenCalledTimes(1);
+
+    // Inline delete confirmation (no window.confirm)
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByText("Delete this announcement?")).toBeTruthy();
+    expect(api.deleteAnnouncement).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText("Delete this announcement?")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => {
+      expect(api.deleteAnnouncement).toHaveBeenCalledWith(50);
     });
   });
 });

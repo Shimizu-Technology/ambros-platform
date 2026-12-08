@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  Bell,
   Briefcase,
   Building2,
   CalendarDays,
@@ -31,6 +32,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { id: "site_settings", label: "Site Settings", icon: Settings },
   { id: "audit_logs", label: "Audit Logs", icon: ScrollText },
   { id: "branches", label: "Branches", icon: Building2 },
+  { id: "announcements", label: "Announcements", icon: Bell },
   { id: "brands", label: "Brands", icon: Package },
   { id: "events", label: "Events", icon: CalendarDays },
   { id: "careers", label: "Careers", icon: Briefcase },

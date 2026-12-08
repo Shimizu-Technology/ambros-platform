@@ -219,6 +219,43 @@ RSpec.describe "Branches, Service Markets, and Announcements API", type: :reques
     end
   end
 
+  describe "unauthenticated (401) enforcement" do
+    it "returns 401 for unauthenticated requests to admin branch and announcement endpoints" do
+      get "/api/v1/admin/branches"
+      expect(response).to have_http_status(:unauthorized)
+
+      get "/api/v1/admin/branches/#{guam.id}"
+      expect(response).to have_http_status(:unauthorized)
+
+      patch "/api/v1/admin/branches/#{guam.id}",
+            params: { branch: { phone: "+1 (671) 000-1950" } },
+            as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      get "/api/v1/admin/announcements"
+      expect(response).to have_http_status(:unauthorized)
+
+      post "/api/v1/admin/announcements",
+           params: {
+             announcement: {
+               title: "Unauthenticated Notice",
+               body: "Should be blocked.",
+               starts_at: Time.current.iso8601
+             }
+           },
+           as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      patch "/api/v1/admin/announcements/#{live_global_announcement.id}",
+            params: { announcement: { title: "Unauthenticated Update" } },
+            as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      delete "/api/v1/admin/announcements/#{live_global_announcement.id}"
+      expect(response).to have_http_status(:unauthorized)
+    end
+  end
+
   describe "5-role + cross-branch authorization matrix" do
     let!(:super_admin_headers) { create_staff_with_headers(role: "super_admin", mfa: true).last }
     let!(:marketing_headers) { create_staff_with_headers(role: "marketing", mfa: false).last }
@@ -226,45 +263,127 @@ RSpec.describe "Branches, Service Markets, and Announcements API", type: :reques
     let!(:hr_manager_headers) { create_staff_with_headers(role: "hr_manager", mfa: true).last }
     let!(:rewards_ops_headers) { create_staff_with_headers(role: "rewards_ops", mfa: false).last }
 
-    it "allows super_admin and marketing to manage all branches and global/branch announcements with audit logs" do
-      [ super_admin_headers, marketing_headers ].each do |headers|
-        get "/api/v1/admin/branches", headers: headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body["branches"].map { |b| b["id"] }).to include(guam.id, saipan.id, samoa.id)
+    it "allows super_admin to manage all branches (including HQ fields) and global/branch announcements with audit logs" do
+      get "/api/v1/admin/branches", headers: super_admin_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["branches"].map { |b| b["id"] }).to include(guam.id, saipan.id, samoa.id)
 
-        expect do
-          patch "/api/v1/admin/branches/#{guam.id}",
-                params: { branch: { phone: "+1 (671) 000-1950" } },
-                headers: headers,
-                as: :json
-        end.to change(AuditLog, :count).by(1)
-        expect(response).to have_http_status(:ok)
-        expect(AuditLog.last.action).to eq("branch.updated")
+      expect do
+        patch "/api/v1/admin/branches/#{guam.id}",
+              params: { branch: { phone: "+1 (671) 000-1950", sort_order: 5 } },
+              headers: super_admin_headers,
+              as: :json
+      end.to change(AuditLog, :count).by(1)
+      expect(response).to have_http_status(:ok)
+      expect(guam.reload.sort_order).to eq(5)
+      expect(AuditLog.last.action).to eq("branch.updated")
 
-        expect do
-          post "/api/v1/admin/announcements",
-               params: {
-                 announcement: {
-                   title: "Global Holiday Closure",
-                   body: "Closed for regional holiday.",
-                   branch_id: nil,
-                   timezone: "Pacific/Guam",
-                   starts_at: 1.hour.ago.iso8601,
-                   ends_at: 2.days.from_now.iso8601,
-                   active: true
-                 }
-               },
-               headers: headers,
-               as: :json
-        end.to change(AuditLog, :count).by(1)
-        expect(response).to have_http_status(:created)
-        created_id = response.parsed_body.dig("announcement", "id")
+      # No-op branch update writes no audit row
+      expect do
+        patch "/api/v1/admin/branches/#{guam.id}",
+              params: { branch: { phone: "+1 (671) 000-1950" } },
+              headers: super_admin_headers,
+              as: :json
+      end.not_to change(AuditLog, :count)
+      expect(response).to have_http_status(:ok)
 
-        expect do
-          delete "/api/v1/admin/announcements/#{created_id}", headers: headers
-        end.to change(AuditLog, :count).by(1)
-        expect(response).to have_http_status(:ok)
-      end
+      expect do
+        post "/api/v1/admin/announcements",
+             params: {
+               announcement: {
+                 title: "Global Holiday Closure",
+                 body: "Closed for regional holiday.",
+                 branch_id: nil,
+                 timezone: "Pacific/Guam",
+                 starts_at: 1.hour.ago.iso8601,
+                 ends_at: 2.days.from_now.iso8601,
+                 active: true
+               }
+             },
+             headers: super_admin_headers,
+             as: :json
+      end.to change(AuditLog, :count).by(1)
+      expect(response).to have_http_status(:created)
+      created_id = response.parsed_body.dig("announcement", "id")
+
+      # No-op announcement update writes no audit row
+      expect do
+        patch "/api/v1/admin/announcements/#{created_id}",
+              params: { announcement: { title: "Global Holiday Closure" } },
+              headers: super_admin_headers,
+              as: :json
+      end.not_to change(AuditLog, :count)
+      expect(response).to have_http_status(:ok)
+
+      expect do
+        delete "/api/v1/admin/announcements/#{created_id}", headers: super_admin_headers
+      end.to change(AuditLog, :count).by(1)
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "forbids marketing from branch profile endpoints (403) while allowing global and branch announcements" do
+      get "/api/v1/admin/branches", headers: marketing_headers
+      expect(response).to have_http_status(:forbidden)
+
+      get "/api/v1/admin/branches/#{guam.id}", headers: marketing_headers
+      expect(response).to have_http_status(:forbidden)
+
+      patch "/api/v1/admin/branches/#{guam.id}",
+            params: { branch: { phone: "+1 (671) 000-1950" } },
+            headers: marketing_headers,
+            as: :json
+      expect(response).to have_http_status(:forbidden)
+
+      get "/api/v1/admin/announcements", headers: marketing_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["can_manage_global"]).to be(true)
+      expect(response.parsed_body["branches"].map { |b| b["id"] }).to include(guam.id, saipan.id, samoa.id)
+
+      # Global announcement CRUD
+      expect do
+        post "/api/v1/admin/announcements",
+             params: {
+               announcement: {
+                 title: "Marketing Global Notice",
+                 body: "Oceania holiday delivery schedule.",
+                 branch_id: nil,
+                 timezone: "Pacific/Guam",
+                 starts_at: 1.hour.ago.iso8601,
+                 ends_at: 2.days.from_now.iso8601,
+                 active: true
+               }
+             },
+             headers: marketing_headers,
+             as: :json
+      end.to change(AuditLog, :count).by(1)
+      expect(response).to have_http_status(:created)
+      global_id = response.parsed_body.dig("announcement", "id")
+
+      # Branch-scoped announcement CRUD
+      expect do
+        post "/api/v1/admin/announcements",
+             params: {
+               announcement: {
+                 title: "Marketing Saipan Notice",
+                 body: "Saipan special hours.",
+                 branch_id: saipan.id,
+                 timezone: "Pacific/Saipan",
+                 starts_at: 1.hour.ago.iso8601,
+                 ends_at: 2.days.from_now.iso8601,
+                 active: true
+               }
+             },
+             headers: marketing_headers,
+             as: :json
+      end.to change(AuditLog, :count).by(1)
+      expect(response).to have_http_status(:created)
+      branch_ann_id = response.parsed_body.dig("announcement", "id")
+
+      delete "/api/v1/admin/announcements/#{global_id}", headers: marketing_headers
+      expect(response).to have_http_status(:ok)
+
+      delete "/api/v1/admin/announcements/#{branch_ann_id}", headers: marketing_headers
+      expect(response).to have_http_status(:ok)
     end
 
     it "strictly isolates branch_manager to their assigned branch and returns 403 for other branches and global announcements" do
@@ -290,6 +409,31 @@ RSpec.describe "Branches, Service Markets, and Announcements API", type: :reques
               as: :json
       end.to change(AuditLog, :count).by(1)
       expect(response).to have_http_status(:ok)
+
+      # HQ-level fields (active, sort_order, name, timezone) are locked to super_admin
+      original_name = saipan.name
+      original_timezone = saipan.timezone
+      original_sort_order = saipan.sort_order
+
+      expect do
+        patch "/api/v1/admin/branches/#{saipan.id}",
+              params: {
+                branch: {
+                  active: false,
+                  sort_order: 99,
+                  name: "Unauthorized Rename",
+                  timezone: "UTC"
+                }
+              },
+              headers: saipan_manager_headers,
+              as: :json
+      end.not_to change(AuditLog, :count)
+      expect(response).to have_http_status(:ok)
+      saipan.reload
+      expect(saipan.active).to be(true)
+      expect(saipan.sort_order).to eq(original_sort_order)
+      expect(saipan.name).to eq(original_name)
+      expect(saipan.timezone).to eq(original_timezone)
 
       # Other branch GET & PATCH return 403
       get "/api/v1/admin/branches/#{guam.id}", headers: saipan_manager_headers
@@ -442,8 +586,16 @@ RSpec.describe "Branches, Service Markets, and Announcements API", type: :reques
       expect(response).to have_http_status(:unprocessable_content)
     end
 
-    it "rejects unsafe cta_url and invalid date windows on announcements with 422" do
-      %w[javascript:alert(1) http://example.com //evil.example/path].each do |bad_url|
+    it "rejects unsafe cta_url (including open-redirect bypasses) and invalid date windows on announcements with 422" do
+      [
+        "javascript:alert(1)",
+        "data:text/html,hi",
+        "http://example.com",
+        "//evil.com",
+        "/\\evil.com",
+        "/\t/evil.com",
+        "/ evil.com"
+      ].each do |bad_url|
         post "/api/v1/admin/announcements",
              params: {
                announcement: {
@@ -455,7 +607,7 @@ RSpec.describe "Branches, Service Markets, and Announcements API", type: :reques
              },
              headers: super_admin_headers,
              as: :json
-        expect(response).to have_http_status(:unprocessable_content)
+        expect(response).to have_http_status(:unprocessable_content), "Expected 422 for cta_url=#{bad_url.inspect}"
       end
 
       now = Time.current
@@ -471,6 +623,56 @@ RSpec.describe "Branches, Service Markets, and Announcements API", type: :reques
            headers: super_admin_headers,
            as: :json
       expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "returns 422 (never 500) for nonexistent or non-numeric branch_id on announcements" do
+      [ 999_999, "999999", "abc", "1abc", 0, -5 ].each do |bad_branch_id|
+        post "/api/v1/admin/announcements",
+             params: {
+               announcement: {
+                 title: "Bad Branch ID",
+                 body: "Should return 422.",
+                 branch_id: bad_branch_id,
+                 starts_at: Time.current.iso8601
+               }
+             },
+             headers: super_admin_headers,
+             as: :json
+        expect(response).to have_http_status(:unprocessable_content), "Expected 422 for branch_id=#{bad_branch_id.inspect}"
+      end
+
+      patch "/api/v1/admin/announcements/#{live_global_announcement.id}",
+            params: { announcement: { branch_id: 999_999 } },
+            headers: super_admin_headers,
+            as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+
+      patch "/api/v1/admin/announcements/#{live_global_announcement.id}",
+            params: { announcement: { branch_id: "not-a-number" } },
+            headers: super_admin_headers,
+            as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "rejects malformed hours_json payloads on branches with 422" do
+      bad_hours_payloads = [
+        "not-an-object",
+        { "warehouse" => "x" },
+        { "unknown_section" => [] },
+        { "warehouse" => Array.new(15) { { "days" => "Mon", "hours" => "9:00 AM - 5:00 PM" } } },
+        { "warehouse" => [ { "days" => "", "hours" => "9:00 AM - 5:00 PM" } ] },
+        { "warehouse" => [ { "days" => "a" * 81, "hours" => "9:00 AM - 5:00 PM" } ] },
+        { "warehouse" => [ { "days" => 123, "hours" => "9:00 AM - 5:00 PM" } ] },
+        { "office" => [ { "days" => "Mon", "hours" => "9:00 AM - 5:00 PM", "extra" => "nope" } ] }
+      ]
+
+      bad_hours_payloads.each do |payload|
+        patch "/api/v1/admin/branches/#{guam.id}",
+              params: { branch: { hours_json: payload } },
+              headers: super_admin_headers,
+              as: :json
+        expect(response).to have_http_status(:unprocessable_content), "Expected 422 for hours_json=#{payload.inspect}"
+      end
     end
 
     it "enforces open-corporate media guards and production clearance on branch crest/hero media slots" do

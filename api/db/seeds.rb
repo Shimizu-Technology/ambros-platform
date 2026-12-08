@@ -7,108 +7,52 @@ SiteSetting.ensure_defaults!
 SYNTHETIC_BRANCHES = [
   {
     slug: "guam-hq",
-    name: "Ambros Inc. · Guam Headquarters",
+    name: "Guam Headquarters",
     territory_code: "GU",
     timezone: "Pacific/Guam",
     sort_order: 1,
-    address: "Harmon Industrial Park, Tamuning, GU 96913",
-    map_url: "https://maps.google.com/?q=Harmon+Industrial+Park+Guam",
-    phone: "+1 (671) 000-1949",
-    contact_email: "guam-desk@example.test",
-    description: "60,000 sq ft regional headquarters and main Pacific distribution center serving Guam, the Federated States of Micronesia, and the Marshall Islands.",
-    hours_json: {
-      "warehouse" => [
-        { "days" => "Mon – Fri", "hours" => "7:30 AM – 4:30 PM ChST" },
-        { "days" => "Saturday", "hours" => "8:00 AM – 12:00 PM ChST (Will-Call)" },
-        { "days" => "Sunday", "hours" => "Closed" }
-      ],
-      "office" => [
-        { "days" => "Mon – Fri", "hours" => "8:00 AM – 5:00 PM ChST" },
-        { "days" => "Sat – Sun", "hours" => "Closed" }
-      ]
-    },
-    external_consumer_url: nil,
-    external_consumer_label: nil
+    description: "Synthetic Guam headquarters fixture for local development and CI."
   },
   {
     slug: "saipan-marpac",
-    name: "MarPac Inc. · Saipan",
+    name: "Saipan Branch",
     territory_code: "MP",
-    timezone: "Pacific/Guam",
+    timezone: "Pacific/Saipan",
     sort_order: 2,
-    address: "Lower Base Industrial Area, Saipan, MP 96950",
-    map_url: "https://maps.google.com/?q=Lower+Base+Saipan+MP",
-    phone: "+1 (670) 000-1974",
-    contact_email: "saipan-desk@example.test",
-    description: "Established in 1974 to serve Saipan, Tinian, and Rota with dedicated warehouse logistics and local island delivery.",
-    hours_json: {
-      "warehouse" => [
-        { "days" => "Mon – Fri", "hours" => "7:30 AM – 4:30 PM ChST" },
-        { "days" => "Sat – Sun", "hours" => "Closed" }
-      ],
-      "office" => [
-        { "days" => "Mon – Fri", "hours" => "8:00 AM – 5:00 PM ChST" },
-        { "days" => "Sat – Sun", "hours" => "Closed" }
-      ]
-    },
+    description: "Synthetic Saipan branch fixture for local development and CI.",
     external_consumer_url: "https://currentcnmi.com",
     external_consumer_label: "Visit Current CNMI"
   },
   {
     slug: "palau-shimbros",
-    name: "Shimbros International · Palau",
+    name: "Palau Branch",
     territory_code: "PW",
     timezone: "Pacific/Palau",
     sort_order: 3,
-    address: "Malakal Commercial Port Road, Koror, PW 96940",
-    map_url: "https://maps.google.com/?q=Koror+Palau",
-    phone: "+680 000-1990",
-    contact_email: "palau-desk@example.test",
-    description: "Serving Koror and the Republic of Palau since 1990 with chilled beverage, consumer goods, and hospitality distribution.",
-    hours_json: {
-      "warehouse" => [
-        { "days" => "Mon – Fri", "hours" => "8:00 AM – 4:30 PM PWT" },
-        { "days" => "Sat – Sun", "hours" => "Closed" }
-      ],
-      "office" => [
-        { "days" => "Mon – Fri", "hours" => "8:00 AM – 5:00 PM PWT" },
-        { "days" => "Sat – Sun", "hours" => "Closed" }
-      ]
-    },
-    external_consumer_url: nil,
-    external_consumer_label: nil
+    description: "Synthetic Palau branch fixture for local development and CI."
   },
   {
     slug: "american-samoa-sopac",
-    name: "South Pacific Distributors · American Samoa",
+    name: "American Samoa Branch",
     territory_code: "AS",
     timezone: "Pacific/Pago_Pago",
     sort_order: 4,
-    address: "Tafuna Industrial Park, Pago Pago, AS 96799",
-    map_url: "https://maps.google.com/?q=Tafuna+Pago+Pago+American+Samoa",
-    phone: "+1 (684) 000-2014",
-    contact_email: "samoa-desk@example.test",
-    description: "Serving Tutuila and the Manu'a Islands from Tafuna Industrial Park in Samoa Standard Time (UTC-11).",
-    hours_json: {
-      "warehouse" => [
-        { "days" => "Mon – Fri", "hours" => "7:30 AM – 4:00 PM SST" },
-        { "days" => "Sat – Sun", "hours" => "Closed" }
-      ],
-      "office" => [
-        { "days" => "Mon – Fri", "hours" => "8:00 AM – 4:30 PM SST" },
-        { "days" => "Sat – Sun", "hours" => "Closed" }
-      ]
-    },
-    external_consumer_url: nil,
-    external_consumer_label: nil
+    description: "Synthetic American Samoa branch fixture for local development and CI."
   }
 ].freeze
 
 branches_by_slug = {}
 SYNTHETIC_BRANCHES.each do |attrs|
-  branch = Branch.find_or_initialize_by(slug: attrs[:slug])
-  branch.assign_attributes(attrs.merge(active: true))
-  branch.save!
+  branch = Branch.find_or_create_by!(slug: attrs[:slug]) do |record|
+    record.name = attrs[:name]
+    record.territory_code = attrs[:territory_code]
+    record.timezone = attrs[:timezone]
+    record.sort_order = attrs[:sort_order]
+    record.description = attrs[:description]
+    record.external_consumer_url = attrs[:external_consumer_url]
+    record.external_consumer_label = attrs[:external_consumer_label]
+    record.active = true
+  end
   branches_by_slug[branch.slug] = branch
 end
 
@@ -120,7 +64,7 @@ SYNTHETIC_SERVICE_MARKETS = [
     name: "Yap",
     region_group: "fsm",
     serving_branch: guam_hq,
-    description: "Export consolidation and ocean-freight wholesale distribution from Guam HQ to Yap State.",
+    description: "Synthetic FSM service market fixture for Yap.",
     sort_order: 1
   },
   {
@@ -128,7 +72,7 @@ SYNTHETIC_SERVICE_MARKETS = [
     name: "Chuuk",
     region_group: "fsm",
     serving_branch: guam_hq,
-    description: "Scheduled container and wholesale fulfillment serving Weno and Chuuk State retailers.",
+    description: "Synthetic FSM service market fixture for Chuuk.",
     sort_order: 2
   },
   {
@@ -136,7 +80,7 @@ SYNTHETIC_SERVICE_MARKETS = [
     name: "Pohnpei",
     region_group: "fsm",
     serving_branch: guam_hq,
-    description: "Beverage, grocery, and commercial supply distribution supporting Kolonia and Pohnpei State.",
+    description: "Synthetic FSM service market fixture for Pohnpei.",
     sort_order: 3
   },
   {
@@ -144,7 +88,7 @@ SYNTHETIC_SERVICE_MARKETS = [
     name: "Kosrae",
     region_group: "fsm",
     serving_branch: guam_hq,
-    description: "Export wholesale fulfillment coordinated through Guam Headquarters for Kosrae State.",
+    description: "Synthetic FSM service market fixture for Kosrae.",
     sort_order: 4
   },
   {
@@ -152,15 +96,20 @@ SYNTHETIC_SERVICE_MARKETS = [
     name: "Majuro / Kwajalein",
     region_group: "marshall_islands",
     serving_branch: guam_hq,
-    description: "Direct Pacific export logistics serving Majuro Atoll and Kwajalein in the Republic of the Marshall Islands.",
+    description: "Synthetic Marshall Islands service market fixture for Majuro and Kwajalein.",
     sort_order: 5
   }
 ].freeze
 
 SYNTHETIC_SERVICE_MARKETS.each do |attrs|
-  market = ServiceMarket.find_or_initialize_by(slug: attrs[:slug])
-  market.assign_attributes(attrs.merge(active: true))
-  market.save!
+  ServiceMarket.find_or_create_by!(slug: attrs[:slug]) do |market|
+    market.name = attrs[:name]
+    market.region_group = attrs[:region_group]
+    market.serving_branch = attrs[:serving_branch]
+    market.description = attrs[:description]
+    market.sort_order = attrs[:sort_order]
+    market.active = true
+  end
 end
 
 SYNTHETIC_PICKUP_STORES = [

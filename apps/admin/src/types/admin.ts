@@ -7,6 +7,7 @@ export type AdminSectionId =
   | "site_settings"
   | "audit_logs"
   | "branches"
+  | "announcements"
   | "brands"
   | "events"
   | "careers"
@@ -215,6 +216,7 @@ export interface AdminAnnouncement {
 
 export interface AdminAnnouncementsResponse {
   announcements: AdminAnnouncement[];
+  branches?: BranchRef[];
   can_manage_global: boolean;
 }
 

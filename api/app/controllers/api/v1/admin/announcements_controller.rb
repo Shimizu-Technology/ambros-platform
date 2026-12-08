@@ -6,16 +6,19 @@ module Api
 
         def index
           announcements = scoped_announcements.includes(:branch).order(starts_at: :desc, id: :desc)
+          branches = scoped_branch_refs.ordered
 
           render json: {
             announcements: announcements.map { |announcement| serialize_admin_announcement(announcement) },
-            can_manage_global: current_ability.manage_all_branches?
+            branches: branches.map { |branch| serialize_branch_ref(branch) },
+            can_manage_global: current_ability.manage_global_announcements?
           }
         end
 
         def create
           attrs = announcement_params
-          target_branch_id = attrs[:branch_id].presence&.to_i
+          valid_branch_id, target_branch_id = parse_branch_id(attrs[:branch_id])
+          return render_invalid_branch_id unless valid_branch_id
 
           unless current_ability.manage_announcements?(branch_id: target_branch_id)
             render_announcement_forbidden
@@ -53,7 +56,9 @@ module Api
 
           attrs = announcement_params
           if attrs.key?(:branch_id)
-            next_branch_id = attrs[:branch_id].presence&.to_i
+            valid_branch_id, next_branch_id = parse_branch_id(attrs[:branch_id])
+            return render_invalid_branch_id unless valid_branch_id
+
             unless current_ability.manage_announcements?(branch_id: next_branch_id)
               render_announcement_forbidden
               return
@@ -66,18 +71,20 @@ module Api
             changed_fields = announcement.changed.sort
             announcement.save!
 
-            AuditLog.record!(
-              actor: current_staff_user,
-              action: "announcement.updated",
-              target_type: "Announcement",
-              target_id: announcement.id,
-              metadata: {
-                branch_id: announcement.branch_id,
-                scope: announcement.branch_id ? "branch" : "global",
-                updated_fields: changed_fields
-              },
-              request_id: request.request_id
-            )
+            if changed_fields.any?
+              AuditLog.record!(
+                actor: current_staff_user,
+                action: "announcement.updated",
+                target_type: "Announcement",
+                target_id: announcement.id,
+                metadata: {
+                  branch_id: announcement.branch_id,
+                  scope: announcement.branch_id ? "branch" : "global",
+                  updated_fields: changed_fields
+                },
+                request_id: request.request_id
+              )
+            end
           end
 
           render json: { announcement: serialize_admin_announcement(announcement.reload) }
@@ -114,7 +121,7 @@ module Api
         private
 
         def require_announcement_access!
-          return if current_ability.manage_branches?
+          return if current_ability.manage_announcements?
 
           render_auth_error(
             :forbidden,
@@ -122,6 +129,30 @@ module Api
             code: "insufficient_role",
             message: "You do not have permission to manage announcements."
           )
+        end
+
+        def parse_branch_id(raw_value)
+          return [ true, nil ] if raw_value.nil? || (raw_value.is_a?(String) && raw_value.strip.empty?)
+
+          if raw_value.is_a?(Integer)
+            return raw_value.positive? ? [ true, raw_value ] : [ false, nil ]
+          end
+
+          if raw_value.is_a?(String) && /\A\d+\z/.match?(raw_value.strip)
+            parsed = raw_value.strip.to_i
+            return parsed.positive? ? [ true, parsed ] : [ false, nil ]
+          end
+
+          [ false, nil ]
+        end
+
+        def render_invalid_branch_id
+          render json: {
+            error: "validation_failed",
+            code: "validation_failed",
+            message: "Branch must be a valid branch ID",
+            details: { branch_id: [ "must be a valid branch ID" ] }
+          }, status: :unprocessable_content
         end
 
         def render_announcement_forbidden
@@ -151,9 +182,25 @@ module Api
         end
 
         def scoped_announcements
-          return Announcement.all if current_ability.manage_all_branches?
+          return Announcement.all if current_ability.manage_global_announcements?
 
           Announcement.where(branch_id: current_ability.managed_branch_ids)
+        end
+
+        def scoped_branch_refs
+          return Branch.all if current_ability.manage_global_announcements?
+
+          Branch.where(id: current_ability.managed_branch_ids)
+        end
+
+        def serialize_branch_ref(branch)
+          {
+            id: branch.id,
+            slug: branch.slug,
+            name: branch.name,
+            territory_code: branch.territory_code,
+            timezone: branch.timezone
+          }
         end
 
         def announcement_params

@@ -2,6 +2,11 @@ require "uri"
 require "tzinfo"
 
 class Branch < ApplicationRecord
+  ALLOWED_HOURS_KEYS = %w[warehouse office].freeze
+  MAX_HOURS_ENTRIES = 14
+  MAX_HOURS_FIELD_LENGTH = 80
+  UNSAFE_URL_CHARS = /[\x00-\x20\x7f\\]/
+
   has_many :staff_role_assignments, dependent: :restrict_with_exception
   has_many :service_markets,
            foreign_key: :serving_branch_id,
@@ -58,6 +63,11 @@ class Branch < ApplicationRecord
       value = public_send(attr)
       next if value.blank?
 
+      if value.match?(UNSAFE_URL_CHARS)
+        errors.add(attr, "must be a valid https:// URL")
+        next
+      end
+
       begin
         uri = URI.parse(value)
         unless uri.is_a?(URI::HTTPS) && uri.host.present?
@@ -70,9 +80,52 @@ class Branch < ApplicationRecord
   end
 
   def validate_hours_json
-    return if hours_json.is_a?(Hash)
+    unless hours_json.is_a?(Hash)
+      errors.add(:hours_json, "must be a JSON object")
+      return
+    end
 
-    errors.add(:hours_json, "must be a JSON object")
+    unknown_keys = hours_json.keys.map(&:to_s) - ALLOWED_HOURS_KEYS
+    if unknown_keys.any?
+      errors.add(:hours_json, "contains unsupported keys: #{unknown_keys.join(', ')}")
+      return
+    end
+
+    hours_json.each do |key, entries|
+      unless entries.is_a?(Array)
+        errors.add(:hours_json, "#{key} must be an array of schedule rows")
+        next
+      end
+
+      if entries.length > MAX_HOURS_ENTRIES
+        errors.add(:hours_json, "#{key} cannot exceed #{MAX_HOURS_ENTRIES} schedule rows")
+        next
+      end
+
+      entries.each_with_index do |row, index|
+        unless row.is_a?(Hash)
+          errors.add(:hours_json, "#{key}[#{index}] must be an object with days and hours")
+          next
+        end
+
+        row_keys = row.keys.map(&:to_s)
+        unless (row_keys - %w[days hours]).empty?
+          errors.add(:hours_json, "#{key}[#{index}] may only contain days and hours")
+          next
+        end
+
+        days = row.key?("days") ? row["days"] : row[:days]
+        hours = row.key?("hours") ? row["hours"] : row[:hours]
+
+        unless days.is_a?(String) && days.strip.present? && days.length <= MAX_HOURS_FIELD_LENGTH
+          errors.add(:hours_json, "#{key}[#{index}].days must be a string between 1 and #{MAX_HOURS_FIELD_LENGTH} characters")
+        end
+
+        unless hours.is_a?(String) && hours.strip.present? && hours.length <= MAX_HOURS_FIELD_LENGTH
+          errors.add(:hours_json, "#{key}[#{index}].hours must be a string between 1 and #{MAX_HOURS_FIELD_LENGTH} characters")
+        end
+      end
+    end
   end
 
   def validate_open_corporate_media_slots

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AmbrosLayout } from "./components/AmbrosLayout";
-import type { PublicAnnouncement } from "./lib/oceania";
+import type { PublicAnnouncement, PublicBranch } from "./lib/oceania";
 import {
   DEFAULT_SITE_SETTINGS,
   fetchPublicSiteSettings,
@@ -23,6 +23,8 @@ import {
 export interface AmbrosAppRoutesProps {
   initialSettings?: PublicSiteSettings;
   initialAnnouncements?: PublicAnnouncement[];
+  initialBranches?: PublicBranch[];
+  initialBranch?: PublicBranch | null;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   currentGuamUrlOverride?: string | null;
@@ -32,6 +34,8 @@ export interface AmbrosAppRoutesProps {
 export function AmbrosAppRoutes({
   initialSettings = DEFAULT_SITE_SETTINGS,
   initialAnnouncements,
+  initialBranches,
+  initialBranch,
   apiBaseUrl,
   skipRemoteFetch = false,
   currentGuamUrlOverride,
@@ -84,12 +88,22 @@ export function AmbrosAppRoutes({
         <Route
           path="/oceania"
           element={
-            <OceaniaDirectoryPage apiBaseUrl={apiBaseUrl} skipRemoteFetch={skipRemoteFetch} />
+            <OceaniaDirectoryPage
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialBranches={initialBranches}
+            />
           }
         />
         <Route
           path="/oceania/:slug"
-          element={<BranchHubPage apiBaseUrl={apiBaseUrl} skipRemoteFetch={skipRemoteFetch} />}
+          element={
+            <BranchHubPage
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialBranch={initialBranch}
+            />
+          }
         />
         <Route path="/careers" element={<CareersStubPage siteSettings={siteSettings} />} />
         <Route path="/contact" element={<ContactStubPage />} />
