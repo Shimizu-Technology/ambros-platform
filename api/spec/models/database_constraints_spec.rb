@@ -2,10 +2,17 @@ require "rails_helper"
 
 RSpec.describe "PostgreSQL RBAC and immutability constraints", type: :model do
   let!(:branch) do
-    Branch.create!(slug: "guam-hq", name: "Guam Headquarters", territory_code: "GU", timezone: "Pacific/Guam")
+    Branch.find_or_create_by!(slug: "guam-hq") do |b|
+      b.name = "Guam Headquarters"
+      b.territory_code = "GU"
+      b.timezone = "Pacific/Guam"
+    end
   end
   let!(:pickup_store) do
-    PickupStore.create!(slug: "guam-tamuning-central", name: "Tamuning Pickup Point", village: "Tamuning")
+    PickupStore.find_or_create_by!(slug: "guam-tamuning-central") do |s|
+      s.name = "Tamuning Pickup Point"
+      s.village = "Tamuning"
+    end
   end
   let!(:staff_user) do
     StaffUser.create!(email: "constraint-test@example.test", full_name: "Constraint Tester")
@@ -112,6 +119,34 @@ RSpec.describe "PostgreSQL RBAC and immutability constraints", type: :model do
         )
       end.to raise_error(ActiveRecord::StatementInvalid, /audit_logs is append-only; DELETE operations are forbidden/)
     end
+
+    it "forbids TRUNCATE at the PostgreSQL trigger level" do
+      expect do
+        ActiveRecord::Base.connection.execute("TRUNCATE audit_logs")
+      end.to raise_error(ActiveRecord::StatementInvalid, /audit_logs is append-only; TRUNCATE operations are forbidden/)
+    end
+  end
+
+  describe "staff_users PII encryption at rest" do
+    it "stores ciphertext in PostgreSQL rather than plaintext email or full_name" do
+      row = ActiveRecord::Base.connection.select_one(
+        ActiveRecord::Base.sanitize_sql_array([
+          "SELECT email, full_name FROM staff_users WHERE id = ?",
+          staff_user.id
+        ])
+      )
+
+      expect(row["email"]).to be_present
+      expect(row["email"]).not_to include("constraint-test@example.test")
+      expect(row["full_name"]).to be_present
+      expect(row["full_name"]).not_to include("Constraint Tester")
+
+      # Deterministic downcased lookup and uniqueness still work seamlessly
+      expect(StaffUser.find_by(email: "CONSTRAINT-TEST@EXAMPLE.TEST")).to eq(staff_user)
+      duplicate = StaffUser.new(email: "Constraint-Test@Example.Test", full_name: "Duplicate")
+      expect(duplicate).not_to be_valid
+      expect(duplicate.errors[:email]).to be_present
+    end
   end
 
   describe "platform_runtime_markers immutable environment trigger" do
@@ -123,6 +158,25 @@ RSpec.describe "PostgreSQL RBAC and immutability constraints", type: :model do
           "UPDATE platform_runtime_markers SET platform_environment = 'production' WHERE id = #{marker.id}"
         )
       end.to raise_error(ActiveRecord::StatementInvalid, /platform_runtime_markers\.platform_environment is immutable/)
+    end
+
+    it "raises when attempting to DELETE or TRUNCATE a production marker row" do
+      PlatformRuntimeMarker.delete_all
+      marker = PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "production")
+
+      expect do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          ActiveRecord::Base.connection.execute(
+            "DELETE FROM platform_runtime_markers WHERE id = #{marker.id}"
+          )
+        end
+      end.to raise_error(ActiveRecord::StatementInvalid, /platform_runtime_markers row for production cannot be deleted/)
+
+      expect do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          ActiveRecord::Base.connection.execute("TRUNCATE platform_runtime_markers")
+        end
+      end.to raise_error(ActiveRecord::StatementInvalid, /platform_runtime_markers cannot be truncated/)
     end
   end
 end

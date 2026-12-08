@@ -18,23 +18,27 @@ module ClerkJwtHelper
     allow(ENV).to receive(:[]).and_call_original
     allow(ENV).to receive(:[]).with("CLERK_ISSUER").and_return(TEST_ISSUER)
     allow(ENV).to receive(:[]).with("CLERK_STAFF_AUDIENCE").and_return(nil)
+    allow(ENV).to receive(:[]).with("ALLOWED_ORIGINS").and_return(nil)
   end
 
-  def build_staff_jwt(sub:, email: nil, mfa: false, fva: nil, amr: nil, lane: nil, iss: TEST_ISSUER, exp: 1.hour.from_now.to_i, extra: {})
+  def build_staff_jwt(sub:, email: nil, email_verified: nil, mfa: false, fva: nil, amr: nil, lane: nil,
+                      iss: TEST_ISSUER, exp: 1.hour.from_now.to_i, iat: Time.current.to_i,
+                      signing_key: ClerkJwtHelper.rsa_key, kid: TEST_KID, extra: {})
     payload = {
       "sub" => sub,
-      "iss" => iss,
-      "iat" => Time.current.to_i,
-      "exp" => exp
+      "iss" => iss
     }
+    payload["iat"] = iat unless iat.nil?
+    payload["exp"] = exp unless exp.nil?
     payload["email"] = email if email
+    payload["email_verified"] = email_verified unless email_verified.nil?
     payload["fva"] = fva if fva
     payload["amr"] = amr if amr
     payload["mfa_verified"] = true if mfa
     payload["lane"] = lane if lane
     payload.merge!(extra)
 
-    JWT.encode(payload, ClerkJwtHelper.rsa_key, "RS256", { kid: TEST_KID })
+    JWT.encode(payload, signing_key, "RS256", { kid: kid })
   end
 
   def auth_headers(token)

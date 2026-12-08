@@ -172,7 +172,9 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it("renders the MFA Required screen for privileged staff lacking verified MFA", async () => {
+  it("renders the MFA Required screen with Set up MFA in Clerk, Re-check MFA status, and Sign out", async () => {
+    const onOpenMfaSetup = vi.fn();
+    const onSignOut = vi.fn();
     const api = createMockApi({
       getMe: vi.fn().mockRejectedValue(
         new AdminApiError({
@@ -190,14 +192,53 @@ describe("apps/admin Clerk shell & RBAC views", () => {
         isSignedIn={true}
         userEmail="super-admin@example.test"
         api={api}
-        onSignOut={vi.fn()}
+        onOpenMfaSetup={onOpenMfaSetup}
+        onSignOut={onSignOut}
       />,
     );
 
     await waitFor(() => {
       expect(screen.getByText("MFA Required")).toBeTruthy();
     });
-    expect(screen.getByRole("button", { name: /Re-check MFA Session/i })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Set up MFA in Clerk/i }));
+    expect(onOpenMfaSetup).toHaveBeenCalledTimes(1);
+
+    expect(screen.getByRole("button", { name: /Re-check MFA status/i })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Sign out/i }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the Invalid or Expired Session screen when the API returns 401 while signed in", async () => {
+    const onSignOut = vi.fn();
+    const api = createMockApi({
+      getMe: vi.fn().mockRejectedValue(
+        new AdminApiError({
+          status: 401,
+          error: "unauthorized",
+          code: "invalid_staff_token",
+          message: "Staff session token has expired",
+        }),
+      ),
+    });
+
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="super-admin@example.test"
+        api={api}
+        onSignOut={onSignOut}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Invalid or Expired Session")).toBeTruthy();
+    });
+    expect(screen.getByRole("button", { name: /Retry/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Sign out/i }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
   it("renders the API unavailable state with retry and sign-out", async () => {

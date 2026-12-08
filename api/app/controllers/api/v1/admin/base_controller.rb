@@ -47,10 +47,7 @@ module Api
         end
 
         def staff_mfa_verified?
-          return true if verified_staff_token&.mfa_verified
-          return true if current_staff_user&.mfa_verified_at.present?
-
-          false
+          verified_staff_token&.mfa_verified? == true
         end
 
         def require_super_admin!
@@ -71,7 +68,12 @@ module Api
         def resolve_staff_user(verified_token)
           staff = StaffUser.includes(staff_role_assignments: %i[branch pickup_store])
                            .find_by(clerk_user_id: verified_token.subject)
-          return staff if staff
+          if staff
+            if staff.active? && verified_token.mfa_verified? && staff.mfa_verified_at.nil?
+              staff.update!(mfa_verified_at: Time.current)
+            end
+            return staff
+          end
 
           return nil unless verified_token.email.present? && verified_token.email_verified
 
@@ -83,7 +85,7 @@ module Api
 
           invited.update!(
             clerk_user_id: verified_token.subject,
-            mfa_verified_at: verified_token.mfa_verified ? Time.current : invited.mfa_verified_at
+            mfa_verified_at: verified_token.mfa_verified? ? Time.current : invited.mfa_verified_at
           )
           invited
         end
@@ -100,6 +102,7 @@ module Api
             full_name: staff_user.full_name,
             active: staff_user.active?,
             status: staff_user.deactivated? ? "deactivated" : (staff_user.clerk_user_id.present? ? "active" : "invited"),
+            clerk_invitation_id: staff_user.clerk_invitation_id,
             invited_at: staff_user.invited_at&.iso8601,
             mfa_required: staff_user.mfa_required?,
             mfa_verified_at: staff_user.mfa_verified_at&.iso8601,

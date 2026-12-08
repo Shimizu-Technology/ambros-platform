@@ -2,13 +2,24 @@ require "rails_helper"
 
 RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
   let!(:guam) do
-    Branch.create!(slug: "guam-hq", name: "Guam Headquarters", territory_code: "GU", timezone: "Pacific/Guam")
+    Branch.find_or_create_by!(slug: "guam-hq") do |b|
+      b.name = "Guam Headquarters"
+      b.territory_code = "GU"
+      b.timezone = "Pacific/Guam"
+    end
   end
   let!(:saipan) do
-    Branch.create!(slug: "saipan-marpac", name: "Saipan Branch", territory_code: "MP", timezone: "Pacific/Guam")
+    Branch.find_or_create_by!(slug: "saipan-marpac") do |b|
+      b.name = "Saipan Branch"
+      b.territory_code = "MP"
+      b.timezone = "Pacific/Guam"
+    end
   end
   let!(:store) do
-    PickupStore.create!(slug: "guam-tamuning-central", name: "Tamuning Pickup Point", village: "Tamuning")
+    PickupStore.find_or_create_by!(slug: "guam-tamuning-central") do |s|
+      s.name = "Tamuning Pickup Point"
+      s.village = "Tamuning"
+    end
   end
 
   let!(:super_admin) do
@@ -91,6 +102,52 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       expect(response.parsed_body["code"]).to eq("invalid_staff_token")
     end
 
+    it "returns 401 for cross-issuer and wrong-signing-key JWTs" do
+      wrong_issuer_token = build_staff_jwt(
+        sub: super_admin.clerk_user_id,
+        mfa: true,
+        iss: "https://consumer-clerk.example.test"
+      )
+      get "/api/v1/admin/me", headers: auth_headers(wrong_issuer_token)
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body["code"]).to eq("invalid_staff_token")
+
+      rogue_key = OpenSSL::PKey::RSA.generate(2048)
+      wrong_key_token = build_staff_jwt(
+        sub: super_admin.clerk_user_id,
+        mfa: true,
+        signing_key: rogue_key
+      )
+      get "/api/v1/admin/me", headers: auth_headers(wrong_key_token)
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body["code"]).to eq("invalid_staff_token")
+    end
+
+    it "returns 401 when required claims are missing or azp is outside ALLOWED_ORIGINS" do
+      missing_iat_token = build_staff_jwt(sub: super_admin.clerk_user_id, mfa: true, iat: nil)
+      get "/api/v1/admin/me", headers: auth_headers(missing_iat_token)
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body["code"]).to eq("invalid_staff_token")
+
+      allow(ENV).to receive(:[]).with("ALLOWED_ORIGINS").and_return("https://admin-ambros.shimizu-technology.com")
+      bad_azp_token = build_staff_jwt(
+        sub: super_admin.clerk_user_id,
+        mfa: true,
+        extra: { "azp" => "https://evil.example.test" }
+      )
+      get "/api/v1/admin/me", headers: auth_headers(bad_azp_token)
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body["code"]).to eq("invalid_staff_token")
+
+      good_azp_token = build_staff_jwt(
+        sub: super_admin.clerk_user_id,
+        mfa: true,
+        extra: { "azp" => "https://admin-ambros.shimizu-technology.com" }
+      )
+      get "/api/v1/admin/me", headers: auth_headers(good_azp_token)
+      expect(response).to have_http_status(:ok)
+    end
+
     it "returns 403 staff_not_invited when Clerk user has no staff_users row" do
       stranger_token = build_staff_jwt(sub: "user_uninvited_stranger", email: "stranger@example.test", mfa: true)
       get "/api/v1/admin/me", headers: auth_headers(stranger_token)
@@ -115,11 +172,28 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       invited = StaffUser.create!(email: "new-hire@example.test", full_name: "Synthetic New Hire")
       invited.staff_role_assignments.create!(role: "marketing")
 
-      token = build_staff_jwt(sub: "user_new_hire_clerk", email: "new-hire@example.test")
+      token = build_staff_jwt(sub: "user_new_hire_clerk", email: "new-hire@example.test", email_verified: true)
       get "/api/v1/admin/me", headers: auth_headers(token)
 
       expect(response).to have_http_status(:ok)
       expect(invited.reload.clerk_user_id).to eq("user_new_hire_clerk")
+    end
+
+    it "refuses invite binding with 403 when email_verified is missing or false" do
+      invited = StaffUser.create!(email: "unverified-hire@example.test", full_name: "Synthetic Unverified Hire")
+      invited.staff_role_assignments.create!(role: "marketing")
+
+      missing_claim_token = build_staff_jwt(sub: "user_unverified_1", email: "unverified-hire@example.test")
+      get "/api/v1/admin/me", headers: auth_headers(missing_claim_token)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("staff_not_invited")
+      expect(invited.reload.clerk_user_id).to be_nil
+
+      false_claim_token = build_staff_jwt(sub: "user_unverified_2", email: "unverified-hire@example.test", email_verified: false)
+      get "/api/v1/admin/me", headers: auth_headers(false_claim_token)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("staff_not_invited")
+      expect(invited.reload.clerk_user_id).to be_nil
     end
   end
 
@@ -147,13 +221,44 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       expect(response.parsed_body["code"]).to eq("staff_mfa_required")
     end
 
+    it "still returns 403 staff_mfa_required when DB mfa_verified_at is set but session JWT lacks MFA" do
+      super_admin.update!(mfa_verified_at: 1.day.ago)
+      hr_manager.update!(mfa_verified_at: 1.day.ago)
+
+      sa_unverified = build_staff_jwt(sub: super_admin.clerk_user_id, fva: [ 0, -1 ])
+      get "/api/v1/admin/me", headers: auth_headers(sa_unverified)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("staff_mfa_required")
+
+      hr_unverified = build_staff_jwt(sub: hr_manager.clerk_user_id)
+      get "/api/v1/admin/me", headers: auth_headers(hr_unverified)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("staff_mfa_required")
+    end
+
+    it "treats fva as final (never falls through to amr) and rejects single-factor amr values" do
+      fva_unverified_with_amr = build_staff_jwt(
+        sub: super_admin.clerk_user_id,
+        fva: [ 0, -1 ],
+        amr: [ "mfa" ]
+      )
+      get "/api/v1/admin/me", headers: auth_headers(fva_unverified_with_amr)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("staff_mfa_required")
+
+      otp_only_amr = build_staff_jwt(sub: hr_manager.clerk_user_id, amr: [ "otp" ])
+      get "/api/v1/admin/me", headers: auth_headers(otp_only_amr)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("staff_mfa_required")
+    end
+
     it "allows super_admin and hr_manager when JWT has valid fva or amr MFA claim" do
       sa_token = build_staff_jwt(sub: super_admin.clerk_user_id, fva: [ 2, 1 ])
       get "/api/v1/admin/me", headers: auth_headers(sa_token)
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["mfa_verified"]).to be(true)
 
-      hr_token = build_staff_jwt(sub: hr_manager.clerk_user_id, amr: [ "pwd", "totp" ])
+      hr_token = build_staff_jwt(sub: hr_manager.clerk_user_id, amr: [ "pwd", "mfa" ])
       get "/api/v1/admin/me", headers: auth_headers(hr_token)
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["permitted_sections"]).to include("careers", "applications")
@@ -243,6 +348,60 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
             headers: sa_headers
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("last_super_admin")
+    end
+
+    it "dispatches Clerk invitations via ClerkInvitationClient when CLERK_SECRET_KEY is configured and returns 502 on upstream failure" do
+      allow(ENV).to receive(:[]).with("CLERK_SECRET_KEY").and_return("synthetic-clerk-secret-placeholder")
+      allow(ENV).to receive(:[]).with("ADMIN_APP_URL").and_return("https://admin-ambros.shimizu-technology.com")
+
+      ok_response = instance_double(
+        Net::HTTPOK,
+        code: "200",
+        body: JSON.generate({ id: "inv_synthetic_123", status: "pending" })
+      )
+      allow(ok_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
+
+      http_double = instance_double(Net::HTTP)
+      allow(http_double).to receive(:use_ssl=)
+      allow(http_double).to receive(:open_timeout=)
+      allow(http_double).to receive(:read_timeout=)
+      allow(http_double).to receive(:request).and_return(ok_response)
+      allow(Net::HTTP).to receive(:new).with("api.clerk.com", 443).and_return(http_double)
+
+      post "/api/v1/admin/staff_users",
+           params: {
+             email: "clerk-invited@example.test",
+             full_name: "Synthetic Clerk Invited",
+             role_assignments: [ { role: "marketing" } ]
+           },
+           as: :json,
+           headers: sa_headers
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body.dig("staff_user", "clerk_invitation_id")).to eq("inv_synthetic_123")
+
+      # Upstream Clerk rejection returns 502 and rolls back staff creation
+      fail_response = instance_double(
+        Net::HTTPUnprocessableEntity,
+        code: "422",
+        body: JSON.generate({ errors: [ { message: "duplicate invitation" } ] })
+      )
+      allow(fail_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(false)
+      allow(http_double).to receive(:request).and_return(fail_response)
+
+      expect do
+        post "/api/v1/admin/staff_users",
+             params: {
+               email: "clerk-rejected@example.test",
+               full_name: "Synthetic Clerk Rejected",
+               role_assignments: [ { role: "marketing" } ]
+             },
+             as: :json,
+             headers: sa_headers
+      end.not_to change(StaffUser, :count)
+
+      expect(response).to have_http_status(:bad_gateway)
+      expect(response.parsed_body["code"]).to eq("clerk_invitation_failed")
     end
   end
 

@@ -1,8 +1,8 @@
-require "digest"
-require "securerandom"
-
 class StaffUser < ApplicationRecord
   MFA_REQUIRED_ROLES = %w[super_admin hr_manager].freeze
+
+  encrypts :email, deterministic: true, downcase: true
+  encrypts :full_name
 
   belongs_to :invited_by, class_name: "StaffUser", foreign_key: :invited_by_staff_user_id, optional: true
   has_many :staff_role_assignments, dependent: :destroy
@@ -11,9 +11,10 @@ class StaffUser < ApplicationRecord
 
   validates :email, presence: true,
                     format: { with: URI::MailTo::EMAIL_REGEXP },
-                    uniqueness: { case_sensitive: false }
+                    uniqueness: true
   validates :full_name, presence: true, length: { maximum: 160 }
   validates :clerk_user_id, uniqueness: true, allow_nil: true
+  validates :clerk_invitation_id, uniqueness: true, allow_nil: true
 
   scope :active, -> { where(deactivated_at: nil) }
   scope :deactivated, -> { where.not(deactivated_at: nil) }
@@ -44,14 +45,12 @@ class StaffUser < ApplicationRecord
     staff_role_assignments.first&.role || "unassigned"
   end
 
-  def issue_invite_token!(invited_by: nil)
-    raw_token = SecureRandom.urlsafe_base64(32)
+  def record_invitation!(invited_by: nil, clerk_invitation_id: nil)
     update!(
-      invite_token_digest: Digest::SHA256.hexdigest(raw_token),
+      clerk_invitation_id: clerk_invitation_id.presence || self.clerk_invitation_id,
       invited_at: Time.current,
       invited_by: invited_by || self.invited_by
     )
-    raw_token
   end
 
   def deactivate!

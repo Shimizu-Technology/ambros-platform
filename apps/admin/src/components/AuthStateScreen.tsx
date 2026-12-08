@@ -2,13 +2,20 @@ import type { ReactNode } from "react";
 import { AlertTriangle, Lock, LogOut, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 
 export type AuthScreenKind =
-  "unconfigured" | "signed_out" | "access_denied" | "mfa_required" | "unavailable" | "loading";
+  | "unconfigured"
+  | "signed_out"
+  | "access_denied"
+  | "mfa_required"
+  | "invalid_session"
+  | "unavailable"
+  | "loading";
 
 interface AuthStateScreenProps {
   kind: AuthScreenKind;
   code?: string;
   message?: string;
   userEmail?: string | null;
+  onOpenMfaSetup?: () => void;
   onRetry?: () => void;
   onSignOut?: () => void;
   signInSlot?: ReactNode;
@@ -19,6 +26,7 @@ export function AuthStateScreen({
   code,
   message,
   userEmail,
+  onOpenMfaSetup,
   onRetry,
   onSignOut,
   signInSlot,
@@ -156,6 +164,23 @@ export function AuthStateScreen({
             </div>
           )}
 
+          {kind === "invalid_session" && (
+            <div className="flex items-start gap-3">
+              <Lock
+                className="mt-0.5 h-5 w-5 shrink-0"
+                style={{ color: "var(--ambros-crimson)" }}
+                aria-hidden="true"
+              />
+              <div className="space-y-1">
+                <h1 className="text-xl font-bold tracking-tight">Invalid or Expired Session</h1>
+                <p className="text-sm text-neutral-600">
+                  {message ||
+                    "Your staff authentication session is invalid or has expired. Retry verification or sign out and sign back in."}
+                </p>
+              </div>
+            </div>
+          )}
+
           {kind === "unavailable" && (
             <div className="flex items-start gap-3">
               <AlertTriangle
@@ -206,19 +231,42 @@ export function AuthStateScreen({
           </p>
         )}
 
-        {(kind === "access_denied" || kind === "mfa_required" || kind === "unavailable") && (
+        {(kind === "access_denied" ||
+          kind === "mfa_required" ||
+          kind === "invalid_session" ||
+          kind === "unavailable") && (
           <div className="flex flex-wrap items-center gap-3 pt-1">
-            {(kind === "mfa_required" || kind === "unavailable") && onRetry && (
+            {kind === "mfa_required" && onOpenMfaSetup && (
               <button
                 type="button"
-                onClick={onRetry}
+                onClick={onOpenMfaSetup}
                 className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
                 style={{ backgroundColor: "var(--ambros-crimson)" }}
               >
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                {kind === "mfa_required" ? "Re-check MFA Session" : "Retry"}
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                Set up MFA in Clerk
               </button>
             )}
+            {(kind === "mfa_required" || kind === "invalid_session" || kind === "unavailable") &&
+              onRetry && (
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className={
+                    kind === "mfa_required" && onOpenMfaSetup
+                      ? "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-900 hover:bg-neutral-50 transition-transform duration-150 active:scale-[0.97]"
+                      : "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
+                  }
+                  style={
+                    kind === "mfa_required" && onOpenMfaSetup
+                      ? undefined
+                      : { backgroundColor: "var(--ambros-crimson)" }
+                  }
+                >
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  {kind === "mfa_required" ? "Re-check MFA status" : "Retry"}
+                </button>
+              )}
             {onSignOut && (
               <button
                 type="button"
@@ -226,7 +274,7 @@ export function AuthStateScreen({
                 className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-900 hover:bg-neutral-50 transition-transform duration-150 active:scale-[0.97]"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
-                Sign Out
+                Sign out
               </button>
             )}
           </div>

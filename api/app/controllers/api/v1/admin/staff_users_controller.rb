@@ -2,6 +2,10 @@ module Api
   module V1
     module Admin
       class StaffUsersController < BaseController
+        class LastSuperAdminError < StandardError; end
+
+        SUPER_ADMIN_GUARD_LOCK_KEY = 7_102_001
+
         before_action :require_super_admin!
         before_action :set_staff_user, only: %i[update resend_invite deactivate]
 
@@ -28,14 +32,20 @@ module Api
               invited_by: current_staff_user
             )
             replace_role_assignments!(staff_user, assignments_attrs)
-            staff_user.issue_invite_token!(invited_by: current_staff_user)
+            invitation = ClerkInvitationClient.deliver!(staff_user)
+            staff_user.record_invitation!(
+              invited_by: current_staff_user,
+              clerk_invitation_id: invitation.invitation_id
+            )
 
             AuditLog.record!(
               actor: current_staff_user,
               action: "staff.invited",
               target_type: "StaffUser",
               target_id: staff_user.id,
-              metadata: assignment_audit_metadata(staff_user),
+              metadata: assignment_audit_metadata(staff_user).merge(
+                clerk_invitation_dispatched: invitation.dispatched
+              ),
               request_id: request.request_id
             )
           end
@@ -47,22 +57,23 @@ module Api
         rescue ActiveRecord::RecordNotUnique
           render json: { error: "validation_failed", code: "duplicate_record", message: "A staff user with that email or duplicate role assignment already exists." },
                  status: :unprocessable_content
+        rescue ClerkInvitationClient::DeliveryError => e
+          render json: { error: "upstream_error", code: "clerk_invitation_failed", message: e.message },
+                 status: :bad_gateway
         end
 
         def update
           assignments_attrs = params.key?(:role_assignments) ? extract_role_assignments_param(required: true) : nil
           return if performed?
 
-          if removing_last_super_admin?(@staff_user, assignments_attrs)
-            render json: {
-              error: "validation_failed",
-              code: "last_super_admin",
-              message: "Cannot remove super_admin from the last active Super Admin."
-            }, status: :unprocessable_content
-            return
-          end
-
           ActiveRecord::Base.transaction do
+            acquire_super_admin_guard_lock!
+            @staff_user.reload
+
+            if removing_last_super_admin?(@staff_user, assignments_attrs)
+              raise LastSuperAdminError, "Cannot remove super_admin from the last active Super Admin."
+            end
+
             @staff_user.update!(staff_update_params) if staff_update_params.present?
             replace_role_assignments!(@staff_user, assignments_attrs) if assignments_attrs
 
@@ -78,6 +89,9 @@ module Api
 
           @staff_user.reload
           render json: { staff_user: serialize_staff_user(@staff_user) }
+        rescue LastSuperAdminError => e
+          render json: { error: "validation_failed", code: "last_super_admin", message: e.message },
+                 status: :unprocessable_content
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -96,18 +110,28 @@ module Api
           end
 
           ActiveRecord::Base.transaction do
-            @staff_user.issue_invite_token!(invited_by: current_staff_user)
+            invitation = ClerkInvitationClient.deliver!(@staff_user)
+            @staff_user.record_invitation!(
+              invited_by: current_staff_user,
+              clerk_invitation_id: invitation.invitation_id
+            )
             AuditLog.record!(
               actor: current_staff_user,
               action: "staff.invite_resent",
               target_type: "StaffUser",
               target_id: @staff_user.id,
-              metadata: { invited_at: @staff_user.invited_at.iso8601 },
+              metadata: {
+                invited_at: @staff_user.invited_at.iso8601,
+                clerk_invitation_dispatched: invitation.dispatched
+              },
               request_id: request.request_id
             )
           end
 
           render json: { staff_user: serialize_staff_user(@staff_user) }
+        rescue ClerkInvitationClient::DeliveryError => e
+          render json: { error: "upstream_error", code: "clerk_invitation_failed", message: e.message },
+                 status: :bad_gateway
         end
 
         def deactivate
@@ -120,12 +144,15 @@ module Api
             return
           end
 
-          if @staff_user.deactivated?
-            render json: { staff_user: serialize_staff_user(@staff_user) }
-            return
-          end
-
           ActiveRecord::Base.transaction do
+            acquire_super_admin_guard_lock!
+            @staff_user.reload
+            break if @staff_user.deactivated?
+
+            if removing_last_super_admin?(@staff_user, [])
+              raise LastSuperAdminError, "Cannot deactivate the last active Super Admin."
+            end
+
             @staff_user.deactivate!
             AuditLog.record!(
               actor: current_staff_user,
@@ -138,6 +165,9 @@ module Api
           end
 
           render json: { staff_user: serialize_staff_user(@staff_user) }
+        rescue LastSuperAdminError => e
+          render json: { error: "validation_failed", code: "last_super_admin", message: e.message },
+                 status: :unprocessable_content
         end
 
         private
@@ -183,6 +213,12 @@ module Api
             staff_user.staff_role_assignments.create!(attrs)
           end
           staff_user.staff_role_assignments.reload
+        end
+
+        def acquire_super_admin_guard_lock!
+          ActiveRecord::Base.connection.execute(
+            "SELECT pg_advisory_xact_lock(#{SUPER_ADMIN_GUARD_LOCK_KEY})"
+          )
         end
 
         def removing_last_super_admin?(target_user, assignments_attrs)

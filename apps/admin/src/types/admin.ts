@@ -31,6 +31,7 @@ export interface StaffUser {
   full_name: string;
   active: boolean;
   status: "active" | "invited" | "deactivated";
+  clerk_invitation_id?: string | null;
   invited_at: string | null;
   mfa_required: boolean;
   mfa_verified_at: string | null;

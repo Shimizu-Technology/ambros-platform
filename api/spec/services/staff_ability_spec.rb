@@ -1,10 +1,32 @@
 require "rails_helper"
 
 RSpec.describe StaffAbility do
-  let!(:guam) { Branch.create!(slug: "guam-hq", name: "Guam HQ", territory_code: "GU", timezone: "Pacific/Guam") }
-  let!(:saipan) { Branch.create!(slug: "saipan-marpac", name: "Saipan", territory_code: "MP", timezone: "Pacific/Guam") }
-  let!(:store_a) { PickupStore.create!(slug: "store-a", name: "Store A", village: "Tamuning") }
-  let!(:store_b) { PickupStore.create!(slug: "store-b", name: "Store B", village: "Dededo") }
+  let!(:guam) do
+    Branch.find_or_create_by!(slug: "guam-hq") do |b|
+      b.name = "Guam HQ"
+      b.territory_code = "GU"
+      b.timezone = "Pacific/Guam"
+    end
+  end
+  let!(:saipan) do
+    Branch.find_or_create_by!(slug: "saipan-marpac") do |b|
+      b.name = "Saipan"
+      b.territory_code = "MP"
+      b.timezone = "Pacific/Guam"
+    end
+  end
+  let!(:store_a) do
+    PickupStore.find_or_create_by!(slug: "store-a") do |s|
+      s.name = "Store A"
+      s.village = "Tamuning"
+    end
+  end
+  let!(:store_b) do
+    PickupStore.find_or_create_by!(slug: "store-b") do |s|
+      s.name = "Store B"
+      s.village = "Dededo"
+    end
+  end
 
   def build_user_with_role(role:, branch: nil, pickup_store: nil, deactivated: false)
     user = StaffUser.create!(

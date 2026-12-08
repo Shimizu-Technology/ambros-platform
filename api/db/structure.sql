@@ -38,6 +38,41 @@ END;
 $$;
 
 
+--
+-- Name: prevent_protected_platform_marker_delete(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_protected_platform_marker_delete() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF OLD.platform_environment IN ('preview', 'production') THEN
+    RAISE EXCEPTION 'platform_runtime_markers row for % cannot be deleted', OLD.platform_environment;
+  END IF;
+  RETURN OLD;
+END;
+$$;
+
+
+--
+-- Name: prevent_protected_platform_marker_truncate(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_protected_platform_marker_truncate() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM platform_runtime_markers
+    WHERE platform_environment IN ('preview', 'production')
+  ) THEN
+    RAISE EXCEPTION 'platform_runtime_markers cannot be truncated when protected environment marker exists';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -215,10 +250,10 @@ CREATE TABLE public.staff_role_assignments (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT staff_role_assignments_branch_manager_scope CHECK ((((role)::text <> 'branch_manager'::text) OR ((branch_id IS NOT NULL) AND (pickup_store_id IS NULL)))),
-    CONSTRAINT staff_role_assignments_global_only_roles_scope CHECK ((((role)::text <> ALL ((ARRAY['super_admin'::character varying, 'marketing'::character varying])::text[])) OR ((branch_id IS NULL) AND (pickup_store_id IS NULL)))),
+    CONSTRAINT staff_role_assignments_global_only_roles_scope CHECK ((((role)::text <> ALL (ARRAY[('super_admin'::character varying)::text, ('marketing'::character varying)::text])) OR ((branch_id IS NULL) AND (pickup_store_id IS NULL)))),
     CONSTRAINT staff_role_assignments_hr_manager_scope CHECK ((((role)::text <> 'hr_manager'::text) OR (pickup_store_id IS NULL))),
     CONSTRAINT staff_role_assignments_rewards_ops_scope CHECK ((((role)::text <> 'rewards_ops'::text) OR (branch_id IS NULL))),
-    CONSTRAINT staff_role_assignments_valid_role CHECK (((role)::text = ANY ((ARRAY['super_admin'::character varying, 'hr_manager'::character varying, 'marketing'::character varying, 'branch_manager'::character varying, 'rewards_ops'::character varying])::text[])))
+    CONSTRAINT staff_role_assignments_valid_role CHECK (((role)::text = ANY (ARRAY[('super_admin'::character varying)::text, ('hr_manager'::character varying)::text, ('marketing'::character varying)::text, ('branch_manager'::character varying)::text, ('rewards_ops'::character varying)::text])))
 );
 
 
@@ -250,14 +285,13 @@ CREATE TABLE public.staff_users (
     clerk_user_id character varying,
     email character varying NOT NULL,
     full_name character varying NOT NULL,
-    invite_token_digest character varying,
     invited_at timestamp(6) without time zone,
     invited_by_staff_user_id bigint,
     mfa_verified_at timestamp(6) without time zone,
     deactivated_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT staff_users_email_lowercase CHECK (((email)::text = lower((email)::text)))
+    clerk_invitation_id character varying
 );
 
 
@@ -464,10 +498,24 @@ CREATE UNIQUE INDEX index_staff_role_assignments_unique_scope ON public.staff_ro
 
 
 --
+-- Name: index_staff_users_on_clerk_invitation_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_staff_users_on_clerk_invitation_id ON public.staff_users USING btree (clerk_invitation_id);
+
+
+--
 -- Name: index_staff_users_on_clerk_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX index_staff_users_on_clerk_user_id ON public.staff_users USING btree (clerk_user_id);
+
+
+--
+-- Name: index_staff_users_on_email; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_staff_users_on_email ON public.staff_users USING btree (email);
 
 
 --
@@ -478,13 +526,6 @@ CREATE INDEX index_staff_users_on_invited_by_staff_user_id ON public.staff_users
 
 
 --
--- Name: index_staff_users_on_lower_email; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX index_staff_users_on_lower_email ON public.staff_users USING btree (lower((email)::text));
-
-
---
 -- Name: audit_logs audit_logs_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -492,10 +533,31 @@ CREATE TRIGGER audit_logs_immutable_trigger BEFORE DELETE OR UPDATE ON public.au
 
 
 --
+-- Name: audit_logs audit_logs_no_truncate_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_logs_no_truncate_trigger BEFORE TRUNCATE ON public.audit_logs FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_audit_logs_mutation();
+
+
+--
 -- Name: platform_runtime_markers platform_runtime_markers_immutable_env_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER platform_runtime_markers_immutable_env_trigger BEFORE UPDATE OF platform_environment ON public.platform_runtime_markers FOR EACH ROW EXECUTE FUNCTION public.prevent_platform_environment_mutation();
+
+
+--
+-- Name: platform_runtime_markers platform_runtime_markers_no_delete_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER platform_runtime_markers_no_delete_trigger BEFORE DELETE ON public.platform_runtime_markers FOR EACH ROW EXECUTE FUNCTION public.prevent_protected_platform_marker_delete();
+
+
+--
+-- Name: platform_runtime_markers platform_runtime_markers_no_truncate_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER platform_runtime_markers_no_truncate_trigger BEFORE TRUNCATE ON public.platform_runtime_markers FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_protected_platform_marker_truncate();
 
 
 --
@@ -537,6 +599,7 @@ ALTER TABLE ONLY public.staff_role_assignments
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261209000001'),
 ('20261208000004'),
 ('20261208000003'),
 ('20261208000002'),

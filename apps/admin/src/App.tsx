@@ -13,6 +13,7 @@ export interface AdminShellSessionProps {
   isSignedIn: boolean;
   userEmail?: string | null;
   api: AdminApiClient;
+  onOpenMfaSetup?: () => void;
   onSignOut: () => void;
   signInSlot?: ReactNode;
 }
@@ -23,6 +24,7 @@ type BackendGateState =
   | { status: "authorized"; me: AdminMeResponse }
   | { status: "access_denied"; code: string; message: string }
   | { status: "mfa_required"; code: string; message: string }
+  | { status: "invalid_session"; code: string; message: string }
   | { status: "unavailable"; code: string; message: string };
 
 export function AdminShell({
@@ -30,6 +32,7 @@ export function AdminShell({
   isSignedIn,
   userEmail,
   api,
+  onOpenMfaSetup,
   onSignOut,
   signInSlot,
 }: AdminShellSessionProps) {
@@ -56,6 +59,15 @@ export function AdminShell({
         }
         if (err.code === "staff_mfa_required" || err.error === "mfa_required") {
           setGate({ status: "mfa_required", code: err.code, message: err.message });
+          return;
+        }
+        if (
+          err.status === 401 ||
+          err.code === "invalid_staff_token" ||
+          err.code === "missing_staff_token" ||
+          err.error === "unauthorized"
+        ) {
+          setGate({ status: "invalid_session", code: err.code, message: err.message });
           return;
         }
         setGate({ status: "unavailable", code: err.code, message: err.message });
@@ -110,6 +122,20 @@ export function AdminShell({
         code={gate.code}
         message={gate.message}
         userEmail={userEmail}
+        onOpenMfaSetup={onOpenMfaSetup}
+        onRetry={() => void loadAuthorization()}
+        onSignOut={onSignOut}
+      />
+    );
+  }
+
+  if (gate.status === "invalid_session") {
+    return (
+      <AuthStateScreen
+        kind="invalid_session"
+        code={gate.code}
+        message={gate.message}
+        userEmail={userEmail}
         onRetry={() => void loadAuthorization()}
         onSignOut={onSignOut}
       />
@@ -152,7 +178,7 @@ export function AdminShell({
 function ClerkAuthenticatedAdmin() {
   const { isLoaded, isSignedIn, getToken } = useAuth();
   const { user } = useUser();
-  const { signOut } = useClerk();
+  const { signOut, openUserProfile } = useClerk();
 
   const api = useMemo(() => createAdminApiClient(() => getToken()), [getToken]);
 
@@ -162,6 +188,7 @@ function ClerkAuthenticatedAdmin() {
       isSignedIn={Boolean(isSignedIn)}
       userEmail={user?.primaryEmailAddress?.emailAddress ?? null}
       api={api}
+      onOpenMfaSetup={() => openUserProfile()}
       onSignOut={() => void signOut()}
       signInSlot={
         <SignIn
