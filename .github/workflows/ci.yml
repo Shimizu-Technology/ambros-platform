@@ -104,6 +104,11 @@ jobs:
       - name: Verify indexability guards
         run: pnpm check:indexability
 
+      - name: Verify age-gate CSP hashes & prerender guards
+        env:
+          PLATFORM_MODE: "production"
+        run: pnpm check:age-gate
+
   secret-scan:
     name: Secret Scan (Gitleaks)
     if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''

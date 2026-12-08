@@ -14,6 +14,7 @@
     "test": "pnpm --filter './packages/*' build && pnpm -r --workspace-concurrency=4 test",
     "build": "pnpm --filter './packages/*' build && pnpm --filter './apps/*' build",
     "check:indexability": "node scripts/check-indexability.mjs",
+    "check:age-gate": "node scripts/check-age-gate-build.mjs",
     "check:hygiene": "node scripts/check-public-hygiene.mjs"
   },
   "devDependencies": {

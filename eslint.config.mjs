@@ -13,6 +13,7 @@ export default tseslint.config(
       "**/node_modules/**",
       "api/**",
       "pnpm-lock.yaml",
+      "packages/age-gate/src/styles.generated.ts",
     ],
   },
   js.configs.recommended,
@@ -33,7 +34,12 @@ export default tseslint.config(
     },
   },
   {
-    files: ["scripts/**/*.{js,mjs}", "**/vite.config.ts", "**/vitest.config.ts"],
+    files: [
+      "scripts/**/*.{js,mjs}",
+      "packages/*/scripts/**/*.{js,mjs}",
+      "**/vite.config.ts",
+      "**/vitest.config.ts",
+    ],
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.node,
