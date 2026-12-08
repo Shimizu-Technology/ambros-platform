@@ -2,6 +2,7 @@
 # Real business content is loaded via private S3 seed bundles or the admin portal — never committed to git.
 
 PlatformRuntimeMarker.ensure!(PlatformMode.current)
+SiteSetting.ensure_defaults!
 
 SYNTHETIC_BRANCHES = [
   { slug: "guam-hq", name: "Guam Headquarters", territory_code: "GU", timezone: "Pacific/Guam" },

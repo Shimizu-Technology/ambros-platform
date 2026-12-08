@@ -68,6 +68,10 @@ class StaffAbility
     super_admin?
   end
 
+  def manage_media_assets?
+    super_admin? || marketing?
+  end
+
   def downgrade_age_gate_21?
     super_admin?
   end
@@ -124,6 +128,7 @@ class StaffAbility
 
     sections = [ "dashboard" ]
     sections << "staff" if manage_staff?
+    sections << "site_settings" if manage_site_settings?
     sections << "audit_logs" if view_audit_logs?
     sections << "branches" if super_admin? || branch_manager?
     sections << "brands" if manage_brands?

@@ -5,8 +5,14 @@ Rails.application.routes.draw do
     namespace :v1 do
       get :health, to: "health#show"
 
+      namespace :public do
+        resource :site_settings, only: %i[show]
+      end
+
       namespace :admin do
         get :me, to: "me#show"
+        resource :site_settings, only: %i[show update]
+        resources :media_assets, only: %i[index create update]
 
         resources :staff_users, only: %i[index create update] do
           member do

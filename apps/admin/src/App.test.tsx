@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AdminShell, App } from "./App";
 import { AdminApiError, type AdminApiClient } from "./lib/api";
-import type { AdminMeResponse, AuditLogsResponse, StaffUsersListResponse } from "./types/admin";
+import type {
+  AdminMeResponse,
+  AdminSiteSettings,
+  AuditLogsResponse,
+  StaffUsersListResponse,
+} from "./types/admin";
 
 afterEach(() => {
   cleanup();
@@ -31,6 +36,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     permitted_sections: [
       "dashboard",
       "staff",
+      "site_settings",
       "audit_logs",
       "branches",
       "brands",
@@ -113,6 +119,27 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     },
   };
 
+  const defaultSiteSettings: AdminSiteSettings = {
+    id: 1,
+    age_gate_copy_version: 1,
+    hero_eyebrow: "Est. 1949 · Guam · Saipan · Palau · American Samoa",
+    hero_headline: "500 cases in 1949. All of Oceania today.",
+    hero_subheadline: "Synthetic subheadline copy.",
+    hero_then_label: "Tamuning · 1960s",
+    hero_now_label: "Harmon · Today",
+    hero_then_media_id: null,
+    hero_now_media_id: null,
+    responsible_drinking_notice: "21+ · Enjoy responsibly",
+    current_guam_bridge_copy: "Current Guam Phase 1 bridge copy.",
+    terms_markdown: "# Terms\nIARD compliance.",
+    privacy_markdown: "# Privacy\nHost-only cookies.",
+    applicant_privacy_notice: "Applicant records are encrypted.",
+    footer_greeting: "Håfa Adai!",
+    updated_by_staff_user_id: 1,
+    created_at: "2026-12-08T00:00:00Z",
+    updated_at: "2026-12-08T00:00:00Z",
+  };
+
   return {
     getMe: vi.fn().mockResolvedValue(defaultMe),
     listStaffUsers: vi.fn().mockResolvedValue(defaultStaffList),
@@ -123,6 +150,10 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       staff_user: { ...defaultStaffList.staff_users[1], active: false, status: "deactivated" },
     }),
     listAuditLogs: vi.fn().mockResolvedValue(defaultAuditLogs),
+    getSiteSettings: vi.fn().mockResolvedValue({ site_settings: defaultSiteSettings }),
+    updateSiteSettings: vi.fn().mockImplementation(async (payload) => ({
+      site_settings: { ...defaultSiteSettings, ...payload },
+    })),
     ...overrides,
   };
 }
@@ -351,7 +382,49 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     });
     expect(screen.getByRole("button", { name: "Careers" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Staff & Roles" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Site Settings" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Audit Logs" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Applications" })).toBeNull();
+  });
+
+  it("allows super_admin to load and save Site Settings and displays saved feedback", async () => {
+    const api = createMockApi();
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="super-admin@example.test"
+        api={api}
+        onSignOut={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Site Settings" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Site Settings" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Hero Headline")).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText("Hero Headline"), {
+      target: { value: "500 cases in 1949. Updated Oceania." },
+    });
+    fireEvent.change(screen.getByLabelText("Age Gate Copy Version"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save Site Settings/i }));
+
+    await waitFor(() => {
+      expect(api.updateSiteSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hero_headline: "500 cases in 1949. Updated Oceania.",
+          age_gate_copy_version: 2,
+        }),
+      );
+      expect(screen.getByText("Site settings saved and recorded in the audit log.")).toBeTruthy();
+    });
   });
 });

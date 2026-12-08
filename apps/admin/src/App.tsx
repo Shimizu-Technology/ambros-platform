@@ -4,6 +4,7 @@ import { AdminLayout } from "./components/AdminLayout";
 import { AuditLogsView } from "./components/AuditLogsView";
 import { AuthStateScreen } from "./components/AuthStateScreen";
 import { SectionOverviewView } from "./components/SectionOverviewView";
+import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "./lib/api";
 import type { AdminMeResponse, AdminSectionId } from "./types/admin";
@@ -166,6 +167,8 @@ export function AdminShell({
     >
       {activeSection === "staff" && me.permitted_sections.includes("staff") ? (
         <StaffManagementView api={api} currentStaffUserId={me.staff_user.id} />
+      ) : activeSection === "site_settings" && me.permitted_sections.includes("site_settings") ? (
+        <SiteSettingsView api={api} />
       ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
         <AuditLogsView api={api} />
       ) : (
