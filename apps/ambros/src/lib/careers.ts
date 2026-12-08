@@ -44,7 +44,7 @@ export interface PublicJobDetail extends PublicJobSummary {
 }
 
 export type FetchPublicJobsResult =
-  | { status: "ok"; jobs: PublicJobSummary[]; platformMode: string }
+  | { status: "ok"; jobs: PublicJobSummary[]; departments: string[]; platformMode: string }
   | { status: "error"; message: string };
 
 export type FetchPublicJobResult =
@@ -114,6 +114,7 @@ export function resolveJobPdfHref(
 
 export async function fetchPublicJobs(options: {
   branchSlug?: string | null;
+  department?: string | null;
   baseUrl?: string;
   signal?: AbortSignal;
 }): Promise<FetchPublicJobsResult> {
@@ -122,9 +123,15 @@ export async function fetchPublicJobs(options: {
     return { status: "error", message: CAREERS_UNAVAILABLE_MESSAGE };
   }
 
-  const query = options.branchSlug
-    ? `?branch=${encodeURIComponent(options.branchSlug.trim().toLowerCase())}`
-    : "";
+  const params = new URLSearchParams();
+  if (options.branchSlug && options.branchSlug.trim().length > 0) {
+    params.set("branch", options.branchSlug.trim().toLowerCase());
+  }
+  if (options.department && options.department.trim().length > 0) {
+    params.set("department", options.department.trim());
+  }
+  const queryString = params.toString();
+  const query = queryString ? `?${queryString}` : "";
 
   try {
     const response = await fetch(`${baseUrl}/api/v1/public/jobs${query}`, {
@@ -137,15 +144,29 @@ export async function fetchPublicJobs(options: {
 
     const payload = (await response.json()) as {
       jobs?: PublicJobSummary[];
+      departments?: string[];
       platform_mode?: string;
     };
     if (!Array.isArray(payload?.jobs)) {
       return { status: "error", message: CAREERS_UNAVAILABLE_MESSAGE };
     }
 
+    const departments = Array.isArray(payload.departments)
+      ? payload.departments.filter(
+          (dept): dept is string => typeof dept === "string" && dept.trim().length > 0,
+        )
+      : Array.from(
+          new Set(
+            payload.jobs
+              .map((job) => job.department?.trim() ?? "")
+              .filter((dept) => dept.length > 0),
+          ),
+        ).sort((a, b) => a.localeCompare(b));
+
     return {
       status: "ok",
       jobs: payload.jobs,
+      departments,
       platformMode: typeof payload.platform_mode === "string" ? payload.platform_mode : "preview",
     };
   } catch {

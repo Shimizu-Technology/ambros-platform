@@ -83,15 +83,53 @@ RSpec.describe CareersFieldValidator do
       "Genetic Info" => { "key" => "genetic_info", "label" => "Genetic Information" },
       "Sexual Orientation" => { "key" => "sexual_orientation", "label" => "Sexual Orientation" },
       "National Origin" => { "key" => "national_origin", "label" => "National Origin" },
-      "Citizenship Status" => { "key" => "citizenship_status", "label" => "Citizenship Status" }
+      "Citizenship Status" => { "key" => "citizenship_status", "label" => "Citizenship Status" },
+      "Dotted S.S.N." => { "key" => "tax_code", "label" => "S.S.N." },
+      "Concatenated socialsecuritynumber" => { "key" => "id_field", "label" => "socialsecuritynumber" },
+      "CamelCase SocialSecurityNumber" => { "key" => "id_field", "label" => "SocialSecurityNumber" },
+      "Concatenated dateofbirth" => { "key" => "info_field", "label" => "dateofbirth" },
+      "Concatenated driverslicense" => { "key" => "id_field", "label" => "driverslicense" },
+      "Fullwidth Unicode SSN" => { "key" => "id_field", "label" => "ＳＳＮ" },
+      "Zero-width split SSN" => { "key" => "id_field", "label" => "S\u200BS\u200BN" },
+      "Driver License #" => { "key" => "id_field", "label" => "Driver License #" },
+      "DL#" => { "key" => "id_field", "label" => "DL#" },
+      "Licence number" => { "key" => "id_field", "label" => "Licence number" },
+      "Routing #" => { "key" => "payroll_field", "label" => "Routing #" },
+      "Account #" => { "key" => "payroll_field", "label" => "Account #" },
+      "Bank acct #" => { "key" => "payroll_field", "label" => "Bank acct #" },
+      "What year were you born?" => { "key" => "year_field", "label" => "What year were you born?" },
+      "Birth month and year" => { "key" => "birth_my", "label" => "Birth month and year" },
+      "Birth year" => { "key" => "year_field", "label" => "Birth year" },
+      "Year of birth" => { "key" => "year_field", "label" => "Year of birth" },
+      "Year born" => { "key" => "year_field", "label" => "Year born" },
+      "Sex" => { "key" => "demo_field", "label" => "Sex" },
+      "Gender" => { "key" => "demo_field", "label" => "Gender" },
+      "Male or female" => { "key" => "demo_field", "label" => "Male or female" },
+      "Nationality" => { "key" => "demo_field", "label" => "Nationality" },
+      "A-number" => { "key" => "doc_field", "label" => "A-number" },
+      "Alien number" => { "key" => "doc_field", "label" => "Alien number" },
+      "USCIS A#" => { "key" => "doc_field", "label" => "USCIS A#" },
+      "Prohibited term in section" => { "key" => "normal_q", "label" => "Normal Question", "section" => "SSN Verification" },
+      "Prohibited term in help_text" => { "key" => "normal_q", "label" => "Normal Question", "help_text" => "Enter your S.S.N. here" },
+      "Prohibited term in select options" => { "key" => "choice_q", "label" => "Select One", "field_type" => "select", "options" => [ "Male or Female", "Other" ] }
     }
 
     prohibited_cases.each do |description, attrs|
       it "blocks prohibited field: #{description}" do
-        errors = validate_single(attrs.merge("field_type" => "text", "required" => false))
+        errors = validate_single({ "field_type" => "text", "required" => false }.merge(attrs))
         expect(errors[:fields_json]).not_to be_empty
         expect(errors[:fields_json].join).to include("not allowed")
       end
+    end
+
+    it "allows ordinary contact phrasing like 'Please provide a number where we can reach you'" do
+      errors = validate_single(
+        "key" => "callback_contact",
+        "label" => "Please provide a number where we can reach you",
+        "field_type" => "text",
+        "required" => false
+      )
+      expect(errors).to be_empty
     end
   end
 end

@@ -11,6 +11,7 @@ class ApplicationFormTemplate < ApplicationRecord
   validates :description, length: { maximum: 2000 }, allow_blank: true
   validates :active, inclusion: { in: [ true, false ] }
 
+  validate :validate_branch_exists
   validate :validate_fields_json
 
   scope :global, -> { where(branch_id: nil) }
@@ -25,6 +26,13 @@ class ApplicationFormTemplate < ApplicationRecord
     self.description = description.to_s.strip.presence
     self.fields_json = [] if fields_json.nil?
     self.fields_json = CareersFieldValidator.normalize_fields(fields_json) if fields_json.is_a?(Array)
+  end
+
+  def validate_branch_exists
+    return if branch_id.nil?
+    return if branch.present?
+
+    errors.add(:branch_id, "must reference an existing branch")
   end
 
   def validate_fields_json

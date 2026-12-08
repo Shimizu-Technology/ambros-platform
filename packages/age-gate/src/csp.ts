@@ -77,6 +77,7 @@ export function computeHtmlScriptHashes(html: string): string[] {
 export function buildCspHeaderValue(
   scriptHashes: string[],
   overrides: Partial<Record<string, string>> = {},
+  extraSources: Partial<Record<string, string[]>> = {},
 ): string {
   const uniqueHashes = Array.from(new Set(scriptHashes)).sort();
   const scriptSrc = ["'self'", ...uniqueHashes].join(" ");
@@ -93,6 +94,17 @@ export function buildCspHeaderValue(
     "frame-ancestors": "'none'",
     ...overrides,
   };
+
+  for (const [directive, sources] of Object.entries(extraSources)) {
+    if (!sources || sources.length === 0) continue;
+    const existingTokens = (directives[directive] ?? "'self'").split(/\s+/).filter(Boolean);
+    for (const source of sources) {
+      if (source && !existingTokens.includes(source)) {
+        existingTokens.push(source);
+      }
+    }
+    directives[directive] = existingTokens.join(" ");
+  }
 
   return Object.entries(directives)
     .map(([key, value]) => `${key} ${value}`)

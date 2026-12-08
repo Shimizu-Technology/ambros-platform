@@ -131,6 +131,8 @@ const FIXTURE_BRANCHES: PublicBranch[] = [
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  window.sessionStorage.clear();
+  delete window.turnstile;
   clearAgeGateCookie({ cookieName: AMBROS_AGE_GATE_CONFIG.cookieName, doc: document });
   delete document.documentElement.dataset.age;
   document.getElementById("age-gate")?.remove();
@@ -1148,6 +1150,15 @@ describe("apps/ambros flagship shell & routes", () => {
       "https://api.example.test/api/v1/public/jobs/synthetic-warehouse-associate-guam/application.pdf",
     );
 
+    // Filter by division/department horizontal chip row (UI-01, UX-05)
+    const divisionGroup = screen.getByRole("group", { name: "Filter open positions by division" });
+    expect(divisionGroup.hasAttribute("data-scroll-row")).toBe(true);
+    fireEvent.click(within(divisionGroup).getByRole("button", { name: "Warehouse & Logistics" }));
+    expect(screen.getByTestId("job-card-synthetic-warehouse-associate-guam")).toBeTruthy();
+    expect(screen.queryByTestId("job-card-synthetic-delivery-helper-saipan")).toBeNull();
+    fireEvent.click(within(divisionGroup).getByRole("button", { name: "All Divisions" }));
+    expect(screen.getByTestId("job-card-synthetic-delivery-helper-saipan")).toBeTruthy();
+
     // Filter to Saipan
     fireEvent.click(within(filterGroup).getByRole("button", { name: "Saipan" }));
     expect(screen.queryByTestId("job-card-synthetic-warehouse-associate-guam")).toBeNull();
@@ -1202,6 +1213,7 @@ describe("apps/ambros flagship shell & routes", () => {
           label: "Are you legally authorized to work in this territory?",
           field_type: "yes_no",
           required: true,
+          section: "Eligibility",
         },
         {
           key: "preferred_shift",
@@ -1209,9 +1221,13 @@ describe("apps/ambros flagship shell & routes", () => {
           field_type: "select",
           required: true,
           options: ["Day Shift", "Swing Shift"],
+          section: "Availability",
         },
       ],
     };
+
+    const lockedPreviewNotice =
+      "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales.";
 
     const fetchMock = vi.fn().mockResolvedValue({
       status: 201,
@@ -1225,8 +1241,7 @@ describe("apps/ambros flagship shell & routes", () => {
           submitted_at: "2026-12-09T01:00:00Z",
           retain_until: "2027-12-09T01:00:00Z",
           preview_mode: true,
-          confirmation_notice:
-            "Preview mode — this test application is stored in our preview environment and automatically purged.",
+          confirmation_notice: lockedPreviewNotice,
         },
       }),
     });
@@ -1237,8 +1252,11 @@ describe("apps/ambros flagship shell & routes", () => {
       apiBaseUrl: "https://api.example.test",
     });
 
-    expect(screen.getByTestId("careers-preview-notice")).toBeTruthy();
+    expect(screen.getByTestId("careers-preview-notice").textContent).toBe(lockedPreviewNotice);
     expect(screen.getByTestId("turnstile-container")).toBeTruthy();
+    // Fields are visually grouped by section
+    expect(screen.getByTestId("career-section-eligibility")).toBeTruthy();
+    expect(screen.getByTestId("career-section-availability")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/Full Name/i), {
       target: { value: "Synthetic Applicant" },
@@ -1249,6 +1267,23 @@ describe("apps/ambros flagship shell & routes", () => {
     fireEvent.change(screen.getByLabelText(/Phone Number/i), {
       target: { value: "+1 (671) 000-0255" },
     });
+
+    // Draft is persisted in sessionStorage and restored on remount
+    expect(window.sessionStorage.getItem(`ambros_job_apply_draft_${sampleJob.slug}`)).toContain(
+      "Synthetic Applicant",
+    );
+    unmount();
+
+    const remounted = renderAtRoute(`/careers/${sampleJob.slug}/apply`, {
+      initialJob: sampleJob,
+      apiBaseUrl: "https://api.example.test",
+    });
+    expect((screen.getByLabelText(/Full Name/i) as HTMLInputElement).value).toBe(
+      "Synthetic Applicant",
+    );
+    expect((screen.getByLabelText(/Email Address/i) as HTMLInputElement).value).toBe(
+      "applicant@example.test",
+    );
 
     const yesNoGroup = screen.getByRole("radiogroup", {
       name: /Are you legally authorized to work in this territory/i,
@@ -1266,15 +1301,112 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByTestId("application-public-reference").textContent).toBe(
       "APP-20261209-ABC123",
     );
-    expect(screen.getByTestId("application-confirmation-notice").textContent).toContain(
-      "Preview mode",
+    expect(screen.getByTestId("application-confirmation-notice").textContent).toBe(
+      lockedPreviewNotice,
     );
-    unmount();
+    // Draft is cleared on successful 201 submission
+    expect(window.sessionStorage.getItem(`ambros_job_apply_draft_${sampleJob.slug}`)).toBeNull();
+    remounted.unmount();
 
     // Verify /privacy explains 12-month automatic retention purge and encryption
     renderAtRoute("/privacy");
     expect(screen.getByText(/12-Month Automatic Retention Purge/i)).toBeTruthy();
     expect(screen.getByText(/29 CFR 1602\.14/i)).toBeTruthy();
+  });
+
+  it("renders Cloudflare Turnstile widget when configured and resets single-use token after a failed submit", async () => {
+    const sampleJob: PublicJobDetail = {
+      id: 2,
+      slug: "synthetic-turnstile-role",
+      title: "Synthetic Turnstile Role",
+      department: "Operations",
+      employment_type: "full_time",
+      location_label: "Harmon, Guam",
+      summary: "Turnstile reset verification fixture.",
+      responsibilities: null,
+      qualifications: null,
+      compensation_note: null,
+      published_at: "2026-12-09T00:00:00Z",
+      closes_at: null,
+      application_pdf_url: "/api/v1/public/jobs/synthetic-turnstile-role/application.pdf",
+      has_external_pdf: false,
+      branch: {
+        id: 1,
+        slug: "guam-hq",
+        name: "Guam Headquarters",
+        territory_code: "GU",
+        timezone: "Pacific/Guam",
+      },
+      effective_fields: [],
+    };
+
+    let capturedCallback: ((token: string) => void) | null = null;
+    const renderSpy = vi.fn().mockImplementation((_el, opts) => {
+      capturedCallback = opts.callback;
+      return "widget-123";
+    });
+    const resetSpy = vi.fn();
+    const removeSpy = vi.fn();
+    window.turnstile = {
+      render: renderSpy,
+      reset: resetSpy,
+      remove: removeSpy,
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 422,
+      ok: false,
+      json: async () => ({
+        error: "validation_failed",
+        code: "validation_failed",
+        message: "Applicant email is invalid.",
+        details: { applicant_email: ["is invalid"] },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { unmount } = renderAtRoute(`/careers/${sampleJob.slug}/apply`, {
+      initialJob: sampleJob,
+      apiBaseUrl: "https://api.example.test",
+      turnstileSiteKeyOverride: "0x4AAAAAAA_synthetic_site_key",
+    });
+
+    await waitFor(() => {
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(capturedCallback).toBeTruthy();
+    capturedCallback!("single-use-turnstile-token");
+
+    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+      target: { value: "Synthetic Applicant" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "bad-email" },
+    });
+    fireEvent.change(screen.getByLabelText(/Phone Number/i), {
+      target: { value: "+1 (671) 000-0255" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant Privacy Notice/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("application-submit-error")).toBeTruthy();
+    });
+    expect(resetSpy).toHaveBeenCalledWith("widget-123");
+
+    // Second submit without re-solving Turnstile sends NO stale single-use token
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body ?? "{}")) as Record<
+      string,
+      unknown
+    >;
+    expect(secondBody.turnstile_token).toBeUndefined();
+
+    unmount();
+    expect(removeSpy).toHaveBeenCalledWith("widget-123");
   });
 
   it("renders live open jobs and calm empty state on /oceania/:slug branch hubs", () => {

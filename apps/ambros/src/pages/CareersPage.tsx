@@ -18,8 +18,28 @@ const BRANCH_FILTER_CHIPS = [
 
 type JobsLoadState =
   | { status: "loading" }
-  | { status: "ready"; jobs: PublicJobSummary[] }
+  | { status: "ready"; jobs: PublicJobSummary[]; departments: string[] }
   | { status: "error"; message: string };
+
+function deriveDepartments(jobs: PublicJobSummary[], activeBranch: string): string[] {
+  const scoped = activeBranch ? jobs.filter((job) => job.branch.slug === activeBranch) : jobs;
+  return Array.from(
+    new Set(scoped.map((job) => job.department?.trim() ?? "").filter((dept) => dept.length > 0)),
+  ).sort((a, b) => a.localeCompare(b));
+}
+
+function filterInitialJobs(
+  jobs: PublicJobSummary[],
+  activeBranch: string,
+  activeDepartment: string,
+): PublicJobSummary[] {
+  const deptLower = activeDepartment.toLowerCase();
+  return jobs.filter((job) => {
+    if (activeBranch && job.branch.slug !== activeBranch) return false;
+    if (deptLower && (job.department?.trim().toLowerCase() ?? "") !== deptLower) return false;
+    return true;
+  });
+}
 
 export interface CareersPageProps {
   siteSettings: PublicSiteSettings;
@@ -36,16 +56,18 @@ export function CareersPage({
 }: CareersPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeBranch = (searchParams.get("branch") ?? "").trim().toLowerCase();
+  const activeDepartment = (searchParams.get("department") ?? "").trim();
 
   const [state, setState] = useState<JobsLoadState>(() => {
     if (initialJobs) {
-      const filtered = activeBranch
-        ? initialJobs.filter((job) => job.branch.slug === activeBranch)
-        : initialJobs;
-      return { status: "ready", jobs: filtered };
+      return {
+        status: "ready",
+        jobs: filterInitialJobs(initialJobs, activeBranch, activeDepartment),
+        departments: deriveDepartments(initialJobs, activeBranch),
+      };
     }
     if (skipRemoteFetch) {
-      return { status: "ready", jobs: [] };
+      return { status: "ready", jobs: [], departments: [] };
     }
     return { status: "loading" };
   });
@@ -53,15 +75,16 @@ export function CareersPage({
 
   useEffect(() => {
     if (initialJobs) {
-      const filtered = activeBranch
-        ? initialJobs.filter((job) => job.branch.slug === activeBranch)
-        : initialJobs;
-      setState({ status: "ready", jobs: filtered });
+      setState({
+        status: "ready",
+        jobs: filterInitialJobs(initialJobs, activeBranch, activeDepartment),
+        departments: deriveDepartments(initialJobs, activeBranch),
+      });
       return;
     }
 
     if (skipRemoteFetch) {
-      setState({ status: "ready", jobs: [] });
+      setState({ status: "ready", jobs: [], departments: [] });
       return;
     }
 
@@ -71,12 +94,13 @@ export function CareersPage({
 
     void fetchPublicJobs({
       branchSlug: activeBranch || null,
+      department: activeDepartment || null,
       baseUrl: apiBaseUrl,
       signal: controller.signal,
     }).then((result) => {
       if (!active) return;
       if (result.status === "ok") {
-        setState({ status: "ready", jobs: result.jobs });
+        setState({ status: "ready", jobs: result.jobs, departments: result.departments });
       } else {
         setState({ status: "error", message: result.message || CAREERS_UNAVAILABLE_MESSAGE });
       }
@@ -86,15 +110,45 @@ export function CareersPage({
       active = false;
       controller.abort();
     };
-  }, [activeBranch, apiBaseUrl, skipRemoteFetch, initialJobs, retryCount]);
+  }, [activeBranch, activeDepartment, apiBaseUrl, skipRemoteFetch, initialJobs, retryCount]);
 
   function handleSelectBranch(slug: string) {
+    const next = new URLSearchParams(searchParams);
     if (!slug) {
-      setSearchParams({}, { replace: true });
+      next.delete("branch");
     } else {
-      setSearchParams({ branch: slug }, { replace: true });
+      next.set("branch", slug);
     }
+    setSearchParams(next, { replace: true });
   }
+
+  function handleSelectDepartment(department: string) {
+    const next = new URLSearchParams(searchParams);
+    if (!department) {
+      next.delete("department");
+    } else {
+      next.set("department", department);
+    }
+    setSearchParams(next, { replace: true });
+  }
+
+  function handleClearFilters() {
+    setSearchParams({}, { replace: true });
+  }
+
+  const availableDepartments =
+    state.status === "ready"
+      ? Array.from(
+          new Set(
+            activeDepartment &&
+              !state.departments.some(
+                (dept) => dept.toLowerCase() === activeDepartment.toLowerCase(),
+              )
+              ? [...state.departments, activeDepartment]
+              : state.departments,
+          ),
+        )
+      : [];
 
   return (
     <div className="bg-white">
@@ -125,9 +179,9 @@ export function CareersPage({
         </div>
       </section>
 
-      {/* Island Filter Bar — Single Horizontal Scroll Row (UI-01, UX-05) */}
+      {/* Island & Division Filter Bars — Single Horizontal Scroll Rows (UI-01, UX-05) */}
       <div className="border-b bg-white" style={{ borderColor: "var(--ambros-hairline)" }}>
-        <div className="ambros-wrap py-4">
+        <div className="ambros-wrap py-4 space-y-2.5">
           <div
             role="group"
             aria-label="Filter open positions by island"
@@ -153,6 +207,46 @@ export function CareersPage({
               );
             })}
           </div>
+
+          {availableDepartments.length > 0 && (
+            <div
+              role="group"
+              aria-label="Filter open positions by division"
+              data-scroll-row
+              className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1"
+            >
+              <button
+                type="button"
+                aria-pressed={activeDepartment === ""}
+                onClick={() => handleSelectDepartment("")}
+                className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[2px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                  activeDepartment === ""
+                    ? "border-[#e22526] bg-[#e22526] text-white"
+                    : "border-[#121212]/15 bg-white text-[#45433f] hover:border-[#121212]"
+                }`}
+              >
+                All Divisions
+              </button>
+              {availableDepartments.map((department) => {
+                const selected = activeDepartment.toLowerCase() === department.toLowerCase();
+                return (
+                  <button
+                    key={department}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleSelectDepartment(department)}
+                    className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[2px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                      selected
+                        ? "border-[#e22526] bg-[#e22526] text-white"
+                        : "border-[#121212]/15 bg-white text-[#45433f] hover:border-[#121212]"
+                    }`}
+                  >
+                    {department}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -212,18 +306,18 @@ export function CareersPage({
               No Open Positions Right Now
             </h2>
             <p className="mx-auto m-0 max-w-[54ch] text-[15.5px] leading-[1.6] text-[#45433f]">
-              {activeBranch
-                ? "There are no open postings listed for this island hub today. Check all Oceania locations or reach out with a general inquiry."
+              {activeBranch || activeDepartment
+                ? "There are no open postings matching your selected island or division filter today. Reset filters to view all Oceania locations or reach out with a general inquiry."
                 : "There are no open positions posted today. Check back soon as new warehouse, delivery, sales, and office roles open across Oceania."}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              {activeBranch ? (
+              {activeBranch || activeDepartment ? (
                 <button
                   type="button"
-                  onClick={() => handleSelectBranch("")}
+                  onClick={handleClearFilters}
                   className="ambros-btn ambros-btn--red h-[44px] px-5 text-[14px]"
                 >
-                  View All Islands
+                  View All Openings
                 </button>
               ) : null}
               <Link

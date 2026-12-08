@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   Briefcase,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   FileText,
   Lock,
@@ -16,6 +18,7 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type {
   AdminApplicationFormTemplate,
   AdminJobApplication,
+  AdminJobApplicationsMeta,
   AdminJobPosting,
   AdminJobTemplateRef,
   AdminMeResponse,
@@ -77,6 +80,30 @@ function persistTabToUrl(tab: CareersTabId) {
   try {
     const url = new URL(window.location.href);
     url.searchParams.set("tab", tab);
+    if (tab !== "applications") {
+      url.searchParams.delete("ref");
+    }
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // Ignore history errors in restricted test environments
+  }
+}
+
+function parseRefFromUrl(): string {
+  if (typeof window === "undefined") return "";
+  return (new URLSearchParams(window.location.search).get("ref") ?? "").trim();
+}
+
+function persistRefToUrl(ref: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const url = new URL(window.location.href);
+    const trimmed = ref.trim();
+    if (trimmed) {
+      url.searchParams.set("ref", trimmed);
+    } else {
+      url.searchParams.delete("ref");
+    }
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   } catch {
     // Ignore history errors in restricted test environments
@@ -277,13 +304,20 @@ export interface CareersViewProps {
   api: AdminApiClient;
   me: AdminMeResponse;
   initialTab?: CareersTabId;
+  resetNonce?: number;
 }
 
-export function CareersView({ api, me, initialTab = "postings" }: CareersViewProps) {
+export function CareersView({
+  api,
+  me,
+  initialTab = "postings",
+  resetNonce = 0,
+}: CareersViewProps) {
   const canManageHr = me.permitted_sections.includes("applications");
   const [activeTab, setActiveTab] = useState<CareersTabId>(() =>
     parseTabFromUrl(initialTab, canManageHr),
   );
+  const lastResetNonceRef = useRef(resetNonce);
 
   // Postings state
   const [postings, setPostings] = useState<AdminJobPosting[]>([]);
@@ -328,6 +362,15 @@ export function CareersView({ api, me, initialTab = "postings" }: CareersViewPro
   const [applicationsLoading, setApplicationsLoading] = useState(false);
   const [applicationsError, setApplicationsError] = useState<string | null>(null);
   const [applicationStatusFilter, setApplicationStatusFilter] = useState<string>("");
+  const [applicationRefFilter, setApplicationRefFilter] = useState<string>(() => parseRefFromUrl());
+  const [applicationPage, setApplicationPage] = useState<number>(1);
+  const [applicationMeta, setApplicationMeta] = useState<AdminJobApplicationsMeta>({
+    page: 1,
+    per_page: 25,
+    total_count: 0,
+    total_pages: 1,
+  });
+  const autoExpandedRefKey = useRef<string>("");
   const [expandedAppId, setExpandedAppId] = useState<number | null>(null);
   const [appNotesDraft, setAppNotesDraft] = useState("");
   const [appStatusDraft, setAppStatusDraft] = useState<JobApplicationStatus>("new");
@@ -369,15 +412,31 @@ export function CareersView({ api, me, initialTab = "postings" }: CareersViewPro
   }, [canManageHr, activeTab]);
 
   useEffect(() => {
-    if (canManageHr) {
-      setActiveTab(parseTabFromUrl(initialTab, true));
-    }
-  }, [initialTab, canManageHr]);
+    if (resetNonce === lastResetNonceRef.current) return;
+    lastResetNonceRef.current = resetNonce;
+    const nextTab: CareersTabId = canManageHr ? initialTab : "postings";
+    setActiveTab(nextTab);
+    setApplicationRefFilter("");
+    setApplicationPage(1);
+    setExpandedAppId(null);
+    autoExpandedRefKey.current = "";
+  }, [resetNonce, initialTab, canManageHr]);
 
   function handleSelectTab(next: CareersTabId) {
     if (!canManageHr && next !== "postings") return;
     setActiveTab(next);
     persistTabToUrl(next);
+  }
+
+  function handleStatusFilterChange(nextStatus: string) {
+    setApplicationStatusFilter(nextStatus);
+    setApplicationPage(1);
+  }
+
+  function handleRefFilterChange(nextRef: string) {
+    setApplicationRefFilter(nextRef);
+    setApplicationPage(1);
+    persistRefToUrl(nextRef);
   }
 
   const loadPostings = useCallback(async () => {
@@ -405,10 +464,36 @@ export function CareersView({ api, me, initialTab = "postings" }: CareersViewPro
     setApplicationsLoading(true);
     setApplicationsError(null);
     try {
-      const res = await api.listJobApplications(
-        applicationStatusFilter ? { status: applicationStatusFilter } : undefined,
-      );
+      const trimmedRef = applicationRefFilter.trim();
+      const res = await api.listJobApplications({
+        status: applicationStatusFilter || undefined,
+        ref: trimmedRef || undefined,
+        page: applicationPage,
+        perPage: 25,
+      });
       setApplications(res.job_applications);
+      setApplicationMeta(
+        res.meta ?? {
+          page: applicationPage,
+          per_page: 25,
+          total_count: res.job_applications.length,
+          total_pages: 1,
+        },
+      );
+
+      if (trimmedRef && autoExpandedRefKey.current !== trimmedRef.toLowerCase()) {
+        const matched = res.job_applications.find(
+          (app) => app.public_reference.toLowerCase() === trimmedRef.toLowerCase(),
+        );
+        if (matched) {
+          autoExpandedRefKey.current = trimmedRef.toLowerCase();
+          setExpandedAppId(matched.id);
+          setAppStatusDraft(matched.status);
+          setAppNotesDraft(matched.internal_notes ?? "");
+          setAppLegalHoldDraft(matched.legal_hold);
+          setAppLegalHoldReasonDraft(matched.legal_hold_reason ?? "");
+        }
+      }
     } catch (err) {
       setApplicationsError(
         err instanceof AdminApiError ? err.message : "Unable to load applicant inbox right now.",
@@ -416,7 +501,7 @@ export function CareersView({ api, me, initialTab = "postings" }: CareersViewPro
     } finally {
       setApplicationsLoading(false);
     }
-  }, [api, canManageHr, applicationStatusFilter]);
+  }, [api, canManageHr, applicationStatusFilter, applicationRefFilter, applicationPage]);
 
   const loadTemplates = useCallback(async () => {
     if (!canManageHr) return;
@@ -1200,30 +1285,55 @@ export function CareersView({ api, me, initialTab = "postings" }: CareersViewPro
             </p>
           </div>
 
-          <div
-            role="group"
-            aria-label="Filter applications by status"
-            data-scroll-row
-            className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1"
-          >
-            {["", ...APPLICATION_STATUS_OPTIONS].map((st) => {
-              const selected = applicationStatusFilter === st;
-              return (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="group"
+              aria-label="Filter applications by status"
+              data-scroll-row
+              className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1"
+            >
+              {["", ...APPLICATION_STATUS_OPTIONS].map((st) => {
+                const selected = applicationStatusFilter === st;
+                return (
+                  <button
+                    key={st || "all"}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleStatusFilterChange(st)}
+                    className={`min-h-9 shrink-0 whitespace-nowrap rounded-lg border px-3.5 py-1.5 text-xs font-semibold uppercase ${
+                      selected
+                        ? "border-neutral-950 bg-neutral-950 text-white"
+                        : "border-neutral-300 bg-white text-neutral-800"
+                    }`}
+                  >
+                    {st || "All"}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="application-ref-filter" className="sr-only">
+                Filter by reference number
+              </label>
+              <input
+                id="application-ref-filter"
+                type="search"
+                value={applicationRefFilter}
+                onChange={(e) => handleRefFilterChange(e.target.value)}
+                placeholder="Reference (APP-...)"
+                className="min-h-9 w-52 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-mono text-xs text-neutral-900"
+              />
+              {applicationRefFilter.trim().length > 0 && (
                 <button
-                  key={st || "all"}
                   type="button"
-                  aria-pressed={selected}
-                  onClick={() => setApplicationStatusFilter(st)}
-                  className={`min-h-9 shrink-0 whitespace-nowrap rounded-lg border px-3.5 py-1.5 text-xs font-semibold uppercase ${
-                    selected
-                      ? "border-neutral-950 bg-neutral-950 text-white"
-                      : "border-neutral-300 bg-white text-neutral-800"
-                  }`}
+                  onClick={() => handleRefFilterChange("")}
+                  className="min-h-9 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
                 >
-                  {st || "All"}
+                  Clear
                 </button>
-              );
-            })}
+              )}
+            </div>
           </div>
 
           {appFeedback && (
@@ -1435,6 +1545,39 @@ export function CareersView({ api, me, initialTab = "postings" }: CareersViewPro
                   </div>
                 );
               })}
+
+              <div
+                data-testid="applications-pagination"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs text-neutral-600"
+              >
+                <span className="tabular-nums">
+                  Page {applicationMeta.page} of {applicationMeta.total_pages} (
+                  {applicationMeta.total_count}{" "}
+                  {applicationMeta.total_count === 1 ? "application" : "applications"})
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={applicationMeta.page <= 1}
+                    onClick={() => setApplicationPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Previous</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={applicationMeta.page >= applicationMeta.total_pages}
+                    onClick={() =>
+                      setApplicationPage((p) => Math.min(applicationMeta.total_pages, p + 1))
+                    }
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>

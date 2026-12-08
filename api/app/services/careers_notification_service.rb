@@ -4,6 +4,7 @@ require "uri"
 
 class CareersNotificationService
   RESEND_URI = URI("https://api.resend.com/emails").freeze
+  ALLOWED_PREVIEW_SANDBOX_DOMAIN = "shimizu-technology.com".freeze
   DEFAULT_SANDBOX_EMAIL = "admin@shimizu-technology.com".freeze
   DEFAULT_FROM_EMAIL = "Ambros Careers <noreply@shimizu-technology.com>".freeze
   DEFAULT_ADMIN_BASE_URL = "https://admin-ambros.shimizu-technology.com".freeze
@@ -13,6 +14,15 @@ class CareersNotificationService
 
     def notify_new_application(job_application, env: ENV)
       payload = build_no_pii_payload(job_application, env: env)
+
+      if payload[:to].blank?
+        Rails.logger.error(
+          "[CareersNotificationService] Refusing HR alert for #{job_application.public_reference}: " \
+          "missing or invalid recipient in #{PlatformMode.current(env: env)} mode " \
+          "(branch=#{job_application.branch.slug}); will not silently fall back to Shimizu inbox."
+        )
+        return { delivered: false, reason: "recipient_unconfigured", recipient: nil, payload: payload }
+      end
 
       if delivery_adapter
         delivery_adapter.call(payload)
@@ -67,13 +77,12 @@ class CareersNotificationService
         candidate = env["PREVIEW_SANDBOX_EMAIL"].to_s.strip.presence ||
                     env["EMAIL_SANDBOX_TO"].to_s.strip.presence ||
                     DEFAULT_SANDBOX_EMAIL
-        return sanitize_recipient(candidate)
+        return sanitize_preview_recipient(candidate)
       end
 
       candidate = env["CAREERS_HR_ALERT_EMAIL"].to_s.strip.presence ||
-                  branch.contact_email.to_s.strip.presence ||
-                  DEFAULT_SANDBOX_EMAIL
-      sanitize_recipient(candidate)
+                  branch.contact_email.to_s.strip.presence
+      sanitize_production_recipient(candidate)
     end
 
     def preview_routing?(env: ENV)
@@ -82,11 +91,21 @@ class CareersNotificationService
 
     private
 
-    def sanitize_recipient(email)
+    def sanitize_preview_recipient(email)
       domain = email.to_s.split("@", 2).last.to_s.downcase
-      return DEFAULT_SANDBOX_EMAIL if domain.empty? || PlatformMode::PERSONAL_EMAIL_DOMAINS.include?(domain)
+      return email if domain == ALLOWED_PREVIEW_SANDBOX_DOMAIN
 
-      email
+      DEFAULT_SANDBOX_EMAIL
+    end
+
+    def sanitize_production_recipient(email)
+      cleaned = email.to_s.strip
+      return nil if cleaned.empty?
+
+      domain = cleaned.split("@", 2).last.to_s.downcase
+      return nil if domain.empty? || PlatformMode::PERSONAL_EMAIL_DOMAINS.include?(domain)
+
+      cleaned
     end
 
     def send_via_resend!(api_key:, payload:)

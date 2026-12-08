@@ -34,6 +34,7 @@ class JobPosting < ApplicationRecord
   validate :validate_template_branch_scope
   validate :validate_custom_fields_json
   validate :refuse_sample_in_production
+  validate :refuse_branch_change_with_applications, on: :update
 
   scope :publicly_open, lambda { |mode: PlatformMode.current, at: Time.current|
     rel = where(status: "open").where("closes_at IS NULL OR closes_at > ?", at)
@@ -139,5 +140,11 @@ class JobPosting < ApplicationRecord
     return unless new_record? || status == "open" || will_save_change_to_is_sample?
 
     errors.add(:is_sample, "cannot create or publish sample job postings in production mode")
+  end
+
+  def refuse_branch_change_with_applications
+    return unless will_save_change_to_branch_id? && job_applications.exists?
+
+    errors.add(:branch_id, "cannot be changed after applications have been submitted")
   end
 end

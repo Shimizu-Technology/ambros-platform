@@ -5,6 +5,9 @@ module Api
         wrap_parameters false
         before_action :require_applications_access!
 
+        DEFAULT_PER_PAGE = 25
+        MAX_PER_PAGE = 100
+
         def index
           applications = scoped_applications.includes(:job_posting, :branch, :reviewed_by_staff_user)
                                             .recent_first
@@ -18,8 +21,28 @@ module Api
             applications = applications.where(job_posting_id: params[:job_posting_id].to_i)
           end
 
+          ref_filter = params[:ref].to_s.strip
+          if ref_filter.present?
+            sanitized_ref = ActiveRecord::Base.sanitize_sql_like(ref_filter.downcase)
+            applications = applications.where("LOWER(public_reference) LIKE ?", "%#{sanitized_ref}%")
+          end
+
+          page = [ params.fetch(:page, 1).to_i, 1 ].max
+          raw_per_page = params[:per_page].to_i
+          per_page = raw_per_page.positive? ? raw_per_page.clamp(1, MAX_PER_PAGE) : DEFAULT_PER_PAGE
+
+          total_count = applications.count
+          total_pages = [ (total_count.to_f / per_page).ceil, 1 ].max
+          paginated = applications.offset((page - 1) * per_page).limit(per_page)
+
           render json: {
-            job_applications: applications.map { |app| serialize_application(app) }
+            job_applications: paginated.map { |app| serialize_application(app) },
+            meta: {
+              page: page,
+              per_page: per_page,
+              total_count: total_count,
+              total_pages: total_pages
+            }
           }
         end
 

@@ -32,6 +32,50 @@ type BackendGateState =
   | { status: "invalid_session"; code: string; message: string }
   | { status: "unavailable"; code: string; message: string };
 
+const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId>([
+  "dashboard",
+  "staff",
+  "site_settings",
+  "audit_logs",
+  "branches",
+  "announcements",
+  "brands",
+  "history",
+  "events",
+  "careers",
+  "applications",
+  "promotions",
+  "rewards_pickup",
+]);
+
+function parseSectionFromUrl(): AdminSectionId {
+  if (typeof window === "undefined") return "dashboard";
+  const raw = new URLSearchParams(window.location.search).get("section");
+  if (raw && VALID_ADMIN_SECTIONS.has(raw as AdminSectionId)) {
+    return raw as AdminSectionId;
+  }
+  return "dashboard";
+}
+
+function syncSectionToUrl(section: AdminSectionId, clearSectionParams: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    const url = new URL(window.location.href);
+    const hadSectionParam = url.searchParams.has("section");
+    url.searchParams.set("section", section);
+    if (
+      clearSectionParams &&
+      (hadSectionParam || section === "careers" || section === "applications")
+    ) {
+      url.searchParams.delete("tab");
+      url.searchParams.delete("ref");
+    }
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // Ignore history errors in restricted test environments
+  }
+}
+
 export function AdminShell({
   isLoaded,
   isSignedIn,
@@ -42,7 +86,14 @@ export function AdminShell({
   signInSlot,
 }: AdminShellSessionProps) {
   const [gate, setGate] = useState<BackendGateState>({ status: "idle" });
-  const [activeSection, setActiveSection] = useState<AdminSectionId>("dashboard");
+  const [activeSection, setActiveSection] = useState<AdminSectionId>(() => parseSectionFromUrl());
+  const [sectionSelectTick, setSectionSelectTick] = useState(0);
+
+  const handleSelectSection = useCallback((nextSection: AdminSectionId) => {
+    setActiveSection(nextSection);
+    setSectionSelectTick((tick) => tick + 1);
+    syncSectionToUrl(nextSection, true);
+  }, []);
 
   const loadAuthorization = useCallback(async () => {
     setGate({ status: "loading" });
@@ -166,7 +217,7 @@ export function AdminShell({
     <AdminLayout
       me={me}
       activeSection={activeSection}
-      onSelectSection={setActiveSection}
+      onSelectSection={handleSelectSection}
       onSignOut={onSignOut}
     >
       {activeSection === "staff" && me.permitted_sections.includes("staff") ? (
@@ -184,11 +235,11 @@ export function AdminShell({
       ) : activeSection === "events" && me.permitted_sections.includes("events") ? (
         <CommunityEventsView api={api} />
       ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (
-        <CareersView api={api} me={me} initialTab="postings" />
+        <CareersView api={api} me={me} initialTab="postings" resetNonce={sectionSelectTick} />
       ) : activeSection === "applications" && me.permitted_sections.includes("applications") ? (
-        <CareersView api={api} me={me} initialTab="applications" />
+        <CareersView api={api} me={me} initialTab="applications" resetNonce={sectionSelectTick} />
       ) : (
-        <SectionOverviewView me={me} section={activeSection} onNavigate={setActiveSection} />
+        <SectionOverviewView me={me} section={activeSection} onNavigate={handleSelectSection} />
       )}
     </AdminLayout>
   );

@@ -180,10 +180,13 @@ class CareersApplicationPdfBuilder
   end
 
   def escape_pdf_text(str)
-    ascii = str.to_s
-               .encode("ASCII", invalid: :replace, undef: :replace, replace: " ")
-               .gsub(/[\r\n\t]+/, " ")
-    ascii.gsub("\\", "\\\\").gsub("(", "\\(").gsub(")", "\\)")
+    sanitized = str.to_s
+                   .tr("\u2018\u2019\u201C\u201D\u2013\u2014", "''\"\"--")
+    transliterated = I18n.transliterate(sanitized, replacement: " ")
+    ascii = transliterated
+            .encode("ASCII", invalid: :replace, undef: :replace, replace: " ")
+            .gsub(/[\r\n\t]+/, " ")
+    ascii.gsub("\\") { "\\\\" }.gsub("(") { "\\(" }.gsub(")") { "\\)" }
   end
 
   def wrap_text(text, width)

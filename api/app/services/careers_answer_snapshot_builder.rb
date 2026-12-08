@@ -34,6 +34,9 @@ class CareersAnswerSnapshotBuilder
           "label" => label,
           "field_type" => field_type,
           "required" => required,
+          "help_text" => field["help_text"].presence,
+          "section" => field["section"].presence,
+          "options" => field["options"].is_a?(Array) ? field["options"] : nil,
           "answer" => normalized_value
         }
       end

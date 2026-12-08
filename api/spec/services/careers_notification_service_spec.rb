@@ -68,27 +68,27 @@ RSpec.describe CareersNotificationService do
     expect(combined).not_to include("Confidential applicant answer text")
   end
 
-  it "routes preview mode strictly to preview sandbox email and refuses personal email domains" do
+  it "routes preview mode strictly to @shimizu-technology.com and overrides any other domain" do
     preview_recipient = described_class.resolve_recipient(
       branch: branch,
       env: {
         "PLATFORM_MODE" => "preview",
-        "PREVIEW_SANDBOX_EMAIL" => "admin@shimizu-technology.com"
+        "PREVIEW_SANDBOX_EMAIL" => "qa-sandbox@shimizu-technology.com"
       }
     )
-    expect(preview_recipient).to eq("admin@shimizu-technology.com")
+    expect(preview_recipient).to eq("qa-sandbox@shimizu-technology.com")
 
-    sanitized_recipient = described_class.resolve_recipient(
+    non_shimizu_recipient = described_class.resolve_recipient(
       branch: branch,
       env: {
         "PLATFORM_MODE" => "preview",
-        "PREVIEW_SANDBOX_EMAIL" => "blocked@example-personal-override"
+        "PREVIEW_SANDBOX_EMAIL" => "blocked@example-personal-override.test"
       }
     )
-    expect(sanitized_recipient).to eq("blocked@example-personal-override")
+    expect(non_shimizu_recipient).to eq("admin@shimizu-technology.com")
   end
 
-  it "routes production mode to CAREERS_HR_ALERT_EMAIL or branch contact_email" do
+  it "routes production mode to CAREERS_HR_ALERT_EMAIL or branch contact_email and refuses silent fallback to Shimizu inbox" do
     prod_recipient = described_class.resolve_recipient(
       branch: branch,
       env: {
@@ -107,6 +107,50 @@ RSpec.describe CareersNotificationService do
       }
     )
     expect(fallback_recipient).to eq("hr-desk@example.test")
+
+    branch_without_email = Branch.create!(
+      slug: "no-email-notify-spec",
+      name: "No Email Spec",
+      territory_code: "PW",
+      timezone: "Pacific/Palau",
+      contact_email: nil,
+      active: true
+    )
+    no_email_posting = JobPosting.create!(
+      branch: branch_without_email,
+      slug: "no-email-role",
+      title: "Unconfigured HR Role",
+      employment_type: "full_time",
+      summary: "Production missing recipient test.",
+      status: "open"
+    )
+    no_email_app = JobApplication.create!(
+      job_posting: no_email_posting,
+      branch: branch_without_email,
+      applicant_full_name: "Casey Synthetic",
+      applicant_email: "casey@example.test",
+      applicant_phone: "+680 000-0278",
+      answers_json: [],
+      consent_attested: true,
+      consent_attested_at: Time.current,
+      privacy_notice_version: "2026-12-v1",
+      retain_until: 12.months.from_now
+    )
+
+    expect(
+      described_class.resolve_recipient(
+        branch: branch_without_email,
+        env: { "PLATFORM_MODE" => "production", "EMAIL_DELIVERY_MODE" => "live" }
+      )
+    ).to be_nil
+
+    result = described_class.notify_new_application(
+      no_email_app,
+      env: { "PLATFORM_MODE" => "production", "EMAIL_DELIVERY_MODE" => "live" }
+    )
+    expect(result[:delivered]).to be(false)
+    expect(result[:reason]).to eq("recipient_unconfigured")
+    expect(result[:recipient]).to be_nil
   end
 
   it "gracefully no-ops when RESEND_API_KEY is unset and invokes delivery adapter when stubbed" do

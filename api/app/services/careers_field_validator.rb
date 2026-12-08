@@ -12,20 +12,26 @@ class CareersFieldValidator
   PROHIBITED_CATEGORIES = {
     "ssn_or_tin" => [
       /\bssn\b/i,
+      /\bs\s+s\s+n\b/i,
       /\bsocial\s+security\b/i,
       /\bsoc\s*sec\b/i,
       /\btaxpayer\s+(?:id|identification|number)\b/i,
       /\btax\s+(?:id|identification)\b/i,
       /\btin\b/i,
+      /\bt\s+i\s+n\b/i,
       /\bitin\b/i,
       /\bein\b/i
     ],
     "date_of_birth_or_age" => [
       /\bdate\s+of\s+birth\b/i,
       /\bdob\b/i,
+      /\bd\s+o\s+b\b/i,
       /\bbirth\s*date\b/i,
       /\bbirth\s*day\b/i,
+      /\bbirth\s*year\b/i,
+      /\bbirth\s+month(?:\s+and\s+year)?\b/i,
       /\byear\s+of\s+birth\b/i,
+      /\byear(?:\s+\w+){0,3}\s+born\b/i,
       /\bborn\s+on\b/i,
       /\bhow\s+old\b/i,
       /\bage\b/i
@@ -35,30 +41,31 @@ class CareersFieldValidator
       /\bgov\s+id\b/i,
       /\bnational\s+id\b/i,
       /\bstate\s+id\b/i,
-      /\bphoto\s+id\s+number\b/i,
-      /\bid\s+number\b/i,
-      /\bdriver(?:'s|s)?\s+license\s+(?:number|no|num|#)\b/i,
-      /\blicense\s+(?:number|no|num|#)\b/i,
-      /\bdl\s*(?:number|no|num|#)\b/i,
+      /\bphoto\s+id\s*(?:number\b|no\b|num\b|#)/i,
+      /\bid\s*(?:number\b|no\b|num\b|#)/i,
+      /\bdriver(?:'s|s)?\s+licen[cs]e\s*(?:number\b|no\b|num\b|#)/i,
+      /\blicen[cs]e\s*(?:number\b|no\b|num\b|#)/i,
+      /\bdl\s*(?:number\b|no\b|num\b|#)/i,
+      /\bd\s+l\s*(?:number\b|no\b|num\b|#)/i,
       /\bpassport\b/i,
-      /\balien\s+registration\b/i,
-      /\ba\s+number\b/i,
+      /\balien\s+(?:registration\b|number\b|no\b|num\b|#)/i,
+      /\ba\s*#/i,
       /\bgreen\s+card\b/i,
-      /\bvisa\s+number\b/i,
+      /\bvisa\s*(?:number\b|no\b|num\b|#)/i,
       /\bi\s*94\b/i,
       /\buscis\b/i,
       /\bnaturalization\b/i
     ],
     "financial_or_banking" => [
-      /\bbank\s+account\b/i,
-      /\baccount\s+number\b/i,
-      /\brouting\s+(?:number|no|num)\b/i,
-      /\baba\s+number\b/i,
+      /\bbank\s+(?:account|acct)\b/i,
+      /\b(?:account|acct)\s*(?:number\b|no\b|num\b|#)/i,
+      /\brouting\s*(?:number\b|no\b|num\b|#)/i,
+      /\baba\s*(?:number\b|no\b|num\b|#)/i,
       /\biban\b/i,
       /\bswift\s+code\b/i,
       /\bcredit\s+card\b/i,
       /\bdebit\s+card\b/i,
-      /\bcard\s+number\b/i,
+      /\bcard\s*(?:number\b|no\b|num\b|#)/i,
       /\bcvv\b/i,
       /\bcvc\b/i
     ],
@@ -101,12 +108,16 @@ class CareersFieldValidator
       /\bgenetic\b/i,
       /\bfamily\s+medical\b/i,
       /\bdna\b/i,
+      /\bsex\b/i,
       /\bsexual\s+orientation\b/i,
       /\bsexuality\b/i,
-      /\bgender\s+identity\b/i,
+      /\bgender\b/i,
+      /\bmale\s+or\s+female\b/i,
+      /\bfemale\s+or\s+male\b/i,
       /\blgbt\b/i,
       /\btransgender\b/i,
       /\bnational\s+origin\b/i,
+      /\bnationality\b/i,
       /\bcountry\s+of\s+(?:birth|origin)\b/i,
       /\bancestry\b/i,
       /\bnative\s+language\b/i,
@@ -115,6 +126,85 @@ class CareersFieldValidator
       /\bu\s*s\s+citizen\b/i,
       /\bcitizen\s+of\b/i,
       /\bimmigration\s+status\b/i
+    ]
+  }.freeze
+
+  # Checked against raw NFKC + invisible-char-stripped text (before replacing `-` or `_` with spaces)
+  # so hyphenated/underscored identifiers like "A-number" / "a_number" are caught without
+  # false-positiving on ordinary prose like "Please provide a number where we can reach you".
+  RAW_PROHIBITED_CATEGORIES = {
+    "government_id_or_immigration_number" => [
+      /\ba[-_]number\b/i
+    ]
+  }.freeze
+
+  # Checked against separator-stripped compact text (alphanumerics + `#`) to defeat
+  # concatenation and punctuation-splitting bypasses (e.g. "S.S.N.", "socialsecuritynumber",
+  # "dateofbirth", "driverslicense").
+  COMPACT_PROHIBITED_CATEGORIES = {
+    "ssn_or_tin" => [
+      /\Assn\z/,
+      /socialsecurity/,
+      /taxpayer(?:id|identification|number)/,
+      /taxidentification/,
+      /\A(?:tin|itin|ein)\z/
+    ],
+    "date_of_birth_or_age" => [
+      /\Adob\z/,
+      /dateofbirth/,
+      /birthdate/,
+      /birthday/,
+      /birthyear/,
+      /yearofbirth/,
+      /birthmonthandyear/,
+      /yearborn/,
+      /whatyearwereyouborn/
+    ],
+    "government_id_or_immigration_number" => [
+      /governmentid/,
+      /nationalid/,
+      /drivers?licen[cs]e/,
+      /licen[cs]e(?:number|no|num|#)/,
+      /\Adl(?:number|no|num|#)\z/,
+      /passport/,
+      /alienregistration/,
+      /aliennumber/,
+      /greencard/,
+      /visanumber/,
+      /uscis/,
+      /naturalization/
+    ],
+    "financial_or_banking" => [
+      /bankaccount/,
+      /bankacct/,
+      /accountnumber/,
+      /account#/,
+      /acctnumber/,
+      /acct#/,
+      /routingnumber/,
+      /routing#/,
+      /abanumber/,
+      /swiftcode/,
+      /creditcard/,
+      /debitcard/,
+      /cardnumber/
+    ],
+    "protected_class" => [
+      /maritalstatus/,
+      /medicalhistory/,
+      /medicalcondition/,
+      /healthcondition/,
+      /sexualorientation/,
+      /genderidentity/,
+      /maleorfemale/,
+      /femaleormale/,
+      /nationalorigin/,
+      /nationality/,
+      /countryofbirth/,
+      /countryoforigin/,
+      /citizenshipstatus/,
+      /immigrationstatus/,
+      /geneticinfo/
     ]
   }.freeze
 
@@ -222,7 +312,13 @@ class CareersFieldValidator
         errors.add(attribute, "#{prefix} options are only allowed for select fields")
       end
 
-      prohibited_category = detect_prohibited_category(key: key, label: label, help_text: help_text, options: options)
+      prohibited_category = detect_prohibited_category(
+        key: key,
+        label: label,
+        help_text: help_text,
+        section: section,
+        options: options
+      )
       if prohibited_category
         errors.add(
           attribute,
@@ -253,27 +349,46 @@ class CareersFieldValidator
     end
   end
 
-  def self.detect_prohibited_category(key:, label:, help_text: "", options: nil)
-    samples = [
-      normalize_for_match(key),
-      normalize_for_match(label),
-      normalize_for_match(help_text)
-    ]
-
+  def self.detect_prohibited_category(key:, label:, help_text: "", section: "", options: nil)
+    raw_inputs = [ key, label, help_text, section ]
     if options.is_a?(Array)
-      options.each { |opt| samples << normalize_for_match(opt.to_s) }
+      options.each { |opt| raw_inputs << opt.to_s }
     end
 
-    PROHIBITED_CATEGORIES.each do |category, patterns|
+    sanitized_samples = raw_inputs.map { |val| sanitize_unicode(val) }.reject(&:empty?)
+    word_samples = sanitized_samples.map { |val| normalize_for_match(val) }.reject(&:empty?)
+    compact_samples = sanitized_samples.map { |val| compact_for_match(val) }.reject(&:empty?)
+
+    match_categories(RAW_PROHIBITED_CATEGORIES, sanitized_samples) ||
+      match_categories(PROHIBITED_CATEGORIES, word_samples) ||
+      match_categories(COMPACT_PROHIBITED_CATEGORIES, compact_samples)
+  end
+
+  def self.match_categories(category_map, samples)
+    category_map.each do |category, patterns|
       patterns.each do |pattern|
-        return category if samples.any? { |sample| sample.present? && pattern.match?(sample) }
+        return category if samples.any? { |sample| pattern.match?(sample) }
       end
     end
 
     nil
   end
 
+  def self.sanitize_unicode(text)
+    text.to_s.unicode_normalize(:nfkc).gsub(/\p{Cf}+/, "").strip
+  end
+
   def self.normalize_for_match(text)
-    text.to_s.downcase.gsub(/[_\-\/\.]+/, " ").gsub(/[^a-z0-9'\s#]+/, " ").gsub(/\s+/, " ").strip
+    sanitize_unicode(text)
+      .gsub(/([a-z])([A-Z])/, '\1 \2')
+      .downcase
+      .gsub(/[_\-\/\.]+/, " ")
+      .gsub(/[^a-z0-9'\s#]+/, " ")
+      .gsub(/\s+/, " ")
+      .strip
+  end
+
+  def self.compact_for_match(text)
+    sanitize_unicode(text).downcase.gsub(/[^a-z0-9#]+/, "")
   end
 end

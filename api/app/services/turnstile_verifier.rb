@@ -1,9 +1,22 @@
 require "net/http"
 require "json"
 require "uri"
+require "openssl"
+require "socket"
 
 class TurnstileVerifier
   VERIFY_URI = URI("https://challenges.cloudflare.com/turnstile/v0/siteverify").freeze
+  NETWORK_ERRORS = [
+    Net::OpenTimeout,
+    Net::ReadTimeout,
+    Errno::ECONNREFUSED,
+    Errno::ECONNRESET,
+    Errno::EHOSTUNREACH,
+    Errno::ENETUNREACH,
+    OpenSSL::SSL::SSLError,
+    IOError,
+    SocketError
+  ].freeze
 
   Result = Data.define(:success?, :error_message)
 
@@ -17,7 +30,7 @@ class TurnstileVerifier
 
       secret_key = env["TURNSTILE_SECRET_KEY"].to_s.strip
       if secret_key.empty?
-        if PlatformMode.current(env: env) == "production"
+        if PlatformMode.current(env: env) == "production" || Rails.env.production?
           return Result.new(
             success?: false,
             error_message: "Human verification is temporarily unavailable. Please try again later."
@@ -46,6 +59,11 @@ class TurnstileVerifier
           error_message: "Human verification failed. Please refresh the challenge and try again."
         )
       end
+    rescue *NETWORK_ERRORS, JSON::ParserError
+      Result.new(
+        success?: false,
+        error_message: "Human verification could not be completed right now. Please try again."
+      )
     rescue StandardError
       Result.new(
         success?: false,

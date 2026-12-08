@@ -41,7 +41,12 @@ function collectHtmlFiles(dir) {
  * Vite plugin for co-signed Q5 age-gate prerender injection and build-time CSP script hashing.
  * Register AFTER `createIndexabilityPlugin` so `dist/_headers` already exists when `closeBundle` runs.
  */
-export function createAgeGatePlugin({ config, gateIndexHtml = true, env = process.env }) {
+export function createAgeGatePlugin({
+  config,
+  gateIndexHtml = true,
+  env = process.env,
+  cspExtraSources = {},
+}) {
   const isPreview = resolveIsPreviewMode(env);
   const effectiveConfig = { ...config, isPreview };
   const appRootId = effectiveConfig.appRootId ?? "app";
@@ -108,7 +113,7 @@ export function createAgeGatePlugin({ config, gateIndexHtml = true, env = proces
         ? fs.readFileSync(headersPath, "utf8")
         : "/*\n  X-Content-Type-Options: nosniff\n";
 
-      const cspValue = buildCspHeaderValue(Array.from(hashes));
+      const cspValue = buildCspHeaderValue(Array.from(hashes), {}, cspExtraSources);
       const nextHeaders = upsertHeadersCsp(existingHeaders, cspValue);
       fs.writeFileSync(headersPath, nextHeaders, "utf8");
     },

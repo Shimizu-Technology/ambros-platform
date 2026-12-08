@@ -135,7 +135,12 @@ export interface AdminApiClient {
     payload: AdminJobPostingInput,
   ) => Promise<{ job_posting: AdminJobPosting }>;
   deleteJobPosting: (id: number) => Promise<{ deleted: boolean; id: number }>;
-  listJobApplications: (options?: { status?: string }) => Promise<AdminJobApplicationsResponse>;
+  listJobApplications: (options?: {
+    status?: string;
+    ref?: string;
+    page?: number;
+    perPage?: number;
+  }) => Promise<AdminJobApplicationsResponse>;
   updateJobApplication: (
     id: number,
     payload: AdminJobApplicationUpdateInput,
@@ -365,8 +370,15 @@ export function createAdminApiClient(
         method: "DELETE",
       }),
     listJobApplications: (options) => {
-      const query = options?.status ? `?status=${encodeURIComponent(options.status)}` : "";
-      return request<AdminJobApplicationsResponse>(`/api/v1/admin/job_applications${query}`);
+      const params = new URLSearchParams();
+      if (options?.status) params.set("status", options.status);
+      if (options?.ref) params.set("ref", options.ref);
+      if (options?.page && options.page > 0) params.set("page", String(options.page));
+      if (options?.perPage && options.perPage > 0) params.set("per_page", String(options.perPage));
+      const qs = params.toString();
+      return request<AdminJobApplicationsResponse>(
+        `/api/v1/admin/job_applications${qs ? `?${qs}` : ""}`,
+      );
     },
     updateJobApplication: (id, payload) =>
       request<{ job_application: AdminJobApplication }>(`/api/v1/admin/job_applications/${id}`, {

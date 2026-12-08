@@ -12,10 +12,95 @@ import {
   type SubmittedJobApplicationReceipt,
 } from "../lib/careers";
 import type { PublicSiteSettings } from "../lib/siteSettings";
+import { loadTurnstileScript, removeTurnstileWidget, resetTurnstileWidget } from "../lib/turnstile";
 
-const TURNSTILE_SITE_KEY = (
+const DEFAULT_TURNSTILE_SITE_KEY = (
   (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) ?? ""
 ).trim();
+
+const PREVIEW_MODE_LOCKED_NOTICE =
+  "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales.";
+
+interface JobApplicationDraft {
+  fullName: string;
+  email: string;
+  phone: string;
+  address: string;
+  answers: Record<string, string | boolean>;
+  consentAttested: boolean;
+}
+
+function getDraftStorageKey(slug: string): string {
+  return `ambros_job_apply_draft_${slug}`;
+}
+
+function readDraft(slug: string): JobApplicationDraft | null {
+  if (!slug || typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(getDraftStorageKey(slug));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<JobApplicationDraft>;
+    return {
+      fullName: typeof parsed.fullName === "string" ? parsed.fullName : "",
+      email: typeof parsed.email === "string" ? parsed.email : "",
+      phone: typeof parsed.phone === "string" ? parsed.phone : "",
+      address: typeof parsed.address === "string" ? parsed.address : "",
+      answers:
+        parsed.answers && typeof parsed.answers === "object" && !Array.isArray(parsed.answers)
+          ? (parsed.answers as Record<string, string | boolean>)
+          : {},
+      consentAttested: parsed.consentAttested === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(slug: string, draft: JobApplicationDraft): void {
+  if (!slug || typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(getDraftStorageKey(slug), JSON.stringify(draft));
+  } catch {
+    // Ignore storage quota or restricted-mode errors
+  }
+}
+
+function clearDraft(slug: string): void {
+  if (!slug || typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(getDraftStorageKey(slug));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+interface FieldSectionGroup {
+  section: string | null;
+  fields: CareerFieldDefinition[];
+}
+
+function groupFieldsBySection(fields: CareerFieldDefinition[]): FieldSectionGroup[] {
+  const hasNamedSections = fields.some((field) => Boolean(field.section?.trim()));
+  if (!hasNamedSections) {
+    return [{ section: null, fields }];
+  }
+
+  const groups: FieldSectionGroup[] = [];
+  const indexByName = new Map<string, number>();
+
+  for (const field of fields) {
+    const sectionName = field.section?.trim() || "Additional Questions";
+    const existingIdx = indexByName.get(sectionName);
+    if (existingIdx !== undefined) {
+      groups[existingIdx]!.fields.push(field);
+    } else {
+      indexByName.set(sectionName, groups.length);
+      groups.push({ section: sectionName, fields: [field] });
+    }
+  }
+
+  return groups;
+}
 
 type LoadState =
   | { status: "loading" }
@@ -34,6 +119,7 @@ export interface JobApplyPageProps {
   skipRemoteFetch?: boolean;
   initialJob?: PublicJobDetail | null;
   initialPlatformMode?: string;
+  turnstileSiteKey?: string;
 }
 
 export function JobApplyPage({
@@ -42,9 +128,11 @@ export function JobApplyPage({
   skipRemoteFetch = false,
   initialJob,
   initialPlatformMode = "preview",
+  turnstileSiteKey,
 }: JobApplyPageProps) {
   const { slug = "" } = useParams<{ slug: string }>();
-  const normalizedSlug = slug.trim().toLowerCase();
+  const normalizedSlug = (slug || initialJob?.slug || "").trim().toLowerCase();
+  const effectiveSiteKey = (turnstileSiteKey ?? DEFAULT_TURNSTILE_SITE_KEY).trim();
 
   const [state, setState] = useState<LoadState>(() => {
     if (initialJob) {
@@ -65,13 +153,16 @@ export function JobApplyPage({
   });
   const [retryCount, setRetryCount] = useState(0);
 
-  // Applicant contact state
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
-  const [answers, setAnswers] = useState<Record<string, string | boolean>>({});
-  const [consentAttested, setConsentAttested] = useState(false);
+  // Applicant contact state (restored from sessionStorage draft when present)
+  const initialDraft = readDraft(normalizedSlug);
+  const [fullName, setFullName] = useState(initialDraft?.fullName ?? "");
+  const [email, setEmail] = useState(initialDraft?.email ?? "");
+  const [phone, setPhone] = useState(initialDraft?.phone ?? "");
+  const [address, setAddress] = useState(initialDraft?.address ?? "");
+  const [answers, setAnswers] = useState<Record<string, string | boolean>>(
+    initialDraft?.answers ?? {},
+  );
+  const [consentAttested, setConsentAttested] = useState(initialDraft?.consentAttested ?? false);
   const [turnstileToken, setTurnstileToken] = useState("");
 
   // Submission state
@@ -81,6 +172,47 @@ export function JobApplyPage({
   const [receipt, setReceipt] = useState<SubmittedJobApplicationReceipt | null>(null);
 
   const turnstileRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetIdRef = useRef<string | null>(null);
+  const hydratedSlugRef = useRef<string>(normalizedSlug);
+
+  // Restore saved draft when navigating directly between two different job apply pages
+  useEffect(() => {
+    if (hydratedSlugRef.current === normalizedSlug) return;
+    hydratedSlugRef.current = normalizedSlug;
+    const restored = readDraft(normalizedSlug);
+    setFullName(restored?.fullName ?? "");
+    setEmail(restored?.email ?? "");
+    setPhone(restored?.phone ?? "");
+    setAddress(restored?.address ?? "");
+    setAnswers(restored?.answers ?? {});
+    setConsentAttested(restored?.consentAttested ?? false);
+    setTurnstileToken("");
+    setReceipt(null);
+    setSubmitError(null);
+    setFieldErrors({});
+  }, [normalizedSlug]);
+
+  // Persist draft to sessionStorage while filling out the form (never stores single-use Turnstile token)
+  useEffect(() => {
+    if (!normalizedSlug || receipt) return;
+    const hasContent =
+      fullName.length > 0 ||
+      email.length > 0 ||
+      phone.length > 0 ||
+      address.length > 0 ||
+      consentAttested ||
+      Object.keys(answers).length > 0;
+
+    if (!hasContent) return;
+    writeDraft(normalizedSlug, {
+      fullName,
+      email,
+      phone,
+      address,
+      answers,
+      consentAttested,
+    });
+  }, [normalizedSlug, fullName, email, phone, address, answers, consentAttested, receipt]);
 
   useEffect(() => {
     if (initialJob) {
@@ -134,58 +266,30 @@ export function JobApplyPage({
 
   // Mount Cloudflare Turnstile widget when VITE_TURNSTILE_SITE_KEY is configured
   useEffect(() => {
-    if (!TURNSTILE_SITE_KEY || state.status !== "ready" || !turnstileRef.current) {
+    if (!effectiveSiteKey || state.status !== "ready" || receipt || !turnstileRef.current) {
       return;
     }
 
-    type TurnstileGlobal = {
-      render: (
-        el: HTMLElement,
-        opts: {
-          sitekey: string;
-          callback: (token: string) => void;
-          "expired-callback": () => void;
-        },
-      ) => string;
-      remove?: (widgetId: string) => void;
-    };
+    let active = true;
+    turnstileWidgetIdRef.current = null;
 
-    const win = window as unknown as { turnstile?: TurnstileGlobal };
-    let widgetId: string | null = null;
-
-    const mountWidget = () => {
-      if (!win.turnstile || !turnstileRef.current) return;
-      widgetId = win.turnstile.render(turnstileRef.current, {
-        sitekey: TURNSTILE_SITE_KEY,
+    void loadTurnstileScript().then((turnstile) => {
+      if (!active || !turnstile || !turnstileRef.current) return;
+      const widgetId = turnstile.render(turnstileRef.current, {
+        sitekey: effectiveSiteKey,
         callback: (token: string) => setTurnstileToken(token),
         "expired-callback": () => setTurnstileToken(""),
+        "error-callback": () => setTurnstileToken(""),
       });
-    };
-
-    if (win.turnstile) {
-      mountWidget();
-    } else {
-      const existingScript = document.querySelector<HTMLScriptElement>(
-        'script[src*="challenges.cloudflare.com/turnstile"]',
-      );
-      if (existingScript) {
-        existingScript.addEventListener("load", mountWidget, { once: true });
-      } else {
-        const script = document.createElement("script");
-        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-        script.async = true;
-        script.defer = true;
-        script.addEventListener("load", mountWidget, { once: true });
-        document.head.appendChild(script);
-      }
-    }
+      turnstileWidgetIdRef.current = widgetId;
+    });
 
     return () => {
-      if (widgetId && win.turnstile?.remove) {
-        win.turnstile.remove(widgetId);
-      }
+      active = false;
+      removeTurnstileWidget(turnstileWidgetIdRef.current);
+      turnstileWidgetIdRef.current = null;
     };
-  }, [state.status]);
+  }, [effectiveSiteKey, state.status, receipt]);
 
   function setAnswer(key: string, value: string | boolean) {
     setAnswers((prev) => ({ ...prev, [key]: value }));
@@ -223,9 +327,14 @@ export function JobApplyPage({
     setSubmitting(false);
 
     if (result.status === "created") {
+      clearDraft(normalizedSlug || state.job.slug);
       setReceipt(result.application);
       return;
     }
+
+    // Turnstile tokens are single-use: reset widget & clear token state on any non-201 response
+    resetTurnstileWidget(turnstileWidgetIdRef.current);
+    setTurnstileToken("");
 
     if (result.status === "validation_error") {
       setSubmitError(result.message);
@@ -500,9 +609,7 @@ export function JobApplyPage({
             data-testid="careers-preview-notice"
             className="rounded-[2px] border-l-4 border-[#e22526] bg-[#f6f5f2] px-5 py-4 text-[14.5px] text-[#2a2927]"
           >
-            <strong className="font-semibold text-[#121212]">Preview — Demo Mode:</strong> Test
-            applications submitted here are stored in our isolated preview environment, routed to a
-            sandbox notification address, and automatically purged.
+            {PREVIEW_MODE_LOCKED_NOTICE}
           </div>
         )}
 
@@ -701,13 +808,30 @@ export function JobApplyPage({
                   </div>
                 </div>
 
-                {/* Dynamic Configured Screening Questions */}
+                {/* Dynamic Configured Screening Questions (grouped visually by section when configured) */}
                 {job.effective_fields.length > 0 && (
                   <div className="space-y-4 border-t border-[#e4e2dd] pt-5">
                     <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-[#121212]">
                       Position Questions
                     </h3>
-                    {job.effective_fields.map((field) => renderDynamicField(field))}
+                    {groupFieldsBySection(job.effective_fields).map((group, idx) =>
+                      group.section ? (
+                        <fieldset
+                          key={`${group.section}-${idx}`}
+                          data-testid={`career-section-${group.section.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                          className="m-0 space-y-4 rounded-[2px] border border-[#e4e2dd] bg-[#faf9f7] p-4"
+                        >
+                          <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-[#45433f]">
+                            {group.section}
+                          </legend>
+                          {group.fields.map((field) => renderDynamicField(field))}
+                        </fieldset>
+                      ) : (
+                        <div key={`ungrouped-${idx}`} className="space-y-4">
+                          {group.fields.map((field) => renderDynamicField(field))}
+                        </div>
+                      ),
+                    )}
                   </div>
                 )}
 

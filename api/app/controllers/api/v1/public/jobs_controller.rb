@@ -12,8 +12,20 @@ module Api
             jobs = branch ? jobs.where(branch_id: branch.id) : jobs.none
           end
 
+          departments = jobs.where.not(department: [ nil, "" ])
+                            .reorder(nil)
+                            .distinct
+                            .pluck(:department)
+                            .sort_by(&:downcase)
+
+          department_filter = params[:department].to_s.strip
+          if department_filter.present?
+            jobs = jobs.where("LOWER(department) = ?", department_filter.downcase)
+          end
+
           render json: {
             jobs: jobs.map { |job| serialize_job_summary(job) },
+            departments: departments,
             platform_mode: PlatformMode.current
           }
         end

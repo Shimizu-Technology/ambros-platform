@@ -37,6 +37,7 @@ export interface AmbrosAppRoutesProps {
   skipRemoteFetch?: boolean;
   currentGuamUrlOverride?: string | null;
   reducedMotionOverride?: boolean;
+  turnstileSiteKeyOverride?: string;
 }
 
 export function AmbrosAppRoutes({
@@ -51,6 +52,7 @@ export function AmbrosAppRoutes({
   skipRemoteFetch = false,
   currentGuamUrlOverride,
   reducedMotionOverride,
+  turnstileSiteKeyOverride,
 }: AmbrosAppRoutesProps) {
   const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(initialSettings);
 
@@ -165,6 +167,7 @@ export function AmbrosAppRoutes({
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialJob={initialJob}
+              turnstileSiteKey={turnstileSiteKeyOverride}
             />
           }
         />

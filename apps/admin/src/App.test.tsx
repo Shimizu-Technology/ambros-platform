@@ -639,6 +639,12 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
           updated_at: "2026-12-09T00:00:00Z",
         } satisfies AdminJobApplication,
       ],
+      meta: {
+        page: 1,
+        per_page: 25,
+        total_count: 1,
+        total_pages: 1,
+      },
     }),
     updateJobApplication: vi.fn().mockImplementation(async (id, payload) => ({
       job_application: {
@@ -1579,5 +1585,97 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.queryByRole("tab", { name: "Form Templates" })).toBeNull();
     expect(bmApi.listJobApplications).not.toHaveBeenCalled();
     expect(bmApi.listApplicationFormTemplates).not.toHaveBeenCalled();
+  });
+
+  it("deep-links directly to Careers -> Applicant Inbox -> matching ref from HR alert URL, resets stale tab on sidebar switch, and paginates applications", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/?section=careers&tab=applications&ref=APP-20261209-XYZ789",
+    );
+    const api = createMockApi({
+      listJobApplications: vi.fn().mockImplementation(async (options) => ({
+        job_applications: [
+          {
+            id: 100,
+            public_reference: "APP-20261209-XYZ789",
+            job_posting_id: 1,
+            job_slug: "synthetic-warehouse-associate-guam",
+            job_title: "Synthetic Warehouse Associate (Guam)",
+            branch_id: 1,
+            branch_slug: "guam-hq",
+            branch_name: "Guam Headquarters",
+            applicant_full_name: "Jordan Cruz Synthetic",
+            applicant_email: "jordan-applicant@example.test",
+            applicant_phone: "+1 (671) 000-0255",
+            applicant_address: null,
+            answers_json: [
+              {
+                key: "work_authorized",
+                label: "Are you legally authorized to work in this territory?",
+                field_type: "yes_no",
+                required: true,
+                answer: "yes",
+              },
+            ],
+            consent_attested: true,
+            consent_attested_at: "2026-12-09T00:00:00Z",
+            privacy_notice_version: "2026-12-09-v1",
+            status: "new",
+            internal_notes: null,
+            retain_until: "2027-12-09T00:00:00Z",
+            legal_hold: false,
+            legal_hold_at: null,
+            legal_hold_reason: null,
+            reviewed_by_staff_user_id: null,
+            reviewed_by_name: null,
+            created_at: "2026-12-09T00:00:00Z",
+            updated_at: "2026-12-09T00:00:00Z",
+          },
+        ],
+        meta: {
+          page: options?.page ?? 1,
+          per_page: options?.perPage ?? 25,
+          total_count: 30,
+          total_pages: 2,
+        },
+      })),
+    });
+
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="super-admin@example.test"
+        api={api}
+        onSignOut={vi.fn()}
+      />,
+    );
+
+    // Lands directly in Careers -> Applicant Inbox with ref filter applied and row auto-expanded!
+    await waitFor(() => {
+      expect(screen.getByTestId("hr-applicant-inbox")).toBeTruthy();
+      expect(screen.getByText(/Applicant Contact \(Encrypted at Rest\)/i)).toBeTruthy();
+    });
+    expect(api.listJobApplications).toHaveBeenCalledWith(
+      expect.objectContaining({ ref: "APP-20261209-XYZ789", page: 1, perPage: 25 }),
+    );
+
+    // Pagination Next button requests page 2
+    const pagination = screen.getByTestId("applications-pagination");
+    expect(pagination.textContent).toContain("Page 1 of 2");
+    fireEvent.click(within(pagination).getByRole("button", { name: /Next/i }));
+    await waitFor(() => {
+      expect(api.listJobApplications).toHaveBeenCalledWith(
+        expect.objectContaining({ page: 2, perPage: 25 }),
+      );
+    });
+
+    // Clicking Careers in sidebar resets stale ?tab=applications & ?ref= cleanly back to Job Postings
+    fireEvent.click(screen.getByRole("button", { name: "Careers" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("admin-job-row-synthetic-warehouse-associate-guam")).toBeTruthy();
+    });
+    expect(window.location.search).toBe("?section=careers");
   });
 });

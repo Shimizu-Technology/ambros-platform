@@ -38,14 +38,17 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
           "key" => "work_authorized",
           "label" => "Are you legally authorized to work in this territory?",
           "field_type" => "yes_no",
-          "required" => true
+          "required" => true,
+          "section" => "Eligibility",
+          "help_text" => "Required for territorial employment compliance."
         },
         {
           "key" => "preferred_shift",
           "label" => "Preferred Shift",
           "field_type" => "select",
           "required" => true,
-          "options" => [ "Day", "Swing" ]
+          "options" => [ "Day", "Swing" ],
+          "section" => "Availability"
         }
       ],
       active: true
@@ -144,17 +147,24 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
   end
 
   describe "Public Careers Endpoints" do
-    it "lists only open job postings and filters by branch slug" do
+    it "lists only open job postings and filters by branch slug and department" do
       get "/api/v1/public/jobs"
       expect(response).to have_http_status(:ok)
       slugs = response.parsed_body.fetch("jobs").map { |j| j["slug"] }
       expect(slugs).to include("guam-warehouse-spec", "saipan-driver-spec")
       expect(slugs).not_to include("guam-draft-spec", "guam-closed-spec")
+      expect(response.parsed_body.fetch("departments")).to include("Delivery", "Logistics")
 
       get "/api/v1/public/jobs", params: { branch: saipan.slug }
       expect(response).to have_http_status(:ok)
       filtered_slugs = response.parsed_body.fetch("jobs").map { |j| j["slug"] }
       expect(filtered_slugs).to eq([ "saipan-driver-spec" ])
+
+      get "/api/v1/public/jobs", params: { department: "logistics" }
+      expect(response).to have_http_status(:ok)
+      dept_slugs = response.parsed_body.fetch("jobs").map { |j| j["slug"] }
+      expect(dept_slugs).to eq([ "guam-warehouse-spec" ])
+      expect(response.parsed_body.fetch("departments")).to include("Delivery", "Logistics")
     end
 
     it "hides is_sample postings when PlatformMode is production" do
@@ -239,7 +249,9 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       body = response.parsed_body.fetch("application")
       expect(body["public_reference"]).to match(/\AAPP-\d{8}-[A-Z0-9]{6}\z/)
       expect(body["preview_mode"]).to be(true)
-      expect(body["confirmation_notice"]).to include("Preview mode")
+      expect(body["confirmation_notice"]).to eq(
+        "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales."
+      )
 
       app = JobApplication.find_by!(public_reference: body["public_reference"])
       expect(app.branch_id).to eq(guam.id)
@@ -294,6 +306,9 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
           "label" => "Are you legally authorized to work in this territory?",
           "field_type" => "yes_no",
           "required" => true,
+          "help_text" => "Required for territorial employment compliance.",
+          "section" => "Eligibility",
+          "options" => nil,
           "answer" => "yes"
         },
         {
@@ -301,6 +316,9 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
           "label" => "Preferred Shift",
           "field_type" => "select",
           "required" => true,
+          "help_text" => nil,
+          "section" => "Availability",
+          "options" => [ "Day", "Swing" ],
           "answer" => "Day"
         },
         {
@@ -308,6 +326,9 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
           "label" => "Valid Guam Chauffeur's License?",
           "field_type" => "yes_no",
           "required" => true,
+          "help_text" => nil,
+          "section" => nil,
+          "options" => nil,
           "answer" => "yes"
         }
       ])
@@ -374,15 +395,31 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       expect(response.parsed_body["code"]).to eq("turnstile_failed")
     end
 
-    it "fails closed on Turnstile in production when TURNSTILE_SECRET_KEY is missing" do
+    it "fails closed on Turnstile in production mode or Rails.env.production? and rescues network errors" do
       result = TurnstileVerifier.verify(
         token: "any-token",
         env: { "PLATFORM_MODE" => "production", "TURNSTILE_SECRET_KEY" => "" }
       )
       expect(result.success?).to be(false)
+
+      allow(Rails.env).to receive(:production?).and_return(true)
+      rails_prod_result = TurnstileVerifier.verify(
+        token: "any-token",
+        env: { "PLATFORM_MODE" => "preview", "TURNSTILE_SECRET_KEY" => "" }
+      )
+      expect(rails_prod_result.success?).to be(false)
+      allow(Rails.env).to receive(:production?).and_call_original
+
+      allow(TurnstileVerifier).to receive(:post_siteverify).and_raise(Errno::EHOSTUNREACH)
+      net_result = TurnstileVerifier.verify(
+        token: "valid-token",
+        env: { "TURNSTILE_SECRET_KEY" => "synthetic-secret" }
+      )
+      expect(net_result.success?).to be(false)
+      expect(net_result.error_message).to include("could not be completed")
     end
 
-    it "throttles repeated application submissions with 429 JSON via Rack::Attack" do
+    it "throttles repeated application submissions (including .json suffix) with 429 JSON via Rack::Attack" do
       previous_store = Rack::Attack.cache.store
       Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
       previous_limit = ENV["CAREERS_APPLY_RATE_LIMIT"]
@@ -409,6 +446,14 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       end
 
       post "/api/v1/public/jobs/#{guam_open_job.slug}/applications",
+           params: payload,
+           headers: { "REMOTE_ADDR" => "203.0.113.42" },
+           as: :json
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.parsed_body["error"]).to eq("rate_limited")
+
+      # Verify .json format suffix does NOT bypass Rack::Attack throttle
+      post "/api/v1/public/jobs/#{guam_open_job.slug}/applications.json",
            params: payload,
            headers: { "REMOTE_ADDR" => "203.0.113.42" },
            as: :json
@@ -455,14 +500,35 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       )
     end
 
-    it "returns 401 on every admin careers endpoint when unauthenticated" do
+    it "returns 401 on every admin careers endpoint action when unauthenticated" do
       get "/api/v1/admin/application_form_templates"
+      expect(response).to have_http_status(:unauthorized)
+
+      post "/api/v1/admin/application_form_templates", params: { slug: "unauth", name: "Unauth" }, as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      patch "/api/v1/admin/application_form_templates/#{global_template.id}", params: { name: "Unauth" }, as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      delete "/api/v1/admin/application_form_templates/#{global_template.id}"
       expect(response).to have_http_status(:unauthorized)
 
       get "/api/v1/admin/job_postings"
       expect(response).to have_http_status(:unauthorized)
 
+      post "/api/v1/admin/job_postings", params: { slug: "unauth", title: "Unauth" }, as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      patch "/api/v1/admin/job_postings/#{guam_open_job.id}", params: { title: "Unauth" }, as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      delete "/api/v1/admin/job_postings/#{guam_open_job.id}"
+      expect(response).to have_http_status(:unauthorized)
+
       get "/api/v1/admin/job_applications"
+      expect(response).to have_http_status(:unauthorized)
+
+      get "/api/v1/admin/job_applications/#{guam_application.id}"
       expect(response).to have_http_status(:unauthorized)
 
       patch "/api/v1/admin/job_applications/#{guam_application.id}", params: { status: "reviewing" }, as: :json
@@ -507,6 +573,28 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       expect(app_json["status"]).to eq("interview")
       expect(app_json["legal_hold"]).to be(true)
       expect(app_json["legal_hold_reason"]).to eq("Compliance audit preservation")
+
+      # Verify legal_hold_reason and internal_notes are encrypted at rest in Postgres
+      raw_hold_row = ActiveRecord::Base.connection.select_one(
+        "SELECT internal_notes, legal_hold_reason FROM job_applications WHERE id = #{guam_application.id}"
+      )
+      expect(raw_hold_row["internal_notes"]).not_to include("Strong warehouse background")
+      expect(raw_hold_row["legal_hold_reason"]).not_to include("Compliance audit preservation")
+
+      # Verify ?ref= filtering and pagination meta on GET /api/v1/admin/job_applications
+      get "/api/v1/admin/job_applications",
+          params: { ref: guam_application.public_reference },
+          headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.fetch("job_applications").map { |a| a["id"] }).to eq([ guam_application.id ])
+      expect(response.parsed_body.fetch("meta")).to include("page" => 1, "per_page" => 25, "total_count" => 1, "total_pages" => 1)
+
+      get "/api/v1/admin/job_applications",
+          params: { page: 1, per_page: 1 },
+          headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.fetch("job_applications").length).to eq(1)
+      expect(response.parsed_body.fetch("meta")).to include("page" => 1, "per_page" => 1, "total_count" => 2, "total_pages" => 2)
 
       audit = AuditLog.where(action: "careers.application.updated").order(:id).last
       expect(audit.metadata_json["public_reference"]).to eq(guam_application.public_reference)
@@ -676,6 +764,57 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       delete "/api/v1/admin/job_postings/#{guam_open_job.id}", headers: headers
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("job_has_applications")
+
+      # Cannot move a posting to another branch once applications exist
+      patch "/api/v1/admin/job_postings/#{guam_open_job.id}",
+            params: { branch_id: saipan.id },
+            headers: headers,
+            as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include("cannot be changed after applications have been submitted")
+
+      # Nonexistent branch_id on ApplicationFormTemplate returns 422 (not 500)
+      post "/api/v1/admin/application_form_templates",
+           params: {
+             slug: "nonexistent-branch-tpl",
+             name: "Bad Branch Template",
+             branch_id: 999999,
+             fields_json: []
+           },
+           headers: headers,
+           as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include("existing branch")
+
+      # Bypass probes blocked with 422, while ordinary prose with "a number" is allowed
+      [
+        { key: "ssn_bypass", label: "S.S.N.", field_type: "text", required: false },
+        { key: "dl_bypass", label: "Driver License #", field_type: "text", required: false },
+        { key: "section_bypass", label: "Safe Label", section: "Date of Birth", field_type: "text", required: false }
+      ].each do |probe|
+        post "/api/v1/admin/application_form_templates",
+             params: { slug: "probe-#{probe[:key]}", name: "Probe", fields_json: [ probe ] },
+             headers: headers,
+             as: :json
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+
+      post "/api/v1/admin/application_form_templates",
+           params: {
+             slug: "allowed-callback-phrase",
+             name: "Allowed Callback Phrase",
+             fields_json: [
+               {
+                 key: "callback_note",
+                 label: "Please provide a number where we can reach you",
+                 field_type: "text",
+                 required: false
+               }
+             ]
+           },
+           headers: headers,
+           as: :json
+      expect(response).to have_http_status(:created)
     end
   end
 end

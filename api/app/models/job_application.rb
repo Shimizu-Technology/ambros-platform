@@ -15,6 +15,7 @@ class JobApplication < ApplicationRecord
   encrypts :applicant_address
   encrypts :answers_json
   encrypts :internal_notes
+  encrypts :legal_hold_reason
 
   belongs_to :job_posting
   belongs_to :branch

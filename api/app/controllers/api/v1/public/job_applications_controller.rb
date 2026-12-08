@@ -81,7 +81,7 @@ module Api
           preview_mode = PlatformMode.current == "preview"
           confirmation_notice =
             if preview_mode
-              "Preview mode — this test application is stored in our preview environment and automatically purged."
+              "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales."
             else
               "Your application has been received and encrypted for review by Ambros Human Resources."
             end

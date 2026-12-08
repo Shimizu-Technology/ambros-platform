@@ -481,6 +481,9 @@ export interface AdminJobApplicationAnswer {
   label: string;
   field_type: string;
   required: boolean;
+  help_text?: string | null;
+  section?: string | null;
+  options?: string[] | null;
   answer: string | number | boolean | null;
 }
 
@@ -520,8 +523,16 @@ export interface AdminJobApplicationUpdateInput {
   legal_hold_reason?: string | null;
 }
 
+export interface AdminJobApplicationsMeta {
+  page: number;
+  per_page: number;
+  total_count: number;
+  total_pages: number;
+}
+
 export interface AdminJobApplicationsResponse {
   job_applications: AdminJobApplication[];
+  meta?: AdminJobApplicationsMeta;
 }
 
 export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {

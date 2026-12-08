@@ -10,7 +10,7 @@ class Rack::Attack
     limit: proc { ENV.fetch("CAREERS_APPLY_RATE_LIMIT", 5).to_i },
     period: proc { ENV.fetch("CAREERS_APPLY_RATE_PERIOD_SECONDS", 600).to_i.seconds }
   ) do |req|
-    req.ip if req.post? && req.path.match?(%r{\A/api/v1/public/jobs/[^/]+/applications\z})
+    req.ip if req.post? && req.path.match?(%r{\A/api/v1/public/jobs/[^/]+/applications(?:\.json)?/?\z})
   end
 
   self.throttled_responder = lambda do |req|
