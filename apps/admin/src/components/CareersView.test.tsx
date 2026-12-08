@@ -185,8 +185,14 @@ describe("CareersView HR applicant document metadata & audited stream download",
       });
       expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
       expect(clickSpy).toHaveBeenCalledTimes(1);
-      expect(revokeObjectUrlSpy).toHaveBeenCalledWith(
-        "blob:https://admin.example.test/synthetic-doc-id",
+      expect(revokeObjectUrlSpy).not.toHaveBeenCalled();
+      await waitFor(
+        () => {
+          expect(revokeObjectUrlSpy).toHaveBeenCalledWith(
+            "blob:https://admin.example.test/synthetic-doc-id",
+          );
+        },
+        { timeout: 2500 },
       );
       expect(screen.getByRole("status").textContent).toMatch(
         /Downloaded "candidate-resume\.pdf" securely/i,

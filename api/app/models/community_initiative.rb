@@ -1,4 +1,6 @@
 class CommunityInitiative < ApplicationRecord
+  include TriggersNetlifyRebuild
+
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
 
   belongs_to :media, class_name: "MediaAsset", optional: true

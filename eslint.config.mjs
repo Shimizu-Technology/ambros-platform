@@ -39,6 +39,8 @@ export default tseslint.config(
       "packages/*/scripts/**/*.{js,mjs}",
       "**/vite.config.ts",
       "**/vitest.config.ts",
+      "playwright.config.ts",
+      "e2e/**/*.ts",
     ],
     languageOptions: {
       ecmaVersion: 2022,

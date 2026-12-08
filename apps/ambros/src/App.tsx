@@ -8,6 +8,7 @@ import {
   type PublicBrandItem,
 } from "./lib/brands";
 import type { PublicJobDetail, PublicJobSummary } from "./lib/careers";
+import type { PublicEventDetailResponse, PublicEventItem } from "./lib/communityEvents";
 import type { PublicAnnouncement, PublicBranch } from "./lib/oceania";
 import {
   DEFAULT_SITE_SETTINGS,
@@ -41,6 +42,8 @@ export interface AmbrosAppRoutesProps {
   initialJobs?: PublicJobSummary[];
   initialJob?: PublicJobDetail | null;
   initialBranchJobs?: PublicJobSummary[];
+  initialEvents?: PublicEventItem[];
+  initialEventDetail?: PublicEventDetailResponse | null;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   currentGuamUrlOverride?: string | null;
@@ -112,6 +115,8 @@ export function AmbrosAppRoutes({
   initialJobs,
   initialJob,
   initialBranchJobs,
+  initialEvents,
+  initialEventDetail,
   apiBaseUrl,
   skipRemoteFetch = false,
   currentGuamUrlOverride,
@@ -153,6 +158,7 @@ export function AmbrosAppRoutes({
               siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
+              initialEvents={initialEvents}
               currentGuamUrlOverride={currentGuamUrlOverride}
               reducedMotionOverride={reducedMotionOverride}
             />
@@ -164,7 +170,13 @@ export function AmbrosAppRoutes({
         />
         <Route
           path="/events"
-          element={<EventsPage apiBaseUrl={apiBaseUrl} skipRemoteFetch={skipRemoteFetch} />}
+          element={
+            <EventsPage
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialEvents={initialEvents}
+            />
+          }
         />
         <Route
           path="/events/:slug"
@@ -173,6 +185,7 @@ export function AmbrosAppRoutes({
               siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
+              initialEventDetail={initialEventDetail}
             />
           }
         />

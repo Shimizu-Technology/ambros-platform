@@ -15,10 +15,13 @@
     "build": "pnpm --filter './packages/*' build && pnpm --filter './apps/*' build",
     "check:indexability": "node scripts/check-indexability.mjs",
     "check:age-gate": "node scripts/check-age-gate-build.mjs",
-    "check:hygiene": "node scripts/check-public-hygiene.mjs"
+    "check:hygiene": "node scripts/check-public-hygiene.mjs",
+    "test:e2e:ambros": "SITE_INDEXABLE=false PLATFORM_MODE=preview VITE_API_BASE_URL=https://api.ambros-e2e.invalid pnpm --filter @ambros/web... build && playwright test e2e/ambros-age-gate.spec.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.24.0",
+    "@playwright/test": "^1.65.2",
     "eslint": "^9.24.0",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.19",

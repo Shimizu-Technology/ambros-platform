@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowUpRight, Compass, ShieldCheck } from "lucide-react";
 import { CURRENT_GUAM_PALETTE } from "@ambros/ui-tokens";
 import { resolveCurrentGuamTarget, type PublicSiteSettings } from "../lib/siteSettings";
+import type { PublicEventItem } from "../lib/communityEvents";
 import { CurrentGuamWordmark } from "../components/BrandMarks";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
@@ -12,6 +13,7 @@ interface HomePageProps {
   siteSettings: PublicSiteSettings;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
+  initialEvents?: PublicEventItem[];
   currentGuamUrlOverride?: string | null;
   reducedMotionOverride?: boolean;
 }
@@ -74,7 +76,7 @@ const INSTANT_DOORS = [
 const KEY_FIGURES = [
   { value: "1949", label: "Founded in Guam with a single 500-case shipment" },
   { value: "1M+", label: "Cases shipped in 1982 — an international wholesaler milestone" },
-  { value: "60,000", label: "Square feet at the Harmon headquarters & distribution center" },
+  { value: "4", label: "Oceania island companies serving Guam, Saipan, Palau, and American Samoa" },
   { value: "97", label: "Brands distributed across seven wholesale divisions" },
 ] as const;
 
@@ -83,7 +85,7 @@ const OCEANIA_TERRITORIES = [
     island: "Guam",
     company: "Ambros Inc. · HQ",
     established: "EST. 1949",
-    summary: "60,000 sq ft Harmon headquarters serving Guam and regional Micronesia.",
+    summary: "Harmon headquarters serving Guam and regional Micronesia.",
   },
   {
     island: "Saipan",
@@ -100,7 +102,7 @@ const OCEANIA_TERRITORIES = [
   },
   {
     island: "Am. Samoa",
-    company: "South Pacific Distributors",
+    company: "SoPac Inc.",
     established: "EST. 2014",
     summary: "Serving Tutuila and the South Pacific from Tafuna, American Samoa.",
   },
@@ -110,6 +112,7 @@ export function HomePage({
   siteSettings,
   apiBaseUrl,
   skipRemoteFetch = false,
+  initialEvents,
   currentGuamUrlOverride,
   reducedMotionOverride,
 }: HomePageProps) {
@@ -322,6 +325,7 @@ export function HomePage({
       <CommunityImpactSection
         apiBaseUrl={apiBaseUrl}
         skipRemoteFetch={skipRemoteFetch}
+        initialEvents={initialEvents}
         compact
         showEventsPreview
       />

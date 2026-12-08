@@ -26,5 +26,10 @@ RSpec.configure do |config|
     CareersRetentionPurgeJob.attachment_cleanup_hook = nil
     PrivateDocumentStorage.adapter = nil
     InquiryNotificationService.custom_sender = nil
+    CmsBundleStorage.adapter = nil
+    CmsMediaUploader.client_factory = nil
+    NetlifyRebuildHookService.http_poster = nil
+    NetlifyRebuildHookService.clock = nil
+    NetlifyRebuildHookService.reset_debounce_state!
   end
 end

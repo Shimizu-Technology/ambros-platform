@@ -6,39 +6,11 @@ import {
   formatEventSchedule,
   type PublicEventDetailResponse,
 } from "../lib/communityEvents";
+import { applyDocumentOgMeta, resolveNeutral21PlusOgImageUrl } from "../lib/ogMeta";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useAgeGate } from "../lib/useAgeGate";
 
 const EVENT_LOCKOUT_LINKS = [{ label: "Return to Ambros Events", href: "/events" }];
-
-function upsertMetaTag(
-  selector: string,
-  attrName: "name" | "property",
-  attrValue: string,
-  content: string,
-): () => void {
-  if (typeof document === "undefined") return () => {};
-  let tag = document.head.querySelector<HTMLMetaElement>(selector);
-  const existed = Boolean(tag);
-  const previousContent = tag?.getAttribute("content") ?? null;
-  if (!tag) {
-    tag = document.createElement("meta");
-    tag.setAttribute(attrName, attrValue);
-    document.head.appendChild(tag);
-  }
-  tag.setAttribute("content", content);
-
-  return () => {
-    if (!tag) return;
-    if (!existed) {
-      tag.remove();
-    } else if (previousContent === null) {
-      tag.removeAttribute("content");
-    } else {
-      tag.setAttribute("content", previousContent);
-    }
-  };
-}
 
 export interface EventDetailPageProps {
   siteSettings: PublicSiteSettings;
@@ -61,6 +33,7 @@ export function EventDetailPage({
   const [loading, setLoading] = useState(!initialEventDetail);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     if (initialEventDetail) {
@@ -97,7 +70,7 @@ export function EventDetailPage({
       active = false;
       controller.abort();
     };
-  }, [slug, apiBaseUrl, skipRemoteFetch, initialEventDetail]);
+  }, [slug, apiBaseUrl, skipRemoteFetch, initialEventDetail, retryCount]);
 
   // Compliance invariant: start gated while loading before API confirms age_gate_21: false,
   // and remain gated whenever event.age_gate_21 === true.
@@ -113,34 +86,16 @@ export function EventDetailPage({
   // Update document metadata (including "21+ · Enjoy responsibly" OG metadata for 21+ events)
   // and restore previous title/meta tags cleanly on unmount.
   useEffect(() => {
-    if (!detail || typeof document === "undefined") return;
-    const previousTitle = document.title;
-    document.title = detail.og.title;
-    const restoreDescription = upsertMetaTag(
-      'meta[name="description"]',
-      "name",
-      "description",
-      detail.og.description,
-    );
-    const restoreOgTitle = upsertMetaTag(
-      'meta[property="og:title"]',
-      "property",
-      "og:title",
-      detail.og.title,
-    );
-    const restoreOgDescription = upsertMetaTag(
-      'meta[property="og:description"]',
-      "property",
-      "og:description",
-      detail.og.description,
-    );
+    if (!detail) return;
+    const ogImage = detail.event.age_gate_21
+      ? resolveNeutral21PlusOgImageUrl()
+      : (detail.og.image_url ?? null);
 
-    return () => {
-      document.title = previousTitle;
-      restoreDescription();
-      restoreOgTitle();
-      restoreOgDescription();
-    };
+    return applyDocumentOgMeta({
+      title: detail.og.title,
+      description: detail.og.description,
+      ogImage,
+    });
   }, [detail]);
 
   // While gated (either loading before API confirms age_gate_21:false, or confirmed 21+ before pass),
@@ -194,10 +149,19 @@ export function EventDetailPage({
           <p className="mt-3 text-[15.5px] text-[#5f5c57]">
             {error ?? "We could not load this event right now. Please try again."}
           </p>
-          <Link to="/events" className="ambros-btn mt-6">
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to Events</span>
-          </Link>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => setRetryCount((c) => c + 1)}
+              className="ambros-btn ambros-btn--red"
+            >
+              Retry
+            </button>
+            <Link to="/events" className="ambros-btn ambros-btn--line">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Back to Events</span>
+            </Link>
+          </div>
         </div>
       </section>
     );

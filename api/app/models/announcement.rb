@@ -2,6 +2,8 @@ require "uri"
 require "tzinfo"
 
 class Announcement < ApplicationRecord
+  include TriggersNetlifyRebuild
+
   UNSAFE_CTA_URL_CHARS = /[\x00-\x20\x7f\\]/
   DUMMY_ORIGIN = "https://ambros.invalid".freeze
 

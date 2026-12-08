@@ -1,4 +1,6 @@
 class HistoryMilestone < ApplicationRecord
+  include TriggersNetlifyRebuild
+
   belongs_to :media, class_name: "MediaAsset", optional: true
 
   before_validation :normalize_fields

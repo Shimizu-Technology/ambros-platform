@@ -260,7 +260,7 @@ export function HarmonHqPlate() {
         strokeWidth="2"
       />
 
-      {/* 60,000 sq ft Harmon HQ Crimson Facade */}
+      {/* Harmon HQ Crimson Facade */}
       <rect x="190" y="196" width="840" height="236" fill="#A62B28" />
       <rect x="190" y="196" width="840" height="22" fill={AMBROS_PALETTE.crimson} />
       <rect x="176" y="186" width="868" height="12" fill="#121212" />
@@ -394,7 +394,7 @@ export function HarmonHqPlate() {
         fontSize="16"
         letterSpacing="3.5"
       >
-        HARMON HQ · 60,000 SQ FT · GUAM
+        HARMON HQ · GUAM
       </text>
       <line x1="818" y1="88" x2="1128" y2="88" stroke={AMBROS_PALETTE.crimson} strokeWidth="2" />
     </svg>

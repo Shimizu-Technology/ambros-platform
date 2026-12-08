@@ -1,0 +1,463 @@
+require "rails_helper"
+
+RSpec.describe CmsContentPromoter do
+  let(:memory_storage) { CmsBundleStorage::MemoryAdapter.new }
+
+  def collect_all_strings(node, acc = [])
+    case node
+    when Hash
+      node.each do |k, v|
+        acc << k.to_s
+        collect_all_strings(v, acc)
+      end
+    when Array
+      node.each { |item| collect_all_strings(item, acc) }
+    when String
+      acc << node
+    end
+    acc
+  end
+
+  before do
+    CmsBundleStorage.adapter = memory_storage
+  end
+
+  it "exports ONLY allowlisted evergreen tables with ZERO PII/staff/campaign leakage, flags unpromoted media, and imports all job postings as draft" do
+    # 1. Populate EVERY table in the database (evergreen + unpromoted media + campaigns + staff + PII + audit logs)
+    licensed_open = MediaAsset.create!(
+      object_key: "promote/open/licensed-hq.jpg",
+      public_url: "https://media.shimizu-technology.com/promote/open/licensed-hq.jpg",
+      alt_text: "Licensed HQ image",
+      license_status: "licensed",
+      usage_scope: "open_corporate",
+      depicts_alcohol_or_tobacco: false,
+      needs_supplier_clearance: false
+    )
+    ambros_official = MediaAsset.create!(
+      object_key: "promote/open/official-crest.svg",
+      public_url: "https://media.shimizu-technology.com/promote/open/official-crest.svg",
+      alt_text: "Official crest",
+      license_status: "ambros_official",
+      usage_scope: "open_corporate",
+      depicts_alcohol_or_tobacco: false,
+      needs_supplier_clearance: false
+    )
+    placeholder_media = MediaAsset.create!(
+      object_key: "promote/unpromoted/placeholder-hero.jpg",
+      public_url: "https://media.shimizu-technology.com/promote/unpromoted/placeholder-hero.jpg",
+      alt_text: "Placeholder archival photo",
+      license_status: "placeholder",
+      usage_scope: "archival_corporate",
+      depicts_alcohol_or_tobacco: false,
+      needs_supplier_clearance: false
+    )
+    clearance_media = MediaAsset.create!(
+      object_key: "promote/unpromoted/needs-clearance-logo.svg",
+      public_url: "https://media.shimizu-technology.com/promote/unpromoted/needs-clearance-logo.svg",
+      alt_text: "Unapproved supplier logo",
+      license_status: "licensed",
+      usage_scope: "gated_alcohol",
+      depicts_alcohol_or_tobacco: true,
+      needs_supplier_clearance: true
+    )
+
+    branch = Branch.find_or_create_by!(slug: "guam-hq") do |b|
+      b.name = "Ambros Guam HQ"
+      b.territory_code = "GU"
+      b.timezone = "Pacific/Guam"
+    end
+    branch.update!(crest_media: ambros_official, hero_media: placeholder_media)
+
+    market = ServiceMarket.find_or_create_by!(slug: "fsm-yap") do |m|
+      m.name = "Yap"
+      m.region_group = "fsm"
+      m.serving_branch = branch
+    end
+
+    store = PickupStore.find_or_create_by!(slug: "guam-tamuning-central") do |s|
+      s.name = "Tamuning Pickup Point"
+      s.village = "Tamuning"
+    end
+
+    beer_cat = BrandCategory.find_or_create_by!(slug: "beer") do |c|
+      c.name = "Beer & Malt Beverages"
+      c.regulated_category = true
+    end
+    na_cat = BrandCategory.find_or_create_by!(slug: "non-alcoholic") do |c|
+      c.name = "Non-Alcoholic Beverages"
+      c.regulated_category = false
+    end
+
+    evergreen_beer = Brand.create!(
+      brand_category: beer_cat,
+      slug: "promote-lager-01",
+      name: "Promote Lager 01",
+      supplier_name: "Promote Breweries",
+      summary: "Evergreen gated lager.",
+      age_gate_21: true,
+      logo_media_asset: clearance_media,
+      territory_slugs: [ branch.slug ],
+      service_market_ids: [ market.id ],
+      is_sample: false,
+      active: true
+    )
+    _sample_na = Brand.create!(
+      brand_category: na_cat,
+      slug: "promote-sample-soda",
+      name: "Sample Only Soda",
+      age_gate_21: false,
+      territory_slugs: [ branch.slug ],
+      is_sample: true,
+      active: true
+    )
+
+    milestone = HistoryMilestone.create!(
+      era_slug: "promote-1949",
+      year_label: "1949",
+      stop_location: "East Hagatna",
+      title: "Founding Milestone",
+      body: "Evergreen heritage milestone.",
+      media: placeholder_media,
+      sort_order: 10
+    )
+
+    initiative = CommunityInitiative.create!(
+      slug: "promote-irecycle",
+      title: "Evergreen Recycling Initiative",
+      metric_highlight: "11M+ Cans",
+      body: "Community stewardship record.",
+      media: licensed_open,
+      sort_order: 10
+    )
+
+    template = ApplicationFormTemplate.create!(
+      slug: "promote-standard-template",
+      name: "Evergreen Application Template",
+      fields_json: [
+        {
+          "key" => "work_authorized",
+          "label" => "Authorized to work?",
+          "field_type" => "yes_no",
+          "required" => true,
+          "section" => "Eligibility"
+        }
+      ]
+    )
+
+    open_posting = JobPosting.create!(
+      branch: branch,
+      application_form_template: template,
+      slug: "promote-open-warehouse-role",
+      title: "Warehouse Associate",
+      department: "Operations",
+      employment_type: "full_time",
+      summary: "Evergreen role currently open in preview.",
+      status: "open",
+      is_sample: false
+    )
+
+    settings = SiteSetting.ensure_defaults!
+    settings.update!(
+      hero_headline: "500 cases in 1949. Evergreen Production Headline.",
+      hero_then_media: placeholder_media,
+      hero_now_media: licensed_open
+    )
+
+    # Excluded campaign tables
+    Announcement.create!(
+      title: "Preview Holiday Closure Notice",
+      body: "Campaign announcement must not promote.",
+      branch: branch,
+      timezone: "Pacific/Guam",
+      starts_at: 1.day.ago,
+      ends_at: 5.days.from_now
+    )
+    CuratedEvent.create!(
+      slug: "preview-only-campaign-event",
+      title: "Preview Campaign Event",
+      site_scope: "ambros",
+      timezone: "Pacific/Guam",
+      starts_at: 5.days.from_now,
+      summary: "Campaign event must not promote.",
+      branch: branch,
+      age_gate_21: false
+    )
+
+    # Excluded staff & PII / transactional / operational tables
+    staff = StaffUser.create!(
+      clerk_user_id: "user_promote_staff_secret",
+      email: "staff-secret-sentinel@example.test",
+      full_name: "Staff Sentinel Person"
+    )
+    staff.staff_role_assignments.create!(role: "super_admin")
+    staff.staff_role_assignments.create!(role: "rewards_ops", pickup_store: store)
+    settings.update_columns(updated_by_staff_user_id: staff.id)
+
+    application = JobApplication.create!(
+      job_posting: open_posting,
+      branch: branch,
+      applicant_full_name: "Applicant Sentinel Person",
+      applicant_email: "applicant-secret-sentinel@example.test",
+      applicant_phone: "+1-671-999-0001",
+      applicant_address: "999 Confidential Street",
+      answers_json: [
+        { "key" => "work_authorized", "label" => "Authorized to work?", "field_type" => "yes_no", "value" => true }
+      ],
+      consent_attested: true
+    )
+    JobApplicationDocument.create!(
+      job_application: application,
+      branch: branch,
+      storage_key: "resumes/#{application.id}/secret-resume.pdf",
+      original_filename: "applicant-sentinel-resume.pdf",
+      content_type: "application/pdf",
+      byte_size: 2048,
+      sha256_checksum: "a" * 64,
+      verified_magic_bytes_at: Time.current
+    )
+    PendingUpload.create!(
+      job_posting: open_posting,
+      consumed_by_job_application: application,
+      token_digest: "b" * 64,
+      incoming_object_key: "incoming/secret-upload.pdf",
+      original_filename: "pending-sentinel.pdf",
+      declared_content_type: "application/pdf",
+      declared_byte_size: 2048,
+      status: "consumed",
+      expires_at: 10.minutes.from_now
+    )
+    Inquiry.create!(
+      kind: "new_account",
+      branch: branch,
+      contact_name: "Inquiry Sentinel Person",
+      contact_email: "inquiry-secret-sentinel@example.test",
+      contact_phone: "+1-671-999-0002",
+      organization_name: "Confidential Retail LLC",
+      message: "Secret inquiry message sentinel."
+    )
+    AuditLog.record!(
+      actor: staff,
+      action: "test.sentinel",
+      target_type: "JobApplication",
+      target_id: application.id.to_s,
+      metadata: { note: "audit_sentinel_marker" }
+    )
+
+    # 2. Export evergreen bundle to S3 storage
+    bundle = described_class.export(s3_key: "promotions/test-evergreen.json")
+
+    # Assert strictly allowlisted top-level data keys (0 campaign, 0 staff, 0 PII, 0 operational tables)
+    expect(bundle["data"].keys).to match_array(described_class::EVERGREEN_TABLES)
+    %w[
+      announcements
+      curated_events
+      staff_users
+      staff_role_assignments
+      job_applications
+      job_application_documents
+      pending_uploads
+      inquiries
+      audit_logs
+      platform_runtime_markers
+    ].each do |excluded_table|
+      expect(bundle["data"]).not_to have_key(excluded_table)
+    end
+
+    # Recursively scan entire serialized JSON for ANY PII/staff/campaign sentinel string
+    serialized = JSON.generate(bundle)
+    all_strings = collect_all_strings(bundle).join("\n")
+    [
+      "staff-secret-sentinel@example.test",
+      "Staff Sentinel Person",
+      "user_promote_staff_secret",
+      "applicant-secret-sentinel@example.test",
+      "Applicant Sentinel Person",
+      "999 Confidential Street",
+      "applicant-sentinel-resume.pdf",
+      "pending-sentinel.pdf",
+      "inquiry-secret-sentinel@example.test",
+      "Inquiry Sentinel Person",
+      "Confidential Retail LLC",
+      "Secret inquiry message sentinel",
+      "Preview Holiday Closure Notice",
+      "Preview Campaign Event",
+      "audit_sentinel_marker",
+      "promote-sample-soda",
+      "updated_by_staff_user_id"
+    ].each do |forbidden_value|
+      expect(serialized).not_to include(forbidden_value)
+      expect(all_strings).not_to include(forbidden_value)
+    end
+
+    # Assert only serveable_in_production? media exported AND preview public_url is stripped
+    exported_media_keys = bundle["data"]["media_assets"].map { |m| m["object_key"] }
+    expect(exported_media_keys).to contain_exactly(licensed_open.object_key, ambros_official.object_key)
+    expect(exported_media_keys).not_to include(placeholder_media.object_key, clearance_media.object_key)
+    expect(bundle["data"]["media_assets"]).to all(satisfy { |m| !m.key?("public_url") })
+    expect(serialized).not_to include("https://media.shimizu-technology.com")
+
+    # Assert unpromoted media FKs were nulled out AND reported in flagged_unpromoted_media
+    exported_branch = bundle["data"]["branches"].find { |b| b["slug"] == "guam-hq" }
+    expect(exported_branch["crest_media_object_key"]).to eq(ambros_official.object_key)
+    expect(exported_branch["hero_media_object_key"]).to be_nil
+
+    exported_brand = bundle["data"]["brands"].find { |b| b["slug"] == evergreen_beer.slug }
+    expect(exported_brand["logo_media_object_key"]).to be_nil
+
+    exported_milestone = bundle["data"]["history_milestones"].find { |m| m["era_slug"] == milestone.era_slug }
+    expect(exported_milestone["media_object_key"]).to be_nil
+
+    exported_initiative = bundle["data"]["community_initiatives"].find { |i| i["slug"] == initiative.slug }
+    expect(exported_initiative["media_object_key"]).to eq(licensed_open.object_key)
+
+    expect(bundle["data"]["site_settings"]["hero_then_media_object_key"]).to be_nil
+    expect(bundle["data"]["site_settings"]["hero_now_media_object_key"]).to eq(licensed_open.object_key)
+
+    flagged = bundle["flagged_unpromoted_media"]
+    expect(flagged).to include(
+      a_hash_including("table" => "branches", "record_key" => "guam-hq", "field" => "hero_media_id", "media_object_key" => placeholder_media.object_key, "license_status" => "placeholder"),
+      a_hash_including("table" => "brands", "record_key" => evergreen_beer.slug, "field" => "logo_media_asset_id", "media_object_key" => clearance_media.object_key, "needs_supplier_clearance" => true),
+      a_hash_including("table" => "history_milestones", "record_key" => milestone.era_slug, "field" => "media_id", "media_object_key" => placeholder_media.object_key),
+      a_hash_including("table" => "site_settings", "record_key" => "singleton", "field" => "hero_then_media_id", "media_object_key" => placeholder_media.object_key)
+    )
+
+    # Exported job postings are coerced to draft
+    exported_posting = bundle["data"]["job_postings"].find { |p| p["slug"] == open_posting.slug }
+    expect(exported_posting["status"]).to eq("draft")
+    expect(exported_posting["published_at"]).to be_nil
+
+    # 3. Clean target DB and import exported bundle (even tampering job_posting status to "open" must coerce to "draft")
+    JobApplicationDocument.delete_all
+    PendingUpload.delete_all
+    JobApplication.delete_all
+    Inquiry.delete_all
+    Announcement.delete_all
+    CuratedEvent.delete_all
+    JobPosting.delete_all
+    ApplicationFormTemplate.delete_all
+    CommunityInitiative.delete_all
+    HistoryMilestone.delete_all
+    Brand.delete_all
+    BrandCategory.delete_all
+    ServiceMarket.delete_all
+    StaffRoleAssignment.delete_all
+    StaffUser.delete_all
+    PickupStore.delete_all
+    SiteSetting.delete_all
+    Branch.delete_all
+    MediaAsset.delete_all
+
+    tampered = bundle.deep_dup
+    tampered["data"]["job_postings"].each { |p| p["status"] = "open" }
+    tampered["data"]["media_assets"].each do |m|
+      m["public_url"] = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com/#{m['object_key']}"
+    end
+    CmsBundleStorage.put_json(key: "promotions/test-evergreen.json", payload: tampered)
+
+    import_result = described_class.import!(
+      s3_key: "promotions/test-evergreen.json",
+      env: { "PLATFORM_MODE" => "production" }
+    )
+
+    expect(import_result[:counts]["brands"]).to eq(1)
+    expect(import_result[:counts]["job_postings"]).to eq(1)
+    expect(import_result[:flagged_unpromoted_media_count]).to eq(4)
+
+    # Every newly imported job posting MUST be draft
+    expect(JobPosting.pluck(:status).uniq).to eq([ "draft" ])
+    expect(JobPosting.find_by!(slug: open_posting.slug).published_at).to be_nil
+
+    # Zero PII / staff / campaign rows imported
+    expect(StaffUser.count).to eq(0)
+    expect(JobApplication.count).to eq(0)
+    expect(Inquiry.count).to eq(0)
+    expect(Announcement.count).to eq(0)
+    expect(CuratedEvent.count).to eq(0)
+
+    # Unpromoted media absent; licensed media present with public_url stripped so MEDIA_CDN_BASE_URL resolves
+    expect(MediaAsset.pluck(:object_key)).to contain_exactly(licensed_open.object_key, ambros_official.object_key)
+    expect(MediaAsset.pluck(:public_url).uniq).to eq([ nil ])
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("MEDIA_CDN_BASE_URL").and_return("https://media.ambrosguam.com")
+    expect(MediaAsset.find_by!(object_key: licensed_open.object_key).resolved_url).to eq(
+      "https://media.ambrosguam.com/promote/open/licensed-hq.jpg"
+    )
+    expect(SiteSetting.current.hero_then_media_id).to be_nil
+    expect(SiteSetting.current.hero_now_media.object_key).to eq(licensed_open.object_key)
+
+    promo_audit = AuditLog.where(action: "cms.content_promoted").order(:id).last
+    expect(promo_audit).to be_present
+    expect(promo_audit.metadata_json["flagged_unpromoted_media_count"]).to eq(4)
+  end
+
+  it "imports newly promoted jobs as draft with published_at=nil, and preserves open status & published_at on re-promotion" do
+    branch = Branch.find_or_create_by!(slug: "guam-hq") do |b|
+      b.name = "Ambros Guam HQ"
+      b.territory_code = "GU"
+      b.timezone = "Pacific/Guam"
+    end
+
+    bundle = {
+      "schema_version" => described_class::SCHEMA_VERSION,
+      "data" => {
+        "branches" => [
+          {
+            "slug" => branch.slug,
+            "name" => branch.name,
+            "territory_code" => branch.territory_code,
+            "timezone" => branch.timezone,
+            "active" => true
+          }
+        ],
+        "job_postings" => [
+          {
+            "slug" => "promote-driver-role",
+            "branch_slug" => branch.slug,
+            "title" => "Delivery Driver",
+            "department" => "Operations",
+            "employment_type" => "full_time",
+            "summary" => "Initial summary.",
+            "status" => "open",
+            "published_at" => Time.current.utc.iso8601,
+            "is_sample" => false
+          }
+        ]
+      }
+    }
+
+    # First promotion: new record is forced to draft with published_at: nil
+    described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+    posting = JobPosting.find_by!(slug: "promote-driver-role")
+    expect(posting.status).to eq("draft")
+    expect(posting.published_at).to be_nil
+
+    # HR opens the job in production
+    live_published_at = 2.days.ago.change(usec: 0)
+    posting.update!(status: "open", published_at: live_published_at)
+
+    # Re-promotion updates evergreen copy while preserving live status & published_at
+    updated_bundle = bundle.deep_dup
+    updated_bundle["data"]["job_postings"][0]["summary"] = "Updated evergreen summary."
+    updated_bundle["data"]["job_postings"][0]["status"] = "draft"
+    updated_bundle["data"]["job_postings"][0]["published_at"] = nil
+
+    described_class.import!(bundle_data: updated_bundle, env: { "PLATFORM_MODE" => "production" })
+    posting.reload
+    expect(posting.summary).to eq("Updated evergreen summary.")
+    expect(posting.status).to eq("open")
+    expect(posting.published_at).to eq(live_published_at)
+  end
+
+  it "refuses importing a bundle that injects non-evergreen tables" do
+    bad_bundle = {
+      "schema_version" => described_class::SCHEMA_VERSION,
+      "data" => {
+        "inquiries" => [ { "contact_email" => "leak@example.test" } ]
+      }
+    }
+
+    expect do
+      described_class.import!(bundle_data: bad_bundle)
+    end.to raise_error(described_class::InvalidBundleError, /non-evergreen table/)
+  end
+end

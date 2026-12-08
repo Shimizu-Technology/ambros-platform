@@ -1,0 +1,15 @@
+namespace :preview do
+  desc "Purge preview PII older than 14 days (or all preview PII with PURGE_ALL=true). Hard-refuses production."
+  task purge_pii: :environment do
+    purge_all = ActiveModel::Type::Boolean.new.cast(ENV["PURGE_ALL"]) == true
+    days = ENV["DAYS"].to_s.strip.presence
+    cutoff = days ? Integer(days).days.ago : PreviewPiiPurgeJob::DEFAULT_RETENTION_WINDOW.ago
+
+    result = PreviewPiiPurgeJob.perform_now(cutoff: cutoff, purge_all: purge_all)
+    puts "Preview PII purge complete: applications=#{result[:purged_applications_count]} " \
+         "documents=#{result[:purged_documents_count]} " \
+         "pending_uploads=#{result[:purged_pending_uploads_count]} " \
+         "inquiries=#{result[:purged_inquiries_count]} " \
+         "purge_all=#{result[:purge_all]}"
+  end
+end

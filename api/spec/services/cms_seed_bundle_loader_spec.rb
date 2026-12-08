@@ -1,0 +1,444 @@
+require "rails_helper"
+require "tmpdir"
+
+RSpec.describe CmsSeedBundleLoader do
+  let(:memory_storage) { CmsBundleStorage::MemoryAdapter.new }
+
+  let(:valid_bundle) do
+    {
+      "media_assets" => [
+        {
+          "object_key" => "seed/open/hero-then.jpg",
+          "public_url" => "https://media.shimizu-technology.com/seed/open/hero-then.jpg",
+          "alt_text" => "Synthetic archival warehouse photo",
+          "license_status" => "ambros_official",
+          "usage_scope" => "archival_corporate",
+          "depicts_alcohol_or_tobacco" => false,
+          "needs_supplier_clearance" => false
+        },
+        {
+          "object_key" => "seed/open/hero-now.jpg",
+          "public_url" => "https://media.shimizu-technology.com/seed/open/hero-now.jpg",
+          "alt_text" => "Synthetic modern headquarters photo",
+          "license_status" => "licensed",
+          "usage_scope" => "open_corporate",
+          "depicts_alcohol_or_tobacco" => false,
+          "needs_supplier_clearance" => false
+        },
+        {
+          "object_key" => "seed/gated/beer-logo.svg",
+          "public_url" => "https://media.shimizu-technology.com/seed/gated/beer-logo.svg",
+          "alt_text" => "Synthetic lager brand mark",
+          "license_status" => "licensed",
+          "usage_scope" => "gated_alcohol",
+          "depicts_alcohol_or_tobacco" => true,
+          "needs_supplier_clearance" => false
+        }
+      ],
+      "branches" => [
+        {
+          "slug" => "guam-hq",
+          "name" => "Ambros Guam HQ",
+          "territory_code" => "GU",
+          "timezone" => "Pacific/Guam",
+          "address" => "Synthetic Harmon Park, Guam",
+          "phone" => "+1 (671) 000-1949",
+          "contact_email" => "guam-desk@example.test",
+          "hours_json" => {
+            "warehouse" => [ { "days" => "Mon-Fri", "hours" => "8:00 AM - 4:30 PM" } ],
+            "office" => [ { "days" => "Mon-Fri", "hours" => "8:00 AM - 5:00 PM" } ]
+          },
+          "hero_media_object_key" => "seed/open/hero-now.jpg",
+          "description" => "Synthetic Guam HQ branch.",
+          "sort_order" => 1,
+          "active" => true
+        }
+      ],
+      "service_markets" => [
+        {
+          "slug" => "fsm-yap",
+          "name" => "Yap",
+          "region_group" => "fsm",
+          "serving_branch_slug" => "guam-hq",
+          "description" => "Synthetic Yap export market.",
+          "sort_order" => 1,
+          "active" => true
+        }
+      ],
+      "pickup_stores" => [
+        {
+          "slug" => "guam-tamuning-central",
+          "name" => "Tamuning Pickup Point",
+          "village" => "Tamuning",
+          "active" => true
+        }
+      ],
+      "brand_categories" => [
+        {
+          "slug" => "beer",
+          "name" => "Beer & Malt Beverages",
+          "description" => "Regulated 21+ malt beverages.",
+          "regulated_category" => true,
+          "sort_order" => 10,
+          "active" => true
+        },
+        {
+          "slug" => "tobacco",
+          "name" => "Tobacco (Corporate 21+)",
+          "description" => "Corporate text-only listings.",
+          "regulated_category" => true,
+          "sort_order" => 60,
+          "active" => true
+        },
+        {
+          "slug" => "non-alcoholic",
+          "name" => "Non-Alcoholic Beverages",
+          "description" => "Refreshment beverages.",
+          "regulated_category" => false,
+          "sort_order" => 40,
+          "active" => true
+        }
+      ],
+      "brands" => [
+        {
+          "slug" => "seed-island-lager",
+          "brand_category_slug" => "beer",
+          "name" => "Seed Island Lager",
+          "supplier_name" => "Seed Breweries",
+          "summary" => "Synthetic beer brand loaded from private bundle.",
+          "age_gate_21" => true,
+          "is_tobacco_corporate_only" => false,
+          "logo_media_object_key" => "seed/gated/beer-logo.svg",
+          "territory_slugs" => [ "guam-hq" ],
+          "service_market_slugs" => [ "fsm-yap" ],
+          "featured" => true,
+          "sort_order" => 10,
+          "is_sample" => false,
+          "active" => true
+        },
+        {
+          "slug" => "seed-tobacco-corp",
+          "brand_category_slug" => "tobacco",
+          "name" => "Seed Tobacco Corp",
+          "supplier_name" => "Seed Tobacco Corp",
+          "age_gate_21" => true,
+          "is_tobacco_corporate_only" => true,
+          "territory_slugs" => [ "guam-hq" ],
+          "sort_order" => 60,
+          "is_sample" => false,
+          "active" => true
+        }
+      ],
+      "history_milestones" => [
+        {
+          "era_slug" => "seed-1949",
+          "year_label" => "1949",
+          "stop_location" => "East Hagatna",
+          "title" => "Seed Founding Stop",
+          "body" => "Synthetic milestone body loaded from bundle.",
+          "media_object_key" => "seed/open/hero-then.jpg",
+          "sort_order" => 10,
+          "active" => true
+        }
+      ],
+      "community_initiatives" => [
+        {
+          "slug" => "seed-recycling",
+          "title" => "Seed Recycling Program",
+          "metric_highlight" => "500+ Sample Units",
+          "body" => "Synthetic community impact item.",
+          "media_object_key" => "seed/open/hero-now.jpg",
+          "sort_order" => 10,
+          "active" => true
+        }
+      ],
+      "curated_events" => [
+        {
+          "slug" => "seed-open-event",
+          "title" => "Seed Community Gathering",
+          "site_scope" => "ambros",
+          "timezone" => "Pacific/Guam",
+          "starts_at" => "2027-07-18T08:00:00Z",
+          "ends_at" => "2027-07-18T12:00:00Z",
+          "venue" => "Synthetic Civic Plaza",
+          "summary" => "Synthetic open community gathering.",
+          "source_kind" => "curated",
+          "age_gate_21" => false,
+          "branch_slug" => "guam-hq",
+          "media_object_key" => "seed/open/hero-now.jpg",
+          "is_sample" => false,
+          "active" => true
+        }
+      ],
+      "application_form_templates" => [
+        {
+          "slug" => "seed-standard-app",
+          "name" => "Seed Standard Application",
+          "description" => "Standard global template.",
+          "fields_json" => [
+            {
+              "key" => "work_authorized",
+              "label" => "Are you legally authorized to work in this territory?",
+              "field_type" => "yes_no",
+              "required" => true,
+              "section" => "Eligibility"
+            }
+          ],
+          "active" => true
+        }
+      ],
+      "job_postings" => [
+        {
+          "slug" => "seed-warehouse-driver",
+          "branch_slug" => "guam-hq",
+          "application_form_template_slug" => "seed-standard-app",
+          "title" => "Seed Warehouse Driver",
+          "department" => "Operations",
+          "employment_type" => "full_time",
+          "location_label" => "Harmon, Guam",
+          "summary" => "Deliver wholesale orders across Guam.",
+          "status" => "open",
+          "sort_order" => 10,
+          "is_sample" => false
+        }
+      ],
+      "announcements" => [
+        {
+          "title" => "Seed Holiday Hours",
+          "body" => "Warehouse closes at noon on Friday.",
+          "cta_label" => "Guam Hub",
+          "cta_url" => "/oceania/guam-hq",
+          "branch_slug" => "guam-hq",
+          "timezone" => "Pacific/Guam",
+          "starts_at" => "2026-12-01T00:00:00Z",
+          "ends_at" => "2027-12-31T23:59:59Z",
+          "active" => true
+        }
+      ],
+      "site_settings" => {
+        "age_gate_copy_version" => 2,
+        "hero_headline" => "500 cases in 1949. Seed Bundle Ready.",
+        "hero_then_media_object_key" => "seed/open/hero-then.jpg",
+        "hero_now_media_object_key" => "seed/open/hero-now.jpg",
+        "footer_greeting" => "Håfa Adai!"
+      }
+    }
+  end
+
+  it "idempotently upserts all supported CMS tables from private S3 storage and writes a non-PII audit log" do
+    CmsBundleStorage.adapter = memory_storage
+    CmsBundleStorage.put_json(key: "seed-bundles/test-v1.json", payload: valid_bundle)
+
+    first_result = described_class.load!(s3_key: "seed-bundles/test-v1.json")
+    expect(first_result[:source]).to eq("s3:seed-bundles/test-v1.json")
+    expect(first_result[:counts]).to include(
+      "media_assets" => 3,
+      "branches" => 1,
+      "service_markets" => 1,
+      "pickup_stores" => 1,
+      "brand_categories" => 3,
+      "brands" => 2,
+      "history_milestones" => 1,
+      "community_initiatives" => 1,
+      "curated_events" => 1,
+      "application_form_templates" => 1,
+      "job_postings" => 1,
+      "announcements" => 1,
+      "site_settings" => 1
+    )
+
+    expect(SiteSetting.current.age_gate_copy_version).to eq(2)
+    expect(SiteSetting.current.hero_then_media.object_key).to eq("seed/open/hero-then.jpg")
+    expect(Brand.find_by!(slug: "seed-island-lager").service_market_ids).to eq([ ServiceMarket.find_by!(slug: "fsm-yap").id ])
+
+    # Second run is strictly idempotent (zero duplicate rows)
+    updated_bundle = valid_bundle.deep_dup
+    updated_bundle["branches"][0]["name"] = "Ambros Guam HQ Updated"
+    CmsBundleStorage.put_json(key: "seed-bundles/test-v1.json", payload: updated_bundle)
+
+    described_class.load!(s3_key: "seed-bundles/test-v1.json")
+    expect(Branch.where(slug: "guam-hq").count).to eq(1)
+    expect(Branch.find_by!(slug: "guam-hq").name).to eq("Ambros Guam HQ Updated")
+    expect(Brand.where(slug: "seed-island-lager").count).to eq(1)
+    expect(Announcement.where(title: "Seed Holiday Hours").count).to eq(1)
+
+    audit = AuditLog.where(action: "cms.seed_bundle_loaded").order(:id).last
+    expect(audit).to be_present
+    expect(audit.target_type).to eq("CmsSeedBundle")
+    expect(audit.metadata_json["counts"]["brands"]).to eq(2)
+  end
+
+  it "loads from an explicit local file path via CMS_SEED_BUNDLE_PATH" do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "bundle.json")
+      File.write(path, JSON.pretty_generate(valid_bundle))
+
+      result = described_class.load!(env: { "CMS_SEED_BUNDLE_PATH" => path })
+      expect(result[:source]).to eq("file:bundle.json")
+      expect(Brand.find_by!(slug: "seed-island-lager")).to be_present
+    end
+  end
+
+  it "enforces regulated category and tobacco compliance validations on loaded brands" do
+    bad_bundle = valid_bundle.deep_dup
+    bad_bundle["brands"][0]["age_gate_21"] = false
+
+    expect do
+      described_class.load!(bundle_data: bad_bundle)
+    end.to raise_error(ActiveRecord::RecordInvalid, /unconditionally locked to true/)
+
+    expect(Brand.where(slug: "seed-island-lager").exists?).to be(false)
+  end
+
+  it "preserves existing safety flags on partial re-runs (gated NA brand age_gate_21 and MediaAsset clearance/alcohol flags)" do
+    na_cat = BrandCategory.find_or_create_by!(slug: "non-alcoholic") do |c|
+      c.name = "Non-Alcoholic Beverages"
+      c.regulated_category = false
+    end
+
+    gated_na = Brand.create!(
+      brand_category: na_cat,
+      slug: "synthetic-zero-malt",
+      name: "Synthetic Zero Malt",
+      supplier_name: "Seed Breweries",
+      summary: "Non-alcoholic malt extension gated 21+.",
+      age_gate_21: true,
+      territory_slugs: [ "guam-hq" ]
+    )
+
+    clearance_asset = MediaAsset.create!(
+      object_key: "seed/gated/supplier-review-mark.svg",
+      alt_text: "Supplier review logo",
+      license_status: "licensed",
+      usage_scope: "gated_alcohol",
+      depicts_alcohol_or_tobacco: true,
+      needs_supplier_clearance: true
+    )
+
+    # Partial bundle omits age_gate_21, needs_supplier_clearance, and depicts_alcohol_or_tobacco
+    partial_bundle = {
+      "media_assets" => [
+        {
+          "object_key" => clearance_asset.object_key,
+          "alt_text" => "Updated supplier review alt text"
+        }
+      ],
+      "brands" => [
+        {
+          "slug" => gated_na.slug,
+          "brand_category_slug" => "non-alcoholic",
+          "name" => "Synthetic Zero Malt Updated",
+          "summary" => "Updated summary on partial re-run.",
+          "territory_slugs" => [ "guam-hq" ]
+        },
+        {
+          "slug" => "synthetic-new-unspecified-na",
+          "brand_category_slug" => "non-alcoholic",
+          "name" => "Synthetic New Unspecified NA",
+          "territory_slugs" => [ "guam-hq" ]
+        }
+      ]
+    }
+
+    described_class.load!(bundle_data: partial_bundle, env: { "PLATFORM_MODE" => "preview" })
+
+    gated_na.reload
+    expect(gated_na.name).to eq("Synthetic Zero Malt Updated")
+    expect(gated_na.age_gate_21).to be(true)
+
+    # Newly created brand with omitted age_gate_21 fails closed to true
+    expect(Brand.find_by!(slug: "synthetic-new-unspecified-na").age_gate_21).to be(true)
+
+    clearance_asset.reload
+    expect(clearance_asset.alt_text).to eq("Updated supplier review alt text")
+    expect(clearance_asset.needs_supplier_clearance).to be(true)
+    expect(clearance_asset.depicts_alcohol_or_tobacco).to be(true)
+  end
+
+  describe "production safety guard" do
+    it "hard-refuses is_sample=true items when PLATFORM_MODE=production" do
+      sample_bundle = valid_bundle.deep_dup
+      sample_bundle["brands"][0]["is_sample"] = true
+
+      expect do
+        described_class.load!(bundle_data: sample_bundle, env: { "PLATFORM_MODE" => "production" })
+      end.to raise_error(described_class::ProductionSafetyError, /is_sample=true/)
+
+      expect(Brand.where(slug: "seed-island-lager").exists?).to be(false)
+    end
+
+    it "hard-refuses placeholder, needs_rights, or needs_supplier_clearance media when DB marker is production" do
+      PlatformRuntimeMarker.delete_all
+      PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "production")
+
+      %w[placeholder needs_rights].each do |status|
+        bundle = valid_bundle.deep_dup
+        bundle["media_assets"][0]["license_status"] = status
+
+        expect do
+          described_class.load!(bundle_data: bundle, env: { "PLATFORM_MODE" => "preview" })
+        end.to raise_error(described_class::ProductionSafetyError, /unserveable media_asset/)
+      end
+
+      clearance_bundle = valid_bundle.deep_dup
+      clearance_bundle["media_assets"][0]["needs_supplier_clearance"] = true
+
+      expect do
+        described_class.load!(bundle_data: clearance_bundle, env: { "PLATFORM_MODE" => "preview" })
+      end.to raise_error(described_class::ProductionSafetyError, /needs_supplier_clearance=true/)
+    end
+  end
+end
+
+RSpec.describe CmsMediaUploader do
+  it "uploads local web media files to AWS_S3_MEDIA_BUCKET with controlled prefix and returns CDN/S3 URLs" do
+    uploaded_calls = []
+    stub_client = instance_double("Aws::S3::Client")
+    allow(stub_client).to receive(:put_object) do |args|
+      uploaded_calls << args
+      true
+    end
+
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "hero"))
+      File.binwrite(File.join(dir, "hero", "harmon.jpg"), "\xFF\xD8\xFF\xE0fakejpg")
+      File.write(File.join(dir, "crest.svg"), "<svg></svg>")
+      File.write(File.join(dir, "ignored.txt"), "should not upload")
+
+      manifest = described_class.upload_directory!(
+        directory: dir,
+        prefix: "ambros-poc/v1",
+        s3_client: stub_client,
+        env: {
+          "AWS_S3_MEDIA_BUCKET" => "ambros-media-preview",
+          "AWS_REGION" => "ap-southeast-1",
+          "MEDIA_CDN_BASE_URL" => "https://media.shimizu-technology.com"
+        }
+      )
+
+      expect(manifest.size).to eq(2)
+      expect(uploaded_calls.map { |c| c[:bucket] }.uniq).to eq([ "ambros-media-preview" ])
+      expect(manifest.map { |m| m[:object_key] }).to eq([
+        "ambros-poc/v1/crest.svg",
+        "ambros-poc/v1/hero/harmon.jpg"
+      ])
+      expect(manifest.map { |m| m[:public_url] }).to eq([
+        "https://media.shimizu-technology.com/ambros-poc/v1/crest.svg",
+        "https://media.shimizu-technology.com/ambros-poc/v1/hero/harmon.jpg"
+      ])
+    end
+  end
+
+  it "rejects path traversal prefixes" do
+    Dir.mktmpdir do |dir|
+      expect do
+        described_class.upload_directory!(
+          directory: dir,
+          prefix: "../escape",
+          s3_client: double("S3"),
+          env: { "AWS_S3_MEDIA_BUCKET" => "ambros-media-preview" }
+        )
+      end.to raise_error(described_class::Error, /Invalid media upload prefix/)
+    end
+  end
+end
