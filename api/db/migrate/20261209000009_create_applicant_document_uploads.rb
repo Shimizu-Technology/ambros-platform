@@ -20,7 +20,7 @@ class CreateApplicantDocumentUploads < ActiveRecord::Migration[8.1]
       t.datetime :expires_at, null: false
       t.datetime :consumed_at
       t.references :consumed_by_job_application,
-                   foreign_key: { to_table: :job_applications, on_delete: :nullify }
+                   foreign_key: { to_table: :job_applications, on_delete: :cascade }
       t.string :submitted_ip_hash
 
       t.timestamps

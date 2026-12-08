@@ -21,7 +21,7 @@ class JobApplication < ApplicationRecord
   belongs_to :branch
   belongs_to :reviewed_by_staff_user, class_name: "StaffUser", optional: true
   has_many :job_application_documents, dependent: :destroy
-  has_many :pending_uploads, foreign_key: :consumed_by_job_application_id, dependent: :nullify, inverse_of: :consumed_by_job_application
+  has_many :pending_uploads, foreign_key: :consumed_by_job_application_id, dependent: :delete_all, inverse_of: :consumed_by_job_application
 
   before_validation :assign_creation_defaults, on: :create
   before_validation :normalize_fields

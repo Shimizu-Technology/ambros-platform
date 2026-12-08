@@ -128,6 +128,12 @@ module Api
             code: "document_storage_not_configured",
             message: "Document uploads are temporarily unavailable. Please remove the attachment or try again later."
           }, status: :service_unavailable
+        rescue PrivateDocumentStorage::StorageUnavailableError, Aws::Errors::ServiceError, Seahorse::Client::NetworkingError
+          render json: {
+            error: "storage_unavailable",
+            code: "storage_unavailable",
+            message: "Document storage is temporarily unavailable. Please try again shortly."
+          }, status: :service_unavailable
         end
 
         private

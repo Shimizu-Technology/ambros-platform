@@ -2002,7 +2002,7 @@ ALTER TABLE ONLY public.site_settings
 --
 
 ALTER TABLE ONLY public.pending_uploads
-    ADD CONSTRAINT fk_rails_6ee3cd0b2d FOREIGN KEY (consumed_by_job_application_id) REFERENCES public.job_applications(id) ON DELETE SET NULL;
+    ADD CONSTRAINT fk_rails_6ee3cd0b2d FOREIGN KEY (consumed_by_job_application_id) REFERENCES public.job_applications(id) ON DELETE CASCADE;
 
 
 --

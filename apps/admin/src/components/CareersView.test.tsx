@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { AdminApiError, createAdminApiClient, type AdminApiClient } from "../lib/api";
 import type { AdminJobApplication, AdminMeResponse } from "../types/admin";
 import { CareersView } from "./CareersView";
 
@@ -111,6 +111,11 @@ function buildMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
       byte_size: 245_760,
       content_disposition: 'attachment; filename="candidate-resume.pdf"',
     }),
+    downloadJobApplicationDocument: vi.fn().mockResolvedValue({
+      blob: new Blob(["%PDF-1.4\nsynthetic-resume"], { type: "application/pdf" }),
+      filename: "candidate-resume.pdf",
+      contentType: "application/pdf",
+    }),
     listApplicationFormTemplates: vi.fn().mockResolvedValue({
       application_form_templates: [],
       branches: [],
@@ -126,46 +131,118 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("CareersView HR applicant document metadata & audited download", () => {
-  it("displays attached document metadata for authorized HR manager and triggers audited download", async () => {
+describe("CareersView HR applicant document metadata & audited stream download", () => {
+  it("displays attached document metadata for authorized HR manager and triggers audited blob download", async () => {
     const api = buildMockApi();
     const clickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => undefined);
-
-    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
-
-    await waitFor(() => {
-      expect(
-        screen.getByTestId(`admin-application-row-${SAMPLE_APPLICATION.public_reference}`),
-      ).toBeTruthy();
+    const originalCreateObjectUrl = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+    const originalRevokeObjectUrl = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+    const createObjectUrlSpy = vi
+      .fn()
+      .mockReturnValue("blob:https://admin.example.test/synthetic-doc-id");
+    const revokeObjectUrlSpy = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: createObjectUrlSpy,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: revokeObjectUrlSpy,
     });
 
-    expect(screen.getByText(/1 Attachment/i)).toBeTruthy();
+    try {
+      render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Review Application/i }));
+      await waitFor(() => {
+        expect(
+          screen.getByTestId(`admin-application-row-${SAMPLE_APPLICATION.public_reference}`),
+        ).toBeTruthy();
+      });
 
-    expect(screen.getByTestId("application-document-row-701").textContent).toContain(
-      "candidate-resume.pdf",
-    );
-    expect(screen.getByTestId("application-document-row-701").textContent).toContain(
-      "PDF · 240.0 KB",
-    );
+      expect(screen.getByText(/1 Attachment/i)).toBeTruthy();
 
-    fireEvent.click(screen.getByTestId("download-document-btn-701"));
+      fireEvent.click(screen.getByRole("button", { name: /Review Application/i }));
 
-    await waitFor(() => {
-      expect(api.getJobApplicationDocumentDownload).toHaveBeenCalledWith(501, 701);
-    });
-    expect(clickSpy).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("status").textContent).toMatch(
-      /Generated 60-second audited download link for "candidate-resume\.pdf"/i,
-    );
+      expect(screen.getByTestId("application-document-row-701").textContent).toContain(
+        "candidate-resume.pdf",
+      );
+      expect(screen.getByTestId("application-document-row-701").textContent).toContain(
+        "PDF · 240.0 KB",
+      );
+
+      fireEvent.click(screen.getByTestId("download-document-btn-701"));
+
+      await waitFor(() => {
+        expect(api.downloadJobApplicationDocument).toHaveBeenCalledWith(
+          501,
+          701,
+          "candidate-resume.pdf",
+        );
+      });
+      expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectUrlSpy).toHaveBeenCalledWith(
+        "blob:https://admin.example.test/synthetic-doc-id",
+      );
+      expect(screen.getByRole("status").textContent).toMatch(
+        /Downloaded "candidate-resume\.pdf" securely/i,
+      );
+    } finally {
+      if (originalCreateObjectUrl) {
+        Object.defineProperty(URL, "createObjectURL", originalCreateObjectUrl);
+      } else {
+        delete (URL as unknown as Record<string, unknown>).createObjectURL;
+      }
+      if (originalRevokeObjectUrl) {
+        Object.defineProperty(URL, "revokeObjectURL", originalRevokeObjectUrl);
+      } else {
+        delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
+      }
+    }
   });
 
-  it("shows clear inline error feedback if document download returns 403", async () => {
+  it("streams mode=stream with Clerk Bearer token and parses attachment filename in AdminApiClient", async () => {
+    const pdfBlob = new Blob(["%PDF-1.4\nstreamed-body"], { type: "application/pdf" });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe(
+        "https://api.example.test/api/v1/admin/job_applications/501/documents/701/download?mode=stream",
+      );
+      expect(init?.method).toBe("GET");
+      expect((init?.headers as Record<string, string>)?.Authorization).toBe(
+        "Bearer synthetic-clerk-jwt",
+      );
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({
+          "Content-Type": "application/pdf",
+          "Content-Disposition": 'attachment; filename="streamed-resume.pdf"',
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "no-store",
+        }),
+        blob: async () => pdfBlob,
+      } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = createAdminApiClient(
+      async () => "synthetic-clerk-jwt",
+      "https://api.example.test",
+    );
+    const result = await client.downloadJobApplicationDocument(501, 701, "fallback.pdf");
+
+    expect(result.filename).toBe("streamed-resume.pdf");
+    expect(result.contentType).toBe("application/pdf");
+    expect(result.blob).toBe(pdfBlob);
+  });
+
+  it("shows clear inline error feedback if document stream download returns 403", async () => {
     const api = buildMockApi({
-      getJobApplicationDocumentDownload: vi.fn().mockRejectedValue(
+      downloadJobApplicationDocument: vi.fn().mockRejectedValue(
         new AdminApiError({
           status: 403,
           error: "forbidden",
@@ -201,6 +278,6 @@ describe("CareersView HR applicant document metadata & audited download", () => 
     expect(screen.queryByTestId("hr-applicant-inbox")).toBeNull();
     expect(screen.queryByTestId("download-document-btn-701")).toBeNull();
     expect(api.listJobApplications).not.toHaveBeenCalled();
-    expect(api.getJobApplicationDocumentDownload).not.toHaveBeenCalled();
+    expect(api.downloadJobApplicationDocument).not.toHaveBeenCalled();
   });
 });

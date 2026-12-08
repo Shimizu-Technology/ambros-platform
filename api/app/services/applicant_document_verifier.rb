@@ -162,6 +162,13 @@ class ApplicantDocumentVerifier
         )
       end
 
+      if meta.extension == "docx" && inspect_docx(binary) == :macro_enabled
+        return invalid_verification(
+          "disallowed_file_type",
+          "Macro-enabled Word documents are not accepted. Please upload a standard PDF or DOCX file without macros."
+        )
+      end
+
       detected_mime = detect_mime_from_magic(binary, declared_mime: meta.content_type)
       spec = ALLOWED_EXTENSIONS[".#{meta.extension}"] || ALLOWED_EXTENSIONS[File.extname(meta.sanitized_filename).downcase]
 
@@ -227,47 +234,58 @@ class ApplicantDocumentVerifier
     end
 
     def valid_docx?(binary)
-      return false unless binary.start_with?(ZIP_LOCAL_MAGIC)
-      return false if binary.bytesize < 22
+      inspect_docx(binary) == :valid
+    end
+
+    def inspect_docx(binary)
+      return :invalid unless binary.start_with?(ZIP_LOCAL_MAGIC)
+      return :invalid if binary.bytesize < 22
 
       search_window_start = [ binary.bytesize - 65_557, 0 ].max
       eocd_index = binary.rindex(ZIP_EOCD_MAGIC)
-      return false if eocd_index.nil? || eocd_index < search_window_start
-      return false if eocd_index + 22 > binary.bytesize
+      return :invalid if eocd_index.nil? || eocd_index < search_window_start
+      return :invalid if eocd_index + 22 > binary.bytesize
 
       total_entries = binary.byteslice(eocd_index + 10, 2).unpack1("v")
       cd_size = binary.byteslice(eocd_index + 12, 4).unpack1("V")
       cd_offset = binary.byteslice(eocd_index + 16, 4).unpack1("V")
 
-      return false if total_entries == 0 || total_entries > MAX_ZIP_ENTRIES
-      return false if cd_offset + cd_size > eocd_index
+      return :invalid if total_entries == 0 || total_entries > MAX_ZIP_ENTRIES
+      return :invalid if cd_offset + cd_size > eocd_index
 
       found_entries = Set.new
+      has_macro_project = false
       total_uncompressed = 0
       cursor = cd_offset
       cd_end = cd_offset + cd_size
 
       total_entries.times do
-        return false if cursor + 46 > cd_end
-        return false unless binary.byteslice(cursor, 4) == ZIP_CD_MAGIC
+        return :invalid if cursor + 46 > cd_end
+        return :invalid unless binary.byteslice(cursor, 4) == ZIP_CD_MAGIC
 
         uncompressed_size = binary.byteslice(cursor + 24, 4).unpack1("V")
         total_uncompressed += uncompressed_size
-        return false if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES
+        return :invalid if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES
 
         name_len, extra_len, comment_len = binary.byteslice(cursor + 28, 6).unpack("vvv")
         entry_end = cursor + 46 + name_len + extra_len + comment_len
-        return false if entry_end > cd_end
+        return :invalid if entry_end > cd_end
 
         entry_name = binary.byteslice(cursor + 46, name_len).force_encoding("UTF-8")
-        if entry_name.valid_encoding? && DOCX_REQUIRED_ENTRIES.include?(entry_name)
-          found_entries << entry_name
+        if entry_name.valid_encoding?
+          normalized_entry = entry_name.tr("\\", "/").downcase
+          if normalized_entry == "word/vbaproject.bin" || normalized_entry.end_with?("/vbaproject.bin")
+            has_macro_project = true
+          end
+          found_entries << entry_name if DOCX_REQUIRED_ENTRIES.include?(entry_name)
         end
 
         cursor = entry_end
       end
 
-      DOCX_REQUIRED_ENTRIES.all? { |required| found_entries.include?(required) }
+      return :macro_enabled if has_macro_project
+
+      DOCX_REQUIRED_ENTRIES.all? { |required| found_entries.include?(required) } ? :valid : :invalid
     end
 
     def invalid_metadata(code, message)

@@ -220,6 +220,18 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
       expect(JSON.parse(res.body)["code"]).to eq("document_storage_not_configured")
     end
 
+    it "returns 503 storage_unavailable when AWS S3 raises Aws::S3::Errors::ServiceError" do
+      allow(PrivateDocumentStorage).to receive(:presign_post).and_raise(
+        Aws::S3::Errors::ServiceError.new(nil, "simulated S3 outage")
+      )
+
+      res = request_upload_token(job: guam_job, filename: "resume.pdf", content_type: "application/pdf", byte_size: 120)
+      expect(res).to have_http_status(:service_unavailable)
+      body = JSON.parse(res.body)
+      expect(body["error"]).to eq("storage_unavailable")
+      expect(body["message"]).to eq("Document storage is temporarily unavailable. Please try again shortly.")
+    end
+
     it "throttles excessive upload token requests via Rack::Attack (including trailing slash / .json)" do
       previous_store = Rack::Attack.cache.store
       Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
@@ -312,11 +324,13 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
       expect(JobApplication.count).to eq(0)
     end
 
-    it "rejects replayed, expired, unknown, and other-job upload tokens with 422" do
+    it "rejects replayed, expired, unknown, and other-job upload tokens with 422 and plain-English copy (no token jargon)" do
       # 1) Unknown token
       res_unknown = submit_application(job: guam_job, upload_token: "unknown_token_xyz")
       expect(res_unknown).to have_http_status(:unprocessable_content)
-      expect(JSON.parse(res_unknown.body)["code"]).to eq("invalid_upload_token")
+      unknown_body = JSON.parse(res_unknown.body)
+      expect(unknown_body["code"]).to eq("invalid_upload_token")
+      expect(unknown_body["message"]).not_to match(/token/i)
 
       # 2) Valid upload followed by replay
       pdf = "%PDF-1.4\nlegit"
@@ -328,7 +342,9 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
 
       res_replay = submit_application(job: guam_job, upload_token: tok1["upload_token"])
       expect(res_replay).to have_http_status(:unprocessable_content)
-      expect(JSON.parse(res_replay.body)["code"]).to eq("upload_token_replayed")
+      replay_body = JSON.parse(res_replay.body)
+      expect(replay_body["code"]).to eq("upload_token_replayed")
+      expect(replay_body["message"]).not_to match(/token/i)
 
       # 3) Expired token
       tok2 = JSON.parse(
@@ -340,7 +356,9 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
 
       res_expired = submit_application(job: guam_job, upload_token: tok2["upload_token"])
       expect(res_expired).to have_http_status(:unprocessable_content)
-      expect(JSON.parse(res_expired.body)["code"]).to eq("upload_token_expired")
+      expired_body = JSON.parse(res_expired.body)
+      expect(expired_body["code"]).to eq("upload_token_expired")
+      expect(expired_body["message"]).not_to match(/token/i)
       expect(storage.head_object(key: incoming2)).to be_nil
 
       # 4) Other-job (unowned) token
@@ -351,7 +369,54 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
 
       res_other_job = submit_application(job: guam_job, upload_token: tok3["upload_token"])
       expect(res_other_job).to have_http_status(:unprocessable_content)
-      expect(JSON.parse(res_other_job.body)["code"]).to eq("upload_token_job_mismatch")
+      other_job_body = JSON.parse(res_other_job.body)
+      expect(other_job_body["code"]).to eq("upload_token_job_mismatch")
+      expect(other_job_body["message"]).not_to match(/token/i)
+    end
+
+    it "rejects with 422, deletes incoming/, and marks rejected when incoming/ object is overwritten between verify and copy (TOCTOU guard)" do
+      pdf = "%PDF-1.4\ninitial-verified-pdf"
+      tok = JSON.parse(
+        request_upload_token(job: guam_job, filename: "toctou.pdf", content_type: "application/pdf", byte_size: pdf.bytesize).body
+      )
+      incoming_key = tok["upload"]["fields"]["key"]
+      storage.put_object(key: incoming_key, body: pdf, content_type: "application/pdf")
+
+      # Simulate an attacker overwriting the incoming/ object with malicious bytes
+      # right after get_object succeeds and before copy_object runs.
+      allow(storage).to receive(:get_object).and_wrap_original do |original, **kwargs|
+        result = original.call(**kwargs)
+        storage.put_object(key: incoming_key, body: "MZ\x90\x00overwritten-payload".b, content_type: "application/pdf")
+        result
+      end
+
+      res = submit_application(job: guam_job, upload_token: tok["upload_token"])
+      expect(res).to have_http_status(:unprocessable_content)
+      body = JSON.parse(res.body)
+      expect(body["code"]).to eq("upload_modified")
+      expect(body["message"]).not_to match(/token/i)
+      expect(storage.head_object(key: incoming_key)).to be_nil
+      expect(PendingUpload.find_by_raw_token(tok["upload_token"]).status).to eq("rejected")
+      expect(JobApplication.count).to eq(0)
+      expect(storage.objects.keys.select { |k| k.start_with?("resumes/") }).to be_empty
+    end
+
+    it "returns 503 storage_unavailable on application submission when S3 raises Aws::S3::Errors::ServiceError" do
+      pdf = "%PDF-1.4\ns3-outage"
+      tok = JSON.parse(
+        request_upload_token(job: guam_job, filename: "r.pdf", content_type: "application/pdf", byte_size: pdf.bytesize).body
+      )
+      storage.put_object(key: tok["upload"]["fields"]["key"], body: pdf, content_type: "application/pdf")
+
+      allow(PrivateDocumentStorage).to receive(:copy_object).and_raise(
+        Aws::S3::Errors::ServiceError.new(nil, "simulated S3 copy failure")
+      )
+
+      res = submit_application(job: guam_job, upload_token: tok["upload_token"])
+      expect(res).to have_http_status(:service_unavailable)
+      body = JSON.parse(res.body)
+      expect(body["error"]).to eq("storage_unavailable")
+      expect(body["message"]).to eq("Document storage is temporarily unavailable. Please try again shortly.")
     end
 
     it "compensates by deleting copied resumes/ objects if DB commit fails after copy" do
@@ -439,12 +504,13 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
         expect(response).to have_http_status(:ok)
         expect(response.headers["X-Content-Type-Options"]).to eq("nosniff")
         expect(response.headers["Cache-Control"]).to include("no-store")
-        expect(response.headers["Content-Disposition"]).to eq('attachment; filename="Synthetic Candidate Resume.pdf"')
+        expect(response.headers["Content-Disposition"]).to be_nil
 
         body = JSON.parse(response.body)
         expect(body["expires_in"]).to eq(60)
         expect(body["filename"]).to eq("Synthetic Candidate Resume.pdf")
         expect(body["content_type"]).to eq("application/pdf")
+        expect(body["content_disposition"]).to eq('attachment; filename="Synthetic Candidate Resume.pdf"')
         expect(body["download_url"]).to include("X-Amz-Expires=60")
         expect(body["download_url"]).to include("response-content-disposition=attachment")
       end
@@ -476,6 +542,56 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
 
       audit = AuditLog.where(action: "careers.document_downloaded").order(:id).last
       expect(audit.metadata_json["mode"]).to eq("stream")
+    end
+
+    it "returns 503 storage_unavailable on HR download when S3 raises Aws::S3::Errors::ServiceError" do
+      allow(PrivateDocumentStorage).to receive(:get_object_bytes).and_raise(
+        Aws::S3::Errors::ServiceError.new(nil, "simulated S3 read failure")
+      )
+
+      get "#{download_path}?mode=stream", headers: auth_headers_for(guam_hr)
+      expect(response).to have_http_status(:service_unavailable)
+      body = JSON.parse(response.body)
+      expect(body["error"]).to eq("storage_unavailable")
+      expect(body["message"]).to eq("Document storage is temporarily unavailable. Please try again shortly.")
+    end
+
+    it "blocks text-field driver's license probes (422) while allowing yes_no 'Do you have a valid driver's license?' (200)" do
+      [
+        "Your driver's license",
+        "Enter driver's license",
+        "Driver's License (include state)",
+        "Driver's license and expiration date"
+      ].each do |label|
+        patch "/api/v1/admin/job_postings/#{guam_job.id}",
+              params: {
+                job_posting: {
+                  custom_fields_json: [
+                    { key: "driver_info", label: label, field_type: "text", required: false }
+                  ]
+                }
+              },
+              headers: auth_headers_for(global_hr),
+              as: :json
+        expect(response).to have_http_status(:unprocessable_content), "Expected 422 for text probe '#{label}'"
+      end
+
+      patch "/api/v1/admin/job_postings/#{guam_job.id}",
+            params: {
+              job_posting: {
+                custom_fields_json: [
+                  {
+                    key: "valid_drivers_license",
+                    label: "Do you have a valid driver's license?",
+                    field_type: "yes_no",
+                    required: true
+                  }
+                ]
+              }
+            },
+            headers: auth_headers_for(global_hr),
+            as: :json
+      expect(response).to have_http_status(:ok)
     end
 
     it "exposes sanitized document metadata (without storage_key) in admin job_applications index/show" do

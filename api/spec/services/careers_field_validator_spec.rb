@@ -141,5 +141,44 @@ RSpec.describe CareersFieldValidator do
       )
       expect(errors).to be_empty
     end
+
+    it "still blocks license number/ID wording even on yes_no fields" do
+      [
+        "Driver License #",
+        "DL#",
+        "Do you have a driver's license number?",
+        "Licence number"
+      ].each do |label|
+        errors = validate_single(
+          "key" => "license_check",
+          "label" => label,
+          "field_type" => "yes_no",
+          "required" => false
+        )
+        expect(errors[:fields_json]).not_to be_empty, "Expected yes_no '#{label}' to be blocked"
+      end
+    end
+
+    it "blocks free-text, textarea, and number driver's license probes" do
+      probes = [
+        "Your driver's license",
+        "Enter driver's license",
+        "Driver's License (include state)",
+        "Driver's license and expiration date"
+      ]
+
+      %w[text textarea number].each do |field_type|
+        probes.each do |label|
+          errors = validate_single(
+            "key" => "driving_info",
+            "label" => label,
+            "field_type" => field_type,
+            "required" => false
+          )
+          expect(errors[:fields_json]).not_to be_empty, "Expected #{field_type} '#{label}' to be blocked"
+          expect(errors[:fields_json].join).to include("not allowed")
+        end
+      end
+    end
   end
 end

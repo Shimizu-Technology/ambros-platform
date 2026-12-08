@@ -7,6 +7,8 @@ class PrivateDocumentStorage
   class Error < StandardError; end
   class ConfigurationError < Error; end
   class ObjectTooLargeError < Error; end
+  class PreconditionFailedError < Error; end
+  class StorageUnavailableError < Error; end
 
   MIN_BYTE_SIZE = 1
   MAX_BYTE_SIZE = 10_485_760 # 10 MB
@@ -41,6 +43,8 @@ class PrivateDocumentStorage
         url: presigned.url,
         fields: presigned.fields
       }
+    rescue Aws::Errors::ServiceError, Seahorse::Client::NetworkingError => e
+      raise StorageUnavailableError, "Private document storage error: #{e.class}"
     end
 
     def head_object(key:)
@@ -52,9 +56,11 @@ class PrivateDocumentStorage
       }
     rescue Aws::S3::Errors::NotFound, Aws::S3::Errors::NoSuchKey
       nil
+    rescue Aws::Errors::ServiceError, Seahorse::Client::NetworkingError => e
+      raise StorageUnavailableError, "Private document storage error: #{e.class}"
     end
 
-    def get_object_bytes(key:, max_bytes: MAX_BYTE_SIZE)
+    def get_object(key:, max_bytes: MAX_BYTE_SIZE)
       meta = head_object(key: key)
       return nil if meta.nil?
 
@@ -68,23 +74,47 @@ class PrivateDocumentStorage
         raise ObjectTooLargeError, "Uploaded object exceeds maximum allowed size (#{max_bytes} bytes)."
       end
 
-      bytes
+      {
+        bytes: bytes,
+        etag: response.etag.to_s.presence || meta[:etag].to_s,
+        content_type: response.content_type.to_s.presence || meta[:content_type].to_s,
+        content_length: bytes.bytesize
+      }
     rescue Aws::S3::Errors::NotFound, Aws::S3::Errors::NoSuchKey
       nil
+    rescue Aws::Errors::ServiceError, Seahorse::Client::NetworkingError => e
+      raise StorageUnavailableError, "Private document storage error: #{e.class}"
     end
 
-    def copy_object(source_key:, destination_key:, content_type:)
+    def get_object_bytes(key:, max_bytes: MAX_BYTE_SIZE)
+      get_object(key: key, max_bytes: max_bytes)&.fetch(:bytes)
+    end
+
+    def copy_object(source_key:, destination_key:, content_type:, if_match: nil)
       bucket_name = resolve_bucket!
       encoded_source = "#{bucket_name}/#{source_key.split('/').map { |seg| CGI.escape(seg) }.join('/')}"
-      client.copy_object(
+      copy_params = {
         bucket: bucket_name,
         key: destination_key,
         copy_source: encoded_source,
         content_type: content_type,
         metadata_directive: "REPLACE",
         server_side_encryption: "AES256"
-      )
+      }
+      copy_params[:copy_source_if_match] = if_match if if_match.present?
+
+      client.copy_object(copy_params)
       true
+    rescue Aws::S3::Errors::PreconditionFailed
+      raise PreconditionFailedError, "Source object changed before copy completed."
+    rescue Aws::Errors::ServiceError => e
+      if precondition_failed_error?(e)
+        raise PreconditionFailedError, "Source object changed before copy completed."
+      end
+
+      raise StorageUnavailableError, "Private document storage error: #{e.class}"
+    rescue Seahorse::Client::NetworkingError => e
+      raise StorageUnavailableError, "Private document storage error: #{e.class}"
     end
 
     def delete_object(key:)
@@ -92,6 +122,8 @@ class PrivateDocumentStorage
       true
     rescue Aws::S3::Errors::NotFound, Aws::S3::Errors::NoSuchKey
       true
+    rescue Aws::Errors::ServiceError, Seahorse::Client::NetworkingError => e
+      raise StorageUnavailableError, "Private document storage error: #{e.class}"
     end
 
     def presign_get(key:, filename:, content_type:, expires_in: DOWNLOAD_EXPIRES_IN)
@@ -105,9 +137,16 @@ class PrivateDocumentStorage
         response_content_type: content_type,
         response_cache_control: "no-store"
       )
+    rescue Aws::Errors::ServiceError, Seahorse::Client::NetworkingError => e
+      raise StorageUnavailableError, "Private document storage error: #{e.class}"
     end
 
     private
+
+    def precondition_failed_error?(error)
+      error.code.to_s == "PreconditionFailed" ||
+        error.context&.http_response&.status_code.to_i == 412
+    end
 
     def resolve_bucket!
       bucket = @env["AWS_S3_PRIVATE_BUCKET"].to_s.strip.presence ||
@@ -194,7 +233,7 @@ class PrivateDocumentStorage
       }
     end
 
-    def get_object_bytes(key:, max_bytes: MAX_BYTE_SIZE)
+    def get_object(key:, max_bytes: MAX_BYTE_SIZE)
       obj = @objects[key]
       return nil if obj.nil?
 
@@ -202,12 +241,25 @@ class PrivateDocumentStorage
         raise ObjectTooLargeError, "Uploaded object exceeds maximum allowed size (#{max_bytes} bytes)."
       end
 
-      obj[:body].dup
+      {
+        bytes: obj[:body].dup,
+        etag: obj[:etag],
+        content_type: obj[:content_type],
+        content_length: obj[:content_length]
+      }
     end
 
-    def copy_object(source_key:, destination_key:, content_type:)
+    def get_object_bytes(key:, max_bytes: MAX_BYTE_SIZE)
+      get_object(key: key, max_bytes: max_bytes)&.fetch(:bytes)
+    end
+
+    def copy_object(source_key:, destination_key:, content_type:, if_match: nil)
       obj = @objects[source_key]
       raise Error, "Source object not found: #{source_key}" if obj.nil?
+
+      if if_match.present? && obj[:etag].to_s != if_match.to_s
+        raise PreconditionFailedError, "Source object changed before copy completed."
+      end
 
       @objects[destination_key] = obj.merge(content_type: content_type, body: obj[:body].dup)
       true
@@ -253,15 +305,20 @@ class PrivateDocumentStorage
       active_adapter.head_object(key: key)
     end
 
+    def get_object(key:, max_bytes: MAX_BYTE_SIZE)
+      active_adapter.get_object(key: key, max_bytes: max_bytes)
+    end
+
     def get_object_bytes(key:, max_bytes: MAX_BYTE_SIZE)
       active_adapter.get_object_bytes(key: key, max_bytes: max_bytes)
     end
 
-    def copy_object(source_key:, destination_key:, content_type:)
+    def copy_object(source_key:, destination_key:, content_type:, if_match: nil)
       active_adapter.copy_object(
         source_key: source_key,
         destination_key: destination_key,
-        content_type: content_type
+        content_type: content_type,
+        if_match: if_match
       )
     end
 

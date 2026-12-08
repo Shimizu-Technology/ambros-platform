@@ -12,7 +12,7 @@ class ApplicantDocumentAttacher
     end
   end
 
-  VerifiedUpload = Struct.new(:pending_upload, :verification, keyword_init: true)
+  VerifiedUpload = Struct.new(:pending_upload, :verification, :etag, keyword_init: true)
 
   def self.normalize_tokens(single_token:, token_list:)
     tokens = []
@@ -21,7 +21,7 @@ class ApplicantDocumentAttacher
     if token_list.is_a?(Array)
       tokens.concat(token_list)
     elsif token_list.present?
-      raise AttachmentError.new("invalid_upload_tokens", "Uploaded document tokens must be provided as a list.")
+      raise AttachmentError.new("invalid_upload_tokens", "Attached files must be submitted as a list. Please attach your file again.")
     end
 
     cleaned = tokens.map { |t| t.to_s.strip }.reject(&:empty?)
@@ -35,7 +35,7 @@ class ApplicantDocumentAttacher
     if cleaned.uniq.length != cleaned.length
       raise AttachmentError.new(
         "duplicate_upload_token",
-        "Duplicate document upload token submitted. Please remove duplicate files and try again."
+        "The same file was attached more than once. Please remove duplicate files and try again."
       )
     end
 
@@ -52,6 +52,7 @@ class ApplicantDocumentAttacher
     copied_keys = []
     incoming_keys_to_clean = []
     created_documents = []
+    modified_pending_upload = nil
 
     begin
       ActiveRecord::Base.transaction do
@@ -73,11 +74,17 @@ class ApplicantDocumentAttacher
           verification = item.verification
           destination_key = "resumes/#{application.id}/#{SecureRandom.uuid}.#{verification.extension}"
 
-          PrivateDocumentStorage.copy_object(
-            source_key: locked.incoming_object_key,
-            destination_key: destination_key,
-            content_type: verification.content_type
-          )
+          begin
+            PrivateDocumentStorage.copy_object(
+              source_key: locked.incoming_object_key,
+              destination_key: destination_key,
+              content_type: verification.content_type,
+              if_match: item.etag
+            )
+          rescue PrivateDocumentStorage::PreconditionFailedError
+            modified_pending_upload = item.pending_upload
+            raise
+          end
           copied_keys << destination_key
 
           document = JobApplicationDocument.create!(
@@ -100,6 +107,18 @@ class ApplicantDocumentAttacher
           incoming_keys_to_clean << locked.incoming_object_key
         end
       end
+    rescue PrivateDocumentStorage::PreconditionFailedError
+      copied_keys.each do |dest_key|
+        safe_delete_object(dest_key)
+      end
+      if modified_pending_upload
+        modified_pending_upload.reload
+        reject_upload!(modified_pending_upload)
+      end
+      raise AttachmentError.new(
+        "upload_modified",
+        "Your attached file changed before submission finished. Please attach it again."
+      )
     rescue StandardError
       copied_keys.each do |dest_key|
         safe_delete_object(dest_key)
@@ -123,7 +142,7 @@ class ApplicantDocumentAttacher
       if head.nil?
         raise AttachmentError.new(
           "upload_missing",
-          "Your uploaded document could not be found. Please upload the file again before submitting."
+          "Your attached file could not be found. Please attach it again before submitting."
         )
       end
 
@@ -132,23 +151,23 @@ class ApplicantDocumentAttacher
         reject_upload!(pending)
         raise AttachmentError.new(
           "invalid_file_size",
-          "Uploaded file must be between 1 byte and 10 MB."
+          "Attached file must be between 1 byte and 10 MB."
         )
       end
 
-      bytes = PrivateDocumentStorage.get_object_bytes(
+      object = PrivateDocumentStorage.get_object(
         key: pending.incoming_object_key,
         max_bytes: PrivateDocumentStorage::MAX_BYTE_SIZE
       )
-      if bytes.nil?
+      if object.nil?
         raise AttachmentError.new(
           "upload_missing",
-          "Your uploaded document could not be found. Please upload the file again before submitting."
+          "Your attached file could not be found. Please attach it again before submitting."
         )
       end
 
       verification = ApplicantDocumentVerifier.verify_bytes(
-        bytes: bytes,
+        bytes: object[:bytes],
         filename: pending.original_filename,
         declared_content_type: pending.declared_content_type
       )
@@ -157,10 +176,14 @@ class ApplicantDocumentAttacher
         raise AttachmentError.new(verification.error_code, verification.error_message)
       end
 
-      VerifiedUpload.new(pending_upload: pending, verification: verification)
+      VerifiedUpload.new(
+        pending_upload: pending,
+        verification: verification,
+        etag: object[:etag].presence || head[:etag]
+      )
     rescue PrivateDocumentStorage::ObjectTooLargeError
       reject_upload!(pending) if pending
-      raise AttachmentError.new("invalid_file_size", "Uploaded file must be between 1 byte and 10 MB.")
+      raise AttachmentError.new("invalid_file_size", "Attached file must be between 1 byte and 10 MB.")
     end
   end
 
@@ -168,21 +191,21 @@ class ApplicantDocumentAttacher
     if pending.nil?
       raise AttachmentError.new(
         "invalid_upload_token",
-        "The attached document token is invalid, expired, or has already been used."
+        "Your attached file expired or was already used. Please attach it again."
       )
     end
 
     if pending.job_posting_id != job.id
       raise AttachmentError.new(
         "upload_token_job_mismatch",
-        "The attached document token does not belong to this job posting. Please re-upload your file."
+        "Your attached file does not match this job posting. Please attach it again."
       )
     end
 
     if pending.status != "pending"
       raise AttachmentError.new(
         "upload_token_replayed",
-        "This uploaded document has already been submitted or rejected. Please upload the file again."
+        "Your attached file expired or was already used. Please attach it again."
       )
     end
 
@@ -190,7 +213,7 @@ class ApplicantDocumentAttacher
       expire_upload!(pending)
       raise AttachmentError.new(
         "upload_token_expired",
-        "Your uploaded document expired before submission. Please upload the file again."
+        "Your attached file expired before submission. Please attach it again."
       )
     end
   end

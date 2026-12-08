@@ -263,4 +263,13 @@ describe("JobApplyPage private applicant document upload", () => {
       (screen.getByRole("button", { name: /Submit Application/i }) as HTMLButtonElement).disabled,
     ).toBe(false);
   });
+
+  it("renders a single label for the file upload input with visible keyboard focus-within styling", () => {
+    const { container } = renderJobApplyPage();
+    const labels = container.querySelectorAll('label[for="applicant-document-upload"]');
+    expect(labels.length).toBe(1);
+    expect(labels[0]?.className).toContain("focus-within:ring-2");
+    expect(labels[0]?.className).toContain("focus-within:ring-[#E22526]");
+    expect(labels[0]?.querySelector('input[id="applicant-document-upload"]')).not.toBeNull();
+  });
 });

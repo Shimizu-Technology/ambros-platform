@@ -799,6 +799,11 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       byte_size: 4096,
       content_disposition: 'attachment; filename="sample-resume.pdf"',
     }),
+    downloadJobApplicationDocument: vi.fn().mockResolvedValue({
+      blob: new Blob(["%PDF-1.4\nsample"], { type: "application/pdf" }),
+      filename: "sample-resume.pdf",
+      contentType: "application/pdf",
+    }),
     ...overrides,
   };
 }

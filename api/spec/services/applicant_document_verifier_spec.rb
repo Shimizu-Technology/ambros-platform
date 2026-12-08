@@ -132,6 +132,26 @@ RSpec.describe ApplicantDocumentVerifier do
       expect(zip_bomb_docx.error_code).to eq("spoofed_file_content")
     end
 
+    it "rejects macro-enabled .docx files containing word/vbaProject.bin" do
+      macro_docx = build_minimal_zip(
+        {
+          "[Content_Types].xml" => "<Types/>",
+          "word/document.xml" => "<w:document/>",
+          "word/vbaProject.bin" => "\xD0\xCF\x11\xE0macro-payload".b
+        }
+      )
+
+      result = described_class.verify_bytes(
+        bytes: macro_docx,
+        filename: "resume-with-macros.docx",
+        declared_content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      )
+      expect(result.valid?).to be(false)
+      expect(result.error_code).to eq("disallowed_file_type")
+      expect(result.error_message).to match(/macro-enabled/i)
+      expect(described_class.detect_mime_from_magic(macro_docx)).to be_nil
+    end
+
     it "rejects empty and oversized (>10 MB) files" do
       empty = described_class.verify_bytes(bytes: "", filename: "empty.pdf", declared_content_type: "application/pdf")
       expect(empty.valid?).to be(false)

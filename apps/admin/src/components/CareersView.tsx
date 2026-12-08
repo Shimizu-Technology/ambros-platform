@@ -728,19 +728,31 @@ export function CareersView({
     setDownloadingDocId(doc.id);
     setAppFeedback(null);
     try {
-      const res = await api.getJobApplicationDocumentDownload(applicationId, doc.id);
-      if (typeof document !== "undefined") {
-        const anchor = document.createElement("a");
-        anchor.href = res.download_url;
-        anchor.download = res.filename;
-        anchor.rel = "noopener noreferrer";
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
+      const res = await api.downloadJobApplicationDocument(applicationId, doc.id, doc.filename);
+      const downloadFilename = res.filename || doc.filename;
+      if (
+        typeof document !== "undefined" &&
+        typeof URL !== "undefined" &&
+        typeof URL.createObjectURL === "function"
+      ) {
+        const objectUrl = URL.createObjectURL(res.blob);
+        try {
+          const anchor = document.createElement("a");
+          anchor.href = objectUrl;
+          anchor.download = downloadFilename;
+          anchor.rel = "noopener noreferrer";
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+        } finally {
+          if (typeof URL.revokeObjectURL === "function") {
+            URL.revokeObjectURL(objectUrl);
+          }
+        }
       }
       setAppFeedback({
         kind: "success",
-        message: `Generated 60-second audited download link for "${res.filename}".`,
+        message: `Downloaded "${downloadFilename}" securely.`,
       });
     } catch (err) {
       setAppFeedback({

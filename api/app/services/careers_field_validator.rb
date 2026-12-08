@@ -209,6 +209,15 @@ class CareersFieldValidator
     ]
   }.freeze
 
+  # For non-yes_no fields (text, textarea, number, select, checkbox, date_month_year),
+  # keep the broad driver's license block so free-text prompts cannot solicit license numbers,
+  # states, or expiration dates. Only yes_no fields may ask "Do you have a valid driver's license?".
+  NON_YES_NO_COMPACT_PROHIBITED_CATEGORIES = {
+    "government_id_or_immigration_number" => [
+      /drivers?licen[cs]e/
+    ]
+  }.freeze
+
   PROHIBITED_MESSAGES = {
     "ssn_or_tin" => "prohibited sensitive identifier (SSN/TIN)",
     "date_of_birth_or_age" => "prohibited date-of-birth or age question",
@@ -316,6 +325,7 @@ class CareersFieldValidator
       prohibited_category = detect_prohibited_category(
         key: key,
         label: label,
+        field_type: field_type,
         help_text: help_text,
         section: section,
         options: options
@@ -350,7 +360,7 @@ class CareersFieldValidator
     end
   end
 
-  def self.detect_prohibited_category(key:, label:, help_text: "", section: "", options: nil)
+  def self.detect_prohibited_category(key:, label:, field_type: nil, help_text: "", section: "", options: nil)
     raw_inputs = [ key, label, help_text, section ]
     if options.is_a?(Array)
       options.each { |opt| raw_inputs << opt.to_s }
@@ -360,9 +370,15 @@ class CareersFieldValidator
     word_samples = sanitized_samples.map { |val| normalize_for_match(val) }.reject(&:empty?)
     compact_samples = sanitized_samples.map { |val| compact_for_match(val) }.reject(&:empty?)
 
-    match_categories(RAW_PROHIBITED_CATEGORIES, sanitized_samples) ||
+    match =
+      match_categories(RAW_PROHIBITED_CATEGORIES, sanitized_samples) ||
       match_categories(PROHIBITED_CATEGORIES, word_samples) ||
       match_categories(COMPACT_PROHIBITED_CATEGORIES, compact_samples)
+    return match if match
+
+    if field_type.to_s.strip.downcase != "yes_no"
+      match_categories(NON_YES_NO_COMPACT_PROHIBITED_CATEGORIES, compact_samples)
+    end
   end
 
   def self.match_categories(category_map, samples)

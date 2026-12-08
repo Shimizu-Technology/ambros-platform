@@ -953,15 +953,12 @@ export function JobApplyPage({
                   className="space-y-3 border-t border-[#e4e2dd] pt-5"
                 >
                   <div className="space-y-1">
-                    <label
-                      htmlFor="applicant-document-upload"
-                      className="ambros-display block text-[16px] font-bold uppercase tracking-[0.1em] text-[#121212]"
-                    >
+                    <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-[#121212]">
                       Résumé or Supporting Document{" "}
                       <span className="font-sans text-[13px] font-normal normal-case tracking-normal text-[#5f5c57]">
                         (Optional)
                       </span>
-                    </label>
+                    </h3>
                     <p className="m-0 text-[13.5px] leading-[1.5] text-[#5f5c57]">
                       Attach a résumé or a clear phone photo of your completed paper application.
                       Accepted formats: PDF, DOCX, JPG, PNG, or HEIC (up to 10 MB). Legacy .doc
@@ -1002,7 +999,7 @@ export function JobApplyPage({
                     <div className="space-y-2">
                       <label
                         htmlFor="applicant-document-upload"
-                        className={`flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-[2px] border border-dashed border-[#121212]/30 bg-[#faf9f7] px-4 py-3 text-[14px] font-semibold text-[#121212] hover:border-[#121212]/60 ${
+                        className={`flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-[2px] border border-dashed border-[#121212]/30 bg-[#faf9f7] px-4 py-3 text-[14px] font-semibold text-[#121212] hover:border-[#121212]/60 focus-within:ring-2 focus-within:ring-[#E22526] focus-within:ring-offset-2 ${
                           uploadingDocument || submitting ? "pointer-events-none opacity-60" : ""
                         }`}
                       >
@@ -1012,17 +1009,17 @@ export function JobApplyPage({
                             ? "Uploading Document Securely…"
                             : "Choose File (PDF, DOCX, JPG, PNG, HEIC)"}
                         </span>
+                        <input
+                          ref={fileInputRef}
+                          id="applicant-document-upload"
+                          data-testid="applicant-document-input"
+                          type="file"
+                          accept={ACCEPTED_DOCUMENT_INPUT_ATTR}
+                          disabled={uploadingDocument || submitting}
+                          onChange={(e) => void handleDocumentSelect(e)}
+                          className="sr-only"
+                        />
                       </label>
-                      <input
-                        ref={fileInputRef}
-                        id="applicant-document-upload"
-                        data-testid="applicant-document-input"
-                        type="file"
-                        accept={ACCEPTED_DOCUMENT_INPUT_ATTR}
-                        disabled={uploadingDocument || submitting}
-                        onChange={(e) => void handleDocumentSelect(e)}
-                        className="sr-only"
-                      />
                     </div>
                   )}
 

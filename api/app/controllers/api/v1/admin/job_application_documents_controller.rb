@@ -53,7 +53,6 @@ module Api
             )
 
             record_download_audit!(application: application, document: document, mode: mode)
-            response.headers["Content-Disposition"] = disposition
 
             render json: {
               download_url: download_url,
@@ -69,6 +68,12 @@ module Api
             error: "storage_unavailable",
             code: "document_storage_not_configured",
             message: "Private document storage is not configured in this environment."
+          }, status: :service_unavailable
+        rescue PrivateDocumentStorage::StorageUnavailableError, Aws::Errors::ServiceError, Seahorse::Client::NetworkingError
+          render json: {
+            error: "storage_unavailable",
+            code: "storage_unavailable",
+            message: "Document storage is temporarily unavailable. Please try again shortly."
           }, status: :service_unavailable
         end
 
