@@ -1,0 +1,147 @@
+import type {
+  AdminMeResponse,
+  AuditLogsResponse,
+  RoleAssignmentInput,
+  StaffUser,
+  StaffUsersListResponse,
+} from "../types/admin";
+
+export class AdminApiError extends Error {
+  readonly status: number;
+  readonly error: string;
+  readonly code: string;
+  readonly details?: Record<string, string[]>;
+
+  constructor(params: {
+    status: number;
+    error: string;
+    code: string;
+    message: string;
+    details?: Record<string, string[]>;
+  }) {
+    super(params.message);
+    this.name = "AdminApiError";
+    this.status = params.status;
+    this.error = params.error;
+    this.code = params.code;
+    this.details = params.details;
+  }
+}
+
+export type TokenProvider = () => Promise<string | null>;
+
+export interface AdminApiClient {
+  getMe: () => Promise<AdminMeResponse>;
+  listStaffUsers: () => Promise<StaffUsersListResponse>;
+  createStaffUser: (payload: {
+    email: string;
+    full_name: string;
+    role_assignments: RoleAssignmentInput[];
+  }) => Promise<{ staff_user: StaffUser }>;
+  updateStaffUser: (
+    id: number,
+    payload: {
+      full_name?: string;
+      role_assignments?: RoleAssignmentInput[];
+    },
+  ) => Promise<{ staff_user: StaffUser }>;
+  resendInvite: (id: number) => Promise<{ staff_user: StaffUser }>;
+  deactivateStaffUser: (id: number) => Promise<{ staff_user: StaffUser }>;
+  listAuditLogs: (page?: number, perPage?: number) => Promise<AuditLogsResponse>;
+}
+
+const DEFAULT_API_BASE_URL = "http://localhost:3000";
+
+export function getApiBaseUrl(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL;
+  if (typeof configured === "string" && configured.trim().length > 0) {
+    return configured.trim().replace(/\/+$/, "");
+  }
+  return DEFAULT_API_BASE_URL;
+}
+
+export function createAdminApiClient(
+  getToken: TokenProvider,
+  baseUrl: string = getApiBaseUrl(),
+): AdminApiClient {
+  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const token = await getToken();
+    if (!token) {
+      throw new AdminApiError({
+        status: 401,
+        error: "unauthorized",
+        code: "missing_staff_token",
+        message: "No active staff session token is available.",
+      });
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          ...(init.headers ?? {}),
+        },
+      });
+    } catch {
+      throw new AdminApiError({
+        status: 0,
+        error: "unavailable",
+        code: "api_unreachable",
+        message: "Unable to reach the Ambros Admin API. Check your connection and try again.",
+      });
+    }
+
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await response.json()) as Record<string, unknown>;
+    } catch {
+      body = {};
+    }
+
+    if (!response.ok) {
+      throw new AdminApiError({
+        status: response.status,
+        error: typeof body.error === "string" ? body.error : "request_failed",
+        code: typeof body.code === "string" ? body.code : `http_${response.status}`,
+        message:
+          typeof body.message === "string"
+            ? body.message
+            : `Request failed with status ${response.status}.`,
+        details:
+          body.details && typeof body.details === "object"
+            ? (body.details as Record<string, string[]>)
+            : undefined,
+      });
+    }
+
+    return body as T;
+  }
+
+  return {
+    getMe: () => request<AdminMeResponse>("/api/v1/admin/me"),
+    listStaffUsers: () => request<StaffUsersListResponse>("/api/v1/admin/staff_users"),
+    createStaffUser: (payload) =>
+      request<{ staff_user: StaffUser }>("/api/v1/admin/staff_users", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    updateStaffUser: (id, payload) =>
+      request<{ staff_user: StaffUser }>(`/api/v1/admin/staff_users/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    resendInvite: (id) =>
+      request<{ staff_user: StaffUser }>(`/api/v1/admin/staff_users/${id}/resend_invite`, {
+        method: "POST",
+      }),
+    deactivateStaffUser: (id) =>
+      request<{ staff_user: StaffUser }>(`/api/v1/admin/staff_users/${id}/deactivate`, {
+        method: "POST",
+      }),
+    listAuditLogs: (page = 1, perPage = 25) =>
+      request<AuditLogsResponse>(`/api/v1/admin/audit_logs?page=${page}&per_page=${perPage}`),
+  };
+}

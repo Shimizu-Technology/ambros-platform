@@ -10,3 +10,11 @@ body {
     -apple-system,
     sans-serif;
 }
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--ambros-crimson);
+  outline-offset: 2px;
+}

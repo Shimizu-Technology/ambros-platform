@@ -2,6 +2,11 @@ module PlatformMode
   class ConfigurationError < StandardError; end
 
   ALLOWED_MODES = %w[preview production].freeze
+  REQUIRED_ENCRYPTION_KEYS = %w[
+    ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY
+    ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY
+    ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT
+  ].freeze
   PERSONAL_EMAIL_DOMAINS = %w[
     gmail.com
     googlemail.com
@@ -62,11 +67,21 @@ module PlatformMode
       verify_production_delivery!(otp_mode: otp_mode, email_mode: email_mode)
     end
 
+    verify_encryption_keys!(env: env)
+
     unless skip_db_check
       verify_database_marker!(expected_mode: mode, db_environment: db_environment)
     end
 
     mode
+  end
+
+  def verify_encryption_keys!(env:)
+    missing = REQUIRED_ENCRYPTION_KEYS.select { |key| env[key].to_s.strip.empty? }
+    return if missing.empty?
+
+    raise ConfigurationError,
+          "Missing required Active Record Encryption env var(s): #{missing.join(', ')}."
   end
 
   def verify_preview_delivery!(otp_mode:, email_mode:, env:)

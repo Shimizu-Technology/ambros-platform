@@ -4,21 +4,39 @@ require "rails_helper"
 
 RSpec.describe PlatformMode do
   describe ".verify!" do
-    let(:valid_preview_env) do
+    let(:valid_encryption_env) do
       {
+        "ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY" => "spec-primary-key-32-chars-minimum",
+        "ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY" => "spec-deterministic-key-32-chars!!",
+        "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT" => "spec-derivation-salt-32-chars-ok!"
+      }
+    end
+
+    let(:valid_preview_env) do
+      valid_encryption_env.merge(
         "PLATFORM_MODE" => "preview",
         "OTP_DELIVERY_MODE" => "sandbox",
         "EMAIL_DELIVERY_MODE" => "sandbox",
         "EMAIL_SANDBOX_TO" => "admin@shimizu-technology.com"
-      }
+      )
     end
 
     let(:valid_production_env) do
-      {
+      valid_encryption_env.merge(
         "PLATFORM_MODE" => "production",
         "OTP_DELIVERY_MODE" => "sms",
         "EMAIL_DELIVERY_MODE" => "live"
-      }
+      )
+    end
+
+    context "when Active Record Encryption keys are missing" do
+      it "raises ConfigurationError if any required encryption key is blank" do
+        PlatformMode::REQUIRED_ENCRYPTION_KEYS.each do |key|
+          expect {
+            described_class.verify!(env: valid_preview_env.merge(key => ""), db_environment: "preview")
+          }.to raise_error(PlatformMode::ConfigurationError, /#{key}/)
+        end
+      end
     end
 
     context "with valid preview configuration and matching DB marker" do

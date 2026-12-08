@@ -1,0 +1,130 @@
+import { ShieldCheck } from "lucide-react";
+import { STAFF_ROLE_LABELS, type AdminMeResponse, type AdminSectionId } from "../types/admin";
+
+interface SectionOverviewViewProps {
+  me: AdminMeResponse;
+  section: AdminSectionId;
+  onNavigate?: (section: AdminSectionId) => void;
+}
+
+const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: string }> = {
+  dashboard: {
+    title: "Staff Administration Overview",
+    summary:
+      "Your workspace displays only the modules authorized for your assigned roles and territory scopes.",
+  },
+  staff: {
+    title: "Staff & Roles",
+    summary: "Manage invited staff accounts and territory scopes.",
+  },
+  audit_logs: {
+    title: "Audit Logs",
+    summary: "Review append-only security and compliance activity.",
+  },
+  branches: {
+    title: "Oceania Branches",
+    summary:
+      "Branch profiles, warehouse hours, and island announcements ship in upcoming Phase 1 modules.",
+  },
+  brands: {
+    title: "Brand Portfolio",
+    summary: "Brand catalog and regulated 21+ age-gate controls ship in upcoming Phase 1 modules.",
+  },
+  events: {
+    title: "Events & HåfaPass Curation",
+    summary: "Event curation and partner link management ship in upcoming Phase 1–2 modules.",
+  },
+  careers: {
+    title: "Careers & Job Postings",
+    summary:
+      "Division job postings and printable application PDFs ship in upcoming Phase 1 modules.",
+  },
+  applications: {
+    title: "Applicant Inbox",
+    summary:
+      "Encrypted employment applications and audited résumé downloads ship in upcoming Phase 1 modules.",
+  },
+  promotions: {
+    title: "Current Guam Promotions",
+    summary: "Promotions, QR batches, and rewards catalog management ship in Phase 2.",
+  },
+  rewards_pickup: {
+    title: "Rewards Pickup Fulfillment",
+    summary: "21+ ID check confirmation code lookup and fulfillment ship in Phase 2.",
+  },
+};
+
+export function SectionOverviewView({ me, section, onNavigate }: SectionOverviewViewProps) {
+  const copy = SECTION_DESCRIPTIONS[section];
+
+  return (
+    <section className="space-y-6">
+      <div
+        className="rounded-xl border p-6 space-y-4"
+        style={{
+          backgroundColor: "var(--ambros-white)",
+          borderColor: "var(--ambros-hairline)",
+        }}
+      >
+        <div className="space-y-1">
+          <h2 className="text-xl font-bold tracking-tight text-neutral-950">{copy.title}</h2>
+          <p className="text-sm text-neutral-600">{copy.summary}</p>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 pt-2">
+          <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+              Active Role Assignments
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {me.staff_user.roles.map((r, idx) => (
+                <span
+                  key={`${r.role}-${idx}`}
+                  className="inline-flex rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-900"
+                >
+                  {STAFF_ROLE_LABELS[r.role]}
+                  {r.branch_name ? ` · ${r.branch_name}` : ""}
+                  {r.pickup_store_name ? ` · ${r.pickup_store_name}` : ""}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+              Session Security
+            </p>
+            <p className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-900">
+              <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+              {me.mfa_required
+                ? me.mfa_verified
+                  ? "MFA verified for privileged role"
+                  : "MFA verification required"
+                : "Standard staff session active"}
+            </p>
+          </div>
+        </div>
+
+        {section === "dashboard" && me.permitted_sections.includes("staff") && onNavigate && (
+          <div className="flex flex-wrap gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => onNavigate("staff")}
+              className="min-h-10 rounded-lg px-4 py-2 text-sm font-semibold text-white"
+              style={{ backgroundColor: "var(--ambros-crimson)" }}
+            >
+              Manage Staff &amp; Roles
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate("audit_logs")}
+              className="min-h-10 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-900 hover:bg-neutral-50"
+            >
+              View Audit Logs
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

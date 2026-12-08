@@ -1,29 +1,220 @@
-import { AMBROS_PALETTE } from "@ambros/ui-tokens";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ClerkProvider, SignIn, useAuth, useClerk, useUser } from "@clerk/clerk-react";
+import { AdminLayout } from "./components/AdminLayout";
+import { AuditLogsView } from "./components/AuditLogsView";
+import { AuthStateScreen } from "./components/AuthStateScreen";
+import { SectionOverviewView } from "./components/SectionOverviewView";
+import { StaffManagementView } from "./components/StaffManagementView";
+import { AdminApiError, createAdminApiClient, type AdminApiClient } from "./lib/api";
+import type { AdminMeResponse, AdminSectionId } from "./types/admin";
+
+export interface AdminShellSessionProps {
+  isLoaded: boolean;
+  isSignedIn: boolean;
+  userEmail?: string | null;
+  api: AdminApiClient;
+  onOpenMfaSetup?: () => void;
+  onSignOut: () => void;
+  signInSlot?: ReactNode;
+}
+
+type BackendGateState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "authorized"; me: AdminMeResponse }
+  | { status: "access_denied"; code: string; message: string }
+  | { status: "mfa_required"; code: string; message: string }
+  | { status: "invalid_session"; code: string; message: string }
+  | { status: "unavailable"; code: string; message: string };
+
+export function AdminShell({
+  isLoaded,
+  isSignedIn,
+  userEmail,
+  api,
+  onOpenMfaSetup,
+  onSignOut,
+  signInSlot,
+}: AdminShellSessionProps) {
+  const [gate, setGate] = useState<BackendGateState>({ status: "idle" });
+  const [activeSection, setActiveSection] = useState<AdminSectionId>("dashboard");
+
+  const loadAuthorization = useCallback(async () => {
+    setGate({ status: "loading" });
+    try {
+      const me = await api.getMe();
+      setGate({ status: "authorized", me });
+      setActiveSection((prev) =>
+        me.permitted_sections.includes(prev) ? prev : (me.permitted_sections[0] ?? "dashboard"),
+      );
+    } catch (err) {
+      if (err instanceof AdminApiError) {
+        if (
+          err.code === "staff_not_invited" ||
+          err.code === "staff_deactivated" ||
+          err.error === "access_denied"
+        ) {
+          setGate({ status: "access_denied", code: err.code, message: err.message });
+          return;
+        }
+        if (err.code === "staff_mfa_required" || err.error === "mfa_required") {
+          setGate({ status: "mfa_required", code: err.code, message: err.message });
+          return;
+        }
+        if (
+          err.status === 401 ||
+          err.code === "invalid_staff_token" ||
+          err.code === "missing_staff_token" ||
+          err.error === "unauthorized"
+        ) {
+          setGate({ status: "invalid_session", code: err.code, message: err.message });
+          return;
+        }
+        setGate({ status: "unavailable", code: err.code, message: err.message });
+        return;
+      }
+
+      setGate({
+        status: "unavailable",
+        code: "unexpected_error",
+        message: "Unable to verify your staff session right now.",
+      });
+    }
+  }, [api]);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      setGate({ status: "idle" });
+      return;
+    }
+    void loadAuthorization();
+  }, [isLoaded, isSignedIn, loadAuthorization]);
+
+  if (!isLoaded) {
+    return <AuthStateScreen kind="loading" />;
+  }
+
+  if (!isSignedIn) {
+    return <AuthStateScreen kind="signed_out" signInSlot={signInSlot} />;
+  }
+
+  if (gate.status === "idle" || gate.status === "loading") {
+    return <AuthStateScreen kind="loading" />;
+  }
+
+  if (gate.status === "access_denied") {
+    return (
+      <AuthStateScreen
+        kind="access_denied"
+        code={gate.code}
+        message={gate.message}
+        userEmail={userEmail}
+        onSignOut={onSignOut}
+      />
+    );
+  }
+
+  if (gate.status === "mfa_required") {
+    return (
+      <AuthStateScreen
+        kind="mfa_required"
+        code={gate.code}
+        message={gate.message}
+        userEmail={userEmail}
+        onOpenMfaSetup={onOpenMfaSetup}
+        onRetry={() => void loadAuthorization()}
+        onSignOut={onSignOut}
+      />
+    );
+  }
+
+  if (gate.status === "invalid_session") {
+    return (
+      <AuthStateScreen
+        kind="invalid_session"
+        code={gate.code}
+        message={gate.message}
+        userEmail={userEmail}
+        onRetry={() => void loadAuthorization()}
+        onSignOut={onSignOut}
+      />
+    );
+  }
+
+  if (gate.status === "unavailable") {
+    return (
+      <AuthStateScreen
+        kind="unavailable"
+        code={gate.code}
+        message={gate.message}
+        userEmail={userEmail}
+        onRetry={() => void loadAuthorization()}
+        onSignOut={onSignOut}
+      />
+    );
+  }
+
+  const { me } = gate;
+
+  return (
+    <AdminLayout
+      me={me}
+      activeSection={activeSection}
+      onSelectSection={setActiveSection}
+      onSignOut={onSignOut}
+    >
+      {activeSection === "staff" && me.permitted_sections.includes("staff") ? (
+        <StaffManagementView api={api} currentStaffUserId={me.staff_user.id} />
+      ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
+        <AuditLogsView api={api} />
+      ) : (
+        <SectionOverviewView me={me} section={activeSection} onNavigate={setActiveSection} />
+      )}
+    </AdminLayout>
+  );
+}
+
+function ClerkAuthenticatedAdmin() {
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { user } = useUser();
+  const { signOut, openUserProfile } = useClerk();
+
+  const api = useMemo(() => createAdminApiClient(() => getToken()), [getToken]);
+
+  return (
+    <AdminShell
+      isLoaded={isLoaded}
+      isSignedIn={Boolean(isSignedIn)}
+      userEmail={user?.primaryEmailAddress?.emailAddress ?? null}
+      api={api}
+      onOpenMfaSetup={() => openUserProfile()}
+      onSignOut={() => void signOut()}
+      signInSlot={
+        <SignIn
+          routing="hash"
+          appearance={{
+            variables: {
+              colorPrimary: "#E22526",
+              colorText: "#121212",
+            },
+          }}
+        />
+      }
+    />
+  );
+}
 
 export function App() {
+  const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+
+  if (!publishableKey || publishableKey.trim().length === 0) {
+    return <AuthStateScreen kind="unconfigured" />;
+  }
+
   return (
-    <main
-      className="min-h-screen flex flex-col justify-center px-6 py-16"
-      style={{ backgroundColor: AMBROS_PALETTE.stone, color: AMBROS_PALETTE.black }}
-    >
-      <div
-        className="mx-auto max-w-2xl rounded-lg border p-8 space-y-3"
-        style={{
-          backgroundColor: AMBROS_PALETTE.white,
-          borderColor: AMBROS_PALETTE.hairline,
-        }}
-      >
-        <p
-          className="text-xs font-semibold uppercase tracking-[0.2em]"
-          style={{ color: AMBROS_PALETTE.crimson }}
-        >
-          Ambros Platform · Admin
-        </p>
-        <h1 className="text-2xl font-bold tracking-tight">Staff Administration Portal</h1>
-        <p className="text-sm opacity-75">
-          Preview shell initialized. Clerk authentication and 5-role RBAC ship in Phase 1.
-        </p>
-      </div>
-    </main>
+    <ClerkProvider publishableKey={publishableKey.trim()}>
+      <ClerkAuthenticatedAdmin />
+    </ClerkProvider>
   );
 }

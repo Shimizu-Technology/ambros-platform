@@ -1,0 +1,143 @@
+class StaffAbility
+  attr_reader :staff_user
+
+  def initialize(staff_user)
+    @staff_user = staff_user
+    @assignments = staff_user ? staff_user.staff_role_assignments.to_a : []
+  end
+
+  def active?
+    staff_user.present? && staff_user.active?
+  end
+
+  def super_admin?
+    active? && role?("super_admin")
+  end
+
+  def hr_manager?
+    active? && role?("hr_manager")
+  end
+
+  def global_hr_manager?
+    active? && @assignments.any? { |a| a.role == "hr_manager" && a.branch_id.nil? }
+  end
+
+  def marketing?
+    active? && role?("marketing")
+  end
+
+  def branch_manager?
+    active? && role?("branch_manager")
+  end
+
+  def rewards_ops?
+    active? && role?("rewards_ops")
+  end
+
+  def all_stores_rewards_ops?
+    active? && @assignments.any? { |a| a.role == "rewards_ops" && a.pickup_store_id.nil? }
+  end
+
+  def hr_branch_ids
+    return [] unless active?
+
+    @assignments.select { |a| a.role == "hr_manager" && a.branch_id.present? }.map(&:branch_id).uniq
+  end
+
+  def managed_branch_ids
+    return [] unless active?
+
+    @assignments.select { |a| a.role == "branch_manager" && a.branch_id.present? }.map(&:branch_id).uniq
+  end
+
+  def pickup_store_ids
+    return [] unless active?
+
+    @assignments.select { |a| a.role == "rewards_ops" && a.pickup_store_id.present? }.map(&:pickup_store_id).uniq
+  end
+
+  def manage_staff?
+    super_admin?
+  end
+
+  def view_audit_logs?
+    super_admin?
+  end
+
+  def manage_site_settings?
+    super_admin?
+  end
+
+  def downgrade_age_gate_21?
+    super_admin?
+  end
+
+  def manage_brands?
+    super_admin? || marketing?
+  end
+
+  def manage_promotions?
+    super_admin? || marketing?
+  end
+
+  def manage_events?
+    super_admin? || marketing?
+  end
+
+  def manage_branch?(branch_id)
+    return true if super_admin?
+    return false if branch_id.nil?
+
+    managed_branch_ids.include?(branch_id.to_i)
+  end
+
+  def manage_jobs?(branch_id: nil)
+    return true if super_admin? || global_hr_manager?
+    return false if branch_id.nil?
+
+    hr_branch_ids.include?(branch_id.to_i) || managed_branch_ids.include?(branch_id.to_i)
+  end
+
+  def manage_application_templates?(branch_id: nil)
+    return true if super_admin? || global_hr_manager?
+    return false if branch_id.nil?
+
+    hr_branch_ids.include?(branch_id.to_i)
+  end
+
+  def view_applications?(branch_id: nil)
+    return true if super_admin? || global_hr_manager?
+    return false if branch_id.nil?
+
+    hr_branch_ids.include?(branch_id.to_i)
+  end
+
+  def fulfill_redemptions?(pickup_store_id: nil)
+    return true if super_admin? || all_stores_rewards_ops?
+    return false if pickup_store_id.nil?
+
+    pickup_store_ids.include?(pickup_store_id.to_i)
+  end
+
+  def permitted_sections
+    return [] unless active?
+
+    sections = [ "dashboard" ]
+    sections << "staff" if manage_staff?
+    sections << "audit_logs" if view_audit_logs?
+    sections << "branches" if super_admin? || branch_manager?
+    sections << "brands" if manage_brands?
+    sections << "events" if manage_events?
+    sections << "careers" if super_admin? || hr_manager? || branch_manager?
+    sections << "applications" if super_admin? || hr_manager?
+    sections << "promotions" if manage_promotions?
+    sections << "rewards_pickup" if super_admin? || rewards_ops?
+    sections.uniq
+  end
+
+  private
+
+  def role?(name)
+    @assignments.any? { |a| a.role == name }
+  end
+end

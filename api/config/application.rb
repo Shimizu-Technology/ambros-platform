@@ -40,10 +40,30 @@ module Api
     # Middleware like session, flash, cookies can be added back manually.
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
+    config.active_record.schema_format = :sql
 
     config.action_dispatch.default_headers.merge!(
       "X-Robots-Tag" => "noindex",
       "Permissions-Policy" => "camera=()"
     )
+
+    if Rails.env.production?
+      config.active_record.encryption.primary_key = ENV["ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY"]
+      config.active_record.encryption.deterministic_key = ENV["ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY"]
+      config.active_record.encryption.key_derivation_salt = ENV["ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT"]
+    else
+      config.active_record.encryption.primary_key = ENV.fetch(
+        "ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY",
+        "ambros-dev-test-primary-key-0001"
+      )
+      config.active_record.encryption.deterministic_key = ENV.fetch(
+        "ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY",
+        "ambros-dev-test-deterministic-01"
+      )
+      config.active_record.encryption.key_derivation_salt = ENV.fetch(
+        "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT",
+        "ambros-dev-test-key-derivation-1"
+      )
+    end
   end
 end
