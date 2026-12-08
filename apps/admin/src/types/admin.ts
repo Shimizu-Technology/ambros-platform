@@ -8,6 +8,7 @@ export type AdminSectionId =
   | "audit_logs"
   | "branches"
   | "brands"
+  | "history"
   | "events"
   | "careers"
   | "applications"
@@ -132,6 +133,35 @@ export interface AdminSiteSettingsUpdateInput {
   privacy_markdown?: string;
   applicant_privacy_notice?: string;
   footer_greeting?: string;
+}
+
+export interface AdminHistoryMilestone {
+  id: number;
+  year_label: string;
+  era_slug: string;
+  stop_location: string;
+  title: string;
+  body: string;
+  media_id: number | null;
+  sort_order: number;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminHistoryMilestoneInput {
+  year_label?: string;
+  era_slug?: string;
+  stop_location?: string;
+  title?: string;
+  body?: string;
+  media_id?: number | null;
+  sort_order?: number;
+  active?: boolean;
+}
+
+export interface AdminHistoryMilestonesResponse {
+  history_milestones: AdminHistoryMilestone[];
 }
 
 export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {

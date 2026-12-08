@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { AdminShell, App } from "./App";
 import { AdminApiError, type AdminApiClient } from "./lib/api";
 import type {
+  AdminHistoryMilestone,
   AdminMeResponse,
   AdminSiteSettings,
   AuditLogsResponse,
@@ -40,6 +41,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       "audit_logs",
       "branches",
       "brands",
+      "history",
       "events",
       "careers",
       "applications",
@@ -140,6 +142,22 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     updated_at: "2026-12-08T00:00:00Z",
   };
 
+  const defaultMilestones: AdminHistoryMilestone[] = [
+    {
+      id: 1,
+      year_label: "1949",
+      era_slug: "1949-east-hagatna",
+      stop_location: "East Hagåtña, Guam",
+      title: "500 Cases in East Hagåtña",
+      body: "Ambros Inc. begins operations in East Hagåtña.",
+      media_id: null,
+      sort_order: 10,
+      active: true,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    },
+  ];
+
   return {
     getMe: vi.fn().mockResolvedValue(defaultMe),
     listStaffUsers: vi.fn().mockResolvedValue(defaultStaffList),
@@ -154,6 +172,30 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     updateSiteSettings: vi.fn().mockImplementation(async (payload) => ({
       site_settings: { ...defaultSiteSettings, ...payload },
     })),
+    listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: defaultMilestones }),
+    createHistoryMilestone: vi.fn().mockImplementation(async (payload) => ({
+      history_milestone: {
+        id: 2,
+        year_label: payload.year_label ?? "1982",
+        era_slug: payload.era_slug ?? "1982-milestone",
+        stop_location: payload.stop_location ?? "Tamuning, Guam",
+        title: payload.title ?? "New Milestone",
+        body: payload.body ?? "Story body",
+        media_id: payload.media_id ?? null,
+        sort_order: payload.sort_order ?? 20,
+        active: payload.active ?? true,
+        created_at: "2026-12-09T00:00:00Z",
+        updated_at: "2026-12-09T00:00:00Z",
+      },
+    })),
+    updateHistoryMilestone: vi.fn().mockImplementation(async (id, payload) => ({
+      history_milestone: {
+        ...defaultMilestones[0]!,
+        id,
+        ...payload,
+      },
+    })),
+    deleteHistoryMilestone: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
     ...overrides,
   };
 }
@@ -383,6 +425,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.getByRole("button", { name: "Careers" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Staff & Roles" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Site Settings" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "History Timeline" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Audit Logs" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Applications" })).toBeNull();
   });
@@ -425,6 +468,67 @@ describe("apps/admin Clerk shell & RBAC views", () => {
         }),
       );
       expect(screen.getByText("Site settings saved and recorded in the audit log.")).toBeTruthy();
+    });
+  });
+
+  it("allows super_admin / marketing to create, toggle, and delete History Milestones", async () => {
+    const api = createMockApi();
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="super-admin@example.test"
+        api={api}
+        onSignOut={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "History Timeline" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "History Timeline" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("500 Cases in East Hagåtña")).toBeTruthy();
+    });
+
+    // Create a milestone
+    fireEvent.click(screen.getByRole("button", { name: /Add Milestone/i }));
+    fireEvent.change(screen.getByLabelText("Year Label"), { target: { value: "1982" } });
+    fireEvent.change(screen.getByLabelText("Era Slug"), { target: { value: "1982-one-million" } });
+    fireEvent.change(screen.getByLabelText("Stop Location"), {
+      target: { value: "Tamuning, Guam" },
+    });
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "One Million Cases Milestone" },
+    });
+    fireEvent.change(screen.getByLabelText("Story Body"), {
+      target: { value: "Ambros ships one million cases across Guam." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Create Milestone/i }));
+
+    await waitFor(() => {
+      expect(api.createHistoryMilestone).toHaveBeenCalledWith(
+        expect.objectContaining({
+          year_label: "1982",
+          era_slug: "1982-one-million",
+          title: "One Million Cases Milestone",
+        }),
+      );
+      expect(screen.getByText("One Million Cases Milestone")).toBeTruthy();
+    });
+
+    // Toggle active -> hidden on first milestone
+    fireEvent.click(screen.getAllByRole("button", { name: /Hide/i })[0]!);
+    await waitFor(() => {
+      expect(api.updateHistoryMilestone).toHaveBeenCalledWith(1, { active: false });
+    });
+
+    // Delete milestone
+    fireEvent.click(screen.getByRole("button", { name: /Delete 500 Cases in East Hagåtña/i }));
+    await waitFor(() => {
+      expect(api.deleteHistoryMilestone).toHaveBeenCalledWith(1);
     });
   });
 });

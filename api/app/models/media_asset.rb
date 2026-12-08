@@ -119,18 +119,21 @@ class MediaAsset < ApplicationRecord
     return unless persisted?
 
     attached_to_hero = SiteSetting.where(hero_then_media_id: id).or(SiteSetting.where(hero_now_media_id: id)).exists?
-    return unless attached_to_hero
+    attached_to_history = HistoryMilestone.where(media_id: id).exists?
+    return unless attached_to_hero || attached_to_history
+
+    slot_label = attached_to_hero ? "an open corporate hero slot" : "an open corporate history milestone"
 
     unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
-      errors.add(:usage_scope, "cannot be changed to a non-open scope while attached to an open corporate hero slot")
+      errors.add(:usage_scope, "cannot be changed to a non-open scope while attached to #{slot_label}")
     end
 
     if depicts_alcohol_or_tobacco?
-      errors.add(:depicts_alcohol_or_tobacco, "cannot be set to true while attached to an open corporate hero slot")
+      errors.add(:depicts_alcohol_or_tobacco, "cannot be set to true while attached to #{slot_label}")
     end
 
     unless serveable_in_current_mode?
-      errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to an open corporate hero slot")
+      errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to #{slot_label}")
     end
   end
 end

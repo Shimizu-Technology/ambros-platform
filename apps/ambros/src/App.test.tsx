@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AmbrosAppRoutes } from "./App";
+import { HeritageRoadTimeline } from "./components/HeritageRoadTimeline";
 import { DEFAULT_SITE_SETTINGS, resolveCurrentGuamTarget } from "./lib/siteSettings";
 import { ThenNowSplit } from "./components/ThenNowSplit";
 
@@ -238,5 +239,109 @@ describe("apps/ambros flagship shell & routes", () => {
     const exploreLink = within(prefooterCard).getByRole("link", { name: /Explore Current Guam/i });
     expect(exploreLink.getAttribute("href")).toBe("https://current.shimizu-technology.com");
     expect(exploreLink.getAttribute("target")).toBe("_blank");
+  });
+
+  it("drives the illustrated Ambros delivery truck across milestones via click, buttons, and keyboard arrows, and degrades cleanly under reduced motion", () => {
+    const { rerender } = render(
+      <HeritageRoadTimeline skipRemoteFetch reducedMotionOverride={false} />,
+    );
+
+    // Illustrated Ambros delivery truck SVG is present with strictly corporate branding
+    const truck = screen.getByRole("img", { name: "Illustrated Ambros Inc. delivery truck" });
+    expect(truck).toBeTruthy();
+    expect(truck.textContent).toContain("AMBROS INC.");
+
+    const truckTrack = screen.getByTestId("heritage-truck-track");
+    expect(truckTrack.style.transform).toBe("translateX(0%)");
+
+    // Click Next button -> advances to stop 2
+    fireEvent.click(screen.getByRole("button", { name: "Next milestone" }));
+    const activeCard = screen.getByTestId("heritage-active-card");
+    expect(activeCard.textContent).toMatch(/Tamuning/i);
+    expect(truckTrack.style.transform).toBe("translateX(20%)");
+
+    // Keyboard navigation on tablist
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.length).toBeGreaterThanOrEqual(6);
+    fireEvent.keyDown(tabs[1]!, { key: "End" });
+    expect(truckTrack.style.transform).toBe("translateX(100%)");
+    expect(screen.getByTestId("heritage-active-card").textContent).toMatch(/75\+ Years/i);
+
+    fireEvent.keyDown(tabs[5]!, { key: "Home" });
+    expect(truckTrack.style.transform).toBe("translateX(0%)");
+
+    // Single-row horizontal scroll chip container (UI-01)
+    const tablist = screen.getByRole("tablist", { name: "Heritage timeline stops" });
+    expect(tablist.getAttribute("data-scroll-row")).toBe("true");
+    expect(tablist.className).toContain("overflow-x-auto");
+    expect(tablist.className).not.toContain("flex-wrap");
+
+    // Reduced-motion static track fallback (UI-06)
+    rerender(<HeritageRoadTimeline skipRemoteFetch reducedMotionOverride={true} />);
+    expect(screen.getByTestId("heritage-road-timeline").getAttribute("data-timeline-mode")).toBe(
+      "static",
+    );
+    expect(screen.getByTestId("heritage-static-track")).toBeTruthy();
+    expect(screen.queryByTestId("heritage-truck-track")).toBeNull();
+  });
+
+  it("hydrates HeritageRoadTimeline live from GET /api/v1/public/history_milestones and renders calm empty state when zero milestones", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          history_milestones: [
+            {
+              id: 42,
+              year_label: "1982",
+              era_slug: "1982-one-million",
+              stop_location: "Tamuning, Guam",
+              title: "One Million Cases Shipped",
+              body: "Live API hydrated milestone story.",
+              sort_order: 10,
+              media: null,
+            },
+          ],
+        }),
+      }),
+    );
+
+    const { unmount } = render(
+      <HeritageRoadTimeline apiBaseUrl="https://api.example.test" reducedMotionOverride={false} />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("One Million Cases Shipped")).toBeTruthy();
+    });
+    expect(screen.getByText("Live API hydrated milestone story.")).toBeTruthy();
+    unmount();
+
+    // Empty state (zero milestones returned)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ history_milestones: [] }),
+      }),
+    );
+
+    render(
+      <HeritageRoadTimeline apiBaseUrl="https://api.example.test" reducedMotionOverride={false} />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("heritage-empty-state")).toBeTruthy();
+    });
+    expect(screen.getByText(/Heritage timeline updates in progress/i)).toBeTruthy();
+  });
+
+  it("mounts HeritageRoadTimeline on both HomePage and /about", () => {
+    const { unmount } = renderAtRoute("/");
+    expect(screen.getByTestId("heritage-road-timeline")).toBeTruthy();
+    unmount();
+
+    renderAtRoute("/about");
+    expect(screen.getByTestId("heritage-road-timeline")).toBeTruthy();
   });
 });

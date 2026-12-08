@@ -161,6 +161,44 @@ ALTER SEQUENCE public.branches_id_seq OWNED BY public.branches.id;
 
 
 --
+-- Name: history_milestones; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.history_milestones (
+    id bigint NOT NULL,
+    year_label character varying NOT NULL,
+    era_slug character varying NOT NULL,
+    stop_location character varying NOT NULL,
+    title character varying NOT NULL,
+    body text NOT NULL,
+    media_id bigint,
+    sort_order integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: history_milestones_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.history_milestones_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: history_milestones_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.history_milestones_id_seq OWNED BY public.history_milestones.id;
+
+
+--
 -- Name: media_assets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -176,8 +214,8 @@ CREATE TABLE public.media_assets (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT media_assets_no_alcohol_in_open_corporate CHECK ((NOT ((depicts_alcohol_or_tobacco = true) AND ((usage_scope)::text = 'open_corporate'::text)))),
-    CONSTRAINT media_assets_valid_license_status CHECK (((license_status)::text = ANY ((ARRAY['placeholder'::character varying, 'needs_rights'::character varying, 'licensed'::character varying, 'ambros_official'::character varying])::text[]))),
-    CONSTRAINT media_assets_valid_usage_scope CHECK (((usage_scope)::text = ANY ((ARRAY['open_corporate'::character varying, 'gated_alcohol'::character varying, 'archival_corporate'::character varying, 'current_guam'::character varying])::text[])))
+    CONSTRAINT media_assets_valid_license_status CHECK (((license_status)::text = ANY (ARRAY[('placeholder'::character varying)::text, ('needs_rights'::character varying)::text, ('licensed'::character varying)::text, ('ambros_official'::character varying)::text]))),
+    CONSTRAINT media_assets_valid_usage_scope CHECK (((usage_scope)::text = ANY (ARRAY[('open_corporate'::character varying)::text, ('gated_alcohol'::character varying)::text, ('archival_corporate'::character varying)::text, ('current_guam'::character varying)::text])))
 );
 
 
@@ -417,6 +455,13 @@ ALTER TABLE ONLY public.branches ALTER COLUMN id SET DEFAULT nextval('public.bra
 
 
 --
+-- Name: history_milestones id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.history_milestones ALTER COLUMN id SET DEFAULT nextval('public.history_milestones_id_seq'::regclass);
+
+
+--
 -- Name: media_assets id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -480,6 +525,14 @@ ALTER TABLE ONLY public.audit_logs
 
 ALTER TABLE ONLY public.branches
     ADD CONSTRAINT branches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: history_milestones history_milestones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.history_milestones
+    ADD CONSTRAINT history_milestones_pkey PRIMARY KEY (id);
 
 
 --
@@ -571,6 +624,27 @@ CREATE INDEX index_audit_logs_on_target_type_and_target_id ON public.audit_logs 
 --
 
 CREATE UNIQUE INDEX index_branches_on_slug ON public.branches USING btree (slug);
+
+
+--
+-- Name: index_history_milestones_on_active_and_sort_order_and_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_history_milestones_on_active_and_sort_order_and_id ON public.history_milestones USING btree (active, sort_order, id);
+
+
+--
+-- Name: index_history_milestones_on_era_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_history_milestones_on_era_slug ON public.history_milestones USING btree (era_slug);
+
+
+--
+-- Name: index_history_milestones_on_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_history_milestones_on_media_id ON public.history_milestones USING btree (media_id);
 
 
 --
@@ -761,6 +835,14 @@ ALTER TABLE ONLY public.site_settings
 
 
 --
+-- Name: history_milestones fk_rails_9635354aaa; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.history_milestones
+    ADD CONSTRAINT fk_rails_9635354aaa FOREIGN KEY (media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
 -- Name: staff_role_assignments fk_rails_f2ebdcc08b; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -775,6 +857,7 @@ ALTER TABLE ONLY public.staff_role_assignments
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261209000003'),
 ('20261209000002'),
 ('20261209000001'),
 ('20261208000004'),
