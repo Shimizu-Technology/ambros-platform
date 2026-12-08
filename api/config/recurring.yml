@@ -1,0 +1,7 @@
+# Recurring background jobs schedule (Solid Queue / cron reference).
+# 12-month applicant retention purge per 29 CFR 1602.14 (skips legal_hold_at rows).
+production:
+  careers_retention_purge:
+    class: CareersRetentionPurgeJob
+    queue: default
+    schedule: every day at 3am

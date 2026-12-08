@@ -14,59 +14,51 @@ export interface TurnstileApi {
   remove?: (widgetId: string) => void;
 }
 
-type TurnstileWindow = Window & {
-  turnstile?: TurnstileApi;
-};
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi;
+  }
+}
 
-let pendingLoad: Promise<TurnstileApi> | null = null;
+let pendingLoad: Promise<TurnstileApi | null> | null = null;
 
-function getWindowTurnstile(): TurnstileApi | null {
+export function getTurnstileApi(): TurnstileApi | null {
   if (typeof window === "undefined") return null;
-  const api = (window as TurnstileWindow).turnstile;
+  const api = window.turnstile;
   return api && typeof api.render === "function" ? api : null;
 }
 
-export function loadTurnstileScript(): Promise<TurnstileApi> {
-  const existingApi = getWindowTurnstile();
-  if (existingApi) {
-    return Promise.resolve(existingApi);
+export function loadTurnstileScript(): Promise<TurnstileApi | null> {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return Promise.resolve(null);
   }
 
-  if (typeof document === "undefined") {
-    return Promise.reject(new Error("Turnstile requires a browser document."));
+  const existingApi = getTurnstileApi();
+  if (existingApi) {
+    return Promise.resolve(existingApi);
   }
 
   if (pendingLoad) {
     return pendingLoad;
   }
 
-  pendingLoad = new Promise<TurnstileApi>((resolve, reject) => {
-    const settleFromWindow = () => {
-      const api = getWindowTurnstile();
+  pendingLoad = new Promise<TurnstileApi | null>((resolve) => {
+    const finish = () => {
       pendingLoad = null;
-      if (api) {
-        resolve(api);
-      } else {
-        reject(new Error("Cloudflare Turnstile script loaded without exposing window.turnstile."));
-      }
-    };
-
-    const fail = () => {
-      pendingLoad = null;
-      reject(new Error("Failed to load Cloudflare Turnstile verification script."));
+      resolve(getTurnstileApi());
     };
 
     const existingScript = document.querySelector<HTMLScriptElement>(
-      `script[src="${TURNSTILE_SCRIPT_URL}"]`,
+      `script[src="${TURNSTILE_SCRIPT_URL}"], script[src*="challenges.cloudflare.com/turnstile"]`,
     );
 
     if (existingScript) {
-      if (getWindowTurnstile()) {
-        settleFromWindow();
+      if (getTurnstileApi()) {
+        finish();
         return;
       }
-      existingScript.addEventListener("load", settleFromWindow, { once: true });
-      existingScript.addEventListener("error", fail, { once: true });
+      existingScript.addEventListener("load", finish, { once: true });
+      existingScript.addEventListener("error", finish, { once: true });
       return;
     }
 
@@ -74,8 +66,8 @@ export function loadTurnstileScript(): Promise<TurnstileApi> {
     script.src = TURNSTILE_SCRIPT_URL;
     script.async = true;
     script.defer = true;
-    script.addEventListener("load", settleFromWindow, { once: true });
-    script.addEventListener("error", fail, { once: true });
+    script.addEventListener("load", finish, { once: true });
+    script.addEventListener("error", finish, { once: true });
     document.head.appendChild(script);
   });
 
@@ -87,17 +79,28 @@ export async function renderTurnstileWidget(
   options: TurnstileRenderOptions,
 ): Promise<string> {
   const api = await loadTurnstileScript();
+  if (!api) {
+    throw new Error("Failed to load Cloudflare Turnstile verification script.");
+  }
   return api.render(container, options);
 }
 
 export function resetTurnstileWidget(widgetId: string | null | undefined): void {
-  if (!widgetId) return;
-  const api = getWindowTurnstile();
-  api?.reset?.(widgetId);
+  const api = getTurnstileApi();
+  if (!api?.reset || !widgetId) return;
+  try {
+    api.reset(widgetId);
+  } catch {
+    // Ignore widget reset errors if widget was unmounted
+  }
 }
 
 export function removeTurnstileWidget(widgetId: string | null | undefined): void {
-  if (!widgetId) return;
-  const api = getWindowTurnstile();
-  api?.remove?.(widgetId);
+  const api = getTurnstileApi();
+  if (!api?.remove || !widgetId) return;
+  try {
+    api.remove(widgetId);
+  } catch {
+    // Ignore widget removal errors if already torn down
+  }
 }

@@ -2,13 +2,16 @@ import type {
   AdminAnnouncement,
   AdminAnnouncementInput,
   AdminAnnouncementsResponse,
+  AdminApplicationFormTemplate,
+  AdminApplicationFormTemplateInput,
+  AdminApplicationFormTemplatesResponse,
+  AdminBranch,
+  AdminBranchesResponse,
+  AdminBranchUpdateInput,
   AdminBrand,
   AdminBrandCategory,
   AdminBrandInput,
   AdminBrandsResponse,
-  AdminBranch,
-  AdminBranchesResponse,
-  AdminBranchUpdateInput,
   AdminCommunityInitiative,
   AdminCommunityInitiativeInput,
   AdminCuratedEvent,
@@ -21,6 +24,12 @@ import type {
   AdminInquiriesResponse,
   AdminInquiry,
   AdminInquiryUpdateInput,
+  AdminJobApplication,
+  AdminJobApplicationsResponse,
+  AdminJobApplicationUpdateInput,
+  AdminJobPosting,
+  AdminJobPostingInput,
+  AdminJobPostingsResponse,
   AdminMediaAssetsResponse,
   AdminMeResponse,
   AdminSiteSettings,
@@ -133,6 +142,32 @@ export interface AdminApiClient {
     id: number,
     payload: AdminInquiryUpdateInput,
   ) => Promise<{ inquiry: AdminInquiry }>;
+  listApplicationFormTemplates: () => Promise<AdminApplicationFormTemplatesResponse>;
+  createApplicationFormTemplate: (
+    payload: AdminApplicationFormTemplateInput,
+  ) => Promise<{ application_form_template: AdminApplicationFormTemplate }>;
+  updateApplicationFormTemplate: (
+    id: number,
+    payload: AdminApplicationFormTemplateInput,
+  ) => Promise<{ application_form_template: AdminApplicationFormTemplate }>;
+  deleteApplicationFormTemplate: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listJobPostings: () => Promise<AdminJobPostingsResponse>;
+  createJobPosting: (payload: AdminJobPostingInput) => Promise<{ job_posting: AdminJobPosting }>;
+  updateJobPosting: (
+    id: number,
+    payload: AdminJobPostingInput,
+  ) => Promise<{ job_posting: AdminJobPosting }>;
+  deleteJobPosting: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listJobApplications: (options?: {
+    status?: string;
+    ref?: string;
+    page?: number;
+    perPage?: number;
+  }) => Promise<AdminJobApplicationsResponse>;
+  updateJobApplication: (
+    id: number,
+    payload: AdminJobApplicationUpdateInput,
+  ) => Promise<{ job_application: AdminJobApplication }>;
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -368,6 +403,59 @@ export function createAdminApiClient(
       request<{ inquiry: AdminInquiry }>(`/api/v1/admin/inquiries/${id}`, {
         method: "PATCH",
         body: JSON.stringify({ inquiry: payload }),
+      }),
+    listApplicationFormTemplates: () =>
+      request<AdminApplicationFormTemplatesResponse>("/api/v1/admin/application_form_templates"),
+    createApplicationFormTemplate: (payload) =>
+      request<{ application_form_template: AdminApplicationFormTemplate }>(
+        "/api/v1/admin/application_form_templates",
+        {
+          method: "POST",
+          body: JSON.stringify({ application_form_template: payload }),
+        },
+      ),
+    updateApplicationFormTemplate: (id, payload) =>
+      request<{ application_form_template: AdminApplicationFormTemplate }>(
+        `/api/v1/admin/application_form_templates/${id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ application_form_template: payload }),
+        },
+      ),
+    deleteApplicationFormTemplate: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/application_form_templates/${id}`, {
+        method: "DELETE",
+      }),
+    listJobPostings: () => request<AdminJobPostingsResponse>("/api/v1/admin/job_postings"),
+    createJobPosting: (payload) =>
+      request<{ job_posting: AdminJobPosting }>("/api/v1/admin/job_postings", {
+        method: "POST",
+        body: JSON.stringify({ job_posting: payload }),
+      }),
+    updateJobPosting: (id, payload) =>
+      request<{ job_posting: AdminJobPosting }>(`/api/v1/admin/job_postings/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ job_posting: payload }),
+      }),
+    deleteJobPosting: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/job_postings/${id}`, {
+        method: "DELETE",
+      }),
+    listJobApplications: (options) => {
+      const params = new URLSearchParams();
+      if (options?.status) params.set("status", options.status);
+      if (options?.ref) params.set("ref", options.ref);
+      if (options?.page && options.page > 0) params.set("page", String(options.page));
+      if (options?.perPage && options.perPage > 0) params.set("per_page", String(options.perPage));
+      const qs = params.toString();
+      return request<AdminJobApplicationsResponse>(
+        `/api/v1/admin/job_applications${qs ? `?${qs}` : ""}`,
+      );
+    },
+    updateJobApplication: (id, payload) =>
+      request<{ job_application: AdminJobApplication }>(`/api/v1/admin/job_applications/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
       }),
   };
 }

@@ -137,11 +137,29 @@ class StaffAbility
     manage_inquiries?(branch_id: inquiry.branch_id)
   end
 
+  def access_jobs_admin?
+    super_admin? || hr_manager? || branch_manager?
+  end
+
   def manage_jobs?(branch_id: nil)
     return true if super_admin? || global_hr_manager?
     return false if branch_id.nil?
 
     hr_branch_ids.include?(branch_id.to_i) || managed_branch_ids.include?(branch_id.to_i)
+  end
+
+  def accessible_job_branch_ids
+    return nil if super_admin? || global_hr_manager?
+
+    (hr_branch_ids + managed_branch_ids).uniq
+  end
+
+  def access_templates_admin?
+    super_admin? || hr_manager?
+  end
+
+  def manage_global_application_templates?
+    super_admin? || global_hr_manager?
   end
 
   def manage_application_templates?(branch_id: nil)
@@ -151,11 +169,21 @@ class StaffAbility
     hr_branch_ids.include?(branch_id.to_i)
   end
 
+  def access_applications_admin?
+    super_admin? || hr_manager?
+  end
+
   def view_applications?(branch_id: nil)
     return true if super_admin? || global_hr_manager?
     return false if branch_id.nil?
 
     hr_branch_ids.include?(branch_id.to_i)
+  end
+
+  def accessible_hr_branch_ids
+    return nil if super_admin? || global_hr_manager?
+
+    hr_branch_ids
   end
 
   def fulfill_redemptions?(pickup_store_id: nil)

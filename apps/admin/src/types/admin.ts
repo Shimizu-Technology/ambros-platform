@@ -542,6 +542,173 @@ export interface AdminInquiryUpdateInput {
   internal_notes?: string | null;
 }
 
+export type CareerFieldType =
+  "text" | "textarea" | "select" | "checkbox" | "yes_no" | "number" | "date_month_year";
+
+export interface CareerFieldDefinition {
+  key: string;
+  label: string;
+  field_type: CareerFieldType;
+  required: boolean;
+  help_text?: string;
+  options?: string[];
+  section?: string;
+}
+
+export interface AdminApplicationFormTemplate {
+  id: number;
+  branch_id: number | null;
+  branch_slug: string | null;
+  branch_name: string | null;
+  slug: string;
+  name: string;
+  description: string | null;
+  fields_json: CareerFieldDefinition[];
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminApplicationFormTemplateInput {
+  branch_id?: number | null;
+  slug?: string;
+  name?: string;
+  description?: string | null;
+  fields_json?: CareerFieldDefinition[];
+  active?: boolean;
+}
+
+export interface AdminApplicationFormTemplatesResponse {
+  application_form_templates: AdminApplicationFormTemplate[];
+  branches: BranchRef[];
+  can_manage_global: boolean;
+}
+
+export type JobEmploymentType = "full_time" | "part_time" | "seasonal" | "temporary";
+export type JobPostingStatus = "draft" | "open" | "closed";
+
+export interface AdminJobTemplateRef {
+  id: number;
+  slug: string;
+  name: string;
+  branch_id: number | null;
+}
+
+export interface AdminJobPosting {
+  id: number;
+  branch_id: number;
+  branch_slug: string;
+  branch_name: string;
+  application_form_template_id: number | null;
+  application_form_template_name: string | null;
+  slug: string;
+  title: string;
+  department: string | null;
+  employment_type: JobEmploymentType;
+  location_label: string | null;
+  summary: string;
+  responsibilities: string | null;
+  qualifications: string | null;
+  compensation_note: string | null;
+  custom_fields_json: CareerFieldDefinition[];
+  printable_pdf_url: string | null;
+  application_pdf_url: string;
+  status: JobPostingStatus;
+  published_at: string | null;
+  closes_at: string | null;
+  sort_order: number;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminJobPostingInput {
+  branch_id?: number;
+  application_form_template_id?: number | null;
+  slug?: string;
+  title?: string;
+  department?: string | null;
+  employment_type?: JobEmploymentType;
+  location_label?: string | null;
+  summary?: string;
+  responsibilities?: string | null;
+  qualifications?: string | null;
+  compensation_note?: string | null;
+  custom_fields_json?: CareerFieldDefinition[];
+  printable_pdf_url?: string | null;
+  status?: JobPostingStatus;
+  closes_at?: string | null;
+  sort_order?: number;
+}
+
+export interface AdminJobPostingsResponse {
+  job_postings: AdminJobPosting[];
+  branches: BranchRef[];
+  templates: AdminJobTemplateRef[];
+  can_manage_all_branches: boolean;
+}
+
+export type JobApplicationStatus = "new" | "reviewing" | "interview" | "closed";
+
+export interface AdminJobApplicationAnswer {
+  key: string;
+  label: string;
+  field_type: string;
+  required: boolean;
+  help_text?: string | null;
+  section?: string | null;
+  options?: string[] | null;
+  answer: string | number | boolean | null;
+}
+
+export interface AdminJobApplication {
+  id: number;
+  public_reference: string;
+  job_posting_id: number;
+  job_slug: string;
+  job_title: string;
+  branch_id: number;
+  branch_slug: string;
+  branch_name: string;
+  applicant_full_name: string;
+  applicant_email: string;
+  applicant_phone: string;
+  applicant_address: string | null;
+  answers_json: AdminJobApplicationAnswer[];
+  consent_attested: boolean;
+  consent_attested_at: string;
+  privacy_notice_version: string;
+  status: JobApplicationStatus;
+  internal_notes: string | null;
+  retain_until: string;
+  legal_hold: boolean;
+  legal_hold_at: string | null;
+  legal_hold_reason: string | null;
+  reviewed_by_staff_user_id: number | null;
+  reviewed_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminJobApplicationUpdateInput {
+  status?: JobApplicationStatus;
+  internal_notes?: string | null;
+  legal_hold?: boolean;
+  legal_hold_reason?: string | null;
+}
+
+export interface AdminJobApplicationsMeta {
+  page: number;
+  per_page: number;
+  total_count: number;
+  total_pages: number;
+}
+
+export interface AdminJobApplicationsResponse {
+  job_applications: AdminJobApplication[];
+  meta?: AdminJobApplicationsMeta;
+}
+
 export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   super_admin: "Super Admin",
   hr_manager: "HR Manager",

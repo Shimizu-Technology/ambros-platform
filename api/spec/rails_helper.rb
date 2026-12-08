@@ -22,6 +22,8 @@ RSpec.configure do |config|
     ClerkStaffJwtVerifier.custom_jwks_loader = nil
     ClerkStaffJwtVerifier.reset_cache!
     TurnstileVerifier.custom_verifier = nil
+    CareersNotificationService.delivery_adapter = nil
+    CareersRetentionPurgeJob.attachment_cleanup_hook = nil
     InquiryNotificationService.custom_sender = nil
   end
 end

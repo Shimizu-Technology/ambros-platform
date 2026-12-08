@@ -1,0 +1,110 @@
+require "openssl"
+require "securerandom"
+
+class JobApplication < ApplicationRecord
+  STATUSES = %w[new reviewing interview closed].freeze
+  DEFAULT_RETENTION_PERIOD = 12.months
+  PRIVACY_NOTICE_VERSION = "2026-12-v1".freeze
+  SHA256_HEX_REGEX = /\A[0-9a-f]{64}\z/
+
+  serialize :answers_json, coder: JSON
+
+  encrypts :applicant_full_name
+  encrypts :applicant_email
+  encrypts :applicant_phone
+  encrypts :applicant_address
+  encrypts :answers_json
+  encrypts :internal_notes
+  encrypts :legal_hold_reason
+
+  belongs_to :job_posting
+  belongs_to :branch
+  belongs_to :reviewed_by_staff_user, class_name: "StaffUser", optional: true
+
+  before_validation :assign_creation_defaults, on: :create
+  before_validation :normalize_fields
+
+  validates :public_reference, presence: true, uniqueness: true
+  validates :applicant_full_name, presence: true, length: { maximum: 160 }
+  validates :applicant_email, presence: true, format: { with: URI::MailTo::EMAIL_REGEXP }, length: { maximum: 200 }
+  validates :applicant_phone, presence: true, length: { maximum: 40 }
+  validates :applicant_address, length: { maximum: 300 }, allow_blank: true
+  validates :consent_attested, inclusion: { in: [ true ], message: "must be accepted to submit your application" }
+  validates :consent_attested_at, presence: true
+  validates :privacy_notice_version, presence: true, length: { maximum: 64 }
+  validates :status, presence: true, inclusion: { in: STATUSES }
+  validates :retain_until, presence: true
+  validates :submitted_ip_hash, format: { with: SHA256_HEX_REGEX }, allow_nil: true
+
+  validate :validate_branch_matches_posting
+  validate :validate_answers_snapshot
+
+  scope :expired_for_purge, ->(at: Time.current) { where("retain_until <= ?", at).where(legal_hold_at: nil) }
+  scope :expired_on_legal_hold, ->(at: Time.current) { where("retain_until <= ?", at).where.not(legal_hold_at: nil) }
+  scope :recent_first, -> { order(created_at: :desc, id: :desc) }
+
+  def self.generate_public_reference(now: Time.current)
+    date_part = now.utc.strftime("%Y%m%d")
+    10.times do
+      candidate = "APP-#{date_part}-#{SecureRandom.alphanumeric(6).upcase}"
+      return candidate unless exists?(public_reference: candidate)
+    end
+    "APP-#{date_part}-#{SecureRandom.hex(4).upcase}"
+  end
+
+  def self.hash_ip(raw_ip, env: ENV)
+    cleaned = raw_ip.to_s.strip
+    return nil if cleaned.empty?
+
+    salt = env["APPLICANT_IP_HASH_SALT"].to_s.strip.presence ||
+           Rails.application.secret_key_base.to_s
+    OpenSSL::HMAC.hexdigest("SHA256", salt, cleaned)
+  end
+
+  def legal_hold?
+    legal_hold_at.present?
+  end
+
+  private
+
+  def assign_creation_defaults
+    self.branch_id ||= job_posting&.branch_id
+    self.public_reference ||= self.class.generate_public_reference
+    self.retain_until ||= DEFAULT_RETENTION_PERIOD.from_now
+    self.privacy_notice_version = privacy_notice_version.presence || PRIVACY_NOTICE_VERSION
+    if consent_attested == true && consent_attested_at.nil?
+      self.consent_attested_at = Time.current
+    end
+    self.answers_json = [] if answers_json.nil?
+  end
+
+  def normalize_fields
+    self.applicant_full_name = applicant_full_name.to_s.strip if applicant_full_name.present?
+    self.applicant_email = applicant_email.to_s.strip.downcase if applicant_email.present?
+    self.applicant_phone = applicant_phone.to_s.strip if applicant_phone.present?
+    self.applicant_address = applicant_address.to_s.strip.presence
+    self.status = status.to_s.strip.downcase if status.present?
+    self.legal_hold_reason = legal_hold_reason.to_s.strip.presence
+    self.internal_notes = internal_notes.to_s.strip.presence
+  end
+
+  def validate_branch_matches_posting
+    return if job_posting.nil? || branch_id.nil?
+    return if branch_id == job_posting.branch_id
+
+    errors.add(:branch_id, "must match the job posting branch")
+  end
+
+  def validate_answers_snapshot
+    unless answers_json.is_a?(Array)
+      errors.add(:answers_json, "must be an array of snapshotted answers")
+      return
+    end
+
+    answers_json.each_with_index do |entry, index|
+      unless entry.is_a?(Hash) && entry["key"].present? && entry["label"].present? && entry["field_type"].present?
+        errors.add(:answers_json, "entry ##{index + 1} must snapshot key, label, and field_type")
+      end
+    end
+  end
+end

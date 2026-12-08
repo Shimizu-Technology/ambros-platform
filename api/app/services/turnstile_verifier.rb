@@ -1,11 +1,45 @@
 require "json"
 require "net/http"
+require "openssl"
+require "socket"
 require "uri"
 
 class TurnstileVerifier
-  Result = Data.define(:success, :code, :message)
-
   VERIFY_ENDPOINT = "https://challenges.cloudflare.com/turnstile/v0/siteverify".freeze
+  VERIFY_URI = URI(VERIFY_ENDPOINT).freeze
+  NETWORK_ERRORS = [
+    Net::OpenTimeout,
+    Net::ReadTimeout,
+    Timeout::Error,
+    Errno::ECONNREFUSED,
+    Errno::ECONNRESET,
+    Errno::EHOSTUNREACH,
+    Errno::ENETUNREACH,
+    EOFError,
+    Net::HTTPBadResponse,
+    OpenSSL::SSL::SSLError,
+    IOError,
+    SocketError
+  ].freeze
+
+  class Result
+    attr_reader :success, :code, :message
+
+    def initialize(success: nil, code: nil, message: nil, error_message: nil, **kwargs)
+      raw_success = kwargs.key?(:success?) ? kwargs[:success?] : success
+      @success = raw_success == true
+      @code = code
+      @message = message || error_message
+    end
+
+    def success?
+      @success
+    end
+
+    def error_message
+      @message
+    end
+  end
 
   class << self
     attr_accessor :custom_verifier
@@ -21,7 +55,7 @@ class TurnstileVerifier
           return Result.new(
             success: false,
             code: "turnstile_unconfigured",
-            message: "Human verification is temporarily unavailable. Please try again shortly."
+            message: "Human verification is temporarily unavailable. Please try again later."
           )
         end
 
@@ -33,11 +67,34 @@ class TurnstileVerifier
         return Result.new(
           success: false,
           code: "turnstile_token_missing",
-          message: "Please complete the verification check and try again."
+          message: "Please complete the human verification challenge before submitting."
         )
       end
 
-      verify_remote(secret_key: secret_key, token: cleaned_token, remote_ip: remote_ip)
+      response_body = post_siteverify(secret_key: secret_key, token: cleaned_token, remote_ip: remote_ip)
+      parsed = JSON.parse(response_body.to_s)
+
+      if parsed["success"] == true
+        Result.new(success: true, code: "verified", message: nil)
+      else
+        Result.new(
+          success: false,
+          code: "turnstile_verification_failed",
+          message: "Human verification failed. Please refresh the challenge and try again."
+        )
+      end
+    rescue *NETWORK_ERRORS, JSON::ParserError
+      Result.new(
+        success: false,
+        code: "turnstile_verification_failed",
+        message: "Human verification could not be completed right now. Please try again."
+      )
+    rescue StandardError
+      Result.new(
+        success: false,
+        code: "turnstile_verification_failed",
+        message: "Human verification could not be completed right now. Please try again."
+      )
     end
 
     private
@@ -48,14 +105,13 @@ class TurnstileVerifier
         env["TURNSTILE_ENFORCE"].to_s == "true"
     end
 
-    def verify_remote(secret_key:, token:, remote_ip:)
-      uri = URI.parse(VERIFY_ENDPOINT)
-      http = Net::HTTP.new(uri.host, uri.port)
-      http.use_ssl = (uri.scheme == "https")
+    def post_siteverify(secret_key:, token:, remote_ip:)
+      http = Net::HTTP.new(VERIFY_URI.host, VERIFY_URI.port)
+      http.use_ssl = (VERIFY_URI.scheme == "https")
       http.open_timeout = 3
       http.read_timeout = 5
 
-      request = Net::HTTP::Post.new(uri.request_uri)
+      request = Net::HTTP::Post.new(VERIFY_URI.request_uri)
       form_params = {
         "secret" => secret_key,
         "response" => token
@@ -64,32 +120,9 @@ class TurnstileVerifier
       request.set_form_data(form_params)
 
       response = http.request(request)
-      unless response.is_a?(Net::HTTPSuccess)
-        return Result.new(
-          success: false,
-          code: "turnstile_verification_failed",
-          message: "Verification check failed. Please retry."
-        )
-      end
+      raise Net::HTTPBadResponse, "Turnstile HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
 
-      parsed = JSON.parse(response.body.to_s)
-      if parsed["success"] == true
-        Result.new(success: true, code: "verified", message: nil)
-      else
-        Result.new(
-          success: false,
-          code: "turnstile_verification_failed",
-          message: "Verification check could not be confirmed. Please retry."
-        )
-      end
-    rescue JSON::ParserError, SocketError, Timeout::Error, IOError,
-           Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::EHOSTUNREACH, Errno::ENETUNREACH,
-           EOFError, Net::HTTPBadResponse, OpenSSL::SSL::SSLError
-      Result.new(
-        success: false,
-        code: "turnstile_verification_failed",
-        message: "Verification check could not be reached. Please retry."
-      )
+      response.body.to_s
     end
   end
 end

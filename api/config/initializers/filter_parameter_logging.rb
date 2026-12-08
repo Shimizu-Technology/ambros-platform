@@ -22,7 +22,18 @@ Rails.application.config.filter_parameters += [
   :organization_name,
   :message,
   :details_json,
+  :applicant_full_name,
+  :applicant_email,
+  :applicant_phone,
+  :applicant_address,
+  :answers,
+  :answers_json,
   :internal_notes,
+  :legal_hold_reason,
+  :phone,
+  :address,
+  :birth_date,
+  :dob,
   :turnstile_token,
   :cf_turnstile_response
 ]

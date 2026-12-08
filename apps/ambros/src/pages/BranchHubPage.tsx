@@ -4,7 +4,9 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  Briefcase,
   Clock,
+  Download,
   Globe,
   Mail,
   MapPin,
@@ -15,6 +17,12 @@ import {
 } from "lucide-react";
 import { fetchPublicBrands, type PublicBrandItem } from "../lib/brands";
 import { INQUIRY_DOORS } from "../lib/inquiries";
+import {
+  EMPLOYMENT_TYPE_LABELS,
+  fetchPublicJobs,
+  resolveJobPdfHref,
+  type PublicJobSummary,
+} from "../lib/careers";
 import {
   BRANCH_HOURS_UNAVAILABLE_MESSAGE,
   OCEANIA_HUB_LINKS,
@@ -38,7 +46,13 @@ interface BranchHubPageProps {
   skipRemoteFetch?: boolean;
   initialBranch?: PublicBranch | null;
   initialBrands?: PublicBrandItem[];
+  initialJobs?: PublicJobSummary[];
 }
+
+type BranchJobsState =
+  | { status: "loading" }
+  | { status: "ready"; jobs: PublicJobSummary[] }
+  | { status: "error"; message: string };
 
 type BranchState =
   | { status: "loading" }
@@ -79,6 +93,7 @@ export function BranchHubPage({
   skipRemoteFetch = false,
   initialBranch,
   initialBrands,
+  initialJobs,
 }: BranchHubPageProps) {
   const navigate = useNavigate();
   const { slug = "" } = useParams<{ slug: string }>();
@@ -97,6 +112,12 @@ export function BranchHubPage({
     return { status: "loading" };
   });
   const [retryCount, setRetryCount] = useState(0);
+  const [jobsState, setJobsState] = useState<BranchJobsState>(() => {
+    if (initialJobs) return { status: "ready", jobs: initialJobs };
+    if (skipRemoteFetch) return { status: "ready", jobs: [] };
+    return { status: "loading" };
+  });
+  const [jobsRetryCount, setJobsRetryCount] = useState(0);
   const [now, setNow] = useState<Date>(() => new Date());
 
   // Territory-tagged brands state
@@ -199,6 +220,48 @@ export function BranchHubPage({
       controller.abort();
     };
   }, [normalizedSlug, apiBaseUrl, skipRemoteFetch, initialBranch, retryCount]);
+
+  useEffect(() => {
+    if (initialJobs) {
+      setJobsState({ status: "ready", jobs: initialJobs });
+      return;
+    }
+    if (skipRemoteFetch || state.status !== "ready") {
+      if (skipRemoteFetch) {
+        setJobsState({ status: "ready", jobs: [] });
+      }
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+    setJobsState({ status: "loading" });
+
+    void fetchPublicJobs({
+      branchSlug: state.branch.slug,
+      baseUrl: apiBaseUrl,
+      signal: controller.signal,
+    }).then((result) => {
+      if (!active) return;
+      if (result.status === "ok") {
+        setJobsState({ status: "ready", jobs: result.jobs });
+      } else {
+        setJobsState({ status: "error", message: result.message });
+      }
+    });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    apiBaseUrl,
+    skipRemoteFetch,
+    initialJobs,
+    state.status,
+    state.status === "ready" ? state.branch.slug : "",
+    jobsRetryCount,
+  ]);
 
   if (state.status === "loading") {
     return (
@@ -668,6 +731,120 @@ export function BranchHubPage({
                     </Link>
                   );
                 })}
+              </div>
+            )}
+          </div>
+
+          {/* Live Open Positions for This Island Hub */}
+          <div className="space-y-4" data-testid="branch-open-jobs-section">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="space-y-1">
+                <p
+                  className="ambros-display m-0 inline-flex items-center gap-1.5 text-[13px] font-semibold uppercase tracking-[0.16em]"
+                  style={{ color: "var(--ambros-crimson)" }}
+                >
+                  <Briefcase className="h-4 w-4" aria-hidden="true" />
+                  <span>Island Careers</span>
+                </p>
+                <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-[#121212]">
+                  Open Roles at {branch.name}
+                </h2>
+              </div>
+              <Link
+                to={`/careers?branch=${encodeURIComponent(branch.slug)}`}
+                className="ambros-display inline-flex items-center gap-1 text-[13px] font-semibold uppercase tracking-[0.12em] text-[#121212] no-underline hover:text-[#e22526]"
+              >
+                <span>All Careers</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            {jobsState.status === "loading" && (
+              <div
+                data-testid="branch-jobs-loading"
+                className="grid grid-cols-1 gap-4 md:grid-cols-2"
+              >
+                <div className="h-36 animate-pulse rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2]" />
+                <div className="h-36 animate-pulse rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2]" />
+              </div>
+            )}
+
+            {jobsState.status === "error" && (
+              <div
+                role="alert"
+                data-testid="branch-jobs-error"
+                className="flex flex-wrap items-center justify-between gap-4 rounded-[2px] border border-[#e22526]/30 bg-[#f6f5f2] p-5"
+              >
+                <p className="m-0 text-[15px] font-semibold text-[#121212]">{jobsState.message}</p>
+                <button
+                  type="button"
+                  onClick={() => setJobsRetryCount((count) => count + 1)}
+                  className="ambros-btn ambros-btn--line h-[40px] px-4 text-[13.5px]"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {jobsState.status === "ready" && jobsState.jobs.length === 0 && (
+              <div
+                data-testid="branch-jobs-empty"
+                className="flex flex-col items-start justify-between gap-3 rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-5 sm:flex-row sm:items-center"
+              >
+                <p className="m-0 text-[15px] text-[#45433f]">
+                  No open positions are posted for this island hub right now. Check all Oceania
+                  careers or reach out to our local desk.
+                </p>
+                <Link
+                  to="/careers"
+                  className="ambros-btn ambros-btn--line h-[40px] shrink-0 px-4 text-[13.5px]"
+                >
+                  <span>Browse All Oceania Roles</span>
+                </Link>
+              </div>
+            )}
+
+            {jobsState.status === "ready" && jobsState.jobs.length > 0 && (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {jobsState.jobs.map((job) => (
+                  <article
+                    key={job.slug}
+                    data-testid={`branch-job-card-${job.slug}`}
+                    className="flex flex-col justify-between rounded-[2px] border border-[#e4e2dd] bg-white p-5 space-y-4"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="ambros-display rounded-[2px] bg-[#f6f5f2] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#121212]">
+                          {EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type}
+                        </span>
+                        {job.department && (
+                          <span className="text-[12.5px] text-[#5f5c57]">{job.department}</span>
+                        )}
+                      </div>
+                      <h3 className="ambros-display m-0 text-[20px] font-bold uppercase text-[#121212]">
+                        {job.title}
+                      </h3>
+                      <p className="m-0 text-[14px] leading-[1.55] text-[#45433f]">{job.summary}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2.5 pt-1">
+                      <Link
+                        to={`/careers/${job.slug}/apply`}
+                        className="ambros-btn ambros-btn--red h-[40px] px-4 text-[13px]"
+                      >
+                        <span>Apply Online</span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
+                      <a
+                        href={resolveJobPdfHref(job, apiBaseUrl)}
+                        download={`ambros-application-${job.slug}.pdf`}
+                        className="ambros-btn ambros-btn--line h-[40px] px-3.5 text-[13px]"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Download PDF</span>
+                      </a>
+                    </div>
+                  </article>
+                ))}
               </div>
             )}
           </div>

@@ -7,6 +7,7 @@ import {
   type PublicBrandDetailResponse,
   type PublicBrandItem,
 } from "./lib/brands";
+import type { PublicJobDetail, PublicJobSummary } from "./lib/careers";
 import type { PublicAnnouncement, PublicBranch } from "./lib/oceania";
 import {
   DEFAULT_SITE_SETTINGS,
@@ -16,15 +17,18 @@ import {
 import { BrandDetailPage } from "./pages/BrandDetailPage";
 import { BrandsDirectoryPage } from "./pages/BrandsDirectoryPage";
 import { BranchHubPage } from "./pages/BranchHubPage";
+import { CareersPage } from "./pages/CareersPage";
 import { CommunityPage } from "./pages/CommunityPage";
 import { ContactPage } from "./pages/ContactPage";
 import { CurrentGuamBridgePage } from "./pages/CurrentGuamBridgePage";
 import { EventDetailPage } from "./pages/EventDetailPage";
 import { EventsPage } from "./pages/EventsPage";
 import { HomePage } from "./pages/HomePage";
+import { JobApplyPage } from "./pages/JobApplyPage";
 import { OceaniaDirectoryPage } from "./pages/OceaniaDirectoryPage";
+import { PrivacyPage } from "./pages/PrivacyPage";
 import { TobaccoDivisionPage } from "./pages/TobaccoDivisionPage";
-import { AboutStubPage, CareersStubPage, PrivacyPage, TermsPage } from "./pages/SectionStubPages";
+import { AboutStubPage, TermsPage } from "./pages/SectionStubPages";
 
 export interface AmbrosAppRoutesProps {
   initialSettings?: PublicSiteSettings;
@@ -34,10 +38,14 @@ export interface AmbrosAppRoutesProps {
   initialBrandCategories?: PublicBrandCategory[];
   initialBrands?: PublicBrandItem[];
   initialBrandDetail?: PublicBrandDetailResponse | null;
+  initialJobs?: PublicJobSummary[];
+  initialJob?: PublicJobDetail | null;
+  initialBranchJobs?: PublicJobSummary[];
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   currentGuamUrlOverride?: string | null;
   reducedMotionOverride?: boolean;
+  turnstileSiteKeyOverride?: string;
 }
 
 function BrandSlugOrDivisionRoute({
@@ -101,10 +109,14 @@ export function AmbrosAppRoutes({
   initialBrandCategories,
   initialBrands,
   initialBrandDetail,
+  initialJobs,
+  initialJob,
+  initialBranchJobs,
   apiBaseUrl,
   skipRemoteFetch = false,
   currentGuamUrlOverride,
   reducedMotionOverride,
+  turnstileSiteKeyOverride,
 }: AmbrosAppRoutesProps) {
   const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(initialSettings);
 
@@ -232,11 +244,34 @@ export function AmbrosAppRoutes({
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialBranch={initialBranch}
+              initialJobs={initialBranchJobs}
               initialBrands={initialBrands}
             />
           }
         />
-        <Route path="/careers" element={<CareersStubPage siteSettings={siteSettings} />} />
+        <Route
+          path="/careers"
+          element={
+            <CareersPage
+              siteSettings={siteSettings}
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialJobs={initialJobs}
+            />
+          }
+        />
+        <Route
+          path="/careers/:slug/apply"
+          element={
+            <JobApplyPage
+              siteSettings={siteSettings}
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialJob={initialJob}
+              turnstileSiteKey={turnstileSiteKeyOverride}
+            />
+          }
+        />
         <Route
           path="/contact"
           element={

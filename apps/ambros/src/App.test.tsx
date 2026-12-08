@@ -6,6 +6,7 @@ import { clearAgeGateCookie, AMBROS_AGE_GATE_CONFIG } from "@ambros/age-gate";
 import { AmbrosAppRoutes } from "./App";
 import { AnnouncementBanner } from "./components/AnnouncementBanner";
 import { HeritageRoadTimeline } from "./components/HeritageRoadTimeline";
+import type { PublicJobDetail, PublicJobSummary } from "./lib/careers";
 import type { PublicBranch } from "./lib/oceania";
 import { DEFAULT_SITE_SETTINGS, resolveCurrentGuamTarget } from "./lib/siteSettings";
 import { TURNSTILE_SCRIPT_URL, type TurnstileRenderOptions } from "./lib/turnstile";
@@ -131,6 +132,8 @@ const FIXTURE_BRANCHES: PublicBranch[] = [
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  window.sessionStorage.clear();
+  delete window.turnstile;
   clearAgeGateCookie({ cookieName: AMBROS_AGE_GATE_CONFIG.cookieName, doc: document });
   delete document.documentElement.dataset.age;
   document.getElementById("age-gate")?.remove();
@@ -1084,6 +1087,364 @@ describe("apps/ambros flagship shell & routes", () => {
 
     renderAtRoute("/about");
     expect(screen.getByTestId("heritage-road-timeline")).toBeTruthy();
+  });
+
+  it("renders /careers with horizontal branch chips, PDF & Apply links, zero-openings empty state, and API error/Retry", async () => {
+    const sampleJobs: PublicJobSummary[] = [
+      {
+        id: 1,
+        slug: "synthetic-warehouse-associate-guam",
+        title: "Synthetic Warehouse Associate (Guam)",
+        department: "Warehouse & Logistics",
+        employment_type: "full_time",
+        location_label: "Harmon Industrial Park, Guam",
+        summary: "Synthetic Guam warehouse fixture.",
+        compensation_note: "Competitive hourly pay",
+        published_at: "2026-12-09T00:00:00Z",
+        closes_at: null,
+        application_pdf_url:
+          "/api/v1/public/jobs/synthetic-warehouse-associate-guam/application.pdf",
+        has_external_pdf: false,
+        branch: {
+          id: 1,
+          slug: "guam-hq",
+          name: "Guam Headquarters",
+          territory_code: "GU",
+          timezone: "Pacific/Guam",
+        },
+      },
+      {
+        id: 2,
+        slug: "synthetic-delivery-helper-saipan",
+        title: "Synthetic Delivery Helper (Saipan)",
+        department: "Island Delivery",
+        employment_type: "full_time",
+        location_label: "Lower Base, Saipan",
+        summary: "Synthetic Saipan delivery fixture.",
+        compensation_note: null,
+        published_at: "2026-12-09T00:00:00Z",
+        closes_at: null,
+        application_pdf_url: "/api/v1/public/jobs/synthetic-delivery-helper-saipan/application.pdf",
+        has_external_pdf: false,
+        branch: {
+          id: 2,
+          slug: "saipan-marpac",
+          name: "Saipan Branch",
+          territory_code: "MP",
+          timezone: "Pacific/Saipan",
+        },
+      },
+    ];
+
+    const { unmount } = renderAtRoute("/careers", {
+      initialJobs: sampleJobs,
+      apiBaseUrl: "https://api.example.test",
+    });
+
+    const filterGroup = screen.getByRole("group", { name: "Filter open positions by island" });
+    expect(filterGroup.hasAttribute("data-scroll-row")).toBe(true);
+    expect(screen.getByTestId("job-card-synthetic-warehouse-associate-guam")).toBeTruthy();
+    expect(screen.getByTestId("job-card-synthetic-delivery-helper-saipan")).toBeTruthy();
+
+    const pdfLink = screen.getByTestId("job-pdf-link-synthetic-warehouse-associate-guam");
+    expect(pdfLink.getAttribute("href")).toBe(
+      "https://api.example.test/api/v1/public/jobs/synthetic-warehouse-associate-guam/application.pdf",
+    );
+
+    // Filter by division/department horizontal chip row (UI-01, UX-05)
+    const divisionGroup = screen.getByRole("group", { name: "Filter open positions by division" });
+    expect(divisionGroup.hasAttribute("data-scroll-row")).toBe(true);
+    fireEvent.click(within(divisionGroup).getByRole("button", { name: "Warehouse & Logistics" }));
+    expect(screen.getByTestId("job-card-synthetic-warehouse-associate-guam")).toBeTruthy();
+    expect(screen.queryByTestId("job-card-synthetic-delivery-helper-saipan")).toBeNull();
+    fireEvent.click(within(divisionGroup).getByRole("button", { name: "All Divisions" }));
+    expect(screen.getByTestId("job-card-synthetic-delivery-helper-saipan")).toBeTruthy();
+
+    // Filter to Saipan
+    fireEvent.click(within(filterGroup).getByRole("button", { name: "Saipan" }));
+    expect(screen.queryByTestId("job-card-synthetic-warehouse-associate-guam")).toBeNull();
+    expect(screen.getByTestId("job-card-synthetic-delivery-helper-saipan")).toBeTruthy();
+
+    // Filter to Palau -> calm zero-openings empty state
+    fireEvent.click(within(filterGroup).getByRole("button", { name: "Palau" }));
+    expect(screen.getByTestId("careers-empty-state")).toBeTruthy();
+    unmount();
+
+    // API failure shows calm error + Retry (ZERO hardcoded fallback jobs!)
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Offline")));
+    render(
+      <MemoryRouter initialEntries={["/careers"]}>
+        <AmbrosAppRoutes apiBaseUrl="https://api.example.test" />
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("careers-error-state")).toBeTruthy();
+    });
+    expect(
+      within(screen.getByTestId("careers-error-state")).getByRole("button", { name: "Retry" }),
+    ).toBeTruthy();
+  });
+
+  it("renders /careers/:slug/apply, submits online application, shows preview confirmation, and renders /privacy retention details", async () => {
+    const sampleJob: PublicJobDetail = {
+      id: 1,
+      slug: "synthetic-warehouse-associate-guam",
+      title: "Synthetic Warehouse Associate (Guam)",
+      department: "Warehouse & Logistics",
+      employment_type: "full_time",
+      location_label: "Harmon Industrial Park, Guam",
+      summary: "Synthetic Guam warehouse role.",
+      responsibilities: "Stage shipments safely.",
+      qualifications: "Team player.",
+      compensation_note: "Competitive hourly pay",
+      published_at: "2026-12-09T00:00:00Z",
+      closes_at: null,
+      application_pdf_url: "/api/v1/public/jobs/synthetic-warehouse-associate-guam/application.pdf",
+      has_external_pdf: false,
+      branch: {
+        id: 1,
+        slug: "guam-hq",
+        name: "Guam Headquarters",
+        territory_code: "GU",
+        timezone: "Pacific/Guam",
+      },
+      effective_fields: [
+        {
+          key: "work_authorized",
+          label: "Are you legally authorized to work in this territory?",
+          field_type: "yes_no",
+          required: true,
+          section: "Eligibility",
+        },
+        {
+          key: "preferred_shift",
+          label: "Preferred Shift",
+          field_type: "select",
+          required: true,
+          options: ["Day Shift", "Swing Shift"],
+          section: "Availability",
+        },
+      ],
+    };
+
+    const lockedPreviewNotice =
+      "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales.";
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 201,
+      ok: true,
+      json: async () => ({
+        application: {
+          public_reference: "APP-20261209-ABC123",
+          job_slug: sampleJob.slug,
+          job_title: sampleJob.title,
+          branch_name: sampleJob.branch.name,
+          submitted_at: "2026-12-09T01:00:00Z",
+          retain_until: "2027-12-09T01:00:00Z",
+          preview_mode: true,
+          confirmation_notice: lockedPreviewNotice,
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { unmount } = renderAtRoute(`/careers/${sampleJob.slug}/apply`, {
+      initialJob: sampleJob,
+      apiBaseUrl: "https://api.example.test",
+    });
+
+    expect(screen.getByTestId("careers-preview-notice").textContent).toBe(lockedPreviewNotice);
+    expect(screen.getByTestId("turnstile-container")).toBeTruthy();
+    // Fields are visually grouped by section
+    expect(screen.getByTestId("career-section-eligibility")).toBeTruthy();
+    expect(screen.getByTestId("career-section-availability")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+      target: { value: "Synthetic Applicant" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "applicant@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/Phone Number/i), {
+      target: { value: "+1 (671) 000-0255" },
+    });
+
+    // Draft is persisted in sessionStorage and restored on remount
+    expect(window.sessionStorage.getItem(`ambros_job_apply_draft_${sampleJob.slug}`)).toContain(
+      "Synthetic Applicant",
+    );
+    unmount();
+
+    const remounted = renderAtRoute(`/careers/${sampleJob.slug}/apply`, {
+      initialJob: sampleJob,
+      apiBaseUrl: "https://api.example.test",
+    });
+    expect((screen.getByLabelText(/Full Name/i) as HTMLInputElement).value).toBe(
+      "Synthetic Applicant",
+    );
+    expect((screen.getByLabelText(/Email Address/i) as HTMLInputElement).value).toBe(
+      "applicant@example.test",
+    );
+
+    const yesNoGroup = screen.getByRole("radiogroup", {
+      name: /Are you legally authorized to work in this territory/i,
+    });
+    fireEvent.click(within(yesNoGroup).getByLabelText("Yes"));
+    fireEvent.change(screen.getByLabelText(/Preferred Shift/i), {
+      target: { value: "Day Shift" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant Privacy Notice/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("application-confirmation")).toBeTruthy();
+    });
+    expect(screen.getByTestId("application-public-reference").textContent).toBe(
+      "APP-20261209-ABC123",
+    );
+    expect(screen.getByTestId("application-confirmation-notice").textContent).toBe(
+      lockedPreviewNotice,
+    );
+    // Draft is cleared on successful 201 submission
+    expect(window.sessionStorage.getItem(`ambros_job_apply_draft_${sampleJob.slug}`)).toBeNull();
+    remounted.unmount();
+
+    // Verify /privacy explains 12-month automatic retention purge and encryption
+    renderAtRoute("/privacy");
+    expect(screen.getByText(/12-Month Automatic Retention Purge/i)).toBeTruthy();
+    expect(screen.getByText(/29 CFR 1602\.14/i)).toBeTruthy();
+  });
+
+  it("renders Cloudflare Turnstile widget when configured and resets single-use token after a failed submit", async () => {
+    const sampleJob: PublicJobDetail = {
+      id: 2,
+      slug: "synthetic-turnstile-role",
+      title: "Synthetic Turnstile Role",
+      department: "Operations",
+      employment_type: "full_time",
+      location_label: "Harmon, Guam",
+      summary: "Turnstile reset verification fixture.",
+      responsibilities: null,
+      qualifications: null,
+      compensation_note: null,
+      published_at: "2026-12-09T00:00:00Z",
+      closes_at: null,
+      application_pdf_url: "/api/v1/public/jobs/synthetic-turnstile-role/application.pdf",
+      has_external_pdf: false,
+      branch: {
+        id: 1,
+        slug: "guam-hq",
+        name: "Guam Headquarters",
+        territory_code: "GU",
+        timezone: "Pacific/Guam",
+      },
+      effective_fields: [],
+    };
+
+    let capturedCallback: ((token: string) => void) | null = null;
+    const renderSpy = vi.fn().mockImplementation((_el, opts) => {
+      capturedCallback = opts.callback;
+      return "widget-123";
+    });
+    const resetSpy = vi.fn();
+    const removeSpy = vi.fn();
+    window.turnstile = {
+      render: renderSpy,
+      reset: resetSpy,
+      remove: removeSpy,
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 422,
+      ok: false,
+      json: async () => ({
+        error: "validation_failed",
+        code: "validation_failed",
+        message: "Applicant email is invalid.",
+        details: { applicant_email: ["is invalid"] },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { unmount } = renderAtRoute(`/careers/${sampleJob.slug}/apply`, {
+      initialJob: sampleJob,
+      apiBaseUrl: "https://api.example.test",
+      turnstileSiteKeyOverride: "0x4AAAAAAA_synthetic_site_key",
+    });
+
+    await waitFor(() => {
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(capturedCallback).toBeTruthy();
+    capturedCallback!("single-use-turnstile-token");
+
+    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+      target: { value: "Synthetic Applicant" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "bad-email" },
+    });
+    fireEvent.change(screen.getByLabelText(/Phone Number/i), {
+      target: { value: "+1 (671) 000-0255" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant Privacy Notice/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("application-submit-error")).toBeTruthy();
+    });
+    expect(resetSpy).toHaveBeenCalledWith("widget-123");
+
+    // Second submit without re-solving Turnstile sends NO stale single-use token
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body ?? "{}")) as Record<
+      string,
+      unknown
+    >;
+    expect(secondBody.turnstile_token).toBeUndefined();
+
+    unmount();
+    expect(removeSpy).toHaveBeenCalledWith("widget-123");
+  });
+
+  it("renders live open jobs and calm empty state on /oceania/:slug branch hubs", () => {
+    const guamJob: PublicJobSummary = {
+      id: 10,
+      slug: "guam-hub-role",
+      title: "Guam Hub Forklift Operator",
+      department: "Warehouse",
+      employment_type: "full_time",
+      location_label: "Harmon, Guam",
+      summary: "Operate warehouse forklifts safely.",
+      compensation_note: null,
+      published_at: "2026-12-09T00:00:00Z",
+      closes_at: null,
+      application_pdf_url: "/api/v1/public/jobs/guam-hub-role/application.pdf",
+      has_external_pdf: false,
+      branch: {
+        id: 1,
+        slug: "guam-hq",
+        name: "Guam Headquarters",
+        territory_code: "GU",
+        timezone: "Pacific/Guam",
+      },
+    };
+
+    const { unmount } = renderAtRoute("/oceania/guam-hq", {
+      initialBranch: FIXTURE_BRANCHES[0],
+      initialBranchJobs: [guamJob],
+    });
+    expect(screen.getByTestId("branch-job-card-guam-hub-role")).toBeTruthy();
+    unmount();
+
+    renderAtRoute("/oceania/palau-shimbros", {
+      initialBranch: FIXTURE_BRANCHES[2],
+      initialBranchJobs: [],
+    });
+    expect(screen.getByTestId("branch-jobs-empty")).toBeTruthy();
   });
 
   it("dynamically loads Cloudflare Turnstile, forwards callback token, and resets widget after failed submit and Submit Another Inquiry", async () => {

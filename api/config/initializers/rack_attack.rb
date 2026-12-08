@@ -7,22 +7,36 @@ class Rack::Attack
     req.ip unless req.path == "/api/v1/health" || req.path == "/up"
   end
 
+  # Public 5-door inquiry submission throttle
   throttle("public_inquiries/ip", limit: INQUIRY_THROTTLE_LIMIT, period: INQUIRY_THROTTLE_PERIOD) do |req|
-    req.ip if req.post? && req.path == "/api/v1/public/inquiries"
+    req.ip if req.post? && req.path.match?(%r{\A/api/v1/public/inquiries(?:\.json)?/?\z})
+  end
+
+  # Careers online application submission throttle
+  throttle(
+    "careers/apply/ip",
+    limit: proc { ENV.fetch("CAREERS_APPLY_RATE_LIMIT", 5).to_i },
+    period: proc { ENV.fetch("CAREERS_APPLY_RATE_PERIOD_SECONDS", 600).to_i.seconds }
+  ) do |req|
+    req.ip if req.post? && req.path.match?(%r{\A/api/v1/public/jobs/[^/]+/applications(?:\.json)?/?\z})
   end
 
   self.throttled_responder = lambda do |request|
     match_data = request.env["rack.attack.match_data"] || {}
-    retry_after = match_data[:period].to_i
+    period = match_data[:period].to_i
+    retry_after = period.positive? ? period : 60
+
     headers = {
       "Content-Type" => "application/json; charset=utf-8",
-      "Retry-After" => (retry_after.positive? ? retry_after : 60).to_s
+      "Retry-After" => retry_after.to_s
     }
     body = {
       error: "rate_limited",
       code: "rate_limited",
-      message: "Too many requests. Please wait a few minutes and try again."
+      message: "Too many submissions from this connection. Please wait a few minutes and try again.",
+      retry_after_seconds: retry_after
     }.to_json
+
     [ 429, headers, [ body ] ]
   end
 end

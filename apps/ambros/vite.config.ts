@@ -13,10 +13,10 @@ export default defineConfig({
     createAgeGatePlugin({
       config: AMBROS_AGE_GATE_CONFIG,
       gateIndexHtml: false,
-      csp: {
-        scriptSrc: ["https://challenges.cloudflare.com"],
-        frameSrc: ["https://challenges.cloudflare.com"],
-        connectSrc: ["https://challenges.cloudflare.com"],
+      cspExtraSources: {
+        "script-src": ["https://challenges.cloudflare.com"],
+        "frame-src": ["'self'", "https://challenges.cloudflare.com"],
+        "connect-src": ["https://challenges.cloudflare.com"],
       },
     }),
   ],

@@ -54,12 +54,12 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
   careers: {
     title: "Careers & Job Postings",
     summary:
-      "Division job postings and printable application PDFs ship in upcoming Phase 1 modules.",
+      "Manage open Oceania roles, configurable screening templates, and downloadable PDF applications.",
   },
   applications: {
     title: "Applicant Inbox",
     summary:
-      "Encrypted employment applications and audited résumé downloads ship in upcoming Phase 1 modules.",
+      "Review encrypted employment applications, preserved screening answers, and legal holds.",
   },
   promotions: {
     title: "Current Guam Promotions",

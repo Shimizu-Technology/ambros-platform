@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 
@@ -89,54 +89,6 @@ export function OceaniaStubPage() {
       title="Four Island Hubs"
       summary="Dedicated island hubs for Ambros Inc. (Guam HQ), MarPac Inc. (Saipan), Shimbros International (Palau), and South Pacific Distributors (American Samoa), with live local clocks and warehouse hours, ship in the next Phase 1 module."
     />
-  );
-}
-
-export function CareersStubPage({ siteSettings }: { siteSettings: PublicSiteSettings }) {
-  return (
-    <SubpageShell
-      eyebrow="Careers · Ambros Inc."
-      title="Join the Ambros Family"
-      summary="Open roles across Guam and Oceania with both configurable online applications and downloadable official printable PDF forms ship in the next Phase 1 module."
-    >
-      <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-5 space-y-2">
-        <p className="ambros-display m-0 inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-[#121212]">
-          <ShieldCheck
-            className="h-4 w-4"
-            style={{ color: "var(--ambros-crimson)" }}
-            aria-hidden="true"
-          />
-          Applicant Privacy Notice
-        </p>
-        <p className="m-0 text-[15px] leading-[1.55] text-[#45433f]">
-          {siteSettings.applicant_privacy_notice}
-        </p>
-      </div>
-    </SubpageShell>
-  );
-}
-
-export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings }) {
-  return (
-    <SubpageShell
-      eyebrow="Legal & Privacy"
-      title="Privacy Policy"
-      summary="How Ambros Inc. handles wholesale inquiries, age-verification cookies, and employment applicant records."
-    >
-      <div className="space-y-6">
-        <div className="whitespace-pre-line rounded-[2px] border border-[#e4e2dd] bg-white p-6 text-[15.5px] leading-[1.65] text-[#2a2927]">
-          {siteSettings.privacy_markdown}
-        </div>
-        <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 space-y-2">
-          <h2 className="ambros-display m-0 text-[18px] font-bold uppercase tracking-[0.06em] text-[#121212]">
-            Applicant Privacy Notice
-          </h2>
-          <p className="m-0 text-[15.5px] leading-[1.6] text-[#45433f]">
-            {siteSettings.applicant_privacy_notice}
-          </p>
-        </div>
-      </div>
-    </SubpageShell>
   );
 }
 
