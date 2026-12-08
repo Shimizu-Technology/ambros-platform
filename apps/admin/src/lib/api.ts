@@ -16,6 +16,10 @@ import type {
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
   AdminHistoryMilestonesResponse,
+  AdminInquiriesFilters,
+  AdminInquiriesResponse,
+  AdminInquiry,
+  AdminInquiryUpdateInput,
   AdminJobApplication,
   AdminJobApplicationsResponse,
   AdminJobApplicationUpdateInput,
@@ -119,6 +123,12 @@ export interface AdminApiClient {
     payload: AdminHistoryMilestoneInput,
   ) => Promise<{ history_milestone: AdminHistoryMilestone }>;
   deleteHistoryMilestone: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listInquiries: (filters?: AdminInquiriesFilters) => Promise<AdminInquiriesResponse>;
+  getInquiry: (id: number) => Promise<{ inquiry: AdminInquiry }>;
+  updateInquiry: (
+    id: number,
+    payload: AdminInquiryUpdateInput,
+  ) => Promise<{ inquiry: AdminInquiry }>;
   listApplicationFormTemplates: () => Promise<AdminApplicationFormTemplatesResponse>;
   createApplicationFormTemplate: (
     payload: AdminApplicationFormTemplateInput,
@@ -331,6 +341,23 @@ export function createAdminApiClient(
     deleteHistoryMilestone: (id) =>
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/history_milestones/${id}`, {
         method: "DELETE",
+      }),
+    listInquiries: (filters) => {
+      const params = new URLSearchParams();
+      if (filters?.status) params.set("status", filters.status);
+      if (filters?.kind) params.set("kind", filters.kind);
+      if (filters?.branch_id) params.set("branch_id", String(filters.branch_id));
+      if (filters?.individual_team_only) params.set("individual_team_only", "true");
+      if (filters?.page) params.set("page", String(filters.page));
+      if (filters?.per_page) params.set("per_page", String(filters.per_page));
+      const qs = params.toString();
+      return request<AdminInquiriesResponse>(`/api/v1/admin/inquiries${qs ? `?${qs}` : ""}`);
+    },
+    getInquiry: (id) => request<{ inquiry: AdminInquiry }>(`/api/v1/admin/inquiries/${id}`),
+    updateInquiry: (id, payload) =>
+      request<{ inquiry: AdminInquiry }>(`/api/v1/admin/inquiries/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ inquiry: payload }),
       }),
     listApplicationFormTemplates: () =>
       request<AdminApplicationFormTemplatesResponse>("/api/v1/admin/application_form_templates"),

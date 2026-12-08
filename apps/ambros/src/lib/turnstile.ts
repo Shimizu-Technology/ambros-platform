@@ -11,7 +11,7 @@ export interface TurnstileRenderOptions {
 export interface TurnstileApi {
   render: (container: HTMLElement, options: TurnstileRenderOptions) => string;
   reset?: (widgetId?: string) => void;
-  remove?: (widgetId?: string) => void;
+  remove?: (widgetId: string) => void;
 }
 
 declare global {
@@ -24,7 +24,8 @@ let pendingLoad: Promise<TurnstileApi | null> | null = null;
 
 export function getTurnstileApi(): TurnstileApi | null {
   if (typeof window === "undefined") return null;
-  return window.turnstile ?? null;
+  const api = window.turnstile;
+  return api && typeof api.render === "function" ? api : null;
 }
 
 export function loadTurnstileScript(): Promise<TurnstileApi | null> {
@@ -48,10 +49,14 @@ export function loadTurnstileScript(): Promise<TurnstileApi | null> {
     };
 
     const existingScript = document.querySelector<HTMLScriptElement>(
-      'script[src*="challenges.cloudflare.com/turnstile"]',
+      `script[src="${TURNSTILE_SCRIPT_URL}"], script[src*="challenges.cloudflare.com/turnstile"]`,
     );
 
     if (existingScript) {
+      if (getTurnstileApi()) {
+        finish();
+        return;
+      }
       existingScript.addEventListener("load", finish, { once: true });
       existingScript.addEventListener("error", finish, { once: true });
       return;
@@ -69,7 +74,18 @@ export function loadTurnstileScript(): Promise<TurnstileApi | null> {
   return pendingLoad;
 }
 
-export function resetTurnstileWidget(widgetId: string | null): void {
+export async function renderTurnstileWidget(
+  container: HTMLElement,
+  options: TurnstileRenderOptions,
+): Promise<string> {
+  const api = await loadTurnstileScript();
+  if (!api) {
+    throw new Error("Failed to load Cloudflare Turnstile verification script.");
+  }
+  return api.render(container, options);
+}
+
+export function resetTurnstileWidget(widgetId: string | null | undefined): void {
   const api = getTurnstileApi();
   if (!api?.reset || !widgetId) return;
   try {
@@ -79,7 +95,7 @@ export function resetTurnstileWidget(widgetId: string | null): void {
   }
 }
 
-export function removeTurnstileWidget(widgetId: string | null): void {
+export function removeTurnstileWidget(widgetId: string | null | undefined): void {
   const api = getTurnstileApi();
   if (!api?.remove || !widgetId) return;
   try {

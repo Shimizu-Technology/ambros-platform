@@ -68,6 +68,7 @@ module Api
           end
 
           ActiveRecord::Base.transaction do
+            template.lock!
             template.assign_attributes(attrs)
             changed_fields = template.changed.sort
             template.save!
@@ -100,6 +101,16 @@ module Api
           return render_template_forbidden unless current_ability.manage_application_templates?(branch_id: template.branch_id)
 
           ActiveRecord::Base.transaction do
+            template.lock!
+            if template.active_job_postings_attached?
+              render json: {
+                error: "validation_failed",
+                code: "template_in_use",
+                message: "Cannot delete this application form template while active or open job postings still reference it."
+              }, status: :unprocessable_content
+              return
+            end
+
             template_id = template.id
             branch_id = template.branch_id
             slug = template.slug
@@ -120,6 +131,8 @@ module Api
           end
 
           render json: { deleted: true, id: template.id }
+        rescue ActiveRecord::RecordNotDestroyed => e
+          render_validation_error(e.record)
         end
 
         private

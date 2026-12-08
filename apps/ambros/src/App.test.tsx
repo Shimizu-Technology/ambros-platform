@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { clearAgeGateCookie, AMBROS_AGE_GATE_CONFIG } from "@ambros/age-gate";
 import { AmbrosAppRoutes } from "./App";
@@ -9,6 +9,7 @@ import { HeritageRoadTimeline } from "./components/HeritageRoadTimeline";
 import type { PublicJobDetail, PublicJobSummary } from "./lib/careers";
 import type { PublicBranch } from "./lib/oceania";
 import { DEFAULT_SITE_SETTINGS, resolveCurrentGuamTarget } from "./lib/siteSettings";
+import { TURNSTILE_SCRIPT_URL, type TurnstileRenderOptions } from "./lib/turnstile";
 import { ThenNowSplit } from "./components/ThenNowSplit";
 
 const FIXTURE_BRANCHES: PublicBranch[] = [
@@ -1444,5 +1445,142 @@ describe("apps/ambros flagship shell & routes", () => {
       initialBranchJobs: [],
     });
     expect(screen.getByTestId("branch-jobs-empty")).toBeTruthy();
+  });
+
+  it("dynamically loads Cloudflare Turnstile, forwards callback token, and resets widget after failed submit and Submit Another Inquiry", async () => {
+    const win = window as Window & {
+      turnstile?: {
+        render: ReturnType<typeof vi.fn>;
+        reset: ReturnType<typeof vi.fn>;
+        remove: ReturnType<typeof vi.fn>;
+      };
+    };
+
+    vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "synthetic-site-key-123");
+    delete win.turnstile;
+    document.querySelectorAll(`script[src="${TURNSTILE_SCRIPT_URL}"]`).forEach((el) => el.remove());
+
+    const capturedOptionsList: TurnstileRenderOptions[] = [];
+    const turnstileMock = {
+      render: vi.fn((_el: HTMLElement, opts: TurnstileRenderOptions) => {
+        capturedOptionsList.push(opts);
+        return "widget-ambros-1";
+      }),
+      reset: vi.fn(),
+      remove: vi.fn(),
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 422,
+        json: async () => ({
+          error: "turnstile_failed",
+          code: "turnstile_verification_failed",
+          message: "Verification check failed. Please retry.",
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: async () => ({
+          public_reference: "INQ-20261209-TRN999",
+          kind: "general",
+          assigned_team: "island_desk",
+          assigned_team_label: "Island Desk",
+          branch_slug: "guam-hq",
+          branch_name: "Guam Headquarters",
+          is_individual_team_request: false,
+          preview_mode: true,
+          confirmation_message: "Preview mode — NOT sent to Ambros HR/Sales.",
+        }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={["/contact?door=general&branch=guam-hq"]}>
+          <AmbrosAppRoutes
+            skipRemoteFetch
+            apiBaseUrl="https://api.example.test"
+            initialBranches={FIXTURE_BRANCHES}
+          />
+        </MemoryRouter>,
+      );
+
+      // Script tag injected dynamically when VITE_TURNSTILE_SITE_KEY is set and window.turnstile is absent
+      const injectedScript = document.querySelector<HTMLScriptElement>(
+        `script[src="${TURNSTILE_SCRIPT_URL}"]`,
+      );
+      expect(injectedScript).toBeTruthy();
+      expect(injectedScript?.async).toBe(true);
+      expect(injectedScript?.defer).toBe(true);
+
+      // Simulate Cloudflare script finishing load
+      win.turnstile = turnstileMock;
+      fireEvent.load(injectedScript!);
+
+      await waitFor(() => {
+        expect(turnstileMock.render).toHaveBeenCalledTimes(1);
+      });
+      const capturedOptions = capturedOptionsList[0];
+      expect(capturedOptions?.sitekey).toBe("synthetic-site-key-123");
+
+      // Trigger token callback from Turnstile widget
+      act(() => {
+        capturedOptions!.callback("single-use-token-1");
+      });
+
+      fireEvent.change(screen.getByLabelText(/Your Name/i), {
+        target: { value: "Synthetic Turnstile Caller" },
+      });
+      fireEvent.change(screen.getByLabelText(/Email Address/i), {
+        target: { value: "turnstile@example.test" },
+      });
+      fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
+        target: { value: "Testing Turnstile single-use token reset." },
+      });
+
+      // 1st submit fails (422) -> must send token, then reset widget and clear single-use token
+      fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("inquiry-form-error").textContent).toMatch(
+          /Verification check failed/i,
+        );
+      });
+      const firstBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+      expect(firstBody.turnstile_token).toBe("single-use-token-1");
+      expect(turnstileMock.reset).toHaveBeenCalledTimes(1);
+      expect(turnstileMock.reset).toHaveBeenCalledWith("widget-ambros-1");
+
+      // Issue a fresh single-use token and submit again -> 201 confirmation
+      act(() => {
+        capturedOptions!.callback("single-use-token-2");
+      });
+      fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("inquiry-confirmation")).toBeTruthy();
+      });
+      const secondBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+      expect(secondBody.turnstile_token).toBe("single-use-token-2");
+
+      // Click "Submit Another Inquiry" -> must call reset(widgetId) again so token is never reused
+      fireEvent.click(screen.getByRole("button", { name: /Submit Another Inquiry/i }));
+      expect(turnstileMock.reset).toHaveBeenCalledTimes(2);
+      expect(turnstileMock.reset).toHaveBeenLastCalledWith("widget-ambros-1");
+
+      unmount();
+      expect(turnstileMock.remove).toHaveBeenCalledWith("widget-ambros-1");
+    } finally {
+      delete win.turnstile;
+      window.sessionStorage.clear();
+      document
+        .querySelectorAll(`script[src="${TURNSTILE_SCRIPT_URL}"]`)
+        .forEach((el) => el.remove());
+      vi.unstubAllEnvs();
+    }
   });
 });

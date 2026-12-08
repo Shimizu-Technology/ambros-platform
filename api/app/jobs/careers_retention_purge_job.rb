@@ -8,28 +8,39 @@ class CareersRetentionPurgeJob < ApplicationJob
     cutoff = as_of.is_a?(String) ? Time.zone.parse(as_of) : as_of
     cleaner = attachment_cleaner || self.class.attachment_cleanup_hook
 
-    expired = JobApplication.expired_for_purge(at: cutoff).to_a
-    skipped_legal_hold_count = JobApplication.expired_on_legal_hold(at: cutoff).count
-
     purged_count = 0
-    expired.each do |application|
-      cleaner&.call(application)
-      application.destroy!
-      purged_count += 1
-    end
+    skipped_legal_hold_count = 0
 
-    AuditLog.record!(
-      actor: nil,
-      actor_role: "system",
-      action: "careers.retention_purge",
-      target_type: "JobApplication",
-      target_id: "batch",
-      metadata: {
-        purged_count: purged_count,
-        skipped_legal_hold_count: skipped_legal_hold_count,
-        as_of: cutoff.utc.iso8601
-      }
-    )
+    ActiveRecord::Base.transaction do
+      expired = JobApplication
+                  .expired_for_purge(at: cutoff)
+                  .order(:id)
+                  .lock("FOR UPDATE SKIP LOCKED")
+                  .to_a
+
+      skipped_legal_hold_count = JobApplication.expired_on_legal_hold(at: cutoff).count
+
+      expired.each do |application|
+        next if application.legal_hold_at.present? || application.retain_until > cutoff
+
+        cleaner&.call(application)
+        application.destroy!
+        purged_count += 1
+      end
+
+      AuditLog.record!(
+        actor: nil,
+        actor_role: "system",
+        action: "careers.retention_purge",
+        target_type: "JobApplication",
+        target_id: "batch",
+        metadata: {
+          purged_count: purged_count,
+          skipped_legal_hold_count: skipped_legal_hold_count,
+          as_of: cutoff.utc.iso8601
+        }
+      )
+    end
 
     {
       purged_count: purged_count,

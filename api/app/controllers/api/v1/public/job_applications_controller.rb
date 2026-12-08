@@ -46,7 +46,7 @@ module Api
             raw_answers: raw_answers_param
           )
 
-          consent_accepted = ActiveModel::Type::Boolean.new.cast(attrs[:consent_attested]) == true
+          consent_accepted = affirmative_consent?(attrs[:consent_attested])
           application = JobApplication.new(
             job_posting: job,
             branch: job.branch,
@@ -119,6 +119,10 @@ module Api
 
         def raw_answers_param
           application_source[:answers] || {}
+        end
+
+        def affirmative_consent?(value)
+          value == true || value.to_s.strip.downcase.in?(%w[true 1 yes])
         end
       end
     end

@@ -13,6 +13,7 @@ import {
   Megaphone,
   Phone,
 } from "lucide-react";
+import { INQUIRY_DOORS } from "../lib/inquiries";
 import {
   EMPLOYMENT_TYPE_LABELS,
   fetchPublicJobs,
@@ -443,12 +444,58 @@ export function BranchHubPage({
                   </a>
                 )}
                 <Link
-                  to="/contact?door=new_account"
+                  to={`/contact?door=new_account&branch=${encodeURIComponent(branch.slug)}`}
                   className="ambros-btn ambros-btn--red h-[40px] px-3.5 text-[13.5px]"
                 >
                   <span>Wholesale Inquiry</span>
                 </Link>
               </div>
+            </div>
+          </div>
+
+          {/* Routed 5-Door Inquiry Entry pre-selected for this island desk */}
+          <div
+            data-testid="branch-contact-desk-section"
+            className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 sm:p-8 space-y-5"
+          >
+            <div className="space-y-1.5">
+              <p
+                className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
+                style={{ color: "var(--ambros-crimson)" }}
+              >
+                5-Door Routed Desk · {branch.name}
+              </p>
+              <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-[#121212]">
+                Contact This Island Desk
+              </h2>
+              <p className="m-0 max-w-[60ch] text-[14.5px] leading-[1.55] text-[#45433f]">
+                Start an inquiry pre-routed to {branch.name}. Choose the path that fits your request
+                below.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {INQUIRY_DOORS.map((door) => (
+                <Link
+                  key={door.kind}
+                  to={`/contact?door=${encodeURIComponent(door.kind)}&branch=${encodeURIComponent(branch.slug)}`}
+                  data-testid={`branch-door-link-${door.kind}`}
+                  className="ambros-press flex flex-col justify-between gap-2 rounded-[2px] border border-[#e4e2dd] bg-white p-4 text-left no-underline transition-colors hover:border-[#121212]"
+                >
+                  <div className="space-y-1">
+                    <p className="ambros-display m-0 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#e22526]">
+                      {door.teamLabel}
+                    </p>
+                    <p className="m-0 text-[15px] font-bold leading-snug text-[#121212]">
+                      {door.title}
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#121212]">
+                    <span>Start inquiry</span>
+                    <ArrowRight className="h-3.5 w-3.5 text-[#e22526]" aria-hidden="true" />
+                  </span>
+                </Link>
+              ))}
             </div>
           </div>
 

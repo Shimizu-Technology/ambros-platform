@@ -13,6 +13,7 @@ class Branch < ApplicationRecord
            inverse_of: :serving_branch,
            dependent: :restrict_with_exception
   has_many :announcements, dependent: :destroy
+  has_many :inquiries, dependent: :restrict_with_exception
   has_many :application_form_templates, dependent: :destroy
   has_many :job_postings, dependent: :restrict_with_exception
   has_many :job_applications, dependent: :restrict_with_exception

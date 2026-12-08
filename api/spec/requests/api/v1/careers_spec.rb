@@ -374,6 +374,23 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       expect(details).to have_key("answers.work_authorized")
       expect(details).to have_key("answers.chauffeur_license")
 
+      # String "no" for consent_attested must NOT be coerced to true -> 422
+      post "/api/v1/public/jobs/#{guam_open_job.slug}/applications",
+           params: {
+             applicant_full_name: "Synthetic Applicant",
+             applicant_email: "no-consent@example.test",
+             applicant_phone: "+1 (671) 000-0214",
+             consent_attested: "no",
+             answers: {
+               work_authorized: "yes",
+               preferred_shift: "Day",
+               chauffeur_license: "yes"
+             }
+           },
+           as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body.fetch("details")).to have_key("consent_attested")
+
       # Turnstile failure -> 422
       TurnstileVerifier.custom_verifier = lambda { |**|
         TurnstileVerifier::Result.new(success?: false, error_message: "Human verification failed.")
@@ -772,6 +789,31 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
             as: :json
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["message"]).to include("cannot be changed after applications have been submitted")
+
+      # Cannot delete an application form template while active/open postings still reference it
+      delete "/api/v1/admin/application_form_templates/#{global_template.id}", headers: headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("template_in_use")
+      expect(ApplicationFormTemplate.exists?(global_template.id)).to be(true)
+
+      # Cannot reassign template branch_id when attached job postings belong to another branch
+      patch "/api/v1/admin/application_form_templates/#{global_template.id}",
+            params: { branch_id: saipan.id },
+            headers: headers,
+            as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include("different branch")
+      expect(global_template.reload.branch_id).to be_nil
+
+      # Can delete an unattached template cleanly
+      unused_template = ApplicationFormTemplate.create!(
+        slug: "unused-deletable-template",
+        name: "Unused Template",
+        fields_json: []
+      )
+      delete "/api/v1/admin/application_form_templates/#{unused_template.id}", headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(ApplicationFormTemplate.exists?(unused_template.id)).to be(false)
 
       # Nonexistent branch_id on ApplicationFormTemplate returns 422 (not 500)
       post "/api/v1/admin/application_form_templates",

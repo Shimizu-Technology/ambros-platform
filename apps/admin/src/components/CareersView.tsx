@@ -19,6 +19,7 @@ import type {
   AdminApplicationFormTemplate,
   AdminJobApplication,
   AdminJobApplicationsMeta,
+  AdminJobApplicationUpdateInput,
   AdminJobPosting,
   AdminJobTemplateRef,
   AdminMeResponse,
@@ -657,13 +658,29 @@ export function CareersView({
     setSavingAppId(appId);
     setAppFeedback(null);
     try {
-      const res = await api.updateJobApplication(appId, {
+      const existing = applications.find((a) => a.id === appId);
+      const nextLegalHoldReason = appLegalHoldDraft ? appLegalHoldReasonDraft.trim() || null : null;
+      const existingLegalHoldReason = existing?.legal_hold
+        ? existing.legal_hold_reason?.trim() || null
+        : null;
+      const legalHoldChanged =
+        !existing ||
+        appLegalHoldDraft !== existing.legal_hold ||
+        nextLegalHoldReason !== existingLegalHoldReason;
+
+      const payload: AdminJobApplicationUpdateInput = {
         status: appStatusDraft,
         internal_notes: appNotesDraft.trim() || null,
-        legal_hold: appLegalHoldDraft,
-        legal_hold_reason: appLegalHoldDraft ? appLegalHoldReasonDraft.trim() || null : null,
-      });
+      };
+      if (legalHoldChanged) {
+        payload.legal_hold = appLegalHoldDraft;
+        payload.legal_hold_reason = nextLegalHoldReason;
+      }
+
+      const res = await api.updateJobApplication(appId, payload);
       setApplications((prev) => prev.map((a) => (a.id === appId ? res.job_application : a)));
+      setAppLegalHoldDraft(res.job_application.legal_hold);
+      setAppLegalHoldReasonDraft(res.job_application.legal_hold_reason ?? "");
       setAppFeedback({
         kind: "success",
         message: `Updated ${res.job_application.public_reference} to ${res.job_application.status}.`,

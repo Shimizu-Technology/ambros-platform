@@ -1,93 +1,128 @@
-require "net/http"
 require "json"
-require "uri"
+require "net/http"
 require "openssl"
 require "socket"
+require "uri"
 
 class TurnstileVerifier
-  VERIFY_URI = URI("https://challenges.cloudflare.com/turnstile/v0/siteverify").freeze
+  VERIFY_ENDPOINT = "https://challenges.cloudflare.com/turnstile/v0/siteverify".freeze
+  VERIFY_URI = URI(VERIFY_ENDPOINT).freeze
   NETWORK_ERRORS = [
     Net::OpenTimeout,
     Net::ReadTimeout,
+    Timeout::Error,
     Errno::ECONNREFUSED,
     Errno::ECONNRESET,
     Errno::EHOSTUNREACH,
     Errno::ENETUNREACH,
+    EOFError,
+    Net::HTTPBadResponse,
     OpenSSL::SSL::SSLError,
     IOError,
     SocketError
   ].freeze
 
-  Result = Data.define(:success?, :error_message)
+  class Result
+    attr_reader :success, :code, :message
+
+    def initialize(success: nil, code: nil, message: nil, error_message: nil, **kwargs)
+      raw_success = kwargs.key?(:success?) ? kwargs[:success?] : success
+      @success = raw_success == true
+      @code = code
+      @message = message || error_message
+    end
+
+    def success?
+      @success
+    end
+
+    def error_message
+      @message
+    end
+  end
 
   class << self
     attr_accessor :custom_verifier
 
     def verify(token:, remote_ip: nil, env: ENV)
-      if custom_verifier
+      if custom_verifier.respond_to?(:call)
         return custom_verifier.call(token: token, remote_ip: remote_ip)
       end
 
       secret_key = env["TURNSTILE_SECRET_KEY"].to_s.strip
       if secret_key.empty?
-        if PlatformMode.current(env: env) == "production" || Rails.env.production?
+        if fail_closed_when_unconfigured?(env: env)
           return Result.new(
-            success?: false,
-            error_message: "Human verification is temporarily unavailable. Please try again later."
+            success: false,
+            code: "turnstile_unconfigured",
+            message: "Human verification is temporarily unavailable. Please try again later."
           )
         end
 
-        return Result.new(success?: true, error_message: nil)
+        return Result.new(success: true, code: "turnstile_skipped_non_production", message: nil)
       end
 
       cleaned_token = token.to_s.strip
       if cleaned_token.empty?
         return Result.new(
-          success?: false,
-          error_message: "Please complete the human verification challenge before submitting."
+          success: false,
+          code: "turnstile_token_missing",
+          message: "Please complete the human verification challenge before submitting."
         )
       end
 
       response_body = post_siteverify(secret_key: secret_key, token: cleaned_token, remote_ip: remote_ip)
-      parsed = JSON.parse(response_body)
+      parsed = JSON.parse(response_body.to_s)
 
       if parsed["success"] == true
-        Result.new(success?: true, error_message: nil)
+        Result.new(success: true, code: "verified", message: nil)
       else
         Result.new(
-          success?: false,
-          error_message: "Human verification failed. Please refresh the challenge and try again."
+          success: false,
+          code: "turnstile_verification_failed",
+          message: "Human verification failed. Please refresh the challenge and try again."
         )
       end
     rescue *NETWORK_ERRORS, JSON::ParserError
       Result.new(
-        success?: false,
-        error_message: "Human verification could not be completed right now. Please try again."
+        success: false,
+        code: "turnstile_verification_failed",
+        message: "Human verification could not be completed right now. Please try again."
       )
     rescue StandardError
       Result.new(
-        success?: false,
-        error_message: "Human verification could not be completed right now. Please try again."
+        success: false,
+        code: "turnstile_verification_failed",
+        message: "Human verification could not be completed right now. Please try again."
       )
     end
 
     private
 
+    def fail_closed_when_unconfigured?(env:)
+      PlatformMode.current(env: env) == "production" ||
+        Rails.env.production? ||
+        env["TURNSTILE_ENFORCE"].to_s == "true"
+    end
+
     def post_siteverify(secret_key:, token:, remote_ip:)
       http = Net::HTTP.new(VERIFY_URI.host, VERIFY_URI.port)
-      http.use_ssl = true
-      http.open_timeout = 5
+      http.use_ssl = (VERIFY_URI.scheme == "https")
+      http.open_timeout = 3
       http.read_timeout = 5
 
-      request = Net::HTTP::Post.new(VERIFY_URI)
-      payload = { secret: secret_key, response: token }
-      payload[:remoteip] = remote_ip if remote_ip.present?
-      request.set_form_data(payload)
+      request = Net::HTTP::Post.new(VERIFY_URI.request_uri)
+      form_params = {
+        "secret" => secret_key,
+        "response" => token
+      }
+      form_params["remoteip"] = remote_ip.to_s.strip if remote_ip.present?
+      request.set_form_data(form_params)
 
       response = http.request(request)
-      raise "Turnstile HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
+      raise Net::HTTPBadResponse, "Turnstile HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
 
-      response.body
+      response.body.to_s
     end
   end
 end

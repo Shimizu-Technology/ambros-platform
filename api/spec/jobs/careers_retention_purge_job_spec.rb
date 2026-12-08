@@ -68,4 +68,12 @@ RSpec.describe CareersRetentionPurgeJob do
     expect(audit.metadata_json.to_json).not_to include("Synthetic Applicant")
     expect(audit.metadata_json.to_json).not_to include("applicant-purge@example.test")
   end
+
+  it "rolls back purged deletions atomically when audit recording fails" do
+    expired_app = create_application(retain_until: 2.days.ago)
+    allow(AuditLog).to receive(:record!).and_raise(ActiveRecord::StatementInvalid, "simulated db failure")
+
+    expect { described_class.perform_now }.to raise_error(ActiveRecord::StatementInvalid)
+    expect(JobApplication.exists?(expired_app.id)).to be(true)
+  end
 end

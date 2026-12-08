@@ -38,6 +38,8 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
       - key: CLERK_ISSUER
         sync: false
       - key: CLERK_JWKS_URL

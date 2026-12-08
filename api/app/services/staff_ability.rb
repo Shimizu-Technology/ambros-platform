@@ -119,6 +119,24 @@ class StaffAbility
     managed_branch_ids.include?(branch_id.to_i)
   end
 
+  def manage_all_inquiries?
+    super_admin? || marketing?
+  end
+
+  def manage_inquiries?(branch_id: :any)
+    return true if manage_all_inquiries?
+    return managed_branch_ids.any? if branch_id == :any
+    return false if branch_id.nil?
+
+    managed_branch_ids.include?(branch_id.to_i)
+  end
+
+  def manage_inquiry?(inquiry)
+    return false if inquiry.nil?
+
+    manage_inquiries?(branch_id: inquiry.branch_id)
+  end
+
   def access_jobs_admin?
     super_admin? || hr_manager? || branch_manager?
   end
@@ -184,6 +202,7 @@ class StaffAbility
     sections << "audit_logs" if view_audit_logs?
     sections << "branches" if manage_branches?
     sections << "announcements" if manage_announcements?
+    sections << "inquiries" if manage_inquiries?
     sections << "brands" if manage_brands?
     sections << "history" if manage_history_milestones?
     sections << "events" if manage_events?

@@ -10,6 +10,7 @@ import type {
   AdminCommunityInitiative,
   AdminCuratedEvent,
   AdminHistoryMilestone,
+  AdminInquiry,
   AdminJobApplication,
   AdminJobPosting,
   AdminMediaAsset,
@@ -50,6 +51,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       "audit_logs",
       "branches",
       "announcements",
+      "inquiries",
       "brands",
       "history",
       "events",
@@ -564,6 +566,70 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
         published_at: null,
         closes_at: null,
         sort_order: 0,
+        is_sample: false,
+        created_at: "2026-12-09T00:00:00Z",
+        updated_at: "2026-12-09T00:00:00Z",
+      },
+    })),
+    listInquiries: vi.fn().mockResolvedValue({
+      inquiries: [] as AdminInquiry[],
+      branches: defaultStaffList.branches,
+      assignable_staff: [{ id: 1, full_name: "Synthetic Super Admin" }],
+      can_view_all_branches: true,
+      meta: { page: 1, per_page: 25, total_count: 0, total_pages: 1 },
+      counts: { total: 0, new: 0, assigned: 0, closed: 0, individual_team_requests: 0 },
+    }),
+    getInquiry: vi.fn().mockResolvedValue({
+      inquiry: {
+        id: 1,
+        public_reference: "INQ-20261209-MOCK01",
+        kind: "new_account",
+        kind_label: "Open a Business Account",
+        assigned_team: "sales_accounts",
+        assigned_team_label: "Sales & New Accounts",
+        branch_id: 1,
+        branch_slug: "guam-hq",
+        branch_name: "Guam Headquarters",
+        contact_name: "Synthetic Contact",
+        contact_email: "contact@example.test",
+        contact_phone: null,
+        organization_name: null,
+        message: "Synthetic inquiry message.",
+        details_json: {},
+        attested_21_plus: false,
+        is_individual_team_request: false,
+        status: "new",
+        assigned_to_staff_user_id: null,
+        assigned_to_staff_user_name: null,
+        internal_notes: null,
+        is_sample: false,
+        created_at: "2026-12-09T00:00:00Z",
+        updated_at: "2026-12-09T00:00:00Z",
+      },
+    }),
+    updateInquiry: vi.fn().mockImplementation(async (id, payload) => ({
+      inquiry: {
+        id,
+        public_reference: "INQ-20261209-MOCK01",
+        kind: "new_account",
+        kind_label: "Open a Business Account",
+        assigned_team: "sales_accounts",
+        assigned_team_label: "Sales & New Accounts",
+        branch_id: 1,
+        branch_slug: "guam-hq",
+        branch_name: "Guam Headquarters",
+        contact_name: "Synthetic Contact",
+        contact_email: "contact@example.test",
+        contact_phone: null,
+        organization_name: null,
+        message: "Synthetic inquiry message.",
+        details_json: {},
+        attested_21_plus: false,
+        is_individual_team_request: false,
+        status: payload.status ?? "new",
+        assigned_to_staff_user_id: payload.assigned_to_staff_user_id ?? null,
+        assigned_to_staff_user_name: null,
+        internal_notes: payload.internal_notes ?? null,
         is_sample: false,
         created_at: "2026-12-09T00:00:00Z",
         updated_at: "2026-12-09T00:00:00Z",
@@ -1507,10 +1573,23 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     });
     expect(window.location.search).toContain("tab=applications");
 
-    // Expand application inline below row and toggle legal hold + status
+    // Expand application inline below row and verify status-only save omits unchanged legal_hold
     fireEvent.click(screen.getByRole("button", { name: "Review Application" }));
     expect(screen.getByText(/Are you legally authorized to work in this territory/i)).toBeTruthy();
 
+    fireEvent.change(screen.getByLabelText("Pipeline Status"), {
+      target: { value: "reviewing" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Application Review" }));
+
+    await waitFor(() => {
+      expect(api.updateJobApplication).toHaveBeenCalledWith(100, {
+        status: "reviewing",
+        internal_notes: null,
+      });
+    });
+
+    // Now explicitly toggle legal hold + status and verify legal_hold fields ARE sent
     fireEvent.change(screen.getByLabelText("Pipeline Status"), {
       target: { value: "interview" },
     });
