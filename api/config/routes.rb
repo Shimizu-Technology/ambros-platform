@@ -7,12 +7,16 @@ Rails.application.routes.draw do
 
       namespace :public do
         resource :site_settings, only: %i[show]
+        resources :community_initiatives, only: %i[index]
+        resources :events, only: %i[index show], param: :slug
       end
 
       namespace :admin do
         get :me, to: "me#show"
         resource :site_settings, only: %i[show update]
         resources :media_assets, only: %i[index create update]
+        resources :community_initiatives, only: %i[index create update destroy]
+        resources :curated_events, only: %i[index create update destroy]
 
         resources :staff_users, only: %i[index create update] do
           member do

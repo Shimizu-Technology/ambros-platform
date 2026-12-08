@@ -32,7 +32,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { id: "audit_logs", label: "Audit Logs", icon: ScrollText },
   { id: "branches", label: "Branches", icon: Building2 },
   { id: "brands", label: "Brands", icon: Package },
-  { id: "events", label: "Events", icon: CalendarDays },
+  { id: "events", label: "Community & Events", icon: CalendarDays },
   { id: "careers", label: "Careers", icon: Briefcase },
   { id: "applications", label: "Applications", icon: FileText },
   { id: "promotions", label: "Promotions", icon: Megaphone },

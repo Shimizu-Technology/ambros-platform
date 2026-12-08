@@ -6,7 +6,10 @@ import {
   fetchPublicSiteSettings,
   type PublicSiteSettings,
 } from "./lib/siteSettings";
+import { CommunityPage } from "./pages/CommunityPage";
 import { CurrentGuamBridgePage } from "./pages/CurrentGuamBridgePage";
+import { EventDetailPage } from "./pages/EventDetailPage";
+import { EventsPage } from "./pages/EventsPage";
 import { HomePage } from "./pages/HomePage";
 import {
   AboutStubPage,
@@ -60,8 +63,28 @@ export function AmbrosAppRoutes({
           element={
             <HomePage
               siteSettings={siteSettings}
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
               currentGuamUrlOverride={currentGuamUrlOverride}
               reducedMotionOverride={reducedMotionOverride}
+            />
+          }
+        />
+        <Route
+          path="/community"
+          element={<CommunityPage apiBaseUrl={apiBaseUrl} skipRemoteFetch={skipRemoteFetch} />}
+        />
+        <Route
+          path="/events"
+          element={<EventsPage apiBaseUrl={apiBaseUrl} skipRemoteFetch={skipRemoteFetch} />}
+        />
+        <Route
+          path="/events/:slug"
+          element={
+            <EventDetailPage
+              siteSettings={siteSettings}
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
             />
           }
         />

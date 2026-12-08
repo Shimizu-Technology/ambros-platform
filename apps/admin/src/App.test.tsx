@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { AdminShell, App } from "./App";
 import { AdminApiError, type AdminApiClient } from "./lib/api";
 import type {
+  AdminCommunityInitiative,
+  AdminCuratedEvent,
   AdminMeResponse,
   AdminSiteSettings,
   AuditLogsResponse,
@@ -140,6 +142,46 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     updated_at: "2026-12-08T00:00:00Z",
   };
 
+  const defaultInitiatives: AdminCommunityInitiative[] = [
+    {
+      id: 1,
+      slug: "irecycle-guam",
+      title: "i*recycle Guam School Program",
+      metric_highlight: "11M+ Aluminum Cans Recycled",
+      body: "Island school recycling program.",
+      media_id: null,
+      sort_order: 10,
+      active: true,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    },
+  ];
+
+  const defaultEvents: AdminCuratedEvent[] = [
+    {
+      id: 1,
+      slug: "ambros-wine-soiree",
+      title: "Ambros Annual Wine Soiree",
+      site_scope: "ambros",
+      timezone: "Pacific/Guam",
+      starts_at: "2027-09-12T08:00:00Z",
+      ends_at: null,
+      venue: "Tumon Bay Ballroom",
+      summary: "Fine wine showcase for adults 21+.",
+      rules_pdf_url: null,
+      partner_link_url: null,
+      source_kind: "curated",
+      age_gate_21: true,
+      branch_id: 1,
+      branch_name: "Guam Headquarters",
+      media_id: null,
+      is_sample: false,
+      active: true,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    },
+  ];
+
   return {
     getMe: vi.fn().mockResolvedValue(defaultMe),
     listStaffUsers: vi.fn().mockResolvedValue(defaultStaffList),
@@ -154,6 +196,43 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     updateSiteSettings: vi.fn().mockImplementation(async (payload) => ({
       site_settings: { ...defaultSiteSettings, ...payload },
     })),
+    listCommunityInitiatives: vi.fn().mockResolvedValue({
+      community_initiatives: defaultInitiatives,
+    }),
+    createCommunityInitiative: vi.fn().mockImplementation(async (payload) => ({
+      community_initiative: {
+        ...defaultInitiatives[0],
+        id: 2,
+        ...payload,
+      },
+    })),
+    updateCommunityInitiative: vi.fn().mockImplementation(async (id, payload) => ({
+      community_initiative: {
+        ...defaultInitiatives[0],
+        id,
+        ...payload,
+      },
+    })),
+    deleteCommunityInitiative: vi.fn().mockResolvedValue({ deleted: true, id: 1 }),
+    listCuratedEvents: vi.fn().mockResolvedValue({
+      curated_events: defaultEvents,
+      branches: defaultStaffList.branches,
+    }),
+    createCuratedEvent: vi.fn().mockImplementation(async (payload) => ({
+      curated_event: {
+        ...defaultEvents[0],
+        id: 2,
+        ...payload,
+      },
+    })),
+    updateCuratedEvent: vi.fn().mockImplementation(async (id, payload) => ({
+      curated_event: {
+        ...defaultEvents[0],
+        id,
+        ...payload,
+      },
+    })),
+    deleteCuratedEvent: vi.fn().mockResolvedValue({ deleted: true, id: 1 }),
     ...overrides,
   };
 }
@@ -384,6 +463,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.queryByRole("button", { name: "Staff & Roles" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Site Settings" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Audit Logs" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Community & Events" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Applications" })).toBeNull();
   });
 
@@ -425,6 +505,63 @@ describe("apps/admin Clerk shell & RBAC views", () => {
         }),
       );
       expect(screen.getByText("Site settings saved and recorded in the audit log.")).toBeTruthy();
+    });
+  });
+
+  it("allows super_admin or marketing to manage Community Initiatives and Curated Events", async () => {
+    const api = createMockApi();
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="super-admin@example.test"
+        api={api}
+        onSignOut={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Community & Events" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Community & Events" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("i*recycle Guam School Program")).toBeTruthy();
+    });
+
+    // Create a new Community Initiative
+    fireEvent.click(screen.getByRole("button", { name: /New Initiative/i }));
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "Island Beach Cleanup" },
+    });
+    fireEvent.change(screen.getByLabelText("Slug"), {
+      target: { value: "island-beach-cleanup" },
+    });
+    fireEvent.change(screen.getByLabelText("Description"), {
+      target: { value: "Monthly village beach stewardship drive." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Initiative" }));
+
+    await waitFor(() => {
+      expect(api.createCommunityInitiative).toHaveBeenCalledWith(
+        expect.objectContaining({
+          slug: "island-beach-cleanup",
+          title: "Island Beach Cleanup",
+        }),
+      );
+      expect(screen.getByText("Community initiative created.")).toBeTruthy();
+    });
+
+    // Switch to Curated Events tab and toggle 21+ gate
+    fireEvent.click(screen.getByRole("tab", { name: /Curated Events/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Ambros Annual Wine Soiree")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove 21+ Gate" }));
+    await waitFor(() => {
+      expect(api.updateCuratedEvent).toHaveBeenCalledWith(1, { age_gate_21: false });
     });
   });
 });

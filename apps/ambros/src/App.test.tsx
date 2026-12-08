@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { clearAgeGateCookie, AMBROS_AGE_GATE_CONFIG } from "@ambros/age-gate";
 import { AmbrosAppRoutes } from "./App";
 import { DEFAULT_SITE_SETTINGS, resolveCurrentGuamTarget } from "./lib/siteSettings";
 import { ThenNowSplit } from "./components/ThenNowSplit";
@@ -9,6 +10,11 @@ import { ThenNowSplit } from "./components/ThenNowSplit";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  clearAgeGateCookie({ cookieName: AMBROS_AGE_GATE_CONFIG.cookieName, doc: document });
+  delete document.documentElement.dataset.age;
+  document.getElementById("age-gate")?.remove();
+  document.head.querySelector('meta[property="og:description"]')?.remove();
+  document.head.querySelector('meta[property="og:title"]')?.remove();
 });
 
 function renderAtRoute(
@@ -238,5 +244,114 @@ describe("apps/ambros flagship shell & routes", () => {
     const exploreLink = within(prefooterCard).getByRole("link", { name: /Explore Current Guam/i });
     expect(exploreLink.getAttribute("href")).toBe("https://current.shimizu-technology.com");
     expect(exploreLink.getAttribute("target")).toBe("_blank");
+  });
+
+  it("renders /community openly with zero age gate and shows Community Impact on the homepage", () => {
+    const { unmount } = renderAtRoute("/community");
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
+      /Serving our islands beyond delivery/i,
+    );
+    expect(screen.getByTestId("community-card-irecycle-guam")).toBeTruthy();
+    expect(document.getElementById("age-gate")).toBeNull();
+    unmount();
+
+    renderAtRoute("/");
+    expect(screen.getByTestId("community-card-irecycle-guam")).toBeTruthy();
+    expect(screen.getByTestId("home-event-card-annual-fishing-derby")).toBeTruthy();
+  });
+
+  it("renders /events with horizontal filter chips, text-only 21+ cards with zero imagery, and empty state", async () => {
+    const { unmount } = renderAtRoute("/events");
+
+    const tablist = screen.getByRole("tablist", { name: "Filter community and events" });
+    expect(tablist.hasAttribute("data-scroll-row")).toBe(true);
+
+    // 21+ event card on open listing has 21+ badge and ZERO <img> elements
+    const gatedCard = screen.getByTestId("event-card-ambros-wine-soiree");
+    expect(within(gatedCard).getByTestId("event-badge-21-ambros-wine-soiree")).toBeTruthy();
+    expect(gatedCard.querySelectorAll("img").length).toBe(0);
+
+    // Filter to 21+ Events hides ungated event and community initiatives
+    fireEvent.click(within(tablist).getByRole("tab", { name: "21+ Events" }));
+    expect(screen.queryByTestId("event-card-annual-fishing-derby")).toBeNull();
+    expect(screen.getByTestId("event-card-ambros-wine-soiree")).toBeTruthy();
+    expect(screen.queryByTestId("events-community-card-irecycle-guam")).toBeNull();
+    unmount();
+
+    // Empty state when API returns empty arrays
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes("/site_settings")) {
+          return { ok: true, json: async () => ({ site_settings: DEFAULT_SITE_SETTINGS }) };
+        }
+        if (url.includes("/community_initiatives")) {
+          return { ok: true, json: async () => ({ community_initiatives: [] }) };
+        }
+        return { ok: true, json: async () => ({ events: [] }) };
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/events"]}>
+        <AmbrosAppRoutes apiBaseUrl="https://api.example.test" />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("events-empty-state")).toBeTruthy();
+    });
+  });
+
+  it("renders ungated /events/:slug openly once loaded without keeping the age gate", async () => {
+    renderAtRoute("/events/annual-fishing-derby");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("event-detail-content")).toBeTruthy();
+    });
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
+      /Ambros Annual Fishing Derby/i,
+    );
+    expect(document.getElementById("age-gate")).toBeNull();
+  });
+
+  it("gates 21+ /events/:slug behind @ambros/age-gate until verified and sets 21+ OG metadata", async () => {
+    renderAtRoute("/events/ambros-wine-soiree");
+
+    // Starts gated: event content is NOT in DOM and #age-gate overlay is mounted
+    await waitFor(() => {
+      expect(document.getElementById("age-gate")).toBeTruthy();
+    });
+    expect(screen.queryByTestId("event-detail-content")).toBeNull();
+    expect(screen.getByTestId("event-detail-gated-placeholder")).toBeTruthy();
+
+    // OG description includes "21+ · Enjoy responsibly" and ends with "21+ only."
+    await waitFor(() => {
+      const ogDesc = document.head
+        .querySelector('meta[property="og:description"]')
+        ?.getAttribute("content");
+      expect(ogDesc).toContain("21+ · Enjoy responsibly");
+      expect(ogDesc).toMatch(/21\+ only\.$/);
+    });
+
+    // Submit a valid 21+ DOB through the shared #age-gate form
+    const monthInput = document.getElementById("ag-month") as HTMLInputElement;
+    const dayInput = document.getElementById("ag-day") as HTMLInputElement;
+    const yearInput = document.getElementById("ag-year") as HTMLInputElement;
+    const form = document.getElementById("ag-form") as HTMLFormElement;
+
+    fireEvent.input(monthInput, { target: { value: "05" } });
+    fireEvent.input(dayInput, { target: { value: "15" } });
+    fireEvent.input(yearInput, { target: { value: "1990" } });
+    fireEvent.submit(form);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("event-detail-content")).toBeTruthy();
+    });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
+      /Ambros Annual Wine Soiree/i,
+    );
   });
 });
