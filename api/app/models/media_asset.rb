@@ -1,7 +1,12 @@
+require "uri"
+
 class MediaAsset < ApplicationRecord
   LICENSE_STATUSES = %w[placeholder needs_rights licensed ambros_official].freeze
   UNSERVEABLE_PRODUCTION_LICENSE_STATUSES = %w[placeholder needs_rights].freeze
   USAGE_SCOPES = %w[open_corporate gated_alcohol archival_corporate current_guam].freeze
+  OPEN_CORPORATE_HERO_SCOPES = %w[open_corporate archival_corporate].freeze
+  DEV_FALLBACK_MEDIA_HOSTS = %w[media.shimizu-technology.com media.ambrosguam.com].freeze
+  DEV_FALLBACK_S3_HOST_REGEX = /\A[a-z0-9][a-z0-9.-]*\.s3\.ap-southeast-1\.amazonaws\.com\z/
 
   before_validation :normalize_fields
 
@@ -12,8 +17,13 @@ class MediaAsset < ApplicationRecord
   validates :depicts_alcohol_or_tobacco, inclusion: { in: [ true, false ] }
   validates :needs_supplier_clearance, inclusion: { in: [ true, false ] }
 
+  validate :validate_public_url, if: -> { public_url.present? }
   validate :refuse_alcohol_or_tobacco_in_open_corporate
   validate :refuse_invalidating_attached_open_hero_slots, on: :update
+
+  def open_corporate_hero_eligible?
+    OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope) && !depicts_alcohol_or_tobacco?
+  end
 
   def serveable_in_current_mode?(mode: PlatformMode.current)
     return true unless mode.to_s == "production"
@@ -30,8 +40,9 @@ class MediaAsset < ApplicationRecord
     "#{cdn_base.chomp('/')}/#{object_key.delete_prefix('/')}"
   end
 
-  def public_payload(mode: PlatformMode.current)
+  def public_payload(mode: PlatformMode.current, for_open_corporate: false)
     return nil unless serveable_in_current_mode?(mode: mode)
+    return nil if for_open_corporate && !open_corporate_hero_eligible?
 
     {
       id: id,
@@ -53,6 +64,51 @@ class MediaAsset < ApplicationRecord
     self.usage_scope = usage_scope.to_s.strip if usage_scope.present?
   end
 
+  def validate_public_url
+    uri = URI.parse(public_url)
+    unless uri.is_a?(URI::HTTPS) && uri.host.present?
+      errors.add(:public_url, "must be a valid https:// URL")
+      return
+    end
+
+    return if allowed_media_host?(uri.host.downcase)
+
+    errors.add(:public_url, "host must be a configured media host")
+  rescue URI::InvalidURIError
+    errors.add(:public_url, "must be a valid https:// URL")
+  end
+
+  def allowed_media_host?(host)
+    configured = configured_media_hosts
+    return configured.include?(host) if configured.any?
+    return false if Rails.env.production?
+
+    DEV_FALLBACK_MEDIA_HOSTS.include?(host) || host.match?(DEV_FALLBACK_S3_HOST_REGEX)
+  end
+
+  def configured_media_hosts
+    hosts = []
+
+    cdn_base = ENV["MEDIA_CDN_BASE_URL"].to_s.strip
+    if cdn_base.present?
+      begin
+        cdn_uri = URI.parse(cdn_base)
+        hosts << cdn_uri.host.downcase if cdn_uri.respond_to?(:host) && cdn_uri.host.present?
+      rescue URI::InvalidURIError
+        # Ignore malformed env var
+      end
+    end
+
+    bucket = ENV["AWS_S3_MEDIA_BUCKET"].to_s.strip
+    if bucket.present?
+      region = ENV.fetch("AWS_REGION", "ap-southeast-1").to_s.strip.presence || "ap-southeast-1"
+      hosts << "#{bucket}.s3.#{region}.amazonaws.com".downcase
+      hosts << "#{bucket}.s3.amazonaws.com".downcase
+    end
+
+    hosts.uniq
+  end
+
   def refuse_alcohol_or_tobacco_in_open_corporate
     return unless depicts_alcohol_or_tobacco? && usage_scope == "open_corporate"
 
@@ -64,6 +120,10 @@ class MediaAsset < ApplicationRecord
 
     attached_to_hero = SiteSetting.where(hero_then_media_id: id).or(SiteSetting.where(hero_now_media_id: id)).exists?
     return unless attached_to_hero
+
+    unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
+      errors.add(:usage_scope, "cannot be changed to a non-open scope while attached to an open corporate hero slot")
+    end
 
     if depicts_alcohol_or_tobacco?
       errors.add(:depicts_alcohol_or_tobacco, "cannot be set to true while attached to an open corporate hero slot")

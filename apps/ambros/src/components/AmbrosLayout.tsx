@@ -74,16 +74,24 @@ export function AmbrosLayout({
     setResetFeedback(true);
   };
 
-  const renderCurrentGuamLink = (className: string, onClick?: () => void) => {
+  const renderCurrentGuamLink = (
+    className: string,
+    options: { onClick?: () => void; testId?: string; compact?: boolean } = {},
+  ) => {
+    const { onClick, testId, compact = false } = options;
     const content = (
       <>
         <span
-          className="h-2 w-2 shrink-0 rounded-full"
+          className={`${compact ? "h-1.5 w-1.5" : "h-2 w-2"} shrink-0 rounded-full`}
           style={{ backgroundColor: CURRENT_GUAM_PALETTE.teal }}
           aria-hidden="true"
         />
         <span>Current Guam</span>
-        <span className="rounded-[2px] bg-[#121212] px-1.5 py-0.5 text-[11px] font-semibold leading-none tracking-[0.08em] text-white">
+        <span
+          className={`rounded-[2px] bg-[#121212] font-semibold leading-none tracking-[0.08em] text-white ${
+            compact ? "px-1 py-0.5 text-[10px]" : "px-1.5 py-0.5 text-[11px]"
+          }`}
+        >
           21+
         </span>
         <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -98,6 +106,7 @@ export function AmbrosLayout({
           rel="noopener noreferrer"
           className={className}
           onClick={onClick}
+          data-testid={testId}
         >
           {content}
         </a>
@@ -105,7 +114,7 @@ export function AmbrosLayout({
     }
 
     return (
-      <Link to={currentGuam.href} className={className} onClick={onClick}>
+      <Link to={currentGuam.href} className={className} onClick={onClick} data-testid={testId}>
         {content}
       </Link>
     );
@@ -148,14 +157,14 @@ export function AmbrosLayout({
         className="sticky top-0 z-40 border-b bg-white"
         style={{ borderColor: "var(--ambros-hairline)" }}
       >
-        <div className="ambros-wrap flex h-[68px] items-center gap-5">
+        <div className="ambros-wrap flex h-[68px] items-center gap-2 sm:gap-5">
           <Link
             to="/"
-            className="flex shrink-0 items-center gap-3 text-left no-underline"
+            className="flex shrink-0 items-center gap-2 sm:gap-3 text-left no-underline"
             aria-label="Ambros Inc. home"
           >
-            <AmbrosCrestMark className="h-11 w-12 shrink-0" />
-            <span className="ambros-display block text-[15px] font-semibold uppercase leading-[1.1] tracking-[0.14em] text-[#121212]">
+            <AmbrosCrestMark className="h-9 w-10 sm:h-11 sm:w-12 shrink-0" />
+            <span className="ambros-display block whitespace-nowrap text-[14px] sm:text-[15px] font-semibold uppercase leading-[1.1] tracking-[0.1em] sm:tracking-[0.14em] text-[#121212]">
               Ambros Inc.
               <span className="hidden sm:block text-[11.5px] font-medium tracking-[0.16em] text-[#5f5c57]">
                 Generations Serving Oceania
@@ -194,18 +203,24 @@ export function AmbrosLayout({
             </Link>
           </nav>
 
-          {/* Single mobile menu toggle (< 1000px, 44x44px touch target, UI-04) */}
-          <button
-            ref={menuButtonRef}
-            type="button"
-            onClick={() => setMenuOpen(true)}
-            aria-label="Open navigation menu"
-            aria-expanded={menuOpen}
-            aria-controls="ambros-mobile-menu"
-            className="ambros-press ml-auto inline-flex min-[1000px]:hidden h-11 w-11 items-center justify-center rounded-[2px] border border-[#121212]/25 bg-white text-[#121212]"
-          >
-            <Menu className="h-5 w-5" aria-hidden="true" />
-          </button>
+          {/* Mobile sticky controls (< 1000px): visible Current Guam 21+ pill + single nav toggle (UX-01, UI-04) */}
+          <div className="ml-auto flex min-[1000px]:hidden shrink-0 items-center gap-1.5 sm:gap-2">
+            {renderCurrentGuamLink(
+              "ambros-display ambros-pill-cg inline-flex h-10 shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-[2px] border border-[#121212]/25 bg-[#f6f5f2] px-2 sm:px-2.5 text-[12px] sm:text-[13px] font-semibold uppercase tracking-[0.06em] sm:tracking-[0.08em] text-[#121212] no-underline",
+              { testId: "mobile-header-current-guam", compact: true },
+            )}
+            <button
+              ref={menuButtonRef}
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open navigation menu"
+              aria-expanded={menuOpen}
+              aria-controls="ambros-mobile-menu"
+              className="ambros-press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[2px] border border-[#121212]/25 bg-white text-[#121212]"
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -250,7 +265,7 @@ export function AmbrosLayout({
             <div className="mt-6 space-y-3">
               {renderCurrentGuamLink(
                 "ambros-display inline-flex h-[50px] w-full items-center justify-center gap-2 rounded-[2px] border border-white/30 bg-white/10 px-4 text-[15px] font-semibold uppercase tracking-[0.12em] text-white no-underline",
-                () => setMenuOpen(false),
+                { onClick: () => setMenuOpen(false) },
               )}
               <Link
                 to="/contact?door=new_account"
@@ -432,7 +447,7 @@ export function AmbrosLayout({
                   type="button"
                   data-ag-reset
                   onClick={handlePreviewAgeGateReset}
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-white underline underline-offset-4 opacity-90 hover:opacity-100"
+                  className="inline-flex min-w-[140px] justify-center cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-white underline underline-offset-4 opacity-90 hover:opacity-100"
                 >
                   {resetFeedback ? "Age gate cleared" : "Reset age gate"}
                 </button>

@@ -60,14 +60,19 @@ export function CurrentGuamBridgePage({ siteSettings }: CurrentGuamBridgePagePro
             </div>
 
             <div className="space-y-3">
-              <p
-                className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
-                style={{ color: "var(--ambros-crimson)" }}
-              >
-                Phase 1 Preview Bridge · Adults 21+
-              </p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <p
+                  className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
+                  style={{ color: "var(--ambros-crimson)" }}
+                >
+                  21+ · Enjoy Responsibly
+                </p>
+                <span className="ambros-display inline-flex items-center rounded-[2px] bg-[#121212] px-2.5 py-0.5 text-[12px] font-semibold uppercase tracking-[0.14em] text-white">
+                  Coming Soon
+                </span>
+              </div>
               <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,3.8rem)] font-bold uppercase leading-[0.94] text-[#121212]">
-                Current Guam is launching in Phase 2
+                Current Guam is coming soon
                 <span style={{ color: "var(--ambros-crimson)" }}>.</span>
               </h1>
               <p className="m-0 max-w-[62ch] text-[17px] leading-[1.6] text-[#45433f]">

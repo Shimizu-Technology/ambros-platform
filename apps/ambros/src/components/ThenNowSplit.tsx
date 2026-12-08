@@ -232,12 +232,12 @@ export function ThenNowSplit({
           {nowLabel}
         </span>
 
-        {/* Divider line + accessible keyboard slider knob */}
+        {/* Divider line + accessible keyboard slider knob (composite-only transform) */}
         <div
-          className="pointer-events-none absolute inset-y-0 w-0"
+          className="pointer-events-none absolute inset-0"
           style={{
-            left: `${percent}%`,
-            transition: isSnapping ? "left 300ms var(--motion-ease)" : "none",
+            transform: `translateX(${percent}%)`,
+            transition: isSnapping ? "transform 300ms var(--motion-ease)" : "none",
           }}
         >
           <span className="absolute inset-y-0 -left-px w-0.5 bg-white" aria-hidden="true" />

@@ -37,7 +37,7 @@ export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   hero_now_media: null,
   responsible_drinking_notice: "21+ · Enjoy responsibly",
   current_guam_bridge_copy:
-    "Current Guam is Ambros Inc.'s consumer guide to island events, giveaways, and 12-pack rewards across Guam. The full Current Guam mobile experience launches in Phase 2.",
+    "Current Guam — Guam's 21+ guide to weekly events, promotions, and 12-pack rewards — is coming soon.",
   terms_markdown: [
     "# Terms of Use",
     "",
@@ -73,13 +73,27 @@ export function getPublicApiBaseUrl(): string {
   return "";
 }
 
-export function resolveCurrentGuamTarget(overrideUrl?: string | null): {
+const UNGATED_CURRENT_GUAM_HOSTS = new Set(["currentguam.com", "www.currentguam.com"]);
+
+export function resolveCurrentGuamTarget(
+  overrideUrl?: string | null,
+  platformMode: string = import.meta.env.VITE_PLATFORM_MODE ?? "",
+): {
   href: string;
   isExternal: boolean;
 } {
   const configured = (overrideUrl ?? import.meta.env.VITE_CURRENT_GUAM_URL ?? "").trim();
   if (configured.length > 0 && /^https?:\/\//i.test(configured)) {
-    return { href: configured, isExternal: true };
+    try {
+      const parsed = new URL(configured);
+      const hostname = parsed.hostname.toLowerCase();
+      if (UNGATED_CURRENT_GUAM_HOSTS.has(hostname) && platformMode.trim() !== "production") {
+        return { href: "/current-guam", isExternal: false };
+      }
+      return { href: configured, isExternal: true };
+    } catch {
+      return { href: "/current-guam", isExternal: false };
+    }
   }
   return { href: "/current-guam", isExternal: false };
 }

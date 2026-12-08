@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AmbrosAppRoutes } from "./App";
-import { DEFAULT_SITE_SETTINGS } from "./lib/siteSettings";
+import { DEFAULT_SITE_SETTINGS, resolveCurrentGuamTarget } from "./lib/siteSettings";
 import { ThenNowSplit } from "./components/ThenNowSplit";
 
 afterEach(() => {
@@ -149,13 +149,55 @@ describe("apps/ambros flagship shell & routes", () => {
 
     unmount();
 
-    // Render /current-guam Phase 1 bridge route
+    // Render /current-guam bridge route (customer-facing copy, no internal phase jargon)
     renderAtRoute("/current-guam");
     const bridge = screen.getByTestId("current-guam-bridge-page");
     expect(bridge.querySelectorAll("img").length).toBe(0);
     expect(within(bridge).getByRole("img", { name: "Current GUAM wordmark" })).toBeTruthy();
     expect(within(bridge).getByText("21+ · Enjoy responsibly")).toBeTruthy();
+    expect(within(bridge).getByText("Coming Soon")).toBeTruthy();
+    expect(bridge.textContent).not.toMatch(/Phase\s+[12]/i);
     expect(within(bridge).getByRole("link", { name: /Back to Ambros Inc\./i })).toBeTruthy();
+  });
+
+  it("renders a mobile-visible Current Guam (21+) link in the sticky header outside the closed drawer (UX-01, UI-04)", () => {
+    renderAtRoute("/");
+
+    // Drawer is closed by default
+    expect(screen.queryByRole("dialog", { name: "Mobile navigation" })).toBeNull();
+
+    const header = screen.getByRole("banner");
+    const mobileCurrentGuamLink = within(header).getByTestId("mobile-header-current-guam");
+    expect(mobileCurrentGuamLink.tagName).toBe("A");
+    expect(mobileCurrentGuamLink.getAttribute("href")).toBe("/current-guam");
+    expect(mobileCurrentGuamLink.textContent).toMatch(/Current Guam/i);
+    expect(mobileCurrentGuamLink.textContent).toContain("21+");
+
+    // Still strictly ONE mobile navigation toggle button (UI-04)
+    expect(within(header).getAllByRole("button", { name: "Open navigation menu" })).toHaveLength(1);
+  });
+
+  it("refuses un-gated currentguam.com targets unless VITE_PLATFORM_MODE is production", () => {
+    expect(resolveCurrentGuamTarget("https://currentguam.com", "preview")).toEqual({
+      href: "/current-guam",
+      isExternal: false,
+    });
+    expect(resolveCurrentGuamTarget("https://www.currentguam.com/events", "")).toEqual({
+      href: "/current-guam",
+      isExternal: false,
+    });
+    expect(resolveCurrentGuamTarget("https://currentguam.com", "production")).toEqual({
+      href: "https://currentguam.com",
+      isExternal: true,
+    });
+    expect(resolveCurrentGuamTarget("https://www.currentguam.com", "production")).toEqual({
+      href: "https://www.currentguam.com",
+      isExternal: true,
+    });
+    expect(resolveCurrentGuamTarget("https://current.shimizu-technology.com", "preview")).toEqual({
+      href: "https://current.shimizu-technology.com",
+      isExternal: true,
+    });
   });
 
   it("provides a single mobile menu toggle (UI-04) with drawer open/Escape close and resolves all route stubs cleanly", () => {

@@ -370,5 +370,120 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
             headers: sa_headers
       expect(response).to have_http_status(:ok)
     end
+
+    it "validates public_url to require https:// and an allowed media host (422 on invalid or untrusted URLs)" do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("MEDIA_CDN_BASE_URL").and_return("https://media.ambrosguam.com")
+      allow(ENV).to receive(:[]).with("AWS_S3_MEDIA_BUCKET").and_return(nil)
+
+      [
+        "http://media.ambrosguam.com/corporate/insecure.webp",
+        "javascript:alert(1)",
+        "data:image/svg+xml,<svg/>",
+        "not a valid url",
+        "https://untrusted.example.com/pixel.png"
+      ].each_with_index do |bad_url, idx|
+        post "/api/v1/admin/media_assets",
+             params: {
+               object_key: "corporate/bad-url-#{idx}.webp",
+               public_url: bad_url,
+               alt_text: "Invalid URL asset",
+               license_status: "ambros_official",
+               usage_scope: "open_corporate"
+             },
+             as: :json,
+             headers: sa_headers
+
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+
+      post "/api/v1/admin/media_assets",
+           params: {
+             object_key: "corporate/valid-url.webp",
+             public_url: "https://media.ambrosguam.com/corporate/valid-url.webp",
+             alt_text: "Valid CDN URL asset",
+             license_status: "ambros_official",
+             usage_scope: "open_corporate"
+           },
+           as: :json,
+           headers: sa_headers
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body.dig("media_asset", "public_url")).to eq("https://media.ambrosguam.com/corporate/valid-url.webp")
+    end
+
+    it "refuses attaching gated_alcohol or current_guam assets to hero slots and strips out-of-band alcohol/gated writes from public settings" do
+      gated_asset = MediaAsset.create!(
+        object_key: "gated/non-alcohol-gated.webp",
+        alt_text: "Gated scope asset",
+        license_status: "ambros_official",
+        usage_scope: "gated_alcohol",
+        depicts_alcohol_or_tobacco: false,
+        needs_supplier_clearance: false
+      )
+      current_guam_asset = MediaAsset.create!(
+        object_key: "cg/event-banner.webp",
+        alt_text: "Current Guam event banner",
+        license_status: "ambros_official",
+        usage_scope: "current_guam",
+        depicts_alcohol_or_tobacco: false,
+        needs_supplier_clearance: false
+      )
+
+      [ gated_asset, current_guam_asset ].each do |blocked_scope_asset|
+        patch "/api/v1/admin/site_settings",
+              params: { hero_then_media_id: blocked_scope_asset.id },
+              as: :json,
+              headers: sa_headers
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["message"]).to include("usage_scope")
+      end
+
+      clean_hero_asset = MediaAsset.create!(
+        object_key: "corporate/clean-hero-defense.webp",
+        alt_text: "Clean corporate warehouse",
+        license_status: "ambros_official",
+        usage_scope: "archival_corporate",
+        depicts_alcohol_or_tobacco: false,
+        needs_supplier_clearance: false
+      )
+
+      patch "/api/v1/admin/site_settings",
+            params: { hero_then_media_id: clean_hero_asset.id },
+            as: :json,
+            headers: sa_headers
+      expect(response).to have_http_status(:ok)
+
+      # Simulate an out-of-band DB write bypassing ActiveRecord validations
+      clean_hero_asset.update_column(:depicts_alcohol_or_tobacco, true)
+
+      get "/api/v1/public/site_settings"
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("site_settings", "hero_then_media")).to be_nil
+    end
+
+    it "refuses flipping an already-attached archival_corporate hero asset to depicts_alcohol_or_tobacco=true (422)" do
+      archival_asset = MediaAsset.create!(
+        object_key: "corporate/archival-1960s-clean.webp",
+        alt_text: "1960s Tamuning warehouse exterior",
+        license_status: "ambros_official",
+        usage_scope: "archival_corporate",
+        depicts_alcohol_or_tobacco: false,
+        needs_supplier_clearance: false
+      )
+
+      patch "/api/v1/admin/site_settings",
+            params: { hero_then_media_id: archival_asset.id },
+            as: :json,
+            headers: sa_headers
+      expect(response).to have_http_status(:ok)
+
+      patch "/api/v1/admin/media_assets/#{archival_asset.id}",
+            params: { depicts_alcohol_or_tobacco: true },
+            as: :json,
+            headers: sa_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include("open corporate hero slot")
+    end
   end
 end

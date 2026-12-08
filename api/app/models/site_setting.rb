@@ -8,7 +8,7 @@ class SiteSetting < ApplicationRecord
     hero_then_label: "Tamuning · 1960s",
     hero_now_label: "Harmon · Today",
     responsible_drinking_notice: "21+ · Enjoy responsibly",
-    current_guam_bridge_copy: "Current Guam is Ambros Inc.'s consumer guide to island events, giveaways, and 12-pack rewards across Guam. The full Current Guam mobile experience launches in Phase 2.",
+    current_guam_bridge_copy: "Current Guam — Guam's 21+ guide to weekly events, promotions, and 12-pack rewards — is coming soon.",
     terms_markdown: <<~MARKDOWN.strip,
       # Terms of Use
 
@@ -83,6 +83,10 @@ class SiteSetting < ApplicationRecord
     if media_asset.nil?
       errors.add(attribute_name, "must reference an existing media asset")
       return
+    end
+
+    unless MediaAsset::OPEN_CORPORATE_HERO_SCOPES.include?(media_asset.usage_scope)
+      errors.add(attribute_name, "must use open_corporate or archival_corporate usage_scope on an open corporate hero slot")
     end
 
     if media_asset.depicts_alcohol_or_tobacco?

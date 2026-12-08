@@ -417,7 +417,7 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60 transition-transform duration-150 active:scale-[0.97]"
+              className="inline-flex min-h-11 min-w-[180px] items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60 transition-transform duration-150 active:scale-[0.97]"
               style={{ backgroundColor: "var(--ambros-crimson)" }}
             >
               <Save className="h-4 w-4" aria-hidden="true" />
