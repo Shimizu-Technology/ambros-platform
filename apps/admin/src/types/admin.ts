@@ -368,6 +368,101 @@ export interface AdminCuratedEventsResponse {
   branches: BranchRef[];
 }
 
+export type BrandDivisionSlug =
+  "beer" | "wine" | "liquor" | "non-alcoholic" | "sweets-snacks" | "tobacco" | "specialty-other";
+
+export interface AdminBrandCategory {
+  id: number;
+  slug: BrandDivisionSlug;
+  name: string;
+  description: string | null;
+  regulated_category: boolean;
+  sort_order: number;
+  active: boolean;
+  brand_count?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface AdminBrandMediaRef {
+  id: number;
+  object_key: string;
+  url: string | null;
+  alt_text: string;
+  license_status: MediaLicenseStatus;
+  usage_scope: MediaUsageScope;
+  depicts_alcohol_or_tobacco: boolean;
+}
+
+export interface AdminBrand {
+  id: number;
+  brand_category_id: number;
+  category_slug: BrandDivisionSlug;
+  category_name: string;
+  regulated_category: boolean;
+  slug: string;
+  name: string;
+  supplier_name: string | null;
+  brand_family_id: string | null;
+  summary: string | null;
+  tasting_notes: string | null;
+  age_gate_21: boolean;
+  is_tobacco_corporate_only: boolean;
+  logo_media_asset_id: number | null;
+  logo_media: AdminBrandMediaRef | null;
+  hero_media_asset_id: number | null;
+  hero_media: AdminBrandMediaRef | null;
+  new_until: string | null;
+  is_new_arrival: boolean;
+  territory_slugs: string[];
+  service_market_ids: number[];
+  external_url: string | null;
+  featured: boolean;
+  sort_order: number;
+  active: boolean;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminBrandInput {
+  brand_category_id?: number;
+  slug?: string;
+  name?: string;
+  supplier_name?: string | null;
+  brand_family_id?: string | null;
+  summary?: string | null;
+  tasting_notes?: string | null;
+  age_gate_21?: boolean;
+  is_tobacco_corporate_only?: boolean;
+  logo_media_asset_id?: number | null;
+  hero_media_asset_id?: number | null;
+  new_until?: string | null;
+  territory_slugs?: string[];
+  service_market_ids?: number[];
+  external_url?: string | null;
+  featured?: boolean;
+  sort_order?: number;
+  active?: boolean;
+  age_gate_override_reason?: string;
+}
+
+export interface AdminBrandsServiceMarketRef {
+  id: number;
+  slug: string;
+  name: string;
+  region_group: "fsm" | "marshall_islands";
+}
+
+export interface AdminBrandsResponse {
+  brands: AdminBrand[];
+  brand_categories: AdminBrandCategory[];
+  branches: BranchRef[];
+  service_markets: AdminBrandsServiceMarketRef[];
+  can_override_age_gate: boolean;
+  guam_date: string;
+}
+
 export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   super_admin: "Super Admin",
   hr_manager: "HR Manager",

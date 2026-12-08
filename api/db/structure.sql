@@ -212,6 +212,98 @@ ALTER SEQUENCE public.branches_id_seq OWNED BY public.branches.id;
 
 
 --
+-- Name: brand_categories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.brand_categories (
+    id bigint NOT NULL,
+    slug character varying NOT NULL,
+    name character varying NOT NULL,
+    description text,
+    regulated_category boolean DEFAULT true NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT brand_categories_non_negative_sort_order CHECK ((sort_order >= 0)),
+    CONSTRAINT brand_categories_regulated_slugs_locked CHECK ((((slug)::text <> ALL (ARRAY[('beer'::character varying)::text, ('wine'::character varying)::text, ('liquor'::character varying)::text, ('tobacco'::character varying)::text])) OR (regulated_category = true))),
+    CONSTRAINT brand_categories_valid_slug CHECK (((slug)::text = ANY (ARRAY[('beer'::character varying)::text, ('wine'::character varying)::text, ('liquor'::character varying)::text, ('non-alcoholic'::character varying)::text, ('sweets-snacks'::character varying)::text, ('tobacco'::character varying)::text, ('specialty-other'::character varying)::text])))
+);
+
+
+--
+-- Name: brand_categories_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.brand_categories_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: brand_categories_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.brand_categories_id_seq OWNED BY public.brand_categories.id;
+
+
+--
+-- Name: brands; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.brands (
+    id bigint NOT NULL,
+    brand_category_id bigint NOT NULL,
+    slug character varying NOT NULL,
+    name character varying NOT NULL,
+    supplier_name character varying,
+    brand_family_id character varying,
+    summary text,
+    tasting_notes text,
+    age_gate_21 boolean DEFAULT true NOT NULL,
+    is_tobacco_corporate_only boolean DEFAULT false NOT NULL,
+    logo_media_asset_id bigint,
+    hero_media_asset_id bigint,
+    new_until date,
+    territory_slugs jsonb DEFAULT '[]'::jsonb NOT NULL,
+    service_market_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
+    external_url character varying,
+    featured boolean DEFAULT false NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    is_sample boolean DEFAULT false NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT brands_non_negative_sort_order CHECK ((sort_order >= 0)),
+    CONSTRAINT brands_service_market_ids_is_array CHECK ((jsonb_typeof(service_market_ids) = 'array'::text)),
+    CONSTRAINT brands_territory_slugs_is_array CHECK ((jsonb_typeof(territory_slugs) = 'array'::text)),
+    CONSTRAINT brands_tobacco_corporate_compliance CHECK (((NOT is_tobacco_corporate_only) OR ((age_gate_21 = true) AND (logo_media_asset_id IS NULL) AND (hero_media_asset_id IS NULL))))
+);
+
+
+--
+-- Name: brands_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.brands_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: brands_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.brands_id_seq OWNED BY public.brands.id;
+
+
+--
 -- Name: community_initiatives; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -637,6 +729,20 @@ ALTER TABLE ONLY public.branches ALTER COLUMN id SET DEFAULT nextval('public.bra
 
 
 --
+-- Name: brand_categories id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.brand_categories ALTER COLUMN id SET DEFAULT nextval('public.brand_categories_id_seq'::regclass);
+
+
+--
+-- Name: brands id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.brands ALTER COLUMN id SET DEFAULT nextval('public.brands_id_seq'::regclass);
+
+
+--
 -- Name: community_initiatives id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -736,6 +842,22 @@ ALTER TABLE ONLY public.audit_logs
 
 ALTER TABLE ONLY public.branches
     ADD CONSTRAINT branches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: brand_categories brand_categories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.brand_categories
+    ADD CONSTRAINT brand_categories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: brands brands_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.brands
+    ADD CONSTRAINT brands_pkey PRIMARY KEY (id);
 
 
 --
@@ -901,6 +1023,69 @@ CREATE INDEX index_branches_on_hero_media_id ON public.branches USING btree (her
 --
 
 CREATE UNIQUE INDEX index_branches_on_slug ON public.branches USING btree (slug);
+
+
+--
+-- Name: index_brand_categories_on_active_sort_order_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_brand_categories_on_active_sort_order_id ON public.brand_categories USING btree (active, sort_order, id);
+
+
+--
+-- Name: index_brand_categories_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_brand_categories_on_slug ON public.brand_categories USING btree (slug);
+
+
+--
+-- Name: index_brands_on_active_category_sort; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_brands_on_active_category_sort ON public.brands USING btree (active, brand_category_id, sort_order, id);
+
+
+--
+-- Name: index_brands_on_active_new_until; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_brands_on_active_new_until ON public.brands USING btree (active, new_until);
+
+
+--
+-- Name: index_brands_on_brand_category_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_brands_on_brand_category_id ON public.brands USING btree (brand_category_id);
+
+
+--
+-- Name: index_brands_on_hero_media_asset_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_brands_on_hero_media_asset_id ON public.brands USING btree (hero_media_asset_id);
+
+
+--
+-- Name: index_brands_on_logo_media_asset_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_brands_on_logo_media_asset_id ON public.brands USING btree (logo_media_asset_id);
+
+
+--
+-- Name: index_brands_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_brands_on_slug ON public.brands USING btree (slug);
+
+
+--
+-- Name: index_brands_on_tobacco_corporate_only; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_brands_on_tobacco_corporate_only ON public.brands USING btree (is_tobacco_corporate_only);
 
 
 --
@@ -1189,11 +1374,27 @@ ALTER TABLE ONLY public.site_settings
 
 
 --
+-- Name: brands fk_rails_6f7eca8d95; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.brands
+    ADD CONSTRAINT fk_rails_6f7eca8d95 FOREIGN KEY (hero_media_asset_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
 -- Name: community_initiatives fk_rails_763e140f50; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.community_initiatives
     ADD CONSTRAINT fk_rails_763e140f50 FOREIGN KEY (media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: brands fk_rails_8bbe364243; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.brands
+    ADD CONSTRAINT fk_rails_8bbe364243 FOREIGN KEY (brand_category_id) REFERENCES public.brand_categories(id) ON DELETE RESTRICT;
 
 
 --
@@ -1245,6 +1446,14 @@ ALTER TABLE ONLY public.service_markets
 
 
 --
+-- Name: brands fk_rails_df2ce9f173; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.brands
+    ADD CONSTRAINT fk_rails_df2ce9f173 FOREIGN KEY (logo_media_asset_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
 -- Name: curated_events fk_rails_e1a22fd9d3; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1267,6 +1476,7 @@ ALTER TABLE ONLY public.staff_role_assignments
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261209000006'),
 ('20261209000005'),
 ('20261209000004'),
 ('20261209000003'),

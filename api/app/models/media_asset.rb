@@ -136,7 +136,10 @@ class MediaAsset < ApplicationRecord
                                .exists?
     attached_to_history = HistoryMilestone.where(media_id: id).exists?
     attached_to_open_content = CommunityInitiative.where(media_id: id).exists? ||
-                               CuratedEvent.where(media_id: id, age_gate_21: false).exists?
+                               CuratedEvent.where(media_id: id, age_gate_21: false).exists? ||
+                               Brand.where(age_gate_21: false)
+                                    .where("logo_media_asset_id = :id OR hero_media_asset_id = :id", id: id)
+                                    .exists?
 
     if attached_to_hero || attached_to_branch || attached_to_history || attached_to_open_content
       slot_label =
@@ -147,7 +150,7 @@ class MediaAsset < ApplicationRecord
         elsif attached_to_history
           "an open corporate history milestone"
         else
-          "an open community or event slot"
+          "an open community, event, or brand slot"
         end
 
       unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
@@ -164,8 +167,10 @@ class MediaAsset < ApplicationRecord
       return
     end
 
-    return unless CuratedEvent.where(media_id: id).exists? && !serveable_in_current_mode?
+    attached_to_gated_content = CuratedEvent.where(media_id: id).exists? ||
+                                Brand.where("logo_media_asset_id = :id OR hero_media_asset_id = :id", id: id).exists?
+    return unless attached_to_gated_content && !serveable_in_current_mode?
 
-    errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to a curated event")
+    errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to a curated event or brand")
   end
 end

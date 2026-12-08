@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,8 +9,20 @@ import {
   Mail,
   MapPin,
   Megaphone,
+  Package,
   Phone,
+  ShieldCheck,
 } from "lucide-react";
+import {
+  AGE_GATE_LOCKED_EVENT,
+  AGE_GATE_PASSED_EVENT,
+  AMBROS_AGE_GATE_CONFIG,
+  attachAgeGate,
+  readAgeGateCookie,
+  type AgeGateConfig,
+  type AgeGateState,
+} from "@ambros/age-gate";
+import { ensureAgeGateStyles, fetchPublicBrands, type PublicBrandItem } from "../lib/brands";
 import {
   BRANCH_HOURS_UNAVAILABLE_MESSAGE,
   OCEANIA_HUB_LINKS,
@@ -21,11 +33,16 @@ import {
   type HoursRow,
   type PublicBranch,
 } from "../lib/oceania";
+import { DEFAULT_SITE_SETTINGS, type PublicSiteSettings } from "../lib/siteSettings";
+
+const IS_PREVIEW = typeof __AGE_GATE_PREVIEW__ !== "undefined" && __AGE_GATE_PREVIEW__;
 
 interface BranchHubPageProps {
+  siteSettings?: PublicSiteSettings;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialBranch?: PublicBranch | null;
+  initialBrands?: PublicBrandItem[];
 }
 
 type BranchState =
@@ -62,10 +79,13 @@ function ScheduleCard({ title, rows }: { title: string; rows: HoursRow[] }) {
 }
 
 export function BranchHubPage({
+  siteSettings = DEFAULT_SITE_SETTINGS,
   apiBaseUrl,
   skipRemoteFetch = false,
   initialBranch,
+  initialBrands,
 }: BranchHubPageProps) {
+  const navigate = useNavigate();
   const { slug = "" } = useParams<{ slug: string }>();
   const normalizedSlug = slug.trim().toLowerCase();
 
@@ -83,6 +103,125 @@ export function BranchHubPage({
   });
   const [retryCount, setRetryCount] = useState(0);
   const [now, setNow] = useState<Date>(() => new Date());
+
+  // Territory-tagged brands state
+  const [territoryBrands, setTerritoryBrands] = useState<PublicBrandItem[]>(initialBrands ?? []);
+  const [brandsLoading, setBrandsLoading] = useState(!initialBrands && !skipRemoteFetch);
+  const [brandsError, setBrandsError] = useState<string | null>(null);
+  const [brandsAttempt, setBrandsAttempt] = useState(0);
+
+  const gateConfig = useMemo<AgeGateConfig>(
+    () => ({
+      ...AMBROS_AGE_GATE_CONFIG,
+      copyVersion: siteSettings.age_gate_copy_version,
+      isPreview: IS_PREVIEW,
+      subtitle: "You must be 21 or older to view regulated alcohol brands.",
+      lockoutLinks: [{ label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" }],
+    }),
+    [siteSettings.age_gate_copy_version],
+  );
+  const [ageGateState, setAgeGateState] = useState<AgeGateState>(() =>
+    typeof document !== "undefined"
+      ? readAgeGateCookie(gateConfig.cookieName, gateConfig.copyVersion, document)
+      : "pending",
+  );
+  const [pendingGateBrandSlug, setPendingGateBrandSlug] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const appRootId = gateConfig.appRootId ?? "app";
+    const clearGateDom = () => {
+      const existingGate = document.getElementById("age-gate");
+      if (existingGate) existingGate.remove();
+      const appRoot = document.getElementById(appRootId);
+      if (appRoot) appRoot.removeAttribute("inert");
+    };
+
+    const cookieState = readAgeGateCookie(gateConfig.cookieName, gateConfig.copyVersion, document);
+    if (cookieState !== ageGateState) {
+      setAgeGateState(cookieState);
+    }
+
+    if (!pendingGateBrandSlug) {
+      clearGateDom();
+      return;
+    }
+
+    if (cookieState === "ok") {
+      const targetSlug = pendingGateBrandSlug;
+      setPendingGateBrandSlug(null);
+      clearGateDom();
+      navigate(`/brands/${targetSlug}`);
+      return;
+    }
+
+    ensureAgeGateStyles();
+    const controller = attachAgeGate(gateConfig);
+    controller.open();
+
+    const onPassed = () => {
+      setAgeGateState("ok");
+      clearGateDom();
+      const targetSlug = pendingGateBrandSlug;
+      setPendingGateBrandSlug(null);
+      if (targetSlug) {
+        navigate(`/brands/${targetSlug}`);
+      }
+    };
+    const onLocked = () => {
+      setAgeGateState("restricted");
+      setPendingGateBrandSlug(null);
+    };
+
+    window.addEventListener(AGE_GATE_PASSED_EVENT, onPassed);
+    window.addEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
+
+    return () => {
+      window.removeEventListener(AGE_GATE_PASSED_EVENT, onPassed);
+      window.removeEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
+      controller.destroy();
+      clearGateDom();
+    };
+  }, [pendingGateBrandSlug, ageGateState, gateConfig, navigate]);
+
+  useEffect(() => {
+    if (initialBrands) {
+      setTerritoryBrands(initialBrands);
+      setBrandsLoading(false);
+      setBrandsError(null);
+      return;
+    }
+    if (skipRemoteFetch || !normalizedSlug) {
+      setBrandsLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+    setBrandsLoading(true);
+    setBrandsError(null);
+
+    void fetchPublicBrands({ territory: normalizedSlug }, apiBaseUrl, controller.signal).then(
+      (result) => {
+        if (!active) return;
+        if (result.status === "ok") {
+          setTerritoryBrands(
+            result.brands.filter(
+              (b) => !b.is_tobacco_corporate_only && b.category_slug !== "tobacco",
+            ),
+          );
+        } else {
+          setBrandsError(result.message);
+        }
+        setBrandsLoading(false);
+      },
+    );
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [normalizedSlug, apiBaseUrl, skipRemoteFetch, initialBrands, brandsAttempt]);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 30_000);
@@ -418,6 +557,133 @@ export function BranchHubPage({
               </a>
             </div>
           )}
+
+          {/* Territory-Tagged Brands Available at This Hub */}
+          <div className="space-y-4" data-testid="branch-territory-brands-section">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="space-y-1">
+                <p
+                  className="ambros-display m-0 inline-flex items-center gap-1.5 text-[13px] font-semibold uppercase tracking-[0.16em]"
+                  style={{ color: "var(--ambros-crimson)" }}
+                >
+                  <Package className="h-4 w-4" aria-hidden="true" />
+                  <span>Local Brand Portfolio</span>
+                </p>
+                <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-[#121212]">
+                  Brands Distributed in {branch.name}
+                </h2>
+              </div>
+              <Link
+                to={`/brands?territory=${branch.slug}`}
+                className="ambros-btn ambros-btn--line h-[40px] px-4 text-[13.5px]"
+              >
+                <span>Filter Full Portfolio</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            {brandsLoading ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+              >
+                {[0, 1, 2].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-28 animate-pulse rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2]"
+                  />
+                ))}
+              </div>
+            ) : brandsError ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-4 rounded-[2px] border border-[#e22526]/30 bg-[#f6f5f2] p-5"
+              >
+                <p className="m-0 text-[14.5px] font-semibold text-[#121212]">{brandsError}</p>
+                <button
+                  type="button"
+                  onClick={() => setBrandsAttempt((c) => c + 1)}
+                  className="ambros-btn ambros-btn--line h-[38px] px-4 text-[13px]"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : territoryBrands.length === 0 ? (
+              <div
+                data-testid="branch-brands-empty"
+                className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] px-5 py-5 text-[14.5px] text-[#45433f]"
+              >
+                No island-tagged brands are listed yet for this hub. Contact the local desk or
+                explore the full Oceania brand directory.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {territoryBrands.map((brand) => {
+                  const isGatedUnverified = brand.age_gate_21 && ageGateState !== "ok";
+                  if (isGatedUnverified) {
+                    return (
+                      <div
+                        key={brand.slug}
+                        data-testid={`branch-brand-gated-${brand.slug}`}
+                        className="flex flex-col justify-between rounded-[2px] border border-[#121212]/20 bg-[#f6f5f2] p-4 space-y-3"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#5f5c57]">
+                              {brand.category_name}
+                            </span>
+                            <span className="ambros-display inline-flex items-center gap-1 rounded-[2px] bg-[#121212] px-2 py-0.5 text-[10.5px] font-semibold uppercase text-white">
+                              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                              <span>21+</span>
+                            </span>
+                          </div>
+                          <p className="ambros-display m-0 text-[18px] font-bold uppercase text-[#121212]">
+                            {brand.name}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPendingGateBrandSlug(brand.slug)}
+                          className="ambros-btn ambros-btn--line h-[38px] w-full justify-between px-3 text-[13px]"
+                        >
+                          <span>21+ — Verify age to view</span>
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <Link
+                      key={brand.slug}
+                      to={`/brands/${brand.slug}`}
+                      data-testid={`branch-brand-open-${brand.slug}`}
+                      className="flex flex-col justify-between rounded-[2px] border border-[#e4e2dd] bg-white p-4 text-[#121212] no-underline hover:border-[#121212] space-y-3"
+                    >
+                      <div className="space-y-1">
+                        <span className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#5f5c57]">
+                          {brand.category_name}
+                        </span>
+                        <p className="ambros-display m-0 text-[18px] font-bold uppercase text-[#121212]">
+                          {brand.name}
+                        </p>
+                        {brand.summary && (
+                          <p className="m-0 line-clamp-2 text-[13.5px] text-[#45433f]">
+                            {brand.summary}
+                          </p>
+                        )}
+                      </div>
+                      <span className="ambros-display inline-flex items-center gap-1 text-[12.5px] font-semibold uppercase tracking-[0.1em] text-[#e22526]">
+                        <span>View Brand</span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {/* FSM / RMI Service Markets served by this hub */}
           {serviceMarkets.length > 0 && (

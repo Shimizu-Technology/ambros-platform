@@ -436,6 +436,47 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       };
     }),
     deleteHistoryMilestone: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
+    listBrands: vi.fn().mockResolvedValue({
+      brands: [],
+      brand_categories: [
+        {
+          id: 1,
+          slug: "beer",
+          name: "Beer & Malt Beverages",
+          description: null,
+          regulated_category: true,
+          sort_order: 10,
+          active: true,
+        },
+        {
+          id: 4,
+          slug: "non-alcoholic",
+          name: "Non-Alcoholic Beverages",
+          description: null,
+          regulated_category: false,
+          sort_order: 40,
+          active: true,
+        },
+        {
+          id: 6,
+          slug: "tobacco",
+          name: "Tobacco (Corporate 21+)",
+          description: null,
+          regulated_category: true,
+          sort_order: 60,
+          active: true,
+        },
+      ],
+      branches: defaultStaffList.branches,
+      service_markets: [],
+      can_override_age_gate: true,
+      guam_date: "2026-12-09",
+    }),
+    createBrand: vi.fn().mockResolvedValue({ brand: {} }),
+    updateBrand: vi.fn().mockResolvedValue({ brand: {} }),
+    deleteBrand: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
+    listBrandCategories: vi.fn().mockResolvedValue({ brand_categories: [] }),
+    updateBrandCategory: vi.fn().mockResolvedValue({ brand_category: {} }),
     ...overrides,
   };
 }
