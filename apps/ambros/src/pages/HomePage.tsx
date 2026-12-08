@@ -4,6 +4,7 @@ import { ArrowUpRight, Compass, ShieldCheck } from "lucide-react";
 import { CURRENT_GUAM_PALETTE } from "@ambros/ui-tokens";
 import { resolveCurrentGuamTarget, type PublicSiteSettings } from "../lib/siteSettings";
 import { CurrentGuamWordmark } from "../components/BrandMarks";
+import { CommunityImpactSection } from "../components/CommunityImpactSection";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import { ThenNowSplit } from "../components/ThenNowSplit";
 
@@ -108,7 +109,7 @@ const OCEANIA_TERRITORIES = [
 export function HomePage({
   siteSettings,
   apiBaseUrl,
-  skipRemoteFetch,
+  skipRemoteFetch = false,
   currentGuamUrlOverride,
   reducedMotionOverride,
 }: HomePageProps) {
@@ -316,6 +317,14 @@ export function HomePage({
           </div>
         </div>
       </section>
+
+      {/* Community Impact & Signature Events */}
+      <CommunityImpactSection
+        apiBaseUrl={apiBaseUrl}
+        skipRemoteFetch={skipRemoteFetch}
+        compact
+        showEventsPreview
+      />
 
       {/* Pre-Footer Text-and-Logo-Only Current Guam Card (ZERO alcohol imagery!) */}
       <section

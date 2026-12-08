@@ -345,6 +345,22 @@ export function AmbrosLayout({
                 </li>
                 <li>
                   <Link
+                    to="/community"
+                    className="text-white no-underline hover:underline underline-offset-4"
+                  >
+                    Community Impact
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to="/events"
+                    className="text-white no-underline hover:underline underline-offset-4"
+                  >
+                    Signature Events
+                  </Link>
+                </li>
+                <li>
+                  <Link
                     to="/careers"
                     className="text-white no-underline hover:underline underline-offset-4"
                   >

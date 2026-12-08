@@ -6,6 +6,8 @@ import { AdminApiError, type AdminApiClient } from "./lib/api";
 import type {
   AdminAnnouncement,
   AdminBranch,
+  AdminCommunityInitiative,
+  AdminCuratedEvent,
   AdminHistoryMilestone,
   AdminMediaAsset,
   AdminMeResponse,
@@ -16,6 +18,7 @@ import type {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, "", "/");
 });
 
 function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
@@ -219,6 +222,46 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     },
   ];
 
+  const defaultInitiatives: AdminCommunityInitiative[] = [
+    {
+      id: 1,
+      slug: "irecycle-guam",
+      title: "i*recycle Guam School Program",
+      metric_highlight: "11M+ Aluminum Cans Recycled",
+      body: "Island school recycling program.",
+      media_id: null,
+      sort_order: 10,
+      active: true,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    },
+  ];
+
+  const defaultEvents: AdminCuratedEvent[] = [
+    {
+      id: 1,
+      slug: "ambros-wine-soiree",
+      title: "Ambros Annual Wine Soiree",
+      site_scope: "ambros",
+      timezone: "Pacific/Guam",
+      starts_at: "2027-09-12T08:00:00Z",
+      ends_at: null,
+      venue: "Tumon Bay Ballroom",
+      summary: "Fine wine showcase for adults 21+.",
+      rules_pdf_url: null,
+      partner_link_url: null,
+      source_kind: "curated",
+      age_gate_21: true,
+      branch_id: 1,
+      branch_name: "Guam Headquarters",
+      media_id: null,
+      is_sample: false,
+      active: true,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    },
+  ];
+
   const defaultMediaAssets: AdminMediaAsset[] = [
     {
       id: 77,
@@ -312,6 +355,43 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       announcement: { ...defaultAnnouncements[0]!, id, ...payload },
     })),
     deleteAnnouncement: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
+    listCommunityInitiatives: vi.fn().mockResolvedValue({
+      community_initiatives: defaultInitiatives,
+    }),
+    createCommunityInitiative: vi.fn().mockImplementation(async (payload) => ({
+      community_initiative: {
+        ...defaultInitiatives[0],
+        id: 2,
+        ...payload,
+      },
+    })),
+    updateCommunityInitiative: vi.fn().mockImplementation(async (id, payload) => ({
+      community_initiative: {
+        ...defaultInitiatives[0],
+        id,
+        ...payload,
+      },
+    })),
+    deleteCommunityInitiative: vi.fn().mockResolvedValue({ deleted: true, id: 1 }),
+    listCuratedEvents: vi.fn().mockResolvedValue({
+      curated_events: defaultEvents,
+      branches: defaultStaffList.branches,
+    }),
+    createCuratedEvent: vi.fn().mockImplementation(async (payload) => ({
+      curated_event: {
+        ...defaultEvents[0],
+        id: 2,
+        ...payload,
+      },
+    })),
+    updateCuratedEvent: vi.fn().mockImplementation(async (id, payload) => ({
+      curated_event: {
+        ...defaultEvents[0],
+        id,
+        ...payload,
+      },
+    })),
+    deleteCuratedEvent: vi.fn().mockResolvedValue({ deleted: true, id: 1 }),
     listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: defaultMilestones }),
     listMediaAssets: vi.fn().mockResolvedValue({ media_assets: defaultMediaAssets }),
     createHistoryMilestone: vi.fn().mockImplementation(async (payload) => {
@@ -587,6 +667,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.queryByRole("button", { name: "Site Settings" })).toBeNull();
     expect(screen.queryByRole("button", { name: "History Timeline" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Audit Logs" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Community & Events" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Applications" })).toBeNull();
   });
 
@@ -804,6 +885,144 @@ describe("apps/admin Clerk shell & RBAC views", () => {
 
     await waitFor(() => {
       expect(api.deleteAnnouncement).toHaveBeenCalledWith(50);
+    });
+  });
+
+  it("allows super_admin or marketing to manage Community Initiatives and Curated Events", async () => {
+    const api = createMockApi();
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="super-admin@example.test"
+        api={api}
+        onSignOut={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Community & Events" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Community & Events" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("i*recycle Guam School Program")).toBeTruthy();
+    });
+
+    // Create a new Community Initiative
+    fireEvent.click(screen.getByRole("button", { name: /New Initiative/i }));
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "Island Beach Cleanup" },
+    });
+    fireEvent.change(screen.getByLabelText("Slug"), {
+      target: { value: "island-beach-cleanup" },
+    });
+    fireEvent.change(screen.getByLabelText("Description"), {
+      target: { value: "Monthly village beach stewardship drive." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Initiative" }));
+
+    await waitFor(() => {
+      expect(api.createCommunityInitiative).toHaveBeenCalledWith(
+        expect.objectContaining({
+          slug: "island-beach-cleanup",
+          title: "Island Beach Cleanup",
+        }),
+      );
+      expect(screen.getByText("Community initiative created.")).toBeTruthy();
+    });
+
+    // Switch to Curated Events tab and verify URL query param persistence (UX-05)
+    fireEvent.click(screen.getByRole("tab", { name: /Curated Events/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Ambros Annual Wine Soiree")).toBeTruthy();
+    });
+    expect(new URLSearchParams(window.location.search).get("tab")).toBe("events");
+
+    // Inline edit opens directly inside the row being edited (UI-07) and preserves exact UTC timestamp
+    const eventRow = screen.getByTestId("event-row-1");
+    fireEvent.click(
+      within(eventRow).getByRole("button", { name: /Edit Ambros Annual Wine Soiree/i }),
+    );
+    const inlineEditForm = within(eventRow).getByTestId("event-edit-form-1");
+    expect(inlineEditForm).toBeTruthy();
+
+    fireEvent.click(within(inlineEditForm).getByRole("button", { name: "Save Event" }));
+    await waitFor(() => {
+      expect(api.updateCuratedEvent).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({
+          timezone: "Pacific/Guam",
+          starts_at: "2027-09-12T08:00:00.000Z",
+        }),
+      );
+    });
+
+    // Inline delete confirmation (UX-01): first click asks confirmation, does not delete yet
+    fireEvent.click(
+      within(eventRow).getByRole("button", { name: /Delete Ambros Annual Wine Soiree/i }),
+    );
+    expect(within(eventRow).getByText("Delete this item?")).toBeTruthy();
+    expect(api.deleteCuratedEvent).not.toHaveBeenCalled();
+
+    fireEvent.click(within(eventRow).getByRole("button", { name: "Cancel" }));
+    expect(within(eventRow).queryByText("Delete this item?")).toBeNull();
+
+    fireEvent.click(
+      within(eventRow).getByRole("button", { name: /Delete Ambros Annual Wine Soiree/i }),
+    );
+    fireEvent.click(within(eventRow).getByRole("button", { name: "Confirm delete" }));
+    await waitFor(() => {
+      expect(api.deleteCuratedEvent).toHaveBeenCalledWith(1);
+    });
+  });
+
+  it("restores the Community & Events sub-tab from ?tab=events on reload and confirms initiative deletes inline", async () => {
+    window.history.replaceState(null, "", "/?tab=events");
+    const api = createMockApi();
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="super-admin@example.test"
+        api={api}
+        onSignOut={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Community & Events" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Community & Events" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Ambros Annual Wine Soiree")).toBeTruthy();
+    });
+    expect(screen.getByRole("tab", { name: /Curated Events/i }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+
+    // Switch back to Community Initiatives tab and verify ?tab=initiatives + inline delete confirmation
+    fireEvent.click(screen.getByRole("tab", { name: /Community Initiatives/i }));
+    expect(new URLSearchParams(window.location.search).get("tab")).toBe("initiatives");
+
+    const initRow = screen.getByTestId("initiative-row-1");
+    fireEvent.click(
+      within(initRow).getByRole("button", { name: /Edit i\*recycle Guam School Program/i }),
+    );
+    expect(within(initRow).getByTestId("initiative-edit-form-1")).toBeTruthy();
+    fireEvent.click(within(initRow).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(
+      within(initRow).getByRole("button", { name: /Delete i\*recycle Guam School Program/i }),
+    );
+    expect(within(initRow).getByText("Delete this item?")).toBeTruthy();
+    expect(api.deleteCommunityInitiative).not.toHaveBeenCalled();
+
+    fireEvent.click(within(initRow).getByRole("button", { name: "Confirm delete" }));
+    await waitFor(() => {
+      expect(api.deleteCommunityInitiative).toHaveBeenCalledWith(1);
     });
   });
 

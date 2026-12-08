@@ -212,6 +212,92 @@ ALTER SEQUENCE public.branches_id_seq OWNED BY public.branches.id;
 
 
 --
+-- Name: community_initiatives; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.community_initiatives (
+    id bigint NOT NULL,
+    slug character varying NOT NULL,
+    title character varying NOT NULL,
+    metric_highlight character varying,
+    body text NOT NULL,
+    media_id bigint,
+    sort_order integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: community_initiatives_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.community_initiatives_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: community_initiatives_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.community_initiatives_id_seq OWNED BY public.community_initiatives.id;
+
+
+--
+-- Name: curated_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.curated_events (
+    id bigint NOT NULL,
+    slug character varying NOT NULL,
+    title character varying NOT NULL,
+    site_scope character varying DEFAULT 'ambros'::character varying NOT NULL,
+    timezone character varying DEFAULT 'Pacific/Guam'::character varying NOT NULL,
+    starts_at timestamp(6) without time zone NOT NULL,
+    ends_at timestamp(6) without time zone,
+    venue character varying,
+    summary text NOT NULL,
+    rules_pdf_url character varying,
+    partner_link_url character varying,
+    source_kind character varying DEFAULT 'curated'::character varying NOT NULL,
+    age_gate_21 boolean DEFAULT false NOT NULL,
+    branch_id bigint,
+    media_id bigint,
+    is_sample boolean DEFAULT false NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT curated_events_ends_after_starts CHECK (((ends_at IS NULL) OR (ends_at >= starts_at))),
+    CONSTRAINT curated_events_valid_site_scope CHECK (((site_scope)::text = ANY ((ARRAY['ambros'::character varying, 'current'::character varying, 'both'::character varying])::text[]))),
+    CONSTRAINT curated_events_valid_source_kind CHECK (((source_kind)::text = ANY ((ARRAY['curated'::character varying, 'hafapass'::character varying, 'hafagolf'::character varying])::text[])))
+);
+
+
+--
+-- Name: curated_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.curated_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: curated_events_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.curated_events_id_seq OWNED BY public.curated_events.id;
+
+
+--
 -- Name: history_milestones; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -551,6 +637,20 @@ ALTER TABLE ONLY public.branches ALTER COLUMN id SET DEFAULT nextval('public.bra
 
 
 --
+-- Name: community_initiatives id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.community_initiatives ALTER COLUMN id SET DEFAULT nextval('public.community_initiatives_id_seq'::regclass);
+
+
+--
+-- Name: curated_events id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.curated_events ALTER COLUMN id SET DEFAULT nextval('public.curated_events_id_seq'::regclass);
+
+
+--
 -- Name: history_milestones id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -636,6 +736,22 @@ ALTER TABLE ONLY public.audit_logs
 
 ALTER TABLE ONLY public.branches
     ADD CONSTRAINT branches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: community_initiatives community_initiatives_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.community_initiatives
+    ADD CONSTRAINT community_initiatives_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: curated_events curated_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.curated_events
+    ADD CONSTRAINT curated_events_pkey PRIMARY KEY (id);
 
 
 --
@@ -785,6 +901,55 @@ CREATE INDEX index_branches_on_hero_media_id ON public.branches USING btree (her
 --
 
 CREATE UNIQUE INDEX index_branches_on_slug ON public.branches USING btree (slug);
+
+
+--
+-- Name: index_community_initiatives_active_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_community_initiatives_active_order ON public.community_initiatives USING btree (active, sort_order, id);
+
+
+--
+-- Name: index_community_initiatives_on_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_community_initiatives_on_media_id ON public.community_initiatives USING btree (media_id);
+
+
+--
+-- Name: index_community_initiatives_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_community_initiatives_on_slug ON public.community_initiatives USING btree (slug);
+
+
+--
+-- Name: index_curated_events_active_scope_start; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_curated_events_active_scope_start ON public.curated_events USING btree (active, site_scope, starts_at);
+
+
+--
+-- Name: index_curated_events_on_branch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_curated_events_on_branch_id ON public.curated_events USING btree (branch_id);
+
+
+--
+-- Name: index_curated_events_on_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_curated_events_on_media_id ON public.curated_events USING btree (media_id);
+
+
+--
+-- Name: index_curated_events_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_curated_events_on_slug ON public.curated_events USING btree (slug);
 
 
 --
@@ -984,6 +1149,14 @@ CREATE TRIGGER platform_runtime_markers_no_truncate_trigger BEFORE TRUNCATE ON p
 
 
 --
+-- Name: curated_events fk_rails_3003af4b1c; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.curated_events
+    ADD CONSTRAINT fk_rails_3003af4b1c FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE SET NULL;
+
+
+--
 -- Name: staff_role_assignments fk_rails_3ecf320538; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1013,6 +1186,14 @@ ALTER TABLE ONLY public.branches
 
 ALTER TABLE ONLY public.site_settings
     ADD CONSTRAINT fk_rails_6ab47449c7 FOREIGN KEY (hero_now_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: community_initiatives fk_rails_763e140f50; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.community_initiatives
+    ADD CONSTRAINT fk_rails_763e140f50 FOREIGN KEY (media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
 
 
 --
@@ -1064,6 +1245,14 @@ ALTER TABLE ONLY public.service_markets
 
 
 --
+-- Name: curated_events fk_rails_e1a22fd9d3; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.curated_events
+    ADD CONSTRAINT fk_rails_e1a22fd9d3 FOREIGN KEY (media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
 -- Name: staff_role_assignments fk_rails_f2ebdcc08b; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1079,6 +1268,7 @@ SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261209000005'),
+('20261209000004'),
 ('20261209000003'),
 ('20261209000002'),
 ('20261209000001'),

@@ -8,7 +8,10 @@ import {
   type PublicSiteSettings,
 } from "./lib/siteSettings";
 import { BranchHubPage } from "./pages/BranchHubPage";
+import { CommunityPage } from "./pages/CommunityPage";
 import { CurrentGuamBridgePage } from "./pages/CurrentGuamBridgePage";
+import { EventDetailPage } from "./pages/EventDetailPage";
+import { EventsPage } from "./pages/EventsPage";
 import { HomePage } from "./pages/HomePage";
 import { OceaniaDirectoryPage } from "./pages/OceaniaDirectoryPage";
 import {
@@ -78,6 +81,24 @@ export function AmbrosAppRoutes({
               skipRemoteFetch={skipRemoteFetch}
               currentGuamUrlOverride={currentGuamUrlOverride}
               reducedMotionOverride={reducedMotionOverride}
+            />
+          }
+        />
+        <Route
+          path="/community"
+          element={<CommunityPage apiBaseUrl={apiBaseUrl} skipRemoteFetch={skipRemoteFetch} />}
+        />
+        <Route
+          path="/events"
+          element={<EventsPage apiBaseUrl={apiBaseUrl} skipRemoteFetch={skipRemoteFetch} />}
+        />
+        <Route
+          path="/events/:slug"
+          element={
+            <EventDetailPage
+              siteSettings={siteSettings}
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
             />
           }
         />

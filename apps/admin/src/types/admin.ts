@@ -295,6 +295,79 @@ export interface AdminHistoryMilestonesResponse {
   history_milestones: AdminHistoryMilestone[];
 }
 
+export interface AdminCommunityInitiative {
+  id: number;
+  slug: string;
+  title: string;
+  metric_highlight: string | null;
+  body: string;
+  media_id: number | null;
+  sort_order: number;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminCommunityInitiativeInput {
+  slug?: string;
+  title?: string;
+  metric_highlight?: string | null;
+  body?: string;
+  media_id?: number | null;
+  sort_order?: number;
+  active?: boolean;
+}
+
+export type EventSiteScope = "ambros" | "current" | "both";
+export type EventSourceKind = "curated" | "hafapass" | "hafagolf";
+
+export interface AdminCuratedEvent {
+  id: number;
+  slug: string;
+  title: string;
+  site_scope: EventSiteScope;
+  timezone: string;
+  starts_at: string;
+  ends_at: string | null;
+  venue: string | null;
+  summary: string;
+  rules_pdf_url: string | null;
+  partner_link_url: string | null;
+  source_kind: EventSourceKind;
+  age_gate_21: boolean;
+  branch_id: number | null;
+  branch_name?: string | null;
+  media_id: number | null;
+  is_sample: boolean;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminCuratedEventInput {
+  slug?: string;
+  title?: string;
+  site_scope?: EventSiteScope;
+  timezone?: string;
+  starts_at?: string;
+  ends_at?: string | null;
+  venue?: string | null;
+  summary?: string;
+  rules_pdf_url?: string | null;
+  partner_link_url?: string | null;
+  source_kind?: EventSourceKind;
+  age_gate_21?: boolean;
+  branch_id?: number | null;
+  media_id?: number | null;
+  is_sample?: boolean;
+  active?: boolean;
+}
+
+export interface AdminCuratedEventsResponse {
+  curated_events: AdminCuratedEvent[];
+  branches: BranchRef[];
+}
+
 export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   super_admin: "Super Admin",
   hr_manager: "HR Manager",

@@ -8,6 +8,8 @@ Rails.application.routes.draw do
       namespace :public do
         resource :site_settings, only: %i[show]
         resources :history_milestones, only: %i[index]
+        resources :community_initiatives, only: %i[index]
+        resources :events, only: %i[index show], param: :slug
         resources :branches, only: %i[index show], param: :slug
         resources :announcements, only: %i[index]
       end
@@ -17,6 +19,8 @@ Rails.application.routes.draw do
         resource :site_settings, only: %i[show update]
         resources :history_milestones, only: %i[index create update destroy]
         resources :media_assets, only: %i[index create update]
+        resources :community_initiatives, only: %i[index create update destroy]
+        resources :curated_events, only: %i[index create update destroy]
         resources :branches, only: %i[index show update]
         resources :announcements, only: %i[index create update destroy]
 

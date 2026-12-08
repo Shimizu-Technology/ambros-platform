@@ -5,6 +5,11 @@ import type {
   AdminBranch,
   AdminBranchesResponse,
   AdminBranchUpdateInput,
+  AdminCommunityInitiative,
+  AdminCommunityInitiativeInput,
+  AdminCuratedEvent,
+  AdminCuratedEventInput,
+  AdminCuratedEventsResponse,
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
   AdminHistoryMilestonesResponse,
@@ -75,6 +80,24 @@ export interface AdminApiClient {
     payload: Partial<AdminAnnouncementInput>,
   ) => Promise<{ announcement: AdminAnnouncement }>;
   deleteAnnouncement: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listCommunityInitiatives: () => Promise<{ community_initiatives: AdminCommunityInitiative[] }>;
+  createCommunityInitiative: (
+    payload: AdminCommunityInitiativeInput,
+  ) => Promise<{ community_initiative: AdminCommunityInitiative }>;
+  updateCommunityInitiative: (
+    id: number,
+    payload: AdminCommunityInitiativeInput,
+  ) => Promise<{ community_initiative: AdminCommunityInitiative }>;
+  deleteCommunityInitiative: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listCuratedEvents: () => Promise<AdminCuratedEventsResponse>;
+  createCuratedEvent: (
+    payload: AdminCuratedEventInput,
+  ) => Promise<{ curated_event: AdminCuratedEvent }>;
+  updateCuratedEvent: (
+    id: number,
+    payload: AdminCuratedEventInput,
+  ) => Promise<{ curated_event: AdminCuratedEvent }>;
+  deleteCuratedEvent: (id: number) => Promise<{ deleted: boolean; id: number }>;
   listHistoryMilestones: () => Promise<AdminHistoryMilestonesResponse>;
   listMediaAssets: (options?: {
     eligibleFor?: "open_corporate";
@@ -208,6 +231,45 @@ export function createAdminApiClient(
       }),
     deleteAnnouncement: (id) =>
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/announcements/${id}`, {
+        method: "DELETE",
+      }),
+    listCommunityInitiatives: () =>
+      request<{ community_initiatives: AdminCommunityInitiative[] }>(
+        "/api/v1/admin/community_initiatives",
+      ),
+    createCommunityInitiative: (payload) =>
+      request<{ community_initiative: AdminCommunityInitiative }>(
+        "/api/v1/admin/community_initiatives",
+        {
+          method: "POST",
+          body: JSON.stringify({ community_initiative: payload }),
+        },
+      ),
+    updateCommunityInitiative: (id, payload) =>
+      request<{ community_initiative: AdminCommunityInitiative }>(
+        `/api/v1/admin/community_initiatives/${id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ community_initiative: payload }),
+        },
+      ),
+    deleteCommunityInitiative: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/community_initiatives/${id}`, {
+        method: "DELETE",
+      }),
+    listCuratedEvents: () => request<AdminCuratedEventsResponse>("/api/v1/admin/curated_events"),
+    createCuratedEvent: (payload) =>
+      request<{ curated_event: AdminCuratedEvent }>("/api/v1/admin/curated_events", {
+        method: "POST",
+        body: JSON.stringify({ curated_event: payload }),
+      }),
+    updateCuratedEvent: (id, payload) =>
+      request<{ curated_event: AdminCuratedEvent }>(`/api/v1/admin/curated_events/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ curated_event: payload }),
+      }),
+    deleteCuratedEvent: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/curated_events/${id}`, {
         method: "DELETE",
       }),
     listHistoryMilestones: () =>
