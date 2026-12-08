@@ -1,0 +1,24 @@
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS", 5) %>
+  host: <%= ENV.fetch("PGHOST", "localhost") %>
+  port: <%= ENV.fetch("PGPORT", 5432) %>
+  <% if !ENV["PGUSER"].to_s.empty? %>
+  username: <%= ENV["PGUSER"] %>
+  <% end %>
+  <% if !ENV["PGPASSWORD"].to_s.empty? %>
+  password: <%= ENV["PGPASSWORD"] %>
+  <% end %>
+
+development:
+  <<: *default
+  database: <%= ENV.fetch("AMBROS_DEV_DATABASE", "ambros_platform_development") %>
+
+test:
+  <<: *default
+  database: <%= ENV.fetch("AMBROS_TEST_DATABASE", "ambros_platform_test") %>
+
+production:
+  <<: *default
+  url: <%= ENV["DATABASE_URL"] %>
