@@ -34,6 +34,7 @@ import {
   type PublicBranch,
 } from "../lib/oceania";
 import { DEFAULT_SITE_SETTINGS, type PublicSiteSettings } from "../lib/siteSettings";
+import { ArchivalMediaFrame } from "../components/ArchivalMediaFrame";
 import { useAgeGate } from "../lib/useAgeGate";
 
 const BRANCH_HUB_LOCKOUT_LINKS = [
@@ -431,11 +432,12 @@ export function BranchHubPage({
 
           {branch.hero_media?.url && (
             <div className="overflow-hidden rounded-[2px] border border-white/15 bg-black/40">
-              <img
-                src={branch.hero_media.url}
+              <ArchivalMediaFrame
+                url={branch.hero_media.url}
                 alt={branch.hero_media.alt_text || `${branch.name} facility`}
-                data-testid="branch-hero-media"
-                className="h-56 w-full object-cover sm:h-72"
+                objectKey={branch.hero_media.object_key}
+                imgTestId="branch-hero-media"
+                aspectClassName="aspect-[16/10] sm:aspect-[16/9]"
               />
             </div>
           )}

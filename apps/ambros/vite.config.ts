@@ -6,6 +6,11 @@ import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin
 import { createAgeGatePlugin } from "../../scripts/vite-age-gate-plugin.mjs";
 
 export default defineConfig({
+  define: {
+    __PLATFORM_MODE__: JSON.stringify(
+      process.env.PLATFORM_MODE || process.env.VITE_PLATFORM_MODE || "preview",
+    ),
+  },
   plugins: [
     react(),
     tailwindcss(),

@@ -13,6 +13,7 @@ import type { PublicAnnouncement, PublicBranch } from "./lib/oceania";
 import {
   DEFAULT_SITE_SETTINGS,
   fetchPublicSiteSettings,
+  resolveCurrentGuamTarget,
   type PublicSiteSettings,
 } from "./lib/siteSettings";
 import { BrandDetailPage } from "./pages/BrandDetailPage";
@@ -21,7 +22,6 @@ import { BranchHubPage } from "./pages/BranchHubPage";
 import { CareersPage } from "./pages/CareersPage";
 import { CommunityPage } from "./pages/CommunityPage";
 import { ContactPage } from "./pages/ContactPage";
-import { CurrentGuamBridgePage } from "./pages/CurrentGuamBridgePage";
 import { EventDetailPage } from "./pages/EventDetailPage";
 import { EventsPage } from "./pages/EventsPage";
 import { HomePage } from "./pages/HomePage";
@@ -101,6 +101,31 @@ function BrandSlugOrDivisionRoute({
       skipRemoteFetch={skipRemoteFetch}
       initialBrandDetail={initialBrandDetail}
     />
+  );
+}
+
+function CurrentGuamExternalRedirect({ overrideUrl }: { overrideUrl?: string | null }) {
+  const target = resolveCurrentGuamTarget(overrideUrl);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && typeof window.location?.replace === "function") {
+      try {
+        window.location.replace(target.href);
+      } catch {
+        // Ignore in jsdom
+      }
+    }
+  }, [target.href]);
+
+  return (
+    <div className="ambros-wrap py-16 text-center space-y-4">
+      <p className="m-0 text-[16px] text-[#5f5c57]">
+        Redirecting to the standalone Current Guam (21+) experience…
+      </p>
+      <a href={target.href} target="_blank" rel="noopener noreferrer" className="ambros-btn">
+        Open Current Guam (21+)
+      </a>
+    </div>
   );
 }
 
@@ -191,7 +216,7 @@ export function AmbrosAppRoutes({
         />
         <Route
           path="/current-guam"
-          element={<CurrentGuamBridgePage siteSettings={siteSettings} />}
+          element={<CurrentGuamExternalRedirect overrideUrl={currentGuamUrlOverride} />}
         />
         <Route
           path="/about"

@@ -238,7 +238,7 @@ export function OceaniaDirectoryPage({
                         </dl>
 
                         {Array.isArray(branch.announcements) && branch.announcements.length > 0 && (
-                          <div className="rounded-[2px] border-l-4 border-[#e22526] bg-[#f6f5f2] px-3.5 py-2.5 text-[13.5px] text-[#121212]">
+                          <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] px-3.5 py-2.5 text-[13.5px] text-[#121212]">
                             <p className="m-0 flex items-center gap-1.5 font-semibold">
                               <Megaphone
                                 className="h-3.5 w-3.5 shrink-0"

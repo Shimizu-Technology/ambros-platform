@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { getPlatformMode } from "../lib/siteSettings";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -219,7 +220,7 @@ export function ContactPage({
     typeof import.meta.env.VITE_TURNSTILE_SITE_KEY === "string"
       ? import.meta.env.VITE_TURNSTILE_SITE_KEY.trim()
       : "";
-  const isPreviewBannerVisible = import.meta.env.VITE_PLATFORM_MODE !== "production";
+  const isPreviewBannerVisible = getPlatformMode() !== "production";
 
   useEffect(() => {
     if (skipRemoteFetch || (initialBranches && initialBranches.length > 0)) return;

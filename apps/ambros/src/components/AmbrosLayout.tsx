@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { ArrowUpRight, Menu, Star, X } from "lucide-react";
 import { AMBROS_AGE_GATE_CONFIG, clearAgeGateCookie } from "@ambros/age-gate";
-import { CURRENT_GUAM_PALETTE } from "@ambros/ui-tokens";
 import { resolveCurrentGuamTarget, type PublicSiteSettings } from "../lib/siteSettings";
 import type { PublicAnnouncement } from "../lib/oceania";
 import { AnnouncementBanner } from "./AnnouncementBanner";
@@ -11,9 +10,10 @@ import { AmbrosCrestMark } from "./BrandMarks";
 const IS_PREVIEW = typeof __AGE_GATE_PREVIEW__ !== "undefined" && __AGE_GATE_PREVIEW__;
 
 const PRIMARY_NAV = [
-  { to: "/about", label: "About" },
+  { to: "/about", label: "Our Story" },
   { to: "/brands", label: "Brands" },
   { to: "/oceania", label: "Oceania" },
+  { to: "/community", label: "Community" },
   { to: "/careers", label: "Careers" },
   { to: "/contact", label: "Contact" },
 ] as const;
@@ -25,6 +25,18 @@ interface AmbrosLayoutProps {
   skipRemoteFetch?: boolean;
   initialAnnouncements?: PublicAnnouncement[];
   children: ReactNode;
+}
+
+function renderFooterGreeting(greeting: string): ReactNode {
+  if (greeting.endsWith("!")) {
+    return (
+      <>
+        {greeting.slice(0, -1)}
+        <span style={{ color: "var(--ambros-crimson)" }}>!</span>
+      </>
+    );
+  }
+  return greeting;
 }
 
 export function AmbrosLayout({
@@ -84,83 +96,16 @@ export function AmbrosLayout({
     setResetFeedback(true);
   };
 
-  const renderCurrentGuamLink = (
-    className: string,
-    options: { onClick?: () => void; testId?: string; compact?: boolean } = {},
-  ) => {
-    const { onClick, testId, compact = false } = options;
-    const content = (
-      <>
-        <span
-          className={`${compact ? "hidden min-[400px]:inline-block h-1.5 w-1.5" : "h-2 w-2"} shrink-0 rounded-full`}
-          style={{ backgroundColor: CURRENT_GUAM_PALETTE.teal }}
-          aria-hidden="true"
-        />
-        <span>Current Guam</span>
-        <span
-          className={`rounded-[2px] bg-[#121212] font-semibold leading-none tracking-[0.06em] text-white ${
-            compact ? "px-1 py-0.5 text-[10px]" : "px-1.5 py-0.5 text-[11px]"
-          }`}
-        >
-          21+
-        </span>
-        <ArrowUpRight
-          className={`${compact ? "hidden min-[390px]:inline-block h-3 w-3" : "h-3.5 w-3.5"} shrink-0`}
-          aria-hidden="true"
-        />
-      </>
-    );
-
-    if (currentGuam.isExternal) {
-      return (
-        <a
-          href={currentGuam.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={className}
-          onClick={onClick}
-          data-testid={testId}
-        >
-          {content}
-        </a>
-      );
-    }
-
-    return (
-      <Link to={currentGuam.href} className={className} onClick={onClick} data-testid={testId}>
-        {content}
-      </Link>
-    );
-  };
-
   return (
     <div className="flex min-h-screen flex-col bg-white text-[#121212]">
-      {/* Matte-black top heritage ribbon */}
-      <div className="bg-black text-[#b5b1a8]">
+      {/* Slim desktop-only heritage ribbon (hidden <768px so mobile never clips mid-word) */}
+      <div className="hidden md:block bg-[#0e0e0e] text-[#a9a59e]">
         <div className="ambros-wrap flex h-[30px] items-center justify-between gap-4">
-          <p className="ambros-display m-0 truncate text-[12px] font-semibold uppercase tracking-[0.16em]">
-            Est. 1949 · Generations Serving Oceania · Proud Veteran Owned
+          <p className="ambros-display m-0 text-[12px] font-semibold uppercase tracking-[0.16em]">
+            Family-owned since 1949 · Proud veteran-owned company
           </p>
-          <span className="hidden md:inline-flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.14em] text-white ambros-display">
-            {currentGuam.isExternal ? (
-              <a
-                href={currentGuam.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 hover:underline"
-              >
-                Current Guam (21+)
-                <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-              </a>
-            ) : (
-              <Link
-                to={currentGuam.href}
-                className="inline-flex items-center gap-1 hover:underline"
-              >
-                Current Guam (21+)
-                <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-              </Link>
-            )}
+          <span className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#8c8880]">
+            Guam · Saipan · Palau · American Samoa
           </span>
         </div>
       </div>
@@ -178,32 +123,29 @@ export function AmbrosLayout({
         className="sticky top-0 z-40 border-b bg-white"
         style={{ borderColor: "var(--ambros-hairline)" }}
       >
-        <div className="ambros-wrap flex h-[68px] items-center gap-1.5 min-[390px]:gap-2 sm:gap-5">
+        <div className="ambros-wrap flex h-[68px] items-center gap-3 sm:gap-5">
           <Link
             to="/"
-            className="flex min-w-0 shrink-0 items-center gap-1.5 min-[390px]:gap-2 sm:gap-3 text-left no-underline"
+            className="flex min-w-0 shrink-0 items-center gap-2.5 sm:gap-3 text-left no-underline"
             aria-label="Ambros Inc. home"
           >
-            <AmbrosCrestMark className="h-8 w-9 min-[390px]:h-9 min-[390px]:w-10 sm:h-11 sm:w-12 shrink-0" />
-            <span className="ambros-display block whitespace-nowrap text-[13px] min-[390px]:text-[14px] sm:text-[15px] font-semibold uppercase leading-[1.1] tracking-[0.06em] min-[390px]:tracking-[0.1em] sm:tracking-[0.14em] text-[#121212]">
+            <AmbrosCrestMark className="h-9 w-10 sm:h-11 sm:w-12 shrink-0" />
+            <span className="ambros-display block whitespace-nowrap text-[15px] font-semibold uppercase leading-[1.1] tracking-[0.12em] text-[#121212]">
               Ambros Inc.
-              <span className="hidden sm:block text-[11.5px] font-medium tracking-[0.16em] text-[#5f5c57]">
+              <span className="hidden 2xl:block text-[11.5px] font-medium tracking-[0.16em] text-[#5f5c57]">
                 Generations Serving Oceania
               </span>
             </span>
           </Link>
 
-          {/* Desktop Navigation (>= 1000px) */}
-          <nav
-            aria-label="Primary"
-            className="ml-auto hidden min-[1000px]:flex items-center gap-1.5"
-          >
+          {/* Desktop Navigation (>= 1280px) — strictly single-line nowrap, fits cleanly inside container */}
+          <nav aria-label="Primary" className="ml-auto hidden xl:flex items-center gap-1">
             {PRIMARY_NAV.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
-                  `ambros-display ambros-nav-link rounded-[2px] px-3 py-2 text-[15px] font-semibold uppercase tracking-[0.1em] no-underline ${
+                  `ambros-display ambros-nav-link whitespace-nowrap rounded-[2px] px-2.5 py-2 text-[14px] font-semibold uppercase tracking-[0.1em] no-underline ${
                     isActive ? "bg-[#f6f5f2] text-[#e22526]" : "text-[#121212]"
                   }`
                 }
@@ -212,24 +154,31 @@ export function AmbrosLayout({
               </NavLink>
             ))}
 
-            {renderCurrentGuamLink(
-              "ambros-display ambros-pill-cg ml-2 inline-flex h-[42px] items-center gap-2 rounded-[2px] border border-[#121212]/25 bg-[#f6f5f2] px-3 text-[13.5px] font-semibold uppercase tracking-[0.1em] text-[#121212] no-underline",
-            )}
+            <a
+              href={currentGuam.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Current Guam, 21+ events and rewards (opens in a new tab)"
+              data-testid="desktop-header-current-guam"
+              className="ambros-display ml-2 inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 px-2 py-2 text-[13px] font-semibold uppercase tracking-[0.09em] text-[#5f5c57] no-underline hover:text-[#121212]"
+            >
+              <span>Current Guam</span>
+              <span className="rounded-[2px] bg-[#121212] px-1 py-0.5 text-[10px] leading-none text-white">
+                21+
+              </span>
+              <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </a>
 
             <Link
               to="/contact?door=new_account"
-              className="ambros-btn ambros-btn--red ml-2 h-[42px] px-4 text-[14.5px]"
+              className="ambros-btn ambros-btn--line ml-2 min-h-[40px] h-[40px] px-4 text-[13.5px]"
             >
               Become a Customer
             </Link>
           </nav>
 
-          {/* Mobile sticky controls (< 1000px): visible Current Guam 21+ pill + single nav toggle (UX-01, UI-04) */}
-          <div className="ml-auto flex min-[1000px]:hidden shrink-0 items-center gap-1.5 sm:gap-2">
-            {renderCurrentGuamLink(
-              "ambros-display ambros-pill-cg inline-flex h-10 shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-[2px] border border-[#121212]/25 bg-[#f6f5f2] px-1.5 min-[390px]:px-2 sm:px-2.5 text-[11.5px] min-[390px]:text-[12px] sm:text-[13px] font-semibold uppercase tracking-[0.04em] min-[390px]:tracking-[0.06em] sm:tracking-[0.08em] text-[#121212] no-underline",
-              { testId: "mobile-header-current-guam", compact: true },
-            )}
+          {/* Mobile & Tablet sticky control (< 1280px): crisp single menu button (zero overflow at 1024–1279px) */}
+          <div className="ml-auto flex xl:hidden shrink-0 items-center">
             <button
               ref={menuButtonRef}
               type="button"
@@ -245,7 +194,7 @@ export function AmbrosLayout({
         </div>
       </header>
 
-      {/* Full-height dark mobile drawer */}
+      {/* Full-height obsidian mobile drawer */}
       {menuOpen && (
         <div
           id="ambros-mobile-menu"
@@ -255,7 +204,7 @@ export function AmbrosLayout({
           className="ambros-mobile-drawer fixed inset-0 z-50 flex flex-col bg-[#121212] text-white"
         >
           <div className="ambros-wrap flex h-[68px] shrink-0 items-center justify-between border-b border-white/15">
-            <span className="ambros-display text-[14px] font-semibold uppercase tracking-[0.18em] text-[#b9b6b0]">
+            <span className="ambros-display text-[13.5px] font-semibold uppercase tracking-[0.18em] text-[#b9b6b0]">
               Ambros Inc. · Est. 1949
             </span>
             <button
@@ -269,14 +218,14 @@ export function AmbrosLayout({
             </button>
           </div>
 
-          <div className="ambros-wrap flex flex-1 flex-col overflow-y-auto py-6">
+          <div className="ambros-wrap flex flex-1 flex-col overflow-y-auto overscroll-contain py-6">
             <nav aria-label="Mobile navigation links" className="flex flex-col">
               {PRIMARY_NAV.map((item) => (
                 <Link
                   key={item.to}
                   to={item.to}
                   onClick={() => setMenuOpen(false)}
-                  className="ambros-display border-b border-white/15 py-3 text-[36px] font-bold uppercase leading-none tracking-[0.02em] text-white no-underline"
+                  className="ambros-display border-b border-white/15 py-3 text-[32px] font-bold uppercase leading-none tracking-[0.02em] text-white no-underline"
                 >
                   {item.label}
                 </Link>
@@ -284,17 +233,28 @@ export function AmbrosLayout({
             </nav>
 
             <div className="mt-6 space-y-3">
-              {renderCurrentGuamLink(
-                "ambros-display inline-flex h-[50px] w-full items-center justify-center gap-2 rounded-[2px] border border-white/30 bg-white/10 px-4 text-[15px] font-semibold uppercase tracking-[0.12em] text-white no-underline",
-                { onClick: () => setMenuOpen(false) },
-              )}
               <Link
                 to="/contact?door=new_account"
                 onClick={() => setMenuOpen(false)}
-                className="ambros-btn ambros-btn--red w-full"
+                className="ambros-btn ambros-btn--line-white w-full"
               >
                 Become a Customer
               </Link>
+              <a
+                href={currentGuam.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Current Guam, 21+ events and rewards (opens in a new tab)"
+                data-testid="mobile-drawer-current-guam"
+                onClick={() => setMenuOpen(false)}
+                className="ambros-display inline-flex h-[48px] w-full items-center justify-center gap-2 rounded-[2px] border border-white/20 bg-white/[0.06] px-4 text-[14px] font-semibold uppercase tracking-[0.12em] text-[#e8e6e1] no-underline hover:bg-white/10"
+              >
+                <span>Current Guam</span>
+                <span className="rounded-[2px] bg-[#e22526] px-1.5 py-0.5 text-[10.5px] leading-none text-white">
+                  21+
+                </span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </a>
             </div>
           </div>
         </div>
@@ -305,40 +265,92 @@ export function AmbrosLayout({
         {children}
       </main>
 
-      {/* Ambros Crimson #E22526 "Håfa Adai!" Footer */}
-      <footer
-        className="overflow-hidden text-white"
-        style={{ backgroundColor: "var(--ambros-crimson)" }}
-      >
-        <div className="ambros-wrap pt-14 sm:pt-20">
-          <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-[minmax(0,4fr)_repeat(3,minmax(0,2fr))]">
-            <div className="sm:col-span-2 lg:col-span-1">
-              <div className="flex h-[100px] w-[112px] items-center justify-center rounded-[2px] bg-white">
-                <AmbrosCrestMark className="h-[74px] w-[82px]" />
+      {/* Refined Obsidian Editorial Footer with 4px Crimson Top Bar */}
+      <footer className="border-t-4 border-[#e22526] bg-[#141414] text-[#e8e6e1]">
+        <div className="ambros-wrap pt-12 sm:pt-[68px] pb-10">
+          {/* Tasteful, unclipped Håfa Adai! greeting */}
+          <div className="border-b border-white/10 pb-8 sm:pb-10">
+            <p className="ambros-display m-0 pt-1 text-[clamp(2.25rem,7vw,4rem)] font-bold uppercase leading-[1.05] tracking-[-0.005em] text-white">
+              {renderFooterGreeting(siteSettings.footer_greeting)}
+            </p>
+            <p className="m-0 mt-3 max-w-[58ch] text-[15.5px] leading-[1.55] text-[#b9b6b0]">
+              Thank you for visiting the Ambros family. 124 Chalan Achote Drive, Tamuning, GU 96913
+              {" · "}
+              <a
+                href="tel:+16714771826"
+                className="whitespace-nowrap text-[#e8e6e1] underline decoration-[#e22526]/70 underline-offset-4 hover:text-white"
+              >
+                (671) 477-1826
+              </a>
+            </p>
+          </div>
+
+          {/* Compact Link Grid (2-col on mobile so footer stays concise; 4-col on desktop) */}
+          <div className="mt-10 grid grid-cols-2 gap-x-6 gap-y-9 lg:grid-cols-[minmax(0,4fr)_repeat(3,minmax(0,2fr))]">
+            {/* Brand identity block — crest directly on charcoal with crisp white keyline (no pasted white square) */}
+            <div className="col-span-2 lg:col-span-1 flex flex-col gap-4">
+              <div className="flex items-center gap-3">
+                <AmbrosCrestMark className="h-11 w-12 shrink-0" tone="onDark" />
+                <div>
+                  <span className="ambros-display block text-[15px] font-semibold uppercase tracking-[0.14em] text-white">
+                    Ambros Inc.
+                  </span>
+                  <span className="block text-[13px] text-[#9b9891]">Family-owned since 1949</span>
+                </div>
               </div>
-              <div className="ambros-display mt-5 inline-flex items-center gap-2.5 rounded-[2px] border-[1.5px] border-white px-3 py-2 text-[14px] font-semibold uppercase tracking-[0.14em] text-white">
-                <Star className="h-4 w-4 fill-current" aria-hidden="true" />
+
+              <p className="m-0 inline-flex items-center gap-2 text-[13px] font-medium text-[#d8d5cf]">
+                <Star
+                  className="h-3.5 w-3.5 fill-[#e22526] text-[#e22526] shrink-0"
+                  aria-hidden="true"
+                />
                 <span>Proud Veteran Owned Company</span>
+              </p>
+
+              {/* Social links (clean URLs, 40px tap targets) */}
+              <div className="flex items-center gap-2 pt-1">
+                <a
+                  href="https://www.facebook.com/ambros1949/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Ambros Inc. on Facebook"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-[2px] border border-white/15 bg-white/[0.03] text-[#d8d5cf] hover:border-white/35 hover:text-white"
+                >
+                  <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+                    <path d="M14 9h3V6h-3c-2.2 0-4 1.8-4 4v2H7v3h3v7h3v-7h3l1-3h-4v-2c0-.6.4-1 1-1Z" />
+                  </svg>
+                </a>
+                <a
+                  href="https://www.youtube.com/channel/UC4NQPVthAWNAigRSY2tcVXA"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Ambros Inc. on YouTube"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-[2px] border border-white/15 bg-white/[0.03] text-[#d8d5cf] hover:border-white/35 hover:text-white"
+                >
+                  <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+                    <path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9C2 9 2 12 2 12s0 3 .4 4.8a2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9c.4-1.8.4-4.8.4-4.8s0-3-.4-4.8ZM10 15.2V8.8l5.3 3.2-5.3 3.2Z" />
+                  </svg>
+                </a>
               </div>
             </div>
 
             <div>
-              <h2 className="ambros-display m-0 mb-3.5 text-[14px] font-semibold uppercase tracking-[0.16em] text-white/80">
+              <h2 className="ambros-display m-0 mb-3.5 text-[12px] font-semibold uppercase tracking-[0.16em] text-[#8c8880]">
                 Company
               </h2>
-              <ul className="m-0 grid list-none gap-2 p-0 text-[15.5px]">
+              <ul className="m-0 grid list-none gap-2.5 p-0 text-[15px]">
                 <li>
                   <Link
                     to="/about"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
-                    History &amp; Heritage
+                    Our Story
                   </Link>
                 </li>
                 <li>
                   <Link
                     to="/brands"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
                     Brand Portfolio
                   </Link>
@@ -346,7 +358,7 @@ export function AmbrosLayout({
                 <li>
                   <Link
                     to="/community"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
                     Community Impact
                   </Link>
@@ -354,7 +366,7 @@ export function AmbrosLayout({
                 <li>
                   <Link
                     to="/events"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
                     Signature Events
                   </Link>
@@ -362,7 +374,7 @@ export function AmbrosLayout({
                 <li>
                   <Link
                     to="/careers"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
                     Careers
                   </Link>
@@ -370,7 +382,7 @@ export function AmbrosLayout({
                 <li>
                   <Link
                     to="/contact"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
                     Contact Us
                   </Link>
@@ -379,14 +391,14 @@ export function AmbrosLayout({
             </div>
 
             <div>
-              <h2 className="ambros-display m-0 mb-3.5 text-[14px] font-semibold uppercase tracking-[0.16em] text-white/80">
-                Oceania
+              <h2 className="ambros-display m-0 mb-3.5 text-[12px] font-semibold uppercase tracking-[0.16em] text-[#8c8880]">
+                Island Companies
               </h2>
-              <ul className="m-0 grid list-none gap-2 p-0 text-[15.5px]">
+              <ul className="m-0 grid list-none gap-2.5 p-0 text-[15px]">
                 <li>
                   <Link
                     to="/oceania/guam-hq"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
                     Guam HQ · Harmon
                   </Link>
@@ -394,7 +406,7 @@ export function AmbrosLayout({
                 <li>
                   <Link
                     to="/oceania/saipan-marpac"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
                     MarPac · Saipan
                   </Link>
@@ -402,7 +414,7 @@ export function AmbrosLayout({
                 <li>
                   <Link
                     to="/oceania/palau-shimbros"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
                     Shimbros · Palau
                   </Link>
@@ -410,45 +422,24 @@ export function AmbrosLayout({
                 <li>
                   <Link
                     to="/oceania/american-samoa-sopac"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
                     SoPac · Am. Samoa
                   </Link>
                 </li>
-                <li>
-                  {currentGuam.isExternal ? (
-                    <a
-                      href={currentGuam.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-white no-underline hover:underline underline-offset-4"
-                    >
-                      Current Guam
-                      <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </a>
-                  ) : (
-                    <Link
-                      to={currentGuam.href}
-                      className="inline-flex items-center gap-1 text-white no-underline hover:underline underline-offset-4"
-                    >
-                      Current Guam
-                      <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Link>
-                  )}
-                </li>
               </ul>
             </div>
 
-            <div>
-              <h2 className="ambros-display m-0 mb-3.5 text-[14px] font-semibold uppercase tracking-[0.16em] text-white/80">
-                Legal &amp; Visit
+            <div className="col-span-2 lg:col-span-1">
+              <h2 className="ambros-display m-0 mb-3.5 text-[12px] font-semibold uppercase tracking-[0.16em] text-[#8c8880]">
+                Visit &amp; Legal
               </h2>
-              <ul className="m-0 grid list-none gap-2 p-0 text-[15.5px]">
-                <li>Harmon Industrial Park, Guam</li>
+              <ul className="m-0 grid list-none gap-2.5 p-0 text-[15px]">
+                <li className="text-[#b9b6b0]">Harmon Industrial Park, Guam</li>
                 <li>
                   <Link
                     to="/privacy"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
                     Privacy &amp; Applicant Notice
                   </Link>
@@ -456,35 +447,48 @@ export function AmbrosLayout({
                 <li>
                   <Link
                     to="/terms"
-                    className="text-white no-underline hover:underline underline-offset-4"
+                    className="text-[#e8e6e1] no-underline hover:text-white hover:underline decoration-[#e22526] underline-offset-4"
                   >
-                    Terms of Use (IARD)
+                    Terms of Use
                   </Link>
                 </li>
               </ul>
             </div>
           </div>
 
-          {/* Signature full-width Håfa Adai! greeting */}
-          <p
-            className="ambros-display m-0 mt-10 sm:mt-14 select-none whitespace-nowrap text-[clamp(3.1rem,18vw,14rem)] font-bold uppercase leading-[0.9] tracking-[-0.015em] text-white"
-            aria-label={siteSettings.footer_greeting}
-          >
-            {siteSettings.footer_greeting}
-          </p>
+          {/* Quiet direct outbound reference to standalone Current Guam site */}
+          <div className="mt-10 border-t border-white/10 pt-6 text-[14px] text-[#9b9891]">
+            <span>Also from Ambros: </span>
+            <a
+              href={currentGuam.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Current Guam, 21+ events and rewards (opens in a new tab)"
+              data-testid="footer-current-guam-link"
+              className="inline-flex items-center gap-1 font-semibold text-white no-underline hover:underline decoration-[#e22526] underline-offset-4"
+            >
+              <span>Current Guam</span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#e22526]" aria-hidden="true" />
+            </a>
+            <span> · 21+ events &amp; rewards</span>
+          </div>
         </div>
 
-        <div className="border-t border-white/35 py-4 text-[13.5px] text-white/95">
+        {/* Clean Bottom Legal Bar */}
+        <div
+          className="border-t border-white/10 py-5 text-[13px] text-[#8c8880]"
+          style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
+        >
           <div className="ambros-wrap flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-            <span>© {new Date().getFullYear()} Ambros Inc. · Generations Serving Oceania</span>
-            <div className="flex flex-wrap items-center gap-4">
+            <span>© {new Date().getFullYear()} Ambros Inc.</span>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
               <span>{siteSettings.responsible_drinking_notice}</span>
               {IS_PREVIEW && (
                 <button
                   type="button"
                   data-ag-reset
                   onClick={handlePreviewAgeGateReset}
-                  className="inline-flex min-w-[140px] justify-center cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-white underline underline-offset-4 opacity-90 hover:opacity-100"
+                  className="cursor-pointer border-0 bg-transparent p-0 text-left text-[13px] font-medium text-[#d8d5cf] underline underline-offset-4 hover:text-white"
                 >
                   {resetFeedback ? "Age gate cleared" : "Reset age gate"}
                 </button>

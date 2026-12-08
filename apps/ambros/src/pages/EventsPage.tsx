@@ -9,6 +9,7 @@ import {
   type PublicCommunityInitiative,
   type PublicEventItem,
 } from "../lib/communityEvents";
+import { ArchivalMediaFrame, ImpactPlate } from "../components/ArchivalMediaFrame";
 
 export type EventsFilter = "all" | "community" | "signature" | "21-plus";
 
@@ -300,14 +301,23 @@ export function EventsPage({
                         className="flex flex-col overflow-hidden rounded-[2px] border border-[#121212]/15 bg-white"
                       >
                         {/* Strictly ZERO imagery for 21+ events on open listing */}
-                        {!event.age_gate_21 && event.media?.url ? (
-                          <div className="aspect-[16/10] w-full overflow-hidden bg-[#121212]">
-                            <img
-                              src={event.media.url}
-                              alt={event.media.alt_text}
-                              className="h-full w-full object-cover"
-                              loading="lazy"
-                            />
+                        {!event.age_gate_21 ? (
+                          <div className="border-b border-[#e4e2dd]">
+                            {event.media?.url ? (
+                              <ArchivalMediaFrame
+                                url={event.media.url}
+                                alt={event.media.alt_text}
+                                objectKey={event.media.object_key}
+                                aspectClassName="aspect-[16/10]"
+                              />
+                            ) : (
+                              <ImpactPlate
+                                metric={event.title.includes("Fishing") ? "ANNUAL" : "ISLAND"}
+                                label={event.venue ?? "Guam Community Event"}
+                                eyebrow="Signature Event · All Ages"
+                                aspectClassName="aspect-[16/10]"
+                              />
+                            )}
                           </div>
                         ) : null}
 
@@ -453,16 +463,26 @@ export function EventsPage({
                         data-testid={`events-community-card-${initiative.slug}`}
                         className="flex flex-col overflow-hidden rounded-[2px] border border-[#121212]/15 bg-[#f6f5f2]"
                       >
-                        {initiative.media?.url ? (
-                          <div className="aspect-[16/10] w-full overflow-hidden bg-[#121212]">
-                            <img
-                              src={initiative.media.url}
+                        <div className="border-b border-[#e4e2dd]">
+                          {initiative.media?.url ? (
+                            <ArchivalMediaFrame
+                              url={initiative.media.url}
                               alt={initiative.media.alt_text}
-                              className="h-full w-full object-cover"
-                              loading="lazy"
+                              objectKey={initiative.media.object_key}
+                              aspectClassName="aspect-[16/10]"
                             />
-                          </div>
-                        ) : null}
+                          ) : (
+                            <ImpactPlate
+                              metric={initiative.metric_highlight?.split(/\s+/)[0] || "EST. 1949"}
+                              label={
+                                initiative.metric_highlight?.split(/\s+/).slice(1).join(" ") ||
+                                initiative.title
+                              }
+                              eyebrow="Island Stewardship"
+                              aspectClassName="aspect-[16/10]"
+                            />
+                          )}
+                        </div>
 
                         <div className="flex flex-1 flex-col gap-3 p-6">
                           {initiative.metric_highlight ? (

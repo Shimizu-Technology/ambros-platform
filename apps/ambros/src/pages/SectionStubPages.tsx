@@ -1,6 +1,11 @@
-import { Link } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AwardPlaque } from "../components/ArchivalMediaFrame";
+import { FounderStorySection } from "../components/FounderStorySection";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
+import {
+  fetchPublicHistoryMilestones,
+  type PublicHistoryMilestone,
+} from "../lib/historyMilestones";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 
 interface SubpageShellProps {
@@ -10,37 +15,64 @@ interface SubpageShellProps {
   children?: React.ReactNode;
 }
 
-/**
- * Shared subpage wrapper enforcing a consistent top gap below the sticky header (UI-08)
- * across every route stub until sibling Phase 1 modules mount full features.
- */
+const HERITAGE_HONORS = [
+  {
+    year: "1984",
+    organization: "Anheuser-Busch International",
+    title: "Export Wholesaler of the Year",
+  },
+  {
+    year: "1998",
+    organization: "Guam Chamber of Commerce",
+    title: "Business Hall of Fame · Ambrosio T. Shimizu",
+  },
+  {
+    year: "2008",
+    organization: "Kimberly-Clark Consumer",
+    title: "Highest Sales Performance",
+  },
+  {
+    year: "2008",
+    organization: "Wente Family Vineyards",
+    title: "Exporter of the Year",
+  },
+  {
+    year: "2010",
+    organization: "Kimberly-Clark Professional",
+    title: "Outstanding Contribution",
+  },
+  {
+    year: "2011",
+    organization: "Wente Family Vineyards",
+    title: "Exporter of the Year",
+  },
+] as const;
+
 function SubpageShell({ eyebrow, title, summary, children }: SubpageShellProps) {
   return (
     <div className="bg-white py-10 sm:py-16">
       <div className="ambros-wrap">
-        <div className="max-w-4xl space-y-6">
-          <div className="space-y-3 border-b border-[#e4e2dd] pb-8">
+        <div className="flex max-w-4xl flex-col gap-6">
+          <div className="flex flex-col gap-3 border-b border-[#e4e2dd] pb-8">
             <p
-              className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
+              className="ambros-display flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em]"
               style={{ color: "var(--ambros-crimson)" }}
             >
-              {eyebrow}
+              <span
+                className="inline-block h-[2px] w-4 shrink-0"
+                style={{ backgroundColor: "var(--ambros-crimson)" }}
+                aria-hidden="true"
+              />
+              <span>{eyebrow}</span>
             </p>
-            <h1 className="ambros-display m-0 text-[clamp(2.3rem,5.4vw,4.2rem)] font-bold uppercase leading-[0.94] text-[#121212]">
+            <h1 className="ambros-display text-[clamp(2.3rem,5.4vw,4.2rem)] font-bold uppercase leading-[0.94] text-[#121212]">
               {title}
               <span style={{ color: "var(--ambros-crimson)" }}>.</span>
             </h1>
-            <p className="m-0 max-w-[58ch] text-[17px] leading-[1.6] text-[#5f5c57]">{summary}</p>
+            <p className="max-w-[58ch] text-[17px] leading-[1.6] text-[#5f5c57]">{summary}</p>
           </div>
 
           {children}
-
-          <div className="pt-4">
-            <Link to="/" className="ambros-btn ambros-btn--line">
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Return to Home</span>
-            </Link>
-          </div>
         </div>
       </div>
     </div>
@@ -56,19 +88,129 @@ export function AboutStubPage({
   skipRemoteFetch?: boolean;
   reducedMotionOverride?: boolean;
 } = {}) {
+  const [milestones, setMilestones] = useState<PublicHistoryMilestone[] | undefined>(
+    skipRemoteFetch ? [] : undefined,
+  );
+
+  useEffect(() => {
+    if (skipRemoteFetch) return;
+    const controller = new AbortController();
+    let active = true;
+
+    void fetchPublicHistoryMilestones(apiBaseUrl, controller.signal).then((result) => {
+      if (active && result.ok) {
+        setMilestones(result.milestones);
+      }
+    });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [apiBaseUrl, skipRemoteFetch]);
+
+  const founderMedia =
+    milestones?.find(
+      (m) =>
+        m.era_slug.toLowerCase().includes("1949") ||
+        (m.media?.object_key ?? "").toLowerCase().includes("ambrosio"),
+    )?.media ?? null;
+
   return (
-    <SubpageShell
-      eyebrow="Our Heritage · Est. 1949"
-      title="Generations Serving Oceania"
-      summary="From 500 cases in East Hagåtña in 1949 to our Harmon headquarters and four Pacific island companies today. Follow the Ambros Inc. delivery route across Guam and Oceania."
-    >
-      <HeritageRoadTimeline
-        apiBaseUrl={apiBaseUrl}
-        skipRemoteFetch={skipRemoteFetch}
-        reducedMotionOverride={reducedMotionOverride}
-        headingLevel="h2"
-      />
-    </SubpageShell>
+    <div>
+      {/* Obsidian Heritage Header Band (unified with /oceania and /community) */}
+      <section
+        aria-labelledby="about-heritage-heading"
+        className="text-white py-12 sm:py-20"
+        style={{ backgroundColor: "var(--ambros-black)" }}
+      >
+        <div className="ambros-wrap">
+          <p className="ambros-display m-0 mb-3 flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em] text-[#b9b6b0]">
+            <span
+              className="inline-block h-[2px] w-4 shrink-0"
+              style={{ backgroundColor: "var(--ambros-crimson)" }}
+              aria-hidden="true"
+            />
+            <span>Our Story · Est. 1949</span>
+          </p>
+          <h1
+            id="about-heritage-heading"
+            className="ambros-display m-0 max-w-[16ch] text-[clamp(2.5rem,6.5vw,5rem)] font-bold uppercase leading-[0.92] text-white"
+          >
+            Generations serving Oceania
+            <span style={{ color: "var(--ambros-crimson)" }}>.</span>
+          </h1>
+          <p className="mt-5 max-w-[58ch] text-[17px] leading-[1.6] text-[#d8d5cf]">
+            From a tin shack in East Hagåtña in August 1949 to our Harmon headquarters and four
+            Pacific island companies today — the story of Ambrosio T. Shimizu and four generations
+            of family stewardship.
+          </p>
+        </div>
+      </section>
+
+      {/* Founding Family Story */}
+      <FounderStorySection founderMedia={founderMedia} showKeyFigures headingLevel="h2" />
+
+      {/* Full-Width Guam Village Route & Heritage Delivery Timeline */}
+      <section
+        aria-labelledby="heritage-road-heading"
+        className="border-t py-14 sm:py-20"
+        style={{
+          backgroundColor: "var(--ambros-stone)",
+          borderColor: "var(--ambros-hairline)",
+        }}
+      >
+        <div className="ambros-wrap">
+          <HeritageRoadTimeline
+            apiBaseUrl={apiBaseUrl}
+            skipRemoteFetch={skipRemoteFetch}
+            initialMilestones={milestones}
+            reducedMotionOverride={reducedMotionOverride}
+            headingLevel="h2"
+          />
+        </div>
+      </section>
+
+      {/* Recognition & Honors Row (Typographic AwardPlaques — never cropped PNGs) */}
+      <section
+        aria-labelledby="heritage-recognition-heading"
+        className="border-t bg-white py-14 sm:py-20"
+        style={{ borderColor: "var(--ambros-hairline)" }}
+      >
+        <div className="ambros-wrap space-y-8">
+          <div className="space-y-2.5">
+            <p
+              className="ambros-display m-0 flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em]"
+              style={{ color: "var(--ambros-crimson)" }}
+            >
+              <span
+                className="inline-block h-[2px] w-4 shrink-0"
+                style={{ backgroundColor: "var(--ambros-crimson)" }}
+                aria-hidden="true"
+              />
+              <span>Recognition</span>
+            </p>
+            <h2
+              id="heritage-recognition-heading"
+              className="ambros-display m-0 text-[clamp(2rem,4.5vw,3.4rem)] font-bold uppercase leading-[0.94] text-[#121212]"
+            >
+              Milestones of trust<span style={{ color: "var(--ambros-crimson)" }}>.</span>
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {HERITAGE_HONORS.map((honor) => (
+              <AwardPlaque
+                key={`${honor.year}-${honor.organization}`}
+                year={honor.year}
+                organization={honor.organization}
+                title={honor.title}
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }
 

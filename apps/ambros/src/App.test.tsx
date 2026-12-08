@@ -232,7 +232,7 @@ function renderAtRoute(
 }
 
 describe("apps/ambros flagship shell & routes", () => {
-  it("renders Direction B hero, 3 instant doors, crimson Håfa Adai footer, and graceful fallback when API fails", async () => {
+  it("renders heritage-first hero, Founder story, 3 doors, obsidian Håfa Adai footer, and graceful fallback when API fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Network down")));
 
     render(
@@ -242,10 +242,12 @@ describe("apps/ambros flagship shell & routes", () => {
     );
 
     const heading = screen.getByRole("heading", { level: 1 });
-    expect(heading.textContent).toMatch(/500 cases in 1949\./i);
-    expect(heading.textContent).toMatch(/All of Oceania today\./i);
+    expect(heading.textContent).toMatch(/From a tin shack in Hagåtña to all of Oceania\./i);
 
-    // 3 Instant Doors
+    // Founder Story section leads directly beneath the hero
+    expect(screen.getByRole("heading", { name: /It started with Ambrosio\./i })).toBeTruthy();
+
+    // 3 Work With Ambros Doors (placed after family heritage & portfolio)
     const doorsNav = screen.getByRole("navigation", { name: "Start here" });
     const doorLinks = within(doorsNav).getAllByRole("link");
     expect(doorLinks).toHaveLength(3);
@@ -253,12 +255,14 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(doorLinks[1]?.getAttribute("href")).toBe("/careers");
     expect(doorLinks[2]?.getAttribute("href")).toBe("/contact?door=brand_partner");
 
-    // Crimson footer greeting
-    expect(screen.getByText("Håfa Adai!")).toBeTruthy();
+    // Obsidian footer greeting
+    expect(screen.getByText(/Håfa Adai/)).toBeTruthy();
 
     // Even after rejected fetch, hero fallback stays intact and timeline shows plain-English error with Retry
     await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/500 cases in 1949\./i);
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
+        /From a tin shack in Hagåtña to all of Oceania\./i,
+      );
       expect(screen.getByTestId("heritage-error-state")).toBeTruthy();
     });
     expect(
@@ -309,7 +313,9 @@ describe("apps/ambros flagship shell & routes", () => {
       expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/Live API Oceania\./i);
     });
     expect(screen.getByText("Hydrated directly from Rails site_settings.")).toBeTruthy();
-    expect(screen.getByText("Håfa Adai Guam!")).toBeTruthy();
+    expect(
+      screen.getByText((_, el) => el?.tagName === "P" && el.textContent === "Håfa Adai Guam!"),
+    ).toBeTruthy();
   });
 
   it("supports keyboard slider control on ThenNowSplit and degrades to static side-by-side under reduced motion", () => {
@@ -360,61 +366,58 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByText("Harmon · Today")).toBeTruthy();
   });
 
-  it("keeps pre-footer Current Guam card and /current-guam bridge strictly text + SVG wordmark with zero <img> elements", () => {
-    const { unmount } = renderAtRoute("/");
+  it("links directly out to the standalone Current Guam preview site with zero internal bridge card on the homepage", () => {
+    renderAtRoute("/");
 
-    const prefooterCard = screen.getByTestId("current-guam-prefooter-card");
-    expect(prefooterCard.querySelectorAll("img").length).toBe(0);
-    expect(within(prefooterCard).getByRole("img", { name: "Current GUAM wordmark" })).toBeTruthy();
-    expect(within(prefooterCard).getByText("21+ · Enjoy responsibly")).toBeTruthy();
+    // Oversized Current Guam promotional pre-footer card is removed from Ambros homepage
+    expect(screen.queryByTestId("current-guam-prefooter-card")).toBeNull();
 
-    const exploreLink = within(prefooterCard).getByRole("link", { name: /Explore Current Guam/i });
-    expect(exploreLink.getAttribute("href")).toBe("/current-guam");
+    // Desktop header and footer both link directly out to the standalone gated preview site
+    const desktopLink = screen.getByTestId("desktop-header-current-guam");
+    expect(desktopLink.getAttribute("href")).toBe("https://current.shimizu-technology.com");
+    expect(desktopLink.getAttribute("target")).toBe("_blank");
+    expect(desktopLink.getAttribute("rel")).toBe("noopener noreferrer");
 
-    // Ensure no link points to un-gated live currentguam.com in Phase 1
+    const footerLink = screen.getByTestId("footer-current-guam-link");
+    expect(footerLink.getAttribute("href")).toBe("https://current.shimizu-technology.com");
+    expect(footerLink.getAttribute("target")).toBe("_blank");
+
+    // Ensure no link points to un-gated live currentguam.com in preview
     const allLinks = screen.getAllByRole("link");
     for (const link of allLinks) {
       expect(link.getAttribute("href") ?? "").not.toContain("currentguam.com");
     }
-
-    unmount();
-
-    // Render /current-guam bridge route (customer-facing copy, no internal phase jargon)
-    renderAtRoute("/current-guam");
-    const bridge = screen.getByTestId("current-guam-bridge-page");
-    expect(bridge.querySelectorAll("img").length).toBe(0);
-    expect(within(bridge).getByRole("img", { name: "Current GUAM wordmark" })).toBeTruthy();
-    expect(within(bridge).getByText("21+ · Enjoy responsibly")).toBeTruthy();
-    expect(within(bridge).getByText("Coming Soon")).toBeTruthy();
-    expect(bridge.textContent).not.toMatch(/Phase\s+[12]/i);
-    expect(within(bridge).getByRole("link", { name: /Back to Ambros Inc\./i })).toBeTruthy();
   });
 
-  it("renders a mobile-visible Current Guam (21+) link in the sticky header outside the closed drawer (UX-01, UI-04)", () => {
+  it("keeps the mobile header clean (UI-04) and provides direct external Current Guam link inside the mobile drawer", () => {
     renderAtRoute("/");
 
     // Drawer is closed by default
     expect(screen.queryByRole("dialog", { name: "Mobile navigation" })).toBeNull();
 
     const header = screen.getByRole("banner");
-    const mobileCurrentGuamLink = within(header).getByTestId("mobile-header-current-guam");
-    expect(mobileCurrentGuamLink.tagName).toBe("A");
-    expect(mobileCurrentGuamLink.getAttribute("href")).toBe("/current-guam");
-    expect(mobileCurrentGuamLink.textContent).toMatch(/Current Guam/i);
-    expect(mobileCurrentGuamLink.textContent).toContain("21+");
+    // Strictly ONE mobile navigation toggle button (UI-04) and no competing consumer pill in mobile header
+    const openButtons = within(header).getAllByRole("button", { name: "Open navigation menu" });
+    expect(openButtons).toHaveLength(1);
 
-    // Still strictly ONE mobile navigation toggle button (UI-04)
-    expect(within(header).getAllByRole("button", { name: "Open navigation menu" })).toHaveLength(1);
+    fireEvent.click(openButtons[0]!);
+    const drawer = screen.getByRole("dialog", { name: "Mobile navigation" });
+    const drawerCurrentGuamLink = within(drawer).getByTestId("mobile-drawer-current-guam");
+    expect(drawerCurrentGuamLink.getAttribute("href")).toBe(
+      "https://current.shimizu-technology.com",
+    );
+    expect(drawerCurrentGuamLink.getAttribute("target")).toBe("_blank");
+    expect(drawerCurrentGuamLink.textContent).toContain("21+");
   });
 
-  it("refuses un-gated currentguam.com targets unless VITE_PLATFORM_MODE is production", () => {
+  it("refuses un-gated currentguam.com targets unless platform mode is production", () => {
     expect(resolveCurrentGuamTarget("https://currentguam.com", "preview")).toEqual({
-      href: "/current-guam",
-      isExternal: false,
+      href: "https://current.shimizu-technology.com",
+      isExternal: true,
     });
     expect(resolveCurrentGuamTarget("https://www.currentguam.com/events", "")).toEqual({
-      href: "/current-guam",
-      isExternal: false,
+      href: "https://current.shimizu-technology.com",
+      isExternal: true,
     });
     expect(resolveCurrentGuamTarget("https://currentguam.com", "production")).toEqual({
       href: "https://currentguam.com",
@@ -462,12 +465,11 @@ describe("apps/ambros flagship shell & routes", () => {
     }
   });
 
-  it("uses external target when currentGuamUrlOverride is configured (Phase 2)", () => {
+  it("uses external target when currentGuamUrlOverride is configured", () => {
     renderAtRoute("/", { currentGuamUrlOverride: "https://current.shimizu-technology.com" });
-    const prefooterCard = screen.getByTestId("current-guam-prefooter-card");
-    const exploreLink = within(prefooterCard).getByRole("link", { name: /Explore Current Guam/i });
-    expect(exploreLink.getAttribute("href")).toBe("https://current.shimizu-technology.com");
-    expect(exploreLink.getAttribute("target")).toBe("_blank");
+    const footerLink = screen.getByTestId("footer-current-guam-link");
+    expect(footerLink.getAttribute("href")).toBe("https://current.shimizu-technology.com");
+    expect(footerLink.getAttribute("target")).toBe("_blank");
   });
 
   it("hydrates live announcement banner from GET /api/v1/public/announcements and auto-hides expired notices", async () => {
@@ -689,15 +691,18 @@ describe("apps/ambros flagship shell & routes", () => {
     const navLinkLabels = within(primaryNav)
       .getAllByRole("link")
       .map((el) => el.textContent?.trim() ?? "");
-    expect(navLinkLabels.slice(0, 5)).toEqual(["About", "Brands", "Oceania", "Careers", "Contact"]);
+    expect(navLinkLabels.slice(0, 6)).toEqual([
+      "Our Story",
+      "Brands",
+      "Oceania",
+      "Community",
+      "Careers",
+      "Contact",
+    ]);
     expect(navLinkLabels).not.toContain("Events");
 
-    // 21+ event card on homepage omits venue and summary/alcohol copy
-    const homeGatedCard = screen.getByTestId("home-event-card-synthetic-gated-tasting");
-    expect(homeGatedCard.textContent).toContain("Synthetic 21+ Evening Tasting");
-    expect(homeGatedCard.textContent).toContain("21+");
-    expect(homeGatedCard.textContent).not.toContain("Synthetic Ballroom");
-    expect(homeGatedCard.textContent).not.toContain("Confidential 21+ beverage tasting");
+    // 21+ events stay off the open family-heritage homepage (/events handles them behind DOB gate)
+    expect(screen.queryByTestId("home-event-card-synthetic-gated-tasting")).toBeNull();
   });
 
   it("renders /events with aria-pressed filter buttons, text-only 21+ cards omitting summary/venue/imagery, independent error retry, and empty state", async () => {
@@ -1051,7 +1056,10 @@ describe("apps/ambros flagship shell & routes", () => {
     // Decorative Ambros delivery truck SVG is aria-hidden with strictly corporate branding
     const truck = screen.getByTestId("ambros-delivery-truck-svg");
     expect(truck.getAttribute("aria-hidden")).toBe("true");
-    expect(truck.textContent).toContain("AMBROS INC.");
+    expect(truck.textContent).toContain("AMBROS");
+
+    // Guam Village Route Map renders alongside the road band
+    expect(screen.getByTestId("guam-village-route-map")).toBeTruthy();
 
     // Card heading uses h4 when timeline headingLevel="h3"
     const activeCard = screen.getByTestId("heritage-active-card");
@@ -1062,19 +1070,7 @@ describe("apps/ambros flagship shell & routes", () => {
     const truckTrack = screen.getByTestId("heritage-truck-track");
     expect(truckTrack.style.transform).toBe("translateX(0%)");
 
-    // Route stop markers have aria-current="step" on active stop and >= 44x44px touch target classes
-    const firstMarker = screen.getByRole("button", {
-      name: "Drive to 1950: Synthetic Founding Stop",
-    });
-    const secondMarker = screen.getByRole("button", {
-      name: "Drive to 1980: Synthetic Regional Stop",
-    });
-    expect(firstMarker.getAttribute("aria-current")).toBe("step");
-    expect(secondMarker.getAttribute("aria-current")).toBeNull();
-    expect(firstMarker.className).toContain("min-w-[44px]");
-    expect(firstMarker.className).toContain("min-h-[44px]");
-
-    // Roving tabIndex on tablist
+    // Roving tabIndex on single semantic tablist
     const tabs = screen.getAllByRole("tab");
     expect(tabs).toHaveLength(3);
     expect(tabs[0]?.tabIndex).toBe(0);
@@ -1085,8 +1081,8 @@ describe("apps/ambros flagship shell & routes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next milestone" }));
     expect(screen.getByTestId("heritage-active-card").textContent).toMatch(/Island Hub B/i);
     expect(truckTrack.style.transform).toBe("translateX(50%)");
-    expect(secondMarker.getAttribute("aria-current")).toBe("step");
-    expect(firstMarker.getAttribute("aria-current")).toBeNull();
+    expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
+    expect(tabs[0]?.getAttribute("aria-selected")).toBe("false");
 
     // Keyboard navigation updates active stop, roving tabIndex, AND moves DOM focus
     tabs[1]!.focus();
@@ -1126,7 +1122,7 @@ describe("apps/ambros flagship shell & routes", () => {
       "static",
     );
     expect(screen.getByTestId("heritage-static-track")).toBeTruthy();
-    expect(screen.queryByTestId("heritage-truck-track")).toBeNull();
+    expect(screen.getByTestId("heritage-truck-track").style.transition).toBe("none");
   });
 
   it("handles loading, missing API base URL, error with Retry recovery, and empty states cleanly", async () => {
