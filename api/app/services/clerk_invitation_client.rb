@@ -52,7 +52,7 @@ class ClerkInvitationClient
         invitation_id: parsed["id"]&.to_s.presence,
         status: parsed["status"]&.to_s.presence || "pending"
       )
-    rescue SocketError, Timeout::Error, Errno::ECONNREFUSED, OpenSSL::SSL::SSLError => e
+    rescue SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET, EOFError, Net::HTTPBadResponse, OpenSSL::SSL::SSLError => e
       raise DeliveryError, "Unable to reach Clerk invitation API: #{e.class}"
     end
 

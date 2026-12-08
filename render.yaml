@@ -28,13 +28,25 @@ services:
         value: admin@shimizu-technology.com
       - key: ALLOWED_ORIGINS
         value: https://ambros.shimizu-technology.com,https://current.shimizu-technology.com,https://admin-ambros.shimizu-technology.com
+      - key: ADMIN_APP_URL
+        value: https://admin-ambros.shimizu-technology.com
       - key: DATABASE_URL
-        sync: false
-      - key: RAILS_MASTER_KEY
         sync: false
       - key: SECRET_KEY_BASE
         sync: false
       - key: SANDBOX_OTP_ALLOWLIST
         sync: false
       - key: RESEND_API_KEY
+        sync: false
+      - key: CLERK_ISSUER
+        sync: false
+      - key: CLERK_JWKS_URL
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY
+        sync: false
+      - key: ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY
+        sync: false
+      - key: ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT
         sync: false
