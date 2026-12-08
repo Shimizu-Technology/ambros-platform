@@ -4,6 +4,7 @@ import { AdminLayout } from "./components/AdminLayout";
 import { AuditLogsView } from "./components/AuditLogsView";
 import { AuthStateScreen } from "./components/AuthStateScreen";
 import { CommunityEventsView } from "./components/CommunityEventsView";
+import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
@@ -170,6 +171,8 @@ export function AdminShell({
         <StaffManagementView api={api} currentStaffUserId={me.staff_user.id} />
       ) : activeSection === "site_settings" && me.permitted_sections.includes("site_settings") ? (
         <SiteSettingsView api={api} />
+      ) : activeSection === "history" && me.permitted_sections.includes("history") ? (
+        <HistoryMilestonesView api={api} />
       ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
         <AuditLogsView api={api} />
       ) : activeSection === "events" && me.permitted_sections.includes("events") ? (

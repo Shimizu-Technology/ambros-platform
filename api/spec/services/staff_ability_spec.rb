@@ -43,17 +43,20 @@ RSpec.describe StaffAbility do
     expect(ability.manage_staff?).to be(true)
     expect(ability.manage_site_settings?).to be(true)
     expect(ability.manage_media_assets?).to be(true)
+    expect(ability.manage_history_milestones?).to be(true)
     expect(ability.view_audit_logs?).to be(true)
     expect(ability.downgrade_age_gate_21?).to be(true)
     expect(ability.view_applications?(branch_id: guam.id)).to be(true)
     expect(ability.fulfill_redemptions?(pickup_store_id: store_a.id)).to be(true)
-    expect(ability.permitted_sections).to include("site_settings", "staff", "audit_logs")
+    expect(ability.permitted_sections).to include("site_settings", "staff", "audit_logs", "history")
   end
 
-  it "grants marketing media asset access but forbids site_settings" do
+  it "grants marketing media asset and history access but forbids site_settings" do
     ability = described_class.new(build_user_with_role(role: "marketing"))
     expect(ability.manage_media_assets?).to be(true)
+    expect(ability.manage_history_milestones?).to be(true)
     expect(ability.manage_site_settings?).to be(false)
+    expect(ability.permitted_sections).to include("history")
     expect(ability.permitted_sections).not_to include("site_settings")
   end
 

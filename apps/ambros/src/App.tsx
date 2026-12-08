@@ -92,7 +92,16 @@ export function AmbrosAppRoutes({
           path="/current-guam"
           element={<CurrentGuamBridgePage siteSettings={siteSettings} />}
         />
-        <Route path="/about" element={<AboutStubPage />} />
+        <Route
+          path="/about"
+          element={
+            <AboutStubPage
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              reducedMotionOverride={reducedMotionOverride}
+            />
+          }
+        />
         <Route path="/brands" element={<BrandsStubPage />} />
         <Route path="/oceania" element={<OceaniaStubPage />} />
         <Route path="/careers" element={<CareersStubPage siteSettings={siteSettings} />} />

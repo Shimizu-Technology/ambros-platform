@@ -5,6 +5,7 @@ import { CURRENT_GUAM_PALETTE } from "@ambros/ui-tokens";
 import { resolveCurrentGuamTarget, type PublicSiteSettings } from "../lib/siteSettings";
 import { CurrentGuamWordmark } from "../components/BrandMarks";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
+import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import { ThenNowSplit } from "../components/ThenNowSplit";
 
 interface HomePageProps {
@@ -267,6 +268,15 @@ export function HomePage({
                 </Link>
               </div>
             </div>
+          </div>
+
+          <div className="mb-12 sm:mb-16">
+            <HeritageRoadTimeline
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              reducedMotionOverride={reducedMotionOverride}
+              headingLevel="h3"
+            />
           </div>
 
           <div

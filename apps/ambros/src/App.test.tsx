@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { clearAgeGateCookie, AMBROS_AGE_GATE_CONFIG } from "@ambros/age-gate";
 import { AmbrosAppRoutes } from "./App";
+import { HeritageRoadTimeline } from "./components/HeritageRoadTimeline";
 import { DEFAULT_SITE_SETTINGS, resolveCurrentGuamTarget } from "./lib/siteSettings";
 import { ThenNowSplit } from "./components/ThenNowSplit";
 
@@ -55,25 +56,43 @@ describe("apps/ambros flagship shell & routes", () => {
     // Crimson footer greeting
     expect(screen.getByText("Håfa Adai!")).toBeTruthy();
 
-    // Even after rejected fetch, fallback stays intact (never blank or raw error)
+    // Even after rejected fetch, hero fallback stays intact and timeline shows plain-English error with Retry
     await waitFor(() => {
       expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/500 cases in 1949\./i);
+      expect(screen.getByTestId("heritage-error-state")).toBeTruthy();
     });
+    expect(
+      within(screen.getByTestId("heritage-error-state")).getByRole("button", { name: /Retry/i }),
+    ).toBeTruthy();
   });
 
   it("hydrates hero copy and footer greeting live from GET /api/v1/public/site_settings", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          site_settings: {
-            ...DEFAULT_SITE_SETTINGS,
-            hero_headline: "77 years in 1949. Live API Oceania.",
-            hero_subheadline: "Hydrated directly from Rails site_settings.",
-            footer_greeting: "Håfa Adai Guam!",
-          },
-        }),
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes("/site_settings")) {
+          return {
+            ok: true,
+            json: async () => ({
+              site_settings: {
+                ...DEFAULT_SITE_SETTINGS,
+                hero_headline: "77 years in 1949. Live API Oceania.",
+                hero_subheadline: "Hydrated directly from Rails site_settings.",
+                footer_greeting: "Håfa Adai Guam!",
+              },
+            }),
+          };
+        }
+        if (url.includes("/history_milestones")) {
+          return { ok: true, json: async () => ({ history_milestones: [] }) };
+        }
+        if (url.includes("/community_initiatives")) {
+          return { ok: true, json: async () => ({ community_initiatives: [] }) };
+        }
+        if (url.includes("/events")) {
+          return { ok: true, json: async () => ({ events: [] }) };
+        }
+        return { ok: true, json: async () => ({}) };
       }),
     );
 
@@ -496,5 +515,245 @@ describe("apps/ambros flagship shell & routes", () => {
       cleanup();
       appRoot.remove();
     }
+  });
+
+  it("drives the decorative Ambros delivery truck with roving tabIndex, focus sync, 44px route markers, heading levels, and reduced-motion fallback", () => {
+    const syntheticMilestones = [
+      {
+        id: 1,
+        year_label: "1950",
+        era_slug: "synthetic-stop-01",
+        stop_location: "Island Hub A",
+        title: "Synthetic Founding Stop",
+        body: "First synthetic structural milestone stop.",
+        sort_order: 10,
+        media: null,
+      },
+      {
+        id: 2,
+        year_label: "1980",
+        era_slug: "synthetic-stop-02",
+        stop_location: "Island Hub B",
+        title: "Synthetic Regional Stop",
+        body: "Second synthetic structural milestone stop.",
+        sort_order: 20,
+        media: null,
+      },
+      {
+        id: 3,
+        year_label: "2020",
+        era_slug: "synthetic-stop-03",
+        stop_location: "Island Hub C",
+        title: "Synthetic Modern Stop",
+        body: "Third synthetic structural milestone stop.",
+        sort_order: 30,
+        media: null,
+      },
+    ];
+
+    const { rerender } = render(
+      <HeritageRoadTimeline
+        initialMilestones={syntheticMilestones}
+        reducedMotionOverride={false}
+        headingLevel="h3"
+      />,
+    );
+
+    // Decorative Ambros delivery truck SVG is aria-hidden with strictly corporate branding
+    const truck = screen.getByTestId("ambros-delivery-truck-svg");
+    expect(truck.getAttribute("aria-hidden")).toBe("true");
+    expect(truck.textContent).toContain("AMBROS INC.");
+
+    // Card heading uses h4 when timeline headingLevel="h3"
+    const activeCard = screen.getByTestId("heritage-active-card");
+    expect(within(activeCard).getByRole("heading", { level: 4 }).textContent).toBe(
+      "Synthetic Founding Stop",
+    );
+
+    const truckTrack = screen.getByTestId("heritage-truck-track");
+    expect(truckTrack.style.transform).toBe("translateX(0%)");
+
+    // Route stop markers have aria-current="step" on active stop and >= 44x44px touch target classes
+    const firstMarker = screen.getByRole("button", {
+      name: "Drive to 1950: Synthetic Founding Stop",
+    });
+    const secondMarker = screen.getByRole("button", {
+      name: "Drive to 1980: Synthetic Regional Stop",
+    });
+    expect(firstMarker.getAttribute("aria-current")).toBe("step");
+    expect(secondMarker.getAttribute("aria-current")).toBeNull();
+    expect(firstMarker.className).toContain("min-w-[44px]");
+    expect(firstMarker.className).toContain("min-h-[44px]");
+
+    // Roving tabIndex on tablist
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(3);
+    expect(tabs[0]?.tabIndex).toBe(0);
+    expect(tabs[1]?.tabIndex).toBe(-1);
+    expect(tabs[2]?.tabIndex).toBe(-1);
+
+    // Click Next button -> advances to stop 2 (50%)
+    fireEvent.click(screen.getByRole("button", { name: "Next milestone" }));
+    expect(screen.getByTestId("heritage-active-card").textContent).toMatch(/Island Hub B/i);
+    expect(truckTrack.style.transform).toBe("translateX(50%)");
+    expect(secondMarker.getAttribute("aria-current")).toBe("step");
+    expect(firstMarker.getAttribute("aria-current")).toBeNull();
+
+    // Keyboard navigation updates active stop, roving tabIndex, AND moves DOM focus
+    tabs[1]!.focus();
+    fireEvent.keyDown(tabs[1]!, { key: "End" });
+    expect(truckTrack.style.transform).toBe("translateX(100%)");
+    expect(document.activeElement).toBe(tabs[2]);
+    expect(tabs[2]?.tabIndex).toBe(0);
+    expect(tabs[1]?.tabIndex).toBe(-1);
+
+    fireEvent.keyDown(tabs[2]!, { key: "ArrowLeft" });
+    expect(truckTrack.style.transform).toBe("translateX(50%)");
+    expect(document.activeElement).toBe(tabs[1]);
+
+    fireEvent.keyDown(tabs[1]!, { key: "Home" });
+    expect(truckTrack.style.transform).toBe("translateX(0%)");
+    expect(document.activeElement).toBe(tabs[0]);
+
+    // Single-row horizontal scroll chip container (UI-01)
+    const tablist = screen.getByRole("tablist", { name: "Heritage timeline stops" });
+    expect(tablist.getAttribute("data-scroll-row")).toBe("true");
+    expect(tablist.className).toContain("overflow-x-auto");
+    expect(tablist.className).not.toContain("flex-wrap");
+
+    // Heading level h2 renders card title as h3 + reduced-motion static track fallback (UI-06)
+    rerender(
+      <HeritageRoadTimeline
+        initialMilestones={syntheticMilestones}
+        reducedMotionOverride={true}
+        headingLevel="h2"
+      />,
+    );
+    expect(
+      within(screen.getByTestId("heritage-active-card")).getByRole("heading", { level: 3 })
+        .textContent,
+    ).toBe("Synthetic Founding Stop");
+    expect(screen.getByTestId("heritage-road-timeline").getAttribute("data-timeline-mode")).toBe(
+      "static",
+    );
+    expect(screen.getByTestId("heritage-static-track")).toBeTruthy();
+    expect(screen.queryByTestId("heritage-truck-track")).toBeNull();
+  });
+
+  it("handles loading, missing API base URL, error with Retry recovery, and empty states cleanly", async () => {
+    // 1. Loading state while fetch is pending
+    let resolvePending: ((value: unknown) => void) | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolvePending = resolve;
+          }),
+      ),
+    );
+
+    const { unmount: unmountLoading } = render(
+      <HeritageRoadTimeline apiBaseUrl="https://api.example.test" reducedMotionOverride={false} />,
+    );
+    expect(screen.getByTestId("heritage-loading-state")).toBeTruthy();
+    expect(screen.getByText(/Loading Ambros Inc\. heritage timeline/i)).toBeTruthy();
+
+    resolvePending!({
+      ok: true,
+      json: async () => ({
+        history_milestones: [
+          {
+            id: 42,
+            year_label: "1980",
+            era_slug: "synthetic-stop-02",
+            stop_location: "Island Hub B",
+            title: "Hydrated Live Stop",
+            body: "Live API hydrated milestone story.",
+            sort_order: 20,
+            media: null,
+          },
+        ],
+      }),
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Hydrated Live Stop")).toBeTruthy();
+    });
+    unmountLoading();
+
+    // 2. Missing API base URL -> plain-English error state (no hardcoded fallback history)
+    const { unmount: unmountMissingBase } = render(
+      <HeritageRoadTimeline apiBaseUrl="" reducedMotionOverride={false} />,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("heritage-error-state")).toBeTruthy();
+    });
+    expect(screen.queryByText(/East Hagåtña/i)).toBeNull();
+    unmountMissingBase();
+
+    // 3. API failure -> error state with Retry button that recovers on second attempt
+    const fetchSpy = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Temporary outage"))
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          history_milestones: [
+            {
+              id: 99,
+              year_label: "2020",
+              era_slug: "synthetic-stop-03",
+              stop_location: "Island Hub C",
+              title: "Recovered Milestone Stop",
+              body: "Loaded after clicking Retry.",
+              sort_order: 30,
+              media: null,
+            },
+          ],
+        }),
+      });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const { unmount: unmountRetry } = render(
+      <HeritageRoadTimeline apiBaseUrl="https://api.example.test" reducedMotionOverride={false} />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("heritage-error-state")).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Retry/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Recovered Milestone Stop")).toBeTruthy();
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    unmountRetry();
+
+    // 4. Empty state (zero milestones returned)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ history_milestones: [] }),
+      }),
+    );
+
+    render(
+      <HeritageRoadTimeline apiBaseUrl="https://api.example.test" reducedMotionOverride={false} />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("heritage-empty-state")).toBeTruthy();
+    });
+    expect(screen.getByText(/Heritage timeline updates in progress/i)).toBeTruthy();
+  });
+
+  it("mounts HeritageRoadTimeline on both HomePage and /about", () => {
+    const { unmount } = renderAtRoute("/");
+    expect(screen.getByTestId("heritage-road-timeline")).toBeTruthy();
+    unmount();
+
+    renderAtRoute("/about");
+    expect(screen.getByTestId("heritage-road-timeline")).toBeTruthy();
   });
 });
