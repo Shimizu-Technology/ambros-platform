@@ -21,6 +21,16 @@ class MediaAsset < ApplicationRecord
   validate :refuse_alcohol_or_tobacco_in_open_corporate
   validate :refuse_invalidating_attached_open_hero_slots, on: :update
 
+  scope :open_corporate_eligible, lambda { |mode: PlatformMode.current|
+    relation = where(usage_scope: OPEN_CORPORATE_HERO_SCOPES, depicts_alcohol_or_tobacco: false)
+    if mode.to_s == "production"
+      relation = relation
+        .where.not(license_status: UNSERVEABLE_PRODUCTION_LICENSE_STATUSES)
+        .where(needs_supplier_clearance: false)
+    end
+    relation
+  }
+
   def open_corporate_hero_eligible?
     OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope) && !depicts_alcohol_or_tobacco?
   end

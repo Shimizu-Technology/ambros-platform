@@ -52,6 +52,16 @@ RSpec.describe "History Milestones API", type: :request do
     user
   end
 
+  let!(:global_hr_manager) do
+    user = StaffUser.create!(
+      clerk_user_id: "user_history_global_hr",
+      email: "history-global-hr@example.test",
+      full_name: "Synthetic Global HR Manager"
+    )
+    user.staff_role_assignments.create!(role: "hr_manager", branch_id: nil)
+    user
+  end
+
   let!(:branch_manager) do
     user = StaffUser.create!(
       clerk_user_id: "user_history_branch",
@@ -75,6 +85,7 @@ RSpec.describe "History Milestones API", type: :request do
   let(:sa_headers) { auth_headers(build_staff_jwt(sub: super_admin.clerk_user_id, fva: [ 1, 1 ])) }
   let(:marketing_headers) { auth_headers(build_staff_jwt(sub: marketing_user.clerk_user_id)) }
   let(:hr_headers) { auth_headers(build_staff_jwt(sub: hr_manager.clerk_user_id, fva: [ 1, 1 ])) }
+  let(:global_hr_headers) { auth_headers(build_staff_jwt(sub: global_hr_manager.clerk_user_id, fva: [ 1, 1 ])) }
   let(:branch_headers) { auth_headers(build_staff_jwt(sub: branch_manager.clerk_user_id)) }
   let(:rewards_headers) { auth_headers(build_staff_jwt(sub: rewards_ops_user.clerk_user_id)) }
 
@@ -135,16 +146,16 @@ RSpec.describe "History Milestones API", type: :request do
       end
     end
 
-    it "returns 403 for hr_manager, branch_manager, and rewards_ops on all CRUD actions" do
+    it "returns 403 for hr_manager (branch and global), branch_manager, and rewards_ops on all CRUD actions" do
       existing = HistoryMilestone.find_or_create_by!(era_slug: "rbac-target-stop") do |m|
         m.year_label = "1950"
-        m.stop_location = "Asan, Guam"
-        m.title = "Asan Warehouse Stop"
-        m.body = "Early warehouse operations in Asan."
+        m.stop_location = "Island Hub A"
+        m.title = "Synthetic RBAC Target Stop"
+        m.body = "Synthetic structural fixture for RBAC tests."
         m.sort_order = 15
       end
 
-      [ hr_headers, branch_headers, rewards_headers ].each do |headers|
+      [ hr_headers, global_hr_headers, branch_headers, rewards_headers ].each do |headers|
         get "/api/v1/admin/history_milestones", headers: headers
         expect(response).to have_http_status(:forbidden)
         expect(response.parsed_body["code"]).to eq("insufficient_role")
@@ -153,7 +164,7 @@ RSpec.describe "History Milestones API", type: :request do
              params: {
                year_label: "1999",
                era_slug: "unauthorized-stop",
-               stop_location: "Guam",
+               stop_location: "Island Hub A",
                title: "Unauthorized",
                body: "Should fail."
              },
@@ -172,9 +183,56 @@ RSpec.describe "History Milestones API", type: :request do
       end
     end
 
-    it "returns 401 when unauthenticated" do
+    it "returns 401 when unauthenticated on GET, POST, PATCH, and DELETE" do
+      existing = HistoryMilestone.find_or_create_by!(era_slug: "unauth-target-stop") do |m|
+        m.year_label = "1955"
+        m.stop_location = "Island Hub A"
+        m.title = "Synthetic Unauth Target"
+        m.body = "Synthetic structural fixture for 401 tests."
+        m.sort_order = 12
+      end
+
       get "/api/v1/admin/history_milestones"
       expect(response).to have_http_status(:unauthorized)
+
+      post "/api/v1/admin/history_milestones",
+           params: {
+             year_label: "1960",
+             era_slug: "unauth-create-stop",
+             stop_location: "Island Hub A",
+             title: "Unauth Create",
+             body: "Should fail with 401."
+           },
+           as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      patch "/api/v1/admin/history_milestones/#{existing.id}",
+            params: { title: "Unauth Update" },
+            as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      delete "/api/v1/admin/history_milestones/#{existing.id}"
+      expect(response).to have_http_status(:unauthorized)
+    end
+
+    it "returns 422 instead of 500 when sort_order exceeds 32-bit signed integer range or is negative" do
+      [ 2**40, -1 ].each_with_index do |invalid_order, idx|
+        post "/api/v1/admin/history_milestones",
+             params: {
+               year_label: "1988",
+               era_slug: "out-of-range-order-#{idx}-#{SecureRandom.hex(3)}",
+               stop_location: "Island Hub A",
+               title: "Out of Range Sort Order",
+               body: "Should return 422 validation error.",
+               sort_order: invalid_order
+             },
+             as: :json,
+             headers: sa_headers
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["error"]).to eq("validation_failed")
+        expect(response.parsed_body.dig("details", "sort_order")).to be_present
+      end
     end
   end
 
@@ -347,6 +405,171 @@ RSpec.describe "History Milestones API", type: :request do
 
       slugs = response.parsed_body["history_milestones"].map { |m| m["era_slug"] }
       expect(slugs).to eq([ m_first.era_slug, m_second.era_slug, m_tie_later.era_slug ])
+    end
+
+    it "strips non-compliant media (alcohol flag, gated scope, or production placeholder) on public reads even after out-of-band DB mutation" do
+      HistoryMilestone.delete_all
+
+      attached_media = MediaAsset.create!(
+        object_key: "archival/defense-in-depth-#{SecureRandom.hex(3)}.jpg",
+        public_url: "https://media.shimizu-technology.com/archival/defense-in-depth.jpg",
+        alt_text: "Synthetic archival warehouse photo",
+        license_status: "ambros_official",
+        usage_scope: "archival_corporate",
+        depicts_alcohol_or_tobacco: false,
+        needs_supplier_clearance: false
+      )
+
+      milestone = HistoryMilestone.create!(
+        year_label: "1975",
+        era_slug: "defense-in-depth-stop",
+        stop_location: "Island Hub B",
+        title: "Defense In Depth Media Stop",
+        body: "Verifies public serializer suppresses non-compliant media.",
+        media: attached_media,
+        sort_order: 10,
+        active: true
+      )
+
+      # Compliant baseline returns media payload
+      get "/api/v1/public/history_milestones"
+      expect(response).to have_http_status(:ok)
+      item = response.parsed_body["history_milestones"].find { |m| m["id"] == milestone.id }
+      expect(item.dig("media", "id")).to eq(attached_media.id)
+
+      # Out-of-band DB mutation: depicts_alcohol_or_tobacco -> true
+      attached_media.update_columns(depicts_alcohol_or_tobacco: true)
+      get "/api/v1/public/history_milestones"
+      expect(response).to have_http_status(:ok)
+      item = response.parsed_body["history_milestones"].find { |m| m["id"] == milestone.id }
+      expect(item["media"]).to be_nil
+
+      # Out-of-band DB mutation: usage_scope -> gated_alcohol
+      attached_media.update_columns(depicts_alcohol_or_tobacco: false, usage_scope: "gated_alcohol")
+      get "/api/v1/public/history_milestones"
+      expect(response).to have_http_status(:ok)
+      item = response.parsed_body["history_milestones"].find { |m| m["id"] == milestone.id }
+      expect(item["media"]).to be_nil
+
+      # Out-of-band DB mutation: placeholder license_status in production mode
+      attached_media.update_columns(usage_scope: "open_corporate", license_status: "placeholder")
+      allow(PlatformMode).to receive(:current).and_return("production")
+      get "/api/v1/public/history_milestones"
+      expect(response).to have_http_status(:ok)
+      item = response.parsed_body["history_milestones"].find { |m| m["id"] == milestone.id }
+      expect(item["media"]).to be_nil
+    end
+  end
+
+  describe "admin GET /api/v1/admin/media_assets?eligible_for=open_corporate" do
+    let!(:older_open_media) do
+      MediaAsset.create!(
+        object_key: "open/picker-older-#{SecureRandom.hex(3)}.jpg",
+        public_url: "https://media.shimizu-technology.com/open/picker-older.jpg",
+        alt_text: "Older open corporate photo",
+        license_status: "ambros_official",
+        usage_scope: "open_corporate",
+        depicts_alcohol_or_tobacco: false,
+        needs_supplier_clearance: false,
+        created_at: 2.days.ago
+      )
+    end
+
+    let!(:newer_archival_media) do
+      MediaAsset.create!(
+        object_key: "archival/picker-newer-#{SecureRandom.hex(3)}.jpg",
+        public_url: "https://media.shimizu-technology.com/archival/picker-newer.jpg",
+        alt_text: "Newer archival corporate photo",
+        license_status: "licensed",
+        usage_scope: "archival_corporate",
+        depicts_alcohol_or_tobacco: false,
+        needs_supplier_clearance: false,
+        created_at: 1.hour.ago
+      )
+    end
+
+    let!(:placeholder_open_media) do
+      MediaAsset.create!(
+        object_key: "open/picker-placeholder-#{SecureRandom.hex(3)}.jpg",
+        public_url: "https://media.shimizu-technology.com/open/picker-placeholder.jpg",
+        alt_text: "Placeholder corporate photo",
+        license_status: "placeholder",
+        usage_scope: "open_corporate",
+        depicts_alcohol_or_tobacco: false,
+        needs_supplier_clearance: false,
+        created_at: 10.minutes.ago
+      )
+    end
+
+    let!(:gated_alcohol_media) do
+      MediaAsset.create!(
+        object_key: "gated/picker-alcohol-#{SecureRandom.hex(3)}.jpg",
+        public_url: "https://media.shimizu-technology.com/gated/picker-alcohol.jpg",
+        alt_text: "Gated alcohol asset",
+        license_status: "licensed",
+        usage_scope: "gated_alcohol",
+        depicts_alcohol_or_tobacco: true,
+        needs_supplier_clearance: false
+      )
+    end
+
+    let!(:archival_alcohol_flagged) do
+      MediaAsset.create!(
+        object_key: "archival/picker-alcohol-flag-#{SecureRandom.hex(3)}.jpg",
+        public_url: "https://media.shimizu-technology.com/archival/picker-alcohol-flag.jpg",
+        alt_text: "Archival asset depicting alcohol",
+        license_status: "ambros_official",
+        usage_scope: "archival_corporate",
+        depicts_alcohol_or_tobacco: true,
+        needs_supplier_clearance: false
+      )
+    end
+
+    let!(:current_guam_media) do
+      MediaAsset.create!(
+        object_key: "cg/picker-current-guam-#{SecureRandom.hex(3)}.jpg",
+        public_url: "https://media.shimizu-technology.com/cg/picker-current-guam.jpg",
+        alt_text: "Current Guam consumer asset",
+        license_status: "ambros_official",
+        usage_scope: "current_guam",
+        depicts_alcohol_or_tobacco: false,
+        needs_supplier_clearance: false
+      )
+    end
+
+    it "returns only non-alcohol open_corporate and archival_corporate assets ordered by created_at desc for super_admin and marketing" do
+      [ sa_headers, marketing_headers ].each do |headers|
+        get "/api/v1/admin/media_assets", params: { eligible_for: "open_corporate" }, headers: headers
+        expect(response).to have_http_status(:ok)
+
+        ids = response.parsed_body["media_assets"].map { |a| a["id"] }
+        expect(ids).to include(placeholder_open_media.id, newer_archival_media.id, older_open_media.id)
+        expect(ids.index(placeholder_open_media.id)).to be < ids.index(newer_archival_media.id)
+        expect(ids.index(newer_archival_media.id)).to be < ids.index(older_open_media.id)
+        expect(ids).not_to include(gated_alcohol_media.id, archival_alcohol_flagged.id, current_guam_media.id)
+      end
+    end
+
+    it "excludes placeholder/unserveable assets in production mode when eligible_for=open_corporate" do
+      allow(PlatformMode).to receive(:current).and_return("production")
+
+      get "/api/v1/admin/media_assets", params: { eligible_for: "open_corporate" }, headers: marketing_headers
+      expect(response).to have_http_status(:ok)
+
+      ids = response.parsed_body["media_assets"].map { |a| a["id"] }
+      expect(ids).to include(newer_archival_media.id, older_open_media.id)
+      expect(ids).not_to include(placeholder_open_media.id, gated_alcohol_media.id, archival_alcohol_flagged.id, current_guam_media.id)
+    end
+
+    it "returns 403 for disallowed roles (including global hr_manager) and 401 when unauthenticated" do
+      [ hr_headers, global_hr_headers, branch_headers, rewards_headers ].each do |headers|
+        get "/api/v1/admin/media_assets", params: { eligible_for: "open_corporate" }, headers: headers
+        expect(response).to have_http_status(:forbidden)
+        expect(response.parsed_body["code"]).to eq("insufficient_role")
+      end
+
+      get "/api/v1/admin/media_assets", params: { eligible_for: "open_corporate" }
+      expect(response).to have_http_status(:unauthorized)
     end
   end
 end

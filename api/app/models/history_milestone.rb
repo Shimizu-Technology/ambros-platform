@@ -14,7 +14,13 @@ class HistoryMilestone < ApplicationRecord
   validates :stop_location, presence: true
   validates :title, presence: true
   validates :body, presence: true
-  validates :sort_order, presence: true, numericality: { only_integer: true }
+  validates :sort_order,
+            presence: true,
+            numericality: {
+              only_integer: true,
+              greater_than_or_equal_to: 0,
+              less_than_or_equal_to: 2_147_483_647
+            }
   validates :active, inclusion: { in: [ true, false ] }
 
   validate :validate_open_corporate_media_compliance

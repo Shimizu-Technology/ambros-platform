@@ -214,8 +214,8 @@ CREATE TABLE public.media_assets (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT media_assets_no_alcohol_in_open_corporate CHECK ((NOT ((depicts_alcohol_or_tobacco = true) AND ((usage_scope)::text = 'open_corporate'::text)))),
-    CONSTRAINT media_assets_valid_license_status CHECK (((license_status)::text = ANY (ARRAY[('placeholder'::character varying)::text, ('needs_rights'::character varying)::text, ('licensed'::character varying)::text, ('ambros_official'::character varying)::text]))),
-    CONSTRAINT media_assets_valid_usage_scope CHECK (((usage_scope)::text = ANY (ARRAY[('open_corporate'::character varying)::text, ('gated_alcohol'::character varying)::text, ('archival_corporate'::character varying)::text, ('current_guam'::character varying)::text])))
+    CONSTRAINT media_assets_valid_license_status CHECK (((license_status)::text = ANY ((ARRAY['placeholder'::character varying, 'needs_rights'::character varying, 'licensed'::character varying, 'ambros_official'::character varying])::text[]))),
+    CONSTRAINT media_assets_valid_usage_scope CHECK (((usage_scope)::text = ANY ((ARRAY['open_corporate'::character varying, 'gated_alcohol'::character varying, 'archival_corporate'::character varying, 'current_guam'::character varying])::text[])))
 );
 
 

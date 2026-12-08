@@ -38,11 +38,7 @@ module Api
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
-          render json: {
-            error: "validation_failed",
-            code: "duplicate_record",
-            message: "A history milestone with that era_slug already exists."
-          }, status: :unprocessable_content
+          render_duplicate_slug_error
         end
 
         def update
@@ -71,11 +67,7 @@ module Api
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
-          render json: {
-            error: "validation_failed",
-            code: "duplicate_record",
-            message: "A history milestone with that era_slug already exists."
-          }, status: :unprocessable_content
+          render_duplicate_slug_error
         end
 
         def destroy
@@ -162,6 +154,14 @@ module Api
             code: "validation_failed",
             message: record.errors.full_messages.to_sentence,
             details: record.errors.messages
+          }, status: :unprocessable_content
+        end
+
+        def render_duplicate_slug_error
+          render json: {
+            error: "validation_failed",
+            code: "duplicate_record",
+            message: "A history milestone with that era_slug already exists."
           }, status: :unprocessable_content
         end
       end

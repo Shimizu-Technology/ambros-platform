@@ -2,6 +2,7 @@ import type {
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
   AdminHistoryMilestonesResponse,
+  AdminMediaAssetsResponse,
   AdminMeResponse,
   AdminSiteSettings,
   AdminSiteSettingsUpdateInput,
@@ -58,6 +59,9 @@ export interface AdminApiClient {
     payload: AdminSiteSettingsUpdateInput,
   ) => Promise<{ site_settings: AdminSiteSettings }>;
   listHistoryMilestones: () => Promise<AdminHistoryMilestonesResponse>;
+  listMediaAssets: (options?: {
+    eligibleFor?: "open_corporate";
+  }) => Promise<AdminMediaAssetsResponse>;
   createHistoryMilestone: (
     payload: AdminHistoryMilestoneInput,
   ) => Promise<{ history_milestone: AdminHistoryMilestone }>;
@@ -170,6 +174,12 @@ export function createAdminApiClient(
       }),
     listHistoryMilestones: () =>
       request<AdminHistoryMilestonesResponse>("/api/v1/admin/history_milestones"),
+    listMediaAssets: (options) => {
+      const query = options?.eligibleFor
+        ? `?eligible_for=${encodeURIComponent(options.eligibleFor)}`
+        : "";
+      return request<AdminMediaAssetsResponse>(`/api/v1/admin/media_assets${query}`);
+    },
     createHistoryMilestone: (payload) =>
       request<{ history_milestone: AdminHistoryMilestone }>("/api/v1/admin/history_milestones", {
         method: "POST",

@@ -135,6 +135,38 @@ export interface AdminSiteSettingsUpdateInput {
   footer_greeting?: string;
 }
 
+export type MediaLicenseStatus = "placeholder" | "needs_rights" | "licensed" | "ambros_official";
+export type MediaUsageScope =
+  "open_corporate" | "gated_alcohol" | "archival_corporate" | "current_guam";
+
+export interface AdminMediaAsset {
+  id: number;
+  object_key: string;
+  public_url: string | null;
+  url: string | null;
+  alt_text: string;
+  license_status: MediaLicenseStatus;
+  depicts_alcohol_or_tobacco: boolean;
+  needs_supplier_clearance: boolean;
+  usage_scope: MediaUsageScope;
+  serveable_in_current_mode: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminMediaAssetsResponse {
+  media_assets: AdminMediaAsset[];
+}
+
+export interface AdminMilestoneMedia {
+  id: number;
+  object_key: string;
+  url: string | null;
+  alt_text: string;
+  license_status: MediaLicenseStatus;
+  usage_scope: MediaUsageScope;
+}
+
 export interface AdminHistoryMilestone {
   id: number;
   year_label: string;
@@ -143,6 +175,7 @@ export interface AdminHistoryMilestone {
   title: string;
   body: string;
   media_id: number | null;
+  media: AdminMilestoneMedia | null;
   sort_order: number;
   active: boolean;
   created_at: string;

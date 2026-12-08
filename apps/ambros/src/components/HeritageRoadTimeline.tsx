@@ -1,8 +1,7 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
-import { ChevronLeft, ChevronRight, MapPin } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ChevronLeft, ChevronRight, MapPin, RefreshCw } from "lucide-react";
 import { AMBROS_PALETTE } from "@ambros/ui-tokens";
 import {
-  FALLBACK_HISTORY_MILESTONES,
   fetchPublicHistoryMilestones,
   type PublicHistoryMilestone,
 } from "../lib/historyMilestones";
@@ -24,8 +23,8 @@ function detectReducedMotion(): boolean {
 
 /**
  * Custom illustrated Ambros Inc. box delivery truck SVG.
- * Strictly clean matte-black (#121212) and Ambros Crimson (#E22526) company livery:
- * ZERO beer logos, alcohol marks, or product branding.
+ * Strictly clean matte-black (#121212), Ambros Crimson (#E22526), and crisp white company livery:
+ * ZERO beer logos, alcohol marks, or product branding. Decorative (aria-hidden).
  */
 export function AmbrosDeliveryTruckSvg({ className = "h-12 w-28" }: { className?: string }) {
   return (
@@ -34,13 +33,14 @@ export function AmbrosDeliveryTruckSvg({ className = "h-12 w-28" }: { className?
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
-      role="img"
-      aria-label="Illustrated Ambros Inc. delivery truck"
+      aria-hidden="true"
+      focusable="false"
+      data-testid="ambros-delivery-truck-svg"
     >
       {/* Ground shadow */}
       <ellipse cx="90" cy="69" rx="76" ry="4" fill="#000000" fillOpacity="0.28" />
 
-      {/* Cargo Box — Matte Black with Crimson Livery Stripe */}
+      {/* Cargo Box — Matte Black with Crimson Livery Stripes */}
       <rect
         x="8"
         y="10"
@@ -56,18 +56,13 @@ export function AmbrosDeliveryTruckSvg({ className = "h-12 w-28" }: { className?
       {/* Lower Crimson Livery Band */}
       <rect x="8" y="45" width="108" height="5" fill={AMBROS_PALETTE.crimson} />
 
-      {/* Mini Geometric Slingstone Crest */}
-      <path
-        d="M23 21.5C27 23.8 30.5 27.3 31.8 31.8C30.5 36.3 27 39.8 23 42.1C19 39.8 15.5 36.3 14.2 31.8C15.5 27.3 19 23.8 23 21.5Z"
-        fill={AMBROS_PALETTE.crimson}
-        stroke={AMBROS_PALETTE.white}
-        strokeWidth="1.2"
-      />
-      <rect x="15.5" y="29.5" width="15" height="4.6" rx="0.8" fill={AMBROS_PALETTE.white} />
+      {/* Clean Geometric Corporate Side Bars */}
+      <rect x="18" y="22" width="4" height="19" fill={AMBROS_PALETTE.crimson} />
+      <rect x="24" y="22" width="1.5" height="19" fill={AMBROS_PALETTE.white} />
 
       {/* Company Livery Lettering (Strictly Corporate, Zero Alcohol Marks) */}
       <text
-        x="38"
+        x="32"
         y="31"
         fill={AMBROS_PALETTE.white}
         fontFamily="Oswald, 'Arial Narrow', sans-serif"
@@ -78,7 +73,7 @@ export function AmbrosDeliveryTruckSvg({ className = "h-12 w-28" }: { className?
         AMBROS INC.
       </text>
       <text
-        x="38"
+        x="32"
         y="41.5"
         fill="#D8D5CF"
         fontFamily="Oswald, 'Arial Narrow', sans-serif"
@@ -180,19 +175,18 @@ export function HeritageRoadTimeline({
   headingLevel = "h2",
 }: HeritageRoadTimelineProps) {
   const [milestones, setMilestones] = useState<PublicHistoryMilestone[]>(() =>
-    initialMilestones !== undefined
-      ? initialMilestones
-      : skipRemoteFetch
-        ? FALLBACK_HISTORY_MILESTONES
-        : [],
+    initialMilestones !== undefined ? initialMilestones : [],
   );
-  const [status, setStatus] = useState<"loading" | "loaded" | "fallback">(() =>
+  const [status, setStatus] = useState<"loading" | "loaded" | "error">(() =>
     initialMilestones !== undefined || skipRemoteFetch ? "loaded" : "loading",
   );
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [prefersReduced, setPrefersReduced] = useState<boolean>(
     () => reducedMotionOverride ?? detectReducedMotion(),
   );
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     if (typeof reducedMotionOverride === "boolean") {
@@ -218,24 +212,34 @@ export function HeritageRoadTimeline({
     if (initialMilestones !== undefined) {
       setMilestones(initialMilestones);
       setStatus("loaded");
+      setErrorMessage(null);
       setActiveIndex(0);
       return;
     }
 
     if (skipRemoteFetch) {
-      setMilestones(FALLBACK_HISTORY_MILESTONES);
+      setMilestones([]);
       setStatus("loaded");
+      setErrorMessage(null);
       return;
     }
 
     const controller = new AbortController();
     let mounted = true;
     setStatus("loading");
+    setErrorMessage(null);
 
     void fetchPublicHistoryMilestones(apiBaseUrl, controller.signal).then((result) => {
       if (!mounted) return;
-      setMilestones(result.milestones);
-      setStatus(result.ok ? "loaded" : "fallback");
+      if (result.ok) {
+        setMilestones(result.milestones);
+        setStatus("loaded");
+        setErrorMessage(null);
+      } else {
+        setMilestones([]);
+        setStatus("error");
+        setErrorMessage(result.error);
+      }
       setActiveIndex(0);
     });
 
@@ -243,42 +247,60 @@ export function HeritageRoadTimeline({
       mounted = false;
       controller.abort();
     };
-  }, [apiBaseUrl, initialMilestones, skipRemoteFetch]);
+  }, [apiBaseUrl, initialMilestones, skipRemoteFetch, reloadCount]);
 
   const safeIndex = milestones.length > 0 ? Math.min(activeIndex, milestones.length - 1) : 0;
   const activeMilestone = milestones[safeIndex] ?? null;
   const progressPercent = milestones.length > 1 ? (safeIndex / (milestones.length - 1)) * 100 : 0;
 
-  const selectIndex = (next: number) => {
+  const scrollTabIntoView = (index: number) => {
+    const tabEl = tabRefs.current[index];
+    if (tabEl && typeof tabEl.scrollIntoView === "function") {
+      tabEl.scrollIntoView({
+        behavior: prefersReduced ? "auto" : "smooth",
+        block: "nearest",
+        inline: "center",
+      });
+    }
+  };
+
+  const selectIndex = (next: number, options: { focusTab?: boolean; scrollTab?: boolean } = {}) => {
     if (milestones.length === 0) return;
     const clamped = Math.max(0, Math.min(milestones.length - 1, next));
     setActiveIndex(clamped);
+    if (options.focusTab) {
+      tabRefs.current[clamped]?.focus();
+    }
+    if (options.scrollTab) {
+      scrollTabIntoView(clamped);
+    }
   };
 
   const handleStopKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === "ArrowRight") {
       event.preventDefault();
-      selectIndex(safeIndex + 1);
+      selectIndex(safeIndex + 1, { focusTab: true, scrollTab: true });
     } else if (event.key === "ArrowLeft") {
       event.preventDefault();
-      selectIndex(safeIndex - 1);
+      selectIndex(safeIndex - 1, { focusTab: true, scrollTab: true });
     } else if (event.key === "Home") {
       event.preventDefault();
-      selectIndex(0);
+      selectIndex(0, { focusTab: true, scrollTab: true });
     } else if (event.key === "End") {
       event.preventDefault();
-      selectIndex(milestones.length - 1);
+      selectIndex(milestones.length - 1, { focusTab: true, scrollTab: true });
     }
   };
 
   const HeadingTag = headingLevel;
+  const CardHeadingTag = headingLevel === "h3" ? "h4" : "h3";
 
   return (
     <section
       aria-labelledby="heritage-road-heading"
       data-testid="heritage-road-timeline"
       data-timeline-mode={prefersReduced ? "static" : "interactive"}
-      className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-5 sm:p-8 lg:p-10"
+      className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-4 sm:p-8 lg:p-10"
     >
       {/* Header Row */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#e4e2dd] pb-6">
@@ -304,7 +326,7 @@ export function HeritageRoadTimeline({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => selectIndex(safeIndex - 1)}
+              onClick={() => selectIndex(safeIndex - 1, { scrollTab: true })}
               disabled={milestones.length <= 1 || safeIndex === 0}
               aria-label="Previous milestone"
               className="ambros-press inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded-[2px] border border-[#121212] bg-white px-3 text-[13px] font-semibold uppercase tracking-[0.1em] text-[#121212] disabled:cursor-not-allowed disabled:opacity-40 ambros-display"
@@ -314,7 +336,7 @@ export function HeritageRoadTimeline({
             </button>
             <button
               type="button"
-              onClick={() => selectIndex(safeIndex + 1)}
+              onClick={() => selectIndex(safeIndex + 1, { scrollTab: true })}
               disabled={milestones.length <= 1 || safeIndex >= milestones.length - 1}
               aria-label="Next milestone"
               className="ambros-press inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded-[2px] border border-[#121212] bg-[#121212] px-3 text-[13px] font-semibold uppercase tracking-[0.1em] text-white disabled:cursor-not-allowed disabled:opacity-40 ambros-display"
@@ -326,33 +348,48 @@ export function HeritageRoadTimeline({
         </div>
       </div>
 
-      {/* Reserved-height fallback notice when live API could not be reached */}
-      <div className="min-h-[24px] pt-3" aria-live="polite">
-        {status === "fallback" && (
-          <p
-            data-testid="heritage-fallback-notice"
-            className="m-0 text-[13px] font-medium text-[#5f5c57]"
-          >
-            Showing saved heritage highlights while live timeline updates reconnect.
-          </p>
-        )}
-      </div>
-
       {/* Loading State */}
       {status === "loading" ? (
         <div
           data-testid="heritage-loading-state"
-          className="mt-4 flex min-h-[280px] items-center justify-center rounded-[2px] border border-[#e4e2dd] bg-white p-8 text-center"
+          aria-live="polite"
+          className="mt-6 flex min-h-[280px] items-center justify-center rounded-[2px] border border-[#e4e2dd] bg-white p-8 text-center"
         >
           <p className="m-0 text-[15px] font-medium text-[#5f5c57]">
             Loading Ambros Inc. heritage timeline…
           </p>
         </div>
+      ) : status === "error" ? (
+        /* Error State (UX-02 plain English + Retry) */
+        <div
+          data-testid="heritage-error-state"
+          role="alert"
+          className="mt-6 flex min-h-[240px] flex-col items-center justify-center gap-4 rounded-[2px] border border-[#e4e2dd] bg-white p-8 text-center"
+        >
+          <AmbrosDeliveryTruckSvg className="h-12 w-28 opacity-75" />
+          <div className="space-y-1.5">
+            <p className="ambros-display m-0 text-[18px] font-bold uppercase tracking-[0.06em] text-[#121212]">
+              Heritage timeline temporarily unavailable
+            </p>
+            <p className="m-0 max-w-[46ch] text-[15px] text-[#5f5c57]">
+              {errorMessage ??
+                "Unable to load the heritage timeline right now. Please try again in a moment."}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReloadCount((prev) => prev + 1)}
+            className="ambros-press inline-flex min-h-11 items-center gap-2 rounded-[2px] border border-[#121212] bg-[#121212] px-5 py-2.5 text-[13px] font-semibold uppercase tracking-[0.12em] text-white ambros-display"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Retry
+          </button>
+        </div>
       ) : milestones.length === 0 ? (
         /* Empty State (UX-02 plain English) */
         <div
           data-testid="heritage-empty-state"
-          className="mt-4 flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[2px] border border-[#e4e2dd] bg-white p-8 text-center"
+          className="mt-6 flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[2px] border border-[#e4e2dd] bg-white p-8 text-center"
         >
           <AmbrosDeliveryTruckSvg className="h-12 w-28 opacity-80" />
           <p className="ambros-display m-0 text-[18px] font-bold uppercase tracking-[0.06em] text-[#121212]">
@@ -364,7 +401,7 @@ export function HeritageRoadTimeline({
           </p>
         </div>
       ) : (
-        <div className="mt-4 space-y-6">
+        <div className="mt-6 space-y-6">
           {/* Interactive Highway Route Track (Hidden truck slide under prefers-reduced-motion) */}
           {prefersReduced ? (
             <div
@@ -387,65 +424,74 @@ export function HeritageRoadTimeline({
           ) : (
             <div
               data-testid="heritage-road-stage"
-              className="relative overflow-hidden rounded-[2px] border border-[#121212] bg-[#121212] px-6 pt-5 pb-6 sm:px-14"
+              className="relative overflow-hidden rounded-[2px] border border-[#121212] bg-[#121212] px-3 pt-5 pb-4 sm:px-6 sm:pb-5"
             >
               {/* Route Header Indicator */}
-              <div className="mb-3 flex items-center justify-between text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#b9b6b0] ambros-display">
-                <span>{milestones[0]?.year_label}</span>
-                <span className="tabular-nums text-white">
+              <div className="mb-3 flex items-center justify-between gap-2 text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#b9b6b0] ambros-display">
+                <span className="shrink-0">{milestones[0]?.year_label}</span>
+                <span className="min-w-0 truncate tabular-nums text-white">
                   {activeMilestone?.year_label} · {activeMilestone?.stop_location}
                 </span>
-                <span>{milestones[milestones.length - 1]?.year_label}</span>
+                <span className="shrink-0">{milestones[milestones.length - 1]?.year_label}</span>
               </div>
 
-              {/* Moving Delivery Truck Lane (Composite-only transform) */}
-              <div className="relative h-14 w-full">
-                <div
-                  data-testid="heritage-truck-track"
-                  className="pointer-events-none absolute inset-y-0 left-0 w-full"
-                  style={{
-                    transform: `translateX(${progressPercent}%)`,
-                    transition: "transform 280ms cubic-bezier(0.23, 1, 0.32, 1)",
-                  }}
-                >
-                  <div className="-ml-[56px] w-[112px]">
-                    <AmbrosDeliveryTruckSvg className="h-12 w-28" />
+              {/* Half-truck inset corridor so 0% and 100% never clip at 360px–390px */}
+              <div className="mx-[44px] sm:mx-[56px]">
+                {/* Moving Delivery Truck Lane (Composite-only transform) */}
+                <div className="relative h-11 w-full sm:h-14">
+                  <div
+                    data-testid="heritage-truck-track"
+                    className="pointer-events-none absolute inset-y-0 left-0 w-full"
+                    style={{
+                      transform: `translateX(${progressPercent}%)`,
+                      transition: "transform 280ms cubic-bezier(0.23, 1, 0.32, 1)",
+                    }}
+                  >
+                    <div className="-ml-[44px] w-[88px] sm:-ml-[56px] sm:w-[112px]">
+                      <AmbrosDeliveryTruckSvg className="h-[38px] w-[88px] sm:h-12 sm:w-28" />
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Asphalt Roadbed + Dashed Center Stripe + Stop Markers */}
-              <div className="relative mt-1 flex h-6 items-center">
-                <div className="h-2.5 w-full rounded-full bg-[#2a2927]" aria-hidden="true" />
-                <div
-                  className="pointer-events-none absolute inset-x-0 top-1/2 -mt-px h-0.5 border-t-2 border-dashed border-[#f6f5f2]/40"
-                  aria-hidden="true"
-                />
-                {/* Milestone Route Dots */}
-                <div className="absolute inset-0 flex items-center justify-between">
-                  {milestones.map((milestone, idx) => {
-                    const isActive = idx === safeIndex;
-                    const isPassed = idx <= safeIndex;
-                    return (
-                      <button
-                        key={milestone.era_slug}
-                        type="button"
-                        onClick={() => selectIndex(idx)}
-                        aria-label={`Drive to ${milestone.year_label}: ${milestone.title}`}
-                        className="group relative flex h-6 w-6 items-center justify-center rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e22526]"
-                      >
-                        <span
-                          className={`block rounded-full transition-transform duration-200 ${
-                            isActive
-                              ? "h-4 w-4 bg-[#e22526] ring-4 ring-white/25 scale-110"
-                              : isPassed
-                                ? "h-3 w-3 bg-white"
-                                : "h-2.5 w-2.5 bg-[#7a766e]"
-                          }`}
-                        />
-                      </button>
-                    );
-                  })}
+                {/* Asphalt Roadbed + Dashed Center Stripe + 44x44px Stop Markers */}
+                <div className="relative mt-0.5 flex h-11 items-center">
+                  <div className="h-2.5 w-full rounded-full bg-[#2a2927]" aria-hidden="true" />
+                  <div
+                    className="pointer-events-none absolute inset-x-0 top-1/2 -mt-px h-0.5 border-t-2 border-dashed border-[#f6f5f2]/40"
+                    aria-hidden="true"
+                  />
+                  {/* Milestone Route Dots */}
+                  <div
+                    className={`absolute inset-y-0 -inset-x-[22px] flex items-center ${
+                      milestones.length === 1 ? "justify-start" : "justify-between"
+                    }`}
+                  >
+                    {milestones.map((milestone, idx) => {
+                      const isActive = idx === safeIndex;
+                      const isPassed = idx <= safeIndex;
+                      return (
+                        <button
+                          key={milestone.era_slug}
+                          type="button"
+                          onClick={() => selectIndex(idx, { scrollTab: true })}
+                          aria-label={`Drive to ${milestone.year_label}: ${milestone.title}`}
+                          aria-current={isActive ? "step" : undefined}
+                          className="group relative flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e22526]"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`block rounded-full transition-transform duration-200 ${
+                              isActive
+                                ? "h-4 w-4 bg-[#e22526] ring-4 ring-white/25 scale-110"
+                                : isPassed
+                                  ? "h-3 w-3 bg-white"
+                                  : "h-2.5 w-2.5 bg-[#7a766e]"
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
@@ -463,8 +509,12 @@ export function HeritageRoadTimeline({
               return (
                 <button
                   key={milestone.era_slug}
+                  ref={(el) => {
+                    tabRefs.current[idx] = el;
+                  }}
                   type="button"
                   role="tab"
+                  tabIndex={isSelected ? 0 : -1}
                   id={`heritage-tab-${milestone.era_slug}`}
                   aria-selected={isSelected}
                   aria-controls={`heritage-panel-${milestone.era_slug}`}
@@ -536,9 +586,9 @@ export function HeritageRoadTimeline({
                     </span>
                   </div>
 
-                  <h3 className="ambros-display m-0 text-[clamp(1.6rem,2.8vw,2.25rem)] font-bold uppercase leading-[0.98] text-[#121212]">
+                  <CardHeadingTag className="ambros-display m-0 text-[clamp(1.6rem,2.8vw,2.25rem)] font-bold uppercase leading-[0.98] text-[#121212]">
                     {activeMilestone.title}
-                  </h3>
+                  </CardHeadingTag>
 
                   <p className="m-0 max-w-[58ch] text-[16px] leading-[1.6] text-[#45433f]">
                     {activeMilestone.body}

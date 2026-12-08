@@ -7,6 +7,7 @@ module Api
 
         def index
           assets = MediaAsset.order(created_at: :desc, id: :desc)
+          assets = assets.open_corporate_eligible if params[:eligible_for].to_s == "open_corporate"
           render json: {
             media_assets: assets.map { |asset| serialize_media_asset(asset) }
           }
