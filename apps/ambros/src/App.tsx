@@ -17,19 +17,14 @@ import { BrandDetailPage } from "./pages/BrandDetailPage";
 import { BrandsDirectoryPage } from "./pages/BrandsDirectoryPage";
 import { BranchHubPage } from "./pages/BranchHubPage";
 import { CommunityPage } from "./pages/CommunityPage";
+import { ContactPage } from "./pages/ContactPage";
 import { CurrentGuamBridgePage } from "./pages/CurrentGuamBridgePage";
 import { EventDetailPage } from "./pages/EventDetailPage";
 import { EventsPage } from "./pages/EventsPage";
 import { HomePage } from "./pages/HomePage";
 import { OceaniaDirectoryPage } from "./pages/OceaniaDirectoryPage";
 import { TobaccoDivisionPage } from "./pages/TobaccoDivisionPage";
-import {
-  AboutStubPage,
-  CareersStubPage,
-  ContactStubPage,
-  PrivacyPage,
-  TermsPage,
-} from "./pages/SectionStubPages";
+import { AboutStubPage, CareersStubPage, PrivacyPage, TermsPage } from "./pages/SectionStubPages";
 
 export interface AmbrosAppRoutesProps {
   initialSettings?: PublicSiteSettings;
@@ -242,7 +237,16 @@ export function AmbrosAppRoutes({
           }
         />
         <Route path="/careers" element={<CareersStubPage siteSettings={siteSettings} />} />
-        <Route path="/contact" element={<ContactStubPage />} />
+        <Route
+          path="/contact"
+          element={
+            <ContactPage
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialBranches={initialBranches}
+            />
+          }
+        />
         <Route path="/privacy" element={<PrivacyPage siteSettings={siteSettings} />} />
         <Route path="/terms" element={<TermsPage siteSettings={siteSettings} />} />
         <Route path="*" element={<Navigate to="/" replace />} />

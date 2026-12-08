@@ -17,6 +17,10 @@ import type {
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
   AdminHistoryMilestonesResponse,
+  AdminInquiriesFilters,
+  AdminInquiriesResponse,
+  AdminInquiry,
+  AdminInquiryUpdateInput,
   AdminMediaAssetsResponse,
   AdminMeResponse,
   AdminSiteSettings,
@@ -123,6 +127,12 @@ export interface AdminApiClient {
     id: number,
     payload: { name?: string; description?: string | null; sort_order?: number; active?: boolean },
   ) => Promise<{ brand_category: AdminBrandCategory }>;
+  listInquiries: (filters?: AdminInquiriesFilters) => Promise<AdminInquiriesResponse>;
+  getInquiry: (id: number) => Promise<{ inquiry: AdminInquiry }>;
+  updateInquiry: (
+    id: number,
+    payload: AdminInquiryUpdateInput,
+  ) => Promise<{ inquiry: AdminInquiry }>;
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -341,6 +351,23 @@ export function createAdminApiClient(
       request<{ brand_category: AdminBrandCategory }>(`/api/v1/admin/brand_categories/${id}`, {
         method: "PATCH",
         body: JSON.stringify({ brand_category: payload }),
+      }),
+    listInquiries: (filters) => {
+      const params = new URLSearchParams();
+      if (filters?.status) params.set("status", filters.status);
+      if (filters?.kind) params.set("kind", filters.kind);
+      if (filters?.branch_id) params.set("branch_id", String(filters.branch_id));
+      if (filters?.individual_team_only) params.set("individual_team_only", "true");
+      if (filters?.page) params.set("page", String(filters.page));
+      if (filters?.per_page) params.set("per_page", String(filters.per_page));
+      const qs = params.toString();
+      return request<AdminInquiriesResponse>(`/api/v1/admin/inquiries${qs ? `?${qs}` : ""}`);
+    },
+    getInquiry: (id) => request<{ inquiry: AdminInquiry }>(`/api/v1/admin/inquiries/${id}`),
+    updateInquiry: (id, payload) =>
+      request<{ inquiry: AdminInquiry }>(`/api/v1/admin/inquiries/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ inquiry: payload }),
       }),
   };
 }

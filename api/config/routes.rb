@@ -14,6 +14,7 @@ Rails.application.routes.draw do
         resources :announcements, only: %i[index]
         resources :brand_categories, only: %i[index]
         resources :brands, only: %i[index show], param: :slug
+        resources :inquiries, only: %i[create]
       end
 
       namespace :admin do
@@ -27,6 +28,7 @@ Rails.application.routes.draw do
         resources :announcements, only: %i[index create update destroy]
         resources :brand_categories, only: %i[index update]
         resources :brands, only: %i[index show create update destroy]
+        resources :inquiries, only: %i[index show update]
 
         resources :staff_users, only: %i[index create update] do
           member do

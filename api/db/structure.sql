@@ -461,6 +461,57 @@ ALTER SEQUENCE public.history_milestones_id_seq OWNED BY public.history_mileston
 
 
 --
+-- Name: inquiries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inquiries (
+    id bigint NOT NULL,
+    public_reference character varying NOT NULL,
+    kind character varying NOT NULL,
+    assigned_team character varying NOT NULL,
+    branch_id bigint NOT NULL,
+    contact_name text NOT NULL,
+    contact_email text NOT NULL,
+    contact_phone text,
+    organization_name text,
+    message text NOT NULL,
+    details_json text,
+    attested_21_plus boolean DEFAULT false NOT NULL,
+    is_individual_team_request boolean DEFAULT false NOT NULL,
+    status character varying DEFAULT 'new'::character varying NOT NULL,
+    assigned_to_staff_user_id bigint,
+    internal_notes text,
+    submitted_ip_hash character varying,
+    is_sample boolean DEFAULT false NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT inquiries_bulk_event_requires_21_plus CHECK ((((kind)::text <> 'bulk_event'::text) OR (attested_21_plus = true))),
+    CONSTRAINT inquiries_valid_assigned_team CHECK (((assigned_team)::text = ANY ((ARRAY['sales_accounts'::character varying, 'events_orders'::character varying, 'marketing_community'::character varying, 'brand_partnerships'::character varying, 'island_desk'::character varying])::text[]))),
+    CONSTRAINT inquiries_valid_kind CHECK (((kind)::text = ANY ((ARRAY['new_account'::character varying, 'bulk_event'::character varying, 'sponsorship'::character varying, 'brand_partner'::character varying, 'general'::character varying])::text[]))),
+    CONSTRAINT inquiries_valid_status CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'assigned'::character varying, 'closed'::character varying])::text[])))
+);
+
+
+--
+-- Name: inquiries_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.inquiries_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: inquiries_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.inquiries_id_seq OWNED BY public.inquiries.id;
+
+
+--
 -- Name: media_assets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -797,6 +848,13 @@ ALTER TABLE ONLY public.history_milestones ALTER COLUMN id SET DEFAULT nextval('
 
 
 --
+-- Name: inquiries id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inquiries ALTER COLUMN id SET DEFAULT nextval('public.inquiries_id_seq'::regclass);
+
+
+--
 -- Name: media_assets id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -915,6 +973,14 @@ ALTER TABLE ONLY public.curated_events
 
 ALTER TABLE ONLY public.history_milestones
     ADD CONSTRAINT history_milestones_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inquiries inquiries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inquiries
+    ADD CONSTRAINT inquiries_pkey PRIMARY KEY (id);
 
 
 --
@@ -1192,6 +1258,34 @@ CREATE INDEX index_history_milestones_on_media_id ON public.history_milestones U
 
 
 --
+-- Name: index_inquiries_on_assigned_to_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_inquiries_on_assigned_to_staff_user_id ON public.inquiries USING btree (assigned_to_staff_user_id);
+
+
+--
+-- Name: index_inquiries_on_branch_status_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_inquiries_on_branch_status_created_at ON public.inquiries USING btree (branch_id, status, created_at);
+
+
+--
+-- Name: index_inquiries_on_kind_and_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_inquiries_on_kind_and_status ON public.inquiries USING btree (kind, status);
+
+
+--
+-- Name: index_inquiries_on_public_reference; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_inquiries_on_public_reference ON public.inquiries USING btree (public_reference);
+
+
+--
 -- Name: index_media_assets_on_license_status; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1430,6 +1524,22 @@ ALTER TABLE ONLY public.community_initiatives
 
 
 --
+-- Name: inquiries fk_rails_870f195fa1; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inquiries
+    ADD CONSTRAINT fk_rails_870f195fa1 FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: inquiries fk_rails_8a987d9003; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inquiries
+    ADD CONSTRAINT fk_rails_8a987d9003 FOREIGN KEY (assigned_to_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: brands fk_rails_8bbe364243; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1516,6 +1626,7 @@ ALTER TABLE ONLY public.staff_role_assignments
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261209000008'),
 ('20261209000006'),
 ('20261209000005'),
 ('20261209000004'),

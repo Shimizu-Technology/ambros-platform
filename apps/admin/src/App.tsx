@@ -7,6 +7,7 @@ import { BranchesAnnouncementsView } from "./components/BranchesAnnouncementsVie
 import { BrandsView } from "./components/BrandsView";
 import { CommunityEventsView } from "./components/CommunityEventsView";
 import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
+import { InquiriesView } from "./components/InquiriesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
@@ -179,6 +180,8 @@ export function AdminShell({
         <BranchesAnnouncementsView api={api} me={me} mode="announcements_only" />
       ) : activeSection === "brands" && me.permitted_sections.includes("brands") ? (
         <BrandsView api={api} />
+      ) : activeSection === "inquiries" && me.permitted_sections.includes("inquiries") ? (
+        <InquiriesView api={api} staffUser={me.staff_user} />
       ) : activeSection === "history" && me.permitted_sections.includes("history") ? (
         <HistoryMilestonesView api={api} />
       ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
