@@ -128,22 +128,39 @@ class MediaAsset < ApplicationRecord
   def refuse_invalidating_attached_open_hero_slots
     return unless persisted?
 
-    attached_to_hero = SiteSetting.where(hero_then_media_id: id).or(SiteSetting.where(hero_now_media_id: id)).exists?
+    attached_to_hero = SiteSetting.where(hero_then_media_id: id)
+                                  .or(SiteSetting.where(hero_now_media_id: id))
+                                  .exists?
     attached_to_history = HistoryMilestone.where(media_id: id).exists?
-    return unless attached_to_hero || attached_to_history
+    attached_to_open_content = CommunityInitiative.where(media_id: id).exists? ||
+                               CuratedEvent.where(media_id: id, age_gate_21: false).exists?
 
-    slot_label = attached_to_hero ? "an open corporate hero slot" : "an open corporate history milestone"
+    if attached_to_hero || attached_to_history || attached_to_open_content
+      slot_label =
+        if attached_to_hero
+          "an open corporate hero slot"
+        elsif attached_to_history
+          "an open corporate history milestone"
+        else
+          "an open community or event slot"
+        end
 
-    unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
-      errors.add(:usage_scope, "cannot be changed to a non-open scope while attached to #{slot_label}")
+      unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
+        errors.add(:usage_scope, "cannot be changed to a non-open scope while attached to #{slot_label}")
+      end
+
+      if depicts_alcohol_or_tobacco?
+        errors.add(:depicts_alcohol_or_tobacco, "cannot be set to true while attached to #{slot_label}")
+      end
+
+      unless serveable_in_current_mode?
+        errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to #{slot_label}")
+      end
+      return
     end
 
-    if depicts_alcohol_or_tobacco?
-      errors.add(:depicts_alcohol_or_tobacco, "cannot be set to true while attached to #{slot_label}")
-    end
+    return unless CuratedEvent.where(media_id: id).exists? && !serveable_in_current_mode?
 
-    unless serveable_in_current_mode?
-      errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to #{slot_label}")
-    end
+    errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to a curated event")
   end
 end

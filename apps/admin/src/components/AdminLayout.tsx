@@ -34,7 +34,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { id: "branches", label: "Branches", icon: Building2 },
   { id: "brands", label: "Brands", icon: Package },
   { id: "history", label: "History Timeline", icon: History },
-  { id: "events", label: "Events", icon: CalendarDays },
+  { id: "events", label: "Community & Events", icon: CalendarDays },
   { id: "careers", label: "Careers", icon: Briefcase },
   { id: "applications", label: "Applications", icon: FileText },
   { id: "promotions", label: "Promotions", icon: Megaphone },

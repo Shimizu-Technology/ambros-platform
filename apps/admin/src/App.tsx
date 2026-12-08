@@ -3,6 +3,7 @@ import { ClerkProvider, SignIn, useAuth, useClerk, useUser } from "@clerk/clerk-
 import { AdminLayout } from "./components/AdminLayout";
 import { AuditLogsView } from "./components/AuditLogsView";
 import { AuthStateScreen } from "./components/AuthStateScreen";
+import { CommunityEventsView } from "./components/CommunityEventsView";
 import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
@@ -174,6 +175,8 @@ export function AdminShell({
         <HistoryMilestonesView api={api} />
       ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
         <AuditLogsView api={api} />
+      ) : activeSection === "events" && me.permitted_sections.includes("events") ? (
+        <CommunityEventsView api={api} />
       ) : (
         <SectionOverviewView me={me} section={activeSection} onNavigate={setActiveSection} />
       )}
