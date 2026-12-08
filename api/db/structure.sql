@@ -548,6 +548,47 @@ ALTER SEQUENCE public.inquiries_id_seq OWNED BY public.inquiries.id;
 
 
 --
+-- Name: job_application_documents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.job_application_documents (
+    id bigint NOT NULL,
+    job_application_id bigint NOT NULL,
+    branch_id bigint NOT NULL,
+    storage_key character varying NOT NULL,
+    original_filename text NOT NULL,
+    content_type character varying NOT NULL,
+    byte_size bigint NOT NULL,
+    sha256_checksum character varying NOT NULL,
+    verified_magic_bytes_at timestamp(6) without time zone NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT job_application_documents_allowed_content_type CHECK (((content_type)::text = ANY ((ARRAY['application/pdf'::character varying, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'::character varying, 'image/jpeg'::character varying, 'image/png'::character varying, 'image/heic'::character varying, 'image/heif'::character varying])::text[]))),
+    CONSTRAINT job_application_documents_byte_size_range CHECK (((byte_size >= 1) AND (byte_size <= 10485760))),
+    CONSTRAINT job_application_documents_resumes_prefix CHECK (((storage_key)::text ~~ 'resumes/%'::text))
+);
+
+
+--
+-- Name: job_application_documents_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.job_application_documents_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: job_application_documents_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.job_application_documents_id_seq OWNED BY public.job_application_documents.id;
+
+
+--
 -- Name: job_applications; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -686,6 +727,51 @@ CREATE SEQUENCE public.media_assets_id_seq
 --
 
 ALTER SEQUENCE public.media_assets_id_seq OWNED BY public.media_assets.id;
+
+
+--
+-- Name: pending_uploads; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.pending_uploads (
+    id bigint NOT NULL,
+    token_digest character varying NOT NULL,
+    job_posting_id bigint NOT NULL,
+    incoming_object_key character varying NOT NULL,
+    original_filename text NOT NULL,
+    declared_content_type character varying NOT NULL,
+    declared_byte_size bigint NOT NULL,
+    status character varying DEFAULT 'pending'::character varying NOT NULL,
+    expires_at timestamp(6) without time zone NOT NULL,
+    consumed_at timestamp(6) without time zone,
+    consumed_by_job_application_id bigint,
+    submitted_ip_hash character varying,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT pending_uploads_allowed_content_type CHECK (((declared_content_type)::text = ANY ((ARRAY['application/pdf'::character varying, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'::character varying, 'image/jpeg'::character varying, 'image/png'::character varying, 'image/heic'::character varying, 'image/heif'::character varying])::text[]))),
+    CONSTRAINT pending_uploads_byte_size_range CHECK (((declared_byte_size >= 1) AND (declared_byte_size <= 10485760))),
+    CONSTRAINT pending_uploads_incoming_prefix CHECK (((incoming_object_key)::text ~~ 'incoming/%'::text)),
+    CONSTRAINT pending_uploads_valid_status CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'consumed'::character varying, 'expired'::character varying, 'rejected'::character varying])::text[])))
+);
+
+
+--
+-- Name: pending_uploads_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.pending_uploads_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: pending_uploads_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.pending_uploads_id_seq OWNED BY public.pending_uploads.id;
 
 
 --
@@ -999,6 +1085,13 @@ ALTER TABLE ONLY public.inquiries ALTER COLUMN id SET DEFAULT nextval('public.in
 
 
 --
+-- Name: job_application_documents id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_application_documents ALTER COLUMN id SET DEFAULT nextval('public.job_application_documents_id_seq'::regclass);
+
+
+--
 -- Name: job_applications id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -1017,6 +1110,13 @@ ALTER TABLE ONLY public.job_postings ALTER COLUMN id SET DEFAULT nextval('public
 --
 
 ALTER TABLE ONLY public.media_assets ALTER COLUMN id SET DEFAULT nextval('public.media_assets_id_seq'::regclass);
+
+
+--
+-- Name: pending_uploads id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pending_uploads ALTER COLUMN id SET DEFAULT nextval('public.pending_uploads_id_seq'::regclass);
 
 
 --
@@ -1150,6 +1250,14 @@ ALTER TABLE ONLY public.inquiries
 
 
 --
+-- Name: job_application_documents job_application_documents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_application_documents
+    ADD CONSTRAINT job_application_documents_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: job_applications job_applications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1171,6 +1279,14 @@ ALTER TABLE ONLY public.job_postings
 
 ALTER TABLE ONLY public.media_assets
     ADD CONSTRAINT media_assets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: pending_uploads pending_uploads_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pending_uploads
+    ADD CONSTRAINT pending_uploads_pkey PRIMARY KEY (id);
 
 
 --
@@ -1489,6 +1605,34 @@ CREATE UNIQUE INDEX index_inquiries_on_public_reference ON public.inquiries USIN
 
 
 --
+-- Name: index_job_application_documents_on_app_and_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_application_documents_on_app_and_created ON public.job_application_documents USING btree (job_application_id, created_at);
+
+
+--
+-- Name: index_job_application_documents_on_branch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_application_documents_on_branch_id ON public.job_application_documents USING btree (branch_id);
+
+
+--
+-- Name: index_job_application_documents_on_job_application_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_application_documents_on_job_application_id ON public.job_application_documents USING btree (job_application_id);
+
+
+--
+-- Name: index_job_application_documents_on_storage_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_job_application_documents_on_storage_key ON public.job_application_documents USING btree (storage_key);
+
+
+--
 -- Name: index_job_applications_on_branch_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1591,6 +1735,41 @@ CREATE UNIQUE INDEX index_media_assets_on_object_key ON public.media_assets USIN
 --
 
 CREATE INDEX index_media_assets_on_usage_scope ON public.media_assets USING btree (usage_scope);
+
+
+--
+-- Name: index_pending_uploads_on_consumed_by_job_application_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_pending_uploads_on_consumed_by_job_application_id ON public.pending_uploads USING btree (consumed_by_job_application_id);
+
+
+--
+-- Name: index_pending_uploads_on_incoming_object_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_pending_uploads_on_incoming_object_key ON public.pending_uploads USING btree (incoming_object_key);
+
+
+--
+-- Name: index_pending_uploads_on_job_posting_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_pending_uploads_on_job_posting_id ON public.pending_uploads USING btree (job_posting_id);
+
+
+--
+-- Name: index_pending_uploads_on_status_and_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_pending_uploads_on_status_and_expires_at ON public.pending_uploads USING btree (status, expires_at);
+
+
+--
+-- Name: index_pending_uploads_on_token_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_pending_uploads_on_token_digest ON public.pending_uploads USING btree (token_digest);
 
 
 --
@@ -1755,6 +1934,22 @@ CREATE TRIGGER platform_runtime_markers_no_truncate_trigger BEFORE TRUNCATE ON p
 
 
 --
+-- Name: job_application_documents fk_rails_07d0866117; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_application_documents
+    ADD CONSTRAINT fk_rails_07d0866117 FOREIGN KEY (job_application_id) REFERENCES public.job_applications(id) ON DELETE CASCADE;
+
+
+--
+-- Name: pending_uploads fk_rails_2b9e6eedc7; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pending_uploads
+    ADD CONSTRAINT fk_rails_2b9e6eedc7 FOREIGN KEY (job_posting_id) REFERENCES public.job_postings(id) ON DELETE CASCADE;
+
+
+--
 -- Name: curated_events fk_rails_3003af4b1c; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1803,6 +1998,14 @@ ALTER TABLE ONLY public.site_settings
 
 
 --
+-- Name: pending_uploads fk_rails_6ee3cd0b2d; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pending_uploads
+    ADD CONSTRAINT fk_rails_6ee3cd0b2d FOREIGN KEY (consumed_by_job_application_id) REFERENCES public.job_applications(id) ON DELETE CASCADE;
+
+
+--
 -- Name: brands fk_rails_6f7eca8d95; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1816,6 +2019,14 @@ ALTER TABLE ONLY public.brands
 
 ALTER TABLE ONLY public.community_initiatives
     ADD CONSTRAINT fk_rails_763e140f50 FOREIGN KEY (media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: job_application_documents fk_rails_840cb20f3a; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_application_documents
+    ADD CONSTRAINT fk_rails_840cb20f3a FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE RESTRICT;
 
 
 --
@@ -1961,6 +2172,7 @@ ALTER TABLE ONLY public.job_applications
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261209000009'),
 ('20261209000008'),
 ('20261209000007'),
 ('20261209000006'),

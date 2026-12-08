@@ -791,6 +791,19 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
         updated_at: "2026-12-09T02:00:00Z",
       },
     })),
+    getJobApplicationDocumentDownload: vi.fn().mockResolvedValue({
+      download_url: "https://private-storage.example.test/resumes/100/sample.pdf",
+      expires_in: 60,
+      filename: "sample-resume.pdf",
+      content_type: "application/pdf",
+      byte_size: 4096,
+      content_disposition: 'attachment; filename="sample-resume.pdf"',
+    }),
+    downloadJobApplicationDocument: vi.fn().mockResolvedValue({
+      blob: new Blob(["%PDF-1.4\nsample"], { type: "application/pdf" }),
+      filename: "sample-resume.pdf",
+      contentType: "application/pdf",
+    }),
     ...overrides,
   };
 }

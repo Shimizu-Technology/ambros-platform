@@ -10,6 +10,7 @@ class JobPosting < ApplicationRecord
   belongs_to :branch
   belongs_to :application_form_template, optional: true
   has_many :job_applications, dependent: :restrict_with_exception
+  has_many :pending_uploads, dependent: :destroy
 
   before_validation :normalize_fields
   before_validation :sync_published_at

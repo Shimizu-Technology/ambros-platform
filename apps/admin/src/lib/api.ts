@@ -25,6 +25,7 @@ import type {
   AdminInquiry,
   AdminInquiryUpdateInput,
   AdminJobApplication,
+  AdminJobApplicationDocumentDownload,
   AdminJobApplicationsResponse,
   AdminJobApplicationUpdateInput,
   AdminJobPosting,
@@ -60,6 +61,12 @@ export class AdminApiError extends Error {
     this.code = params.code;
     this.details = params.details;
   }
+}
+
+export interface AdminDownloadedDocumentBlob {
+  blob: Blob;
+  filename: string;
+  contentType: string;
 }
 
 export type TokenProvider = () => Promise<string | null>;
@@ -168,6 +175,15 @@ export interface AdminApiClient {
     id: number,
     payload: AdminJobApplicationUpdateInput,
   ) => Promise<{ job_application: AdminJobApplication }>;
+  getJobApplicationDocumentDownload: (
+    applicationId: number,
+    documentId: number,
+  ) => Promise<AdminJobApplicationDocumentDownload>;
+  downloadJobApplicationDocument: (
+    applicationId: number,
+    documentId: number,
+    fallbackFilename?: string,
+  ) => Promise<AdminDownloadedDocumentBlob>;
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -178,6 +194,26 @@ export function getApiBaseUrl(): string {
     return configured.trim().replace(/\/+$/, "");
   }
   return DEFAULT_API_BASE_URL;
+}
+
+function parseDispositionFilename(disposition: string): string | null {
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      return utf8Match[1].trim();
+    }
+  }
+  const quotedMatch = /filename="([^"]+)"/i.exec(disposition);
+  if (quotedMatch?.[1]) {
+    return quotedMatch[1].trim();
+  }
+  const bareMatch = /filename=([^;]+)/i.exec(disposition);
+  if (bareMatch?.[1]) {
+    return bareMatch[1].trim();
+  }
+  return null;
 }
 
 export function createAdminApiClient(
@@ -238,6 +274,72 @@ export function createAdminApiClient(
     }
 
     return body as T;
+  }
+
+  async function requestBlob(
+    path: string,
+    fallbackFilename: string,
+  ): Promise<AdminDownloadedDocumentBlob> {
+    const token = await getToken();
+    if (!token) {
+      throw new AdminApiError({
+        status: 401,
+        error: "unauthorized",
+        code: "missing_staff_token",
+        message: "No active staff session token is available.",
+      });
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}${path}`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+    } catch {
+      throw new AdminApiError({
+        status: 0,
+        error: "unavailable",
+        code: "api_unreachable",
+        message: "Unable to reach the Ambros Admin API. Check your connection and try again.",
+      });
+    }
+
+    if (!response.ok) {
+      let body: Record<string, unknown> = {};
+      try {
+        body = (await response.json()) as Record<string, unknown>;
+      } catch {
+        body = {};
+      }
+      throw new AdminApiError({
+        status: response.status,
+        error: typeof body.error === "string" ? body.error : "request_failed",
+        code: typeof body.code === "string" ? body.code : `http_${response.status}`,
+        message:
+          typeof body.message === "string"
+            ? body.message
+            : `Request failed with status ${response.status}.`,
+        details:
+          body.details && typeof body.details === "object"
+            ? (body.details as Record<string, string[]>)
+            : undefined,
+      });
+    }
+
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const parsedFilename = parseDispositionFilename(disposition) ?? fallbackFilename;
+    const contentType =
+      response.headers.get("Content-Type") || blob.type || "application/octet-stream";
+
+    return {
+      blob,
+      filename: parsedFilename,
+      contentType,
+    };
   }
 
   return {
@@ -457,5 +559,18 @@ export function createAdminApiClient(
         method: "PATCH",
         body: JSON.stringify(payload),
       }),
+    getJobApplicationDocumentDownload: (applicationId, documentId) =>
+      request<AdminJobApplicationDocumentDownload>(
+        `/api/v1/admin/job_applications/${applicationId}/documents/${documentId}/download`,
+      ),
+    downloadJobApplicationDocument: (
+      applicationId,
+      documentId,
+      fallbackFilename = "applicant-document",
+    ) =>
+      requestBlob(
+        `/api/v1/admin/job_applications/${applicationId}/documents/${documentId}/download?mode=stream`,
+        fallbackFilename,
+      ),
   };
 }

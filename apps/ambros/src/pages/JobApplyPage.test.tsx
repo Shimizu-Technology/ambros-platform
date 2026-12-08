@@ -1,0 +1,275 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { JobApplyPage } from "./JobApplyPage";
+import { DEFAULT_SITE_SETTINGS, type PublicSiteSettings } from "../lib/siteSettings";
+import type { PublicJobDetail } from "../lib/careers";
+
+const SAMPLE_JOB: PublicJobDetail = {
+  id: 42,
+  slug: "synthetic-warehouse-associate-guam",
+  title: "Synthetic Warehouse Associate (Guam)",
+  department: "Warehouse & Logistics",
+  employment_type: "full_time",
+  location_label: "Harmon Industrial Park, Guam",
+  summary: "Synthetic structural job fixture for testing private document uploads.",
+  responsibilities: "Stage island delivery pallets.",
+  qualifications: "Reliable attendance.",
+  compensation_note: "Competitive hourly pay",
+  published_at: "2026-12-08T00:00:00Z",
+  closes_at: null,
+  application_pdf_url: "/api/v1/public/jobs/synthetic-warehouse-associate-guam/application.pdf",
+  has_external_pdf: false,
+  branch: {
+    id: 1,
+    slug: "guam-hq",
+    name: "Guam Headquarters",
+    territory_code: "GU",
+    timezone: "Pacific/Guam",
+  },
+  effective_fields: [
+    {
+      key: "valid_drivers_license",
+      label: "Do you have a valid driver's license?",
+      field_type: "yes_no",
+      required: true,
+      section: "Eligibility",
+    },
+  ],
+};
+
+const SAMPLE_SETTINGS: PublicSiteSettings = {
+  ...DEFAULT_SITE_SETTINGS,
+};
+
+function renderJobApplyPage() {
+  return render(
+    <MemoryRouter initialEntries={["/careers/synthetic-warehouse-associate-guam"]}>
+      <Routes>
+        <Route
+          path="/careers/:slug"
+          element={
+            <JobApplyPage
+              siteSettings={SAMPLE_SETTINGS}
+              apiBaseUrl="https://api.example.test"
+              skipRemoteFetch
+              initialJob={SAMPLE_JOB}
+              initialPlatformMode="preview"
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  window.sessionStorage.clear();
+  vi.restoreAllMocks();
+});
+
+describe("JobApplyPage private applicant document upload", () => {
+  it("uploads a valid PDF via presigned POST, attaches upload_token on submit, and never persists upload tokens in sessionStorage", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/upload_tokens")) {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            upload_token: "tok_single_use_synthetic_123",
+            expires_at: "2026-12-09T03:30:00Z",
+            filename: "applicant-resume.pdf",
+            content_type: "application/pdf",
+            upload: {
+              url: "https://private-storage.example.test/upload",
+              fields: {
+                key: "incoming/abc-123.pdf",
+                "Content-Type": "application/pdf",
+              },
+            },
+          }),
+        } as Response;
+      }
+
+      if (url === "https://private-storage.example.test/upload") {
+        expect(init?.method).toBe("POST");
+        expect(init?.body).toBeInstanceOf(FormData);
+        return { ok: true, status: 204 } as Response;
+      }
+
+      if (url.endsWith("/applications")) {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        expect(parsed.upload_token).toBe("tok_single_use_synthetic_123");
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            application: {
+              public_reference: "APP-20261209-DOC001",
+              job_slug: SAMPLE_JOB.slug,
+              job_title: SAMPLE_JOB.title,
+              branch_name: SAMPLE_JOB.branch.name,
+              submitted_at: "2026-12-09T03:00:00Z",
+              retain_until: "2027-12-09T03:00:00Z",
+              preview_mode: true,
+              confirmation_notice:
+                "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales.",
+              documents_count: 1,
+              documents: [
+                {
+                  id: 99,
+                  filename: "applicant-resume.pdf",
+                  content_type: "application/pdf",
+                  byte_size: 16,
+                },
+              ],
+            },
+          }),
+        } as Response;
+      }
+
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderJobApplyPage();
+
+    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+      target: { value: "Synthetic Candidate" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "candidate@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/Phone Number/i), {
+      target: { value: "+1 (671) 000-0123" },
+    });
+    fireEvent.click(screen.getByLabelText(/^Yes$/i));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant Privacy Notice/i }));
+
+    const pdfFile = new File(["%PDF-1.4\nsample"], "applicant-resume.pdf", {
+      type: "application/pdf",
+    });
+    const input = screen.getByTestId("applicant-document-input");
+    fireEvent.change(input, { target: { files: [pdfFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("attached-document-card").textContent).toContain(
+        "applicant-resume.pdf",
+      );
+    });
+
+    // Verify single-use upload token is NEVER persisted in sessionStorage
+    const rawDraft = window.sessionStorage.getItem(`ambros_job_apply_draft_${SAMPLE_JOB.slug}`);
+    expect(rawDraft).not.toBeNull();
+    expect(rawDraft).not.toContain("tok_single_use_synthetic_123");
+
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("application-public-reference").textContent).toBe(
+        "APP-20261209-DOC001",
+      );
+    });
+    expect(screen.getByTestId("application-attached-document-receipt").textContent).toContain(
+      "applicant-resume.pdf",
+    );
+  });
+
+  it("immediately rejects legacy .doc files on the client without calling the API", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderJobApplyPage();
+
+    const docFile = new File(["legacy word bytes"], "legacy-resume.doc", {
+      type: "application/msword",
+    });
+    fireEvent.change(screen.getByTestId("applicant-document-input"), {
+      target: { files: [docFile] },
+    });
+
+    expect(screen.getByTestId("applicant-document-error").textContent).toMatch(
+      /Legacy \.doc files are not accepted/i,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("immediately rejects oversized (>10 MB) and empty (0 B) files on the client", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderJobApplyPage();
+
+    const emptyPdf = new File([], "empty.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByTestId("applicant-document-input"), {
+      target: { files: [emptyPdf] },
+    });
+    expect(screen.getByTestId("applicant-document-error").textContent).toMatch(/empty/i);
+
+    const oversizedPdf = new File(["x"], "huge.pdf", { type: "application/pdf" });
+    Object.defineProperty(oversizedPdf, "size", { value: 10 * 1024 * 1024 + 1 });
+    fireEvent.change(screen.getByTestId("applicant-document-input"), {
+      target: { files: [oversizedPdf] },
+    });
+    expect(screen.getByTestId("applicant-document-error").textContent).toMatch(/10 MB limit/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("recovers cleanly when the presigned upload fails so the applicant can retry or submit without a file", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/upload_tokens")) {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            upload_token: "tok_fail_upload",
+            expires_at: "2026-12-09T03:30:00Z",
+            filename: "photo.jpg",
+            content_type: "image/jpeg",
+            upload: {
+              url: "https://private-storage.example.test/upload",
+              fields: { key: "incoming/fail.jpg" },
+            },
+          }),
+        } as Response;
+      }
+
+      if (url === "https://private-storage.example.test/upload") {
+        return { ok: false, status: 500 } as Response;
+      }
+
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderJobApplyPage();
+
+    const jpgFile = new File(["\xff\xd8\xff\xe0jpg"], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByTestId("applicant-document-input"), {
+      target: { files: [jpgFile] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("applicant-document-error").textContent).toMatch(
+        /could not be uploaded/i,
+      );
+    });
+    expect(screen.queryByTestId("attached-document-card")).toBeNull();
+    expect(
+      (screen.getByRole("button", { name: /Submit Application/i }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+
+  it("renders a single label for the file upload input with visible keyboard focus-within styling", () => {
+    const { container } = renderJobApplyPage();
+    const labels = container.querySelectorAll('label[for="applicant-document-upload"]');
+    expect(labels.length).toBe(1);
+    expect(labels[0]?.className).toContain("focus-within:ring-2");
+    expect(labels[0]?.className).toContain("focus-within:ring-[#E22526]");
+    expect(labels[0]?.querySelector('input[id="applicant-document-upload"]')).not.toBeNull();
+  });
+});

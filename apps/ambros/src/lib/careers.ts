@@ -65,7 +65,16 @@ export interface SubmitJobApplicationInput {
   applicant_address?: string;
   consent_attested: boolean;
   turnstile_token?: string;
+  upload_token?: string;
+  upload_tokens?: string[];
   answers: Record<string, string | boolean | number>;
+}
+
+export interface AttachedDocumentSummary {
+  id: number;
+  filename: string;
+  content_type: string;
+  byte_size: number;
 }
 
 export interface SubmittedJobApplicationReceipt {
@@ -77,6 +86,122 @@ export interface SubmittedJobApplicationReceipt {
   retain_until: string;
   preview_mode: boolean;
   confirmation_notice: string;
+  documents_count?: number;
+  documents?: AttachedDocumentSummary[];
+}
+
+export interface PresignedUploadInstruction {
+  url: string;
+  fields: Record<string, string>;
+}
+
+export type RequestJobUploadTokenResult =
+  | {
+      status: "created";
+      uploadToken: string;
+      expiresAt: string;
+      filename: string;
+      contentType: string;
+      upload: PresignedUploadInstruction;
+    }
+  | { status: "validation_error"; message: string }
+  | { status: "rate_limited"; message: string }
+  | { status: "error"; message: string };
+
+export type UploadPresignedDocumentResult = { status: "ok" } | { status: "error"; message: string };
+
+export type DocumentFileValidationResult =
+  { valid: true; contentType: string } | { valid: false; message: string };
+
+export const MAX_APPLICANT_DOCUMENT_BYTES = 10 * 1024 * 1024; // 10 MB
+export const ACCEPTED_DOCUMENT_INPUT_ATTR = ".pdf,.docx,.jpg,.jpeg,.png,.heic,.heif";
+
+const ALLOWED_DOCUMENT_TYPES: Record<string, { canonicalMime: string; acceptedMimes: string[] }> = {
+  ".pdf": {
+    canonicalMime: "application/pdf",
+    acceptedMimes: ["application/pdf"],
+  },
+  ".docx": {
+    canonicalMime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    acceptedMimes: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  },
+  ".jpg": {
+    canonicalMime: "image/jpeg",
+    acceptedMimes: ["image/jpeg"],
+  },
+  ".jpeg": {
+    canonicalMime: "image/jpeg",
+    acceptedMimes: ["image/jpeg"],
+  },
+  ".png": {
+    canonicalMime: "image/png",
+    acceptedMimes: ["image/png"],
+  },
+  ".heic": {
+    canonicalMime: "image/heic",
+    acceptedMimes: ["image/heic", "image/heif"],
+  },
+  ".heif": {
+    canonicalMime: "image/heif",
+    acceptedMimes: ["image/heif", "image/heic"],
+  },
+};
+
+export function validateApplicantDocumentFile(file: File): DocumentFileValidationResult {
+  const trimmedName = file.name.trim();
+  const dotIdx = trimmedName.lastIndexOf(".");
+  const ext = dotIdx >= 0 ? trimmedName.slice(dotIdx).toLowerCase() : "";
+
+  if (ext === ".doc") {
+    return {
+      valid: false,
+      message:
+        "Legacy .doc files are not accepted. Please upload a PDF, DOCX, JPG, PNG, or HEIC file.",
+    };
+  }
+
+  const spec = ALLOWED_DOCUMENT_TYPES[ext];
+  if (!spec) {
+    return {
+      valid: false,
+      message: "Unsupported file format. Please choose a PDF, DOCX, JPG, PNG, or HEIC file.",
+    };
+  }
+
+  if (file.size < 1) {
+    return {
+      valid: false,
+      message: "This file is empty. Please choose a valid document between 1 byte and 10 MB.",
+    };
+  }
+
+  if (file.size > MAX_APPLICANT_DOCUMENT_BYTES) {
+    return {
+      valid: false,
+      message: "This file exceeds the 10 MB limit. Please upload a smaller file.",
+    };
+  }
+
+  const rawType = (file.type || "").trim().toLowerCase().split(";")[0]?.trim() ?? "";
+  if (!rawType || rawType === "application/octet-stream") {
+    return { valid: true, contentType: spec.canonicalMime };
+  }
+
+  if (!spec.acceptedMimes.includes(rawType)) {
+    return {
+      valid: false,
+      message:
+        "This file's type does not match its extension. Please choose a valid PDF, DOCX, JPG, PNG, or HEIC file.",
+    };
+  }
+
+  return { valid: true, contentType: rawType };
+}
+
+export function formatDocumentByteSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export type SubmitJobApplicationResult =
@@ -298,6 +423,135 @@ export async function submitJobApplication(
     return {
       status: "error",
       message: "Unable to reach the application server. Check your connection and try again.",
+    };
+  }
+}
+
+export async function requestJobUploadToken(
+  slug: string,
+  input: { filename: string; content_type: string; byte_size: number },
+  baseUrl: string = getPublicApiBaseUrl(),
+): Promise<RequestJobUploadTokenResult> {
+  const normalizedSlug = slug.trim().toLowerCase();
+  if (!baseUrl) {
+    return {
+      status: "error",
+      message: "Document uploads are temporarily unavailable. Please try again later.",
+    };
+  }
+
+  try {
+    const response = await fetch(
+      `${baseUrl}/api/v1/public/jobs/${encodeURIComponent(normalizedSlug)}/upload_tokens`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(input),
+      },
+    );
+
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await response.json()) as Record<string, unknown>;
+    } catch {
+      body = {};
+    }
+
+    if (
+      response.status === 201 &&
+      typeof body.upload_token === "string" &&
+      body.upload &&
+      typeof body.upload === "object"
+    ) {
+      const upload = body.upload as { url?: unknown; fields?: unknown };
+      if (
+        typeof upload.url === "string" &&
+        upload.fields &&
+        typeof upload.fields === "object" &&
+        !Array.isArray(upload.fields)
+      ) {
+        return {
+          status: "created",
+          uploadToken: body.upload_token,
+          expiresAt: typeof body.expires_at === "string" ? body.expires_at : "",
+          filename: typeof body.filename === "string" ? body.filename : input.filename,
+          contentType:
+            typeof body.content_type === "string" ? body.content_type : input.content_type,
+          upload: {
+            url: upload.url,
+            fields: upload.fields as Record<string, string>,
+          },
+        };
+      }
+    }
+
+    if (response.status === 429) {
+      return {
+        status: "rate_limited",
+        message:
+          typeof body.message === "string"
+            ? body.message
+            : "Too many upload attempts. Please wait a few minutes and try again.",
+      };
+    }
+
+    if (response.status === 422) {
+      return {
+        status: "validation_error",
+        message:
+          typeof body.message === "string"
+            ? body.message
+            : "Please upload a valid PDF, DOCX, JPG, PNG, or HEIC file up to 10 MB.",
+      };
+    }
+
+    return {
+      status: "error",
+      message:
+        typeof body.message === "string"
+          ? body.message
+          : "Document uploads are temporarily unavailable. You can still submit your application without a file.",
+    };
+  } catch {
+    return {
+      status: "error",
+      message: "Unable to start document upload. Check your connection and try again.",
+    };
+  }
+}
+
+export async function uploadFileToPresignedPost(
+  upload: PresignedUploadInstruction,
+  file: File,
+): Promise<UploadPresignedDocumentResult> {
+  try {
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(upload.fields)) {
+      formData.append(key, value);
+    }
+    // AWS S3 presigned POST requires the file field to be appended last.
+    formData.append("file", file);
+
+    const response = await fetch(upload.url, {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!response.ok) {
+      return {
+        status: "error",
+        message: "The file could not be uploaded to secure storage. Please try again.",
+      };
+    }
+
+    return { status: "ok" };
+  } catch {
+    return {
+      status: "error",
+      message: "Could not complete the file upload. Check your connection and try again.",
     };
   }
 }

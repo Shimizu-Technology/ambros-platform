@@ -9,7 +9,7 @@ module Api
         MAX_PER_PAGE = 100
 
         def index
-          applications = scoped_applications.includes(:job_posting, :branch, :reviewed_by_staff_user)
+          applications = scoped_applications.includes(:job_posting, :branch, :reviewed_by_staff_user, :job_application_documents)
                                             .recent_first
 
           status_filter = params[:status].to_s.strip.downcase
@@ -47,7 +47,7 @@ module Api
         end
 
         def show
-          application = JobApplication.includes(:job_posting, :branch, :reviewed_by_staff_user)
+          application = JobApplication.includes(:job_posting, :branch, :reviewed_by_staff_user, :job_application_documents)
                                       .find_by(id: params[:id])
           return render_application_not_found if application.nil?
           return render_application_forbidden unless current_ability.view_applications?(branch_id: application.branch_id)
@@ -56,7 +56,7 @@ module Api
         end
 
         def update
-          application = JobApplication.includes(:job_posting, :branch, :reviewed_by_staff_user)
+          application = JobApplication.includes(:job_posting, :branch, :reviewed_by_staff_user, :job_application_documents)
                                       .find_by(id: params[:id])
           return render_application_not_found if application.nil?
           return render_application_forbidden unless current_ability.view_applications?(branch_id: application.branch_id)
@@ -180,6 +180,15 @@ module Api
             legal_hold_reason: application.legal_hold_reason,
             reviewed_by_staff_user_id: application.reviewed_by_staff_user_id,
             reviewed_by_name: application.reviewed_by_staff_user&.full_name,
+            documents: application.job_application_documents.sort_by(&:id).map do |doc|
+              {
+                id: doc.id,
+                filename: doc.sanitized_filename,
+                content_type: doc.content_type,
+                byte_size: doc.byte_size,
+                uploaded_at: doc.created_at.iso8601
+              }
+            end,
             created_at: application.created_at.iso8601,
             updated_at: application.updated_at.iso8601
           }

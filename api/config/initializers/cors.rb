@@ -5,6 +5,6 @@ Rails.application.config.middleware.insert_before 0, Rack::Cors do
     resource "*",
       headers: :any,
       methods: %i[get post put patch delete options head],
-      expose: %w[X-Request-Id]
+      expose: %w[X-Request-Id Content-Disposition X-Content-Type-Options]
   end
 end
