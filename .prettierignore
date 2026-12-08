@@ -4,3 +4,4 @@ build/
 coverage/
 api/
 pnpm-lock.yaml
+packages/age-gate/src/styles.generated.ts
