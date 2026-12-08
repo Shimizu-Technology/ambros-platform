@@ -763,7 +763,14 @@ describe("apps/admin Clerk shell & RBAC views", () => {
         },
         mfa_required: false,
         mfa_verified: false,
-        permitted_sections: ["dashboard", "announcements", "brands", "history", "events", "promotions"],
+        permitted_sections: [
+          "dashboard",
+          "announcements",
+          "brands",
+          "history",
+          "events",
+          "promotions",
+        ],
       }),
     });
 
