@@ -1,4 +1,10 @@
 import type {
+  AdminAnnouncement,
+  AdminAnnouncementInput,
+  AdminAnnouncementsResponse,
+  AdminBranch,
+  AdminBranchesResponse,
+  AdminBranchUpdateInput,
   AdminCommunityInitiative,
   AdminCommunityInitiativeInput,
   AdminCuratedEvent,
@@ -63,6 +69,17 @@ export interface AdminApiClient {
   updateSiteSettings: (
     payload: AdminSiteSettingsUpdateInput,
   ) => Promise<{ site_settings: AdminSiteSettings }>;
+  listBranches: () => Promise<AdminBranchesResponse>;
+  updateBranch: (id: number, payload: AdminBranchUpdateInput) => Promise<{ branch: AdminBranch }>;
+  listAnnouncements: () => Promise<AdminAnnouncementsResponse>;
+  createAnnouncement: (
+    payload: AdminAnnouncementInput,
+  ) => Promise<{ announcement: AdminAnnouncement }>;
+  updateAnnouncement: (
+    id: number,
+    payload: Partial<AdminAnnouncementInput>,
+  ) => Promise<{ announcement: AdminAnnouncement }>;
+  deleteAnnouncement: (id: number) => Promise<{ deleted: boolean; id: number }>;
   listCommunityInitiatives: () => Promise<{ community_initiatives: AdminCommunityInitiative[] }>;
   createCommunityInitiative: (
     payload: AdminCommunityInitiativeInput,
@@ -194,6 +211,27 @@ export function createAdminApiClient(
       request<{ site_settings: AdminSiteSettings }>("/api/v1/admin/site_settings", {
         method: "PATCH",
         body: JSON.stringify(payload),
+      }),
+    listBranches: () => request<AdminBranchesResponse>("/api/v1/admin/branches"),
+    updateBranch: (id, payload) =>
+      request<{ branch: AdminBranch }>(`/api/v1/admin/branches/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ branch: payload }),
+      }),
+    listAnnouncements: () => request<AdminAnnouncementsResponse>("/api/v1/admin/announcements"),
+    createAnnouncement: (payload) =>
+      request<{ announcement: AdminAnnouncement }>("/api/v1/admin/announcements", {
+        method: "POST",
+        body: JSON.stringify({ announcement: payload }),
+      }),
+    updateAnnouncement: (id, payload) =>
+      request<{ announcement: AdminAnnouncement }>(`/api/v1/admin/announcements/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ announcement: payload }),
+      }),
+    deleteAnnouncement: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/announcements/${id}`, {
+        method: "DELETE",
       }),
     listCommunityInitiatives: () =>
       request<{ community_initiatives: AdminCommunityInitiative[] }>(

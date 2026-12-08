@@ -27,8 +27,11 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
   },
   branches: {
     title: "Oceania Branches",
-    summary:
-      "Branch profiles, warehouse hours, and island announcements ship in upcoming Phase 1 modules.",
+    summary: "Manage island hub profiles, operating hours, and territory announcements.",
+  },
+  announcements: {
+    title: "Announcements",
+    summary: "Publish and schedule live global or island-specific service announcements.",
   },
   brands: {
     title: "Brand Portfolio",

@@ -7,6 +7,7 @@ export type AdminSectionId =
   | "site_settings"
   | "audit_logs"
   | "branches"
+  | "announcements"
   | "brands"
   | "history"
   | "events"
@@ -133,6 +134,103 @@ export interface AdminSiteSettingsUpdateInput {
   privacy_markdown?: string;
   applicant_privacy_notice?: string;
   footer_greeting?: string;
+}
+
+export interface HoursRow {
+  days: string;
+  hours: string;
+}
+
+export interface BranchHoursSchedule {
+  warehouse?: HoursRow[];
+  office?: HoursRow[];
+  [key: string]: HoursRow[] | undefined;
+}
+
+export interface AdminServiceMarket {
+  id: number;
+  slug: string;
+  name: string;
+  region_group: "fsm" | "marshall_islands";
+  description: string | null;
+  active: boolean;
+}
+
+export interface AdminBranch {
+  id: number;
+  slug: string;
+  name: string;
+  territory_code: string;
+  timezone: string;
+  address: string | null;
+  map_url: string | null;
+  phone: string | null;
+  contact_email: string | null;
+  hours_json: BranchHoursSchedule;
+  external_consumer_url: string | null;
+  external_consumer_label: string | null;
+  crest_media_id: number | null;
+  hero_media_id: number | null;
+  description: string | null;
+  sort_order: number;
+  active: boolean;
+  service_markets: AdminServiceMarket[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminBranchesResponse {
+  branches: AdminBranch[];
+  can_manage_all_branches: boolean;
+}
+
+export interface AdminBranchUpdateInput {
+  name?: string;
+  timezone?: string;
+  address?: string | null;
+  map_url?: string | null;
+  phone?: string | null;
+  contact_email?: string | null;
+  hours_json?: BranchHoursSchedule;
+  external_consumer_url?: string | null;
+  external_consumer_label?: string | null;
+  description?: string | null;
+}
+
+export interface AdminAnnouncement {
+  id: number;
+  title: string;
+  body: string;
+  cta_label: string | null;
+  cta_url: string | null;
+  branch_id: number | null;
+  branch_slug: string | null;
+  branch_name: string | null;
+  timezone: string;
+  starts_at: string;
+  ends_at: string | null;
+  active: boolean;
+  status: "live" | "scheduled" | "expired" | "inactive";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminAnnouncementsResponse {
+  announcements: AdminAnnouncement[];
+  branches?: BranchRef[];
+  can_manage_global: boolean;
+}
+
+export interface AdminAnnouncementInput {
+  title: string;
+  body: string;
+  cta_label?: string | null;
+  cta_url?: string | null;
+  branch_id: number | null;
+  timezone: string;
+  starts_at: string;
+  ends_at?: string | null;
+  active: boolean;
 }
 
 export type MediaLicenseStatus = "placeholder" | "needs_rights" | "licensed" | "ambros_official";

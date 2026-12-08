@@ -131,14 +131,19 @@ class MediaAsset < ApplicationRecord
     attached_to_hero = SiteSetting.where(hero_then_media_id: id)
                                   .or(SiteSetting.where(hero_now_media_id: id))
                                   .exists?
+    attached_to_branch = Branch.where(crest_media_id: id)
+                               .or(Branch.where(hero_media_id: id))
+                               .exists?
     attached_to_history = HistoryMilestone.where(media_id: id).exists?
     attached_to_open_content = CommunityInitiative.where(media_id: id).exists? ||
                                CuratedEvent.where(media_id: id, age_gate_21: false).exists?
 
-    if attached_to_hero || attached_to_history || attached_to_open_content
+    if attached_to_hero || attached_to_branch || attached_to_history || attached_to_open_content
       slot_label =
         if attached_to_hero
           "an open corporate hero slot"
+        elsif attached_to_branch
+          "an open corporate branch slot"
         elsif attached_to_history
           "an open corporate history milestone"
         else

@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { AdminShell, App } from "./App";
 import { AdminApiError, type AdminApiClient } from "./lib/api";
 import type {
+  AdminAnnouncement,
+  AdminBranch,
   AdminCommunityInitiative,
   AdminCuratedEvent,
   AdminHistoryMilestone,
@@ -44,6 +46,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       "site_settings",
       "audit_logs",
       "branches",
+      "announcements",
       "brands",
       "history",
       "events",
@@ -145,6 +148,79 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     created_at: "2026-12-08T00:00:00Z",
     updated_at: "2026-12-08T00:00:00Z",
   };
+
+  const defaultBranches: AdminBranch[] = [
+    {
+      id: 1,
+      slug: "guam-hq",
+      name: "Ambros Inc. · Guam Headquarters",
+      territory_code: "GU",
+      timezone: "Pacific/Guam",
+      address: "Harmon Industrial Park, Tamuning, GU 96913",
+      map_url: "https://maps.google.com/?q=Harmon+Guam",
+      phone: "+1 (671) 000-1949",
+      contact_email: "guam-desk@example.test",
+      hours_json: {
+        warehouse: [{ days: "Mon – Fri", hours: "7:30 AM – 4:30 PM ChST" }],
+        office: [{ days: "Mon – Fri", hours: "8:00 AM – 5:00 PM ChST" }],
+      },
+      external_consumer_url: null,
+      external_consumer_label: null,
+      crest_media_id: null,
+      hero_media_id: null,
+      description: "Regional headquarters.",
+      sort_order: 1,
+      active: true,
+      service_markets: [],
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    },
+    {
+      id: 2,
+      slug: "saipan-marpac",
+      name: "MarPac Inc. · Saipan",
+      territory_code: "MP",
+      timezone: "Pacific/Guam",
+      address: "Lower Base Industrial Area, Saipan, MP 96950",
+      map_url: "https://maps.google.com/?q=Saipan",
+      phone: "+1 (670) 000-1974",
+      contact_email: "saipan-desk@example.test",
+      hours_json: {
+        warehouse: [{ days: "Mon – Fri", hours: "7:30 AM – 4:30 PM ChST" }],
+        office: [{ days: "Mon – Fri", hours: "8:00 AM – 5:00 PM ChST" }],
+      },
+      external_consumer_url: "https://currentcnmi.com",
+      external_consumer_label: "Visit Current CNMI",
+      crest_media_id: null,
+      hero_media_id: null,
+      description: "Saipan island branch.",
+      sort_order: 2,
+      active: true,
+      service_markets: [],
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    },
+  ];
+
+  const defaultAnnouncements: AdminAnnouncement[] = [
+    {
+      id: 50,
+      title: "Holiday Warehouse Hours",
+      body: "Closing at noon Friday.",
+      cta_label: "View Hubs",
+      cta_url: "/oceania",
+      branch_id: null,
+      branch_slug: null,
+      branch_name: null,
+      timezone: "Pacific/Guam",
+      starts_at: "2026-12-08T00:00:00Z",
+      ends_at: "2026-12-20T00:00:00Z",
+      active: true,
+      status: "live",
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    },
+  ];
 
   const defaultInitiatives: AdminCommunityInitiative[] = [
     {
@@ -248,6 +324,37 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     updateSiteSettings: vi.fn().mockImplementation(async (payload) => ({
       site_settings: { ...defaultSiteSettings, ...payload },
     })),
+    listBranches: vi.fn().mockResolvedValue({
+      branches: defaultBranches,
+      can_manage_all_branches: true,
+    }),
+    updateBranch: vi.fn().mockImplementation(async (id, payload) => {
+      const existing = defaultBranches.find((b) => b.id === id) ?? defaultBranches[0]!;
+      return { branch: { ...existing, ...payload } };
+    }),
+    listAnnouncements: vi.fn().mockResolvedValue({
+      announcements: defaultAnnouncements,
+      branches: defaultStaffList.branches,
+      can_manage_global: true,
+    }),
+    createAnnouncement: vi.fn().mockImplementation(async (payload) => ({
+      announcement: {
+        id: 51,
+        ...payload,
+        cta_label: payload.cta_label ?? null,
+        cta_url: payload.cta_url ?? null,
+        ends_at: payload.ends_at ?? null,
+        branch_slug: payload.branch_id === 2 ? "saipan-marpac" : null,
+        branch_name: payload.branch_id === 2 ? "MarPac Inc. · Saipan" : null,
+        status: "live",
+        created_at: "2026-12-09T00:00:00Z",
+        updated_at: "2026-12-09T00:00:00Z",
+      },
+    })),
+    updateAnnouncement: vi.fn().mockImplementation(async (id, payload) => ({
+      announcement: { ...defaultAnnouncements[0]!, id, ...payload },
+    })),
+    deleteAnnouncement: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
     listCommunityInitiatives: vi.fn().mockResolvedValue({
       community_initiatives: defaultInitiatives,
     }),
@@ -602,6 +709,182 @@ describe("apps/admin Clerk shell & RBAC views", () => {
         }),
       );
       expect(screen.getByText("Site settings saved and recorded in the audit log.")).toBeTruthy();
+    });
+  });
+
+  it("scopes BranchesAnnouncementsView to the assigned branch for branch_manager and locks announcement scope", async () => {
+    const saipanBranch: AdminBranch = {
+      id: 2,
+      slug: "saipan-marpac",
+      name: "MarPac Inc. · Saipan",
+      territory_code: "MP",
+      timezone: "Pacific/Guam",
+      address: "Lower Base Industrial Area, Saipan, MP 96950",
+      map_url: "https://maps.google.com/?q=Saipan",
+      phone: "+1 (670) 000-1974",
+      contact_email: "saipan-desk@example.test",
+      hours_json: {
+        warehouse: [{ days: "Mon – Fri", hours: "7:30 AM – 4:30 PM ChST" }],
+        office: [{ days: "Mon – Fri", hours: "8:00 AM – 5:00 PM ChST" }],
+      },
+      external_consumer_url: "https://currentcnmi.com",
+      external_consumer_label: "Visit Current CNMI",
+      crest_media_id: null,
+      hero_media_id: null,
+      description: "Saipan island branch.",
+      sort_order: 2,
+      active: true,
+      service_markets: [],
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    };
+
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue({
+        staff_user: {
+          id: 2,
+          clerk_user_id: "user_branch_manager",
+          email: "saipan-lead@example.test",
+          full_name: "Synthetic Branch Manager",
+          active: true,
+          status: "active",
+          invited_at: null,
+          mfa_required: false,
+          mfa_verified_at: null,
+          deactivated_at: null,
+          roles: [
+            {
+              id: 2,
+              role: "branch_manager",
+              branch_id: 2,
+              branch_slug: "saipan-marpac",
+              branch_name: "MarPac Inc. · Saipan",
+              pickup_store_id: null,
+            },
+          ],
+          created_at: "2026-12-08T01:00:00Z",
+          updated_at: "2026-12-08T01:00:00Z",
+        },
+        mfa_required: false,
+        mfa_verified: false,
+        permitted_sections: ["dashboard", "branches", "careers"],
+      }),
+      listBranches: vi.fn().mockResolvedValue({
+        branches: [saipanBranch],
+        can_manage_all_branches: false,
+      }),
+      listAnnouncements: vi.fn().mockResolvedValue({
+        announcements: [],
+        can_manage_global: false,
+      }),
+    });
+
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Branches" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Branches" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("branch-manager-scope-badge")).toBeTruthy();
+    });
+
+    expect(screen.getByTestId("locked-announcement-scope").textContent).toContain(
+      "MarPac Inc. · Saipan",
+    );
+    expect(screen.queryByLabelText("Announcement Scope")).toBeNull();
+
+    // HQ-level fields are disabled for branch_manager
+    expect((screen.getByLabelText("Branch Display Name") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Island time zone") as HTMLSelectElement).disabled).toBe(true);
+
+    // Active announcement timezone is visibly shown next to Starts At / Ends At (UX-05)
+    expect(screen.getByTestId("announcement-starts-timezone").textContent).toBe("Pacific/Guam");
+    expect(screen.getByTestId("announcement-ends-timezone").textContent).toBe("Pacific/Guam");
+
+    fireEvent.change(screen.getByLabelText("Announcement Title"), {
+      target: { value: "Saipan Will-Call Update" },
+    });
+    fireEvent.change(screen.getByLabelText("Announcement Message"), {
+      target: { value: "Closing at 3 PM for island inventory." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Publish Announcement/i }));
+
+    await waitFor(() => {
+      expect(api.createAnnouncement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Saipan Will-Call Update",
+          branch_id: 2,
+        }),
+      );
+      expect(
+        screen.getByText("Announcement published and recorded in the audit log."),
+      ).toBeTruthy();
+    });
+  });
+
+  it("shows ONLY the Announcements manager for marketing (no branch editor, no listBranches call) and confirms delete inline", async () => {
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue({
+        staff_user: {
+          id: 3,
+          clerk_user_id: "user_marketing",
+          email: "marketing@example.test",
+          full_name: "Synthetic Marketing Lead",
+          active: true,
+          status: "active",
+          invited_at: null,
+          mfa_required: false,
+          mfa_verified_at: null,
+          deactivated_at: null,
+          roles: [{ id: 3, role: "marketing", branch_id: null, pickup_store_id: null }],
+          created_at: "2026-12-08T01:00:00Z",
+          updated_at: "2026-12-08T01:00:00Z",
+        },
+        mfa_required: false,
+        mfa_verified: false,
+        permitted_sections: [
+          "dashboard",
+          "announcements",
+          "brands",
+          "history",
+          "events",
+          "promotions",
+        ],
+      }),
+    });
+
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Announcements" })).toBeTruthy();
+    });
+    expect(screen.queryByRole("button", { name: "Branches" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Announcements" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("announcements-manager-section")).toBeTruthy();
+    });
+
+    expect(screen.queryByTestId("branch-profile-section")).toBeNull();
+    expect(api.listBranches).not.toHaveBeenCalled();
+    expect(api.listAnnouncements).toHaveBeenCalledTimes(1);
+
+    // Inline delete confirmation (no window.confirm)
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByText("Delete this announcement?")).toBeTruthy();
+    expect(api.deleteAnnouncement).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText("Delete this announcement?")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => {
+      expect(api.deleteAnnouncement).toHaveBeenCalledWith(50);
     });
   });
 

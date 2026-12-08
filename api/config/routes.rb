@@ -10,6 +10,8 @@ Rails.application.routes.draw do
         resources :history_milestones, only: %i[index]
         resources :community_initiatives, only: %i[index]
         resources :events, only: %i[index show], param: :slug
+        resources :branches, only: %i[index show], param: :slug
+        resources :announcements, only: %i[index]
       end
 
       namespace :admin do
@@ -19,6 +21,8 @@ Rails.application.routes.draw do
         resources :media_assets, only: %i[index create update]
         resources :community_initiatives, only: %i[index create update destroy]
         resources :curated_events, only: %i[index create update destroy]
+        resources :branches, only: %i[index show update]
+        resources :announcements, only: %i[index create update destroy]
 
         resources :staff_users, only: %i[index create update] do
           member do

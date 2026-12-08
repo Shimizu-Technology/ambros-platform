@@ -1,28 +1,33 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AmbrosLayout } from "./components/AmbrosLayout";
+import type { PublicAnnouncement, PublicBranch } from "./lib/oceania";
 import {
   DEFAULT_SITE_SETTINGS,
   fetchPublicSiteSettings,
   type PublicSiteSettings,
 } from "./lib/siteSettings";
+import { BranchHubPage } from "./pages/BranchHubPage";
 import { CommunityPage } from "./pages/CommunityPage";
 import { CurrentGuamBridgePage } from "./pages/CurrentGuamBridgePage";
 import { EventDetailPage } from "./pages/EventDetailPage";
 import { EventsPage } from "./pages/EventsPage";
 import { HomePage } from "./pages/HomePage";
+import { OceaniaDirectoryPage } from "./pages/OceaniaDirectoryPage";
 import {
   AboutStubPage,
   BrandsStubPage,
   CareersStubPage,
   ContactStubPage,
-  OceaniaStubPage,
   PrivacyPage,
   TermsPage,
 } from "./pages/SectionStubPages";
 
 export interface AmbrosAppRoutesProps {
   initialSettings?: PublicSiteSettings;
+  initialAnnouncements?: PublicAnnouncement[];
+  initialBranches?: PublicBranch[];
+  initialBranch?: PublicBranch | null;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   currentGuamUrlOverride?: string | null;
@@ -31,6 +36,9 @@ export interface AmbrosAppRoutesProps {
 
 export function AmbrosAppRoutes({
   initialSettings = DEFAULT_SITE_SETTINGS,
+  initialAnnouncements,
+  initialBranches,
+  initialBranch,
   apiBaseUrl,
   skipRemoteFetch = false,
   currentGuamUrlOverride,
@@ -56,7 +64,13 @@ export function AmbrosAppRoutes({
   }, [apiBaseUrl, skipRemoteFetch]);
 
   return (
-    <AmbrosLayout siteSettings={siteSettings} currentGuamUrlOverride={currentGuamUrlOverride}>
+    <AmbrosLayout
+      siteSettings={siteSettings}
+      currentGuamUrlOverride={currentGuamUrlOverride}
+      apiBaseUrl={apiBaseUrl}
+      skipRemoteFetch={skipRemoteFetch}
+      initialAnnouncements={initialAnnouncements}
+    >
       <Routes>
         <Route
           path="/"
@@ -103,7 +117,26 @@ export function AmbrosAppRoutes({
           }
         />
         <Route path="/brands" element={<BrandsStubPage />} />
-        <Route path="/oceania" element={<OceaniaStubPage />} />
+        <Route
+          path="/oceania"
+          element={
+            <OceaniaDirectoryPage
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialBranches={initialBranches}
+            />
+          }
+        />
+        <Route
+          path="/oceania/:slug"
+          element={
+            <BranchHubPage
+              apiBaseUrl={apiBaseUrl}
+              skipRemoteFetch={skipRemoteFetch}
+              initialBranch={initialBranch}
+            />
+          }
+        />
         <Route path="/careers" element={<CareersStubPage siteSettings={siteSettings} />} />
         <Route path="/contact" element={<ContactStubPage />} />
         <Route path="/privacy" element={<PrivacyPage siteSettings={siteSettings} />} />
