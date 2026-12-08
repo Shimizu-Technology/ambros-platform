@@ -49,12 +49,15 @@ RSpec.describe StaffAbility do
     expect(ability.manage_announcements?).to be(true)
     expect(ability.manage_global_announcements?).to be(true)
     expect(ability.manage_announcements?(branch_id: nil)).to be(true)
+    expect(ability.manage_inquiries?).to be(true)
+    expect(ability.manage_all_inquiries?).to be(true)
+    expect(ability.manage_inquiries?(branch_id: guam.id)).to be(true)
     expect(ability.manage_history_milestones?).to be(true)
     expect(ability.view_audit_logs?).to be(true)
     expect(ability.downgrade_age_gate_21?).to be(true)
     expect(ability.view_applications?(branch_id: guam.id)).to be(true)
     expect(ability.fulfill_redemptions?(pickup_store_id: store_a.id)).to be(true)
-    expect(ability.permitted_sections).to include("site_settings", "staff", "audit_logs", "branches", "announcements", "history")
+    expect(ability.permitted_sections).to include("site_settings", "staff", "audit_logs", "branches", "announcements", "inquiries", "history")
   end
 
   it "grants marketing media asset, history, and announcement access but forbids branch profiles and site_settings" do
@@ -68,8 +71,11 @@ RSpec.describe StaffAbility do
     expect(ability.manage_global_announcements?).to be(true)
     expect(ability.manage_announcements?(branch_id: nil)).to be(true)
     expect(ability.manage_announcements?(branch_id: guam.id)).to be(true)
+    expect(ability.manage_inquiries?).to be(true)
+    expect(ability.manage_all_inquiries?).to be(true)
+    expect(ability.manage_inquiries?(branch_id: guam.id)).to be(true)
     expect(ability.manage_site_settings?).to be(false)
-    expect(ability.permitted_sections).to include("announcements", "history")
+    expect(ability.permitted_sections).to include("announcements", "inquiries", "history")
     expect(ability.permitted_sections).not_to include("branches", "site_settings")
   end
 
@@ -84,7 +90,12 @@ RSpec.describe StaffAbility do
     expect(ability.manage_announcements?(branch_id: saipan.id)).to be(true)
     expect(ability.manage_announcements?(branch_id: nil)).to be(false)
     expect(ability.manage_announcements?(branch_id: guam.id)).to be(false)
-    expect(ability.permitted_sections).to include("branches", "announcements")
+    expect(ability.manage_inquiries?).to be(true)
+    expect(ability.manage_all_inquiries?).to be(false)
+    expect(ability.manage_inquiries?(branch_id: saipan.id)).to be(true)
+    expect(ability.manage_inquiries?(branch_id: guam.id)).to be(false)
+    expect(ability.manage_inquiries?(branch_id: nil)).to be(false)
+    expect(ability.permitted_sections).to include("branches", "announcements", "inquiries")
     expect(ability.manage_jobs?(branch_id: saipan.id)).to be(true)
     expect(ability.manage_jobs?(branch_id: guam.id)).to be(false)
     expect(ability.view_applications?(branch_id: saipan.id)).to be(false)
@@ -103,6 +114,9 @@ RSpec.describe StaffAbility do
     expect(branch_hr.view_applications?(branch_id: guam.id)).to be(false)
     expect(branch_hr.manage_application_templates?(branch_id: nil)).to be(false)
     expect(branch_hr.manage_brands?).to be(false)
+    expect(global_hr.manage_inquiries?).to be(false)
+    expect(branch_hr.manage_inquiries?(branch_id: saipan.id)).to be(false)
+    expect(global_hr.permitted_sections).not_to include("inquiries")
   end
 
   it "scopes rewards_ops to assigned store or all stores when nil" do
@@ -113,6 +127,9 @@ RSpec.describe StaffAbility do
     expect(store_clerk.fulfill_redemptions?(pickup_store_id: store_b.id)).to be(false)
     expect(store_clerk.manage_brands?).to be(false)
     expect(store_clerk.view_applications?(branch_id: guam.id)).to be(false)
+    expect(store_clerk.manage_inquiries?).to be(false)
+    expect(hq_ops.manage_inquiries?).to be(false)
+    expect(store_clerk.permitted_sections).not_to include("inquiries")
 
     expect(hq_ops.fulfill_redemptions?(pickup_store_id: store_b.id)).to be(true)
   end

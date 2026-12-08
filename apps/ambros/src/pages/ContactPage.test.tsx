@@ -1,0 +1,276 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { AmbrosAppRoutes } from "../App";
+import type { PublicBranch } from "../lib/oceania";
+
+const SAMPLE_BRANCHES: PublicBranch[] = [
+  {
+    id: 1,
+    slug: "guam-hq",
+    name: "Guam Headquarters",
+    territory_code: "GU",
+    timezone: "Pacific/Guam",
+    address: "Synthetic Harmon Address",
+    map_url: null,
+    phone: "+1 (671) 000-0001",
+    contact_email: "guam-desk@example.test",
+    hours_json: {},
+    external_consumer_url: null,
+    external_consumer_label: null,
+    crest_media: null,
+    hero_media: null,
+    description: "Synthetic Guam HQ fixture.",
+    sort_order: 1,
+    service_markets: [],
+    announcements: [],
+  },
+  {
+    id: 2,
+    slug: "saipan-marpac",
+    name: "Saipan Branch",
+    territory_code: "MP",
+    timezone: "Pacific/Saipan",
+    address: null,
+    map_url: null,
+    phone: null,
+    contact_email: null,
+    hours_json: {},
+    external_consumer_url: "https://currentcnmi.com",
+    external_consumer_label: "Visit Current CNMI",
+    crest_media: null,
+    hero_media: null,
+    description: "Synthetic Saipan fixture.",
+    sort_order: 2,
+    service_markets: [],
+    announcements: [],
+  },
+];
+
+function LocationMirror() {
+  const location = useLocation();
+  return <div data-testid="location-search">{`${location.pathname}${location.search}`}</div>;
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
+  it("supports all 5 doors, mobile scroll chips, URL search param persistence, and draft preservation on error", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({
+        error: "validation_failed",
+        code: "validation_failed",
+        message: "Contact email must be a valid email address",
+        details: { contact_email: ["must be a valid email address"] },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/contact?door=brand_partner&branch=saipan-marpac"]}>
+        <LocationMirror />
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          apiBaseUrl="https://api.example.test"
+          initialBranches={SAMPLE_BRANCHES}
+        />
+      </MemoryRouter>,
+    );
+
+    // Initial door & branch read from URL params
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/Contact Ambros Inc/i);
+    expect(
+      screen.getByRole("heading", { level: 2, name: /Brand Partner \/ Supplier/i }),
+    ).toBeTruthy();
+    const branchSelect = screen.getByLabelText(
+      /Oceania Branch \/ Island Desk/i,
+    ) as HTMLSelectElement;
+    expect(branchSelect.value).toBe("saipan-marpac");
+
+    // Mobile horizontal scroll row (UI-01)
+    const scrollRow = screen.getByRole("tablist", { name: "Inquiry doors" });
+    expect(scrollRow.getAttribute("data-scroll-row")).toBe("true");
+    expect(scrollRow.className).toContain("flex-nowrap");
+
+    // Fill draft fields, switch door, verify URL updates and draft stays intact
+    fireEvent.change(screen.getByLabelText(/Your Name/i), {
+      target: { value: "Synthetic Buyer" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "buyer@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
+      target: { value: "Interested in wholesale distribution terms." },
+    });
+
+    fireEvent.click(screen.getByTestId("door-card-new_account"));
+    expect(screen.getByTestId("location-search").textContent).toBe(
+      "/contact?door=new_account&branch=saipan-marpac",
+    );
+    expect((screen.getByLabelText(/Your Name/i) as HTMLInputElement).value).toBe("Synthetic Buyer");
+
+    // Change branch and verify URL updates
+    fireEvent.change(branchSelect, { target: { value: "guam-hq" } });
+    expect(screen.getByTestId("location-search").textContent).toBe(
+      "/contact?door=new_account&branch=guam-hq",
+    );
+
+    // Submit and receive 422 -> preserves user draft and renders inline error
+    fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("inquiry-form-error").textContent).toMatch(/valid email address/i);
+    });
+    expect((screen.getByLabelText(/How Can We Help/i) as HTMLTextAreaElement).value).toBe(
+      "Interested in wholesale distribution terms.",
+    );
+  });
+
+  it("enforces required 21+ attestation on bulk_event before submitting and submits cleanly once checked", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        public_reference: "INQ-20261209-EVT123",
+        kind: "bulk_event",
+        assigned_team: "events_orders",
+        assigned_team_label: "Events & Bulk Orders",
+        branch_slug: "guam-hq",
+        branch_name: "Guam Headquarters",
+        is_individual_team_request: false,
+        preview_mode: true,
+        confirmation_message:
+          "Preview Mode — this test submission (INQ-20261209-EVT123) was routed to a sandbox inbox and was NOT sent to Ambros Inc. Sales or Operations.",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/contact?door=bulk_event&branch=guam-hq"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          apiBaseUrl="https://api.example.test"
+          initialBranches={SAMPLE_BRANCHES}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByLabelText(/Your Name/i), {
+      target: { value: "Synthetic Event Planner" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "events@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/Estimated Guests/i), {
+      target: { value: "120" },
+    });
+    fireEvent.change(screen.getByLabelText(/Estimated Cases/i), {
+      target: { value: "30" },
+    });
+    fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
+      target: { value: "Need beverage delivery quote for island conference." },
+    });
+
+    // Submitting without 21+ checkbox must block locally
+    fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+    expect(screen.getByTestId("bulk-event-21-plus-error").textContent).toMatch(/21 or older/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Check 21+ box and submit
+    fireEvent.click(screen.getByTestId("bulk-event-21-plus-checkbox"));
+    fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("inquiry-confirmation")).toBeTruthy();
+    });
+
+    expect(screen.getByTestId("inquiry-confirmation").textContent).toContain("INQ-20261209-EVT123");
+    expect(screen.getByTestId("inquiry-preview-confirmation-notice").textContent).toMatch(
+      /Preview Mode/i,
+    );
+
+    const requestBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(requestBody.kind).toBe("bulk_event");
+    expect(requestBody.attested_21_plus).toBe(true);
+    expect(requestBody.details_json.estimated_headcount).toBe(120);
+    expect(requestBody.details_json.estimated_cases).toBe(30);
+  });
+
+  it("captures sponsorship individual_team scope flag and wires pre-selected branch links on /oceania/:slug", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        public_reference: "INQ-20261209-SPN456",
+        kind: "sponsorship",
+        assigned_team: "marketing_community",
+        assigned_team_label: "Marketing & Community",
+        branch_slug: "saipan-marpac",
+        branch_name: "Saipan Branch",
+        is_individual_team_request: true,
+        preview_mode: true,
+        confirmation_message: "Preview Mode — sandbox confirmation.",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/contact?door=sponsorship&branch=saipan-marpac"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          apiBaseUrl="https://api.example.test"
+          initialBranches={SAMPLE_BRANCHES}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("sponsorship-scope-fieldset")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Individual Team Request/i));
+    fireEvent.change(screen.getByLabelText(/Your Name/i), {
+      target: { value: "Synthetic Team Coach" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "coach@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
+      target: { value: "Requesting uniform sponsorship for a single weekend team." },
+    });
+
+    fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("inquiry-confirmation")).toBeTruthy();
+    });
+
+    const requestBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(requestBody.kind).toBe("sponsorship");
+    expect(requestBody.branch_slug).toBe("saipan-marpac");
+    expect(requestBody.sponsorship_scope).toBe("individual_team");
+    expect(requestBody.details_json.sponsorship_scope).toBe("individual_team");
+
+    // Verify /oceania/saipan-marpac exposes pre-filled 5-door links for Saipan
+    cleanup();
+    render(
+      <MemoryRouter initialEntries={["/oceania/saipan-marpac"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          apiBaseUrl="https://api.example.test"
+          initialBranch={SAMPLE_BRANCHES[1]}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("branch-contact-desk-section")).toBeTruthy();
+    expect(screen.getByTestId("branch-door-link-new_account").getAttribute("href")).toBe(
+      "/contact?door=new_account&branch=saipan-marpac",
+    );
+    expect(screen.getByTestId("branch-door-link-sponsorship").getAttribute("href")).toBe(
+      "/contact?door=sponsorship&branch=saipan-marpac",
+    );
+  });
+});

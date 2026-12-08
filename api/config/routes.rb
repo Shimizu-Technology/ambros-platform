@@ -12,6 +12,7 @@ Rails.application.routes.draw do
         resources :events, only: %i[index show], param: :slug
         resources :branches, only: %i[index show], param: :slug
         resources :announcements, only: %i[index]
+        resources :inquiries, only: %i[create]
       end
 
       namespace :admin do
@@ -23,6 +24,7 @@ Rails.application.routes.draw do
         resources :curated_events, only: %i[index create update destroy]
         resources :branches, only: %i[index show update]
         resources :announcements, only: %i[index create update destroy]
+        resources :inquiries, only: %i[index show update]
 
         resources :staff_users, only: %i[index create update] do
           member do
