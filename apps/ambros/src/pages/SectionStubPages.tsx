@@ -60,7 +60,7 @@ export function AboutStubPage({
     <SubpageShell
       eyebrow="Our Heritage · Est. 1949"
       title="Generations Serving Oceania"
-      summary="From 500 cases in East Hagåtña in 1949 to a 60,000 sq ft Harmon headquarters and four Pacific island companies today. Follow the Ambros Inc. delivery route across Guam and Oceania."
+      summary="From 500 cases in East Hagåtña in 1949 to our Harmon headquarters and four Pacific island companies today. Follow the Ambros Inc. delivery route across Guam and Oceania."
     >
       <HeritageRoadTimeline
         apiBaseUrl={apiBaseUrl}
@@ -69,26 +69,6 @@ export function AboutStubPage({
         headingLevel="h2"
       />
     </SubpageShell>
-  );
-}
-
-export function BrandsStubPage() {
-  return (
-    <SubpageShell
-      eyebrow="Our Portfolio · 7 Divisions · 97 Brands"
-      title="From Budweiser to Ziploc"
-      summary="Searchable seven-division wholesale portfolio with territory filters and co-signed 21+ age-gate controls for regulated beverage and corporate tobacco listings ships in the next Phase 1 module."
-    />
-  );
-}
-
-export function OceaniaStubPage() {
-  return (
-    <SubpageShell
-      eyebrow="Oceania Network"
-      title="Four Island Hubs"
-      summary="Dedicated island hubs for Ambros Inc. (Guam HQ), MarPac Inc. (Saipan), Shimbros International (Palau), and South Pacific Distributors (American Samoa), with live local clocks and warehouse hours, ship in the next Phase 1 module."
-    />
   );
 }
 

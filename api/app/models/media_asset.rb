@@ -41,6 +41,10 @@ class MediaAsset < ApplicationRecord
     !UNSERVEABLE_PRODUCTION_LICENSE_STATUSES.include?(license_status) && !needs_supplier_clearance?
   end
 
+  def serveable_in_production?
+    serveable_in_current_mode?(mode: "production")
+  end
+
   def resolved_url
     return public_url if public_url.present?
 

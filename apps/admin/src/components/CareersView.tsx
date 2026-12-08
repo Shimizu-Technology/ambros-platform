@@ -746,7 +746,9 @@ export function CareersView({
           anchor.remove();
         } finally {
           if (typeof URL.revokeObjectURL === "function") {
-            URL.revokeObjectURL(objectUrl);
+            setTimeout(() => {
+              URL.revokeObjectURL(objectUrl);
+            }, 1000);
           }
         }
       }

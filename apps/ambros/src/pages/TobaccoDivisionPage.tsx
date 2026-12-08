@@ -1,12 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ShieldAlert } from "lucide-react";
-import {
-  TOBACCO_STATUTORY_NOTICE,
-  fetchPublicBrands,
-  upsertMetaTag,
-  type PublicBrandItem,
-} from "../lib/brands";
+import { TOBACCO_STATUTORY_NOTICE, fetchPublicBrands, type PublicBrandItem } from "../lib/brands";
+import { applyDocumentOgMeta } from "../lib/ogMeta";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useAgeGate } from "../lib/useAgeGate";
 
@@ -40,38 +36,11 @@ export function TobaccoDivisionPage({
 
   // Set compliant tobacco page metadata with ZERO og:image and "21+ only." description
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    const previousTitle = document.title;
-    const title = "Tobacco Division (Corporate 21+) · Ambros Inc.";
-    const description = `${TOBACCO_STATUTORY_NOTICE} 21+ only.`;
-    document.title = title;
-    const restoreDesc = upsertMetaTag(
-      'meta[name="description"]',
-      "name",
-      "description",
-      description,
-    );
-    const restoreOgTitle = upsertMetaTag(
-      'meta[property="og:title"]',
-      "property",
-      "og:title",
-      title,
-    );
-    const restoreOgDesc = upsertMetaTag(
-      'meta[property="og:description"]',
-      "property",
-      "og:description",
-      description,
-    );
-    const restoreOgImg = upsertMetaTag('meta[property="og:image"]', "property", "og:image", null);
-
-    return () => {
-      document.title = previousTitle;
-      restoreDesc();
-      restoreOgTitle();
-      restoreOgDesc();
-      restoreOgImg();
-    };
+    return applyDocumentOgMeta({
+      title: "Tobacco Division (Corporate 21+) · Ambros Inc.",
+      description: `${TOBACCO_STATUTORY_NOTICE} 21+ only.`,
+      ogImage: null,
+    });
   }, []);
 
   // Fetch corporate-only manufacturer names only after age verification passes

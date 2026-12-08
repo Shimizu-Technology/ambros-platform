@@ -13,9 +13,9 @@ import {
   TOBACCO_STATUTORY_NOTICE,
   fetchPublicBrandDetail,
   isSafeExternalHttpsUrl,
-  upsertMetaTag,
   type PublicBrandDetailResponse,
 } from "../lib/brands";
+import { applyDocumentOgMeta, resolveNeutral21PlusOgImageUrl } from "../lib/ogMeta";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useAgeGate } from "../lib/useAgeGate";
 
@@ -101,47 +101,16 @@ export function BrandDetailPage({
 
   // Update document title & OG metadata and restore previous values cleanly on unmount
   useEffect(() => {
-    if (!detail || typeof document === "undefined") return;
-    const previousTitle = document.title;
+    if (!detail) return;
     const title = detail.og.og_title || detail.og.title;
     const description = detail.og.og_description || detail.og.description;
     const ogImage = detail.brand.is_tobacco_corporate_only
       ? null
-      : (detail.og.og_image ?? detail.og.image_url ?? null);
+      : detail.brand.age_gate_21
+        ? resolveNeutral21PlusOgImageUrl()
+        : (detail.og.og_image ?? detail.og.image_url ?? null);
 
-    document.title = title;
-    const restoreDesc = upsertMetaTag(
-      'meta[name="description"]',
-      "name",
-      "description",
-      description,
-    );
-    const restoreOgTitle = upsertMetaTag(
-      'meta[property="og:title"]',
-      "property",
-      "og:title",
-      title,
-    );
-    const restoreOgDesc = upsertMetaTag(
-      'meta[property="og:description"]',
-      "property",
-      "og:description",
-      description,
-    );
-    const restoreOgImg = upsertMetaTag(
-      'meta[property="og:image"]',
-      "property",
-      "og:image",
-      ogImage,
-    );
-
-    return () => {
-      document.title = previousTitle;
-      restoreDesc();
-      restoreOgTitle();
-      restoreOgDesc();
-      restoreOgImg();
-    };
+    return applyDocumentOgMeta({ title, description, ogImage });
   }, [detail]);
 
   if (isBlockedByGate) {

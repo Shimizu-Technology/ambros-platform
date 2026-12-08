@@ -442,12 +442,16 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
       expect(
         document.head.querySelector('meta[property="og:description"]')?.getAttribute("content"),
       ).toContain("21+ · Enjoy responsibly");
+      expect(
+        document.head.querySelector('meta[property="og:image"]')?.getAttribute("content"),
+      ).toMatch(/\/og-21-plus\.png$/);
     });
     expect(document.getElementById("age-gate")).not.toBeNull();
     expect(screen.queryByTestId("brand-detail-content")).toBeNull();
 
     unmountGated();
     expect(document.title).toBe(originalTitle);
+    expect(document.head.querySelector('meta[property="og:image"]')).toBeNull();
   });
 
   it("renders territory-tagged brands cleanly on /oceania/:slug branch hubs (gated text-only vs open cards)", () => {

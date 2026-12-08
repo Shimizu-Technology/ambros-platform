@@ -13,6 +13,50 @@ export default defineConfig({
     createAgeGatePlugin({
       config: AMBROS_AGE_GATE_CONFIG,
       gateIndexHtml: false,
+      gatedRoutes: [
+        {
+          path: "brands/beer",
+          title: "Beer & Malt Beverages · Ambros Inc.",
+          heading: "Beer & Malt Beverages",
+          body: "Ambros Inc. regulated 21+ domestic, imported, and craft malt beverage portfolio across Guam and Oceania.",
+          subtitle: "You must be 21 or older to view regulated alcohol brands.",
+          ogTitle: "Ambros Inc. · 21+ · Enjoy Responsibly",
+          ogDescription: "21+ · Enjoy responsibly. Portfolio details intended for adults 21+ only.",
+          ogImage: "/og-21-plus.png",
+        },
+        {
+          path: "brands/wine",
+          title: "Wine & Champagne · Ambros Inc.",
+          heading: "Wine & Champagne",
+          body: "Ambros Inc. regulated 21+ table, sparkling, and estate wine portfolio across Guam and Oceania.",
+          subtitle: "You must be 21 or older to view regulated alcohol brands.",
+          ogTitle: "Ambros Inc. · 21+ · Enjoy Responsibly",
+          ogDescription: "21+ · Enjoy responsibly. Portfolio details intended for adults 21+ only.",
+          ogImage: "/og-21-plus.png",
+        },
+        {
+          path: "brands/liquor",
+          title: "Spirits & Liquor · Ambros Inc.",
+          heading: "Spirits & Liquor",
+          body: "Ambros Inc. regulated 21+ distilled spirits and liqueurs portfolio across Guam and Oceania.",
+          subtitle: "You must be 21 or older to view regulated alcohol brands.",
+          ogTitle: "Ambros Inc. · 21+ · Enjoy Responsibly",
+          ogDescription: "21+ · Enjoy responsibly. Portfolio details intended for adults 21+ only.",
+          ogImage: "/og-21-plus.png",
+        },
+        {
+          path: "brands/tobacco",
+          title: "Tobacco Division (Corporate 21+) · Ambros Inc.",
+          heading: "Tobacco Division",
+          body: "Tobacco and nicotine products are for adults 21+. Sale to anyone under 21 is prohibited in Guam (11 GCA Ch. 6).",
+          subtitle:
+            "You must be 21 or older to view Ambros Inc. corporate tobacco manufacturer listings.",
+          ogTitle: "Tobacco Division (Corporate 21+) · Ambros Inc.",
+          ogDescription:
+            "Tobacco and nicotine products are for adults 21+. Sale to anyone under 21 is prohibited in Guam (11 GCA Ch. 6). 21+ only.",
+          ogImage: null,
+        },
+      ],
       cspExtraSources: {
         "script-src": ["https://challenges.cloudflare.com"],
         "frame-src": ["'self'", "https://challenges.cloudflare.com"],

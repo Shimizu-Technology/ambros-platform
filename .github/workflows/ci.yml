@@ -109,6 +109,39 @@ jobs:
           PLATFORM_MODE: "production"
         run: pnpm check:age-gate
 
+  playwright-age-gate:
+    name: Playwright Age-Gate Q5 E2E
+    if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.9.0
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for Playwright
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build @ambros/web preview bundle
+        env:
+          SITE_INDEXABLE: "false"
+        run: pnpm --filter @ambros/web... build
+
+      - name: Run Playwright Q5 Age-Gate E2E suite
+        run: pnpm test:e2e:ambros
+
   secret-scan:
     name: Secret Scan (Gitleaks)
     if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''

@@ -47,6 +47,9 @@ const FORBIDDEN_MEDIA_EXTENSIONS = new Set([
 
 const MAX_ICON_BYTES = 25 * 1024;
 const TINY_ICON_BASENAME_PATTERN = /^(favicon|icon|apple-touch-icon).*\.(png|ico)$/i;
+const MAX_NEUTRAL_OG_CARD_BYTES = 50 * 1024;
+// Narrow allowlist for neutral, typographic 21+ Open Graph card PNGs (zero alcohol/tobacco/client photography).
+const ALLOWED_NEUTRAL_OG_PNG_PATHS = new Set(["apps/ambros/public/og-21-plus.png"]);
 
 const RESERVED_DEMO_PHONE_REGEX = /555[-.\s]?01\d\d/;
 const PRIVATE_EMAIL_REGEX =
@@ -113,7 +116,9 @@ for (const relPath of files) {
   ) {
     const size = fs.statSync(fullPath).size;
     const isTinyAppIcon = TINY_ICON_BASENAME_PATTERN.test(baseName) && size <= MAX_ICON_BYTES;
-    if (!isTinyAppIcon) {
+    const isAllowedNeutralOgCard =
+      ALLOWED_NEUTRAL_OG_PNG_PATHS.has(relPath) && size <= MAX_NEUTRAL_OG_CARD_BYTES;
+    if (!isTinyAppIcon && !isAllowedNeutralOgCard) {
       failures.push(`Forbidden committed media/binary asset in public repo: ${relPath}`);
     }
   }

@@ -61,6 +61,8 @@ export interface PublicEventDetailResponse {
   og: PublicEventOg;
 }
 
+export { DEFAULT_21_PLUS_OG_IMAGE_PATH, resolveNeutral21PlusOgImageUrl } from "./ogMeta";
+
 export const DEFAULT_COMMUNITY_INITIATIVES: PublicCommunityInitiative[] = [
   {
     id: 1,
@@ -87,84 +89,6 @@ export const DEFAULT_COMMUNITY_INITIATIVES: PublicCommunityInitiative[] = [
     metric_highlight: "Proud Veteran-Owned Since 1949",
     body: "Year-round support for island veteran organizations, civic leagues, and regional community fundraisers across Guam, Saipan, Palau, and American Samoa.",
     sort_order: 30,
-    media: null,
-  },
-];
-
-export const DEFAULT_PUBLIC_EVENTS: PublicEventDetail[] = [
-  {
-    id: 1,
-    slug: "annual-fishing-derby",
-    title: "Ambros Annual Fishing Derby",
-    site_scope: "ambros",
-    timezone: "Pacific/Guam",
-    starts_at: "2027-07-18T20:00:00Z",
-    ends_at: "2027-07-19T08:00:00Z",
-    venue: "Hagatna Boat Basin, Guam",
-    summary:
-      "Community pelagic fishing tournament welcoming local anglers, families, and island marine conservation partners.",
-    rules_pdf_url: "https://media.shimizu-technology.com/docs/synthetic-fishing-derby-rules.pdf",
-    partner_link_url: null,
-    source_kind: "curated",
-    age_gate_21: false,
-    is_sample: false,
-    branch: {
-      id: 1,
-      slug: "guam-hq",
-      name: "Guam Headquarters",
-      territory_code: "GU",
-      timezone: "Pacific/Guam",
-    },
-    media: null,
-  },
-  {
-    id: 2,
-    slug: "ambros-wine-soiree",
-    title: "Ambros Annual Wine Soiree",
-    site_scope: "ambros",
-    timezone: "Pacific/Guam",
-    starts_at: "2027-09-12T08:00:00Z",
-    ends_at: "2027-09-12T12:00:00Z",
-    venue: "Tumon Bay Ballroom, Guam",
-    summary:
-      "Curated fine wine and culinary tasting showcase for hospitality partners and adult guests 21 and older.",
-    rules_pdf_url: null,
-    partner_link_url: "https://media.shimizu-technology.com/events/wine-soiree-info",
-    source_kind: "curated",
-    age_gate_21: true,
-    is_sample: false,
-    branch: {
-      id: 1,
-      slug: "guam-hq",
-      name: "Guam Headquarters",
-      territory_code: "GU",
-      timezone: "Pacific/Guam",
-    },
-    media: null,
-  },
-  {
-    id: 3,
-    slug: "guam-golf-invitational",
-    title: "Guam Island Golf Invitational",
-    site_scope: "both",
-    timezone: "Pacific/Guam",
-    starts_at: "2027-10-10T21:00:00Z",
-    ends_at: "2027-10-11T05:00:00Z",
-    venue: "Mangilao Golf Course, Guam",
-    summary:
-      "Signature island charity golf tournament supporting local community leagues. Beverage hospitality is strictly 21+.",
-    rules_pdf_url: null,
-    partner_link_url: "https://golf.shimizu-technology.com",
-    source_kind: "hafagolf",
-    age_gate_21: true,
-    is_sample: false,
-    branch: {
-      id: 1,
-      slug: "guam-hq",
-      name: "Guam Headquarters",
-      territory_code: "GU",
-      timezone: "Pacific/Guam",
-    },
     media: null,
   },
 ];
@@ -260,7 +184,10 @@ export async function fetchPublicEvents(
   signal?: AbortSignal,
 ): Promise<{ items: PublicEventItem[]; error: string | null }> {
   if (!baseUrl) {
-    return { items: DEFAULT_PUBLIC_EVENTS, error: null };
+    return {
+      items: [],
+      error: "We could not load upcoming events right now. Please try again in a moment.",
+    };
   }
 
   try {
@@ -299,24 +226,11 @@ export async function fetchPublicEventDetail(
   const normalizedSlug = slug.trim().toLowerCase();
 
   if (!baseUrl) {
-    const found = DEFAULT_PUBLIC_EVENTS.find((ev) => ev.slug === normalizedSlug);
-    if (!found) {
-      return { data: null, notFound: true, error: null };
-    }
-    const og: PublicEventOg = found.age_gate_21
-      ? {
-          title: `${found.title} · Ambros Inc.`,
-          description: "21+ · Enjoy responsibly. Event details intended for adults 21+ only.",
-          image_url: null,
-          age_restricted: true,
-        }
-      : {
-          title: `${found.title} · Ambros Inc.`,
-          description: found.summary,
-          image_url: found.media?.url ?? null,
-          age_restricted: false,
-        };
-    return { data: { event: found, og }, notFound: false, error: null };
+    return {
+      data: null,
+      notFound: false,
+      error: "We could not load this event right now. Please try again in a moment.",
+    };
   }
 
   try {

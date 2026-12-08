@@ -117,51 +117,7 @@ export interface FetchBrandsFilters {
   includeTobacco?: boolean;
 }
 
-export function upsertMetaTag(
-  selector: string,
-  attrName: "name" | "property",
-  attrValue: string,
-  content: string | null,
-): () => void {
-  if (typeof document === "undefined") return () => {};
-  let tag = document.head.querySelector<HTMLMetaElement>(selector);
-  const existed = Boolean(tag);
-  const previousContent = tag?.getAttribute("content") ?? null;
-
-  if (content === null) {
-    if (tag) {
-      tag.remove();
-    }
-    return () => {
-      if (existed) {
-        const restored = document.createElement("meta");
-        restored.setAttribute(attrName, attrValue);
-        if (previousContent !== null) {
-          restored.setAttribute("content", previousContent);
-        }
-        document.head.appendChild(restored);
-      }
-    };
-  }
-
-  if (!tag) {
-    tag = document.createElement("meta");
-    tag.setAttribute(attrName, attrValue);
-    document.head.appendChild(tag);
-  }
-  tag.setAttribute("content", content);
-
-  return () => {
-    if (!tag) return;
-    if (!existed) {
-      tag.remove();
-    } else if (previousContent === null) {
-      tag.removeAttribute("content");
-    } else {
-      tag.setAttribute("content", previousContent);
-    }
-  };
-}
+export { upsertMetaTag } from "./ogMeta";
 
 export function isSafeExternalHttpsUrl(url: string | null | undefined): boolean {
   if (!url) return false;

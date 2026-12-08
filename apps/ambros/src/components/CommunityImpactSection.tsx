@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { ArrowUpRight, Calendar, HeartHandshake, MapPin, ShieldCheck } from "lucide-react";
 import {
   DEFAULT_COMMUNITY_INITIATIVES,
-  DEFAULT_PUBLIC_EVENTS,
   fetchPublicCommunityInitiatives,
   fetchPublicEvents,
   formatEventSchedule,
@@ -31,9 +30,7 @@ export function CommunityImpactSection({
   const [initiatives, setInitiatives] = useState<PublicCommunityInitiative[]>(
     initialInitiatives ?? (skipRemoteFetch ? DEFAULT_COMMUNITY_INITIATIVES : []),
   );
-  const [events, setEvents] = useState<PublicEventItem[]>(
-    initialEvents ?? (skipRemoteFetch ? DEFAULT_PUBLIC_EVENTS : []),
-  );
+  const [events, setEvents] = useState<PublicEventItem[]>(initialEvents ?? []);
   const [loading, setLoading] = useState(!skipRemoteFetch && !initialInitiatives);
   const [error, setError] = useState<string | null>(null);
 

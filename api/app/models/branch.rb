@@ -2,6 +2,8 @@ require "uri"
 require "tzinfo"
 
 class Branch < ApplicationRecord
+  include TriggersNetlifyRebuild
+
   ALLOWED_HOURS_KEYS = %w[warehouse office].freeze
   MAX_HOURS_ENTRIES = 14
   MAX_HOURS_FIELD_LENGTH = 80

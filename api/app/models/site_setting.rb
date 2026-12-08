@@ -1,4 +1,6 @@
 class SiteSetting < ApplicationRecord
+  include TriggersNetlifyRebuild
+
   DEFAULT_ATTRIBUTES = {
     singleton_guard: true,
     age_gate_copy_version: 1,
