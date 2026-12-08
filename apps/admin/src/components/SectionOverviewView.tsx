@@ -34,6 +34,11 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
     title: "Brand Portfolio",
     summary: "Brand catalog and regulated 21+ age-gate controls ship in upcoming Phase 1 modules.",
   },
+  history: {
+    title: "History Timeline",
+    summary:
+      "Manage the Guam and Oceania Heritage Road Timeline stops displayed on the Ambros Inc. flagship site.",
+  },
   events: {
     title: "Events & HåfaPass Curation",
     summary: "Event curation and partner link management ship in upcoming Phase 1–2 modules.",

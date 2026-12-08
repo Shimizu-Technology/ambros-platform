@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 
 interface SubpageShellProps {
@@ -46,13 +47,28 @@ function SubpageShell({ eyebrow, title, summary, children }: SubpageShellProps) 
   );
 }
 
-export function AboutStubPage() {
+export function AboutStubPage({
+  apiBaseUrl,
+  skipRemoteFetch,
+  reducedMotionOverride,
+}: {
+  apiBaseUrl?: string;
+  skipRemoteFetch?: boolean;
+  reducedMotionOverride?: boolean;
+} = {}) {
   return (
     <SubpageShell
       eyebrow="Our Heritage · Est. 1949"
       title="Generations Serving Oceania"
-      summary="From 500 cases in East Hagåtña in 1949 to a 60,000 sq ft Harmon headquarters and four Pacific island companies today. Full interactive heritage road timeline and community impact stories ship in the next Phase 1 module."
-    />
+      summary="From 500 cases in East Hagåtña in 1949 to a 60,000 sq ft Harmon headquarters and four Pacific island companies today. Follow the Ambros Inc. delivery route across Guam and Oceania."
+    >
+      <HeritageRoadTimeline
+        apiBaseUrl={apiBaseUrl}
+        skipRemoteFetch={skipRemoteFetch}
+        reducedMotionOverride={reducedMotionOverride}
+        headingLevel="h2"
+      />
+    </SubpageShell>
   );
 }
 

@@ -7,11 +7,13 @@ Rails.application.routes.draw do
 
       namespace :public do
         resource :site_settings, only: %i[show]
+        resources :history_milestones, only: %i[index]
       end
 
       namespace :admin do
         get :me, to: "me#show"
         resource :site_settings, only: %i[show update]
+        resources :history_milestones, only: %i[index create update destroy]
         resources :media_assets, only: %i[index create update]
 
         resources :staff_users, only: %i[index create update] do

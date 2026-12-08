@@ -72,6 +72,10 @@ class StaffAbility
     super_admin? || marketing?
   end
 
+  def manage_history_milestones?
+    super_admin? || marketing?
+  end
+
   def downgrade_age_gate_21?
     super_admin?
   end
@@ -132,6 +136,7 @@ class StaffAbility
     sections << "audit_logs" if view_audit_logs?
     sections << "branches" if super_admin? || branch_manager?
     sections << "brands" if manage_brands?
+    sections << "history" if manage_history_milestones?
     sections << "events" if manage_events?
     sections << "careers" if super_admin? || hr_manager? || branch_manager?
     sections << "applications" if super_admin? || hr_manager?
