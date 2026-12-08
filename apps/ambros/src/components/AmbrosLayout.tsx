@@ -12,7 +12,6 @@ const PRIMARY_NAV = [
   { to: "/about", label: "About" },
   { to: "/brands", label: "Brands" },
   { to: "/oceania", label: "Oceania" },
-  { to: "/events", label: "Events" },
   { to: "/careers", label: "Careers" },
   { to: "/contact", label: "Contact" },
 ] as const;

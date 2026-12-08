@@ -45,5 +45,8 @@ class CreateCommunityInitiativesAndCuratedEvents < ActiveRecord::Migration[8.1]
     add_check_constraint :curated_events,
                          "source_kind IN ('curated', 'hafapass', 'hafagolf')",
                          name: "curated_events_valid_source_kind"
+    add_check_constraint :curated_events,
+                         "ends_at IS NULL OR ends_at >= starts_at",
+                         name: "curated_events_ends_after_starts"
   end
 end

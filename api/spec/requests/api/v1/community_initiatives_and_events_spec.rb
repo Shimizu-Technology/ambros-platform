@@ -121,6 +121,52 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
   end
 
   describe "5-role RBAC matrix and audit logs" do
+    it "returns 401 for unauthenticated requests on all 8 admin endpoints" do
+      initiative = CommunityInitiative.create!(
+        slug: "unauth-check-initiative",
+        title: "Unauth Check Initiative",
+        body: "Community body."
+      )
+      event = CuratedEvent.create!(
+        slug: "unauth-check-event",
+        title: "Unauth Check Event",
+        starts_at: 30.days.from_now,
+        summary: "Summary text."
+      )
+
+      get "/api/v1/admin/community_initiatives"
+      expect(response).to have_http_status(:unauthorized)
+
+      post "/api/v1/admin/community_initiatives",
+           params: { slug: "unauth-ci", title: "Blocked", body: "Blocked" },
+           as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      patch "/api/v1/admin/community_initiatives/#{initiative.id}",
+            params: { title: "Blocked Update" },
+            as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      delete "/api/v1/admin/community_initiatives/#{initiative.id}"
+      expect(response).to have_http_status(:unauthorized)
+
+      get "/api/v1/admin/curated_events"
+      expect(response).to have_http_status(:unauthorized)
+
+      post "/api/v1/admin/curated_events",
+           params: { slug: "unauth-ev", title: "Blocked", starts_at: 30.days.from_now.iso8601, summary: "Blocked" },
+           as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      patch "/api/v1/admin/curated_events/#{event.id}",
+            params: { title: "Blocked Event Update" },
+            as: :json
+      expect(response).to have_http_status(:unauthorized)
+
+      delete "/api/v1/admin/curated_events/#{event.id}"
+      expect(response).to have_http_status(:unauthorized)
+    end
+
     it "allows super_admin and marketing full CRUD on community_initiatives and records audit logs" do
       [ sa_headers, marketing_headers ].each_with_index do |headers, idx|
         slug = "school-cleanup-#{idx}"
@@ -304,21 +350,81 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       expect(response.parsed_body["details"]["media"]).to be_present
     end
 
-    it "refuses javascript: and http: URLs on rules_pdf_url and partner_link_url" do
+    it "refuses javascript:, data:, and http: URLs separately on rules_pdf_url and partner_link_url" do
+      %w[
+        javascript:alert(1)
+        data:text/html;base64,PHNjcmlwdD4=
+        http://insecure.example.com/resource
+      ].each_with_index do |bad_url, idx|
+        post "/api/v1/admin/curated_events",
+             params: {
+               slug: "bad-rules-url-event-#{idx}",
+               title: "Bad Rules URL Event #{idx}",
+               starts_at: 30.days.from_now.iso8601,
+               summary: "Testing rules_pdf_url validation.",
+               rules_pdf_url: bad_url
+             },
+             as: :json,
+             headers: sa_headers
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["details"]["rules_pdf_url"]).to include("must be a valid https:// URL")
+
+        post "/api/v1/admin/curated_events",
+             params: {
+               slug: "bad-partner-url-event-#{idx}",
+               title: "Bad Partner URL Event #{idx}",
+               starts_at: 30.days.from_now.iso8601,
+               summary: "Testing partner_link_url validation.",
+               partner_link_url: bad_url
+             },
+             as: :json,
+             headers: sa_headers
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["details"]["partner_link_url"]).to include("must be a valid https:// URL")
+      end
+    end
+
+    it "returns 422 (not 500) when branch_id references a non-existent branch" do
       post "/api/v1/admin/curated_events",
            params: {
-             slug: "bad-urls-event",
-             title: "Bad URLs Event",
-             starts_at: "2027-08-10T08:00:00Z",
-             summary: "Testing URL validation.",
-             rules_pdf_url: "javascript:alert(1)",
-             partner_link_url: "http://insecure.example.com/event"
+             slug: "missing-branch-event",
+             title: "Missing Branch Event",
+             starts_at: 30.days.from_now.iso8601,
+             summary: "Testing invalid branch_id handling.",
+             branch_id: 999_999_999
            },
            as: :json,
            headers: sa_headers
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["details"]["rules_pdf_url"]).to include("must be a valid https:// URL")
-      expect(response.parsed_body["details"]["partner_link_url"]).to include("must be a valid https:// URL")
+      expect(response.parsed_body["details"]["branch"]).to include("must reference an existing branch")
+    end
+
+    it "enforces ends_at >= starts_at at both the model and PostgreSQL CHECK constraint layers" do
+      start_time = 30.days.from_now
+      post "/api/v1/admin/curated_events",
+           params: {
+             slug: "bad-time-range-event",
+             title: "Bad Time Range Event",
+             starts_at: start_time.iso8601,
+             ends_at: (start_time - 2.hours).iso8601,
+             summary: "Ends before start."
+           },
+           as: :json,
+           headers: sa_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["details"]["ends_at"]).to be_present
+
+      event = CuratedEvent.create!(
+        slug: "db-check-time-range-event",
+        title: "DB Check Event",
+        starts_at: start_time,
+        ends_at: start_time + 2.hours,
+        summary: "Valid initially."
+      )
+
+      expect do
+        event.update_columns(ends_at: start_time - 1.hour)
+      end.to raise_error(ActiveRecord::StatementInvalid, /curated_events_ends_after_starts/)
     end
 
     it "refuses sample events and unserveable placeholder media in production mode" do
@@ -426,7 +532,8 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
         slug: "open-fishing-derby",
         title: "Annual Fishing Derby",
         site_scope: "ambros",
-        starts_at: Time.utc(2027, 7, 18, 20, 0, 0),
+        starts_at: 20.days.from_now.change(sec: 0),
+        ends_at: 20.days.from_now.change(sec: 0) + 6.hours,
         venue: "Hagatna Boat Basin",
         summary: "Family-friendly island fishing tournament.",
         rules_pdf_url: "https://media.shimizu-technology.com/docs/derby.pdf",
@@ -443,9 +550,12 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
         slug: "wine-soiree-21",
         title: "Ambros Wine Soiree",
         site_scope: "both",
-        starts_at: Time.utc(2027, 9, 12, 8, 0, 0),
+        starts_at: 60.days.from_now.change(sec: 0),
+        ends_at: 60.days.from_now.change(sec: 0) + 4.hours,
         venue: "Tumon Bay Ballroom",
         summary: "Adult tasting showcase.",
+        rules_pdf_url: "https://media.shimizu-technology.com/docs/wine-rules.pdf",
+        partner_link_url: "https://media.shimizu-technology.com/events/wine-soiree",
         source_kind: "curated",
         age_gate_21: true,
         branch: guam,
@@ -459,7 +569,7 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
         slug: "current-nightlife-only",
         title: "Current Nightlife Event",
         site_scope: "current",
-        starts_at: Time.utc(2027, 8, 1, 10, 0, 0),
+        starts_at: 40.days.from_now.change(sec: 0),
         summary: "Current Guam only.",
         age_gate_21: true,
         active: true
@@ -471,10 +581,36 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
         slug: "preview-sample-event",
         title: "Preview Sample Event",
         site_scope: "ambros",
-        starts_at: Time.utc(2027, 11, 1, 8, 0, 0),
+        starts_at: 90.days.from_now.change(sec: 0),
         summary: "Preview-only sample.",
         age_gate_21: false,
         is_sample: true,
+        active: true
+      )
+    end
+
+    let!(:past_ended_event) do
+      CuratedEvent.create!(
+        slug: "past-ended-event",
+        title: "Past Ended Event",
+        site_scope: "ambros",
+        starts_at: 10.days.ago.change(sec: 0),
+        ends_at: 9.days.ago.change(sec: 0),
+        summary: "This event has already ended.",
+        age_gate_21: false,
+        active: true
+      )
+    end
+
+    let!(:past_no_end_event) do
+      CuratedEvent.create!(
+        slug: "past-no-end-event",
+        title: "Past Event Without End Time",
+        site_scope: "ambros",
+        starts_at: 2.days.ago.change(sec: 0),
+        ends_at: nil,
+        summary: "Started in the past with no ends_at.",
+        age_gate_21: false,
         active: true
       )
     end
@@ -483,36 +619,75 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       get "/api/v1/public/community_initiatives"
       expect(response).to have_http_status(:ok)
 
-      slugs = response.parsed_body["community_initiatives"].map { |i| i["slug"] }
-      expect(slugs).to eq([ "first-ci", "second-ci" ])
-      expect(response.parsed_body["community_initiatives"].first["media"]["url"]).to eq(open_licensed_media.public_url)
+      initiatives = response.parsed_body["community_initiatives"]
+      slugs = initiatives.map { |i| i["slug"] }
+      expect(slugs).to include("first-ci", "second-ci")
+      expect(slugs).not_to include("inactive-ci")
+      expect(slugs.index("first-ci")).to be < slugs.index("second-ci")
+
+      first_ci_item = initiatives.find { |i| i["slug"] == "first-ci" }
+      expect(first_ci_item["media"]["url"]).to eq(open_licensed_media.public_url)
     end
 
-    it "filters public events by site_scope=ambros, omits alcohol media on list payloads, and hides samples in production" do
+    it "filters public events by site_scope=ambros, excludes ended events by default, omits gated text/media on list payloads, and hides samples in production" do
       get "/api/v1/public/events", params: { site_scope: "ambros" }
       expect(response).to have_http_status(:ok)
 
       events = response.parsed_body["events"]
       slugs = events.map { |e| e["slug"] }
-      expect(slugs).to eq([ "open-fishing-derby", "wine-soiree-21", "preview-sample-event" ])
+      spec_slugs = slugs & %w[open-fishing-derby wine-soiree-21 preview-sample-event current-nightlife-only past-ended-event past-no-end-event]
+      expect(spec_slugs).to eq(%w[open-fishing-derby wine-soiree-21 preview-sample-event])
 
       open_item = events.find { |e| e["slug"] == "open-fishing-derby" }
       gated_item = events.find { |e| e["slug"] == "wine-soiree-21" }
 
       expect(open_item["media"]["url"]).to eq(open_licensed_media.public_url)
+      expect(open_item["venue"]).to eq("Hagatna Boat Basin")
+      expect(open_item["summary"]).to eq("Family-friendly island fishing tournament.")
+
       expect(gated_item["age_gate_21"]).to be(true)
-      expect(gated_item["media"]).to be_nil
+      expect(gated_item).not_to have_key("summary")
+      expect(gated_item).not_to have_key("venue")
+      expect(gated_item).not_to have_key("media")
+      expect(gated_item).not_to have_key("hero_media")
+      expect(gated_item).not_to have_key("rules_pdf_url")
+      expect(gated_item).not_to have_key("partner_link_url")
+      expect(gated_item["og_title"]).to eq("Ambros Wine Soiree · Ambros Inc.")
+      expect(gated_item["og_description"]).to include("21+ · Enjoy responsibly")
+
+      # Optional include_past=true returns ended events
+      get "/api/v1/public/events", params: { site_scope: "ambros", include_past: "true" }
+      expect(response).to have_http_status(:ok)
+      past_inclusive_slugs = response.parsed_body["events"].map { |e| e["slug"] }
+      expect(past_inclusive_slugs).to include("past-ended-event", "past-no-end-event")
+
+      # Ended events are not returned on default show
+      get "/api/v1/public/events/past-ended-event"
+      expect(response).to have_http_status(:not_found)
 
       # In production mode, is_sample events are excluded from both list and detail
       allow(PlatformMode).to receive(:current).and_return("production")
       get "/api/v1/public/events", params: { site_scope: "ambros" }
-      expect(response.parsed_body["events"].map { |e| e["slug"] }).to eq([ "open-fishing-derby", "wine-soiree-21" ])
+      prod_events = response.parsed_body["events"]
+      expect(prod_events.none? { |e| e["is_sample"] == true }).to be(true)
+      prod_spec_slugs = prod_events.map { |e| e["slug"] } & %w[open-fishing-derby wine-soiree-21 preview-sample-event]
+      expect(prod_spec_slugs).to eq(%w[open-fishing-derby wine-soiree-21])
 
       get "/api/v1/public/events/preview-sample-event"
       expect(response).to have_http_status(:not_found)
     end
 
-    it "returns event detail with compliant OG metadata on GET /api/v1/public/events/:slug" do
+    it "enforces site_scope on GET /api/v1/public/events/:slug and returns compliant OG metadata" do
+      # Phase 2 current-only events must never render at Ambros /events/:slug (default scope)
+      get "/api/v1/public/events/current-nightlife-only"
+      expect(response).to have_http_status(:not_found)
+
+      get "/api/v1/public/events/current-nightlife-only", params: { site_scope: "ambros" }
+      expect(response).to have_http_status(:not_found)
+
+      get "/api/v1/public/events/current-nightlife-only", params: { site_scope: "current" }
+      expect(response).to have_http_status(:ok)
+
       get "/api/v1/public/events/wine-soiree-21"
       expect(response).to have_http_status(:ok)
 

@@ -78,46 +78,6 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
--- Name: announcements; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.announcements (
-    id bigint NOT NULL,
-    title character varying NOT NULL,
-    body text NOT NULL,
-    cta_label character varying,
-    cta_url character varying,
-    branch_id bigint,
-    timezone character varying DEFAULT 'Pacific/Guam'::character varying NOT NULL,
-    starts_at timestamp(6) without time zone NOT NULL,
-    ends_at timestamp(6) without time zone,
-    active boolean DEFAULT true NOT NULL,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT announcements_ends_after_starts CHECK (((ends_at IS NULL) OR (ends_at > starts_at)))
-);
-
-
---
--- Name: announcements_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.announcements_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: announcements_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.announcements_id_seq OWNED BY public.announcements.id;
-
-
---
 -- Name: ar_internal_metadata; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -177,18 +137,7 @@ CREATE TABLE public.branches (
     timezone character varying NOT NULL,
     active boolean DEFAULT true NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    address character varying,
-    map_url character varying,
-    phone character varying,
-    contact_email character varying,
-    hours_json jsonb DEFAULT '{}'::jsonb NOT NULL,
-    external_consumer_url character varying,
-    external_consumer_label character varying,
-    crest_media_id bigint,
-    hero_media_id bigint,
-    description text,
-    sort_order integer DEFAULT 0 NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL
 );
 
 
@@ -272,6 +221,7 @@ CREATE TABLE public.curated_events (
     active boolean DEFAULT true NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT curated_events_ends_after_starts CHECK (((ends_at IS NULL) OR (ends_at >= starts_at))),
     CONSTRAINT curated_events_valid_site_scope CHECK (((site_scope)::text = ANY ((ARRAY['ambros'::character varying, 'current'::character varying, 'both'::character varying])::text[]))),
     CONSTRAINT curated_events_valid_source_kind CHECK (((source_kind)::text = ANY ((ARRAY['curated'::character varying, 'hafapass'::character varying, 'hafagolf'::character varying])::text[])))
 );
@@ -297,44 +247,6 @@ ALTER SEQUENCE public.curated_events_id_seq OWNED BY public.curated_events.id;
 
 
 --
--- Name: history_milestones; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.history_milestones (
-    id bigint NOT NULL,
-    year_label character varying NOT NULL,
-    era_slug character varying NOT NULL,
-    stop_location character varying NOT NULL,
-    title character varying NOT NULL,
-    body text NOT NULL,
-    media_id bigint,
-    sort_order integer DEFAULT 0 NOT NULL,
-    active boolean DEFAULT true NOT NULL,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
-);
-
-
---
--- Name: history_milestones_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.history_milestones_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: history_milestones_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.history_milestones_id_seq OWNED BY public.history_milestones.id;
-
-
---
 -- Name: media_assets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -350,8 +262,8 @@ CREATE TABLE public.media_assets (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT media_assets_no_alcohol_in_open_corporate CHECK ((NOT ((depicts_alcohol_or_tobacco = true) AND ((usage_scope)::text = 'open_corporate'::text)))),
-    CONSTRAINT media_assets_valid_license_status CHECK (((license_status)::text = ANY (ARRAY[('placeholder'::character varying)::text, ('needs_rights'::character varying)::text, ('licensed'::character varying)::text, ('ambros_official'::character varying)::text]))),
-    CONSTRAINT media_assets_valid_usage_scope CHECK (((usage_scope)::text = ANY (ARRAY[('open_corporate'::character varying)::text, ('gated_alcohol'::character varying)::text, ('archival_corporate'::character varying)::text, ('current_guam'::character varying)::text])))
+    CONSTRAINT media_assets_valid_license_status CHECK (((license_status)::text = ANY ((ARRAY['placeholder'::character varying, 'needs_rights'::character varying, 'licensed'::character varying, 'ambros_official'::character varying])::text[]))),
+    CONSTRAINT media_assets_valid_usage_scope CHECK (((usage_scope)::text = ANY ((ARRAY['open_corporate'::character varying, 'gated_alcohol'::character varying, 'archival_corporate'::character varying, 'current_guam'::character varying])::text[])))
 );
 
 
@@ -449,44 +361,6 @@ ALTER SEQUENCE public.platform_runtime_markers_id_seq OWNED BY public.platform_r
 CREATE TABLE public.schema_migrations (
     version character varying NOT NULL
 );
-
-
---
--- Name: service_markets; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.service_markets (
-    id bigint NOT NULL,
-    slug character varying NOT NULL,
-    name character varying NOT NULL,
-    region_group character varying NOT NULL,
-    serving_branch_id bigint NOT NULL,
-    description text,
-    sort_order integer DEFAULT 0 NOT NULL,
-    active boolean DEFAULT true NOT NULL,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT service_markets_valid_region_group CHECK (((region_group)::text = ANY ((ARRAY['fsm'::character varying, 'marshall_islands'::character varying])::text[])))
-);
-
-
---
--- Name: service_markets_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.service_markets_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: service_markets_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.service_markets_id_seq OWNED BY public.service_markets.id;
 
 
 --
@@ -615,13 +489,6 @@ ALTER SEQUENCE public.staff_users_id_seq OWNED BY public.staff_users.id;
 
 
 --
--- Name: announcements id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.announcements ALTER COLUMN id SET DEFAULT nextval('public.announcements_id_seq'::regclass);
-
-
---
 -- Name: audit_logs id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -650,13 +517,6 @@ ALTER TABLE ONLY public.curated_events ALTER COLUMN id SET DEFAULT nextval('publ
 
 
 --
--- Name: history_milestones id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.history_milestones ALTER COLUMN id SET DEFAULT nextval('public.history_milestones_id_seq'::regclass);
-
-
---
 -- Name: media_assets id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -678,13 +538,6 @@ ALTER TABLE ONLY public.platform_runtime_markers ALTER COLUMN id SET DEFAULT nex
 
 
 --
--- Name: service_markets id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_markets ALTER COLUMN id SET DEFAULT nextval('public.service_markets_id_seq'::regclass);
-
-
---
 -- Name: site_settings id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -703,14 +556,6 @@ ALTER TABLE ONLY public.staff_role_assignments ALTER COLUMN id SET DEFAULT nextv
 --
 
 ALTER TABLE ONLY public.staff_users ALTER COLUMN id SET DEFAULT nextval('public.staff_users_id_seq'::regclass);
-
-
---
--- Name: announcements announcements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.announcements
-    ADD CONSTRAINT announcements_pkey PRIMARY KEY (id);
 
 
 --
@@ -754,14 +599,6 @@ ALTER TABLE ONLY public.curated_events
 
 
 --
--- Name: history_milestones history_milestones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.history_milestones
-    ADD CONSTRAINT history_milestones_pkey PRIMARY KEY (id);
-
-
---
 -- Name: media_assets media_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -794,14 +631,6 @@ ALTER TABLE ONLY public.schema_migrations
 
 
 --
--- Name: service_markets service_markets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_markets
-    ADD CONSTRAINT service_markets_pkey PRIMARY KEY (id);
-
-
---
 -- Name: site_settings site_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -823,27 +652,6 @@ ALTER TABLE ONLY public.staff_role_assignments
 
 ALTER TABLE ONLY public.staff_users
     ADD CONSTRAINT staff_users_pkey PRIMARY KEY (id);
-
-
---
--- Name: index_announcements_on_active_window; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_announcements_on_active_window ON public.announcements USING btree (active, starts_at, ends_at);
-
-
---
--- Name: index_announcements_on_branch_and_active; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_announcements_on_branch_and_active ON public.announcements USING btree (branch_id, active);
-
-
---
--- Name: index_announcements_on_branch_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_announcements_on_branch_id ON public.announcements USING btree (branch_id);
 
 
 --
@@ -872,27 +680,6 @@ CREATE INDEX index_audit_logs_on_created_at ON public.audit_logs USING btree (cr
 --
 
 CREATE INDEX index_audit_logs_on_target_type_and_target_id ON public.audit_logs USING btree (target_type, target_id);
-
-
---
--- Name: index_branches_on_active_sort_order_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_branches_on_active_sort_order_id ON public.branches USING btree (active, sort_order, id);
-
-
---
--- Name: index_branches_on_crest_media_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_branches_on_crest_media_id ON public.branches USING btree (crest_media_id);
-
-
---
--- Name: index_branches_on_hero_media_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_branches_on_hero_media_id ON public.branches USING btree (hero_media_id);
 
 
 --
@@ -952,27 +739,6 @@ CREATE UNIQUE INDEX index_curated_events_on_slug ON public.curated_events USING 
 
 
 --
--- Name: index_history_milestones_on_active_and_sort_order_and_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_history_milestones_on_active_and_sort_order_and_id ON public.history_milestones USING btree (active, sort_order, id);
-
-
---
--- Name: index_history_milestones_on_era_slug; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX index_history_milestones_on_era_slug ON public.history_milestones USING btree (era_slug);
-
-
---
--- Name: index_history_milestones_on_media_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_history_milestones_on_media_id ON public.history_milestones USING btree (media_id);
-
-
---
 -- Name: index_media_assets_on_license_status; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1005,34 +771,6 @@ CREATE UNIQUE INDEX index_pickup_stores_on_slug ON public.pickup_stores USING bt
 --
 
 CREATE UNIQUE INDEX index_platform_runtime_markers_on_singleton_guard ON public.platform_runtime_markers USING btree (singleton_guard);
-
-
---
--- Name: index_service_markets_on_branch_active_sort; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_service_markets_on_branch_active_sort ON public.service_markets USING btree (serving_branch_id, active, sort_order);
-
-
---
--- Name: index_service_markets_on_region_group; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_service_markets_on_region_group ON public.service_markets USING btree (region_group);
-
-
---
--- Name: index_service_markets_on_serving_branch_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_service_markets_on_serving_branch_id ON public.service_markets USING btree (serving_branch_id);
-
-
---
--- Name: index_service_markets_on_slug; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX index_service_markets_on_slug ON public.service_markets USING btree (slug);
 
 
 --
@@ -1172,14 +910,6 @@ ALTER TABLE ONLY public.staff_role_assignments
 
 
 --
--- Name: branches fk_rails_44a2eb5027; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.branches
-    ADD CONSTRAINT fk_rails_44a2eb5027 FOREIGN KEY (hero_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
-
-
---
 -- Name: site_settings fk_rails_6ab47449c7; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1212,38 +942,6 @@ ALTER TABLE ONLY public.site_settings
 
 
 --
--- Name: history_milestones fk_rails_9635354aaa; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.history_milestones
-    ADD CONSTRAINT fk_rails_9635354aaa FOREIGN KEY (media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
-
-
---
--- Name: announcements fk_rails_c184487f3f; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.announcements
-    ADD CONSTRAINT fk_rails_c184487f3f FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE CASCADE;
-
-
---
--- Name: branches fk_rails_c91a95936d; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.branches
-    ADD CONSTRAINT fk_rails_c91a95936d FOREIGN KEY (crest_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
-
-
---
--- Name: service_markets fk_rails_d57d9f4bd2; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_markets
-    ADD CONSTRAINT fk_rails_d57d9f4bd2 FOREIGN KEY (serving_branch_id) REFERENCES public.branches(id) ON DELETE RESTRICT;
-
-
---
 -- Name: curated_events fk_rails_e1a22fd9d3; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1266,9 +964,7 @@ ALTER TABLE ONLY public.staff_role_assignments
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
-('20261209000005'),
 ('20261209000004'),
-('20261209000003'),
 ('20261209000002'),
 ('20261209000001'),
 ('20261208000004'),

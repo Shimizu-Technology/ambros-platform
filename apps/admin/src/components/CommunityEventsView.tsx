@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CalendarDays, HeartHandshake, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/eventDateTime";
 import type {
   AdminCommunityInitiative,
   AdminCuratedEvent,
@@ -14,6 +15,13 @@ interface CommunityEventsViewProps {
 }
 
 type ActiveTab = "initiatives" | "events";
+
+const EVENT_TIMEZONES = [
+  "Pacific/Guam",
+  "Pacific/Saipan",
+  "Pacific/Palau",
+  "Pacific/Pago_Pago",
+] as const;
 
 interface InitiativeFormState {
   id: number | null;
@@ -71,23 +79,21 @@ const EMPTY_EVENT_FORM: EventFormState = {
   active: true,
 };
 
-function toDateTimeLocal(iso: string | null): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toISOString().slice(0, 16);
+function readTabFromUrl(): ActiveTab {
+  if (typeof window === "undefined") return "initiatives";
+  const tab = new URLSearchParams(window.location.search).get("tab");
+  return tab === "events" ? "events" : "initiatives";
 }
 
-function toIsoString(localValue: string): string | null {
-  const trimmed = localValue.trim();
-  if (!trimmed) return null;
-  const date = new Date(trimmed);
-  if (Number.isNaN(date.getTime())) return trimmed;
-  return date.toISOString();
+function writeTabToUrl(tab: ActiveTab): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  url.searchParams.set("tab", tab);
+  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 export function CommunityEventsView({ api }: CommunityEventsViewProps) {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("initiatives");
+  const [activeTab, setActiveTab] = useState<ActiveTab>(readTabFromUrl);
   const [initiatives, setInitiatives] = useState<AdminCommunityInitiative[]>([]);
   const [events, setEvents] = useState<AdminCuratedEvent[]>([]);
   const [branches, setBranches] = useState<BranchRef[]>([]);
@@ -99,11 +105,15 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
     text: string;
   } | null>(null);
 
-  const [showInitiativeForm, setShowInitiativeForm] = useState(false);
+  const [creatingInitiative, setCreatingInitiative] = useState(false);
+  const [editingInitiativeId, setEditingInitiativeId] = useState<number | null>(null);
   const [initiativeForm, setInitiativeForm] = useState<InitiativeFormState>(EMPTY_INITIATIVE_FORM);
+  const [confirmDeleteInitiativeId, setConfirmDeleteInitiativeId] = useState<number | null>(null);
 
-  const [showEventForm, setShowEventForm] = useState(false);
+  const [creatingEvent, setCreatingEvent] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [eventForm, setEventForm] = useState<EventFormState>(EMPTY_EVENT_FORM);
+  const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<number | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -132,13 +142,46 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
     void loadAll();
   }, [loadAll]);
 
-  function openCreateInitiative() {
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPopState = () => {
+      setActiveTab(readTabFromUrl());
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  function selectTab(next: ActiveTab) {
+    setActiveTab(next);
+    writeTabToUrl(next);
+    if (next === "initiatives") {
+      setCreatingEvent(false);
+      setEditingEventId(null);
+      setConfirmDeleteEventId(null);
+    } else {
+      setCreatingInitiative(false);
+      setEditingInitiativeId(null);
+      setConfirmDeleteInitiativeId(null);
+    }
+  }
+
+  function closeInitiativeForm() {
+    setCreatingInitiative(false);
+    setEditingInitiativeId(null);
     setInitiativeForm(EMPTY_INITIATIVE_FORM);
-    setShowInitiativeForm(true);
+  }
+
+  function openCreateInitiative() {
+    setEditingInitiativeId(null);
+    setConfirmDeleteInitiativeId(null);
+    setInitiativeForm(EMPTY_INITIATIVE_FORM);
+    setCreatingInitiative(true);
     setStatusMessage(null);
   }
 
   function openEditInitiative(item: AdminCommunityInitiative) {
+    setCreatingInitiative(false);
+    setConfirmDeleteInitiativeId(null);
     setInitiativeForm({
       id: item.id,
       slug: item.slug,
@@ -148,7 +191,7 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
       sort_order: String(item.sort_order),
       active: item.active,
     });
-    setShowInitiativeForm(true);
+    setEditingInitiativeId(item.id);
     setStatusMessage(null);
   }
 
@@ -180,8 +223,7 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
         setInitiatives((prev) => [...prev, res.community_initiative]);
         setStatusMessage({ kind: "success", text: "Community initiative created." });
       }
-      setShowInitiativeForm(false);
-      setInitiativeForm(EMPTY_INITIATIVE_FORM);
+      closeInitiativeForm();
     } catch (err) {
       setStatusMessage({
         kind: "error",
@@ -220,6 +262,10 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
     try {
       await api.deleteCommunityInitiative(item.id);
       setInitiatives((prev) => prev.filter((row) => row.id !== item.id));
+      setConfirmDeleteInitiativeId(null);
+      if (editingInitiativeId === item.id) {
+        closeInitiativeForm();
+      }
       setStatusMessage({ kind: "success", text: `"${item.title}" deleted.` });
     } catch (err) {
       setStatusMessage({
@@ -229,21 +275,32 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
     }
   }
 
-  function openCreateEvent() {
+  function closeEventForm() {
+    setCreatingEvent(false);
+    setEditingEventId(null);
     setEventForm(EMPTY_EVENT_FORM);
-    setShowEventForm(true);
+  }
+
+  function openCreateEvent() {
+    setEditingEventId(null);
+    setConfirmDeleteEventId(null);
+    setEventForm(EMPTY_EVENT_FORM);
+    setCreatingEvent(true);
     setStatusMessage(null);
   }
 
   function openEditEvent(item: AdminCuratedEvent) {
+    setCreatingEvent(false);
+    setConfirmDeleteEventId(null);
+    const tz = item.timezone || "Pacific/Guam";
     setEventForm({
       id: item.id,
       slug: item.slug,
       title: item.title,
       site_scope: item.site_scope,
-      timezone: item.timezone,
-      starts_at: toDateTimeLocal(item.starts_at),
-      ends_at: toDateTimeLocal(item.ends_at),
+      timezone: tz,
+      starts_at: formatIsoForTimeZoneInput(item.starts_at, tz),
+      ends_at: formatIsoForTimeZoneInput(item.ends_at, tz),
       venue: item.venue ?? "",
       summary: item.summary,
       rules_pdf_url: item.rules_pdf_url ?? "",
@@ -253,7 +310,7 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
       branch_id: item.branch_id ? String(item.branch_id) : "",
       active: item.active,
     });
-    setShowEventForm(true);
+    setEditingEventId(item.id);
     setStatusMessage(null);
   }
 
@@ -262,13 +319,14 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
     setSaving(true);
     setStatusMessage(null);
 
+    const tz = eventForm.timezone.trim() || "Pacific/Guam";
     const payload = {
       slug: eventForm.slug.trim(),
       title: eventForm.title.trim(),
       site_scope: eventForm.site_scope,
-      timezone: eventForm.timezone.trim() || "Pacific/Guam",
-      starts_at: toIsoString(eventForm.starts_at) ?? eventForm.starts_at,
-      ends_at: toIsoString(eventForm.ends_at),
+      timezone: tz,
+      starts_at: parseTimeZoneInputToIso(eventForm.starts_at, tz) ?? eventForm.starts_at,
+      ends_at: parseTimeZoneInputToIso(eventForm.ends_at, tz),
       venue: eventForm.venue.trim() || null,
       summary: eventForm.summary.trim(),
       rules_pdf_url: eventForm.rules_pdf_url.trim() || null,
@@ -291,8 +349,7 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
         setEvents((prev) => [...prev, res.curated_event]);
         setStatusMessage({ kind: "success", text: "Curated event created." });
       }
-      setShowEventForm(false);
-      setEventForm(EMPTY_EVENT_FORM);
+      closeEventForm();
     } catch (err) {
       setStatusMessage({
         kind: "error",
@@ -330,6 +387,10 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
     try {
       await api.deleteCuratedEvent(item.id);
       setEvents((prev) => prev.filter((row) => row.id !== item.id));
+      setConfirmDeleteEventId(null);
+      if (editingEventId === item.id) {
+        closeEventForm();
+      }
       setStatusMessage({ kind: "success", text: `"${item.title}" deleted.` });
     } catch (err) {
       setStatusMessage({
@@ -339,27 +400,393 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
     }
   }
 
-  return (
-    <div className="space-y-6">
-      {/* Header + Tabs (UI-01 single horizontal scroll row) */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-neutral-950">
-            Community &amp; Events
-          </h2>
-          <p className="mt-1 text-sm text-neutral-600">
-            Manage open corporate community initiatives and curated signature events.
-          </p>
+  function renderInitiativeForm(isInlineEdit: boolean) {
+    return (
+      <form
+        onSubmit={handleSaveInitiative}
+        data-testid={
+          isInlineEdit ? `initiative-edit-form-${initiativeForm.id}` : "initiative-create-form"
+        }
+        className={`rounded-xl border bg-white p-6 space-y-4 ${
+          isInlineEdit ? "border-neutral-900/30 shadow-xs" : ""
+        }`}
+        style={isInlineEdit ? undefined : { borderColor: "var(--ambros-hairline)" }}
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-neutral-950">
+            {isInlineEdit ? "Edit Community Initiative" : "New Community Initiative"}
+          </h3>
+          <button
+            type="button"
+            onClick={closeInitiativeForm}
+            aria-label="Close initiative form"
+            className="rounded-lg p-1.5 text-neutral-600 hover:bg-neutral-100"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={activeTab === "initiatives" ? openCreateInitiative : openCreateEvent}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>{activeTab === "initiatives" ? "New Initiative" : "New Event"}</span>
-        </button>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Title
+            </span>
+            <input
+              type="text"
+              required
+              value={initiativeForm.title}
+              onChange={(e) => setInitiativeForm((prev) => ({ ...prev, title: e.target.value }))}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Slug
+            </span>
+            <input
+              type="text"
+              required
+              placeholder="community-program-slug"
+              value={initiativeForm.slug}
+              onChange={(e) => setInitiativeForm((prev) => ({ ...prev, slug: e.target.value }))}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Metric Highlight
+            </span>
+            <input
+              type="text"
+              placeholder="100+ Sample Units"
+              value={initiativeForm.metric_highlight}
+              onChange={(e) =>
+                setInitiativeForm((prev) => ({ ...prev, metric_highlight: e.target.value }))
+              }
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Sort Order
+            </span>
+            <input
+              type="number"
+              value={initiativeForm.sort_order}
+              onChange={(e) =>
+                setInitiativeForm((prev) => ({ ...prev, sort_order: e.target.value }))
+              }
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+            Description
+          </span>
+          <textarea
+            required
+            rows={3}
+            value={initiativeForm.body}
+            onChange={(e) => setInitiativeForm((prev) => ({ ...prev, body: e.target.value }))}
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+          />
+        </label>
+
+        <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
+          <input
+            type="checkbox"
+            checked={initiativeForm.active}
+            onChange={(e) => setInitiativeForm((prev) => ({ ...prev, active: e.target.checked }))}
+          />
+          <span>Visible on public site</span>
+        </label>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={closeInitiativeForm}
+            className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50"
+          >
+            {saving ? "Saving..." : "Save Initiative"}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  function renderEventForm(isInlineEdit: boolean) {
+    const timezoneOptions: string[] = [...EVENT_TIMEZONES];
+    if (eventForm.timezone && !timezoneOptions.includes(eventForm.timezone)) {
+      timezoneOptions.push(eventForm.timezone);
+    }
+
+    return (
+      <form
+        onSubmit={handleSaveEvent}
+        data-testid={isInlineEdit ? `event-edit-form-${eventForm.id}` : "event-create-form"}
+        className={`rounded-xl border bg-white p-6 space-y-4 ${
+          isInlineEdit ? "border-neutral-900/30 shadow-xs" : ""
+        }`}
+        style={isInlineEdit ? undefined : { borderColor: "var(--ambros-hairline)" }}
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-neutral-950">
+            {isInlineEdit ? "Edit Curated Event" : "New Curated Event"}
+          </h3>
+          <button
+            type="button"
+            onClick={closeEventForm}
+            aria-label="Close event form"
+            className="rounded-lg p-1.5 text-neutral-600 hover:bg-neutral-100"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Event Title
+            </span>
+            <input
+              type="text"
+              required
+              value={eventForm.title}
+              onChange={(e) => setEventForm((prev) => ({ ...prev, title: e.target.value }))}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Event Slug
+            </span>
+            <input
+              type="text"
+              required
+              placeholder="signature-event-slug"
+              value={eventForm.slug}
+              onChange={(e) => setEventForm((prev) => ({ ...prev, slug: e.target.value }))}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Site Scope
+            </span>
+            <select
+              value={eventForm.site_scope}
+              onChange={(e) =>
+                setEventForm((prev) => ({
+                  ...prev,
+                  site_scope: e.target.value as EventSiteScope,
+                }))
+              }
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            >
+              <option value="ambros">Ambros Corporate</option>
+              <option value="current">Current Guam</option>
+              <option value="both">Both Sites</option>
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Source Kind
+            </span>
+            <select
+              value={eventForm.source_kind}
+              onChange={(e) =>
+                setEventForm((prev) => ({
+                  ...prev,
+                  source_kind: e.target.value as EventSourceKind,
+                }))
+              }
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            >
+              <option value="curated">Curated</option>
+              <option value="hafapass">HafaPass</option>
+              <option value="hafagolf">HafaGolf</option>
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Timezone
+            </span>
+            <select
+              value={eventForm.timezone}
+              onChange={(e) => setEventForm((prev) => ({ ...prev, timezone: e.target.value }))}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            >
+              {timezoneOptions.map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Branch (Optional)
+            </span>
+            <select
+              value={eventForm.branch_id}
+              onChange={(e) => setEventForm((prev) => ({ ...prev, branch_id: e.target.value }))}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            >
+              <option value="">All Branches</option>
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Starts At ({eventForm.timezone})
+            </span>
+            <input
+              type="datetime-local"
+              required
+              value={eventForm.starts_at}
+              onChange={(e) => setEventForm((prev) => ({ ...prev, starts_at: e.target.value }))}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Ends At (Optional, {eventForm.timezone})
+            </span>
+            <input
+              type="datetime-local"
+              value={eventForm.ends_at}
+              onChange={(e) => setEventForm((prev) => ({ ...prev, ends_at: e.target.value }))}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Venue
+            </span>
+            <input
+              type="text"
+              value={eventForm.venue}
+              onChange={(e) => setEventForm((prev) => ({ ...prev, venue: e.target.value }))}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Rules PDF URL (HTTPS)
+            </span>
+            <input
+              type="url"
+              placeholder="https://..."
+              value={eventForm.rules_pdf_url}
+              onChange={(e) => setEventForm((prev) => ({ ...prev, rules_pdf_url: e.target.value }))}
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="block space-y-1 sm:col-span-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+              Partner Link URL (HTTPS)
+            </span>
+            <input
+              type="url"
+              placeholder="https://..."
+              value={eventForm.partner_link_url}
+              onChange={(e) =>
+                setEventForm((prev) => ({ ...prev, partner_link_url: e.target.value }))
+              }
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+            />
+          </label>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
+            Summary
+          </span>
+          <textarea
+            required
+            rows={3}
+            value={eventForm.summary}
+            onChange={(e) => setEventForm((prev) => ({ ...prev, summary: e.target.value }))}
+            className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+          />
+        </label>
+
+        <div className="flex flex-wrap gap-6">
+          <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
+            <input
+              type="checkbox"
+              checked={eventForm.age_gate_21}
+              onChange={(e) => setEventForm((prev) => ({ ...prev, age_gate_21: e.target.checked }))}
+            />
+            <span>Require 21+ age gate</span>
+          </label>
+
+          <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
+            <input
+              type="checkbox"
+              checked={eventForm.active}
+              onChange={(e) => setEventForm((prev) => ({ ...prev, active: e.target.checked }))}
+            />
+            <span>Visible on public site</span>
+          </label>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={closeEventForm}
+            className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50"
+          >
+            {saving ? "Saving..." : "Save Event"}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div>
+        <h2 className="text-xl font-bold tracking-tight text-neutral-950">
+          Community &amp; Events
+        </h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          Manage open corporate community initiatives and curated signature events.
+        </p>
       </div>
 
       {/* Reserved Status Feedback Area (UI-07: never shifts layout on feedback) */}
@@ -386,6 +813,7 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
         ) : null}
       </div>
 
+      {/* Sub-tabs (UI-01 single horizontal scroll row; UX-05 persisted in ?tab=...) */}
       <div
         role="tablist"
         aria-label="Community and Events sections"
@@ -397,10 +825,7 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
           type="button"
           role="tab"
           aria-selected={activeTab === "initiatives"}
-          onClick={() => {
-            setActiveTab("initiatives");
-            setShowEventForm(false);
-          }}
+          onClick={() => selectTab("initiatives")}
           className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
             activeTab === "initiatives"
               ? "bg-neutral-950 text-white"
@@ -415,10 +840,7 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
           type="button"
           role="tab"
           aria-selected={activeTab === "events"}
-          onClick={() => {
-            setActiveTab("events");
-            setShowInitiativeForm(false);
-          }}
+          onClick={() => selectTab("events")}
           className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
             activeTab === "events"
               ? "bg-neutral-950 text-white"
@@ -432,133 +854,25 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
 
       {/* Community Initiatives Tab */}
       {activeTab === "initiatives" ? (
-        <div className="space-y-5">
-          {showInitiativeForm ? (
-            <form
-              onSubmit={handleSaveInitiative}
-              className="rounded-xl border bg-white p-6 space-y-4"
-              style={{ borderColor: "var(--ambros-hairline)" }}
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-neutral-950">
-                  {initiativeForm.id !== null
-                    ? "Edit Community Initiative"
-                    : "New Community Initiative"}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowInitiativeForm(false)}
-                  aria-label="Close initiative form"
-                  className="rounded-lg p-1.5 text-neutral-600 hover:bg-neutral-100"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
+        <div className="space-y-4">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-neutral-600">
+                Open corporate initiatives displayed on the homepage and Community page.
+              </p>
+              <button
+                type="button"
+                onClick={openCreateInitiative}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>New Initiative</span>
+              </button>
+            </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Title
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={initiativeForm.title}
-                    onChange={(e) =>
-                      setInitiativeForm((prev) => ({ ...prev, title: e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Slug
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    placeholder="irecycle-guam"
-                    value={initiativeForm.slug}
-                    onChange={(e) =>
-                      setInitiativeForm((prev) => ({ ...prev, slug: e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Metric Highlight
-                  </span>
-                  <input
-                    type="text"
-                    placeholder="11M+ Aluminum Cans Recycled"
-                    value={initiativeForm.metric_highlight}
-                    onChange={(e) =>
-                      setInitiativeForm((prev) => ({ ...prev, metric_highlight: e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Sort Order
-                  </span>
-                  <input
-                    type="number"
-                    value={initiativeForm.sort_order}
-                    onChange={(e) =>
-                      setInitiativeForm((prev) => ({ ...prev, sort_order: e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  />
-                </label>
-              </div>
-
-              <label className="block space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                  Description
-                </span>
-                <textarea
-                  required
-                  rows={3}
-                  value={initiativeForm.body}
-                  onChange={(e) => setInitiativeForm((prev) => ({ ...prev, body: e.target.value }))}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                />
-              </label>
-
-              <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
-                <input
-                  type="checkbox"
-                  checked={initiativeForm.active}
-                  onChange={(e) =>
-                    setInitiativeForm((prev) => ({ ...prev, active: e.target.checked }))
-                  }
-                />
-                <span>Visible on public site</span>
-              </label>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowInitiativeForm(false)}
-                  className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50"
-                >
-                  {saving ? "Saving..." : "Save Initiative"}
-                </button>
-              </div>
-            </form>
-          ) : null}
+            {/* UI-07: Create form opens directly below the Add button */}
+            {creatingInitiative ? renderInitiativeForm(false) : null}
+          </div>
 
           {loading ? (
             <div className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600">
@@ -569,67 +883,97 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
               No community initiatives yet. Select &ldquo;New Initiative&rdquo; to create one.
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3" data-testid="initiatives-list">
               {initiatives.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-white p-5"
-                  style={{ borderColor: "var(--ambros-hairline)" }}
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-bold text-neutral-950">{item.title}</h3>
-                      <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
-                        {item.slug}
-                      </span>
-                      <span
-                        className={`rounded px-2 py-0.5 text-xs font-semibold ${
-                          item.active
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-neutral-200 text-neutral-700"
-                        }`}
-                      >
-                        {item.active ? "Active" : "Hidden"}
-                      </span>
+                <div key={item.id} data-testid={`initiative-row-${item.id}`} className="space-y-3">
+                  <div
+                    className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-white p-5"
+                    style={{ borderColor: "var(--ambros-hairline)" }}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-bold text-neutral-950">{item.title}</h3>
+                        <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
+                          {item.slug}
+                        </span>
+                        <span
+                          className={`rounded px-2 py-0.5 text-xs font-semibold ${
+                            item.active
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-neutral-200 text-neutral-700"
+                          }`}
+                        >
+                          {item.active ? "Active" : "Hidden"}
+                        </span>
+                      </div>
+                      {item.metric_highlight ? (
+                        <p
+                          className="text-xs font-semibold uppercase tracking-wide"
+                          style={{ color: "var(--ambros-crimson)" }}
+                        >
+                          {item.metric_highlight}
+                        </p>
+                      ) : null}
+                      <p className="text-sm text-neutral-600">{item.body}</p>
                     </div>
-                    {item.metric_highlight ? (
-                      <p
-                        className="text-xs font-semibold uppercase tracking-wide"
-                        style={{ color: "var(--ambros-crimson)" }}
-                      >
-                        {item.metric_highlight}
-                      </p>
-                    ) : null}
-                    <p className="text-sm text-neutral-600">{item.body}</p>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {confirmDeleteInitiativeId === item.id ? (
+                        <div
+                          role="group"
+                          aria-label={`Confirm deletion of ${item.title}`}
+                          className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs"
+                        >
+                          <span className="font-semibold text-red-900">Delete this item?</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteInitiative(item)}
+                            className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800"
+                          >
+                            Confirm delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteInitiativeId(null)}
+                            className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleInitiativeActive(item)}
+                            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                          >
+                            {item.active ? "Hide" : "Activate"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditInitiative(item)}
+                            aria-label={`Edit ${item.title}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteInitiativeId(item.id)}
+                            aria-label={`Delete ${item.title}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Delete</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleInitiativeActive(item)}
-                      className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                    >
-                      {item.active ? "Hide" : "Activate"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openEditInitiative(item)}
-                      aria-label={`Edit ${item.title}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                    >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Edit</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteInitiative(item)}
-                      aria-label={`Delete ${item.title}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Delete</span>
-                    </button>
-                  </div>
+                  {/* UI-07: Edit form opens inline directly below the row being edited */}
+                  {editingInitiativeId === item.id ? renderInitiativeForm(true) : null}
                 </div>
               ))}
             </div>
@@ -639,240 +983,25 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
 
       {/* Curated Events Tab */}
       {activeTab === "events" ? (
-        <div className="space-y-5">
-          {showEventForm ? (
-            <form
-              onSubmit={handleSaveEvent}
-              className="rounded-xl border bg-white p-6 space-y-4"
-              style={{ borderColor: "var(--ambros-hairline)" }}
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-neutral-950">
-                  {eventForm.id !== null ? "Edit Curated Event" : "New Curated Event"}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowEventForm(false)}
-                  aria-label="Close event form"
-                  className="rounded-lg p-1.5 text-neutral-600 hover:bg-neutral-100"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
+        <div className="space-y-4">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-neutral-600">
+                Signature and 21+ curated events scheduled in their local island timezone.
+              </p>
+              <button
+                type="button"
+                onClick={openCreateEvent}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>New Event</span>
+              </button>
+            </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Event Title
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={eventForm.title}
-                    onChange={(e) => setEventForm((prev) => ({ ...prev, title: e.target.value }))}
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Event Slug
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    placeholder="annual-fishing-derby"
-                    value={eventForm.slug}
-                    onChange={(e) => setEventForm((prev) => ({ ...prev, slug: e.target.value }))}
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Site Scope
-                  </span>
-                  <select
-                    value={eventForm.site_scope}
-                    onChange={(e) =>
-                      setEventForm((prev) => ({
-                        ...prev,
-                        site_scope: e.target.value as EventSiteScope,
-                      }))
-                    }
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  >
-                    <option value="ambros">Ambros Corporate</option>
-                    <option value="current">Current Guam</option>
-                    <option value="both">Both Sites</option>
-                  </select>
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Source Kind
-                  </span>
-                  <select
-                    value={eventForm.source_kind}
-                    onChange={(e) =>
-                      setEventForm((prev) => ({
-                        ...prev,
-                        source_kind: e.target.value as EventSourceKind,
-                      }))
-                    }
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  >
-                    <option value="curated">Curated</option>
-                    <option value="hafapass">HafaPass</option>
-                    <option value="hafagolf">HafaGolf</option>
-                  </select>
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Starts At
-                  </span>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={eventForm.starts_at}
-                    onChange={(e) =>
-                      setEventForm((prev) => ({ ...prev, starts_at: e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Ends At (Optional)
-                  </span>
-                  <input
-                    type="datetime-local"
-                    value={eventForm.ends_at}
-                    onChange={(e) => setEventForm((prev) => ({ ...prev, ends_at: e.target.value }))}
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Venue
-                  </span>
-                  <input
-                    type="text"
-                    value={eventForm.venue}
-                    onChange={(e) => setEventForm((prev) => ({ ...prev, venue: e.target.value }))}
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Branch (Optional)
-                  </span>
-                  <select
-                    value={eventForm.branch_id}
-                    onChange={(e) =>
-                      setEventForm((prev) => ({ ...prev, branch_id: e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  >
-                    <option value="">All Branches</option>
-                    {branches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Rules PDF URL (HTTPS)
-                  </span>
-                  <input
-                    type="url"
-                    placeholder="https://..."
-                    value={eventForm.rules_pdf_url}
-                    onChange={(e) =>
-                      setEventForm((prev) => ({ ...prev, rules_pdf_url: e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                    Partner Link URL (HTTPS)
-                  </span>
-                  <input
-                    type="url"
-                    placeholder="https://..."
-                    value={eventForm.partner_link_url}
-                    onChange={(e) =>
-                      setEventForm((prev) => ({ ...prev, partner_link_url: e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                  />
-                </label>
-              </div>
-
-              <label className="block space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-                  Summary
-                </span>
-                <textarea
-                  required
-                  rows={3}
-                  value={eventForm.summary}
-                  onChange={(e) => setEventForm((prev) => ({ ...prev, summary: e.target.value }))}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-                />
-              </label>
-
-              <div className="flex flex-wrap gap-6">
-                <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
-                  <input
-                    type="checkbox"
-                    checked={eventForm.age_gate_21}
-                    onChange={(e) =>
-                      setEventForm((prev) => ({ ...prev, age_gate_21: e.target.checked }))
-                    }
-                  />
-                  <span>Require 21+ age gate</span>
-                </label>
-
-                <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
-                  <input
-                    type="checkbox"
-                    checked={eventForm.active}
-                    onChange={(e) =>
-                      setEventForm((prev) => ({ ...prev, active: e.target.checked }))
-                    }
-                  />
-                  <span>Visible on public site</span>
-                </label>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowEventForm(false)}
-                  className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50"
-                >
-                  {saving ? "Saving..." : "Save Event"}
-                </button>
-              </div>
-            </form>
-          ) : null}
+            {/* UI-07: Create form opens directly below the Add button */}
+            {creatingEvent ? renderEventForm(false) : null}
+          </div>
 
           {loading ? (
             <div className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600">
@@ -883,75 +1012,105 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
               No curated events yet. Select &ldquo;New Event&rdquo; to create one.
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3" data-testid="events-list">
               {events.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-white p-5"
-                  style={{ borderColor: "var(--ambros-hairline)" }}
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-bold text-neutral-950">{item.title}</h3>
-                      <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
-                        {item.slug}
-                      </span>
-                      <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase text-neutral-700">
-                        {item.site_scope}
-                      </span>
-                      {item.age_gate_21 ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-neutral-950 px-2 py-0.5 text-xs font-semibold text-white">
-                          <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                          <span>21+</span>
+                <div key={item.id} data-testid={`event-row-${item.id}`} className="space-y-3">
+                  <div
+                    className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-white p-5"
+                    style={{ borderColor: "var(--ambros-hairline)" }}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-bold text-neutral-950">{item.title}</h3>
+                        <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
+                          {item.slug}
                         </span>
-                      ) : null}
-                      <span
-                        className={`rounded px-2 py-0.5 text-xs font-semibold ${
-                          item.active
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-neutral-200 text-neutral-700"
-                        }`}
-                      >
-                        {item.active ? "Active" : "Hidden"}
-                      </span>
+                        <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase text-neutral-700">
+                          {item.site_scope}
+                        </span>
+                        {item.age_gate_21 ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-neutral-950 px-2 py-0.5 text-xs font-semibold text-white">
+                            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                            <span>21+</span>
+                          </span>
+                        ) : null}
+                        <span
+                          className={`rounded px-2 py-0.5 text-xs font-semibold ${
+                            item.active
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-neutral-200 text-neutral-700"
+                          }`}
+                        >
+                          {item.active ? "Active" : "Hidden"}
+                        </span>
+                      </div>
+                      <p className="text-sm text-neutral-600">{item.summary}</p>
                     </div>
-                    <p className="text-sm text-neutral-600">{item.summary}</p>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {confirmDeleteEventId === item.id ? (
+                        <div
+                          role="group"
+                          aria-label={`Confirm deletion of ${item.title}`}
+                          className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs"
+                        >
+                          <span className="font-semibold text-red-900">Delete this item?</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteEvent(item)}
+                            className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800"
+                          >
+                            Confirm delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteEventId(null)}
+                            className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleEventField(item, "age_gate_21")}
+                            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                          >
+                            {item.age_gate_21 ? "Remove 21+ Gate" : "Enable 21+ Gate"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleEventField(item, "active")}
+                            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                          >
+                            {item.active ? "Hide" : "Activate"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditEvent(item)}
+                            aria-label={`Edit ${item.title}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteEventId(item.id)}
+                            aria-label={`Delete ${item.title}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Delete</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleEventField(item, "age_gate_21")}
-                      className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                    >
-                      {item.age_gate_21 ? "Remove 21+ Gate" : "Enable 21+ Gate"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleEventField(item, "active")}
-                      className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                    >
-                      {item.active ? "Hide" : "Activate"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openEditEvent(item)}
-                      aria-label={`Edit ${item.title}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                    >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Edit</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteEvent(item)}
-                      aria-label={`Delete ${item.title}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Delete</span>
-                    </button>
-                  </div>
+                  {/* UI-07: Edit form opens inline directly below the row being edited */}
+                  {editingEventId === item.id ? renderEventForm(true) : null}
                 </div>
               ))}
             </div>

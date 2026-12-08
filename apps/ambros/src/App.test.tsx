@@ -13,8 +13,10 @@ afterEach(() => {
   clearAgeGateCookie({ cookieName: AMBROS_AGE_GATE_CONFIG.cookieName, doc: document });
   delete document.documentElement.dataset.age;
   document.getElementById("age-gate")?.remove();
+  document.getElementById("app")?.removeAttribute("inert");
   document.head.querySelector('meta[property="og:description"]')?.remove();
   document.head.querySelector('meta[property="og:title"]')?.remove();
+  document.head.querySelector('meta[name="description"]')?.remove();
 });
 
 function renderAtRoute(
@@ -259,25 +261,118 @@ describe("apps/ambros flagship shell & routes", () => {
     renderAtRoute("/");
     expect(screen.getByTestId("community-card-irecycle-guam")).toBeTruthy();
     expect(screen.getByTestId("home-event-card-annual-fishing-derby")).toBeTruthy();
+
+    // Primary top header nav stays strictly the 5 links (About · Brands · Oceania · Careers · Contact) + Current Guam pill
+    const primaryNav = screen.getByRole("navigation", { name: "Primary" });
+    const navLinkLabels = within(primaryNav)
+      .getAllByRole("link")
+      .map((el) => el.textContent?.trim() ?? "");
+    expect(navLinkLabels.slice(0, 5)).toEqual(["About", "Brands", "Oceania", "Careers", "Contact"]);
+    expect(navLinkLabels).not.toContain("Events");
+
+    // 21+ event card on homepage omits venue and summary/alcohol copy
+    const homeGatedCard = screen.getByTestId("home-event-card-ambros-wine-soiree");
+    expect(homeGatedCard.textContent).toContain("Ambros Annual Wine Soiree");
+    expect(homeGatedCard.textContent).toContain("21+");
+    expect(homeGatedCard.textContent).not.toContain("Tumon Bay Ballroom");
+    expect(homeGatedCard.textContent).not.toContain("Curated fine wine");
   });
 
-  it("renders /events with horizontal filter chips, text-only 21+ cards with zero imagery, and empty state", async () => {
+  it("renders /events with aria-pressed filter buttons, text-only 21+ cards omitting summary/venue/imagery, independent error retry, and empty state", async () => {
     const { unmount } = renderAtRoute("/events");
 
-    const tablist = screen.getByRole("tablist", { name: "Filter community and events" });
-    expect(tablist.hasAttribute("data-scroll-row")).toBe(true);
+    const filterGroup = screen.getByRole("group", { name: "Filter community and events" });
+    expect(filterGroup.hasAttribute("data-scroll-row")).toBe(true);
 
-    // 21+ event card on open listing has 21+ badge and ZERO <img> elements
+    // 21+ event card on open listing has 21+ badge, ZERO <img> elements, and NO summary/venue copy
     const gatedCard = screen.getByTestId("event-card-ambros-wine-soiree");
     expect(within(gatedCard).getByTestId("event-badge-21-ambros-wine-soiree")).toBeTruthy();
     expect(gatedCard.querySelectorAll("img").length).toBe(0);
+    expect(gatedCard.textContent).not.toContain("Tumon Bay Ballroom");
+    expect(gatedCard.textContent).not.toContain("Curated fine wine");
 
-    // Filter to 21+ Events hides ungated event and community initiatives
-    fireEvent.click(within(tablist).getByRole("tab", { name: "21+ Events" }));
+    // Filter to 21+ Events uses aria-pressed and hides ungated event and community initiatives
+    const gatedFilterBtn = within(filterGroup).getByRole("button", { name: "21+ Events" });
+    expect(gatedFilterBtn.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(gatedFilterBtn);
+    expect(gatedFilterBtn.getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByTestId("event-card-annual-fishing-derby")).toBeNull();
     expect(screen.getByTestId("event-card-ambros-wine-soiree")).toBeTruthy();
     expect(screen.queryByTestId("events-community-card-irecycle-guam")).toBeNull();
     unmount();
+
+    // Independent section error handling (UX-02): events fails while initiatives succeeds, then Retry recovers
+    let eventsCallCount = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes("/site_settings")) {
+          return { ok: true, json: async () => ({ site_settings: DEFAULT_SITE_SETTINGS }) };
+        }
+        if (url.includes("/community_initiatives")) {
+          return {
+            ok: true,
+            json: async () => ({
+              community_initiatives: [
+                {
+                  id: 1,
+                  slug: "synthetic-initiative-01",
+                  title: "Synthetic Initiative One",
+                  metric_highlight: "100+ Sample Units",
+                  body: "Still renders when events fetch fails.",
+                  sort_order: 10,
+                  media: null,
+                },
+              ],
+            }),
+          };
+        }
+        eventsCallCount += 1;
+        if (eventsCallCount === 1) {
+          return { ok: false, status: 503, json: async () => ({}) };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            events: [
+              {
+                id: 10,
+                slug: "recovered-event",
+                title: "Recovered Event",
+                site_scope: "ambros",
+                timezone: "Pacific/Guam",
+                starts_at: "2027-08-01T08:00:00Z",
+                ends_at: null,
+                venue: "Civic Plaza",
+                summary: "Loaded after retry.",
+                age_gate_21: false,
+                branch: null,
+                media: null,
+              },
+            ],
+          }),
+        };
+      }),
+    );
+
+    const partialErrorRender = render(
+      <MemoryRouter initialEntries={["/events"]}>
+        <AmbrosAppRoutes apiBaseUrl="https://api.example.test" />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("events-fetch-error")).toBeTruthy();
+      expect(screen.getByTestId("events-community-card-synthetic-initiative-01")).toBeTruthy();
+    });
+
+    fireEvent.click(
+      within(screen.getByTestId("events-fetch-error")).getByRole("button", { name: "Retry" }),
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("event-card-recovered-event")).toBeTruthy();
+    });
+    partialErrorRender.unmount();
 
     // Empty state when API returns empty arrays
     vi.stubGlobal(
@@ -317,41 +412,89 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(document.getElementById("age-gate")).toBeNull();
   });
 
-  it("gates 21+ /events/:slug behind @ambros/age-gate until verified and sets 21+ OG metadata", async () => {
-    renderAtRoute("/events/ambros-wine-soiree");
+  it("marks #app inert while gated on 21+ /events/:slug, removes inert on verification or unmount, and restores document metadata", async () => {
+    const previousTitle = "Ambros Inc. — Generations Serving Oceania";
+    document.title = previousTitle;
 
-    // Starts gated: event content is NOT in DOM and #age-gate overlay is mounted
-    await waitFor(() => {
-      expect(document.getElementById("age-gate")).toBeTruthy();
-    });
-    expect(screen.queryByTestId("event-detail-content")).toBeNull();
-    expect(screen.getByTestId("event-detail-gated-placeholder")).toBeTruthy();
+    const appRoot = document.createElement("div");
+    appRoot.id = "app";
+    document.body.appendChild(appRoot);
 
-    // OG description includes "21+ · Enjoy responsibly" and ends with "21+ only."
-    await waitFor(() => {
-      const ogDesc = document.head
-        .querySelector('meta[property="og:description"]')
-        ?.getAttribute("content");
-      expect(ogDesc).toContain("21+ · Enjoy responsibly");
-      expect(ogDesc).toMatch(/21\+ only\.$/);
-    });
+    try {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={["/events/ambros-wine-soiree"]}>
+          <AmbrosAppRoutes skipRemoteFetch />
+        </MemoryRouter>,
+        { container: appRoot },
+      );
 
-    // Submit a valid 21+ DOB through the shared #age-gate form
-    const monthInput = document.getElementById("ag-month") as HTMLInputElement;
-    const dayInput = document.getElementById("ag-day") as HTMLInputElement;
-    const yearInput = document.getElementById("ag-year") as HTMLInputElement;
-    const form = document.getElementById("ag-form") as HTMLFormElement;
+      // Starts gated: event content is NOT in DOM, #age-gate overlay is mounted, and #app is inert
+      await waitFor(() => {
+        expect(document.getElementById("age-gate")).toBeTruthy();
+        expect(appRoot.hasAttribute("inert")).toBe(true);
+      });
+      expect(screen.queryByTestId("event-detail-content")).toBeNull();
+      expect(screen.getByTestId("event-detail-gated-placeholder")).toBeTruthy();
 
-    fireEvent.input(monthInput, { target: { value: "05" } });
-    fireEvent.input(dayInput, { target: { value: "15" } });
-    fireEvent.input(yearInput, { target: { value: "1990" } });
-    fireEvent.submit(form);
+      // OG description includes "21+ · Enjoy responsibly" and ends with "21+ only."
+      await waitFor(() => {
+        const ogDesc = document.head
+          .querySelector('meta[property="og:description"]')
+          ?.getAttribute("content");
+        expect(ogDesc).toContain("21+ · Enjoy responsibly");
+        expect(ogDesc).toMatch(/21\+ only\.$/);
+      });
 
-    await waitFor(() => {
-      expect(screen.getByTestId("event-detail-content")).toBeTruthy();
-    });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
-      /Ambros Annual Wine Soiree/i,
-    );
+      // Unmounting / navigating away while gated cleanly removes inert and restores title/meta
+      unmount();
+      expect(appRoot.hasAttribute("inert")).toBe(false);
+      expect(document.getElementById("age-gate")).toBeNull();
+      expect(document.title).toBe(previousTitle);
+      expect(document.head.querySelector('meta[property="og:description"]')).toBeNull();
+
+      // Re-mount into a fresh #app root and submit a valid 21+ DOB through the shared #age-gate form
+      appRoot.remove();
+      const secondAppRoot = document.createElement("div");
+      secondAppRoot.id = "app";
+      document.body.appendChild(secondAppRoot);
+
+      try {
+        render(
+          <MemoryRouter initialEntries={["/events/ambros-wine-soiree"]}>
+            <AmbrosAppRoutes skipRemoteFetch />
+          </MemoryRouter>,
+          { container: secondAppRoot },
+        );
+
+        await waitFor(() => {
+          expect(document.getElementById("age-gate")).toBeTruthy();
+          expect(secondAppRoot.hasAttribute("inert")).toBe(true);
+        });
+
+        const monthInput = document.getElementById("ag-month") as HTMLInputElement;
+        const dayInput = document.getElementById("ag-day") as HTMLInputElement;
+        const yearInput = document.getElementById("ag-year") as HTMLInputElement;
+        const form = document.getElementById("ag-form") as HTMLFormElement;
+
+        fireEvent.input(monthInput, { target: { value: "05" } });
+        fireEvent.input(dayInput, { target: { value: "15" } });
+        fireEvent.input(yearInput, { target: { value: "1990" } });
+        fireEvent.submit(form);
+
+        await waitFor(() => {
+          expect(screen.getByTestId("event-detail-content")).toBeTruthy();
+          expect(secondAppRoot.hasAttribute("inert")).toBe(false);
+        });
+        expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
+          /Ambros Annual Wine Soiree/i,
+        );
+      } finally {
+        cleanup();
+        secondAppRoot.remove();
+      }
+    } finally {
+      cleanup();
+      appRoot.remove();
+    }
   });
 });

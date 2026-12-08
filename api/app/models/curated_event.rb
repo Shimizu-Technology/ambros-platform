@@ -25,12 +25,16 @@ class CuratedEvent < ApplicationRecord
   validate :validate_timezone
   validate :validate_ends_at_after_starts_at
   validate :validate_https_urls
+  validate :validate_branch_exists
   validate :validate_media_compliance
   validate :refuse_sample_in_production
 
-  scope :publicly_visible, lambda { |mode: PlatformMode.current|
+  scope :upcoming, ->(at: Time.current) { where("COALESCE(ends_at, starts_at) >= ?", at) }
+
+  scope :publicly_visible, lambda { |mode: PlatformMode.current, include_past: false|
     rel = where(active: true)
-    mode.to_s == "production" ? rel.where(is_sample: false) : rel
+    rel = rel.where(is_sample: false) if mode.to_s == "production"
+    include_past ? rel : rel.upcoming
   }
 
   scope :for_site_scope, lambda { |scope_name|
@@ -107,6 +111,13 @@ class CuratedEvent < ApplicationRecord
     errors.add(attribute, "must be a valid https:// URL")
   rescue URI::InvalidURIError
     errors.add(attribute, "must be a valid https:// URL")
+  end
+
+  def validate_branch_exists
+    return if branch_id.nil?
+    return if branch.present?
+
+    errors.add(:branch, "must reference an existing branch")
   end
 
   def validate_media_compliance

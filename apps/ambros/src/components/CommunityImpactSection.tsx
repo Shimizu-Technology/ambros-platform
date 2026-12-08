@@ -220,14 +220,18 @@ export function CommunityImpactSection({
                     {event.title}
                   </h4>
 
-                  {event.venue ? (
+                  {!event.age_gate_21 && event.venue ? (
                     <p className="m-0 inline-flex items-center gap-1.5 text-[13.5px] text-[#5f5c57]">
                       <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>{event.venue}</span>
                     </p>
                   ) : null}
 
-                  <p className="m-0 text-[14.5px] leading-[1.5] text-[#5f5c57]">{event.summary}</p>
+                  {!event.age_gate_21 && event.summary ? (
+                    <p className="m-0 text-[14.5px] leading-[1.5] text-[#5f5c57]">
+                      {event.summary}
+                    </p>
+                  ) : null}
 
                   <div className="mt-auto pt-2">
                     <Link

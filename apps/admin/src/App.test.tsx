@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminShell, App } from "./App";
 import { AdminApiError, type AdminApiClient } from "./lib/api";
 import type {
@@ -14,6 +14,7 @@ import type {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, "", "/");
 });
 
 function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
@@ -553,15 +554,96 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(screen.getByText("Community initiative created.")).toBeTruthy();
     });
 
-    // Switch to Curated Events tab and toggle 21+ gate
+    // Switch to Curated Events tab and verify URL query param persistence (UX-05)
     fireEvent.click(screen.getByRole("tab", { name: /Curated Events/i }));
     await waitFor(() => {
       expect(screen.getByText("Ambros Annual Wine Soiree")).toBeTruthy();
     });
+    expect(new URLSearchParams(window.location.search).get("tab")).toBe("events");
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove 21+ Gate" }));
+    // Inline edit opens directly inside the row being edited (UI-07) and preserves exact UTC timestamp
+    const eventRow = screen.getByTestId("event-row-1");
+    fireEvent.click(
+      within(eventRow).getByRole("button", { name: /Edit Ambros Annual Wine Soiree/i }),
+    );
+    const inlineEditForm = within(eventRow).getByTestId("event-edit-form-1");
+    expect(inlineEditForm).toBeTruthy();
+
+    fireEvent.click(within(inlineEditForm).getByRole("button", { name: "Save Event" }));
     await waitFor(() => {
-      expect(api.updateCuratedEvent).toHaveBeenCalledWith(1, { age_gate_21: false });
+      expect(api.updateCuratedEvent).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({
+          timezone: "Pacific/Guam",
+          starts_at: "2027-09-12T08:00:00.000Z",
+        }),
+      );
+    });
+
+    // Inline delete confirmation (UX-01): first click asks confirmation, does not delete yet
+    fireEvent.click(
+      within(eventRow).getByRole("button", { name: /Delete Ambros Annual Wine Soiree/i }),
+    );
+    expect(within(eventRow).getByText("Delete this item?")).toBeTruthy();
+    expect(api.deleteCuratedEvent).not.toHaveBeenCalled();
+
+    fireEvent.click(within(eventRow).getByRole("button", { name: "Cancel" }));
+    expect(within(eventRow).queryByText("Delete this item?")).toBeNull();
+
+    fireEvent.click(
+      within(eventRow).getByRole("button", { name: /Delete Ambros Annual Wine Soiree/i }),
+    );
+    fireEvent.click(within(eventRow).getByRole("button", { name: "Confirm delete" }));
+    await waitFor(() => {
+      expect(api.deleteCuratedEvent).toHaveBeenCalledWith(1);
+    });
+  });
+
+  it("restores the Community & Events sub-tab from ?tab=events on reload and confirms initiative deletes inline", async () => {
+    window.history.replaceState(null, "", "/?tab=events");
+    const api = createMockApi();
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="super-admin@example.test"
+        api={api}
+        onSignOut={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Community & Events" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Community & Events" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Ambros Annual Wine Soiree")).toBeTruthy();
+    });
+    expect(screen.getByRole("tab", { name: /Curated Events/i }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+
+    // Switch back to Community Initiatives tab and verify ?tab=initiatives + inline delete confirmation
+    fireEvent.click(screen.getByRole("tab", { name: /Community Initiatives/i }));
+    expect(new URLSearchParams(window.location.search).get("tab")).toBe("initiatives");
+
+    const initRow = screen.getByTestId("initiative-row-1");
+    fireEvent.click(
+      within(initRow).getByRole("button", { name: /Edit i\*recycle Guam School Program/i }),
+    );
+    expect(within(initRow).getByTestId("initiative-edit-form-1")).toBeTruthy();
+    fireEvent.click(within(initRow).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(
+      within(initRow).getByRole("button", { name: /Delete i\*recycle Guam School Program/i }),
+    );
+    expect(within(initRow).getByText("Delete this item?")).toBeTruthy();
+    expect(api.deleteCommunityInitiative).not.toHaveBeenCalled();
+
+    fireEvent.click(within(initRow).getByRole("button", { name: "Confirm delete" }));
+    await waitFor(() => {
+      expect(api.deleteCommunityInitiative).toHaveBeenCalledWith(1);
     });
   });
 });

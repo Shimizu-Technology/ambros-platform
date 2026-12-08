@@ -27,17 +27,24 @@ export interface PublicEventItem {
   timezone: string;
   starts_at: string;
   ends_at: string | null;
-  venue: string | null;
-  summary: string;
-  source_kind: "curated" | "hafapass" | "hafagolf";
+  venue?: string | null;
+  summary?: string | null;
+  source_kind?: "curated" | "hafapass" | "hafagolf";
   age_gate_21: boolean;
-  is_sample: boolean;
+  is_sample?: boolean;
   branch: PublicEventBranch | null;
-  media: PublicMediaAsset | null;
+  media?: PublicMediaAsset | null;
+  og_title?: string;
+  og_description?: string;
   updated_at?: string;
 }
 
 export interface PublicEventDetail extends PublicEventItem {
+  venue: string | null;
+  summary: string;
+  source_kind: "curated" | "hafapass" | "hafagolf";
+  is_sample: boolean;
+  media: PublicMediaAsset | null;
   rules_pdf_url: string | null;
   partner_link_url: string | null;
 }
@@ -314,7 +321,7 @@ export async function fetchPublicEventDetail(
 
   try {
     const response = await fetch(
-      `${baseUrl}/api/v1/public/events/${encodeURIComponent(normalizedSlug)}`,
+      `${baseUrl}/api/v1/public/events/${encodeURIComponent(normalizedSlug)}?site_scope=ambros`,
       {
         headers: { Accept: "application/json" },
         signal,

@@ -8,7 +8,6 @@ import {
   AMBROS_AGE_GATE_CONFIG,
   attachAgeGate,
   readAgeGateCookie,
-  renderAgeGateMarkup,
   type AgeGateConfig,
   type AgeGateState,
 } from "@ambros/age-gate";
@@ -35,15 +34,28 @@ function upsertMetaTag(
   attrName: "name" | "property",
   attrValue: string,
   content: string,
-): void {
-  if (typeof document === "undefined") return;
+): () => void {
+  if (typeof document === "undefined") return () => {};
   let tag = document.head.querySelector<HTMLMetaElement>(selector);
+  const existed = Boolean(tag);
+  const previousContent = tag?.getAttribute("content") ?? null;
   if (!tag) {
     tag = document.createElement("meta");
     tag.setAttribute(attrName, attrValue);
     document.head.appendChild(tag);
   }
   tag.setAttribute("content", content);
+
+  return () => {
+    if (!tag) return;
+    if (!existed) {
+      tag.remove();
+    } else if (previousContent === null) {
+      tag.removeAttribute("content");
+    } else {
+      tag.setAttribute("content", previousContent);
+    }
+  };
 }
 
 export interface EventDetailPageProps {
@@ -127,22 +139,49 @@ export function EventDetailPage({
   const isBlockedByGate = requiresAgeGate && ageGateState !== "ok";
 
   // Update document metadata (including "21+ · Enjoy responsibly" OG metadata for 21+ events)
+  // and restore previous title/meta tags cleanly on unmount.
   useEffect(() => {
     if (!detail || typeof document === "undefined") return;
+    const previousTitle = document.title;
     document.title = detail.og.title;
-    upsertMetaTag('meta[name="description"]', "name", "description", detail.og.description);
-    upsertMetaTag('meta[property="og:title"]', "property", "og:title", detail.og.title);
-    upsertMetaTag(
+    const restoreDescription = upsertMetaTag(
+      'meta[name="description"]',
+      "name",
+      "description",
+      detail.og.description,
+    );
+    const restoreOgTitle = upsertMetaTag(
+      'meta[property="og:title"]',
+      "property",
+      "og:title",
+      detail.og.title,
+    );
+    const restoreOgDescription = upsertMetaTag(
       'meta[property="og:description"]',
       "property",
       "og:description",
       detail.og.description,
     );
+
+    return () => {
+      document.title = previousTitle;
+      restoreDescription();
+      restoreOgTitle();
+      restoreOgDescription();
+    };
   }, [detail]);
 
-  // Mount/unmount shared @ambros/age-gate opaque overlay when blocked
+  // Mount/unmount shared @ambros/age-gate opaque overlay when blocked and mark #app inert
   useEffect(() => {
     if (typeof document === "undefined" || typeof window === "undefined") return;
+
+    const appRootId = gateConfig.appRootId ?? "app";
+    const clearGateDom = () => {
+      const existingGate = document.getElementById("age-gate");
+      if (existingGate) existingGate.remove();
+      const appRoot = document.getElementById(appRootId);
+      if (appRoot) appRoot.removeAttribute("inert");
+    };
 
     const currentCookieState = readAgeGateCookie(
       gateConfig.cookieName,
@@ -154,25 +193,18 @@ export function EventDetailPage({
     }
 
     if (!requiresAgeGate || currentCookieState === "ok") {
-      const existingGate = document.getElementById("age-gate");
-      if (existingGate) existingGate.remove();
-      const appRoot = document.getElementById(gateConfig.appRootId ?? "app");
-      if (appRoot) appRoot.removeAttribute("inert");
+      clearGateDom();
       return;
     }
 
     ensureAgeGateStyles();
 
-    if (!document.getElementById("age-gate")) {
-      document.body.insertAdjacentHTML("afterbegin", renderAgeGateMarkup(gateConfig));
-    }
-
     const controller = attachAgeGate(gateConfig);
+    controller.open();
 
     const onPassed = () => {
       setAgeGateState("ok");
-      const gateEl = document.getElementById("age-gate");
-      if (gateEl) gateEl.remove();
+      clearGateDom();
     };
 
     const onLocked = () => {
@@ -186,10 +218,7 @@ export function EventDetailPage({
       window.removeEventListener(AGE_GATE_PASSED_EVENT, onPassed);
       window.removeEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
       controller.destroy();
-      const gateEl = document.getElementById("age-gate");
-      if (gateEl) gateEl.remove();
-      const appRoot = document.getElementById(gateConfig.appRootId ?? "app");
-      if (appRoot) appRoot.removeAttribute("inert");
+      clearGateDom();
     };
   }, [requiresAgeGate, ageGateState, gateConfig]);
 
