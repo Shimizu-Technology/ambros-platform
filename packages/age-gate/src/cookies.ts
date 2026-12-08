@@ -30,6 +30,14 @@ export function getRestrictedCookieValue(copyVersion: number): string {
   return `v${copyVersion}.restricted`;
 }
 
+function safeDecodeURIComponent(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 export function parseAgeGateCookie(
   cookieString: string,
   cookieName: string,
@@ -50,7 +58,8 @@ export function parseAgeGateCookie(
     const name = trimmed.slice(0, eqIndex).trim();
     if (name !== cookieName) continue;
 
-    const value = decodeURIComponent(trimmed.slice(eqIndex + 1).trim());
+    const value = safeDecodeURIComponent(trimmed.slice(eqIndex + 1).trim());
+    if (value === null) return "pending";
     if (value === expectedOk) return "ok";
     if (value === expectedRestricted || value === "restricted") return "restricted";
     return "pending";

@@ -62,7 +62,7 @@ export function renderAgeGateMarkup(config: AgeGateConfig): string {
     `</div>`,
     `</div>`,
     `</fieldset>`,
-    `<p id="ag-error" class="ag-error" role="alert" aria-live="polite"></p>`,
+    `<p id="ag-error" class="ag-error" aria-live="polite" aria-atomic="true"></p>`,
     `<div class="ag-remember-wrap">`,
     `<label class="ag-remember"><input id="ag-remember" type="checkbox" autocomplete="off" /><span>Remember me on this device</span></label>`,
     `<p class="ag-remember-note">Do not check on a shared device.</p>`,

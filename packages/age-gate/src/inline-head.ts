@@ -19,7 +19,7 @@ export function getHeadInlineScript(options: HeadInlineScriptOptions): string {
   return [
     `(function(){`,
     `var d=document,c=d.cookie||"",k=${cookieName}+"=",p=c.split(";"),v="",i;`,
-    `for(i=0;i<p.length;i++){var t=p[i].trim();if(t.indexOf(k)===0){v=decodeURIComponent(t.slice(k.length));break}}`,
+    `for(i=0;i<p.length;i++){var t=p[i].trim();if(t.indexOf(k)===0){try{v=decodeURIComponent(t.slice(k.length))}catch(e){v=""}break}}`,
     `if(v===${okValue}){`,
     `d.documentElement.dataset.age="ok";`,
     `var u=function(){var a=d.getElementById(${appRootId});if(a)a.removeAttribute("inert")};`,

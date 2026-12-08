@@ -10,9 +10,6 @@ export const AGE_GATE_LOCKED_EVENT = "ambros:age-gate-locked";
 
 export type AgeGateState = "pending" | "ok" | "restricted";
 
-/** @deprecated Prefer AgeGateState */
-export type AgeGateStatus = "pending" | "verified" | "locked";
-
 export type AgeGateTheme = "ambros" | "current";
 
 export interface AgeGateLink {
@@ -54,7 +51,7 @@ export const AMBROS_AGE_GATE_CONFIG: AgeGateConfig = {
   lockoutLinks: [
     { label: "Ambros Inc. Homepage", href: "/" },
     { label: "Careers", href: "/careers" },
-    { label: "Non-Alcoholic & Household Brands", href: "/brands" },
+    { label: "Ambros Brand Directory", href: "/brands" },
   ],
   theme: "ambros",
   appRootId: "app",

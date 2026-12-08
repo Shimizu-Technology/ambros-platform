@@ -17,8 +17,8 @@
     "./styles.css": "./src/styles.css"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "node scripts/generate-styles.mjs && tsc -p tsconfig.json",
+    "typecheck": "node scripts/generate-styles.mjs && tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "devDependencies": {

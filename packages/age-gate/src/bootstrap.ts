@@ -297,6 +297,10 @@ export function attachAgeGate(
       applyRestricted();
     } else {
       bindDom();
+      const monthInput = doc.getElementById("ag-month") as HTMLInputElement | null;
+      if (monthInput && typeof monthInput.focus === "function") {
+        monthInput.focus();
+      }
     }
   }
 
@@ -363,6 +367,7 @@ export function getBodyInlineScript(config: AgeGateConfig): string {
     `var g=d.getElementById("age-gate");if(!g||g.dataset.agAttached==="true")return;g.dataset.agAttached="true";`,
     `var f=g.querySelector("#ag-form"),m=g.querySelector("#ag-month"),dy=g.querySelector("#ag-day"),y=g.querySelector("#ag-year"),rm=g.querySelector("#ag-remember"),er=g.querySelector("#ag-error");`,
     `if(!f||!m||!dy||!y)return;`,
+    `if(!d.documentElement.dataset.age&&m.focus){m.focus()}`,
     `var sec=w.location&&w.location.protocol==="https:";`,
     `var ins=[m,dy,y];`,
     `function clr(){if(er)er.textContent="";for(var i=0;i<ins.length;i++)ins[i].removeAttribute("aria-invalid")}`,

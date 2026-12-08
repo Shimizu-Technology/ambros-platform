@@ -10,7 +10,6 @@ export {
   type AgeGateConfig,
   type AgeGateLink,
   type AgeGateState,
-  type AgeGateStatus,
   type AgeGateTheme,
 } from "./types.js";
 
@@ -46,7 +45,7 @@ export {
 
 export { isAgeVerified, onAgeGatePassed, type AnalyticsGuardOptions } from "./analytics-guard.js";
 
-export { AGE_GATE_STYLES } from "./styles.js";
+export { AGE_GATE_STYLES } from "./styles.generated.js";
 
 export { renderAgeGateMarkup, renderPreviewResetLink } from "./prerender.js";
 

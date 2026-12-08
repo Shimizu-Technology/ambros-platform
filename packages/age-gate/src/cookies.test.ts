@@ -60,6 +60,12 @@ describe("Host-only per-origin cookies & copy-version invalidation (Test #12)", 
     expect(parseAgeGateCookie("cg_age=v1.restricted", "cg_age", 1)).toBe("restricted");
   });
 
+  it("fails safe without throwing on malformed percent-encoded cookie values", () => {
+    expect(() => parseAgeGateCookie("cg_age=%E0%A4%A", "cg_age", 1)).not.toThrow();
+    expect(parseAgeGateCookie("cg_age=%E0%A4%A", "cg_age", 1)).toBe("pending");
+    expect(parseAgeGateCookie("other=%E0%A4%A; cg_age=v1.ok", "cg_age", 1)).toBe("ok");
+  });
+
   it("clears cookie without Domain= attribute", () => {
     const clear = buildClearAgeGateCookieHeader({ cookieName: "ambros_age", isSecure: true });
     expect(clear).toBe("ambros_age=; Path=/; Max-Age=0; SameSite=Lax; Secure");

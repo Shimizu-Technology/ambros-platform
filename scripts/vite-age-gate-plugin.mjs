@@ -71,7 +71,7 @@ export function createAgeGatePlugin({ config, gateIndexHtml = true, env = proces
         `<script>${headScript}</script>`,
       ].join("\n    ");
 
-      let output = html.replace("</head>", `    ${headInjection}\n  </head>`);
+      let output = html.replace(/<\/head>/i, `    ${headInjection}\n  </head>`);
 
       if (gateIndexHtml) {
         const gateMarkup = renderAgeGateMarkup(effectiveConfig);
@@ -85,14 +85,7 @@ export function createAgeGatePlugin({ config, gateIndexHtml = true, env = proces
 
         const bodyScript = getBodyInlineScript(effectiveConfig);
         const bodyScriptTag = `<script>${bodyScript}</script>`;
-        if (/<script\b[^>]*type=["']module["']/i.test(output)) {
-          output = output.replace(
-            /<script\b([^>]*type=["']module["'])/i,
-            `${bodyScriptTag}\n    <script$1`,
-          );
-        } else {
-          output = output.replace("</body>", `    ${bodyScriptTag}\n  </body>`);
-        }
+        output = output.replace(/<\/body>/i, `    ${bodyScriptTag}\n  </body>`);
       }
 
       return output;

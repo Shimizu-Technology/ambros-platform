@@ -25,12 +25,17 @@ export function computeScriptSha256(scriptContent: string): string {
   return `'sha256-${digest}'`;
 }
 
+export interface InlineScriptMatch {
+  body: string;
+  index: number;
+}
+
 /**
- * Extracts executable inline `<script>` bodies from an HTML document.
+ * Extracts executable inline `<script>` bodies with their character offsets.
  * Skips external scripts (`src=...`) and non-executable JSON/LD data blocks.
  */
-export function extractInlineScripts(html: string): string[] {
-  const scripts: string[] = [];
+export function extractInlineScriptsWithPositions(html: string): InlineScriptMatch[] {
+  const scripts: InlineScriptMatch[] = [];
   SCRIPT_TAG_REGEX.lastIndex = 0;
 
   let match: RegExpExecArray | null;
@@ -47,10 +52,18 @@ export function extractInlineScripts(html: string): string[] {
     if (scriptType && NON_EXECUTABLE_SCRIPT_TYPES.has(scriptType)) continue;
     if (body.length === 0) continue;
 
-    scripts.push(body);
+    scripts.push({ body, index: match.index });
   }
 
   return scripts;
+}
+
+/**
+ * Extracts executable inline `<script>` bodies from an HTML document.
+ * Skips external scripts (`src=...`) and non-executable JSON/LD data blocks.
+ */
+export function extractInlineScripts(html: string): string[] {
+  return extractInlineScriptsWithPositions(html).map((entry) => entry.body);
 }
 
 export function computeHtmlScriptHashes(html: string): string[] {
@@ -228,6 +241,44 @@ export function verifyBuildAgeGate(options: VerifyBuildAgeGateOptions): VerifyBu
       }
       if (/autocomplete=["'][^"']*bday/i.test(html)) {
         errors.push(`${label}: gated HTML ${relPath} must not use bday-* autocomplete tokens`);
+      }
+
+      const headMatch = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+      if (headMatch) {
+        const headScripts = extractInlineScripts(headMatch[1] ?? "");
+        if (headScripts.some((script) => script.includes("agAttached"))) {
+          errors.push(
+            `${label}: gated HTML ${relPath} placed body inline bootstrap <script> inside <head>`,
+          );
+        }
+      }
+
+      const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+      if (!bodyMatch) {
+        errors.push(`${label}: gated HTML ${relPath} missing <body> element`);
+      } else {
+        const bodyContent = bodyMatch[1] ?? "";
+        const gateMatch = bodyContent.match(/<div\b[^>]*\bid=["']age-gate["'][^>]*>/i);
+        const appMatch = bodyContent.match(/<div\b[^>]*\bid=["']app["'][^>]*>/i);
+        const bodyScripts = extractInlineScriptsWithPositions(bodyContent);
+        const bootstrapScript = bodyScripts.find((script) => script.body.includes("agAttached"));
+
+        if (!bootstrapScript) {
+          errors.push(
+            `${label}: gated HTML ${relPath} missing body inline bootstrap <script> inside <body>`,
+          );
+        } else if (
+          !gateMatch ||
+          gateMatch.index === undefined ||
+          !appMatch ||
+          appMatch.index === undefined ||
+          bootstrapScript.index <= gateMatch.index ||
+          bootstrapScript.index <= appMatch.index
+        ) {
+          errors.push(
+            `${label}: gated HTML ${relPath} body inline bootstrap <script> must appear inside <body> after both #age-gate and #app`,
+          );
+        }
       }
     }
   }

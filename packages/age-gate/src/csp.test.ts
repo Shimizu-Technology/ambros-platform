@@ -92,6 +92,51 @@ describe("Build-time CSP script hashes & production strip guards (Tests #13 & #1
     }
   });
 
+  it("B1/S1: fails verification if body inline bootstrap <script> lands in <head> or before #age-gate/#app", () => {
+    const headScript = getHeadInlineScript({
+      cookieName: CURRENT_AGE_GATE_CONFIG.cookieName,
+      copyVersion: CURRENT_AGE_GATE_CONFIG.copyVersion,
+    });
+    const bodyScript = getBodyInlineScript({ ...CURRENT_AGE_GATE_CONFIG, isPreview: false });
+    const gateMarkup = renderAgeGateMarkup(CURRENT_AGE_GATE_CONFIG);
+
+    const cases = [
+      {
+        name: "bootstrap in <head>",
+        html: `<!doctype html><html><head><script>${headScript}</script><script>${bodyScript}</script></head><body>${gateMarkup}<div id="app" inert><h1>Current GUAM</h1></div></body></html>`,
+      },
+      {
+        name: "bootstrap before #age-gate",
+        html: `<!doctype html><html><head><script>${headScript}</script></head><body><script>${bodyScript}</script>${gateMarkup}<div id="app" inert><h1>Current GUAM</h1></div></body></html>`,
+      },
+      {
+        name: "bootstrap before #app",
+        html: `<!doctype html><html><head><script>${headScript}</script></head><body>${gateMarkup}<script>${bodyScript}</script><div id="app" inert><h1>Current GUAM</h1></div></body></html>`,
+      },
+    ];
+
+    for (const testCase of cases) {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "age-gate-placement-"));
+      try {
+        const hashes = computeHtmlScriptHashes(testCase.html);
+        const csp = buildCspHeaderValue(hashes);
+        const headers = upsertHeadersCsp("/*\n  X-Content-Type-Options: nosniff\n", csp);
+        fs.writeFileSync(path.join(tmpDir, "index.html"), testCase.html, "utf8");
+        fs.writeFileSync(path.join(tmpDir, "_headers"), headers, "utf8");
+
+        const result = verifyBuildAgeGate({
+          distDir: tmpDir,
+          appName: testCase.name,
+          isProduction: true,
+          requireGatedHtml: true,
+        });
+        expect(result.ok).toBe(false);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    }
+  });
+
   it("Test #13: emits Reset age gate ONLY in preview mode and fails production check if leaked", () => {
     expect(renderPreviewResetLink(false)).toBe("");
     expect(renderPreviewResetLink(true)).toContain("Reset age gate");
