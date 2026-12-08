@@ -86,8 +86,8 @@ function writeUrlState(next: { tab: ActiveTab; category: string; q: string }): v
 function createEmptyBrandForm(defaultCategory: AdminBrandCategory | null): BrandFormState {
   const slug = defaultCategory?.slug ?? "non-alcoholic";
   const isTobacco = slug === "tobacco";
-  // Non-alcoholic & regulated categories default to age_gate_21 = true for compliance safety.
-  const defaultGate = defaultCategory?.regulated_category === true || slug === "non-alcoholic";
+  // All new brands default to age_gate_21 = true for compliance safety; unlocking requires Super Admin + audit reason.
+  const defaultGate = true;
 
   return {
     id: null,
@@ -185,15 +185,13 @@ function BrandEditorForm({
   const needsOverrideAuditReason =
     !isRegulated &&
     form.age_gate_21 === false &&
-    (mode === "create"
-      ? isNonAlcoholic
-      : form.originalAgeGate21 === true ||
-        (isNonAlcoholic && form.originalCategorySlug !== "non-alcoholic"));
+    (mode === "create" ||
+      form.originalAgeGate21 === true ||
+      (isNonAlcoholic && form.originalCategorySlug !== "non-alcoholic"));
 
   const canToggleGateOff =
     !isRegulated &&
     (canOverrideAgeGate ||
-      (mode === "create" && !isNonAlcoholic) ||
       (mode === "edit" &&
         form.originalAgeGate21 === false &&
         (!isNonAlcoholic || form.originalCategorySlug === "non-alcoholic")));
@@ -477,11 +475,14 @@ function BrandEditorForm({
                     Non-Alcoholic brands default to 21+ to protect NA beer extensions.{" "}
                     {canOverrideAgeGate
                       ? "As Super Admin, unlocking requires an audit reason logged to the immutable audit trail."
-                      : "Only a Super Admin can unlock Non-Alcoholic brands."}
+                      : "Only a Super Admin can unlock the 21+ gate."}
                   </span>
                 ) : (
                   <span className="block text-xs text-neutral-600">
-                    Open brands require open-corporate media with no alcohol/tobacco imagery.
+                    All new brands default to 21+ and require open-corporate media when unlocked.{" "}
+                    {canOverrideAgeGate
+                      ? "As Super Admin, unlocking requires an audit reason logged to the immutable audit trail."
+                      : "Only a Super Admin can unlock the 21+ gate."}
                   </span>
                 )}
               </span>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -10,25 +10,16 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
-  AGE_GATE_LOCKED_EVENT,
-  AGE_GATE_PASSED_EVENT,
-  AMBROS_AGE_GATE_CONFIG,
-  attachAgeGate,
-  readAgeGateCookie,
-  type AgeGateConfig,
-  type AgeGateState,
-} from "@ambros/age-gate";
-import {
   TOBACCO_STATUTORY_NOTICE,
-  ensureAgeGateStyles,
   fetchPublicBrandDetail,
   isSafeExternalHttpsUrl,
   upsertMetaTag,
   type PublicBrandDetailResponse,
 } from "../lib/brands";
 import type { PublicSiteSettings } from "../lib/siteSettings";
+import { useAgeGate } from "../lib/useAgeGate";
 
-const IS_PREVIEW = typeof __AGE_GATE_PREVIEW__ !== "undefined" && __AGE_GATE_PREVIEW__;
+const BRAND_DETAIL_LOCKOUT_LINKS = [{ label: "Return to Brand Portfolio", href: "/brands" }];
 
 export interface BrandDetailPageProps {
   siteSettings: PublicSiteSettings;
@@ -48,17 +39,6 @@ export function BrandDetailPage({
   const params = useParams<{ slug?: string; slugOrCategory?: string }>();
   const slug = (slugOverride ?? params.slug ?? params.slugOrCategory ?? "").trim().toLowerCase();
 
-  const gateConfig = useMemo<AgeGateConfig>(
-    () => ({
-      ...AMBROS_AGE_GATE_CONFIG,
-      copyVersion: siteSettings.age_gate_copy_version,
-      isPreview: IS_PREVIEW,
-      subtitle: "You must be 21 or older to view this regulated brand.",
-      lockoutLinks: [{ label: "Return to Brand Portfolio", href: "/brands" }],
-    }),
-    [siteSettings.age_gate_copy_version],
-  );
-
   const [detail, setDetail] = useState<PublicBrandDetailResponse | null>(
     initialBrandDetail ?? null,
   );
@@ -66,11 +46,6 @@ export function BrandDetailPage({
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
-  const [ageGateState, setAgeGateState] = useState<AgeGateState>(() =>
-    typeof document !== "undefined"
-      ? readAgeGateCookie(gateConfig.cookieName, gateConfig.copyVersion, document)
-      : "pending",
-  );
 
   useEffect(() => {
     if (initialBrandDetail) {
@@ -116,6 +91,12 @@ export function BrandDetailPage({
   // Compliance invariant (un-prerendered route safety):
   // MUST start gated while loading until API confirms age_gate_21 === false (or 404/error).
   const requiresAgeGate = loading || detail?.brand.age_gate_21 === true;
+  const { ageGateState } = useAgeGate({
+    active: requiresAgeGate,
+    copyVersion: siteSettings.age_gate_copy_version,
+    subtitle: "You must be 21 or older to view this regulated brand.",
+    lockoutLinks: BRAND_DETAIL_LOCKOUT_LINKS,
+  });
   const isBlockedByGate = requiresAgeGate && ageGateState !== "ok";
 
   // Update document title & OG metadata and restore previous values cleanly on unmount
@@ -162,54 +143,6 @@ export function BrandDetailPage({
       restoreOgImg();
     };
   }, [detail]);
-
-  // Mount/unmount shared @ambros/age-gate overlay + #app inert
-  useEffect(() => {
-    if (typeof document === "undefined" || typeof window === "undefined") return;
-    const appRootId = gateConfig.appRootId ?? "app";
-    const clearGateDom = () => {
-      const existingGate = document.getElementById("age-gate");
-      if (existingGate) existingGate.remove();
-      const appRoot = document.getElementById(appRootId);
-      if (appRoot) appRoot.removeAttribute("inert");
-    };
-
-    const currentCookieState = readAgeGateCookie(
-      gateConfig.cookieName,
-      gateConfig.copyVersion,
-      document,
-    );
-    if (currentCookieState !== ageGateState) {
-      setAgeGateState(currentCookieState);
-    }
-
-    if (!requiresAgeGate || currentCookieState === "ok") {
-      clearGateDom();
-      return;
-    }
-
-    ensureAgeGateStyles();
-    const controller = attachAgeGate(gateConfig);
-    controller.open();
-
-    const onPassed = () => {
-      setAgeGateState("ok");
-      clearGateDom();
-    };
-    const onLocked = () => {
-      setAgeGateState("restricted");
-    };
-
-    window.addEventListener(AGE_GATE_PASSED_EVENT, onPassed);
-    window.addEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
-
-    return () => {
-      window.removeEventListener(AGE_GATE_PASSED_EVENT, onPassed);
-      window.removeEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
-      controller.destroy();
-      clearGateDom();
-    };
-  }, [requiresAgeGate, ageGateState, gateConfig]);
 
   if (isBlockedByGate) {
     return (
@@ -310,7 +243,7 @@ export function BrandDetailPage({
               <span>Tobacco Division (Corporate 21+)</span>
             </Link>
             <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,4rem)] font-bold uppercase leading-[0.94] text-white">
-              {brand.supplier_name || brand.name}
+              {brand.corporate_name || brand.supplier_name || brand.name}
             </h1>
           </div>
         </section>

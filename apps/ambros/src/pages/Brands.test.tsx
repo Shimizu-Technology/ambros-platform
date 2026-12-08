@@ -128,8 +128,9 @@ const SAMPLE_BRANDS: PublicBrandItem[] = [
   },
   {
     id: 104,
-    slug: "synthetic-tobacco-mfr-01",
+    slug: null,
     name: "Synthetic Tobacco Manufacturer Group",
+    corporate_name: "Synthetic Tobacco Manufacturer Group",
     supplier_name: "Synthetic Tobacco Manufacturer Group",
     category_slug: "tobacco",
     category_name: "Tobacco (Corporate 21+)",

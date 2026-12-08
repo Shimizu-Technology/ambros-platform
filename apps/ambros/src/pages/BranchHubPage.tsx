@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -13,16 +13,7 @@ import {
   Phone,
   ShieldCheck,
 } from "lucide-react";
-import {
-  AGE_GATE_LOCKED_EVENT,
-  AGE_GATE_PASSED_EVENT,
-  AMBROS_AGE_GATE_CONFIG,
-  attachAgeGate,
-  readAgeGateCookie,
-  type AgeGateConfig,
-  type AgeGateState,
-} from "@ambros/age-gate";
-import { ensureAgeGateStyles, fetchPublicBrands, type PublicBrandItem } from "../lib/brands";
+import { fetchPublicBrands, type PublicBrandItem } from "../lib/brands";
 import {
   BRANCH_HOURS_UNAVAILABLE_MESSAGE,
   OCEANIA_HUB_LINKS,
@@ -34,8 +25,11 @@ import {
   type PublicBranch,
 } from "../lib/oceania";
 import { DEFAULT_SITE_SETTINGS, type PublicSiteSettings } from "../lib/siteSettings";
+import { useAgeGate } from "../lib/useAgeGate";
 
-const IS_PREVIEW = typeof __AGE_GATE_PREVIEW__ !== "undefined" && __AGE_GATE_PREVIEW__;
+const BRANCH_HUB_LOCKOUT_LINKS = [
+  { label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" },
+];
 
 interface BranchHubPageProps {
   siteSettings?: PublicSiteSettings;
@@ -110,79 +104,23 @@ export function BranchHubPage({
   const [brandsError, setBrandsError] = useState<string | null>(null);
   const [brandsAttempt, setBrandsAttempt] = useState(0);
 
-  const gateConfig = useMemo<AgeGateConfig>(
-    () => ({
-      ...AMBROS_AGE_GATE_CONFIG,
-      copyVersion: siteSettings.age_gate_copy_version,
-      isPreview: IS_PREVIEW,
-      subtitle: "You must be 21 or older to view regulated alcohol brands.",
-      lockoutLinks: [{ label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" }],
-    }),
-    [siteSettings.age_gate_copy_version],
-  );
-  const [ageGateState, setAgeGateState] = useState<AgeGateState>(() =>
-    typeof document !== "undefined"
-      ? readAgeGateCookie(gateConfig.cookieName, gateConfig.copyVersion, document)
-      : "pending",
-  );
   const [pendingGateBrandSlug, setPendingGateBrandSlug] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (typeof document === "undefined" || typeof window === "undefined") return;
-    const appRootId = gateConfig.appRootId ?? "app";
-    const clearGateDom = () => {
-      const existingGate = document.getElementById("age-gate");
-      if (existingGate) existingGate.remove();
-      const appRoot = document.getElementById(appRootId);
-      if (appRoot) appRoot.removeAttribute("inert");
-    };
-
-    const cookieState = readAgeGateCookie(gateConfig.cookieName, gateConfig.copyVersion, document);
-    if (cookieState !== ageGateState) {
-      setAgeGateState(cookieState);
-    }
-
-    if (!pendingGateBrandSlug) {
-      clearGateDom();
-      return;
-    }
-
-    if (cookieState === "ok") {
-      const targetSlug = pendingGateBrandSlug;
-      setPendingGateBrandSlug(null);
-      clearGateDom();
-      navigate(`/brands/${targetSlug}`);
-      return;
-    }
-
-    ensureAgeGateStyles();
-    const controller = attachAgeGate(gateConfig);
-    controller.open();
-
-    const onPassed = () => {
-      setAgeGateState("ok");
-      clearGateDom();
-      const targetSlug = pendingGateBrandSlug;
-      setPendingGateBrandSlug(null);
-      if (targetSlug) {
+  const { ageGateState } = useAgeGate({
+    active: pendingGateBrandSlug !== null,
+    copyVersion: siteSettings.age_gate_copy_version,
+    subtitle: "You must be 21 or older to view regulated alcohol brands.",
+    lockoutLinks: BRANCH_HUB_LOCKOUT_LINKS,
+    onPassed: () => {
+      if (pendingGateBrandSlug) {
+        const targetSlug = pendingGateBrandSlug;
+        setPendingGateBrandSlug(null);
         navigate(`/brands/${targetSlug}`);
       }
-    };
-    const onLocked = () => {
-      setAgeGateState("restricted");
+    },
+    onLocked: () => {
       setPendingGateBrandSlug(null);
-    };
-
-    window.addEventListener(AGE_GATE_PASSED_EVENT, onPassed);
-    window.addEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
-
-    return () => {
-      window.removeEventListener(AGE_GATE_PASSED_EVENT, onPassed);
-      window.removeEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
-      controller.destroy();
-      clearGateDom();
-    };
-  }, [pendingGateBrandSlug, ageGateState, gateConfig, navigate]);
+    },
+  });
 
   useEffect(() => {
     if (initialBrands) {
@@ -624,8 +562,8 @@ export function BranchHubPage({
                   if (isGatedUnverified) {
                     return (
                       <div
-                        key={brand.slug}
-                        data-testid={`branch-brand-gated-${brand.slug}`}
+                        key={brand.slug ?? brand.id}
+                        data-testid={`branch-brand-gated-${brand.slug ?? brand.id}`}
                         className="flex flex-col justify-between rounded-[2px] border border-[#121212]/20 bg-[#f6f5f2] p-4 space-y-3"
                       >
                         <div className="space-y-1">
@@ -644,7 +582,9 @@ export function BranchHubPage({
                         </div>
                         <button
                           type="button"
-                          onClick={() => setPendingGateBrandSlug(brand.slug)}
+                          onClick={() => {
+                            if (brand.slug) setPendingGateBrandSlug(brand.slug);
+                          }}
                           className="ambros-btn ambros-btn--line h-[38px] w-full justify-between px-3 text-[13px]"
                         >
                           <span>21+ — Verify age to view</span>
@@ -656,9 +596,9 @@ export function BranchHubPage({
 
                   return (
                     <Link
-                      key={brand.slug}
-                      to={`/brands/${brand.slug}`}
-                      data-testid={`branch-brand-open-${brand.slug}`}
+                      key={brand.slug ?? brand.id}
+                      to={brand.slug ? `/brands/${brand.slug}` : "/brands"}
+                      data-testid={`branch-brand-open-${brand.slug ?? brand.id}`}
                       className="flex flex-col justify-between rounded-[2px] border border-[#e4e2dd] bg-white p-4 text-[#121212] no-underline hover:border-[#121212] space-y-3"
                     >
                       <div className="space-y-1">

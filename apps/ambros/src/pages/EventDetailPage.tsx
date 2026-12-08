@@ -1,33 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, Calendar, FileText, MapPin, ShieldCheck } from "lucide-react";
-import {
-  AGE_GATE_LOCKED_EVENT,
-  AGE_GATE_PASSED_EVENT,
-  AGE_GATE_STYLES,
-  AMBROS_AGE_GATE_CONFIG,
-  attachAgeGate,
-  readAgeGateCookie,
-  type AgeGateConfig,
-  type AgeGateState,
-} from "@ambros/age-gate";
 import {
   fetchPublicEventDetail,
   formatEventSchedule,
   type PublicEventDetailResponse,
 } from "../lib/communityEvents";
 import type { PublicSiteSettings } from "../lib/siteSettings";
+import { useAgeGate } from "../lib/useAgeGate";
 
-const IS_PREVIEW = typeof __AGE_GATE_PREVIEW__ !== "undefined" && __AGE_GATE_PREVIEW__;
-
-function ensureAgeGateStyles(): void {
-  if (typeof document === "undefined") return;
-  if (document.getElementById("ambros-age-gate-styles")) return;
-  const style = document.createElement("style");
-  style.id = "ambros-age-gate-styles";
-  style.textContent = AGE_GATE_STYLES;
-  document.head.appendChild(style);
-}
+const EVENT_LOCKOUT_LINKS = [{ label: "Return to Ambros Events", href: "/events" }];
 
 function upsertMetaTag(
   selector: string,
@@ -73,28 +55,12 @@ export function EventDetailPage({
 }: EventDetailPageProps) {
   const { slug = "" } = useParams<{ slug: string }>();
 
-  const gateConfig = useMemo<AgeGateConfig>(
-    () => ({
-      ...AMBROS_AGE_GATE_CONFIG,
-      copyVersion: siteSettings.age_gate_copy_version,
-      isPreview: IS_PREVIEW,
-      subtitle: "You must be 21 or older to view this 21+ event.",
-      lockoutLinks: [{ label: "Return to Ambros Events", href: "/events" }],
-    }),
-    [siteSettings.age_gate_copy_version],
-  );
-
   const [detail, setDetail] = useState<PublicEventDetailResponse | null>(
     initialEventDetail ?? null,
   );
   const [loading, setLoading] = useState(!initialEventDetail);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [ageGateState, setAgeGateState] = useState<AgeGateState>(() =>
-    typeof document !== "undefined"
-      ? readAgeGateCookie(gateConfig.cookieName, gateConfig.copyVersion, document)
-      : "pending",
-  );
 
   useEffect(() => {
     if (initialEventDetail) {
@@ -136,6 +102,12 @@ export function EventDetailPage({
   // Compliance invariant: start gated while loading before API confirms age_gate_21: false,
   // and remain gated whenever event.age_gate_21 === true.
   const requiresAgeGate = loading || detail?.event.age_gate_21 === true;
+  const { ageGateState } = useAgeGate({
+    active: requiresAgeGate,
+    copyVersion: siteSettings.age_gate_copy_version,
+    subtitle: "You must be 21 or older to view this 21+ event.",
+    lockoutLinks: EVENT_LOCKOUT_LINKS,
+  });
   const isBlockedByGate = requiresAgeGate && ageGateState !== "ok";
 
   // Update document metadata (including "21+ · Enjoy responsibly" OG metadata for 21+ events)
@@ -170,57 +142,6 @@ export function EventDetailPage({
       restoreOgDescription();
     };
   }, [detail]);
-
-  // Mount/unmount shared @ambros/age-gate opaque overlay when blocked and mark #app inert
-  useEffect(() => {
-    if (typeof document === "undefined" || typeof window === "undefined") return;
-
-    const appRootId = gateConfig.appRootId ?? "app";
-    const clearGateDom = () => {
-      const existingGate = document.getElementById("age-gate");
-      if (existingGate) existingGate.remove();
-      const appRoot = document.getElementById(appRootId);
-      if (appRoot) appRoot.removeAttribute("inert");
-    };
-
-    const currentCookieState = readAgeGateCookie(
-      gateConfig.cookieName,
-      gateConfig.copyVersion,
-      document,
-    );
-    if (currentCookieState !== ageGateState) {
-      setAgeGateState(currentCookieState);
-    }
-
-    if (!requiresAgeGate || currentCookieState === "ok") {
-      clearGateDom();
-      return;
-    }
-
-    ensureAgeGateStyles();
-
-    const controller = attachAgeGate(gateConfig);
-    controller.open();
-
-    const onPassed = () => {
-      setAgeGateState("ok");
-      clearGateDom();
-    };
-
-    const onLocked = () => {
-      setAgeGateState("restricted");
-    };
-
-    window.addEventListener(AGE_GATE_PASSED_EVENT, onPassed);
-    window.addEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
-
-    return () => {
-      window.removeEventListener(AGE_GATE_PASSED_EVENT, onPassed);
-      window.removeEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
-      controller.destroy();
-      clearGateDom();
-    };
-  }, [requiresAgeGate, ageGateState, gateConfig]);
 
   // While gated (either loading before API confirms age_gate_21:false, or confirmed 21+ before pass),
   // render ZERO event details and ZERO alcohol imagery.

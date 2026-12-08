@@ -433,6 +433,118 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
             as: :json
       expect(response).to have_http_status(:forbidden)
     end
+
+    it "consistently enforces super_admin + >=10-char audit reason when creating or updating sweets-snacks and specialty-other with age_gate_21=false" do
+      [ snacks_cat, specialty_cat ].each do |cat|
+        # Marketing cannot create with age_gate_21: false -> 403
+        post "/api/v1/admin/brands",
+             params: {
+               brand: {
+                 brand_category_id: cat.id,
+                 slug: "marketing-open-#{cat.slug}",
+                 name: "Marketing Open #{cat.slug}",
+                 age_gate_21: false
+               },
+               age_gate_override_reason: "Marketing attempting to bypass super_admin check"
+             },
+             headers: marketing_headers,
+             as: :json
+        expect(response).to have_http_status(:forbidden)
+        expect(response.parsed_body["code"]).to eq("age_gate_override_forbidden")
+
+        # Super admin cannot create with age_gate_21: false without >=10 char reason -> 422
+        post "/api/v1/admin/brands",
+             params: {
+               brand: {
+                 brand_category_id: cat.id,
+                 slug: "sa-short-reason-#{cat.slug}",
+                 name: "SA Short Reason #{cat.slug}",
+                 age_gate_21: false
+               },
+               age_gate_override_reason: "short"
+             },
+             headers: sa_headers,
+             as: :json
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["code"]).to eq("age_gate_override_reason_required")
+
+        # Super admin WITH >=10 char reason succeeds and records audit_logs metadata
+        create_reason = "Verified non-regulated #{cat.slug} product with zero alcohol branding"
+        post "/api/v1/admin/brands",
+             params: {
+               brand: {
+                 brand_category_id: cat.id,
+                 slug: "sa-open-#{cat.slug}",
+                 name: "SA Open #{cat.slug}",
+                 age_gate_21: false
+               },
+               age_gate_override_reason: create_reason
+             },
+             headers: sa_headers,
+             as: :json
+        expect(response).to have_http_status(:created)
+        created_id = response.parsed_body.dig("brand", "id")
+        expect(response.parsed_body.dig("brand", "age_gate_21")).to be(false)
+
+        create_audit = AuditLog.where(action: "brand.created", target_type: "Brand", target_id: created_id.to_s).order(:id).last
+        expect(create_audit.metadata_json["age_gate_override_reason"]).to eq(create_reason)
+
+        # Marketing can create with default age_gate_21=true, then cannot unlock on update (403)
+        post "/api/v1/admin/brands",
+             params: {
+               brand: {
+                 brand_category_id: cat.id,
+                 slug: "default-gated-#{cat.slug}",
+                 name: "Default Gated #{cat.slug}"
+               }
+             },
+             headers: marketing_headers,
+             as: :json
+        expect(response).to have_http_status(:created)
+        gated_id = response.parsed_body.dig("brand", "id")
+        expect(response.parsed_body.dig("brand", "age_gate_21")).to be(true)
+
+        patch "/api/v1/admin/brands/#{gated_id}",
+              params: {
+                brand: { age_gate_21: false },
+                age_gate_override_reason: "Marketing trying to unlock #{cat.slug}"
+              },
+              headers: marketing_headers,
+              as: :json
+        expect(response).to have_http_status(:forbidden)
+
+        update_reason = "Super admin approved open listing for #{cat.slug} brand"
+        patch "/api/v1/admin/brands/#{gated_id}",
+              params: {
+                brand: { age_gate_21: false },
+                age_gate_override_reason: update_reason
+              },
+              headers: sa_headers,
+              as: :json
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.dig("brand", "age_gate_21")).to be(false)
+
+        update_audit = AuditLog.where(action: "brand.updated", target_type: "Brand", target_id: gated_id.to_s).order(:id).last
+        expect(update_audit.metadata_json["age_gate_override_reason"]).to eq(update_reason)
+      end
+    end
+
+    it "rejects all 7 reserved division slugs on brands.slug (422)" do
+      BrandCategory::SLUGS.each do |reserved_slug|
+        post "/api/v1/admin/brands",
+             params: {
+               brand: {
+                 brand_category_id: snacks_cat.id,
+                 slug: reserved_slug,
+                 name: "Reserved #{reserved_slug}"
+               }
+             },
+             headers: sa_headers,
+             as: :json
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body.dig("details", "slug")).to be_present
+      end
+    end
   end
 
   describe "Admin brand_categories update & seed idempotency" do
@@ -462,8 +574,10 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       Brand.create!(
         brand_category: tobacco_cat,
         slug: "spec-tobacco-corp-01",
-        name: "Spec Tobacco Corporate Group",
+        name: "Spec Tobacco Product Name That Must Not Leak",
         supplier_name: "Spec Tobacco Corporate Group",
+        summary: "Internal note that must never serialize publicly.",
+        new_until: Date.new(2026, 12, 31),
         age_gate_21: true,
         is_tobacco_corporate_only: true,
         territory_slugs: [ "guam-hq" ]
@@ -501,7 +615,7 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
     end
 
-    it "enforces brands_tobacco_corporate_compliance CHECK constraint at the PostgreSQL layer" do
+    it "enforces brands_tobacco_corporate_compliance, brand_categories CHECK, and enforce_brand_category_compliance trigger at the PostgreSQL layer" do
       expect do
         ActiveRecord::Base.transaction(requires_new: true) do
           ActiveRecord::Base.connection.execute(
@@ -512,10 +626,47 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
             ])
           )
         end
-      end.to raise_error(ActiveRecord::StatementInvalid, /brands_tobacco_corporate_compliance/)
+      end.to raise_error(ActiveRecord::StatementInvalid)
+
+      beer_brand = Brand.create!(
+        brand_category: beer_cat,
+        slug: "db-trigger-beer-brand",
+        name: "DB Trigger Beer Brand",
+        age_gate_21: true
+      )
+
+      expect do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          beer_brand.update_columns(age_gate_21: false)
+        end
+      end.to raise_error(ActiveRecord::StatementInvalid, /regulated category \(beer\) must have age_gate_21 = true/)
+
+      expect do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          tobacco_brand.update_columns(is_tobacco_corporate_only: false)
+        end
+      end.to raise_error(ActiveRecord::StatementInvalid, /tobacco brands must have is_tobacco_corporate_only = true/)
+
+      expect do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          beer_cat.update_columns(regulated_category: false)
+        end
+      end.to raise_error(ActiveRecord::StatementInvalid, /brand_categories_regulated_slugs_locked/)
+
+      expect do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          na_cat.update_columns(regulated_category: true)
+        end
+      end.to raise_error(ActiveRecord::StatementInvalid, /brand_categories_regulated_slugs_locked/)
+
+      # Defense-in-depth read check: effective_age_gate_21? stays true even if in-memory attribute is tampered
+      beer_brand.age_gate_21 = false
+      expect(beer_brand.effective_age_gate_21?).to be(true)
+      expect(beer_brand.og_metadata[:age_restricted]).to be(true)
+      expect(beer_brand.og_metadata[:og_image]).to be_nil
     end
 
-    it "excludes tobacco brands from public search (?q=...) even when include_tobacco=true, while serving corporate-only text on ?category=tobacco and /brands/:slug" do
+    it "excludes tobacco brands from public search (?q=...) even when include_tobacco=true, while serving corporate-name-only rows on ?category=tobacco and /brands/:slug" do
       get "/api/v1/public/brands", params: { q: "Spec Tobacco", include_tobacco: "true" }
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["brands"]).to eq([])
@@ -523,17 +674,29 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       get "/api/v1/public/brands", params: { category: "tobacco" }
       expect(response).to have_http_status(:ok)
       items = response.parsed_body["brands"]
-      expect(items.map { |b| b["slug"] }).to include("spec-tobacco-corp-01")
-      corp = items.find { |b| b["slug"] == "spec-tobacco-corp-01" }
+      corp = items.find { |b| b["id"] == tobacco_brand.id }
+      expect(corp).to be_present
+      expect(corp["corporate_name"]).to eq("Spec Tobacco Corporate Group")
+      expect(corp["name"]).to eq("Spec Tobacco Corporate Group")
+      expect(corp["slug"]).to be_nil
       expect(corp["is_tobacco_corporate_only"]).to be(true)
+      expect(corp["is_new_arrival"]).to be(false)
       expect(corp).not_to have_key("logo_media")
       expect(corp).not_to have_key("hero_media")
+      expect(corp).not_to have_key("summary")
+      expect(corp).not_to have_key("tasting_notes")
+      expect(corp).not_to have_key("external_url")
+      expect(corp).not_to have_key("new_until")
       expect(corp["statutory_notice"]).to include("11 GCA Ch. 6")
 
       get "/api/v1/public/brands/spec-tobacco-corp-01"
       expect(response).to have_http_status(:ok)
       body = response.parsed_body
+      expect(body.dig("brand", "corporate_name")).to eq("Spec Tobacco Corporate Group")
+      expect(body.dig("brand", "name")).to eq("Spec Tobacco Corporate Group")
+      expect(body.dig("brand", "slug")).to be_nil
       expect(body.dig("brand", "is_tobacco_corporate_only")).to be(true)
+      expect(body.dig("brand", "is_new_arrival")).to be(false)
       expect(body.dig("brand", "logo_media")).to be_nil
       expect(body.dig("brand", "hero_media")).to be_nil
       expect(body.dig("brand", "statutory_notice")).to include("11 GCA Ch. 6")
@@ -699,7 +862,8 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
                name: "HTTP URL Rejected",
                age_gate_21: false,
                external_url: "http://example.com"
-             }
+             },
+             age_gate_override_reason: "Confirmed standalone snack item for URL check"
            },
            headers: sa_headers,
            as: :json
@@ -733,7 +897,8 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
                name: "Prod Sample Blocked",
                age_gate_21: false,
                is_sample: true
-             }
+             },
+             age_gate_override_reason: "Confirmed standalone snack item for sample check"
            },
            headers: sa_headers,
            as: :json
@@ -747,7 +912,8 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
                name: "Prod Placeholder Blocked",
                age_gate_21: false,
                logo_media_asset_id: placeholder_open_media.id
-             }
+             },
+             age_gate_override_reason: "Confirmed standalone snack item for media check"
            },
            headers: sa_headers,
            as: :json

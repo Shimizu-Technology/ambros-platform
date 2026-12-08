@@ -10,6 +10,39 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 --
+-- Name: enforce_brand_category_compliance(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.enforce_brand_category_compliance() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  category_slug text;
+BEGIN
+  SELECT slug INTO category_slug
+  FROM brand_categories
+  WHERE id = NEW.brand_category_id;
+
+  IF category_slug IN ('beer', 'wine', 'liquor', 'tobacco') AND NEW.age_gate_21 IS DISTINCT FROM TRUE THEN
+    RAISE EXCEPTION 'brands in regulated category (%) must have age_gate_21 = true', category_slug
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF category_slug = 'tobacco' AND (
+    NEW.is_tobacco_corporate_only IS DISTINCT FROM TRUE OR
+    NEW.logo_media_asset_id IS NOT NULL OR
+    NEW.hero_media_asset_id IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'tobacco brands must have is_tobacco_corporate_only = true and no media assets'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: prevent_audit_logs_mutation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -226,8 +259,8 @@ CREATE TABLE public.brand_categories (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT brand_categories_non_negative_sort_order CHECK ((sort_order >= 0)),
-    CONSTRAINT brand_categories_regulated_slugs_locked CHECK ((((slug)::text <> ALL (ARRAY[('beer'::character varying)::text, ('wine'::character varying)::text, ('liquor'::character varying)::text, ('tobacco'::character varying)::text])) OR (regulated_category = true))),
-    CONSTRAINT brand_categories_valid_slug CHECK (((slug)::text = ANY (ARRAY[('beer'::character varying)::text, ('wine'::character varying)::text, ('liquor'::character varying)::text, ('non-alcoholic'::character varying)::text, ('sweets-snacks'::character varying)::text, ('tobacco'::character varying)::text, ('specialty-other'::character varying)::text])))
+    CONSTRAINT brand_categories_regulated_slugs_locked CHECK ((regulated_category = ((slug)::text = ANY ((ARRAY['beer'::character varying, 'wine'::character varying, 'liquor'::character varying, 'tobacco'::character varying])::text[])))),
+    CONSTRAINT brand_categories_valid_slug CHECK (((slug)::text = ANY ((ARRAY['beer'::character varying, 'wine'::character varying, 'liquor'::character varying, 'non-alcoholic'::character varying, 'sweets-snacks'::character varying, 'tobacco'::character varying, 'specialty-other'::character varying])::text[])))
 );
 
 
@@ -1310,6 +1343,13 @@ CREATE TRIGGER audit_logs_immutable_trigger BEFORE DELETE OR UPDATE ON public.au
 --
 
 CREATE TRIGGER audit_logs_no_truncate_trigger BEFORE TRUNCATE ON public.audit_logs FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_audit_logs_mutation();
+
+
+--
+-- Name: brands enforce_brand_category_compliance; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER enforce_brand_category_compliance BEFORE INSERT OR UPDATE ON public.brands FOR EACH ROW EXECUTE FUNCTION public.enforce_brand_category_compliance();
 
 
 --

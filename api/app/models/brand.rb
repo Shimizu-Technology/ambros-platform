@@ -14,7 +14,11 @@ class Brand < ApplicationRecord
   before_validation :normalize_fields
 
   validates :brand_category_id, presence: true
-  validates :slug, presence: true, uniqueness: true, format: { with: SLUG_FORMAT }
+  validates :slug,
+            presence: true,
+            uniqueness: true,
+            format: { with: SLUG_FORMAT },
+            exclusion: { in: BrandCategory::SLUGS, message: "cannot use a reserved division slug" }
   validates :name, presence: true
   validates :age_gate_21, inclusion: { in: [ true, false ] }
   validates :is_tobacco_corporate_only, inclusion: { in: [ true, false ] }
@@ -76,6 +80,10 @@ class Brand < ApplicationRecord
     brand_category&.tobacco? == true
   end
 
+  def effective_age_gate_21?
+    age_gate_21? || regulated_category? || tobacco_category?
+  end
+
   def og_metadata(mode: PlatformMode.current)
     if is_tobacco_corporate_only? || tobacco_category?
       corporate_name = supplier_name.presence || name
@@ -90,7 +98,7 @@ class Brand < ApplicationRecord
         og_image: nil,
         age_restricted: true
       }
-    elsif age_gate_21?
+    elsif effective_age_gate_21?
       title = "#{name} · Ambros Inc."
       description = "21+ · Enjoy responsibly. Brand details intended for adults 21+ only."
       {

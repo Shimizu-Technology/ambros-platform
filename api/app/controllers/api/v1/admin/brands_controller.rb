@@ -75,9 +75,12 @@ module Api
 
           brand = Brand.new(attrs)
           override_reason = extract_override_reason(raw_source)
-          needs_na_unlock = target_category&.slug == "non-alcoholic" && brand.age_gate_21 == false
+          unlocking_gate =
+            target_category.present? &&
+            !target_category.regulated? &&
+            brand.age_gate_21 == false
 
-          if needs_na_unlock
+          if unlocking_gate
             return unless authorize_age_gate_override!(override_reason)
           end
 
@@ -91,7 +94,7 @@ module Api
               is_tobacco_corporate_only: brand.is_tobacco_corporate_only,
               active: brand.active
             }
-            metadata[:age_gate_override_reason] = override_reason if needs_na_unlock
+            metadata[:age_gate_override_reason] = override_reason if unlocking_gate
 
             AuditLog.record!(
               actor: current_staff_user,

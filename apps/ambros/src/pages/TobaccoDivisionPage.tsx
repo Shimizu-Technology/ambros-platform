@@ -1,25 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ShieldAlert } from "lucide-react";
 import {
-  AGE_GATE_LOCKED_EVENT,
-  AGE_GATE_PASSED_EVENT,
-  AMBROS_AGE_GATE_CONFIG,
-  attachAgeGate,
-  readAgeGateCookie,
-  type AgeGateConfig,
-  type AgeGateState,
-} from "@ambros/age-gate";
-import {
   TOBACCO_STATUTORY_NOTICE,
-  ensureAgeGateStyles,
   fetchPublicBrands,
   upsertMetaTag,
   type PublicBrandItem,
 } from "../lib/brands";
 import type { PublicSiteSettings } from "../lib/siteSettings";
+import { useAgeGate } from "../lib/useAgeGate";
 
-const IS_PREVIEW = typeof __AGE_GATE_PREVIEW__ !== "undefined" && __AGE_GATE_PREVIEW__;
+const TOBACCO_LOCKOUT_LINKS = [{ label: "Return to Brand Portfolio", href: "/brands" }];
 
 export interface TobaccoDivisionPageProps {
   siteSettings: PublicSiteSettings;
@@ -34,23 +25,13 @@ export function TobaccoDivisionPage({
   skipRemoteFetch = false,
   initialManufacturers,
 }: TobaccoDivisionPageProps) {
-  const gateConfig = useMemo<AgeGateConfig>(
-    () => ({
-      ...AMBROS_AGE_GATE_CONFIG,
-      copyVersion: siteSettings.age_gate_copy_version,
-      isPreview: IS_PREVIEW,
-      subtitle:
-        "You must be 21 or older to view Ambros Inc. corporate tobacco manufacturer listings.",
-      lockoutLinks: [{ label: "Return to Brand Portfolio", href: "/brands" }],
-    }),
-    [siteSettings.age_gate_copy_version],
-  );
-
-  const [ageGateState, setAgeGateState] = useState<AgeGateState>(() =>
-    typeof document !== "undefined"
-      ? readAgeGateCookie(gateConfig.cookieName, gateConfig.copyVersion, document)
-      : "pending",
-  );
+  const { ageGateState } = useAgeGate({
+    active: true,
+    copyVersion: siteSettings.age_gate_copy_version,
+    subtitle:
+      "You must be 21 or older to view Ambros Inc. corporate tobacco manufacturer listings.",
+    lockoutLinks: TOBACCO_LOCKOUT_LINKS,
+  });
   const [manufacturers, setManufacturers] = useState<PublicBrandItem[]>(initialManufacturers ?? []);
   const [notice, setNotice] = useState<string>(TOBACCO_STATUTORY_NOTICE);
   const [loading, setLoading] = useState(!initialManufacturers && !skipRemoteFetch);
@@ -92,54 +73,6 @@ export function TobaccoDivisionPage({
       restoreOgImg();
     };
   }, []);
-
-  // Gate /brands/tobacco behind @ambros/age-gate opaque overlay + inert on #app
-  useEffect(() => {
-    if (typeof document === "undefined" || typeof window === "undefined") return;
-    const appRootId = gateConfig.appRootId ?? "app";
-    const clearGateDom = () => {
-      const existingGate = document.getElementById("age-gate");
-      if (existingGate) existingGate.remove();
-      const appRoot = document.getElementById(appRootId);
-      if (appRoot) appRoot.removeAttribute("inert");
-    };
-
-    const currentCookieState = readAgeGateCookie(
-      gateConfig.cookieName,
-      gateConfig.copyVersion,
-      document,
-    );
-    if (currentCookieState !== ageGateState) {
-      setAgeGateState(currentCookieState);
-    }
-
-    if (currentCookieState === "ok") {
-      clearGateDom();
-      return;
-    }
-
-    ensureAgeGateStyles();
-    const controller = attachAgeGate(gateConfig);
-    controller.open();
-
-    const onPassed = () => {
-      setAgeGateState("ok");
-      clearGateDom();
-    };
-    const onLocked = () => {
-      setAgeGateState("restricted");
-    };
-
-    window.addEventListener(AGE_GATE_PASSED_EVENT, onPassed);
-    window.addEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
-
-    return () => {
-      window.removeEventListener(AGE_GATE_PASSED_EVENT, onPassed);
-      window.removeEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
-      controller.destroy();
-      clearGateDom();
-    };
-  }, [ageGateState, gateConfig]);
 
   // Fetch corporate-only manufacturer names only after age verification passes
   useEffect(() => {
@@ -295,11 +228,11 @@ export function TobaccoDivisionPage({
             >
               {manufacturers.map((item) => (
                 <li
-                  key={item.slug}
+                  key={item.id}
                   className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
                 >
                   <span className="text-[16px] font-semibold text-[#121212]">
-                    {item.supplier_name || item.name}
+                    {item.corporate_name || item.supplier_name || item.name}
                   </span>
                   <span className="ambros-display rounded-[2px] bg-[#121212] px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-white">
                     Corporate Only · 21+

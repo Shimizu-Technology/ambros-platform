@@ -38,8 +38,10 @@ module Api
               "brands.name ILIKE :pat " \
               "OR COALESCE(brands.supplier_name, '') ILIKE :pat " \
               "OR COALESCE(brands.brand_family_id, '') ILIKE :pat " \
-              "OR (brands.age_gate_21 = false AND COALESCE(brands.summary, '') ILIKE :pat)",
-              pat: pattern
+              "OR (brands.age_gate_21 = false AND brand_categories.regulated_category = false " \
+              "AND brand_categories.slug NOT IN (:regulated_slugs) AND COALESCE(brands.summary, '') ILIKE :pat)",
+              pat: pattern,
+              regulated_slugs: BrandCategory::REGULATED_SLUGS
             )
           end
 
@@ -106,28 +108,44 @@ module Api
         private
 
         def serialize_public_list_item(brand, guam_today)
-          if brand.age_gate_21?
+          if brand.is_tobacco_corporate_only? || brand.tobacco_category?
+            corporate_name = brand.supplier_name.presence || brand.name
+            return {
+              id: brand.id,
+              slug: nil,
+              name: corporate_name,
+              corporate_name: corporate_name,
+              supplier_name: corporate_name,
+              category_slug: brand.brand_category.slug,
+              category_name: brand.brand_category.name,
+              age_gate_21: true,
+              is_tobacco_corporate_only: true,
+              statutory_notice: Brand::TOBACCO_STATUTORY_NOTICE,
+              is_new_arrival: false,
+              territory_slugs: brand.territory_slugs || [],
+              service_market_ids: brand.service_market_ids || [],
+              featured: brand.featured,
+              sort_order: brand.sort_order
+            }
+          end
+
+          if brand.effective_age_gate_21?
             # Critical Q5 invariant: omit logo_media, hero_media, summary, tasting_notes,
             # and external_url on open listing responses for any 21+ gated brand.
-            payload = {
+            return {
               id: brand.id,
               slug: brand.slug,
               name: brand.name,
               category_slug: brand.brand_category.slug,
               category_name: brand.brand_category.name,
               age_gate_21: true,
-              is_tobacco_corporate_only: brand.is_tobacco_corporate_only,
+              is_tobacco_corporate_only: false,
               territory_slugs: brand.territory_slugs || [],
               service_market_ids: brand.service_market_ids || [],
               is_new_arrival: brand.new_arrival?(today: guam_today),
               featured: brand.featured,
               sort_order: brand.sort_order
             }
-            if brand.is_tobacco_corporate_only?
-              payload[:supplier_name] = brand.supplier_name.presence || brand.name
-              payload[:statutory_notice] = Brand::TOBACCO_STATUTORY_NOTICE
-            end
-            return payload
           end
 
           {
@@ -156,11 +174,13 @@ module Api
 
         def serialize_public_detail(brand, guam_today)
           if brand.is_tobacco_corporate_only? || brand.tobacco_category?
+            corporate_name = brand.supplier_name.presence || brand.name
             return {
               id: brand.id,
-              slug: brand.slug,
-              name: brand.supplier_name.presence || brand.name,
-              supplier_name: brand.supplier_name.presence || brand.name,
+              slug: nil,
+              name: corporate_name,
+              corporate_name: corporate_name,
+              supplier_name: corporate_name,
               category_slug: brand.brand_category.slug,
               category_name: brand.brand_category.name,
               age_gate_21: true,
@@ -181,7 +201,8 @@ module Api
             }
           end
 
-          for_open_corporate = !brand.age_gate_21?
+          effective_age_gate = brand.effective_age_gate_21?
+          for_open_corporate = !effective_age_gate
           {
             id: brand.id,
             slug: brand.slug,
@@ -192,7 +213,7 @@ module Api
             category_name: brand.brand_category.name,
             summary: brand.summary,
             tasting_notes: brand.tasting_notes,
-            age_gate_21: brand.age_gate_21,
+            age_gate_21: effective_age_gate,
             is_tobacco_corporate_only: false,
             logo_media: brand.logo_media_asset&.public_payload(for_open_corporate: for_open_corporate),
             hero_media: brand.hero_media_asset&.public_payload(for_open_corporate: for_open_corporate),

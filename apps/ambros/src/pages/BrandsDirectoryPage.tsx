@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
@@ -14,17 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
-  AGE_GATE_LOCKED_EVENT,
-  AGE_GATE_PASSED_EVENT,
-  AMBROS_AGE_GATE_CONFIG,
-  attachAgeGate,
-  readAgeGateCookie,
-  type AgeGateConfig,
-  type AgeGateState,
-} from "@ambros/age-gate";
-import {
   REGULATED_DIVISION_SLUGS,
-  ensureAgeGateStyles,
   fetchPublicBrandCategories,
   fetchPublicBrands,
   isBrandDivisionSlug,
@@ -34,8 +24,11 @@ import {
 } from "../lib/brands";
 import { OCEANIA_HUB_LINKS } from "../lib/oceania";
 import type { PublicSiteSettings } from "../lib/siteSettings";
+import { useAgeGate } from "../lib/useAgeGate";
 
-const IS_PREVIEW = typeof __AGE_GATE_PREVIEW__ !== "undefined" && __AGE_GATE_PREVIEW__;
+const DIRECTORY_LOCKOUT_LINKS = [
+  { label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" },
+];
 
 const DIVISION_ICONS: Record<BrandDivisionSlug, LucideIcon> = {
   beer: Beer,
@@ -86,24 +79,7 @@ export function BrandsDirectoryPage({
     setSearchDraft(urlQuery);
   }, [urlQuery]);
 
-  const gateConfig = useMemo<AgeGateConfig>(
-    () => ({
-      ...AMBROS_AGE_GATE_CONFIG,
-      copyVersion: siteSettings.age_gate_copy_version,
-      isPreview: IS_PREVIEW,
-      subtitle: "You must be 21 or older to view regulated alcohol brands.",
-      lockoutLinks: [{ label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" }],
-    }),
-    [siteSettings.age_gate_copy_version],
-  );
-
-  const [ageGateState, setAgeGateState] = useState<AgeGateState>(() =>
-    typeof document !== "undefined"
-      ? readAgeGateCookie(gateConfig.cookieName, gateConfig.copyVersion, document)
-      : "pending",
-  );
   const [pendingGateBrandSlug, setPendingGateBrandSlug] = useState<string | null>(null);
-  const activeGateControllerRef = useRef<ReturnType<typeof attachAgeGate> | null>(null);
 
   const [categories, setCategories] = useState<PublicBrandCategory[]>(initialCategories ?? []);
   const [categoriesLoading, setCategoriesLoading] = useState(
@@ -121,67 +97,23 @@ export function BrandsDirectoryPage({
   // gate the division view behind #age-gate + inert until verified.
   const isRegulatedDivisionRoute =
     fixedCategory !== null && REGULATED_DIVISION_SLUGS.has(fixedCategory);
-  const needsDivisionGate = isRegulatedDivisionRoute && ageGateState !== "ok";
-  const isModalGateActive = needsDivisionGate || pendingGateBrandSlug !== null;
-
-  useEffect(() => {
-    if (typeof document === "undefined" || typeof window === "undefined") return;
-    const appRootId = gateConfig.appRootId ?? "app";
-    const clearGateDom = () => {
-      const existingGate = document.getElementById("age-gate");
-      if (existingGate) existingGate.remove();
-      const appRoot = document.getElementById(appRootId);
-      if (appRoot) appRoot.removeAttribute("inert");
-    };
-
-    const cookieState = readAgeGateCookie(gateConfig.cookieName, gateConfig.copyVersion, document);
-    if (cookieState !== ageGateState) {
-      setAgeGateState(cookieState);
-    }
-
-    if (!isModalGateActive || cookieState === "ok") {
-      if (cookieState === "ok" && pendingGateBrandSlug) {
-        const targetSlug = pendingGateBrandSlug;
-        setPendingGateBrandSlug(null);
-        clearGateDom();
-        navigate(`/brands/${targetSlug}`);
-        return;
-      }
-      clearGateDom();
-      return;
-    }
-
-    ensureAgeGateStyles();
-    const controller = attachAgeGate(gateConfig);
-    activeGateControllerRef.current = controller;
-    controller.open();
-
-    const onPassed = () => {
-      setAgeGateState("ok");
-      clearGateDom();
+  const { ageGateState, readCurrentCookieState } = useAgeGate({
+    active: isRegulatedDivisionRoute || pendingGateBrandSlug !== null,
+    copyVersion: siteSettings.age_gate_copy_version,
+    subtitle: "You must be 21 or older to view regulated alcohol brands.",
+    lockoutLinks: DIRECTORY_LOCKOUT_LINKS,
+    onPassed: () => {
       if (pendingGateBrandSlug) {
         const targetSlug = pendingGateBrandSlug;
         setPendingGateBrandSlug(null);
         navigate(`/brands/${targetSlug}`);
       }
-    };
-
-    const onLocked = () => {
-      setAgeGateState("restricted");
+    },
+    onLocked: () => {
       setPendingGateBrandSlug(null);
-    };
-
-    window.addEventListener(AGE_GATE_PASSED_EVENT, onPassed);
-    window.addEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
-
-    return () => {
-      window.removeEventListener(AGE_GATE_PASSED_EVENT, onPassed);
-      window.removeEventListener(AGE_GATE_LOCKED_EVENT, onLocked);
-      controller.destroy();
-      activeGateControllerRef.current = null;
-      clearGateDom();
-    };
-  }, [isModalGateActive, ageGateState, gateConfig, pendingGateBrandSlug, navigate]);
+    },
+  });
+  const needsDivisionGate = isRegulatedDivisionRoute && ageGateState !== "ok";
 
   // Load 7 divisions from API (zero hardcoded fallback arrays)
   useEffect(() => {
@@ -323,12 +255,8 @@ export function BrandsDirectoryPage({
   }
 
   function handleGatedBrandTap(brand: PublicBrandItem) {
-    const cookieState =
-      typeof document !== "undefined"
-        ? readAgeGateCookie(gateConfig.cookieName, gateConfig.copyVersion, document)
-        : ageGateState;
-    if (cookieState === "ok") {
-      setAgeGateState("ok");
+    if (!brand.slug) return;
+    if (readCurrentCookieState() === "ok") {
       navigate(`/brands/${brand.slug}`);
       return;
     }
@@ -743,8 +671,8 @@ export function BrandsDirectoryPage({
                   // Opens #age-gate in place ONLY on explicit tap/click.
                   return (
                     <article
-                      key={brand.slug}
-                      data-testid={`brand-card-gated-${brand.slug}`}
+                      key={brand.slug ?? brand.id}
+                      data-testid={`brand-card-gated-${brand.slug ?? brand.id}`}
                       className="flex flex-col justify-between rounded-[2px] border border-[#121212]/20 bg-[#f6f5f2] p-5 space-y-4"
                     >
                       <div className="space-y-2">
@@ -794,8 +722,8 @@ export function BrandsDirectoryPage({
                 // Open brand card (or already age-verified brand card)
                 return (
                   <article
-                    key={brand.slug}
-                    data-testid={`brand-card-${brand.slug}`}
+                    key={brand.slug ?? brand.id}
+                    data-testid={`brand-card-${brand.slug ?? brand.id}`}
                     className="flex flex-col justify-between overflow-hidden rounded-[2px] border border-[#121212]/15 bg-white"
                   >
                     {!brand.age_gate_21 && brand.logo_media?.url && (
@@ -852,13 +780,15 @@ export function BrandsDirectoryPage({
                       )}
 
                       <div className="mt-auto pt-2">
-                        <Link
-                          to={`/brands/${brand.slug}`}
-                          className="ambros-btn ambros-btn--line w-full justify-between text-[13.5px]"
-                        >
-                          <span>View Brand Details</span>
-                          <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        </Link>
+                        {brand.slug && (
+                          <Link
+                            to={`/brands/${brand.slug}`}
+                            className="ambros-btn ambros-btn--line w-full justify-between text-[13.5px]"
+                          >
+                            <span>View Brand Details</span>
+                            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          </Link>
+                        )}
                       </div>
                     </div>
                   </article>

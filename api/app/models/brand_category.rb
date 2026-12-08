@@ -1,5 +1,5 @@
 class BrandCategory < ApplicationRecord
-  ALLOWED_SLUGS = %w[
+  SLUGS = %w[
     beer
     wine
     liquor
@@ -8,6 +8,7 @@ class BrandCategory < ApplicationRecord
     tobacco
     specialty-other
   ].freeze
+  ALLOWED_SLUGS = SLUGS
 
   REGULATED_SLUGS = %w[beer wine liquor tobacco].freeze
   MAX_SORT_ORDER = 2_147_483_647
@@ -49,9 +50,12 @@ class BrandCategory < ApplicationRecord
   end
 
   def enforce_regulated_slug_lock
-    return unless REGULATED_SLUGS.include?(slug)
-    return if regulated_category?
+    return unless SLUGS.include?(slug)
 
-    errors.add(:regulated_category, "must remain true for regulated categories (#{REGULATED_SLUGS.join(', ')})")
+    if regulated? && !regulated_category?
+      errors.add(:regulated_category, "must remain true for regulated categories (#{REGULATED_SLUGS.join(', ')})")
+    elsif !regulated? && regulated_category?
+      errors.add(:regulated_category, "must remain false for non-regulated categories")
+    end
   end
 end

@@ -1,4 +1,3 @@
-import { AGE_GATE_STYLES } from "@ambros/age-gate";
 import { getPublicApiBaseUrl, type PublicMediaAsset } from "./siteSettings";
 
 export const BRAND_DIVISION_SLUGS = [
@@ -42,8 +41,9 @@ export interface PublicBrandCategory {
 
 export interface PublicBrandItem {
   id: number;
-  slug: string;
+  slug: string | null;
   name: string;
+  corporate_name?: string | null;
   supplier_name?: string | null;
   brand_family_id?: string | null;
   category_slug: BrandDivisionSlug;
@@ -115,15 +115,6 @@ export interface FetchBrandsFilters {
   serviceMarketId?: number | null;
   newArrivals?: boolean;
   includeTobacco?: boolean;
-}
-
-export function ensureAgeGateStyles(): void {
-  if (typeof document === "undefined") return;
-  if (document.getElementById("ambros-age-gate-styles")) return;
-  const style = document.createElement("style");
-  style.id = "ambros-age-gate-styles";
-  style.textContent = AGE_GATE_STYLES;
-  document.head.appendChild(style);
 }
 
 export function upsertMetaTag(

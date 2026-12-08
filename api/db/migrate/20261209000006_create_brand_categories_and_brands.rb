@@ -21,7 +21,7 @@ class CreateBrandCategoriesAndBrands < ActiveRecord::Migration[8.1]
                          "sort_order >= 0",
                          name: "brand_categories_non_negative_sort_order"
     add_check_constraint :brand_categories,
-                         "slug NOT IN ('beer', 'wine', 'liquor', 'tobacco') OR regulated_category = true",
+                         "regulated_category = (slug IN ('beer', 'wine', 'liquor', 'tobacco'))",
                          name: "brand_categories_regulated_slugs_locked"
 
     create_table :brands do |t|
@@ -65,5 +65,50 @@ class CreateBrandCategoriesAndBrands < ActiveRecord::Migration[8.1]
     add_check_constraint :brands,
                          "jsonb_typeof(service_market_ids) = 'array'",
                          name: "brands_service_market_ids_is_array"
+
+    reversible do |dir|
+      dir.up do
+        execute <<~SQL
+          CREATE OR REPLACE FUNCTION enforce_brand_category_compliance()
+          RETURNS trigger AS $$
+          DECLARE
+            category_slug text;
+          BEGIN
+            SELECT slug INTO category_slug
+            FROM brand_categories
+            WHERE id = NEW.brand_category_id;
+
+            IF category_slug IN ('beer', 'wine', 'liquor', 'tobacco') AND NEW.age_gate_21 IS DISTINCT FROM TRUE THEN
+              RAISE EXCEPTION 'brands in regulated category (%) must have age_gate_21 = true', category_slug
+                USING ERRCODE = '23514';
+            END IF;
+
+            IF category_slug = 'tobacco' AND (
+              NEW.is_tobacco_corporate_only IS DISTINCT FROM TRUE OR
+              NEW.logo_media_asset_id IS NOT NULL OR
+              NEW.hero_media_asset_id IS NOT NULL
+            ) THEN
+              RAISE EXCEPTION 'tobacco brands must have is_tobacco_corporate_only = true and no media assets'
+                USING ERRCODE = '23514';
+            END IF;
+
+            RETURN NEW;
+          END;
+          $$ LANGUAGE plpgsql;
+
+          CREATE TRIGGER enforce_brand_category_compliance
+          BEFORE INSERT OR UPDATE ON brands
+          FOR EACH ROW
+          EXECUTE FUNCTION enforce_brand_category_compliance();
+        SQL
+      end
+
+      dir.down do
+        execute <<~SQL
+          DROP TRIGGER IF EXISTS enforce_brand_category_compliance ON brands;
+          DROP FUNCTION IF EXISTS enforce_brand_category_compliance();
+        SQL
+      end
+    end
   end
 end
