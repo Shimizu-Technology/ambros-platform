@@ -1,12 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { AwardPlaque } from "../components/ArchivalMediaFrame";
 import { FounderStorySection } from "../components/FounderStorySection";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
-import {
-  fetchPublicHistoryMilestones,
-  type PublicHistoryMilestone,
-} from "../lib/historyMilestones";
-import type { PublicSiteSettings } from "../lib/siteSettings";
+import type { PublicHistoryMilestone } from "../lib/historyMilestones";
+import type { PublicMediaAsset, PublicSiteSettings } from "../lib/siteSettings";
 
 interface SubpageShellProps {
   eyebrow: string;
@@ -82,39 +79,31 @@ function SubpageShell({ eyebrow, title, summary, children }: SubpageShellProps) 
 export function AboutStubPage({
   apiBaseUrl,
   skipRemoteFetch,
+  initialMilestones,
   reducedMotionOverride,
 }: {
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
+  initialMilestones?: PublicHistoryMilestone[];
   reducedMotionOverride?: boolean;
 } = {}) {
-  const [milestones, setMilestones] = useState<PublicHistoryMilestone[] | undefined>(
-    skipRemoteFetch ? [] : undefined,
-  );
-
-  useEffect(() => {
-    if (skipRemoteFetch) return;
-    const controller = new AbortController();
-    let active = true;
-
-    void fetchPublicHistoryMilestones(apiBaseUrl, controller.signal).then((result) => {
-      if (active && result.ok) {
-        setMilestones(result.milestones);
-      }
-    });
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [apiBaseUrl, skipRemoteFetch]);
-
-  const founderMedia =
-    milestones?.find(
+  const [founderMedia, setFounderMedia] = useState<PublicMediaAsset | null>(() => {
+    const founderMilestone = initialMilestones?.find(
       (m) =>
         m.era_slug.toLowerCase().includes("1949") ||
         (m.media?.object_key ?? "").toLowerCase().includes("ambrosio"),
-    )?.media ?? null;
+    );
+    return founderMilestone?.media ?? null;
+  });
+
+  const handleMilestonesLoaded = useCallback((loaded: PublicHistoryMilestone[]) => {
+    const founderMilestone = loaded.find(
+      (m) =>
+        m.era_slug.toLowerCase().includes("1949") ||
+        (m.media?.object_key ?? "").toLowerCase().includes("ambrosio"),
+    );
+    setFounderMedia(founderMilestone?.media ?? null);
+  }, []);
 
   return (
     <div>
@@ -164,7 +153,8 @@ export function AboutStubPage({
           <HeritageRoadTimeline
             apiBaseUrl={apiBaseUrl}
             skipRemoteFetch={skipRemoteFetch}
-            initialMilestones={milestones}
+            initialMilestones={initialMilestones}
+            onMilestonesLoaded={handleMilestonesLoaded}
             reducedMotionOverride={reducedMotionOverride}
             headingLevel="h2"
           />

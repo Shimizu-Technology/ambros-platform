@@ -25,25 +25,28 @@ function getImpactPlateCopy(initiative: PublicCommunityInitiative): {
   eyebrow: string;
 } {
   const slug = initiative.slug.toLowerCase();
+  const rawMetric = initiative.metric_highlight?.trim() ?? "";
+  const metricTokens = rawMetric ? rawMetric.split(/\s+/) : [];
+  const cmsMetric = metricTokens[0] || "";
+  const cmsLabel = metricTokens.slice(1).join(" ").trim();
+
   if (slug.includes("water") || slug.includes("typhoon")) {
     return {
-      metric: "100,000+",
-      label: "Cans of emergency drinking water after Typhoon Mawar",
+      metric: cmsMetric || "100,000+",
+      label: cmsLabel || "Cans of emergency drinking water after Typhoon Mawar",
       eyebrow: "Typhoon Relief · Guam",
     };
   }
   if (slug.includes("veteran") || slug.includes("youth")) {
     return {
-      metric: "75+",
-      label: "Years of island community giving across Oceania",
+      metric: cmsMetric || "75+",
+      label: cmsLabel || "Years of island community giving across Oceania",
       eyebrow: "Island Heritage & Veterans",
     };
   }
-  const rawMetric = initiative.metric_highlight?.trim();
-  const metricTokens = rawMetric ? rawMetric.split(/\s+/) : [];
   return {
-    metric: metricTokens[0] || "EST. 1949",
-    label: metricTokens.slice(1).join(" ") || initiative.title,
+    metric: cmsMetric || "EST. 1949",
+    label: cmsLabel || initiative.title,
     eyebrow: "Island Stewardship",
   };
 }

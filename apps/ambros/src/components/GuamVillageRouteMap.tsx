@@ -130,13 +130,29 @@ export function resolveMilestoneMapTarget(
   ) {
     return { guamStops: ["tamuning"], oceaniaPills: [], guamProgressIndex: 2 };
   }
-  if (key.includes("1974") || key.includes("saipan") || key.includes("marpac")) {
+  if (
+    key.includes("1974") ||
+    key.includes("saipan") ||
+    key.includes("marpac") ||
+    key.includes("cnmi") ||
+    key.includes("tinian") ||
+    key.includes("rota")
+  ) {
     return { guamStops: [], oceaniaPills: ["saipan"], guamProgressIndex: 2 };
   }
   if (
+    key.includes("1977") ||
     key.includes("1982") ||
+    key.includes("1983") ||
+    key.includes("yap") ||
+    key.includes("pohnpei") ||
     key.includes("chuuk") ||
+    key.includes("kosrae") ||
+    key.includes("majuro") ||
+    key.includes("ebeye") ||
+    key.includes("marshall") ||
     key.includes("fsm") ||
+    key.includes("rmi") ||
     key.includes("micronesia")
   ) {
     return { guamStops: ["tamuning"], oceaniaPills: ["micronesia"], guamProgressIndex: 2 };
@@ -149,20 +165,45 @@ export function resolveMilestoneMapTarget(
   ) {
     return { guamStops: ["anigua"], oceaniaPills: [], guamProgressIndex: 3 };
   }
-  if (key.includes("1990") || key.includes("palau") || key.includes("koror")) {
+  if (
+    key.includes("1990") ||
+    key.includes("palau") ||
+    key.includes("koror") ||
+    key.includes("malakal") ||
+    key.includes("shimbros")
+  ) {
     return { guamStops: [], oceaniaPills: ["palau"], guamProgressIndex: 3 };
   }
   if (key.includes("2007") || key.includes("irecycle")) {
     return { guamStops: ["anigua"], oceaniaPills: [], guamProgressIndex: 3, islandWide: true };
   }
-  if (key.includes("2014") || key.includes("harmon") || key.includes("sopac")) {
-    return { guamStops: ["harmon"], oceaniaPills: ["american_samoa"], guamProgressIndex: 4 };
+  if (
+    key.includes("2014") ||
+    key.includes("harmon") ||
+    key.includes("sopac") ||
+    key.includes("samoa") ||
+    key.includes("pago") ||
+    key.includes("tafuna")
+  ) {
+    const hasHarmon = key.includes("harmon") || key.includes("2014");
+    const hasSamoa =
+      key.includes("2014") ||
+      key.includes("sopac") ||
+      key.includes("samoa") ||
+      key.includes("pago") ||
+      key.includes("tafuna");
+    return {
+      guamStops: hasHarmon ? ["harmon"] : [],
+      oceaniaPills: hasSamoa ? ["american_samoa"] : [],
+      guamProgressIndex: 4,
+    };
   }
   if (
     key.includes("2023") ||
     key.includes("2024") ||
     key.includes("mawar") ||
-    key.includes("75th")
+    key.includes("75th") ||
+    key.includes("all four")
   ) {
     return {
       guamStops: ["harmon"],
@@ -172,7 +213,7 @@ export function resolveMilestoneMapTarget(
     };
   }
 
-  return { guamStops: ["harmon"], oceaniaPills: [], guamProgressIndex: 4 };
+  return { guamStops: [], oceaniaPills: [], guamProgressIndex: -1 };
 }
 
 function findMilestoneIndexForVillage(
@@ -210,17 +251,25 @@ export function GuamVillageRouteMap({
     : null;
 
   // Individual curved sea-arc hops up to current Guam HQ era (eliminates straight X-crossing)
-  const completedHops = GUAM_VILLAGE_STOPS.slice(0, target.guamProgressIndex).map((fromStop, i) => {
-    const toStop = GUAM_VILLAGE_STOPS[i + 1]!;
-    return {
-      key: `${fromStop.key}-${toStop.key}`,
-      d: buildSeaArcPath(fromStop.cor, toStop.cor, i),
-      isLatest: i === target.guamProgressIndex - 1,
-    };
-  });
+  const completedHops = GUAM_VILLAGE_STOPS.slice(0, Math.max(0, target.guamProgressIndex)).map(
+    (fromStop, i) => {
+      const toStop = GUAM_VILLAGE_STOPS[i + 1]!;
+      return {
+        key: `${fromStop.key}-${toStop.key}`,
+        d: buildSeaArcPath(fromStop.cor, toStop.cor, i),
+        isLatest: i === target.guamProgressIndex - 1,
+      };
+    },
+  );
 
   return (
-    <div data-testid="guam-village-route-map" className="space-y-3">
+    <div
+      data-testid="guam-village-route-map"
+      data-active-guam-stop={activeGuamKey ?? "none"}
+      data-active-oceania={target.oceaniaPills.join(",") || "none"}
+      data-guam-progress-index={target.guamProgressIndex}
+      className="space-y-3"
+    >
       {/* Header metadata bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#9b9891] ambros-display">
         <span>Guam Villages &amp; Oceania Route</span>

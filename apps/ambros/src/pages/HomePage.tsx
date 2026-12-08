@@ -1,12 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, ShieldCheck } from "lucide-react";
 import type { PublicSiteSettings, PublicMediaAsset } from "../lib/siteSettings";
 import type { PublicEventItem } from "../lib/communityEvents";
-import {
-  fetchPublicHistoryMilestones,
-  type PublicHistoryMilestone,
-} from "../lib/historyMilestones";
+import type { PublicHistoryMilestone } from "../lib/historyMilestones";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
 import { FounderStorySection } from "../components/FounderStorySection";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
@@ -129,35 +126,23 @@ export function HomePage({
   reducedMotionOverride,
 }: HomePageProps) {
   const [founderMedia, setFounderMedia] = useState<PublicMediaAsset | null>(() => {
-    const founderMilestone = initialMilestones?.find((m) =>
-      m.era_slug.toLowerCase().includes("1949"),
+    const founderMilestone = initialMilestones?.find(
+      (m) =>
+        m.era_slug.toLowerCase().includes("1949") ||
+        (m.media?.object_key ?? "").toLowerCase().includes("ambrosio"),
     );
     return founderMilestone?.media ?? null;
   });
 
-  // Extract Ambrosio's archival portrait from the public milestones API when hydrated live
-  useEffect(() => {
-    if (skipRemoteFetch || initialMilestones !== undefined) return;
-    const controller = new AbortController();
-    let active = true;
-
-    void fetchPublicHistoryMilestones(apiBaseUrl, controller.signal).then((result) => {
-      if (!active || !result.ok) return;
-      const founderMilestone = result.milestones.find(
-        (m) =>
-          m.era_slug.toLowerCase().includes("1949") ||
-          (m.media?.object_key ?? "").toLowerCase().includes("ambrosio"),
-      );
-      if (founderMilestone?.media?.url) {
-        setFounderMedia(founderMilestone.media);
-      }
-    });
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [apiBaseUrl, skipRemoteFetch, initialMilestones]);
+  // Extract Ambrosio's archival portrait from HeritageRoadTimeline's single milestones fetch
+  const handleMilestonesLoaded = useCallback((loaded: PublicHistoryMilestone[]) => {
+    const founderMilestone = loaded.find(
+      (m) =>
+        m.era_slug.toLowerCase().includes("1949") ||
+        (m.media?.object_key ?? "").toLowerCase().includes("ambrosio"),
+    );
+    setFounderMedia(founderMilestone?.media ?? null);
+  }, []);
 
   return (
     <div>
@@ -239,6 +224,7 @@ export function HomePage({
             apiBaseUrl={apiBaseUrl}
             skipRemoteFetch={skipRemoteFetch}
             initialMilestones={initialMilestones}
+            onMilestonesLoaded={handleMilestonesLoaded}
             reducedMotionOverride={reducedMotionOverride}
             headingLevel="h2"
           />

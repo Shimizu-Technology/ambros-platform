@@ -118,8 +118,8 @@ function CurrentGuamExternalRedirect({ overrideUrl }: { overrideUrl?: string | n
   }, [target.href]);
 
   return (
-    <div className="ambros-wrap py-16 text-center space-y-4">
-      <p className="m-0 text-[16px] text-[#5f5c57]">
+    <div className="ambros-wrap flex flex-col items-center gap-4 py-16 text-center">
+      <p className="text-[16px] text-[#5f5c57]">
         Redirecting to the standalone Current Guam (21+) experience…
       </p>
       <a href={target.href} target="_blank" rel="noopener noreferrer" className="ambros-btn">

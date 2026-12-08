@@ -12,6 +12,7 @@ interface HeritageRoadTimelineProps {
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialMilestones?: PublicHistoryMilestone[];
+  onMilestonesLoaded?: (milestones: PublicHistoryMilestone[]) => void;
   reducedMotionOverride?: boolean;
   headingLevel?: "h2" | "h3";
   eyebrow?: string;
@@ -240,6 +241,7 @@ export function HeritageRoadTimeline({
   apiBaseUrl,
   skipRemoteFetch = false,
   initialMilestones,
+  onMilestonesLoaded,
   reducedMotionOverride,
   headingLevel = "h2",
   eyebrow = "Our route · 1949 → today",
@@ -258,6 +260,8 @@ export function HeritageRoadTimeline({
     () => reducedMotionOverride ?? detectReducedMotion(),
   );
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const onMilestonesLoadedRef = useRef(onMilestonesLoaded);
+  onMilestonesLoadedRef.current = onMilestonesLoaded;
 
   useEffect(() => {
     if (typeof reducedMotionOverride === "boolean") {
@@ -285,6 +289,7 @@ export function HeritageRoadTimeline({
       setStatus("loaded");
       setErrorMessage(null);
       setActiveIndex(0);
+      onMilestonesLoadedRef.current?.(initialMilestones);
       return;
     }
 
@@ -306,6 +311,7 @@ export function HeritageRoadTimeline({
         setMilestones(result.milestones);
         setStatus("loaded");
         setErrorMessage(null);
+        onMilestonesLoadedRef.current?.(result.milestones);
       } else {
         setMilestones([]);
         setStatus("error");

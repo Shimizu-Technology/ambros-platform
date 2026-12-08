@@ -78,7 +78,7 @@ export function ThenNowSplit({
     return clampPercent(((clientX - rect.left) / rect.width) * 100);
   }, []);
 
-  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+  const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
     if (activePointerId.current !== null) return;
     activePointerId.current = event.pointerId;
     startX.current = event.clientX;
@@ -86,9 +86,10 @@ export function ThenNowSplit({
     setIsDragging(true);
     setIsSnapping(false);
 
-    if (typeof event.currentTarget.setPointerCapture === "function") {
+    const captureTarget = containerRef.current;
+    if (captureTarget && typeof captureTarget.setPointerCapture === "function") {
       try {
-        event.currentTarget.setPointerCapture(event.pointerId);
+        captureTarget.setPointerCapture(event.pointerId);
       } catch {
         // Ignore capture failure in synthetic environments
       }
@@ -267,7 +268,10 @@ export function ThenNowSplit({
             aria-valuenow={roundedPercent}
             aria-valuetext={`${roundedPercent}% ${thenLabel}, ${100 - roundedPercent}% ${nowLabel}`}
             onKeyDown={handleKeyDown}
-            onPointerDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              handlePointerDown(e);
+            }}
             className="ambros-compare-knob pointer-events-auto absolute top-1/2 -left-[22px] -mt-[22px] flex h-11 w-11 items-center justify-center rounded-full border-0 bg-white text-[#121212] shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e22526]"
           >
             <ChevronLeft className="h-4 w-4 -mr-1" aria-hidden="true" />

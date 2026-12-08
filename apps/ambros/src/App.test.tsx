@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { clearAgeGateCookie, AMBROS_AGE_GATE_CONFIG } from "@ambros/age-gate";
 import { AmbrosAppRoutes } from "./App";
 import { AnnouncementBanner } from "./components/AnnouncementBanner";
+import { CommunityImpactSection } from "./components/CommunityImpactSection";
+import { GuamVillageRouteMap } from "./components/GuamVillageRouteMap";
 import { HeritageRoadTimeline } from "./components/HeritageRoadTimeline";
 import type { PublicJobDetail, PublicJobSummary } from "./lib/careers";
 import type { PublicEventDetail, PublicEventDetailResponse } from "./lib/communityEvents";
@@ -1735,5 +1737,247 @@ describe("apps/ambros flagship shell & routes", () => {
         .forEach((el) => el.remove());
       vi.unstubAllEnvs();
     }
+  });
+
+  it("redirects /current-guam externally via window.location.replace and provides a manual fallback link", () => {
+    const replaceSpy = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...originalLocation, replace: replaceSpy },
+    });
+
+    try {
+      render(
+        <MemoryRouter initialEntries={["/current-guam"]}>
+          <AmbrosAppRoutes
+            skipRemoteFetch
+            currentGuamUrlOverride="https://current.shimizu-technology.com"
+          />
+        </MemoryRouter>,
+      );
+
+      expect(replaceSpy).toHaveBeenCalledTimes(1);
+      expect(replaceSpy).toHaveBeenCalledWith("https://current.shimizu-technology.com");
+
+      const fallbackLink = screen.getByRole("link", { name: /Open Current Guam \(21\+\)/i });
+      expect(fallbackLink.getAttribute("href")).toBe("https://current.shimizu-technology.com");
+      expect(fallbackLink.getAttribute("target")).toBe("_blank");
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: originalLocation,
+      });
+    }
+  });
+
+  it("ThenNowSplit updates slider value when dragging directly from the divider knob", () => {
+    render(
+      <ThenNowSplit
+        thenLabel="1960s"
+        nowLabel="Today"
+        thenMedia={null}
+        nowMedia={null}
+        reducedMotionOverride={false}
+      />,
+    );
+
+    const sliderKnob = screen.getByRole("slider", { name: /Compare 1960s and Today/i });
+    const stage = sliderKnob.closest(".ambros-compare") as HTMLDivElement;
+    expect(stage).toBeTruthy();
+
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 400,
+      bottom: 300,
+      width: 400,
+      height: 300,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    expect(sliderKnob.getAttribute("aria-valuenow")).toBe("50");
+
+    fireEvent.pointerDown(sliderKnob, { pointerId: 7, clientX: 200 });
+    fireEvent.pointerMove(stage, { pointerId: 7, clientX: 300 });
+    fireEvent.pointerUp(stage, { pointerId: 7, clientX: 300 });
+
+    expect(sliderKnob.getAttribute("aria-valuenow")).toBe("75");
+  });
+
+  it("CommunityImpactSection derives fallback ImpactPlate metric and label from edited CMS metric_highlight", () => {
+    render(
+      <MemoryRouter>
+        <CommunityImpactSection
+          skipRemoteFetch
+          initialInitiatives={[
+            {
+              id: 1,
+              slug: "typhoon-emergency-relief",
+              title: "Emergency Water Relief",
+              metric_highlight: "250,000+ Water Cans Distributed",
+              body: "Updated typhoon relief response.",
+              sort_order: 10,
+              media: null,
+            },
+            {
+              id: 2,
+              slug: "veteran-youth-heritage",
+              title: "Island Heritage",
+              metric_highlight: "80+ Years of Island Stewardship",
+              body: "Updated community investment copy.",
+              sort_order: 20,
+              media: null,
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+
+    const waterCard = screen.getByTestId("community-card-typhoon-emergency-relief");
+    expect(waterCard.textContent).toContain("250,000+");
+    expect(waterCard.textContent).toContain("Water Cans Distributed");
+    expect(waterCard.textContent).not.toContain("100,000+");
+
+    const veteranCard = screen.getByTestId("community-card-veteran-youth-heritage");
+    expect(veteranCard.textContent).toContain("80+");
+    expect(veteranCard.textContent).toContain("Years of Island Stewardship");
+    expect(veteranCard.textContent).not.toContain("75+");
+  });
+
+  it("GuamVillageRouteMap recognizes export islands (Yap / Yap, FSM) and leaves unknown locations neutral instead of fabricating Harmon", () => {
+    const yapPlain = {
+      id: 1,
+      era_slug: "1977-yap-expansion",
+      year_label: "1977",
+      title: "Yap Export Lane",
+      stop_location: "Yap",
+      body: "Micronesia consolidation begins.",
+      sort_order: 10,
+      media: null,
+    };
+    const yapFsm = { ...yapPlain, id: 2, stop_location: "Yap, FSM" };
+    const unknownStop = {
+      id: 3,
+      era_slug: "future-outpost",
+      year_label: "2028",
+      title: "Unmapped Milestone",
+      stop_location: "Pacific Atoll",
+      body: "Custom CMS milestone.",
+      sort_order: 20,
+      media: null,
+    };
+
+    const { rerender } = render(
+      <GuamVillageRouteMap
+        milestones={[yapPlain]}
+        activeMilestone={yapPlain}
+        onSelectMilestone={vi.fn()}
+        prefersReduced
+      />,
+    );
+
+    let mapEl = screen.getByTestId("guam-village-route-map");
+    expect(mapEl.getAttribute("data-active-oceania")).toBe("micronesia");
+    expect(mapEl.getAttribute("data-guam-progress-index")).toBe("2");
+
+    rerender(
+      <GuamVillageRouteMap
+        milestones={[yapFsm]}
+        activeMilestone={yapFsm}
+        onSelectMilestone={vi.fn()}
+        prefersReduced
+      />,
+    );
+    mapEl = screen.getByTestId("guam-village-route-map");
+    expect(mapEl.getAttribute("data-active-oceania")).toBe("micronesia");
+    expect(mapEl.getAttribute("data-guam-progress-index")).toBe("2");
+
+    rerender(
+      <GuamVillageRouteMap
+        milestones={[unknownStop]}
+        activeMilestone={unknownStop}
+        onSelectMilestone={vi.fn()}
+        prefersReduced
+      />,
+    );
+    mapEl = screen.getByTestId("guam-village-route-map");
+    expect(mapEl.getAttribute("data-active-guam-stop")).toBe("none");
+    expect(mapEl.getAttribute("data-active-oceania")).toBe("none");
+    expect(mapEl.getAttribute("data-guam-progress-index")).toBe("-1");
+  });
+
+  it("About page uses a single milestones request so founder portrait hydrates and user stop selection never resets", async () => {
+    let milestoneFetchCount = 0;
+    const mockMilestones = [
+      {
+        id: 1,
+        era_slug: "1949-guam-founding",
+        year_label: "1949",
+        title: "Founded in East Hagåtña",
+        stop_location: "East Hagåtña, Guam",
+        body: "First 500-case shipment.",
+        sort_order: 10,
+        media: {
+          id: 99,
+          object_key: "poc-v1/ambros-archive/ambrosio-t-shimizu.jpg",
+          url: "https://media.example.test/ambrosio.jpg",
+          alt_text: "Portrait of Ambrosio T. Shimizu",
+          usage_scope: "open_editorial",
+        },
+      },
+      {
+        id: 2,
+        era_slug: "1950-asan-home",
+        year_label: "1950",
+        title: "Relocated to Asan",
+        stop_location: "Asan, Guam",
+        body: "Second warehouse stop.",
+        sort_order: 20,
+        media: null,
+      },
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes("/site_settings")) {
+          return { ok: true, json: async () => ({ site_settings: DEFAULT_SITE_SETTINGS }) };
+        }
+        if (url.includes("/announcements")) {
+          return { ok: true, json: async () => ({ announcements: [] }) };
+        }
+        if (url.includes("/history_milestones")) {
+          milestoneFetchCount += 1;
+          return { ok: true, json: async () => ({ history_milestones: mockMilestones }) };
+        }
+        return { ok: true, json: async () => ({}) };
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/about"]}>
+        <AmbrosAppRoutes apiBaseUrl="https://api.example.test" reducedMotionOverride />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /1950/i })).toBeTruthy();
+    });
+
+    // Exactly ONE request to /history_milestones served both FounderStorySection & HeritageRoadTimeline
+    expect(milestoneFetchCount).toBe(1);
+    const founderImg = screen.getByAltText(
+      "Ambrosio Torres Shimizu (1909–1988), co-founder of Ambros Inc.",
+    ) as HTMLImageElement;
+    expect(founderImg.getAttribute("src")).toBe("https://media.example.test/ambrosio.jpg");
+
+    // Selecting stop 2 stays on stop 2 without any secondary parent fetch resetting activeIndex
+    const secondTab = screen.getByRole("tab", { name: /1950/i });
+    fireEvent.click(secondTab);
+    expect(secondTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("heritage-active-card").textContent).toContain("Relocated to Asan");
   });
 });
