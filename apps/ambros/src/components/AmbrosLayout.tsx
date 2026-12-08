@@ -82,19 +82,22 @@ export function AmbrosLayout({
     const content = (
       <>
         <span
-          className={`${compact ? "h-1.5 w-1.5" : "h-2 w-2"} shrink-0 rounded-full`}
+          className={`${compact ? "hidden min-[400px]:inline-block h-1.5 w-1.5" : "h-2 w-2"} shrink-0 rounded-full`}
           style={{ backgroundColor: CURRENT_GUAM_PALETTE.teal }}
           aria-hidden="true"
         />
         <span>Current Guam</span>
         <span
-          className={`rounded-[2px] bg-[#121212] font-semibold leading-none tracking-[0.08em] text-white ${
+          className={`rounded-[2px] bg-[#121212] font-semibold leading-none tracking-[0.06em] text-white ${
             compact ? "px-1 py-0.5 text-[10px]" : "px-1.5 py-0.5 text-[11px]"
           }`}
         >
           21+
         </span>
-        <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <ArrowUpRight
+          className={`${compact ? "hidden min-[390px]:inline-block h-3 w-3" : "h-3.5 w-3.5"} shrink-0`}
+          aria-hidden="true"
+        />
       </>
     );
 
@@ -157,14 +160,14 @@ export function AmbrosLayout({
         className="sticky top-0 z-40 border-b bg-white"
         style={{ borderColor: "var(--ambros-hairline)" }}
       >
-        <div className="ambros-wrap flex h-[68px] items-center gap-2 sm:gap-5">
+        <div className="ambros-wrap flex h-[68px] items-center gap-1.5 min-[390px]:gap-2 sm:gap-5">
           <Link
             to="/"
-            className="flex shrink-0 items-center gap-2 sm:gap-3 text-left no-underline"
+            className="flex min-w-0 shrink-0 items-center gap-1.5 min-[390px]:gap-2 sm:gap-3 text-left no-underline"
             aria-label="Ambros Inc. home"
           >
-            <AmbrosCrestMark className="h-9 w-10 sm:h-11 sm:w-12 shrink-0" />
-            <span className="ambros-display block whitespace-nowrap text-[14px] sm:text-[15px] font-semibold uppercase leading-[1.1] tracking-[0.1em] sm:tracking-[0.14em] text-[#121212]">
+            <AmbrosCrestMark className="h-8 w-9 min-[390px]:h-9 min-[390px]:w-10 sm:h-11 sm:w-12 shrink-0" />
+            <span className="ambros-display block whitespace-nowrap text-[13px] min-[390px]:text-[14px] sm:text-[15px] font-semibold uppercase leading-[1.1] tracking-[0.06em] min-[390px]:tracking-[0.1em] sm:tracking-[0.14em] text-[#121212]">
               Ambros Inc.
               <span className="hidden sm:block text-[11.5px] font-medium tracking-[0.16em] text-[#5f5c57]">
                 Generations Serving Oceania
@@ -206,7 +209,7 @@ export function AmbrosLayout({
           {/* Mobile sticky controls (< 1000px): visible Current Guam 21+ pill + single nav toggle (UX-01, UI-04) */}
           <div className="ml-auto flex min-[1000px]:hidden shrink-0 items-center gap-1.5 sm:gap-2">
             {renderCurrentGuamLink(
-              "ambros-display ambros-pill-cg inline-flex h-10 shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-[2px] border border-[#121212]/25 bg-[#f6f5f2] px-2 sm:px-2.5 text-[12px] sm:text-[13px] font-semibold uppercase tracking-[0.06em] sm:tracking-[0.08em] text-[#121212] no-underline",
+              "ambros-display ambros-pill-cg inline-flex h-10 shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-[2px] border border-[#121212]/25 bg-[#f6f5f2] px-1.5 min-[390px]:px-2 sm:px-2.5 text-[11.5px] min-[390px]:text-[12px] sm:text-[13px] font-semibold uppercase tracking-[0.04em] min-[390px]:tracking-[0.06em] sm:tracking-[0.08em] text-[#121212] no-underline",
               { testId: "mobile-header-current-guam", compact: true },
             )}
             <button
