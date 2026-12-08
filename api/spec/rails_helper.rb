@@ -4,6 +4,8 @@ require_relative "../config/environment"
 abort("The Rails environment is running in production mode!") if Rails.env.production?
 require "rspec/rails"
 
+Rails.root.glob("spec/support/**/*.rb").sort_by(&:to_s).each { |f| require f }
+
 begin
   ActiveRecord::Migration.maintain_test_schema!
 rescue ActiveRecord::PendingMigrationError => e
@@ -13,5 +15,11 @@ end
 RSpec.configure do |config|
   config.use_transactional_fixtures = true
   config.include FactoryBot::Syntax::Methods
+  config.include ClerkJwtHelper
   config.filter_rails_from_backtrace!
+
+  config.after do
+    ClerkStaffJwtVerifier.custom_jwks_loader = nil
+    ClerkStaffJwtVerifier.reset_cache!
+  end
 end
