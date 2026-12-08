@@ -1,25 +1,91 @@
-import { AMBROS_PALETTE } from "@ambros/ui-tokens";
+import { useEffect, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AmbrosLayout } from "./components/AmbrosLayout";
+import {
+  DEFAULT_SITE_SETTINGS,
+  fetchPublicSiteSettings,
+  type PublicSiteSettings,
+} from "./lib/siteSettings";
+import { CurrentGuamBridgePage } from "./pages/CurrentGuamBridgePage";
+import { HomePage } from "./pages/HomePage";
+import {
+  AboutStubPage,
+  BrandsStubPage,
+  CareersStubPage,
+  ContactStubPage,
+  OceaniaStubPage,
+  PrivacyPage,
+  TermsPage,
+} from "./pages/SectionStubPages";
+
+export interface AmbrosAppRoutesProps {
+  initialSettings?: PublicSiteSettings;
+  apiBaseUrl?: string;
+  skipRemoteFetch?: boolean;
+  currentGuamUrlOverride?: string | null;
+  reducedMotionOverride?: boolean;
+}
+
+export function AmbrosAppRoutes({
+  initialSettings = DEFAULT_SITE_SETTINGS,
+  apiBaseUrl,
+  skipRemoteFetch = false,
+  currentGuamUrlOverride,
+  reducedMotionOverride,
+}: AmbrosAppRoutesProps) {
+  const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(initialSettings);
+
+  useEffect(() => {
+    if (skipRemoteFetch) return;
+    const controller = new AbortController();
+    let active = true;
+
+    void fetchPublicSiteSettings(apiBaseUrl, controller.signal).then((hydrated) => {
+      if (active) {
+        setSiteSettings(hydrated);
+      }
+    });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [apiBaseUrl, skipRemoteFetch]);
+
+  return (
+    <AmbrosLayout siteSettings={siteSettings} currentGuamUrlOverride={currentGuamUrlOverride}>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <HomePage
+              siteSettings={siteSettings}
+              currentGuamUrlOverride={currentGuamUrlOverride}
+              reducedMotionOverride={reducedMotionOverride}
+            />
+          }
+        />
+        <Route
+          path="/current-guam"
+          element={<CurrentGuamBridgePage siteSettings={siteSettings} />}
+        />
+        <Route path="/about" element={<AboutStubPage />} />
+        <Route path="/brands" element={<BrandsStubPage />} />
+        <Route path="/oceania" element={<OceaniaStubPage />} />
+        <Route path="/careers" element={<CareersStubPage siteSettings={siteSettings} />} />
+        <Route path="/contact" element={<ContactStubPage />} />
+        <Route path="/privacy" element={<PrivacyPage siteSettings={siteSettings} />} />
+        <Route path="/terms" element={<TermsPage siteSettings={siteSettings} />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AmbrosLayout>
+  );
+}
 
 export function App() {
   return (
-    <main
-      className="min-h-screen flex flex-col justify-center px-6 py-16"
-      style={{ backgroundColor: AMBROS_PALETTE.black, color: AMBROS_PALETTE.white }}
-    >
-      <div className="mx-auto max-w-3xl space-y-4">
-        <p
-          className="text-xs font-semibold uppercase tracking-[0.2em]"
-          style={{ color: AMBROS_PALETTE.crimson }}
-        >
-          Ambros Inc. · Est. 1949
-        </p>
-        <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
-          Generations Serving Oceania.
-        </h1>
-        <p className="text-base opacity-80">
-          Preview shell initialized. Full corporate web experience ships in Phase 1.
-        </p>
-      </div>
-    </main>
+    <BrowserRouter>
+      <AmbrosAppRoutes />
+    </BrowserRouter>
   );
 }

@@ -11,6 +11,7 @@ import {
   Menu,
   Package,
   ScrollText,
+  Settings,
   ShieldCheck,
   Users,
   X,
@@ -27,6 +28,7 @@ interface NavItem {
 const ALL_NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Overview", icon: LayoutDashboard },
   { id: "staff", label: "Staff & Roles", icon: Users },
+  { id: "site_settings", label: "Site Settings", icon: Settings },
   { id: "audit_logs", label: "Audit Logs", icon: ScrollText },
   { id: "branches", label: "Branches", icon: Building2 },
   { id: "brands", label: "Brands", icon: Package },

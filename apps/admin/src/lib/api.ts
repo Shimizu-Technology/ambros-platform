@@ -1,5 +1,7 @@
 import type {
   AdminMeResponse,
+  AdminSiteSettings,
+  AdminSiteSettingsUpdateInput,
   AuditLogsResponse,
   RoleAssignmentInput,
   StaffUser,
@@ -48,6 +50,10 @@ export interface AdminApiClient {
   resendInvite: (id: number) => Promise<{ staff_user: StaffUser }>;
   deactivateStaffUser: (id: number) => Promise<{ staff_user: StaffUser }>;
   listAuditLogs: (page?: number, perPage?: number) => Promise<AuditLogsResponse>;
+  getSiteSettings: () => Promise<{ site_settings: AdminSiteSettings }>;
+  updateSiteSettings: (
+    payload: AdminSiteSettingsUpdateInput,
+  ) => Promise<{ site_settings: AdminSiteSettings }>;
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -143,5 +149,12 @@ export function createAdminApiClient(
       }),
     listAuditLogs: (page = 1, perPage = 25) =>
       request<AuditLogsResponse>(`/api/v1/admin/audit_logs?page=${page}&per_page=${perPage}`),
+    getSiteSettings: () =>
+      request<{ site_settings: AdminSiteSettings }>("/api/v1/admin/site_settings"),
+    updateSiteSettings: (payload) =>
+      request<{ site_settings: AdminSiteSettings }>("/api/v1/admin/site_settings", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
   };
 }

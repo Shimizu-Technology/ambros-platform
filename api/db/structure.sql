@@ -161,6 +161,46 @@ ALTER SEQUENCE public.branches_id_seq OWNED BY public.branches.id;
 
 
 --
+-- Name: media_assets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.media_assets (
+    id bigint NOT NULL,
+    object_key character varying NOT NULL,
+    public_url character varying,
+    alt_text character varying NOT NULL,
+    license_status character varying DEFAULT 'placeholder'::character varying NOT NULL,
+    depicts_alcohol_or_tobacco boolean DEFAULT false NOT NULL,
+    needs_supplier_clearance boolean DEFAULT false NOT NULL,
+    usage_scope character varying DEFAULT 'open_corporate'::character varying NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT media_assets_no_alcohol_in_open_corporate CHECK ((NOT ((depicts_alcohol_or_tobacco = true) AND ((usage_scope)::text = 'open_corporate'::text)))),
+    CONSTRAINT media_assets_valid_license_status CHECK (((license_status)::text = ANY ((ARRAY['placeholder'::character varying, 'needs_rights'::character varying, 'licensed'::character varying, 'ambros_official'::character varying])::text[]))),
+    CONSTRAINT media_assets_valid_usage_scope CHECK (((usage_scope)::text = ANY ((ARRAY['open_corporate'::character varying, 'gated_alcohol'::character varying, 'archival_corporate'::character varying, 'current_guam'::character varying])::text[])))
+);
+
+
+--
+-- Name: media_assets_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.media_assets_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: media_assets_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.media_assets_id_seq OWNED BY public.media_assets.id;
+
+
+--
 -- Name: pickup_stores; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -235,6 +275,54 @@ ALTER SEQUENCE public.platform_runtime_markers_id_seq OWNED BY public.platform_r
 CREATE TABLE public.schema_migrations (
     version character varying NOT NULL
 );
+
+
+--
+-- Name: site_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.site_settings (
+    id bigint NOT NULL,
+    singleton_guard boolean DEFAULT true NOT NULL,
+    age_gate_copy_version integer DEFAULT 1 NOT NULL,
+    hero_eyebrow character varying DEFAULT 'Est. 1949 · Guam · Saipan · Palau · American Samoa'::character varying NOT NULL,
+    hero_headline character varying DEFAULT '500 cases in 1949. All of Oceania today.'::character varying NOT NULL,
+    hero_subheadline text DEFAULT ''::text NOT NULL,
+    hero_then_label character varying DEFAULT 'Tamuning · 1960s'::character varying NOT NULL,
+    hero_now_label character varying DEFAULT 'Harmon · Today'::character varying NOT NULL,
+    hero_then_media_id bigint,
+    hero_now_media_id bigint,
+    responsible_drinking_notice character varying DEFAULT '21+ · Enjoy responsibly'::character varying NOT NULL,
+    current_guam_bridge_copy text DEFAULT ''::text NOT NULL,
+    terms_markdown text DEFAULT ''::text NOT NULL,
+    privacy_markdown text DEFAULT ''::text NOT NULL,
+    applicant_privacy_notice text DEFAULT ''::text NOT NULL,
+    footer_greeting character varying DEFAULT 'Håfa Adai!'::character varying NOT NULL,
+    updated_by_staff_user_id bigint,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
+    CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
+);
+
+
+--
+-- Name: site_settings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.site_settings_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: site_settings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.site_settings_id_seq OWNED BY public.site_settings.id;
 
 
 --
@@ -329,6 +417,13 @@ ALTER TABLE ONLY public.branches ALTER COLUMN id SET DEFAULT nextval('public.bra
 
 
 --
+-- Name: media_assets id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_assets ALTER COLUMN id SET DEFAULT nextval('public.media_assets_id_seq'::regclass);
+
+
+--
 -- Name: pickup_stores id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -340,6 +435,13 @@ ALTER TABLE ONLY public.pickup_stores ALTER COLUMN id SET DEFAULT nextval('publi
 --
 
 ALTER TABLE ONLY public.platform_runtime_markers ALTER COLUMN id SET DEFAULT nextval('public.platform_runtime_markers_id_seq'::regclass);
+
+
+--
+-- Name: site_settings id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site_settings ALTER COLUMN id SET DEFAULT nextval('public.site_settings_id_seq'::regclass);
 
 
 --
@@ -381,6 +483,14 @@ ALTER TABLE ONLY public.branches
 
 
 --
+-- Name: media_assets media_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_assets
+    ADD CONSTRAINT media_assets_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: pickup_stores pickup_stores_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -402,6 +512,14 @@ ALTER TABLE ONLY public.platform_runtime_markers
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
+
+
+--
+-- Name: site_settings site_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site_settings
+    ADD CONSTRAINT site_settings_pkey PRIMARY KEY (id);
 
 
 --
@@ -456,6 +574,27 @@ CREATE UNIQUE INDEX index_branches_on_slug ON public.branches USING btree (slug)
 
 
 --
+-- Name: index_media_assets_on_license_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_media_assets_on_license_status ON public.media_assets USING btree (license_status);
+
+
+--
+-- Name: index_media_assets_on_object_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_media_assets_on_object_key ON public.media_assets USING btree (object_key);
+
+
+--
+-- Name: index_media_assets_on_usage_scope; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_media_assets_on_usage_scope ON public.media_assets USING btree (usage_scope);
+
+
+--
 -- Name: index_pickup_stores_on_slug; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -467,6 +606,27 @@ CREATE UNIQUE INDEX index_pickup_stores_on_slug ON public.pickup_stores USING bt
 --
 
 CREATE UNIQUE INDEX index_platform_runtime_markers_on_singleton_guard ON public.platform_runtime_markers USING btree (singleton_guard);
+
+
+--
+-- Name: index_site_settings_on_hero_now_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_site_settings_on_hero_now_media_id ON public.site_settings USING btree (hero_now_media_id);
+
+
+--
+-- Name: index_site_settings_on_hero_then_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_site_settings_on_hero_then_media_id ON public.site_settings USING btree (hero_then_media_id);
+
+
+--
+-- Name: index_site_settings_on_singleton_guard; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_site_settings_on_singleton_guard ON public.site_settings USING btree (singleton_guard);
 
 
 --
@@ -577,11 +737,27 @@ ALTER TABLE ONLY public.staff_role_assignments
 
 
 --
+-- Name: site_settings fk_rails_6ab47449c7; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site_settings
+    ADD CONSTRAINT fk_rails_6ab47449c7 FOREIGN KEY (hero_now_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
 -- Name: staff_users fk_rails_9243c50d3a; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.staff_users
     ADD CONSTRAINT fk_rails_9243c50d3a FOREIGN KEY (invited_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: site_settings fk_rails_93569f296f; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site_settings
+    ADD CONSTRAINT fk_rails_93569f296f FOREIGN KEY (hero_then_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
 
 
 --
@@ -599,6 +775,7 @@ ALTER TABLE ONLY public.staff_role_assignments
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261209000002'),
 ('20261209000001'),
 ('20261208000004'),
 ('20261208000003'),

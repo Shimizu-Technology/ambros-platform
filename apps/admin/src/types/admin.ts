@@ -4,6 +4,7 @@ export type StaffRole =
 export type AdminSectionId =
   | "dashboard"
   | "staff"
+  | "site_settings"
   | "audit_logs"
   | "branches"
   | "brands"
@@ -95,6 +96,42 @@ export interface RoleAssignmentInput {
   role: StaffRole;
   branch_id: number | null;
   pickup_store_id: number | null;
+}
+
+export interface AdminSiteSettings {
+  id: number;
+  age_gate_copy_version: number;
+  hero_eyebrow: string;
+  hero_headline: string;
+  hero_subheadline: string;
+  hero_then_label: string;
+  hero_now_label: string;
+  hero_then_media_id: number | null;
+  hero_now_media_id: number | null;
+  responsible_drinking_notice: string;
+  current_guam_bridge_copy: string;
+  terms_markdown: string;
+  privacy_markdown: string;
+  applicant_privacy_notice: string;
+  footer_greeting: string;
+  updated_by_staff_user_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminSiteSettingsUpdateInput {
+  age_gate_copy_version?: number;
+  hero_eyebrow?: string;
+  hero_headline?: string;
+  hero_subheadline?: string;
+  hero_then_label?: string;
+  hero_now_label?: string;
+  responsible_drinking_notice?: string;
+  current_guam_bridge_copy?: string;
+  terms_markdown?: string;
+  privacy_markdown?: string;
+  applicant_privacy_notice?: string;
+  footer_greeting?: string;
 }
 
 export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {

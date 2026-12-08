@@ -17,6 +17,10 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
     title: "Staff & Roles",
     summary: "Manage invited staff accounts and territory scopes.",
   },
+  site_settings: {
+    title: "Site Settings",
+    summary: "Manage flagship hero copy, age-gate copy version, and compliance legal notices.",
+  },
   audit_logs: {
     title: "Audit Logs",
     summary: "Review append-only security and compliance activity.",

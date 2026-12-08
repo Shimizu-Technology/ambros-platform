@@ -1,12 +1,194 @@
 @import "tailwindcss";
+@import "@fontsource/oswald/600.css";
+@import "@fontsource/oswald/700.css";
+@import "@fontsource/plus-jakarta-sans/400.css";
+@import "@fontsource/plus-jakarta-sans/500.css";
+@import "@fontsource/plus-jakarta-sans/600.css";
 @import "@ambros/ui-tokens/tokens.css";
+
+:root {
+  --ambros-display-font: "Oswald", "Arial Narrow", sans-serif;
+  --ambros-body-font: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --ambros-gutter: clamp(16px, 4vw, 48px);
+  --ambros-max: 1320px;
+  --ambros-crimson-press: #c31e1f;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 76px;
+}
 
 body {
   background-color: var(--ambros-white);
   color: var(--ambros-black);
   margin: 0;
-  font-family:
-    system-ui,
-    -apple-system,
-    sans-serif;
+  font-family: var(--ambros-body-font);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ambros-crimson);
+  outline-offset: 3px;
+}
+
+.ambros-wrap {
+  max-width: var(--ambros-max);
+  margin: 0 auto;
+  padding-inline: var(--ambros-gutter);
+}
+
+.ambros-display {
+  font-family: var(--ambros-display-font);
+}
+
+/* Sharp architectural buttons (Direction B DNA) */
+.ambros-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 2px;
+  border: 2px solid var(--ambros-black);
+  background-color: var(--ambros-black);
+  color: var(--ambros-white);
+  font-family: var(--ambros-display-font);
+  font-weight: 600;
+  font-size: 15.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-decoration: none;
+  user-select: none;
+  transition:
+    transform 150ms var(--motion-ease),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.ambros-btn:active,
+.ambros-press:active,
+.ambros-pill-cg:active {
+  transform: scale(0.97);
+}
+
+.ambros-btn--red {
+  background-color: var(--ambros-crimson);
+  border-color: var(--ambros-crimson);
+  color: var(--ambros-white);
+}
+
+.ambros-btn--line {
+  background-color: transparent;
+  border-color: var(--ambros-black);
+  color: var(--ambros-black);
+}
+
+.ambros-btn--line-white {
+  background-color: transparent;
+  border-color: var(--ambros-white);
+  color: var(--ambros-white);
+}
+
+.ambros-nav-link,
+.ambros-pill-cg,
+.ambros-press {
+  transition:
+    transform 150ms var(--motion-ease),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+/* 3 Instant Doors top-bar crimson reveal on pointer hover */
+.ambros-door {
+  transition:
+    transform 150ms var(--motion-ease),
+    opacity 150ms ease;
+}
+
+.ambros-door:active {
+  transform: scale(0.97);
+}
+
+.ambros-door::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 0;
+  height: 3px;
+  width: 100%;
+  background-color: var(--ambros-crimson);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 240ms var(--motion-ease);
+}
+
+.ambros-door-arrow {
+  transition: transform 200ms var(--motion-ease);
+}
+
+/* Then/Now comparison knob tactile press */
+.ambros-compare-knob {
+  transition: transform 150ms var(--motion-ease);
+}
+
+.ambros-compare.is-dragging .ambros-compare-knob {
+  transform: scale(0.92);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ambros-btn:hover {
+    background-color: #2a2a2a;
+    border-color: #2a2a2a;
+  }
+
+  .ambros-btn--red:hover {
+    background-color: var(--ambros-crimson-press);
+    border-color: var(--ambros-crimson-press);
+  }
+
+  .ambros-btn--line:hover {
+    background-color: var(--ambros-black);
+    border-color: var(--ambros-black);
+    color: var(--ambros-white);
+  }
+
+  .ambros-btn--line-white:hover {
+    background-color: var(--ambros-white);
+    border-color: var(--ambros-white);
+    color: var(--ambros-black);
+  }
+
+  .ambros-nav-link:hover {
+    background-color: var(--ambros-stone);
+  }
+
+  .ambros-pill-cg:hover {
+    background-color: var(--current-mint);
+    border-color: var(--current-teal);
+  }
+
+  .ambros-door:hover::after {
+    transform: scaleX(1);
+  }
+
+  .ambros-door:hover .ambros-door-arrow {
+    transform: translate(3px, -3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
