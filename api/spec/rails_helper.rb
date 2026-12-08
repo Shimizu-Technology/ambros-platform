@@ -24,6 +24,7 @@ RSpec.configure do |config|
     TurnstileVerifier.custom_verifier = nil
     CareersNotificationService.delivery_adapter = nil
     CareersRetentionPurgeJob.attachment_cleanup_hook = nil
+    PrivateDocumentStorage.adapter = nil
     InquiryNotificationService.custom_sender = nil
   end
 end

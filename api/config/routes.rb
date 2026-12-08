@@ -20,6 +20,7 @@ Rails.application.routes.draw do
             get :application_pdf, path: "application.pdf"
           end
           resources :applications, only: %i[create], controller: "job_applications"
+          resources :upload_tokens, only: %i[create], controller: "job_upload_tokens"
         end
       end
 
@@ -37,7 +38,13 @@ Rails.application.routes.draw do
         resources :inquiries, only: %i[index show update]
         resources :application_form_templates, only: %i[index create update destroy]
         resources :job_postings, only: %i[index create update destroy]
-        resources :job_applications, only: %i[index show update]
+        resources :job_applications, only: %i[index show update] do
+          resources :documents, only: [], controller: "job_application_documents" do
+            member do
+              get :download
+            end
+          end
+        end
 
         resources :staff_users, only: %i[index create update] do
           member do

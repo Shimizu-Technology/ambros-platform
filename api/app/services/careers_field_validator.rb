@@ -163,7 +163,8 @@ class CareersFieldValidator
     "government_id_or_immigration_number" => [
       /governmentid/,
       /nationalid/,
-      /drivers?licen[cs]e/,
+      /\Adrivers?licen[cs]e\z/,
+      /drivers?licen[cs]e(?:number|no|num|#|id)/,
       /licen[cs]e(?:number|no|num|#)/,
       /\Adl(?:number|no|num|#)\z/,
       /passport/,

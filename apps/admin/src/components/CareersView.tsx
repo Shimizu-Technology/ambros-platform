@@ -6,8 +6,10 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Download,
   FileText,
   Lock,
+  Paperclip,
   Plus,
   Save,
   ShieldAlert,
@@ -18,6 +20,7 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type {
   AdminApplicationFormTemplate,
   AdminJobApplication,
+  AdminJobApplicationDocument,
   AdminJobApplicationsMeta,
   AdminJobApplicationUpdateInput,
   AdminJobPosting,
@@ -124,6 +127,30 @@ function statusPillClass(status: string): string {
       return "bg-neutral-200 text-neutral-700 border-neutral-300";
     default:
       return "bg-neutral-100 text-neutral-800 border-neutral-200";
+  }
+}
+
+function formatDocumentBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function friendlyDocumentTypeLabel(contentType: string): string {
+  switch (contentType) {
+    case "application/pdf":
+      return "PDF";
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+      return "DOCX";
+    case "image/jpeg":
+      return "JPG";
+    case "image/png":
+      return "PNG";
+    case "image/heic":
+    case "image/heif":
+      return "HEIC";
+    default:
+      return contentType;
   }
 }
 
@@ -378,6 +405,7 @@ export function CareersView({
   const [appLegalHoldDraft, setAppLegalHoldDraft] = useState(false);
   const [appLegalHoldReasonDraft, setAppLegalHoldReasonDraft] = useState("");
   const [savingAppId, setSavingAppId] = useState<number | null>(null);
+  const [downloadingDocId, setDownloadingDocId] = useState<number | null>(null);
   const [appFeedback, setAppFeedback] = useState<{
     kind: "success" | "error";
     message: string;
@@ -692,6 +720,38 @@ export function CareersView({
       });
     } finally {
       setSavingAppId(null);
+    }
+  }
+
+  async function handleDownloadDocument(applicationId: number, doc: AdminJobApplicationDocument) {
+    if (!canManageHr || downloadingDocId !== null) return;
+    setDownloadingDocId(doc.id);
+    setAppFeedback(null);
+    try {
+      const res = await api.getJobApplicationDocumentDownload(applicationId, doc.id);
+      if (typeof document !== "undefined") {
+        const anchor = document.createElement("a");
+        anchor.href = res.download_url;
+        anchor.download = res.filename;
+        anchor.rel = "noopener noreferrer";
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      }
+      setAppFeedback({
+        kind: "success",
+        message: `Generated 60-second audited download link for "${res.filename}".`,
+      });
+    } catch (err) {
+      setAppFeedback({
+        kind: "error",
+        message:
+          err instanceof AdminApiError
+            ? err.message
+            : "Could not download applicant document right now.",
+      });
+    } finally {
+      setDownloadingDocId(null);
     }
   }
 
@@ -1406,6 +1466,13 @@ export function CareersView({
                               Legal Hold
                             </span>
                           )}
+                          {app.documents && app.documents.length > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-neutral-300 bg-neutral-100 px-2.5 py-0.5 text-[11px] font-semibold text-neutral-800">
+                              <Paperclip className="h-3 w-3" aria-hidden="true" />
+                              {app.documents.length}{" "}
+                              {app.documents.length === 1 ? "Attachment" : "Attachments"}
+                            </span>
+                          )}
                         </div>
                         <p className="text-base font-bold text-neutral-950">
                           {app.applicant_full_name}
@@ -1477,6 +1544,66 @@ export function CareersView({
                               </dl>
                             )}
                           </div>
+                        </div>
+
+                        {/* Attached Private Applicant Documents (HR / Super Admin only) */}
+                        <div
+                          data-testid={`application-documents-${app.id}`}
+                          className="rounded-lg border border-neutral-200 bg-white p-3.5 space-y-2.5 text-sm"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                              Attached Documents (Private Audited Download)
+                            </p>
+                            <span className="text-[11px] text-neutral-500">
+                              60-second attachment links · logged in Audit Log
+                            </span>
+                          </div>
+                          {!app.documents || app.documents.length === 0 ? (
+                            <p className="text-xs text-neutral-500">
+                              No résumé or supporting documents attached to this application.
+                            </p>
+                          ) : (
+                            <ul className="divide-y divide-neutral-200">
+                              {app.documents.map((doc) => (
+                                <li
+                                  key={doc.id}
+                                  data-testid={`application-document-row-${doc.id}`}
+                                  className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
+                                >
+                                  <div className="flex min-w-0 items-center gap-2.5">
+                                    <FileText
+                                      className="h-4 w-4 shrink-0 text-neutral-600"
+                                      aria-hidden="true"
+                                    />
+                                    <div className="min-w-0">
+                                      <p className="truncate text-sm font-semibold text-neutral-950">
+                                        {doc.filename}
+                                      </p>
+                                      <p className="text-xs text-neutral-600">
+                                        {friendlyDocumentTypeLabel(doc.content_type)} ·{" "}
+                                        {formatDocumentBytes(doc.byte_size)}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    data-testid={`download-document-btn-${doc.id}`}
+                                    disabled={downloadingDocId === doc.id}
+                                    onClick={() => void handleDownloadDocument(app.id, doc)}
+                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50 disabled:opacity-60"
+                                  >
+                                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>
+                                      {downloadingDocId === doc.id
+                                        ? "Preparing Link…"
+                                        : "Download Document"}
+                                    </span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                         </div>
 
                         <div className="grid gap-4 sm:grid-cols-2">

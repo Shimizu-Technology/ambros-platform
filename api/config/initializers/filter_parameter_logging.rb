@@ -35,5 +35,9 @@ Rails.application.config.filter_parameters += [
   :birth_date,
   :dob,
   :turnstile_token,
-  :cf_turnstile_response
+  :cf_turnstile_response,
+  :upload_token,
+  :upload_tokens,
+  :original_filename,
+  :filename
 ]

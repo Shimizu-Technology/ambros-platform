@@ -661,6 +661,23 @@ export interface AdminJobApplicationAnswer {
   answer: string | number | boolean | null;
 }
 
+export interface AdminJobApplicationDocument {
+  id: number;
+  filename: string;
+  content_type: string;
+  byte_size: number;
+  uploaded_at: string;
+}
+
+export interface AdminJobApplicationDocumentDownload {
+  download_url: string;
+  expires_in: number;
+  filename: string;
+  content_type: string;
+  byte_size: number;
+  content_disposition: string;
+}
+
 export interface AdminJobApplication {
   id: number;
   public_reference: string;
@@ -686,6 +703,7 @@ export interface AdminJobApplication {
   legal_hold_reason: string | null;
   reviewed_by_staff_user_id: number | null;
   reviewed_by_name: string | null;
+  documents?: AdminJobApplicationDocument[];
   created_at: string;
   updated_at: string;
 }

@@ -15,6 +15,8 @@ class AuditLog < ApplicationRecord
     street_address
     ssn
     passport
+    filename
+    original_filename
   ].freeze
 
   EMAIL_LIKE_VALUE = /\A[^\s@]+@[^\s@]+\.[^\s@]+\z/

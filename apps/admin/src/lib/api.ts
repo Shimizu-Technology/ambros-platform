@@ -25,6 +25,7 @@ import type {
   AdminInquiry,
   AdminInquiryUpdateInput,
   AdminJobApplication,
+  AdminJobApplicationDocumentDownload,
   AdminJobApplicationsResponse,
   AdminJobApplicationUpdateInput,
   AdminJobPosting,
@@ -168,6 +169,10 @@ export interface AdminApiClient {
     id: number,
     payload: AdminJobApplicationUpdateInput,
   ) => Promise<{ job_application: AdminJobApplication }>;
+  getJobApplicationDocumentDownload: (
+    applicationId: number,
+    documentId: number,
+  ) => Promise<AdminJobApplicationDocumentDownload>;
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -457,5 +462,9 @@ export function createAdminApiClient(
         method: "PATCH",
         body: JSON.stringify(payload),
       }),
+    getJobApplicationDocumentDownload: (applicationId, documentId) =>
+      request<AdminJobApplicationDocumentDownload>(
+        `/api/v1/admin/job_applications/${applicationId}/documents/${documentId}/download`,
+      ),
   };
 }

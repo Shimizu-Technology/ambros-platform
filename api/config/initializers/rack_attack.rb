@@ -21,6 +21,15 @@ class Rack::Attack
     req.ip if req.post? && req.path.match?(%r{\A/api/v1/public/jobs/[^/]+/applications(?:\.json)?/?\z})
   end
 
+  # Careers private applicant document upload-token throttle
+  throttle(
+    "careers/upload_tokens/ip",
+    limit: proc { ENV.fetch("CAREERS_UPLOAD_TOKEN_RATE_LIMIT", 15).to_i },
+    period: proc { ENV.fetch("CAREERS_UPLOAD_TOKEN_RATE_PERIOD_SECONDS", 600).to_i.seconds }
+  ) do |req|
+    req.ip if req.post? && req.path.match?(%r{\A/api/v1/public/jobs/[^/]+/upload_tokens(?:\.json)?/?\z})
+  end
+
   self.throttled_responder = lambda do |request|
     match_data = request.env["rack.attack.match_data"] || {}
     period = match_data[:period].to_i

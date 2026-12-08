@@ -1,12 +1,27 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
-import { AlertCircle, ArrowLeft, CheckCircle2, Download, MapPin, ShieldCheck } from "lucide-react";
 import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  FileText,
+  MapPin,
+  ShieldCheck,
+  Upload,
+  X,
+} from "lucide-react";
+import {
+  ACCEPTED_DOCUMENT_INPUT_ATTR,
   CAREERS_UNAVAILABLE_MESSAGE,
   EMPLOYMENT_TYPE_LABELS,
   fetchPublicJob,
+  formatDocumentByteSize,
+  requestJobUploadToken,
   resolveJobPdfHref,
   submitJobApplication,
+  uploadFileToPresignedPost,
+  validateApplicantDocumentFile,
   type CareerFieldDefinition,
   type PublicJobDetail,
   type SubmittedJobApplicationReceipt,
@@ -171,6 +186,17 @@ export function JobApplyPage({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [receipt, setReceipt] = useState<SubmittedJobApplicationReceipt | null>(null);
 
+  // Optional private résumé/document attachment state (never persisted to sessionStorage)
+  const [attachedDocument, setAttachedDocument] = useState<{
+    uploadToken: string;
+    filename: string;
+    byteSize: number;
+    contentType: string;
+  } | null>(null);
+  const [uploadingDocument, setUploadingDocument] = useState(false);
+  const [documentError, setDocumentError] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
   const hydratedSlugRef = useRef<string>(normalizedSlug);
@@ -187,6 +213,9 @@ export function JobApplyPage({
     setAnswers(restored?.answers ?? {});
     setConsentAttested(restored?.consentAttested ?? false);
     setTurnstileToken("");
+    setAttachedDocument(null);
+    setUploadingDocument(false);
+    setDocumentError(null);
     setReceipt(null);
     setSubmitError(null);
     setFieldErrors({});
@@ -295,9 +324,76 @@ export function JobApplyPage({
     setAnswers((prev) => ({ ...prev, [key]: value }));
   }
 
+  function resetFileInput() {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
+  async function handleDocumentSelect(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file || state.status !== "ready") return;
+
+    setDocumentError(null);
+    setFieldErrors((prev) => {
+      if (!prev.upload_token) return prev;
+      const next = { ...prev };
+      delete next.upload_token;
+      return next;
+    });
+
+    const validation = validateApplicantDocumentFile(file);
+    if (!validation.valid) {
+      setDocumentError(validation.message);
+      resetFileInput();
+      return;
+    }
+
+    setUploadingDocument(true);
+    const tokenResult = await requestJobUploadToken(
+      state.job.slug,
+      {
+        filename: file.name,
+        content_type: validation.contentType,
+        byte_size: file.size,
+      },
+      apiBaseUrl,
+    );
+
+    if (tokenResult.status !== "created") {
+      setDocumentError(tokenResult.message);
+      setUploadingDocument(false);
+      resetFileInput();
+      return;
+    }
+
+    const uploadResult = await uploadFileToPresignedPost(tokenResult.upload, file);
+    if (uploadResult.status !== "ok") {
+      setDocumentError(uploadResult.message);
+      setUploadingDocument(false);
+      resetFileInput();
+      return;
+    }
+
+    setAttachedDocument({
+      uploadToken: tokenResult.uploadToken,
+      filename: tokenResult.filename,
+      byteSize: file.size,
+      contentType: tokenResult.contentType,
+    });
+    setUploadingDocument(false);
+    resetFileInput();
+  }
+
+  function handleRemoveDocument() {
+    setAttachedDocument(null);
+    setDocumentError(null);
+    resetFileInput();
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (state.status !== "ready" || submitting) return;
+    if (state.status !== "ready" || submitting || uploadingDocument) return;
 
     setSubmitError(null);
     setFieldErrors({});
@@ -320,6 +416,7 @@ export function JobApplyPage({
         applicant_address: address.trim() || undefined,
         consent_attested: consentAttested,
         turnstile_token: turnstileToken || undefined,
+        upload_token: attachedDocument?.uploadToken,
         answers,
       },
       apiBaseUrl,
@@ -328,6 +425,8 @@ export function JobApplyPage({
 
     if (result.status === "created") {
       clearDraft(normalizedSlug || state.job.slug);
+      setAttachedDocument(null);
+      setDocumentError(null);
       setReceipt(result.application);
       return;
     }
@@ -337,6 +436,10 @@ export function JobApplyPage({
     setTurnstileToken("");
 
     if (result.status === "validation_error") {
+      if (result.details.upload_token) {
+        setAttachedDocument(null);
+        setDocumentError(result.details.upload_token.join(". "));
+      }
       setSubmitError(result.message);
       setFieldErrors(result.details);
       return;
@@ -644,6 +747,15 @@ export function JobApplyPage({
                     {receipt.public_reference}
                   </span>
                 </p>
+                {receipt.documents && receipt.documents.length > 0 && (
+                  <p
+                    data-testid="application-attached-document-receipt"
+                    className="m-0 text-[14px] text-[#2a2927]"
+                  >
+                    Attached Document:{" "}
+                    <strong>{receipt.documents.map((doc) => doc.filename).join(", ")}</strong>
+                  </p>
+                )}
                 <p
                   data-testid="application-confirmation-notice"
                   className="m-0 rounded-[2px] border border-emerald-200 bg-white px-4 py-3 text-[14.5px] text-[#2a2927]"
@@ -835,6 +947,97 @@ export function JobApplyPage({
                   </div>
                 )}
 
+                {/* Optional Private Résumé / Document Upload */}
+                <div
+                  data-testid="applicant-document-upload-section"
+                  className="space-y-3 border-t border-[#e4e2dd] pt-5"
+                >
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="applicant-document-upload"
+                      className="ambros-display block text-[16px] font-bold uppercase tracking-[0.1em] text-[#121212]"
+                    >
+                      Résumé or Supporting Document{" "}
+                      <span className="font-sans text-[13px] font-normal normal-case tracking-normal text-[#5f5c57]">
+                        (Optional)
+                      </span>
+                    </label>
+                    <p className="m-0 text-[13.5px] leading-[1.5] text-[#5f5c57]">
+                      Attach a résumé or a clear phone photo of your completed paper application.
+                      Accepted formats: PDF, DOCX, JPG, PNG, or HEIC (up to 10 MB). Legacy .doc
+                      files are not accepted.
+                    </p>
+                  </div>
+
+                  {attachedDocument ? (
+                    <div
+                      data-testid="attached-document-card"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-[2px] border border-emerald-200 bg-emerald-50 px-4 py-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <FileText
+                          className="h-4 w-4 shrink-0 text-emerald-700"
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <p className="m-0 truncate text-[14px] font-semibold text-[#121212]">
+                            {attachedDocument.filename}
+                          </p>
+                          <p className="m-0 text-[12.5px] text-[#45433f]">
+                            {formatDocumentByteSize(attachedDocument.byteSize)} · Uploaded securely
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRemoveDocument}
+                        disabled={submitting}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-[2px] border border-[#121212]/20 bg-white px-3 py-1 text-[13px] font-semibold text-[#121212] hover:bg-[#f6f5f2] disabled:opacity-50"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Remove</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <label
+                        htmlFor="applicant-document-upload"
+                        className={`flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-[2px] border border-dashed border-[#121212]/30 bg-[#faf9f7] px-4 py-3 text-[14px] font-semibold text-[#121212] hover:border-[#121212]/60 ${
+                          uploadingDocument || submitting ? "pointer-events-none opacity-60" : ""
+                        }`}
+                      >
+                        <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {uploadingDocument
+                            ? "Uploading Document Securely…"
+                            : "Choose File (PDF, DOCX, JPG, PNG, HEIC)"}
+                        </span>
+                      </label>
+                      <input
+                        ref={fileInputRef}
+                        id="applicant-document-upload"
+                        data-testid="applicant-document-input"
+                        type="file"
+                        accept={ACCEPTED_DOCUMENT_INPUT_ATTR}
+                        disabled={uploadingDocument || submitting}
+                        onChange={(e) => void handleDocumentSelect(e)}
+                        className="sr-only"
+                      />
+                    </div>
+                  )}
+
+                  {documentError && (
+                    <div
+                      role="alert"
+                      data-testid="applicant-document-error"
+                      className="flex items-start gap-2 rounded-[2px] border border-[#e22526]/40 bg-[#fef2f2] px-3.5 py-2.5 text-[13.5px] font-medium text-[#991b1b]"
+                    >
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{documentError}</span>
+                    </div>
+                  )}
+                </div>
+
                 {/* Inline Applicant Privacy Notice + Required Consent */}
                 <div className="space-y-3 border-t border-[#e4e2dd] pt-5">
                   <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-4 space-y-1.5">
@@ -883,10 +1086,14 @@ export function JobApplyPage({
 
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || uploadingDocument}
                   className="ambros-btn ambros-btn--red w-full disabled:opacity-60"
                 >
-                  {submitting ? "Submitting Application…" : "Submit Application"}
+                  {uploadingDocument
+                    ? "Waiting for Upload…"
+                    : submitting
+                      ? "Submitting Application…"
+                      : "Submit Application"}
                 </button>
               </div>
             </form>

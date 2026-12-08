@@ -131,5 +131,15 @@ RSpec.describe CareersFieldValidator do
       )
       expect(errors).to be_empty
     end
+
+    it "allows legitimate yes/no distributor screening 'Do you have a valid driver\\'s license?'" do
+      errors = validate_single(
+        "key" => "has_valid_drivers_license",
+        "label" => "Do you have a valid driver's license?",
+        "field_type" => "yes_no",
+        "required" => true
+      )
+      expect(errors).to be_empty
+    end
   end
 end

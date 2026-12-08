@@ -75,7 +75,15 @@ module Api
             return
           end
 
-          application.save!
+          raw_tokens = ApplicantDocumentAttacher.normalize_tokens(
+            single_token: attrs[:upload_token],
+            token_list: application_source[:upload_tokens]
+          )
+          attached_documents = ApplicantDocumentAttacher.save_with_documents!(
+            application: application,
+            job: job,
+            raw_tokens: raw_tokens
+          )
           CareersNotificationService.notify_new_application(application)
 
           preview_mode = PlatformMode.current == "preview"
@@ -95,9 +103,31 @@ module Api
               submitted_at: application.created_at.iso8601,
               retain_until: application.retain_until.iso8601,
               preview_mode: preview_mode,
-              confirmation_notice: confirmation_notice
+              confirmation_notice: confirmation_notice,
+              documents_count: attached_documents.size,
+              documents: attached_documents.map do |doc|
+                {
+                  id: doc.id,
+                  filename: doc.sanitized_filename,
+                  content_type: doc.content_type,
+                  byte_size: doc.byte_size
+                }
+              end
             }
           }, status: :created
+        rescue ApplicantDocumentAttacher::AttachmentError => e
+          render json: {
+            error: "validation_failed",
+            code: e.code,
+            message: e.message,
+            details: { upload_token: [ e.message ] }
+          }, status: :unprocessable_content
+        rescue PrivateDocumentStorage::ConfigurationError
+          render json: {
+            error: "storage_unavailable",
+            code: "document_storage_not_configured",
+            message: "Document uploads are temporarily unavailable. Please remove the attachment or try again later."
+          }, status: :service_unavailable
         end
 
         private
@@ -113,7 +143,8 @@ module Api
             :applicant_phone,
             :applicant_address,
             :consent_attested,
-            :turnstile_token
+            :turnstile_token,
+            :upload_token
           )
         end
 
