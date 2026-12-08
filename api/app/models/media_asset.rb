@@ -118,8 +118,9 @@ class MediaAsset < ApplicationRecord
   def refuse_invalidating_attached_open_hero_slots
     return unless persisted?
 
-    attached_to_hero = SiteSetting.where(hero_then_media_id: id).or(SiteSetting.where(hero_now_media_id: id)).exists?
-    return unless attached_to_hero
+    attached_to_open_slot = SiteSetting.where(hero_then_media_id: id).or(SiteSetting.where(hero_now_media_id: id)).exists? ||
+                            Branch.where(crest_media_id: id).or(Branch.where(hero_media_id: id)).exists?
+    return unless attached_to_open_slot
 
     unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
       errors.add(:usage_scope, "cannot be changed to a non-open scope while attached to an open corporate hero slot")

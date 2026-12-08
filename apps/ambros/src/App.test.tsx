@@ -239,4 +239,97 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(exploreLink.getAttribute("href")).toBe("https://current.shimizu-technology.com");
     expect(exploreLink.getAttribute("target")).toBe("_blank");
   });
+
+  it("hydrates live announcement banner from GET /api/v1/public/announcements and auto-hides expired notices", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/public/announcements")) {
+        return {
+          ok: true,
+          json: async () => ({
+            announcements: [
+              {
+                id: 99,
+                title: "Expired Notice",
+                body: "Should never render",
+                cta_label: null,
+                cta_url: null,
+                branch_id: null,
+                branch_slug: null,
+                branch_name: null,
+                timezone: "Pacific/Guam",
+                starts_at: "2020-01-01T00:00:00Z",
+                ends_at: "2020-01-02T00:00:00Z",
+              },
+              {
+                id: 100,
+                title: "Harmon Holiday Hours",
+                body: "Warehouse closes at 12:00 PM ChST on Friday.",
+                cta_label: "View Guam Hub",
+                cta_url: "/oceania/guam-hq",
+                branch_id: null,
+                branch_slug: null,
+                branch_name: null,
+                timezone: "Pacific/Guam",
+                starts_at: new Date(Date.now() - 60_000).toISOString(),
+                ends_at: new Date(Date.now() + 86_400_000).toISOString(),
+              },
+            ],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({ site_settings: DEFAULT_SITE_SETTINGS }),
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <AmbrosAppRoutes apiBaseUrl="https://api.example.test" />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("live-announcement-banner")).toBeTruthy();
+    });
+
+    const banner = screen.getByTestId("live-announcement-banner");
+    expect(banner.textContent).toContain("Harmon Holiday Hours");
+    expect(banner.textContent).not.toContain("Expired Notice");
+
+    fireEvent.click(within(banner).getByRole("button", { name: "Dismiss announcement" }));
+    expect(screen.queryByTestId("live-announcement-banner")).toBeNull();
+  });
+
+  it("renders /oceania directory with all 4 hubs and FSM/RMI export markets, UTC-11 clock on American Samoa, and currentcnmi.com on Saipan", () => {
+    renderAtRoute("/oceania");
+    expect(screen.getByTestId("branch-card-guam-hq")).toBeTruthy();
+    expect(screen.getByTestId("branch-card-saipan-marpac")).toBeTruthy();
+    expect(screen.getByTestId("branch-card-palau-shimbros")).toBeTruthy();
+    expect(screen.getByTestId("branch-card-american-samoa-sopac")).toBeTruthy();
+    expect(screen.getByText("Yap")).toBeTruthy();
+    expect(screen.getByText("Majuro / Kwajalein")).toBeTruthy();
+
+    // American Samoa UTC-11 live local clock
+    cleanup();
+    renderAtRoute("/oceania/american-samoa-sopac");
+    const samoaClock = screen.getByTestId("branch-live-clock");
+    expect(samoaClock.textContent).toContain("Pacific/Pago_Pago");
+    expect(samoaClock.textContent).toMatch(/GMT-11|UTC-11|SST/i);
+
+    // MarPac Saipan respectful link to currentcnmi.com
+    cleanup();
+    renderAtRoute("/oceania/saipan-marpac");
+    const consumerCard = screen.getByTestId("branch-external-consumer-card");
+    const cnmiLink = within(consumerCard).getByRole("link", { name: /Visit Current CNMI/i });
+    expect(cnmiLink.getAttribute("href")).toBe("https://currentcnmi.com");
+    expect(cnmiLink.getAttribute("target")).toBe("_blank");
+
+    // Unknown branch recovery state
+    cleanup();
+    renderAtRoute("/oceania/nonexistent-island");
+    expect(screen.getByTestId("branch-not-found-state")).toBeTruthy();
+  });
 });

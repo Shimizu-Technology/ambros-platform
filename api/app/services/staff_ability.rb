@@ -88,8 +88,23 @@ class StaffAbility
     super_admin? || marketing?
   end
 
+  def manage_branches?
+    super_admin? || marketing? || branch_manager?
+  end
+
+  def manage_all_branches?
+    super_admin? || marketing?
+  end
+
   def manage_branch?(branch_id)
-    return true if super_admin?
+    return true if super_admin? || marketing?
+    return false if branch_id.nil?
+
+    managed_branch_ids.include?(branch_id.to_i)
+  end
+
+  def manage_announcements?(branch_id: nil)
+    return true if super_admin? || marketing?
     return false if branch_id.nil?
 
     managed_branch_ids.include?(branch_id.to_i)
@@ -130,7 +145,7 @@ class StaffAbility
     sections << "staff" if manage_staff?
     sections << "site_settings" if manage_site_settings?
     sections << "audit_logs" if view_audit_logs?
-    sections << "branches" if super_admin? || branch_manager?
+    sections << "branches" if super_admin? || marketing? || branch_manager?
     sections << "brands" if manage_brands?
     sections << "events" if manage_events?
     sections << "careers" if super_admin? || hr_manager? || branch_manager?

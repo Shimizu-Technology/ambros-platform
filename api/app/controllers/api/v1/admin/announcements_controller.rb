@@ -1,0 +1,196 @@
+module Api
+  module V1
+    module Admin
+      class AnnouncementsController < BaseController
+        before_action :require_announcement_access!
+
+        def index
+          announcements = scoped_announcements.includes(:branch).order(starts_at: :desc, id: :desc)
+
+          render json: {
+            announcements: announcements.map { |announcement| serialize_admin_announcement(announcement) },
+            can_manage_global: current_ability.manage_all_branches?
+          }
+        end
+
+        def create
+          attrs = announcement_params
+          target_branch_id = attrs[:branch_id].presence&.to_i
+
+          unless current_ability.manage_announcements?(branch_id: target_branch_id)
+            render_announcement_forbidden
+            return
+          end
+
+          announcement = Announcement.new(attrs.merge(branch_id: target_branch_id))
+
+          ActiveRecord::Base.transaction do
+            announcement.save!
+
+            AuditLog.record!(
+              actor: current_staff_user,
+              action: "announcement.created",
+              target_type: "Announcement",
+              target_id: announcement.id,
+              metadata: {
+                branch_id: announcement.branch_id,
+                scope: announcement.branch_id ? "branch" : "global",
+                active: announcement.active
+              },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { announcement: serialize_admin_announcement(announcement.reload) }, status: :created
+        rescue ActiveRecord::RecordInvalid => e
+          render_validation_error(e.record)
+        end
+
+        def update
+          announcement = Announcement.includes(:branch).find_by(id: params[:id])
+          return render_announcement_not_found if announcement.nil?
+          return render_announcement_forbidden unless current_ability.manage_announcements?(branch_id: announcement.branch_id)
+
+          attrs = announcement_params
+          if attrs.key?(:branch_id)
+            next_branch_id = attrs[:branch_id].presence&.to_i
+            unless current_ability.manage_announcements?(branch_id: next_branch_id)
+              render_announcement_forbidden
+              return
+            end
+            attrs[:branch_id] = next_branch_id
+          end
+
+          ActiveRecord::Base.transaction do
+            announcement.assign_attributes(attrs)
+            changed_fields = announcement.changed.sort
+            announcement.save!
+
+            AuditLog.record!(
+              actor: current_staff_user,
+              action: "announcement.updated",
+              target_type: "Announcement",
+              target_id: announcement.id,
+              metadata: {
+                branch_id: announcement.branch_id,
+                scope: announcement.branch_id ? "branch" : "global",
+                updated_fields: changed_fields
+              },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { announcement: serialize_admin_announcement(announcement.reload) }
+        rescue ActiveRecord::RecordInvalid => e
+          render_validation_error(e.record)
+        end
+
+        def destroy
+          announcement = Announcement.find_by(id: params[:id])
+          return render_announcement_not_found if announcement.nil?
+          return render_announcement_forbidden unless current_ability.manage_announcements?(branch_id: announcement.branch_id)
+
+          ActiveRecord::Base.transaction do
+            branch_id = announcement.branch_id
+            announcement_id = announcement.id
+            announcement.destroy!
+
+            AuditLog.record!(
+              actor: current_staff_user,
+              action: "announcement.deleted",
+              target_type: "Announcement",
+              target_id: announcement_id,
+              metadata: {
+                branch_id: branch_id,
+                scope: branch_id ? "branch" : "global"
+              },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { deleted: true, id: announcement.id }
+        end
+
+        private
+
+        def require_announcement_access!
+          return if current_ability.manage_branches?
+
+          render_auth_error(
+            :forbidden,
+            error: "forbidden",
+            code: "insufficient_role",
+            message: "You do not have permission to manage announcements."
+          )
+        end
+
+        def render_announcement_forbidden
+          render_auth_error(
+            :forbidden,
+            error: "forbidden",
+            code: "announcement_scope_forbidden",
+            message: "You can only manage announcements for your assigned Oceania branch."
+          )
+        end
+
+        def render_announcement_not_found
+          render json: {
+            error: "not_found",
+            code: "announcement_not_found",
+            message: "Announcement not found."
+          }, status: :not_found
+        end
+
+        def render_validation_error(record)
+          render json: {
+            error: "validation_failed",
+            code: "validation_failed",
+            message: record.errors.full_messages.to_sentence,
+            details: record.errors.messages
+          }, status: :unprocessable_content
+        end
+
+        def scoped_announcements
+          return Announcement.all if current_ability.manage_all_branches?
+
+          Announcement.where(branch_id: current_ability.managed_branch_ids)
+        end
+
+        def announcement_params
+          source = params[:announcement].is_a?(ActionController::Parameters) ? params[:announcement] : params
+          source.permit(
+            :title,
+            :body,
+            :cta_label,
+            :cta_url,
+            :branch_id,
+            :timezone,
+            :starts_at,
+            :ends_at,
+            :active
+          )
+        end
+
+        def serialize_admin_announcement(announcement)
+          {
+            id: announcement.id,
+            title: announcement.title,
+            body: announcement.body,
+            cta_label: announcement.cta_label,
+            cta_url: announcement.cta_url,
+            branch_id: announcement.branch_id,
+            branch_slug: announcement.branch&.slug,
+            branch_name: announcement.branch&.name,
+            timezone: announcement.timezone,
+            starts_at: announcement.starts_at.iso8601,
+            ends_at: announcement.ends_at&.iso8601,
+            active: announcement.active,
+            status: announcement.status_at,
+            created_at: announcement.created_at.iso8601,
+            updated_at: announcement.updated_at.iso8601
+          }
+        end
+      end
+    end
+  end
+end

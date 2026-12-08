@@ -50,17 +50,23 @@ RSpec.describe StaffAbility do
     expect(ability.permitted_sections).to include("site_settings", "staff", "audit_logs")
   end
 
-  it "grants marketing media asset access but forbids site_settings" do
+  it "grants marketing media asset, branch, and announcement access but forbids site_settings" do
     ability = described_class.new(build_user_with_role(role: "marketing"))
     expect(ability.manage_media_assets?).to be(true)
+    expect(ability.manage_branch?(guam.id)).to be(true)
+    expect(ability.manage_announcements?(branch_id: nil)).to be(true)
     expect(ability.manage_site_settings?).to be(false)
+    expect(ability.permitted_sections).to include("branches")
     expect(ability.permitted_sections).not_to include("site_settings")
   end
 
-  it "scopes branch_manager to their own branch and forbids applications" do
+  it "scopes branch_manager to their own branch and forbids global announcements and applications" do
     ability = described_class.new(build_user_with_role(role: "branch_manager", branch: saipan))
     expect(ability.manage_branch?(saipan.id)).to be(true)
     expect(ability.manage_branch?(guam.id)).to be(false)
+    expect(ability.manage_announcements?(branch_id: saipan.id)).to be(true)
+    expect(ability.manage_announcements?(branch_id: nil)).to be(false)
+    expect(ability.manage_announcements?(branch_id: guam.id)).to be(false)
     expect(ability.manage_jobs?(branch_id: saipan.id)).to be(true)
     expect(ability.manage_jobs?(branch_id: guam.id)).to be(false)
     expect(ability.view_applications?(branch_id: saipan.id)).to be(false)

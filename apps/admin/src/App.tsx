@@ -3,6 +3,7 @@ import { ClerkProvider, SignIn, useAuth, useClerk, useUser } from "@clerk/clerk-
 import { AdminLayout } from "./components/AdminLayout";
 import { AuditLogsView } from "./components/AuditLogsView";
 import { AuthStateScreen } from "./components/AuthStateScreen";
+import { BranchesAnnouncementsView } from "./components/BranchesAnnouncementsView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
@@ -169,6 +170,8 @@ export function AdminShell({
         <StaffManagementView api={api} currentStaffUserId={me.staff_user.id} />
       ) : activeSection === "site_settings" && me.permitted_sections.includes("site_settings") ? (
         <SiteSettingsView api={api} />
+      ) : activeSection === "branches" && me.permitted_sections.includes("branches") ? (
+        <BranchesAnnouncementsView api={api} me={me} />
       ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
         <AuditLogsView api={api} />
       ) : (

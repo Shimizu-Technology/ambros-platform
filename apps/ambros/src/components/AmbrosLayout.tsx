@@ -4,6 +4,8 @@ import { ArrowUpRight, Menu, Star, X } from "lucide-react";
 import { AMBROS_AGE_GATE_CONFIG, clearAgeGateCookie } from "@ambros/age-gate";
 import { CURRENT_GUAM_PALETTE } from "@ambros/ui-tokens";
 import { resolveCurrentGuamTarget, type PublicSiteSettings } from "../lib/siteSettings";
+import type { PublicAnnouncement } from "../lib/oceania";
+import { AnnouncementBanner } from "./AnnouncementBanner";
 import { AmbrosCrestMark } from "./BrandMarks";
 
 const IS_PREVIEW = typeof __AGE_GATE_PREVIEW__ !== "undefined" && __AGE_GATE_PREVIEW__;
@@ -19,12 +21,18 @@ const PRIMARY_NAV = [
 interface AmbrosLayoutProps {
   siteSettings: PublicSiteSettings;
   currentGuamUrlOverride?: string | null;
+  apiBaseUrl?: string;
+  skipRemoteFetch?: boolean;
+  initialAnnouncements?: PublicAnnouncement[];
   children: ReactNode;
 }
 
 export function AmbrosLayout({
   siteSettings,
   currentGuamUrlOverride,
+  apiBaseUrl,
+  skipRemoteFetch = false,
+  initialAnnouncements,
   children,
 }: AmbrosLayoutProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -33,6 +41,8 @@ export function AmbrosLayout({
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const currentGuam = resolveCurrentGuamTarget(currentGuamUrlOverride);
+  const oceaniaSlugMatch = location.pathname.match(/^\/oceania\/([^/]+)\/?$/i);
+  const activeBranchSlug = oceaniaSlugMatch?.[1] ?? null;
 
   // Close mobile drawer on route change
   useEffect(() => {
@@ -154,6 +164,14 @@ export function AmbrosLayout({
           </span>
         </div>
       </div>
+
+      {/* Live auto-expiring top announcement banner (zero layout shift when empty/error) */}
+      <AnnouncementBanner
+        apiBaseUrl={apiBaseUrl}
+        branchSlug={activeBranchSlug}
+        skipRemoteFetch={skipRemoteFetch}
+        initialAnnouncements={initialAnnouncements}
+      />
 
       {/* Sticky crisp-white header (68px) */}
       <header
@@ -351,7 +369,7 @@ export function AmbrosLayout({
               <ul className="m-0 grid list-none gap-2 p-0 text-[15.5px]">
                 <li>
                   <Link
-                    to="/oceania"
+                    to="/oceania/guam-hq"
                     className="text-white no-underline hover:underline underline-offset-4"
                   >
                     Guam HQ · Harmon
@@ -359,7 +377,7 @@ export function AmbrosLayout({
                 </li>
                 <li>
                   <Link
-                    to="/oceania"
+                    to="/oceania/saipan-marpac"
                     className="text-white no-underline hover:underline underline-offset-4"
                   >
                     MarPac · Saipan
@@ -367,7 +385,7 @@ export function AmbrosLayout({
                 </li>
                 <li>
                   <Link
-                    to="/oceania"
+                    to="/oceania/palau-shimbros"
                     className="text-white no-underline hover:underline underline-offset-4"
                   >
                     Shimbros · Palau
@@ -375,7 +393,7 @@ export function AmbrosLayout({
                 </li>
                 <li>
                   <Link
-                    to="/oceania"
+                    to="/oceania/american-samoa-sopac"
                     className="text-white no-underline hover:underline underline-offset-4"
                   >
                     SoPac · Am. Samoa
