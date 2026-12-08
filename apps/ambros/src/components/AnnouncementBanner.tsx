@@ -63,17 +63,29 @@ export function AnnouncementBanner({
   }
 
   const primary = visibleAnnouncements[0]!;
+  const isUrgentAlert = /typhoon|storm|closed|closure|emergency|cutoff/i.test(
+    `${primary.title} ${primary.body}`,
+  );
 
   return (
     <div
       role="region"
       aria-label="Service announcement"
       data-testid="live-announcement-banner"
-      className="border-b border-white/15 bg-[#e22526] text-white"
+      className={
+        isUrgentAlert
+          ? "border-b border-white/15 bg-[#e22526] text-white"
+          : "border-b border-white/10 bg-[#1d1d1c] text-[#e8e6e1]"
+      }
     >
       <div className="ambros-wrap flex items-start justify-between gap-3 py-2.5 sm:items-center">
         <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
-          <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-white sm:mt-0" aria-hidden="true" />
+          <Megaphone
+            className={`mt-0.5 h-4 w-4 shrink-0 sm:mt-0 ${
+              isUrgentAlert ? "text-white" : "text-[#e22526]"
+            }`}
+            aria-hidden="true"
+          />
           <div className="min-w-0 flex-1 text-[13.5px] leading-[1.45]">
             <span className="ambros-display mr-2 inline-block text-[12px] font-semibold uppercase tracking-[0.14em] text-white/95">
               {primary.branch_name ? `${primary.branch_name}` : "Oceania Notice"}

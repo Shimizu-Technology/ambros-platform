@@ -6,9 +6,11 @@
 [build.environment]
   NODE_VERSION = "22"
   PLATFORM_MODE = "preview"
+  VITE_PLATFORM_MODE = "preview"
   SITE_INDEXABLE = "false"
   SITE_URL = "https://ambros.shimizu-technology.com"
   VITE_API_BASE_URL = "https://ambros-api.shimizu-technology.com"
+  VITE_CURRENT_GUAM_URL = "https://current.shimizu-technology.com"
 
 [[edge_functions]]
   path = "/events/*"
@@ -17,6 +19,12 @@
 [[edge_functions]]
   path = "/brands/*"
   function = "og-meta"
+
+[[redirects]]
+  from = "/current-guam"
+  to = "https://current.shimizu-technology.com"
+  status = 302
+  force = true
 
 [[redirects]]
   from = "/*"

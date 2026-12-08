@@ -27,17 +27,17 @@ export interface PublicSiteSettings {
 
 export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   age_gate_copy_version: 1,
-  hero_eyebrow: "Est. 1949 · Guam · Saipan · Palau · American Samoa",
-  hero_headline: "500 cases in 1949. All of Oceania today.",
+  hero_eyebrow: "Family-owned since 1949",
+  hero_headline: "From a tin shack in Hagåtña to all of Oceania.",
   hero_subheadline:
-    "Ambros Inc. is Guam's family-owned, veteran-owned wholesale distributor: 97 beverage, household and industrial brands, delivered across four island markets.",
+    "In 1949, Ambrosio T. Shimizu co-founded Ambros with a single 500-case shipment. Four generations of his family later, we serve Guam, Saipan, Palau, and American Samoa.",
   hero_then_label: "Tamuning · 1960s",
   hero_now_label: "Harmon · Today",
   hero_then_media: null,
   hero_now_media: null,
-  responsible_drinking_notice: "21+ · Enjoy responsibly",
+  responsible_drinking_notice: "21+ · Please enjoy responsibly.",
   current_guam_bridge_copy:
-    "Current Guam — Guam's 21+ guide to weekly events, promotions, and 12-pack rewards — is coming soon.",
+    "Current Guam is Guam's dedicated 21+ guide to island events, promotions, and 12-pack rewards.",
   terms_markdown: [
     "# Terms of Use",
     "",
@@ -65,6 +65,20 @@ export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   footer_greeting: "Håfa Adai!",
 };
 
+export const PREVIEW_CURRENT_GUAM_URL = "https://current.shimizu-technology.com";
+export const PRODUCTION_CURRENT_GUAM_URL = "https://currentguam.com";
+
+export function getPlatformMode(): string {
+  const envMode = import.meta.env.VITE_PLATFORM_MODE;
+  if (typeof envMode === "string" && envMode.trim().length > 0) {
+    return envMode.trim().toLowerCase();
+  }
+  if (typeof __PLATFORM_MODE__ === "string" && __PLATFORM_MODE__.trim().length > 0) {
+    return __PLATFORM_MODE__.trim().toLowerCase();
+  }
+  return "preview";
+}
+
 export function getPublicApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL;
   if (typeof configured === "string" && configured.trim().length > 0) {
@@ -75,27 +89,37 @@ export function getPublicApiBaseUrl(): string {
 
 const UNGATED_CURRENT_GUAM_HOSTS = new Set(["currentguam.com", "www.currentguam.com"]);
 
+/**
+ * Always resolves to an external URL for the standalone Current Guam site
+ * (`https://current.shimizu-technology.com` in preview, `https://currentguam.com` in production).
+ * Refuses un-gated `currentguam.com` outside production by routing to the gated preview host.
+ */
 export function resolveCurrentGuamTarget(
   overrideUrl?: string | null,
-  platformMode: string = import.meta.env.VITE_PLATFORM_MODE ?? "",
+  platformMode: string = getPlatformMode(),
 ): {
   href: string;
-  isExternal: boolean;
+  isExternal: true;
 } {
+  const normalizedMode = platformMode.trim().toLowerCase();
+  const fallbackHref =
+    normalizedMode === "production" ? PRODUCTION_CURRENT_GUAM_URL : PREVIEW_CURRENT_GUAM_URL;
   const configured = (overrideUrl ?? import.meta.env.VITE_CURRENT_GUAM_URL ?? "").trim();
+
   if (configured.length > 0 && /^https?:\/\//i.test(configured)) {
     try {
       const parsed = new URL(configured);
       const hostname = parsed.hostname.toLowerCase();
-      if (UNGATED_CURRENT_GUAM_HOSTS.has(hostname) && platformMode.trim() !== "production") {
-        return { href: "/current-guam", isExternal: false };
+      if (UNGATED_CURRENT_GUAM_HOSTS.has(hostname) && normalizedMode !== "production") {
+        return { href: PREVIEW_CURRENT_GUAM_URL, isExternal: true };
       }
       return { href: configured, isExternal: true };
     } catch {
-      return { href: "/current-guam", isExternal: false };
+      return { href: fallbackHref, isExternal: true };
     }
   }
-  return { href: "/current-guam", isExternal: false };
+
+  return { href: fallbackHref, isExternal: true };
 }
 
 export async function fetchPublicSiteSettings(

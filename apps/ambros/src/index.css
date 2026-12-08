@@ -30,6 +30,12 @@ body {
   overflow-x: hidden;
 }
 
+a,
+button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
 :focus-visible {
   outline: 2px solid var(--ambros-crimson);
   outline-offset: 3px;
@@ -38,37 +44,75 @@ body {
 .ambros-wrap {
   max-width: var(--ambros-max);
   margin: 0 auto;
-  padding-inline: var(--ambros-gutter);
+  padding-inline-start: max(var(--ambros-gutter), env(safe-area-inset-left));
+  padding-inline-end: max(var(--ambros-gutter), env(safe-area-inset-right));
+}
+
+/* Truck roadbed half-width inset synced between road progress bar and ticks */
+.ambros-road-band {
+  --ambros-truck-lane: 60px;
+}
+
+@media (min-width: 640px) {
+  .ambros-road-band {
+    --ambros-truck-lane: 84px;
+  }
+}
+
+/* Smooth iOS-native mobile drawer entrance (emil-design-eng @starting-style) */
+.ambros-mobile-drawer {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 200ms var(--motion-ease),
+    transform 200ms var(--motion-ease);
+}
+
+@starting-style {
+  .ambros-mobile-drawer {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
 }
 
 .ambros-display {
   font-family: var(--ambros-display-font);
 }
 
-/* Sharp architectural buttons (Direction B DNA) */
+/* Sharp architectural buttons — guaranteed single-line centered alignment across 360px+ */
 .ambros-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 48px;
-  padding: 0 22px;
+  padding: 0 18px;
   border-radius: 2px;
   border: 2px solid var(--ambros-black);
   background-color: var(--ambros-black);
   color: var(--ambros-white);
   font-family: var(--ambros-display-font);
   font-weight: 600;
-  font-size: 15.5px;
-  letter-spacing: 0.12em;
+  font-size: 14.5px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   text-decoration: none;
+  text-align: center;
+  white-space: nowrap;
   user-select: none;
   transition:
     transform 150ms var(--motion-ease),
     background-color 160ms ease,
     border-color 160ms ease,
     color 160ms ease;
+}
+
+@media (min-width: 640px) {
+  .ambros-btn {
+    padding: 0 22px;
+    font-size: 15px;
+    letter-spacing: 0.11em;
+  }
 }
 
 .ambros-btn:active,
@@ -140,6 +184,30 @@ body {
 
 .ambros-compare.is-dragging .ambros-compare-knob {
   transform: scale(0.92);
+}
+
+/* Delivery truck wheel rotation synced with travel distance */
+.ambros-truck-wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Hide scrollbars cleanly on horizontal chip rails while keeping keyboard/touch scroll (mobile-native) */
+.ambros-no-scrollbar {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.ambros-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* On desktop, show all heritage era chips cleanly without clipping at the left edge */
+@media (min-width: 1024px) {
+  .ambros-era-rail {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {

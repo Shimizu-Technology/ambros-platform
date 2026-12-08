@@ -8,7 +8,12 @@ interface MarkProps {
  * Custom geometric Chamorro slingstone / shield emblem for Ambros Inc. (Est. 1949).
  * Original vector artwork — zero harvested image assets committed to git.
  */
-export function AmbrosCrestMark({ className = "h-11 w-12" }: MarkProps) {
+export function AmbrosCrestMark({
+  className = "h-11 w-12",
+  tone = "light",
+}: MarkProps & { tone?: "light" | "onDark" }) {
+  const outerStroke = tone === "onDark" ? "#F6F5F2" : AMBROS_PALETTE.black;
+
   return (
     <svg
       viewBox="0 0 88 80"
@@ -21,8 +26,8 @@ export function AmbrosCrestMark({ className = "h-11 w-12" }: MarkProps) {
       <path
         d="M44 3C57.5 10.5 72 22.5 76.5 40C72 57.5 57.5 69.5 44 77C30.5 69.5 16 57.5 11.5 40C16 22.5 30.5 10.5 44 3Z"
         fill={AMBROS_PALETTE.black}
-        stroke={AMBROS_PALETTE.black}
-        strokeWidth="2.5"
+        stroke={outerStroke}
+        strokeWidth={tone === "onDark" ? "2.4" : "2.5"}
       />
       {/* Split crimson right half */}
       <path

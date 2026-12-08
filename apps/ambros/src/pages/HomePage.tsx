@@ -1,11 +1,11 @@
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Compass, ShieldCheck } from "lucide-react";
-import { CURRENT_GUAM_PALETTE } from "@ambros/ui-tokens";
-import { resolveCurrentGuamTarget, type PublicSiteSettings } from "../lib/siteSettings";
+import { ArrowUpRight, ShieldCheck } from "lucide-react";
+import type { PublicSiteSettings, PublicMediaAsset } from "../lib/siteSettings";
 import type { PublicEventItem } from "../lib/communityEvents";
-import { CurrentGuamWordmark } from "../components/BrandMarks";
+import type { PublicHistoryMilestone } from "../lib/historyMilestones";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
+import { FounderStorySection } from "../components/FounderStorySection";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import { ThenNowSplit } from "../components/ThenNowSplit";
 
@@ -14,6 +14,7 @@ interface HomePageProps {
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialEvents?: PublicEventItem[];
+  initialMilestones?: PublicHistoryMilestone[];
   currentGuamUrlOverride?: string | null;
   reducedMotionOverride?: boolean;
 }
@@ -50,7 +51,50 @@ function renderStyledHeadline(headline: string): ReactNode {
   return headline;
 }
 
-const INSTANT_DOORS = [
+const OCEANIA_TERRITORIES = [
+  {
+    slug: "guam-hq",
+    island: "Guam",
+    company: "Ambros Inc. · HQ",
+    established: "EST. 1949",
+    summary: "Harmon headquarters serving Guam and regional Micronesia export lanes.",
+  },
+  {
+    slug: "saipan-marpac",
+    island: "Saipan",
+    company: "MarPac Inc.",
+    established: "EST. 1974",
+    summary:
+      "Serving Saipan, Tinian, and Rota across the Commonwealth of the Northern Mariana Islands.",
+  },
+  {
+    slug: "palau-shimbros",
+    island: "Palau",
+    company: "Shimbros International",
+    established: "EST. 1990",
+    summary:
+      "Island-wide wholesale distribution headquartered in Malakal, Koror, Republic of Palau.",
+  },
+  {
+    slug: "american-samoa-sopac",
+    island: "Am. Samoa",
+    company: "SoPac Inc.",
+    established: "EST. 2014",
+    summary: "Serving Tutuila and the South Pacific from Tafuna Industrial Park, Pago Pago.",
+  },
+] as const;
+
+const PRODUCT_DIVISIONS = [
+  { slug: "beer", name: "Beer & Seltzers", regulated: true },
+  { slug: "wine", name: "Wine", regulated: true },
+  { slug: "liquor", name: "Spirits & Liquor", regulated: true },
+  { slug: "non-alcoholic", name: "Non-Alcoholic Beverages", regulated: false },
+  { slug: "sweets-snacks", name: "Household & Family", regulated: false },
+  { slug: "specialty-other", name: "Industrial Solutions", regulated: false },
+  { slug: "tobacco", name: "Tobacco (Corporate)", regulated: true },
+] as const;
+
+const WORK_WITH_AMBROS_DOORS = [
   {
     number: "01",
     title: "Become a Customer",
@@ -73,65 +117,48 @@ const INSTANT_DOORS = [
   },
 ] as const;
 
-const KEY_FIGURES = [
-  { value: "1949", label: "Founded in Guam with a single 500-case shipment" },
-  { value: "1M+", label: "Cases shipped in 1982 — an international wholesaler milestone" },
-  { value: "4", label: "Oceania island companies serving Guam, Saipan, Palau, and American Samoa" },
-  { value: "97", label: "Brands distributed across seven wholesale divisions" },
-] as const;
-
-const OCEANIA_TERRITORIES = [
-  {
-    island: "Guam",
-    company: "Ambros Inc. · HQ",
-    established: "EST. 1949",
-    summary: "Harmon headquarters serving Guam and regional Micronesia.",
-  },
-  {
-    island: "Saipan",
-    company: "MarPac Inc.",
-    established: "EST. 1974",
-    summary:
-      "Serving Saipan, Tinian, and Rota across the Commonwealth of the Northern Mariana Islands.",
-  },
-  {
-    island: "Palau",
-    company: "Shimbros International",
-    established: "EST. 1990",
-    summary: "Island-wide wholesale distribution headquartered in Koror, Republic of Palau.",
-  },
-  {
-    island: "Am. Samoa",
-    company: "SoPac Inc.",
-    established: "EST. 2014",
-    summary: "Serving Tutuila and the South Pacific from Tafuna, American Samoa.",
-  },
-] as const;
-
 export function HomePage({
   siteSettings,
   apiBaseUrl,
   skipRemoteFetch = false,
   initialEvents,
-  currentGuamUrlOverride,
+  initialMilestones,
   reducedMotionOverride,
 }: HomePageProps) {
-  const currentGuam = resolveCurrentGuamTarget(currentGuamUrlOverride);
+  const [founderMedia, setFounderMedia] = useState<PublicMediaAsset | null>(() => {
+    const founderMilestone = initialMilestones?.find(
+      (m) =>
+        m.era_slug.toLowerCase().includes("1949") ||
+        (m.media?.object_key ?? "").toLowerCase().includes("ambrosio"),
+    );
+    return founderMilestone?.media ?? null;
+  });
+
+  // Extract Ambrosio's archival portrait from HeritageRoadTimeline's single milestones fetch
+  const handleMilestonesLoaded = useCallback((loaded: PublicHistoryMilestone[]) => {
+    const founderMilestone = loaded.find(
+      (m) =>
+        m.era_slug.toLowerCase().includes("1949") ||
+        (m.media?.object_key ?? "").toLowerCase().includes("ambrosio"),
+    );
+    setFounderMedia(founderMilestone?.media ?? null);
+  }, []);
 
   return (
     <div>
-      {/* Direction B High-Contrast Matte-Black Hero */}
+      {/* 1. Heritage-First Matte-Obsidian Hero + Exterior Then/Now Split */}
       <section
         aria-labelledby="ambros-hero-heading"
-        className="text-white pt-10 sm:pt-16"
+        className="text-white pt-8 pb-10 sm:pt-12 sm:pb-16 lg:pt-14 lg:pb-[72px]"
         style={{ backgroundColor: "var(--ambros-black)" }}
       >
         <div className="ambros-wrap">
-          <div className="grid grid-cols-1 gap-6 sm:gap-9">
+          <div className="grid grid-cols-1 items-center gap-7 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14">
+            {/* Story-first editorial lead */}
             <div>
-              <p className="ambros-display m-0 mb-5 flex flex-wrap items-center gap-3 text-[13.5px] font-semibold uppercase tracking-[0.18em] text-[#b9b6b0]">
+              <p className="ambros-display m-0 mb-3.5 flex items-center gap-2.5 text-[12px] sm:text-[13px] font-semibold uppercase tracking-[0.16em] text-[#b9b6b0]">
                 <span
-                  className="inline-block h-1.5 w-1.5 shrink-0"
+                  className="inline-block h-[2px] w-4 shrink-0"
                   style={{ backgroundColor: "var(--ambros-crimson)" }}
                   aria-hidden="true"
                 />
@@ -140,178 +167,130 @@ export function HomePage({
 
               <h1
                 id="ambros-hero-heading"
-                className="ambros-display m-0 text-[clamp(2.85rem,8vw,7.1rem)] font-bold uppercase leading-[0.88] tracking-[-0.01em] text-white"
+                className="ambros-display m-0 text-[clamp(2.45rem,9.6vw,4.15rem)] font-bold uppercase leading-[1.14] tracking-[-0.005em] text-white"
               >
                 {renderStyledHeadline(siteSettings.hero_headline)}
               </h1>
-            </div>
 
-            <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-14">
-              <p className="m-0 text-[17.5px] leading-[1.55] text-[#d8d5cf]">
+              <p className="m-0 mt-4 max-w-[44ch] text-[16.5px] sm:text-[17.5px] leading-[1.55] text-[#d8d5cf]">
                 {siteSettings.hero_subheadline}
               </p>
 
-              <div className="flex flex-wrap gap-3 lg:justify-end">
+              {/* Balanced single-line heritage-first CTA pair (zero wrapping down to 360px) */}
+              <div className="mt-6 grid grid-cols-2 gap-3 max-[359px]:grid-cols-1 sm:flex sm:flex-wrap">
                 <Link
-                  to="/contact?door=new_account"
-                  className="ambros-btn ambros-btn--red flex-1 sm:flex-none"
+                  to="/about"
+                  className="ambros-btn ambros-btn--red min-h-[50px] w-full sm:w-auto"
                 >
-                  Become a Customer
+                  Our Story
                 </Link>
                 <Link
-                  to="/careers"
-                  className="ambros-btn ambros-btn--line-white flex-1 sm:flex-none"
+                  to="/brands"
+                  className="ambros-btn ambros-btn--line-white min-h-[50px] w-full sm:w-auto"
                 >
-                  Explore Careers
-                </Link>
-              </div>
-            </div>
-          </div>
-
-          {/* Interactive Draggable Then/Now Split */}
-          <ThenNowSplit
-            thenLabel={siteSettings.hero_then_label}
-            nowLabel={siteSettings.hero_now_label}
-            thenMedia={siteSettings.hero_then_media}
-            nowMedia={siteSettings.hero_now_media}
-            reducedMotionOverride={reducedMotionOverride}
-          />
-
-          {/* 3 Instant Homepage Doors */}
-          <nav
-            aria-label="Start here"
-            className="mt-10 sm:mt-14 grid grid-cols-1 border-t border-white/25 md:grid-cols-3"
-          >
-            {INSTANT_DOORS.map((door, idx) => (
-              <Link
-                key={door.number}
-                to={door.to}
-                className={`ambros-door group relative flex flex-col gap-2.5 py-7 text-white no-underline ${
-                  idx < INSTANT_DOORS.length - 1
-                    ? "border-b border-white/15 md:border-b-0 md:border-r md:pr-7 md:mr-7"
-                    : ""
-                }`}
-              >
-                <span
-                  className="ambros-display text-[15px] font-semibold tracking-[0.16em]"
-                  style={{ color: "var(--ambros-crimson)" }}
-                >
-                  {door.number}
-                </span>
-                <h2 className="ambros-display m-0 pr-8 text-[clamp(1.75rem,2.7vw,2.35rem)] font-bold uppercase leading-[0.95] text-white">
-                  {door.title}
-                </h2>
-                <p className="m-0 max-w-[32ch] text-[15.5px] leading-[1.5] text-[#b9b6b0]">
-                  {door.description}
-                </p>
-                <ArrowUpRight
-                  className="ambros-door-arrow absolute top-7 right-0 md:right-7 h-5 w-5 text-white"
-                  aria-hidden="true"
-                />
-              </Link>
-            ))}
-          </nav>
-
-          {/* 4 Industrial Figures Strip */}
-          <div className="mt-10 sm:mt-14 grid grid-cols-2 gap-y-7 border-t border-white/15 py-8 pb-14 sm:pb-20 lg:grid-cols-4">
-            {KEY_FIGURES.map((figure, idx) => (
-              <div
-                key={figure.value}
-                className={`${idx > 0 ? "lg:border-l lg:border-white/15 lg:pl-6" : ""} ${
-                  idx % 2 === 1 ? "border-l border-white/15 pl-5 lg:pl-6" : "pr-4 lg:pr-0"
-                }`}
-              >
-                <b className="ambros-display block text-[clamp(2.4rem,4.6vw,4.1rem)] font-bold leading-[0.9] tracking-[-0.01em] tabular-nums text-white">
-                  {figure.value}
-                </b>
-                <span className="mt-2.5 block max-w-[22ch] text-[14.5px] leading-[1.4] text-[#b9b6b0]">
-                  {figure.label}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Heritage & Portfolio Anchor Teaser (ready for p1.05–p1.07 live modules) */}
-      <section
-        id="heritage-anchor"
-        aria-labelledby="heritage-teaser-heading"
-        className="bg-white py-16 sm:py-24"
-      >
-        <div className="ambros-wrap">
-          <div className="flex flex-wrap items-end justify-between gap-6 mb-10 sm:mb-12">
-            <div>
-              <p
-                className="ambros-display m-0 mb-3 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
-                style={{ color: "var(--ambros-crimson)" }}
-              >
-                Generations Serving Oceania
-              </p>
-              <h2
-                id="heritage-teaser-heading"
-                className="ambros-display m-0 text-[clamp(2.3rem,5.4vw,4.4rem)] font-bold uppercase leading-[0.92] text-[#121212]"
-              >
-                Four companies.
-                <br />
-                One family<span style={{ color: "var(--ambros-crimson)" }}>.</span>
-              </h2>
-            </div>
-            <div className="max-w-[44ch] space-y-4">
-              <p className="m-0 text-[17px] leading-[1.55] text-[#5f5c57]">
-                Headquartered in Harmon, Guam with sister companies across Saipan, Palau, and
-                American Samoa — plus wholesale reach into Yap, Pohnpei, Chuuk, Kosrae, and Majuro.
-              </p>
-              <div className="flex flex-wrap gap-3">
-                <Link to="/about" className="ambros-btn ambros-btn--line">
-                  Our Heritage
-                </Link>
-                <Link to="/brands" className="ambros-btn ambros-btn--line">
                   Explore Brands
                 </Link>
               </div>
             </div>
-          </div>
 
-          <div className="mb-12 sm:mb-16">
-            <HeritageRoadTimeline
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
+            {/* Interactive 4:3 Exterior Then/Now Comparison (Tamuning 1960s vs. Harmon HQ Today) */}
+            <ThenNowSplit
+              thenLabel={siteSettings.hero_then_label}
+              nowLabel={siteSettings.hero_now_label}
+              thenMedia={siteSettings.hero_then_media}
+              nowMedia={siteSettings.hero_now_media}
               reducedMotionOverride={reducedMotionOverride}
-              headingLevel="h3"
+              className="mt-0"
             />
           </div>
+        </div>
+      </section>
 
-          <div
-            className="grid grid-cols-1 border-t-[3px] border-[#121212] sm:grid-cols-2 lg:grid-cols-4"
-            id="oceania-anchor"
-          >
+      {/* 2. Founding Family Story — Ambrosio T. Shimizu + 4 Key Figures */}
+      <FounderStorySection founderMedia={founderMedia} showKeyFigures headingLevel="h2" />
+
+      {/* 3. Heritage Route — Guam Village Map + Grounded Delivery Truck + Milestones */}
+      <section
+        id="heritage-anchor"
+        aria-labelledby="heritage-road-heading"
+        className="border-t py-14 sm:py-20"
+        style={{
+          backgroundColor: "var(--ambros-stone)",
+          borderColor: "var(--ambros-hairline)",
+        }}
+      >
+        <div className="ambros-wrap">
+          <HeritageRoadTimeline
+            apiBaseUrl={apiBaseUrl}
+            skipRemoteFetch={skipRemoteFetch}
+            initialMilestones={initialMilestones}
+            onMilestonesLoaded={handleMilestonesLoaded}
+            reducedMotionOverride={reducedMotionOverride}
+            headingLevel="h2"
+          />
+        </div>
+      </section>
+
+      {/* 4. Four Companies. One Family. — Oceania Island Hubs */}
+      <section
+        id="oceania-anchor"
+        aria-labelledby="oceania-heading"
+        className="border-t bg-white py-14 sm:py-20"
+        style={{ borderColor: "var(--ambros-hairline)" }}
+      >
+        <div className="ambros-wrap">
+          <div className="mb-10 flex flex-col items-start justify-between gap-5 lg:flex-row lg:items-end">
+            <div className="flex flex-col gap-2.5">
+              <p
+                className="ambros-display flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em]"
+                style={{ color: "var(--ambros-crimson)" }}
+              >
+                <span
+                  className="inline-block h-[2px] w-4 shrink-0"
+                  style={{ backgroundColor: "var(--ambros-crimson)" }}
+                  aria-hidden="true"
+                />
+                <span>Generations Serving Oceania</span>
+              </p>
+              <h2
+                id="oceania-heading"
+                className="ambros-display text-[clamp(2.1rem,4.8vw,3.9rem)] font-bold uppercase leading-[0.96] text-[#121212]"
+              >
+                Four companies. One family
+                <span style={{ color: "var(--ambros-crimson)" }}>.</span>
+              </h2>
+            </div>
+
+            <p className="m-0 max-w-[46ch] text-[16px] leading-[1.58] text-[#5f5c57]">
+              Headquartered in Harmon, Guam with sister companies in Saipan, Palau, and American
+              Samoa — plus export consolidation into Yap, Pohnpei, Chuuk, Kosrae, and Majuro.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 border-t-[3px] border-[#121212] sm:grid-cols-2 lg:grid-cols-4">
             {OCEANIA_TERRITORIES.map((territory, idx) => (
               <article
-                key={territory.island}
+                key={territory.slug}
                 className={`flex flex-col gap-2.5 py-6 ${
                   idx < OCEANIA_TERRITORIES.length - 1
                     ? "border-b border-[#e4e2dd] lg:border-b-0 lg:border-r lg:pr-6 lg:mr-6"
                     : ""
                 }`}
               >
-                <div className="flex items-center justify-between text-[13px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57] ambros-display">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Compass className="h-3.5 w-3.5" aria-hidden="true" />
-                    {territory.company}
-                  </span>
-                  <span>{territory.established}</span>
+                <div className="flex items-center justify-between gap-2 text-[12px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57] ambros-display">
+                  <span>{territory.company}</span>
+                  <span className="tabular-nums text-[#8c8880]">{territory.established}</span>
                 </div>
-                <h3 className="ambros-display m-0 text-[clamp(1.8rem,2.6vw,2.4rem)] font-bold uppercase leading-[0.95] text-[#121212]">
+                <h3 className="ambros-display m-0 text-[clamp(1.75rem,2.4vw,2.25rem)] font-bold uppercase leading-[0.96] text-[#121212]">
                   {territory.island}
                 </h3>
-                <p className="m-0 text-[15px] leading-[1.5] text-[#5f5c57]">{territory.summary}</p>
-                <div className="mt-auto pt-2">
+                <p className="m-0 text-[15px] leading-[1.55] text-[#4d4a45]">{territory.summary}</p>
+                <div className="mt-auto pt-3">
                   <Link
-                    to="/oceania"
-                    className="ambros-display inline-flex items-center gap-1 text-[14px] font-semibold uppercase tracking-[0.1em] text-[#121212] no-underline border-b border-[#e22526] pb-0.5"
+                    to={`/oceania/${territory.slug}`}
+                    className="ambros-display inline-flex items-center gap-1 border-b border-[#e22526] pb-0.5 text-[13.5px] font-semibold uppercase tracking-[0.1em] text-[#121212] no-underline hover:text-[#e22526]"
                   >
-                    Branch details
+                    <span>Branch details</span>
                     <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
                 </div>
@@ -321,7 +300,68 @@ export function HomePage({
         </div>
       </section>
 
-      {/* Community Impact & Signature Events */}
+      {/* 5. Our Products — Text-Only Seven Wholesale Divisions (100% Q5-Safe) */}
+      <section
+        id="products-anchor"
+        aria-labelledby="products-heading"
+        className="text-white py-14 sm:py-20"
+        style={{ backgroundColor: "var(--ambros-black)" }}
+      >
+        <div className="ambros-wrap">
+          <div className="mb-8 flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-end">
+            <div className="flex flex-col gap-2.5">
+              <p className="ambros-display flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em] text-[#b9b6b0]">
+                <span
+                  className="inline-block h-[2px] w-4 shrink-0"
+                  style={{ backgroundColor: "var(--ambros-crimson)" }}
+                  aria-hidden="true"
+                />
+                <span>Our Products · 97 Brands</span>
+              </p>
+              <h2
+                id="products-heading"
+                className="ambros-display text-[clamp(2rem,4.6vw,3.6rem)] font-bold uppercase leading-[0.96] text-white"
+              >
+                Seven wholesale divisions
+                <span style={{ color: "var(--ambros-crimson)" }}>.</span>
+              </h2>
+            </div>
+
+            <Link to="/brands" className="ambros-btn ambros-btn--red w-full sm:w-auto">
+              <span>Explore All Brands</span>
+              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {PRODUCT_DIVISIONS.map((division) => (
+              <Link
+                key={division.slug}
+                to={`/brands/${division.slug}`}
+                className="ambros-press group flex items-center justify-between gap-3 rounded-[2px] border border-white/15 bg-white/[0.03] px-4 py-4 text-white no-underline hover:border-[#e22526] hover:bg-white/[0.06]"
+              >
+                <span className="ambros-display text-[17px] font-semibold uppercase tracking-[0.06em]">
+                  {division.name}
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-2">
+                  {division.regulated ? (
+                    <span className="ambros-display inline-flex items-center gap-1 rounded-[2px] border border-white/25 px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#d8d5cf]">
+                      <ShieldCheck className="h-3 w-3 text-[#e22526]" aria-hidden="true" />
+                      21+
+                    </span>
+                  ) : null}
+                  <ArrowUpRight
+                    className="h-4 w-4 text-[#9b9891] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white"
+                    aria-hidden="true"
+                  />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Giving Back to the Islands — Community Stewardship & Open Events */}
       <CommunityImpactSection
         apiBaseUrl={apiBaseUrl}
         skipRemoteFetch={skipRemoteFetch}
@@ -330,69 +370,68 @@ export function HomePage({
         showEventsPreview
       />
 
-      {/* Pre-Footer Text-and-Logo-Only Current Guam Card (ZERO alcohol imagery!) */}
+      {/* 7. Work With Ambros — Three Institutional Doors (placed after story & trust) */}
       <section
-        aria-labelledby="current-guam-card-heading"
-        className="border-t py-14 sm:py-20"
-        style={{
-          backgroundColor: "var(--ambros-stone)",
-          borderColor: "var(--ambros-hairline)",
-        }}
+        id="work-with-ambros"
+        aria-labelledby="work-with-ambros-heading"
+        className="border-t bg-white py-14 sm:py-20"
+        style={{ borderColor: "var(--ambros-hairline)" }}
       >
         <div className="ambros-wrap">
-          <div
-            data-testid="current-guam-prefooter-card"
-            className="grid grid-cols-1 items-center gap-8 rounded-[2px] border border-[#121212]/15 bg-white p-7 sm:p-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
-          >
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <CurrentGuamWordmark className="h-11 w-auto" tone="dark" />
-                <span
-                  className="inline-flex items-center gap-1.5 rounded-[2px] px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] ambros-display"
-                  style={{
-                    backgroundColor: CURRENT_GUAM_PALETTE.mint,
-                    color: CURRENT_GUAM_PALETTE.charcoal,
-                    border: `1px solid ${CURRENT_GUAM_PALETTE.teal}`,
-                  }}
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  {siteSettings.responsible_drinking_notice}
-                </span>
-              </div>
-
-              <h2
-                id="current-guam-card-heading"
-                className="ambros-display m-0 text-[clamp(1.75rem,3.2vw,2.6rem)] font-bold uppercase leading-[0.98] text-[#121212]"
-              >
-                Looking for Guam events, giveaways &amp; 12-pack rewards?
-              </h2>
-              <p className="m-0 max-w-[54ch] text-[16px] leading-[1.55] text-[#5f5c57]">
-                {siteSettings.current_guam_bridge_copy}
-              </p>
-            </div>
-
-            <div className="flex flex-col items-start gap-3 lg:items-end">
-              {currentGuam.isExternal ? (
-                <a
-                  href={currentGuam.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="ambros-btn w-full sm:w-auto"
-                >
-                  <span>Explore Current Guam</span>
-                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                </a>
-              ) : (
-                <Link to={currentGuam.href} className="ambros-btn w-full sm:w-auto">
-                  <span>Explore Current Guam</span>
-                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              )}
-              <p className="m-0 text-[13px] text-[#5f5c57]">
-                Adults 21+ only · Dedicated consumer experience
-              </p>
-            </div>
+          <div className="mb-8 flex flex-col gap-2.5">
+            <p
+              className="ambros-display flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em]"
+              style={{ color: "var(--ambros-crimson)" }}
+            >
+              <span
+                className="inline-block h-[2px] w-4 shrink-0"
+                style={{ backgroundColor: "var(--ambros-crimson)" }}
+                aria-hidden="true"
+              />
+              <span>Work With Ambros</span>
+            </p>
+            <h2
+              id="work-with-ambros-heading"
+              className="ambros-display text-[clamp(2rem,4.6vw,3.6rem)] font-bold uppercase leading-[0.96] text-[#121212]"
+            >
+              Partner with our island team
+              <span style={{ color: "var(--ambros-crimson)" }}>.</span>
+            </h2>
           </div>
+
+          <nav
+            aria-label="Start here"
+            className="grid grid-cols-1 border-t-[3px] border-[#121212] md:grid-cols-3"
+          >
+            {WORK_WITH_AMBROS_DOORS.map((door, idx) => (
+              <Link
+                key={door.number}
+                to={door.to}
+                className={`ambros-door group relative flex flex-col gap-2.5 py-7 text-[#121212] no-underline ${
+                  idx < WORK_WITH_AMBROS_DOORS.length - 1
+                    ? "border-b border-[#e4e2dd] md:border-b-0 md:border-r md:pr-7 md:mr-7"
+                    : ""
+                }`}
+              >
+                <span
+                  className="ambros-display text-[14px] font-semibold tracking-[0.16em]"
+                  style={{ color: "var(--ambros-crimson)" }}
+                >
+                  {door.number}
+                </span>
+                <h3 className="ambros-display m-0 pr-8 text-[clamp(1.65rem,2.5vw,2.2rem)] font-bold uppercase leading-[0.96] text-[#121212]">
+                  {door.title}
+                </h3>
+                <p className="m-0 max-w-[32ch] text-[15.5px] leading-[1.55] text-[#5f5c57]">
+                  {door.description}
+                </p>
+                <ArrowUpRight
+                  className="ambros-door-arrow absolute top-7 right-0 md:right-7 h-5 w-5 text-[#121212]"
+                  aria-hidden="true"
+                />
+              </Link>
+            ))}
+          </nav>
         </div>
       </section>
     </div>
