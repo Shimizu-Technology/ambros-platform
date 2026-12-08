@@ -1,15 +1,61 @@
-export const AGE_GATE_MIN_AGE = 21;
+export {
+  AGE_GATE_LOCKED_EVENT,
+  AGE_GATE_MIN_AGE,
+  AGE_GATE_PASSED_EVENT,
+  AMBROS_AGE_GATE_CONFIG,
+  CURRENT_AGE_GATE_CONFIG,
+  DEFAULT_AGE_GATE_CONFIG,
+  REMEMBER_ME_MAX_AGE_SECONDS,
+  RESPONSIBILITY_URL,
+  type AgeGateConfig,
+  type AgeGateLink,
+  type AgeGateState,
+  type AgeGateStatus,
+  type AgeGateTheme,
+} from "./types.js";
 
-export type AgeGateStatus = "pending" | "verified" | "locked";
+export {
+  MIN_BIRTH_YEAR,
+  daysInMonth,
+  evaluateDob,
+  getEligibilityDate,
+  getReferenceDate,
+  isEligibleForMinAge,
+  isLeapYear,
+  splitPastedDob,
+  type CalendarDate,
+  type DobEvaluationResult,
+  type DobValidationErrorCode,
+  type EvaluateDobOptions,
+} from "./dob.js";
 
-export interface AgeGateConfig {
-  minAge: number;
-  storageKey: string;
-  lockoutKey: string;
-}
+export {
+  buildAgeGateCookieHeader,
+  buildClearAgeGateCookieHeader,
+  clearAgeGateCookie,
+  getRestrictedCookieValue,
+  getVerifiedCookieValue,
+  parseAgeGateCookie,
+  readAgeGateCookie,
+  refreshFromServerVerified,
+  writeAgeGateCookie,
+  type BuildCookieOptions,
+  type ClearCookieOptions,
+  type RefreshFromServerVerifiedOptions,
+} from "./cookies.js";
 
-export const DEFAULT_AGE_GATE_CONFIG: AgeGateConfig = {
-  minAge: AGE_GATE_MIN_AGE,
-  storageKey: "ambros_age_gate_v1",
-  lockoutKey: "ambros_age_gate_lockout_v1",
-};
+export { isAgeVerified, onAgeGatePassed, type AnalyticsGuardOptions } from "./analytics-guard.js";
+
+export { AGE_GATE_STYLES } from "./styles.js";
+
+export { renderAgeGateMarkup, renderPreviewResetLink } from "./prerender.js";
+
+export { getHeadInlineScript, type HeadInlineScriptOptions } from "./inline-head.js";
+
+export {
+  attachAgeGate,
+  bindPreviewAgeGateReset,
+  getBodyInlineScript,
+  type AgeGateController,
+  type AttachAgeGateOptions,
+} from "./bootstrap.js";

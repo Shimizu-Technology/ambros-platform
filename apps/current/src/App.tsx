@@ -1,6 +1,8 @@
 import { AGE_GATE_MIN_AGE } from "@ambros/age-gate";
 import { CURRENT_GUAM_PALETTE } from "@ambros/ui-tokens";
 
+const IS_PREVIEW = typeof __AGE_GATE_PREVIEW__ !== "undefined" && __AGE_GATE_PREVIEW__;
+
 export function App() {
   return (
     <main
@@ -27,6 +29,13 @@ export function App() {
         <p className="text-sm opacity-75">
           Preview shell initialized. Events, promotions, and rewards PWA ship in Phase 2.
         </p>
+        {IS_PREVIEW && (
+          <footer className="pt-4 border-t border-neutral-200">
+            <button type="button" data-ag-reset className="text-xs underline opacity-70">
+              Reset age gate
+            </button>
+          </footer>
+        )}
       </div>
     </main>
   );
