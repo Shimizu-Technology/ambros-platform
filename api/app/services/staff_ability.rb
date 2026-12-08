@@ -131,6 +131,12 @@ class StaffAbility
     managed_branch_ids.include?(branch_id.to_i)
   end
 
+  def manage_inquiry?(inquiry)
+    return false if inquiry.nil?
+
+    manage_inquiries?(branch_id: inquiry.branch_id)
+  end
+
   def manage_jobs?(branch_id: nil)
     return true if super_admin? || global_hr_manager?
     return false if branch_id.nil?

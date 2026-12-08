@@ -115,6 +115,12 @@ function buildMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
         { id: 2, full_name: "Synthetic Marketing Lead" },
       ],
       can_view_all_branches: true,
+      meta: {
+        page: 1,
+        per_page: 25,
+        total_count: 2,
+        total_pages: 1,
+      },
       counts: {
         total: 2,
         new: 1,
@@ -189,6 +195,7 @@ describe("Admin InquiriesView & Role Gating", () => {
       kind: "sponsorship",
       branch_id: "",
       individual_team_only: true,
+      page: 1,
     });
 
     // Inline expand opens directly inside the row <li> below summary (UI-07)
@@ -196,6 +203,7 @@ describe("Admin InquiriesView & Role Gating", () => {
     const detailPanel = within(row101).getByTestId("inquiry-detail-panel-101");
     expect(detailPanel.textContent).toContain("coach@example.test");
     expect(detailPanel.textContent).toContain("Saipan Summer Cup");
+    expect(screen.getByTestId("inquiry-save-btn-101").className).toContain("min-w-[132px]");
 
     // Update status, assignee, and internal notes inline
     fireEvent.change(within(detailPanel).getByLabelText(/^Status$/i), {
@@ -223,26 +231,54 @@ describe("Admin InquiriesView & Role Gating", () => {
     });
   });
 
-  it("locks branch filter for branch_manager and hides Inquiries nav for hr_manager and rewards_ops", async () => {
+  it("locks branch filter for branch_manager without double initial fetch, drops stale ?inq_branch=, and hides Inquiries nav for hr_manager", async () => {
+    window.history.replaceState(null, "", "/?inq_branch=1");
+    const listInquiriesSpy = vi.fn().mockResolvedValue({
+      inquiries: [SAMPLE_INQUIRIES[0]!],
+      branches: [
+        {
+          id: 2,
+          slug: "saipan-marpac",
+          name: "Saipan Branch",
+          territory_code: "MP",
+          timezone: "Pacific/Saipan",
+        },
+      ],
+      assignable_staff: [{ id: 3, full_name: "Synthetic Saipan Manager" }],
+      can_view_all_branches: false,
+      meta: { page: 1, per_page: 25, total_count: 1, total_pages: 1 },
+      counts: { total: 1, new: 1, assigned: 0, closed: 0, individual_team_requests: 1 },
+    });
     const branchManagerApi = buildMockApi({
-      listInquiries: vi.fn().mockResolvedValue({
-        inquiries: [SAMPLE_INQUIRIES[0]!],
-        branches: [
-          {
-            id: 2,
-            slug: "saipan-marpac",
-            name: "Saipan Branch",
-            territory_code: "MP",
-            timezone: "Pacific/Saipan",
-          },
-        ],
-        assignable_staff: [{ id: 3, full_name: "Synthetic Saipan Manager" }],
-        can_view_all_branches: false,
-        counts: { total: 1, new: 1, assigned: 0, closed: 0, individual_team_requests: 1 },
-      }),
+      listInquiries: listInquiriesSpy,
     });
 
-    render(<InquiriesView api={branchManagerApi} />);
+    const branchManagerStaffUser = {
+      id: 3,
+      clerk_user_id: "user_saipan_mgr",
+      email: "saipan-mgr@example.test",
+      full_name: "Synthetic Saipan Manager",
+      active: true,
+      status: "active" as const,
+      invited_at: null,
+      mfa_required: false,
+      mfa_verified_at: null,
+      deactivated_at: null,
+      roles: [
+        {
+          id: 3,
+          role: "branch_manager" as const,
+          branch_id: 2,
+          branch_slug: "saipan-marpac",
+          branch_name: "Saipan Branch",
+          pickup_store_id: null,
+        },
+      ],
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    };
+
+    render(<InquiriesView api={branchManagerApi} staffUser={branchManagerStaffUser} />);
 
     await waitFor(() => {
       expect(screen.getByTestId("branch-scope-locked-badge").textContent).toContain(
@@ -250,6 +286,15 @@ describe("Admin InquiriesView & Role Gating", () => {
       );
     });
     expect(screen.queryByLabelText(/Oceania Branch/i)).toBeNull();
+    expect(listInquiriesSpy).toHaveBeenCalledTimes(1);
+    expect(listInquiriesSpy).toHaveBeenCalledWith({
+      status: "",
+      kind: "",
+      branch_id: "",
+      individual_team_only: false,
+      page: 1,
+    });
+    expect(window.location.search).not.toContain("inq_branch=");
 
     // Verify AdminShell hides "Inquiries" section for hr_manager
     cleanup();
@@ -290,5 +335,50 @@ describe("Admin InquiriesView & Role Gating", () => {
       expect(screen.getByRole("button", { name: "Applications" })).toBeTruthy();
     });
     expect(screen.queryByRole("button", { name: "Inquiries" })).toBeNull();
+  });
+
+  it("paginates the admin inquiry queue via Previous / Next buttons and syncs ?inq_page= in the URL", async () => {
+    const listInquiriesMock = vi.fn().mockImplementation(async (filters) => {
+      const currentPage = filters?.page ?? 1;
+      return {
+        inquiries: currentPage === 1 ? [SAMPLE_INQUIRIES[0]!] : [SAMPLE_INQUIRIES[1]!],
+        branches: [],
+        assignable_staff: [],
+        can_view_all_branches: true,
+        meta: {
+          page: currentPage,
+          per_page: 1,
+          total_count: 2,
+          total_pages: 2,
+        },
+        counts: { total: 2, new: 1, assigned: 1, closed: 0, individual_team_requests: 1 },
+      };
+    });
+
+    const api = buildMockApi({ listInquiries: listInquiriesMock });
+    render(<InquiriesView api={api} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("inquiry-row-101")).toBeTruthy();
+    });
+    expect(screen.getByTestId("inquiries-pagination").textContent).toContain("Page 1 of 2");
+    expect((screen.getByTestId("inquiries-pagination-prev") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    fireEvent.click(screen.getByTestId("inquiries-pagination-next"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("inquiry-row-102")).toBeTruthy();
+    });
+    expect(window.location.search).toContain("inq_page=2");
+    expect(listInquiriesMock).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
+
+    fireEvent.click(screen.getByTestId("inquiries-pagination-prev"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("inquiry-row-101")).toBeTruthy();
+    });
+    expect(window.location.search).not.toContain("inq_page=");
   });
 });

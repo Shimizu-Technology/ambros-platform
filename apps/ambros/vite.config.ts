@@ -10,7 +10,15 @@ export default defineConfig({
     react(),
     tailwindcss(),
     createIndexabilityPlugin({ appName: "apps/ambros" }),
-    createAgeGatePlugin({ config: AMBROS_AGE_GATE_CONFIG, gateIndexHtml: false }),
+    createAgeGatePlugin({
+      config: AMBROS_AGE_GATE_CONFIG,
+      gateIndexHtml: false,
+      csp: {
+        scriptSrc: ["https://challenges.cloudflare.com"],
+        frameSrc: ["https://challenges.cloudflare.com"],
+        connectSrc: ["https://challenges.cloudflare.com"],
+      },
+    }),
   ],
   server: {
     port: 5173,

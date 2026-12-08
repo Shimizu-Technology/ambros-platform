@@ -3,6 +3,8 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Flag,
   Lock,
@@ -20,10 +22,12 @@ import type {
   BranchRef,
   InquiryKind,
   InquiryStatus,
+  StaffUser,
 } from "../types/admin";
 
 interface InquiriesViewProps {
   api: AdminApiClient;
+  staffUser?: StaffUser;
 }
 
 const STATUS_OPTIONS: Array<{ value: InquiryStatus | ""; label: string }> = [
@@ -64,6 +68,7 @@ function readInitialFilters() {
       kind: "" as InquiryKind | "",
       branchId: "" as number | "",
       individualTeamOnly: false,
+      page: 1,
     };
   }
 
@@ -72,12 +77,15 @@ function readInitialFilters() {
   const rawKind = params.get("inq_kind")?.trim().toLowerCase() ?? "";
   const rawBranch = params.get("inq_branch")?.trim() ?? "";
   const parsedBranch = /^\d+$/.test(rawBranch) ? Number.parseInt(rawBranch, 10) : "";
+  const rawPage = params.get("inq_page")?.trim() ?? "";
+  const parsedPage = /^\d+$/.test(rawPage) ? Math.max(1, Number.parseInt(rawPage, 10)) : 1;
 
   return {
     status: (VALID_STATUSES.has(rawStatus) ? rawStatus : "") as InquiryStatus | "",
     kind: (VALID_KINDS.has(rawKind) ? rawKind : "") as InquiryKind | "",
     branchId: parsedBranch as number | "",
     individualTeamOnly: params.get("inq_team_only") === "true",
+    page: parsedPage,
   };
 }
 
@@ -86,6 +94,7 @@ function syncFiltersToUrl(filters: {
   kind: InquiryKind | "";
   branchId: number | "";
   individualTeamOnly: boolean;
+  page: number;
 }) {
   if (typeof window === "undefined") return;
   const params = new URLSearchParams(window.location.search);
@@ -102,9 +111,19 @@ function syncFiltersToUrl(filters: {
   if (filters.individualTeamOnly) params.set("inq_team_only", "true");
   else params.delete("inq_team_only");
 
+  if (filters.page > 1) params.set("inq_page", String(filters.page));
+  else params.delete("inq_page");
+
   const nextQuery = params.toString();
   const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}${window.location.hash}`;
   window.history.replaceState(null, "", nextUrl);
+}
+
+function staffCanViewAllBranches(staffUser?: StaffUser): boolean | null {
+  if (!staffUser) return null;
+  return staffUser.roles.some(
+    (assignment) => assignment.role === "super_admin" || assignment.role === "marketing",
+  );
 }
 
 function formatDetailLabel(key: string): string {
@@ -156,17 +175,26 @@ interface RowDraft {
   internalNotes: string;
 }
 
-export function InquiriesView({ api }: InquiriesViewProps) {
+export function InquiriesView({ api, staffUser }: InquiriesViewProps) {
   const initial = readInitialFilters();
+  const derivedCanViewAll = staffCanViewAllBranches(staffUser);
   const [statusFilter, setStatusFilter] = useState<InquiryStatus | "">(initial.status);
   const [kindFilter, setKindFilter] = useState<InquiryKind | "">(initial.kind);
-  const [branchFilter, setBranchFilter] = useState<number | "">(initial.branchId);
+  const [branchFilter, setBranchFilter] = useState<number | "">(
+    derivedCanViewAll === false ? "" : initial.branchId,
+  );
   const [individualTeamOnly, setIndividualTeamOnly] = useState<boolean>(initial.individualTeamOnly);
+  const [page, setPage] = useState<number>(initial.page);
 
   const [inquiries, setInquiries] = useState<AdminInquiry[]>([]);
   const [branches, setBranches] = useState<BranchRef[]>([]);
   const [assignableStaff, setAssignableStaff] = useState<AdminAssignableStaffRef[]>([]);
-  const [canViewAllBranches, setCanViewAllBranches] = useState(true);
+  const [serverCanViewAllBranches, setServerCanViewAllBranches] = useState<boolean>(
+    derivedCanViewAll ?? true,
+  );
+  const canViewAllBranches = derivedCanViewAll ?? serverCanViewAllBranches;
+  const [totalPages, setTotalPages] = useState<number>(1);
+  const [totalCount, setTotalCount] = useState<number>(0);
   const [counts, setCounts] = useState<AdminInquiriesCounts>({
     total: 0,
     new: 0,
@@ -193,12 +221,21 @@ export function InquiriesView({ api }: InquiriesViewProps) {
         kind: kindFilter,
         branch_id: canViewAllBranches ? branchFilter : "",
         individual_team_only: individualTeamOnly,
+        page,
       });
       setInquiries(data.inquiries);
       setBranches(data.branches);
       setAssignableStaff(data.assignable_staff);
-      setCanViewAllBranches(data.can_view_all_branches);
+      if (derivedCanViewAll === null) {
+        setServerCanViewAllBranches(data.can_view_all_branches);
+      }
       setCounts(data.counts);
+      const meta = data.meta;
+      setTotalPages(meta?.total_pages ?? 1);
+      setTotalCount(meta?.total_count ?? data.inquiries.length);
+      if (meta && meta.page !== page) {
+        setPage(meta.page);
+      }
       if (!data.can_view_all_branches && branchFilter !== "") {
         setBranchFilter("");
       }
@@ -211,7 +248,16 @@ export function InquiriesView({ api }: InquiriesViewProps) {
     } finally {
       setLoading(false);
     }
-  }, [api, statusFilter, kindFilter, branchFilter, individualTeamOnly, canViewAllBranches]);
+  }, [
+    api,
+    statusFilter,
+    kindFilter,
+    branchFilter,
+    individualTeamOnly,
+    canViewAllBranches,
+    derivedCanViewAll,
+    page,
+  ]);
 
   useEffect(() => {
     syncFiltersToUrl({
@@ -219,8 +265,9 @@ export function InquiriesView({ api }: InquiriesViewProps) {
       kind: kindFilter,
       branchId: canViewAllBranches ? branchFilter : "",
       individualTeamOnly,
+      page,
     });
-  }, [statusFilter, kindFilter, branchFilter, individualTeamOnly, canViewAllBranches]);
+  }, [statusFilter, kindFilter, branchFilter, individualTeamOnly, canViewAllBranches, page]);
 
   useEffect(() => {
     void loadInquiries();
@@ -361,7 +408,10 @@ export function InquiriesView({ api }: InquiriesViewProps) {
                 type="button"
                 aria-pressed={isSelected}
                 data-testid={`inquiry-status-filter-${option.value || "all"}`}
-                onClick={() => setStatusFilter(option.value)}
+                onClick={() => {
+                  setStatusFilter(option.value);
+                  setPage(1);
+                }}
                 className={`inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3.5 py-1.5 text-sm font-semibold transition-colors active:scale-[0.97] ${
                   isSelected
                     ? "border-neutral-950 bg-neutral-950 text-white"
@@ -393,7 +443,10 @@ export function InquiriesView({ api }: InquiriesViewProps) {
             <select
               id="admin-inq-kind-filter"
               value={kindFilter}
-              onChange={(e) => setKindFilter(e.target.value as InquiryKind | "")}
+              onChange={(e) => {
+                setKindFilter(e.target.value as InquiryKind | "");
+                setPage(1);
+              }}
               className="block w-full min-h-10 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900"
             >
               {KIND_OPTIONS.map((opt) => (
@@ -415,9 +468,10 @@ export function InquiriesView({ api }: InquiriesViewProps) {
               <select
                 id="admin-inq-branch-filter"
                 value={branchFilter === "" ? "" : String(branchFilter)}
-                onChange={(e) =>
-                  setBranchFilter(e.target.value ? Number.parseInt(e.target.value, 10) : "")
-                }
+                onChange={(e) => {
+                  setBranchFilter(e.target.value ? Number.parseInt(e.target.value, 10) : "");
+                  setPage(1);
+                }}
                 className="block w-full min-h-10 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900"
               >
                 <option value="">All Oceania Branches</option>
@@ -449,7 +503,10 @@ export function InquiriesView({ api }: InquiriesViewProps) {
               <input
                 type="checkbox"
                 checked={individualTeamOnly}
-                onChange={(e) => setIndividualTeamOnly(e.target.checked)}
+                onChange={(e) => {
+                  setIndividualTeamOnly(e.target.checked);
+                  setPage(1);
+                }}
                 data-testid="individual-team-filter-toggle"
                 className="h-4 w-4 accent-[#e22526]"
               />
@@ -694,11 +751,18 @@ export function InquiriesView({ api }: InquiriesViewProps) {
                                 className="block w-full min-h-10 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900"
                               >
                                 <option value="">Unassigned</option>
-                                {assignableStaff.map((staff) => (
-                                  <option key={staff.id} value={staff.id}>
-                                    {staff.full_name}
-                                  </option>
-                                ))}
+                                {assignableStaff
+                                  .filter(
+                                    (staff) =>
+                                      staff.can_manage_all_branches !== false ||
+                                      !Array.isArray(staff.branch_ids) ||
+                                      staff.branch_ids.includes(inquiry.branch_id),
+                                  )
+                                  .map((staff) => (
+                                    <option key={staff.id} value={staff.id}>
+                                      {staff.full_name}
+                                    </option>
+                                  ))}
                               </select>
                             </div>
                           </div>
@@ -747,7 +811,7 @@ export function InquiriesView({ api }: InquiriesViewProps) {
                               disabled={savingId === inquiry.id}
                               data-testid={`inquiry-save-btn-${inquiry.id}`}
                               onClick={() => void handleSaveRow(inquiry)}
-                              className="inline-flex min-h-10 items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold text-white active:scale-[0.97] disabled:opacity-60"
+                              className="inline-flex min-h-10 min-w-[132px] items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold text-white active:scale-[0.97] disabled:opacity-60"
                               style={{ backgroundColor: "var(--ambros-crimson)" }}
                             >
                               {savingId === inquiry.id ? "Saving…" : "Save Update"}
@@ -762,6 +826,37 @@ export function InquiriesView({ api }: InquiriesViewProps) {
             })}
           </ul>
         )}
+
+        <div
+          data-testid="inquiries-pagination"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 px-4 py-3 text-xs text-neutral-600 sm:px-6"
+        >
+          <span className="tabular-nums">
+            Page {page} of {totalPages} · {totalCount} matching
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page <= 1 || loading}
+              data-testid="inquiries-pagination-prev"
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-semibold text-neutral-800 hover:bg-neutral-50 active:scale-[0.97] disabled:opacity-50"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Previous</span>
+            </button>
+            <button
+              type="button"
+              disabled={page >= totalPages || loading}
+              data-testid="inquiries-pagination-next"
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-semibold text-neutral-800 hover:bg-neutral-50 active:scale-[0.97] disabled:opacity-50"
+            >
+              <span>Next</span>
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       </div>
     </section>
   );

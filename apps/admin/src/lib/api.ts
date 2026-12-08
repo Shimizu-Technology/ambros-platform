@@ -313,6 +313,8 @@ export function createAdminApiClient(
       if (filters?.kind) params.set("kind", filters.kind);
       if (filters?.branch_id) params.set("branch_id", String(filters.branch_id));
       if (filters?.individual_team_only) params.set("individual_team_only", "true");
+      if (filters?.page) params.set("page", String(filters.page));
+      if (filters?.per_page) params.set("per_page", String(filters.per_page));
       const qs = params.toString();
       return request<AdminInquiriesResponse>(`/api/v1/admin/inquiries${qs ? `?${qs}` : ""}`);
     },

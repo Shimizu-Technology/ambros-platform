@@ -4,20 +4,26 @@ module Api
       class InquiriesController < BaseController
         before_action :require_inquiry_access!
 
+        DEFAULT_PER_PAGE = 25
+        MAX_PER_PAGE = 100
+
         def index
           base_scope = scoped_inquiries
+          filtered_branch_id = nil
 
           if params[:branch_id].present?
             parsed_branch_id = parse_positive_integer(params[:branch_id])
             return render_invalid_filter(:branch_id, "must be a valid branch ID") if parsed_branch_id.nil?
             return render_inquiry_forbidden unless current_ability.manage_inquiries?(branch_id: parsed_branch_id)
 
+            filtered_branch_id = parsed_branch_id
             filtered = base_scope.where(branch_id: parsed_branch_id)
           elsif params[:branch_slug].present?
             branch = Branch.find_by(slug: params[:branch_slug].to_s.strip.downcase)
             return render_invalid_filter(:branch_slug, "must be a valid branch slug") if branch.nil?
             return render_inquiry_forbidden unless current_ability.manage_inquiries?(branch_id: branch.id)
 
+            filtered_branch_id = branch.id
             filtered = base_scope.where(branch_id: branch.id)
           else
             filtered = base_scope
@@ -45,15 +51,39 @@ module Api
             filtered = filtered.where(is_individual_team_request: true)
           end
 
-          inquiries = filtered.includes(:branch, :assigned_to_staff_user).recent_first
+          raw_page = params[:page].to_i
+          page = raw_page.positive? ? raw_page : 1
+          raw_per_page = params[:per_page].to_i
+          per_page = raw_per_page.positive? ? raw_per_page.clamp(1, MAX_PER_PAGE) : DEFAULT_PER_PAGE
+
+          total_count = filtered.count
+          total_pages = [ (total_count.to_f / per_page).ceil, 1 ].max
+
+          inquiries = filtered
+                      .includes(:branch, :assigned_to_staff_user)
+                      .recent_first
+                      .offset((page - 1) * per_page)
+                      .limit(per_page)
           branches = scoped_branch_refs.ordered
-          assignable_staff = StaffUser.active.order(:id)
+          staff_branch_ids =
+            if filtered_branch_id.present?
+              [ filtered_branch_id ]
+            elsif !current_ability.manage_all_inquiries?
+              current_ability.managed_branch_ids
+            end
+          assignable_staff = scoped_assignable_staff(branch_ids: staff_branch_ids)
 
           render json: {
             inquiries: inquiries.map { |inquiry| serialize_admin_inquiry(inquiry) },
             branches: branches.map { |branch| serialize_branch_ref(branch) },
             assignable_staff: assignable_staff.map { |staff| serialize_staff_ref(staff) },
             can_view_all_branches: current_ability.manage_all_inquiries?,
+            meta: {
+              page: page,
+              per_page: per_page,
+              total_count: total_count,
+              total_pages: total_pages
+            },
             counts: {
               total: base_scope.count,
               new: base_scope.where(status: "new").count,
@@ -79,7 +109,7 @@ module Api
 
           attrs = inquiry_update_params
           if attrs.key?(:assigned_to_staff_user_id)
-            valid_assignee, assignee_id = parse_assignee_id(attrs[:assigned_to_staff_user_id])
+            valid_assignee, assignee_id = parse_assignee_id(attrs[:assigned_to_staff_user_id], inquiry: inquiry)
             return render_invalid_assignee unless valid_assignee
 
             attrs[:assigned_to_staff_user_id] = assignee_id
@@ -153,6 +183,24 @@ module Api
           Branch.where(id: current_ability.managed_branch_ids)
         end
 
+        def scoped_assignable_staff(branch_ids: nil)
+          base = StaffUser.active.includes(:staff_role_assignments).joins(:staff_role_assignments)
+          if branch_ids.present?
+            base.where(
+              "staff_role_assignments.role IN (?) OR (staff_role_assignments.role = ? AND staff_role_assignments.branch_id IN (?))",
+              %w[super_admin marketing],
+              "branch_manager",
+              branch_ids
+            ).distinct.order(:id)
+          else
+            base.where(
+              "staff_role_assignments.role IN (?) OR (staff_role_assignments.role = ? AND staff_role_assignments.branch_id IS NOT NULL)",
+              %w[super_admin marketing],
+              "branch_manager"
+            ).distinct.order(:id)
+          end
+        end
+
         def inquiry_update_params
           source = params[:inquiry].is_a?(ActionController::Parameters) ? params[:inquiry] : params
           source.permit(:status, :assigned_to_staff_user_id, :internal_notes)
@@ -167,12 +215,15 @@ module Api
           end
         end
 
-        def parse_assignee_id(raw_value)
+        def parse_assignee_id(raw_value, inquiry:)
           return [ true, nil ] if raw_value.nil? || (raw_value.is_a?(String) && raw_value.strip.empty?)
 
           parsed = parse_positive_integer(raw_value)
           return [ false, nil ] if parsed.nil?
-          return [ false, nil ] unless StaffUser.active.exists?(id: parsed)
+
+          target_staff = StaffUser.active.includes(:staff_role_assignments).find_by(id: parsed)
+          return [ false, nil ] if target_staff.nil?
+          return [ false, nil ] unless StaffAbility.new(target_staff).manage_inquiry?(inquiry)
 
           [ true, parsed ]
         end
@@ -181,8 +232,8 @@ module Api
           render json: {
             error: "validation_failed",
             code: "validation_failed",
-            message: "Assigned staff user must be an active staff account.",
-            details: { assigned_to_staff_user_id: [ "must be an active staff account" ] }
+            message: "Assigned staff user must be an active staff account authorized for this branch's inquiries.",
+            details: { assigned_to_staff_user_id: [ "must be an active staff account authorized for this branch" ] }
           }, status: :unprocessable_content
         end
 
@@ -223,9 +274,12 @@ module Api
         end
 
         def serialize_staff_ref(staff)
+          ability = StaffAbility.new(staff)
           {
             id: staff.id,
-            full_name: staff.full_name
+            full_name: staff.full_name,
+            can_manage_all_branches: ability.manage_all_inquiries?,
+            branch_ids: ability.managed_branch_ids
           }
         end
 

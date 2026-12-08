@@ -9,6 +9,7 @@ class InquiryNotificationService
 
   RESEND_ENDPOINT = "https://api.resend.com/emails".freeze
   DEFAULT_SANDBOX_EMAIL = "admin@shimizu-technology.com".freeze
+  SANDBOX_ALLOWED_DOMAIN = "shimizu-technology.com".freeze
   DEFAULT_FROM_EMAIL = "noreply@shimizu-technology.com".freeze
   DEFAULT_ADMIN_APP_URL = "https://admin-ambros.shimizu-technology.com".freeze
 
@@ -66,6 +67,7 @@ class InquiryNotificationService
                   DEFAULT_SANDBOX_EMAIL
 
       validate_safe_recipient!(candidate)
+      validate_sandbox_domain!(candidate)
       candidate
     end
 
@@ -142,6 +144,14 @@ class InquiryNotificationService
       end
     end
 
+    def validate_sandbox_domain!(address)
+      domain = address.split("@", 2).last.to_s.downcase
+      return if domain == SANDBOX_ALLOWED_DOMAIN
+
+      raise ConfigurationError,
+            "Preview sandbox recipient must use the @#{SANDBOX_ALLOWED_DOMAIN} domain (got #{domain})."
+    end
+
     def dispatch_via_resend(envelope:, api_key:, reference:)
       uri = URI.parse(RESEND_ENDPOINT)
       http = Net::HTTP.new(uri.host, uri.port)
@@ -186,7 +196,9 @@ class InquiryNotificationService
           message_id: nil
         )
       end
-    rescue SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET, EOFError, Net::HTTPBadResponse, OpenSSL::SSL::SSLError => e
+    rescue SocketError, Timeout::Error, IOError,
+           Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::EHOSTUNREACH, Errno::ENETUNREACH,
+           EOFError, Net::HTTPBadResponse, OpenSSL::SSL::SSLError => e
       Rails.logger.warn(
         "[InquiryNotificationService] Unable to reach Resend for reference=#{reference}: #{e.class}"
       )

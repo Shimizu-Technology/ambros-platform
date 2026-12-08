@@ -184,22 +184,25 @@ module Api
             details[key] = source[sym]
           end
 
+          if !details.key?("estimated_headcount") && !details.key?("headcount") && source.key?(:headcount) && source[:headcount].present?
+            details["estimated_headcount"] = source[:headcount]
+          end
+
           [ details, nil ]
         end
 
         def deliver_notification_safely(inquiry)
           InquiryNotificationService.deliver(inquiry)
-        rescue InquiryNotificationService::ConfigurationError => e
+        rescue StandardError => e
           Rails.logger.error(
-            "[Public::InquiriesController] Notification configuration error " \
-            "for reference=#{inquiry.public_reference}: #{e.message}"
+            "[Public::InquiriesController] Notification delivery error " \
+            "for reference=#{inquiry.public_reference}: #{e.class}: #{e.message}"
           )
         end
 
         def build_confirmation_message(inquiry, preview_mode:)
           if preview_mode
-            "Preview Mode — this test submission (#{inquiry.public_reference}) was routed to a " \
-              "sandbox inbox and was NOT sent to Ambros Inc. Sales or Operations."
+            "Preview mode — NOT sent to Ambros HR/Sales."
           else
             "Thank you. Your inquiry (#{inquiry.public_reference}) has been routed to the " \
               "#{inquiry.assigned_team_label} team for #{inquiry.branch.name}."

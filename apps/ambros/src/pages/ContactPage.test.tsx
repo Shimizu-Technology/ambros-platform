@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { AmbrosAppRoutes } from "../App";
 import type { PublicBranch } from "../lib/oceania";
+import { CONTACT_DRAFT_STORAGE_KEY } from "./ContactPage";
 
 const SAMPLE_BRANCHES: PublicBranch[] = [
   {
@@ -55,6 +56,7 @@ function LocationMirror() {
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -121,17 +123,22 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
       "/contact?door=new_account&branch=guam-hq",
     );
 
-    // Submit and receive 422 -> preserves user draft and renders inline error
+    // Submit and receive 422 -> preserves user draft and renders inline error BELOW submit button (UI-07)
     fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
     await waitFor(() => {
       expect(screen.getByTestId("inquiry-form-error").textContent).toMatch(/valid email address/i);
     });
+    const submitBtn = screen.getByTestId("inquiry-submit-btn");
+    const errorBanner = screen.getByTestId("inquiry-form-error");
+    expect(
+      submitBtn.compareDocumentPosition(errorBanner) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect((screen.getByLabelText(/How Can We Help/i) as HTMLTextAreaElement).value).toBe(
       "Interested in wholesale distribution terms.",
     );
   });
 
-  it("enforces required 21+ attestation on bulk_event before submitting and submits cleanly once checked", async () => {
+  it("enforces required event_date, estimated_headcount, and 21+ attestation on bulk_event and submits cleanly once valid", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 201,
@@ -144,8 +151,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
         branch_name: "Guam Headquarters",
         is_individual_team_request: false,
         preview_mode: true,
-        confirmation_message:
-          "Preview Mode — this test submission (INQ-20261209-EVT123) was routed to a sandbox inbox and was NOT sent to Ambros Inc. Sales or Operations.",
+        confirmation_message: "Preview mode — NOT sent to Ambros HR/Sales.",
       }),
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -166,9 +172,6 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     fireEvent.change(screen.getByLabelText(/Email Address/i), {
       target: { value: "events@example.test" },
     });
-    fireEvent.change(screen.getByLabelText(/Estimated Guests/i), {
-      target: { value: "120" },
-    });
     fireEvent.change(screen.getByLabelText(/Estimated Cases/i), {
       target: { value: "30" },
     });
@@ -176,12 +179,20 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
       target: { value: "Need beverage delivery quote for island conference." },
     });
 
-    // Submitting without 21+ checkbox must block locally
+    // Submitting without event_date, estimated_headcount, or 21+ checkbox must block locally
     fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+    expect(screen.getByTestId("bulk-event-date-error").textContent).toMatch(/event date/i);
+    expect(screen.getByTestId("bulk-event-headcount-error").textContent).toMatch(/headcount/i);
     expect(screen.getByTestId("bulk-event-21-plus-error").textContent).toMatch(/21 or older/i);
     expect(fetchMock).not.toHaveBeenCalled();
 
-    // Check 21+ box and submit
+    // Fill required event_date, estimated_headcount, and check 21+ box
+    fireEvent.change(screen.getByLabelText(/Event Date/i), {
+      target: { value: "2027-02-20" },
+    });
+    fireEvent.change(screen.getByLabelText(/Estimated Headcount/i), {
+      target: { value: "120" },
+    });
     fireEvent.click(screen.getByTestId("bulk-event-21-plus-checkbox"));
     fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
 
@@ -190,15 +201,89 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     });
 
     expect(screen.getByTestId("inquiry-confirmation").textContent).toContain("INQ-20261209-EVT123");
-    expect(screen.getByTestId("inquiry-preview-confirmation-notice").textContent).toMatch(
-      /Preview Mode/i,
+    expect(screen.getByTestId("inquiry-preview-confirmation-notice").textContent).toBe(
+      "Preview mode — NOT sent to Ambros HR/Sales.",
     );
 
     const requestBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
     expect(requestBody.kind).toBe("bulk_event");
     expect(requestBody.attested_21_plus).toBe(true);
+    expect(requestBody.details_json.event_date).toBe("2027-02-20");
     expect(requestBody.details_json.estimated_headcount).toBe(120);
     expect(requestBody.details_json.estimated_cases).toBe(30);
+  });
+
+  it("persists contact form draft in sessionStorage across remounts and clears it immediately after successful submit (UX-05)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        public_reference: "INQ-20261209-DRF789",
+        kind: "new_account",
+        assigned_team: "sales_accounts",
+        assigned_team_label: "Sales & New Accounts",
+        branch_slug: "guam-hq",
+        branch_name: "Guam Headquarters",
+        is_individual_team_request: false,
+        preview_mode: true,
+        confirmation_message: "Preview mode — NOT sent to Ambros HR/Sales.",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const firstRender = render(
+      <MemoryRouter initialEntries={["/contact?door=new_account&branch=guam-hq"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          apiBaseUrl="https://api.example.test"
+          initialBranches={SAMPLE_BRANCHES}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByLabelText(/Your Name/i), {
+      target: { value: "Persistent Draft User" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "draft@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
+      target: { value: "Draft message that must survive reload/back." },
+    });
+
+    expect(window.sessionStorage.getItem(CONTACT_DRAFT_STORAGE_KEY)).toContain(
+      "Persistent Draft User",
+    );
+
+    // Unmount and remount to simulate reload / navigating away and back
+    firstRender.unmount();
+
+    render(
+      <MemoryRouter initialEntries={["/contact?door=new_account&branch=guam-hq"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          apiBaseUrl="https://api.example.test"
+          initialBranches={SAMPLE_BRANCHES}
+        />
+      </MemoryRouter>,
+    );
+
+    expect((screen.getByLabelText(/Your Name/i) as HTMLInputElement).value).toBe(
+      "Persistent Draft User",
+    );
+    expect((screen.getByLabelText(/Email Address/i) as HTMLInputElement).value).toBe(
+      "draft@example.test",
+    );
+    expect((screen.getByLabelText(/How Can We Help/i) as HTMLTextAreaElement).value).toBe(
+      "Draft message that must survive reload/back.",
+    );
+
+    // Successful submit clears sessionStorage immediately
+    fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("inquiry-confirmation")).toBeTruthy();
+    });
+    expect(window.sessionStorage.getItem(CONTACT_DRAFT_STORAGE_KEY)).toBeNull();
   });
 
   it("captures sponsorship individual_team scope flag and wires pre-selected branch links on /oceania/:slug", async () => {

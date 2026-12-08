@@ -443,6 +443,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       branches: defaultStaffList.branches,
       assignable_staff: [{ id: 1, full_name: "Synthetic Super Admin" }],
       can_view_all_branches: true,
+      meta: { page: 1, per_page: 25, total_count: 0, total_pages: 1 },
       counts: { total: 0, new: 0, assigned: 0, closed: 0, individual_team_requests: 0 },
     }),
     getInquiry: vi.fn().mockResolvedValue({

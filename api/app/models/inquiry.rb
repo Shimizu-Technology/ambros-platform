@@ -132,6 +132,10 @@ class Inquiry < ApplicationRecord
 
         cleaned[str_key] = value.is_a?(String) ? value.strip.presence : value
       end
+      if cleaned.key?("headcount")
+        headcount_val = cleaned.delete("headcount")
+        cleaned["estimated_headcount"] = headcount_val if cleaned["estimated_headcount"].nil? && !headcount_val.nil?
+      end
       cleaned.compact!
       self.details_json = cleaned
     end
@@ -207,15 +211,24 @@ class Inquiry < ApplicationRecord
       end
     end
 
+    if kind == "bulk_event"
+      if details_json["event_date"].blank?
+        errors.add(:event_date, "is required for bulk and event beverage inquiries")
+      end
+      if details_json["estimated_headcount"].blank?
+        errors.add(:estimated_headcount, "is required for bulk and event beverage inquiries")
+      end
+    end
+
     if details_json["event_date"].present?
       raw_date = details_json["event_date"].to_s
       if !ISO_DATE_REGEX.match?(raw_date)
-        errors.add(:details_json, "event_date must be formatted as YYYY-MM-DD")
+        errors.add(:event_date, "must be formatted as YYYY-MM-DD")
       else
         begin
           Date.iso8601(raw_date)
         rescue Date::Error
-          errors.add(:details_json, "event_date must be a valid calendar date")
+          errors.add(:event_date, "must be a valid calendar date")
         end
       end
     end
@@ -232,7 +245,7 @@ class Inquiry < ApplicationRecord
         end
 
       if int_val.nil? || int_val <= 0 || int_val > 100_000
-        errors.add(:details_json, "#{numeric_key} must be a positive whole number")
+        errors.add(numeric_key.to_sym, "must be a positive whole number between 1 and 100,000")
       else
         details_json[numeric_key] = int_val
       end

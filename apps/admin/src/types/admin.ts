@@ -377,6 +377,8 @@ export type InquiryStatus = "new" | "assigned" | "closed";
 export interface AdminAssignableStaffRef {
   id: number;
   full_name: string;
+  can_manage_all_branches?: boolean;
+  branch_ids?: number[];
 }
 
 export interface AdminInquiry {
@@ -414,11 +416,20 @@ export interface AdminInquiriesCounts {
   individual_team_requests: number;
 }
 
+export interface AdminInquiriesMeta {
+  page: number;
+  per_page: number;
+  total_count: number;
+  total_pages: number;
+}
+
 export interface AdminInquiriesFilters {
   status?: InquiryStatus | "";
   kind?: InquiryKind | "";
   branch_id?: number | "";
   individual_team_only?: boolean;
+  page?: number;
+  per_page?: number;
 }
 
 export interface AdminInquiriesResponse {
@@ -426,6 +437,7 @@ export interface AdminInquiriesResponse {
   branches: BranchRef[];
   assignable_staff: AdminAssignableStaffRef[];
   can_view_all_branches: boolean;
+  meta: AdminInquiriesMeta;
   counts: AdminInquiriesCounts;
 }
 

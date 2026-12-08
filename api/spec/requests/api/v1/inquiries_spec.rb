@@ -49,6 +49,16 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
     user
   end
 
+  let!(:guam_manager) do
+    user = StaffUser.create!(
+      clerk_user_id: "user_inq_guam_mgr",
+      email: "inq-guam-mgr@example.test",
+      full_name: "Synthetic Guam Manager"
+    )
+    user.staff_role_assignments.create!(role: "branch_manager", branch: guam)
+    user
+  end
+
   let!(:hr_manager) do
     user = StaffUser.create!(
       clerk_user_id: "user_inq_hr",
@@ -100,6 +110,16 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       }
 
       doors.each do |kind, expected_team|
+        details_for_kind =
+          case kind
+          when "sponsorship"
+            { sponsorship_scope: "individual_team", event_name: "Island Cup" }
+          when "bulk_event"
+            { event_date: "2027-01-20", estimated_headcount: 150, estimated_cases: 25 }
+          else
+            {}
+          end
+
         payload = {
           kind: kind,
           assigned_team: "spoofed_team",
@@ -111,7 +131,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
           organization_name: "Synthetic Org #{kind}",
           message: "Testing routed inquiry flow for #{kind} door.",
           attested_21_plus: (kind == "bulk_event"),
-          details_json: kind == "sponsorship" ? { sponsorship_scope: "individual_team", event_name: "Island Cup" } : {}
+          details_json: details_for_kind
         }
 
         post "/api/v1/public/inquiries", params: payload, as: :json
@@ -123,7 +143,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
         expect(body["assigned_team"]).to eq(expected_team)
         expect(body["branch_slug"]).to eq("guam-hq")
         expect(body["preview_mode"]).to be(true)
-        expect(body["confirmation_message"]).to include("Preview Mode")
+        expect(body["confirmation_message"]).to eq("Preview mode — NOT sent to Ambros HR/Sales.")
         expect(body["is_individual_team_request"]).to eq(kind == "sponsorship")
 
         record = Inquiry.find_by!(public_reference: body["public_reference"])
@@ -170,7 +190,8 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
              contact_name: "Synthetic Organizer",
              contact_email: "organizer@example.test",
              message: "Requesting beverage quote for corporate reception.",
-             attested_21_plus: false
+             attested_21_plus: false,
+             details_json: { event_date: "2027-02-14", estimated_headcount: 100 }
            },
            as: :json
 
@@ -189,6 +210,84 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
           ])
         )
       end.to raise_error(ActiveRecord::StatementInvalid, /inquiries_bulk_event_requires_21_plus/)
+    end
+
+    it "requires valid ISO event_date and positive headcount (1..100_000) on bulk_event inquiries" do
+      base_params = {
+        kind: "bulk_event",
+        branch_id: guam.id,
+        contact_name: "Synthetic Event Host",
+        contact_email: "host@example.test",
+        message: "Bulk beverage inquiry for island reception.",
+        attested_21_plus: true
+      }
+
+      # Missing both event_date and headcount -> 422
+      post "/api/v1/public/inquiries", params: base_params.merge(details_json: {}), as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body.dig("details", "event_date")).to be_present
+      expect(response.parsed_body.dig("details", "estimated_headcount")).to be_present
+
+      # Missing event_date -> 422
+      post "/api/v1/public/inquiries",
+           params: base_params.merge(details_json: { estimated_headcount: 120 }),
+           as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body.dig("details", "event_date")).to be_present
+
+      # Invalid calendar date -> 422
+      post "/api/v1/public/inquiries",
+           params: base_params.merge(details_json: { event_date: "2027-02-30", estimated_headcount: 120 }),
+           as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body.dig("details", "event_date")).to be_present
+
+      # Missing headcount -> 422
+      post "/api/v1/public/inquiries",
+           params: base_params.merge(details_json: { event_date: "2027-03-15" }),
+           as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body.dig("details", "estimated_headcount")).to be_present
+
+      # Out-of-range headcount (0 and > 100_000) -> 422
+      [ 0, 100_001, "not-a-number" ].each do |bad_count|
+        post "/api/v1/public/inquiries",
+             params: base_params.merge(details_json: { event_date: "2027-03-15", estimated_headcount: bad_count }),
+             as: :json
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body.dig("details", "estimated_headcount")).to be_present
+      end
+
+      expect(Inquiry.count).to eq(0)
+
+      # Valid event_date + headcount alias + attested_21_plus: true -> 201
+      post "/api/v1/public/inquiries",
+           params: base_params.merge(details_json: { event_date: "2027-03-15", headcount: 250 }),
+           as: :json
+      expect(response).to have_http_status(:created)
+      saved = Inquiry.find_by!(public_reference: response.parsed_body["public_reference"])
+      expect(saved.details_hash["event_date"]).to eq("2027-03-15")
+      expect(saved.details_hash["estimated_headcount"]).to eq(250)
+    end
+
+    it "still returns 201 when notification dispatch raises a transient network error after persistence" do
+      InquiryNotificationService.custom_sender = lambda do |_envelope|
+        raise Errno::EHOSTUNREACH, "Resend temporarily unreachable"
+      end
+
+      post "/api/v1/public/inquiries",
+           params: {
+             kind: "general",
+             branch_id: guam.id,
+             contact_name: "Synthetic Network Resilience",
+             contact_email: "resilient@example.test",
+             message: "Should still persist and return 201 if Resend raises."
+           },
+           as: :json
+
+      expect(response).to have_http_status(:created)
+      expect(Inquiry.count).to eq(1)
+      expect(Inquiry.last.public_reference).to eq(response.parsed_body["public_reference"])
     end
 
     it "distinguishes sponsorship league_or_major_event vs individual_team requests" do
@@ -369,13 +468,29 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       end
     end
 
-    it "strictly isolates branch_manager to their own branch and fails closed when unassigned" do
+    it "strictly isolates branch_manager to their own branch, scopes assignable_staff, and rejects unauthorized assignees with 422" do
       get "/api/v1/admin/inquiries", headers: saipan_headers
       expect(response).to have_http_status(:ok)
       ids = response.parsed_body["inquiries"].map { |i| i["id"] }
       expect(ids).to eq([ saipan_inquiry.id ])
       expect(response.parsed_body["can_view_all_branches"]).to be(false)
       expect(response.parsed_body["branches"].map { |b| b["id"] }).to eq([ saipan.id ])
+
+      # assignable_staff exposes ONLY super_admin, marketing, and Saipan's own branch_manager
+      # (NEVER other islands' branch_manager, hr_manager, or rewards_ops)
+      assignable_ids = response.parsed_body["assignable_staff"].map { |s| s["id"] }
+      expect(assignable_ids).to match_array([ super_admin.id, marketing_user.id, saipan_manager.id ])
+      expect(assignable_ids).not_to include(guam_manager.id, hr_manager.id, rewards_ops_user.id)
+
+      # Attempting to assign own-branch inquiry to unauthorized staff -> 422
+      [ guam_manager, hr_manager, rewards_ops_user ].each do |unauthorized_staff|
+        patch "/api/v1/admin/inquiries/#{saipan_inquiry.id}",
+              params: { assigned_to_staff_user_id: unauthorized_staff.id },
+              as: :json,
+              headers: saipan_headers
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(saipan_inquiry.reload.assigned_to_staff_user_id).to be_nil
+      end
 
       # Attempting to filter or inspect Guam inquiry -> 403
       get "/api/v1/admin/inquiries?branch_id=#{guam.id}", headers: saipan_headers
@@ -403,6 +518,41 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body.dig("inquiry", "status")).to eq("assigned")
       expect(response.parsed_body.dig("inquiry", "assigned_to_staff_user_id")).to eq(saipan_manager.id)
+    end
+
+    it "paginates GET /api/v1/admin/inquiries with page/per_page and returns meta counts" do
+      3.times do |idx|
+        Inquiry.create!(
+          kind: "general",
+          branch: guam,
+          contact_name: "Synthetic Paged User #{idx}",
+          contact_email: "paged-#{idx}@example.test",
+          message: "Pagination check inquiry #{idx}."
+        )
+      end
+
+      get "/api/v1/admin/inquiries?page=1&per_page=2", headers: sa_headers
+      expect(response).to have_http_status(:ok)
+      page1 = response.parsed_body
+      expect(page1["inquiries"].size).to eq(2)
+      expect(page1["meta"]).to eq(
+        "page" => 1,
+        "per_page" => 2,
+        "total_count" => 5,
+        "total_pages" => 3
+      )
+
+      get "/api/v1/admin/inquiries?page=2&per_page=2", headers: sa_headers
+      expect(response).to have_http_status(:ok)
+      page2 = response.parsed_body
+      expect(page2["inquiries"].size).to eq(2)
+      expect(page2["meta"]["page"]).to eq(2)
+      expect(page1["inquiries"].map { |i| i["id"] } & page2["inquiries"].map { |i| i["id"] }).to be_empty
+
+      # per_page clamps to max 100
+      get "/api/v1/admin/inquiries?page=1&per_page=500", headers: sa_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["meta"]["per_page"]).to eq(100)
     end
 
     it "grants super_admin and marketing full cross-branch access, filtering, updates, and writes non-PII audit logs (skipping no-ops)" do

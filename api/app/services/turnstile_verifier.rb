@@ -43,7 +43,9 @@ class TurnstileVerifier
     private
 
     def fail_closed_when_unconfigured?(env:)
-      PlatformMode.current(env: env) == "production" || env["TURNSTILE_ENFORCE"].to_s == "true"
+      PlatformMode.current(env: env) == "production" ||
+        Rails.env.production? ||
+        env["TURNSTILE_ENFORCE"].to_s == "true"
     end
 
     def verify_remote(secret_key:, token:, remote_ip:)
@@ -80,7 +82,9 @@ class TurnstileVerifier
           message: "Verification check could not be confirmed. Please retry."
         )
       end
-    rescue JSON::ParserError, SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET, EOFError, Net::HTTPBadResponse, OpenSSL::SSL::SSLError
+    rescue JSON::ParserError, SocketError, Timeout::Error, IOError,
+           Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::EHOSTUNREACH, Errno::ENETUNREACH,
+           EOFError, Net::HTTPBadResponse, OpenSSL::SSL::SSLError
       Result.new(
         success: false,
         code: "turnstile_verification_failed",

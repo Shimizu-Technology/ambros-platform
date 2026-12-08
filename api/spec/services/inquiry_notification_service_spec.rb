@@ -82,6 +82,38 @@ RSpec.describe InquiryNotificationService do
     end.to raise_error(InquiryNotificationService::ConfigurationError, /personal\/consumer email domain/)
   end
 
+  it "rejects ANY non-@shimizu-technology.com domain in preview mode (including external business domains)" do
+    [
+      { "PLATFORM_MODE" => "preview", "PREVIEW_SANDBOX_EMAIL" => "someone@outside-corp.com" },
+      { "PLATFORM_MODE" => "preview", "EMAIL_SANDBOX_TO" => "someone@outside-corp.com" },
+      { "PLATFORM_MODE" => "preview", "PREVIEW_SANDBOX_EMAIL" => "ops@evil-shimizu-technology.com" }
+    ].each do |env_vars|
+      expect do
+        described_class.deliver(inquiry, env: env_vars)
+      end.to raise_error(InquiryNotificationService::ConfigurationError, /@shimizu-technology\.com/)
+    end
+  end
+
+  it "rescues transient network errors from Resend HTTP calls cleanly" do
+    http_double = instance_double(Net::HTTP)
+    allow(Net::HTTP).to receive(:new).and_return(http_double)
+    allow(http_double).to receive(:use_ssl=)
+    allow(http_double).to receive(:open_timeout=)
+    allow(http_double).to receive(:read_timeout=)
+    allow(http_double).to receive(:request).and_raise(Errno::EHOSTUNREACH, "network down")
+
+    result = described_class.deliver(
+      inquiry,
+      env: {
+        "PLATFORM_MODE" => "preview",
+        "RESEND_API_KEY" => "re_synthetic_test_key"
+      }
+    )
+
+    expect(result.delivered).to be(false)
+    expect(result.status).to eq("network_error")
+  end
+
   it "routes to live branch/team recipient without sandbox prefix in production live mode" do
     captured = []
     described_class.custom_sender = ->(envelope) { captured << envelope; { delivered: true, id: "re_prod_1" } }
@@ -113,6 +145,39 @@ RSpec.describe TurnstileVerifier do
 
     expect(result.success).to be(false)
     expect(result.code).to eq("turnstile_unconfigured")
+  end
+
+  it "fails closed whenever Rails.env.production? is true and TURNSTILE_SECRET_KEY is blank" do
+    allow(Rails.env).to receive(:production?).and_return(true)
+
+    result = described_class.verify(
+      token: "any-token",
+      remote_ip: "203.0.113.10",
+      env: { "PLATFORM_MODE" => "preview" }
+    )
+
+    expect(result.success).to be(false)
+    expect(result.code).to eq("turnstile_unconfigured")
+  end
+
+  it "rescues Errno::EHOSTUNREACH / Errno::ENETUNREACH / IOError when contacting Turnstile" do
+    [ Errno::EHOSTUNREACH, Errno::ENETUNREACH, IOError ].each do |error_class|
+      http_double = instance_double(Net::HTTP)
+      allow(Net::HTTP).to receive(:new).and_return(http_double)
+      allow(http_double).to receive(:use_ssl=)
+      allow(http_double).to receive(:open_timeout=)
+      allow(http_double).to receive(:read_timeout=)
+      allow(http_double).to receive(:request).and_raise(error_class, "unreachable")
+
+      result = described_class.verify(
+        token: "synthetic-token",
+        remote_ip: "203.0.113.10",
+        env: { "PLATFORM_MODE" => "preview", "TURNSTILE_SECRET_KEY" => "synthetic-secret" }
+      )
+
+      expect(result.success).to be(false)
+      expect(result.code).to eq("turnstile_verification_failed")
+    end
   end
 
   it "rejects missing tokens when TURNSTILE_SECRET_KEY is configured" do

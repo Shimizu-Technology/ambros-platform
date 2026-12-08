@@ -178,7 +178,7 @@ export function AdminShell({
       ) : activeSection === "announcements" && me.permitted_sections.includes("announcements") ? (
         <BranchesAnnouncementsView api={api} me={me} mode="announcements_only" />
       ) : activeSection === "inquiries" && me.permitted_sections.includes("inquiries") ? (
-        <InquiriesView api={api} />
+        <InquiriesView api={api} staffUser={me.staff_user} />
       ) : activeSection === "history" && me.permitted_sections.includes("history") ? (
         <HistoryMilestonesView api={api} />
       ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
