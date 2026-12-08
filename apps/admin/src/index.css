@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@import "@ambros/ui-tokens/tokens.css";
+
+body {
+  background-color: var(--ambros-stone);
+  color: var(--ambros-black);
+  margin: 0;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+}

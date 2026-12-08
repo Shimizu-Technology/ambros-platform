@@ -1,0 +1,30 @@
+{
+  "name": "ambros-platform",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.9.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.9.0"
+  },
+  "scripts": {
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "pnpm --filter './packages/*' build && pnpm -r --workspace-concurrency=4 typecheck",
+    "test": "pnpm --filter './packages/*' build && pnpm -r --workspace-concurrency=4 test",
+    "build": "pnpm --filter './packages/*' build && pnpm --filter './apps/*' build",
+    "check:indexability": "node scripts/check-indexability.mjs",
+    "check:hygiene": "node scripts/check-public-hygiene.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.24.0",
+    "eslint": "^9.24.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.19",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.29.1",
+    "vitest": "^3.1.1"
+  }
+}

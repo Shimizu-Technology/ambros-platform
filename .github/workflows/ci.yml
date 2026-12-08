@@ -1,0 +1,180 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to run maintainer-only hygiene denylist scan against (for fork PRs before merge)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.inputs.pr_number || 'default' }}
+  cancel-in-progress: true
+
+jobs:
+  api-test:
+    name: API Tests & RuboCop
+    if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      RAILS_ENV: test
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Ruby 3.3
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          working-directory: api
+          bundler-cache: true
+
+      - name: Prepare test database
+        working-directory: api
+        run: bundle exec rails db:prepare
+
+      - name: Run RSpec
+        working-directory: api
+        run: bundle exec rspec
+
+      - name: Run RuboCop
+        working-directory: api
+        run: bundle exec rubocop
+
+  web-checks:
+    name: Web Lint, Typecheck, Test, Build & Indexability
+    if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.9.0
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build preview apps
+        env:
+          SITE_INDEXABLE: "false"
+        run: pnpm build
+
+      - name: Verify indexability guards
+        run: pnpm check:indexability
+
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Gitleaks CLI
+        run: |
+          GITLEAKS_VERSION=8.24.2
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz -C /tmp gitleaks
+          sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
+
+      - name: Run Gitleaks scan
+        run: gitleaks git --verbose --redact --no-banner .
+
+  public-hygiene:
+    name: Public Repo Hygiene
+    if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run structural public hygiene checks (all PRs including forks)
+        run: node scripts/check-public-hygiene.mjs
+
+      - name: Run maintainer-only denylist hygiene check
+        if: >-
+          github.event_name == 'push' ||
+          github.event_name == 'workflow_dispatch' ||
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PUBLIC_HYGIENE_DENYLIST: ${{ secrets.PUBLIC_HYGIENE_DENYLIST }}
+          PUBLIC_HYGIENE_DENYLIST_CHECK: "true"
+        run: node scripts/check-public-hygiene.mjs
+
+  maintainer-fork-pr-hygiene:
+    name: Maintainer Fork-PR Hygiene Check
+    if: github.event_name == 'workflow_dispatch' && inputs.pr_number != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted main scanner
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: trusted
+          persist-credentials: false
+
+      - name: Checkout target PR head as untrusted data only
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ inputs.pr_number }}/head
+          path: pr
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run trusted hygiene scanner against PR tree
+        env:
+          PUBLIC_HYGIENE_DENYLIST: ${{ secrets.PUBLIC_HYGIENE_DENYLIST }}
+          PUBLIC_HYGIENE_DENYLIST_CHECK: "true"
+        run: node trusted/scripts/check-public-hygiene.mjs --root pr

@@ -1,0 +1,36 @@
+:root {
+  /* Ambros Inc. Corporate Palette */
+  --ambros-crimson: #e22526;
+  --ambros-black: #121212;
+  --ambros-white: #ffffff;
+  --ambros-stone: #f6f5f2;
+  --ambros-hairline: #e4e2dd;
+
+  /* Current Guam Mobile-First Palette */
+  --current-white: #ffffff;
+  --current-surface: #f7f8f8;
+  --current-teal: #27ccc0;
+  --current-mint: #eefbfa;
+  --current-charcoal: #161616;
+
+  /* Shared Motion Tokens */
+  --motion-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --motion-duration-fast: 160ms;
+  --motion-duration-base: 260ms;
+  --motion-duration-slow: 420ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration-fast: 0ms;
+    --motion-duration-base: 0ms;
+    --motion-duration-slow: 0ms;
+  }
+
+  .motion-safe-transition {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

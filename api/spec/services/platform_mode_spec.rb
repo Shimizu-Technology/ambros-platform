@@ -1,0 +1,246 @@
+require "open3"
+require "rake"
+require "rails_helper"
+
+RSpec.describe PlatformMode do
+  describe ".verify!" do
+    let(:valid_preview_env) do
+      {
+        "PLATFORM_MODE" => "preview",
+        "OTP_DELIVERY_MODE" => "sandbox",
+        "EMAIL_DELIVERY_MODE" => "sandbox",
+        "EMAIL_SANDBOX_TO" => "admin@shimizu-technology.com"
+      }
+    end
+
+    let(:valid_production_env) do
+      {
+        "PLATFORM_MODE" => "production",
+        "OTP_DELIVERY_MODE" => "sms",
+        "EMAIL_DELIVERY_MODE" => "live"
+      }
+    end
+
+    context "with valid preview configuration and matching DB marker" do
+      it "passes and returns 'preview'" do
+        expect(described_class.verify!(env: valid_preview_env, db_environment: "preview")).to eq("preview")
+      end
+    end
+
+    context "with valid production configuration and matching DB marker" do
+      it "passes and returns 'production'" do
+        expect(described_class.verify!(env: valid_production_env, db_environment: "production")).to eq("production")
+      end
+    end
+
+    context "when PLATFORM_MODE is missing, blank, or invalid" do
+      it "raises ConfigurationError when unset" do
+        expect {
+          described_class.verify!(env: {}, db_environment: "preview")
+        }.to raise_error(PlatformMode::ConfigurationError, /PLATFORM_MODE/)
+      end
+
+      it "raises ConfigurationError when blank" do
+        expect {
+          described_class.verify!(env: valid_preview_env.merge("PLATFORM_MODE" => "   "), db_environment: "preview")
+        }.to raise_error(PlatformMode::ConfigurationError, /PLATFORM_MODE/)
+      end
+
+      it "raises ConfigurationError when set to an unrecognized value" do
+        expect {
+          described_class.verify!(env: valid_preview_env.merge("PLATFORM_MODE" => "staging"), db_environment: "staging")
+        }.to raise_error(PlatformMode::ConfigurationError, /PLATFORM_MODE/)
+      end
+    end
+
+    context "when PLATFORM_MODE=preview has invalid delivery settings" do
+      it "raises if OTP_DELIVERY_MODE is unset" do
+        env = valid_preview_env.except("OTP_DELIVERY_MODE")
+        expect {
+          described_class.verify!(env: env, db_environment: "preview")
+        }.to raise_error(PlatformMode::ConfigurationError, /OTP_DELIVERY_MODE=sandbox/)
+      end
+
+      it "raises if OTP_DELIVERY_MODE is sms" do
+        env = valid_preview_env.merge("OTP_DELIVERY_MODE" => "sms")
+        expect {
+          described_class.verify!(env: env, db_environment: "preview")
+        }.to raise_error(PlatformMode::ConfigurationError, /OTP_DELIVERY_MODE=sandbox/)
+      end
+
+      it "raises if EMAIL_DELIVERY_MODE is live" do
+        env = valid_preview_env.merge("EMAIL_DELIVERY_MODE" => "live")
+        expect {
+          described_class.verify!(env: env, db_environment: "preview")
+        }.to raise_error(PlatformMode::ConfigurationError, /EMAIL_DELIVERY_MODE=sandbox/)
+      end
+
+      it "raises if EMAIL_SANDBOX_TO is missing" do
+        env = valid_preview_env.except("EMAIL_SANDBOX_TO")
+        expect {
+          described_class.verify!(env: env, db_environment: "preview")
+        }.to raise_error(PlatformMode::ConfigurationError, /EMAIL_SANDBOX_TO/)
+      end
+
+      it "raises if EMAIL_SANDBOX_TO uses a personal gmail address" do
+        env = valid_preview_env.merge("EMAIL_SANDBOX_TO" => "person@gmail.com")
+        expect {
+          described_class.verify!(env: env, db_environment: "preview")
+        }.to raise_error(PlatformMode::ConfigurationError, /personal\/consumer email domain/)
+      end
+    end
+
+    context "when PLATFORM_MODE=production has invalid or sandbox delivery settings" do
+      it "raises if OTP_DELIVERY_MODE is unset" do
+        env = valid_production_env.except("OTP_DELIVERY_MODE")
+        expect {
+          described_class.verify!(env: env, db_environment: "production")
+        }.to raise_error(PlatformMode::ConfigurationError, /OTP_DELIVERY_MODE=sms/)
+      end
+
+      it "raises if OTP_DELIVERY_MODE is sandbox" do
+        env = valid_production_env.merge("OTP_DELIVERY_MODE" => "sandbox")
+        expect {
+          described_class.verify!(env: env, db_environment: "production")
+        }.to raise_error(PlatformMode::ConfigurationError, /OTP_DELIVERY_MODE=sms/)
+      end
+
+      it "raises if OTP_DELIVERY_MODE is mistyped" do
+        env = valid_production_env.merge("OTP_DELIVERY_MODE" => "twilio")
+        expect {
+          described_class.verify!(env: env, db_environment: "production")
+        }.to raise_error(PlatformMode::ConfigurationError, /OTP_DELIVERY_MODE=sms/)
+      end
+
+      it "raises if EMAIL_DELIVERY_MODE is unset" do
+        env = valid_production_env.except("EMAIL_DELIVERY_MODE")
+        expect {
+          described_class.verify!(env: env, db_environment: "production")
+        }.to raise_error(PlatformMode::ConfigurationError, /EMAIL_DELIVERY_MODE=live/)
+      end
+
+      it "raises if EMAIL_DELIVERY_MODE is sandbox" do
+        env = valid_production_env.merge("EMAIL_DELIVERY_MODE" => "sandbox")
+        expect {
+          described_class.verify!(env: env, db_environment: "production")
+        }.to raise_error(PlatformMode::ConfigurationError, /EMAIL_DELIVERY_MODE=live/)
+      end
+    end
+
+    context "when verifying against the Postgres platform_runtime_markers table" do
+      before do
+        PlatformRuntimeMarker.delete_all
+      end
+
+      it "raises when the marker row is missing" do
+        expect {
+          described_class.verify!(env: valid_preview_env)
+        }.to raise_error(PlatformMode::ConfigurationError, /Missing platform_runtime_markers row/)
+      end
+
+      it "raises when the marker row does not match PLATFORM_MODE" do
+        PlatformRuntimeMarker.ensure!("preview")
+
+        expect {
+          described_class.verify!(env: valid_production_env)
+        }.to raise_error(PlatformMode::ConfigurationError, /does not match PLATFORM_MODE='production'/)
+      end
+
+      it "passes when the marker row matches PLATFORM_MODE" do
+        PlatformRuntimeMarker.ensure!("preview")
+
+        expect(described_class.verify!(env: valid_preview_env)).to eq("preview")
+      end
+
+      it "enforces the single-row singleton_guard constraint at the database level" do
+        PlatformRuntimeMarker.ensure!("preview")
+
+        expect {
+          PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")
+        }.to raise_error(ActiveRecord::RecordNotUnique)
+
+        expect {
+          ActiveRecord::Base.connection.execute(
+            "INSERT INTO platform_runtime_markers (singleton_guard, platform_environment, created_at, updated_at) " \
+            "VALUES (false, 'preview', NOW(), NOW())"
+          )
+        }.to raise_error(ActiveRecord::StatementInvalid)
+      end
+    end
+  end
+
+  describe ".skip_db_check_for_rake?" do
+    let(:fake_rake_app) { double("RakeApplication", top_level_tasks: tasks) }
+
+    before do
+      allow(Rake).to receive(:application).and_return(fake_rake_app)
+    end
+
+    context "when no rake tasks are active (normal server/worker boot)" do
+      let(:tasks) { [] }
+
+      it "returns false" do
+        expect(described_class.skip_db_check_for_rake?).to be(false)
+      end
+    end
+
+    context "when running db:migrate only" do
+      let(:tasks) { [ "db:migrate" ] }
+
+      it "returns true" do
+        expect(described_class.skip_db_check_for_rake?).to be(true)
+      end
+    end
+
+    context "when running db:migrate and platform:init_marker" do
+      let(:tasks) { [ "db:migrate", "platform:init_marker" ] }
+
+      it "returns true" do
+        expect(described_class.skip_db_check_for_rake?).to be(true)
+      end
+    end
+
+    context "when mixing db:migrate with db:seed" do
+      let(:tasks) { [ "db:migrate", "db:seed" ] }
+
+      it "returns false" do
+        expect(described_class.skip_db_check_for_rake?).to be(false)
+      end
+    end
+  end
+
+  describe "Rails boot initializer enforcement (subprocess)" do
+    def run_rails_boot(extra_env)
+      env = {
+        "RAILS_ENV" => "test",
+        "PLATFORM_MODE_ENFORCE" => "true",
+        "PLATFORM_MODE" => nil,
+        "OTP_DELIVERY_MODE" => nil,
+        "EMAIL_DELIVERY_MODE" => nil,
+        "EMAIL_SANDBOX_TO" => nil
+      }.merge(extra_env)
+
+      Open3.capture3(env, "bundle", "exec", "rails", "runner", "puts :ok", chdir: Rails.root.to_s)
+    end
+
+    it "aborts startup when PLATFORM_MODE is unset" do
+      stdout, stderr, status = run_rails_boot({})
+      combined = "#{stdout}\n#{stderr}"
+
+      expect(status.success?).to be(false)
+      expect(combined).to match(/Invalid or missing PLATFORM_MODE/)
+    end
+
+    it "aborts startup when PLATFORM_MODE=production is paired with OTP_DELIVERY_MODE=sandbox" do
+      stdout, stderr, status = run_rails_boot(
+        "PLATFORM_MODE" => "production",
+        "OTP_DELIVERY_MODE" => "sandbox",
+        "EMAIL_DELIVERY_MODE" => "live"
+      )
+      combined = "#{stdout}\n#{stderr}"
+
+      expect(status.success?).to be(false)
+      expect(combined).to match(/PLATFORM_MODE=production requires OTP_DELIVERY_MODE=sms/)
+    end
+  end
+end

@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: ambros-api
+    runtime: ruby
+    region: singapore
+    plan: starter
+    rootDir: api
+    buildCommand: bundle install
+    preDeployCommand: bundle exec rails db:migrate platform:init_marker
+    startCommand: bundle exec puma -C config/puma.rb
+    healthCheckPath: /api/v1/health
+    domains:
+      - ambros-api.shimizu-technology.com
+    envVars:
+      - key: RAILS_ENV
+        value: production
+      - key: RAILS_LOG_TO_STDOUT
+        value: "true"
+      - key: RAILS_MAX_THREADS
+        value: "5"
+      - key: PLATFORM_MODE
+        value: preview
+      - key: OTP_DELIVERY_MODE
+        value: sandbox
+      - key: EMAIL_DELIVERY_MODE
+        value: sandbox
+      - key: EMAIL_SANDBOX_TO
+        value: admin@shimizu-technology.com
+      - key: ALLOWED_ORIGINS
+        value: https://ambros.shimizu-technology.com,https://current.shimizu-technology.com,https://admin-ambros.shimizu-technology.com
+      - key: DATABASE_URL
+        sync: false
+      - key: RAILS_MASTER_KEY
+        sync: false
+      - key: SECRET_KEY_BASE
+        sync: false
+      - key: SANDBOX_OTP_ALLOWLIST
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
