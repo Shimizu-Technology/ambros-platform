@@ -414,7 +414,10 @@ export function BrandDetailPage({
               )}
 
               <div className="flex flex-col gap-3 pt-2">
-                <Link to="/contact?door=new_account" className="ambros-btn ambros-btn--red w-full">
+                <Link
+                  to="/contact?door=new_account#inquiry-form"
+                  className="ambros-btn ambros-btn--red w-full"
+                >
                   <span>Ask about wholesale supply</span>
                 </Link>
                 {safeExternalUrl && (

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ContactDeskDirectory, DivisionDesks } from "./ContactDeskDirectory";
 import { LeadershipRow } from "./LeadershipRow";
@@ -111,7 +111,18 @@ describe("ContactDeskDirectory", () => {
       within(directory)
         .getAllByRole("heading", { level: 3 })
         .map((h) => h.textContent),
-    ).toEqual(["Synthetic Guam", "Synthetic Saipan"]);
+    ).toEqual(["Synthetic Guam 2 desks", "Synthetic Saipan 1 desk"]);
+
+    // Compact: Guam starts open, every other island sits behind its own 44px disclosure.
+    const guamToggle = screen.getByTestId("desk-group-toggle-guam-hq");
+    const saipanToggle = screen.getByTestId("desk-group-toggle-saipan-marpac");
+    expect(guamToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(saipanToggle.getAttribute("aria-expanded")).toBe("false");
+    const saipanPanel = document.getElementById(saipanToggle.getAttribute("aria-controls")!)!;
+    expect(saipanPanel.hidden).toBe(true);
+    fireEvent.click(saipanToggle);
+    expect(saipanToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(saipanPanel.hidden).toBe(false);
 
     const beer = screen.getByTestId("desk-beer-wine");
     expect(within(beer).getByText("21+")).toBeTruthy();

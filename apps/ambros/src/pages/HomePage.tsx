@@ -69,7 +69,7 @@ const START_HERE_DOORS = [
     number: "01",
     title: "Become a customer",
     description: "Open a wholesale account for your store, bar, hotel or restaurant.",
-    to: "/contact?door=new_account",
+    to: "/contact?door=new_account#inquiry-form",
   },
   {
     number: "02",
@@ -81,7 +81,7 @@ const START_HERE_DOORS = [
     number: "03",
     title: "Brand partners",
     description: "Distribution, compliance and events across four island markets.",
-    to: "/contact?door=brand_partner",
+    to: "/contact?door=brand_partner#inquiry-form",
   },
 ] as const;
 

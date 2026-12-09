@@ -81,7 +81,10 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
                 When viewing a preview environment, test submissions are isolated from production
                 hiring records, send no applicant personal details by email, and are purged
                 automatically. For questions or data requests, contact our team through the{" "}
-                <Link to="/contact?door=general" className="font-semibold text-ink underline">
+                <Link
+                  to="/contact?door=general#inquiry-form"
+                  className="font-semibold text-ink underline"
+                >
                   General inquiry desk
                 </Link>
                 .

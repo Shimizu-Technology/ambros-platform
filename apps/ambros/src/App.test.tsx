@@ -253,9 +253,9 @@ describe("apps/ambros flagship shell & routes", () => {
     const doorsNav = screen.getByRole("navigation", { name: "Start here" });
     const doorLinks = within(doorsNav).getAllByRole("link");
     expect(doorLinks).toHaveLength(3);
-    expect(doorLinks[0]?.getAttribute("href")).toBe("/contact?door=new_account");
+    expect(doorLinks[0]?.getAttribute("href")).toBe("/contact?door=new_account#inquiry-form");
     expect(doorLinks[1]?.getAttribute("href")).toBe("/careers");
-    expect(doorLinks[2]?.getAttribute("href")).toBe("/contact?door=brand_partner");
+    expect(doorLinks[2]?.getAttribute("href")).toBe("/contact?door=brand_partner#inquiry-form");
 
     // Near-black footer greeting
     expect(screen.getByText(/Håfa adai\./i, { selector: "p" })).toBeTruthy();

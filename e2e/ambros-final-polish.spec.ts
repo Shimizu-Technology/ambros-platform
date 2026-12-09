@@ -68,6 +68,28 @@ const DESKS = [
     is_demo_placeholder: true,
     position: 20,
   },
+  ...[
+    ["synthetic-guam-events", "Events and bulk orders", "guam-hq", "Synthetic Guam", "GU"],
+    ["synthetic-guam-household", "Household and industrial", "guam-hq", "Synthetic Guam", "GU"],
+    ["synthetic-saipan-sales", "Saipan sales", "saipan-marpac", "Synthetic Saipan", "MP"],
+    ["synthetic-palau-sales", "Palau sales", "palau-shimbros", "Synthetic Palau", "PW"],
+  ].map(([slug, name, branchSlug, branchName, code], i) => ({
+    id: 30 + i,
+    slug,
+    name,
+    description: `Synthetic ${name.toLowerCase()} desk.`,
+    hours_text: "Synthetic hours",
+    branch: { slug: branchSlug, name: branchName, territory_code: code },
+    brand_category_slugs: [],
+    age_restricted: false,
+    phone: `+1 671 000 01${30 + i}`,
+    whatsapp_e164: null,
+    email: null,
+    main_line_phone: null,
+    display_contact_name: null,
+    is_demo_placeholder: true,
+    position: 30 + i,
+  })),
 ];
 
 const NOTICE = {
@@ -233,10 +255,102 @@ test.describe("p1.16 final Phase 1 polish", () => {
     expect(clearBox!.height).toBeGreaterThanOrEqual(44);
     expect(clearBox!.width).toBeGreaterThanOrEqual(44);
 
+    // The contact paths replace the old inline "Or send us a message" link.
     await page.goto("/contact");
-    expect(await heightOf(page, '[data-testid="desks-send-message-link"]')).toBeGreaterThanOrEqual(
-      44,
-    );
+    expect(await heightOf(page, '[data-testid="contact-path-message"]')).toBeGreaterThanOrEqual(44);
+    expect(await heightOf(page, '[data-testid="contact-path-desks"]')).toBeGreaterThanOrEqual(44);
+  });
+
+  test.describe("contact page: two paths, doors directly above the form, compact desks", () => {
+    const HEADER_PX = 64;
+
+    async function expectInViewport(page: Page, selector: string) {
+      const box = await page.locator(selector).first().boundingBox();
+      expect(box, `${selector} is rendered`).not.toBeNull();
+      const vh = page.viewportSize()!.height;
+      expect(box!.y, `${selector} is below the sticky header`).toBeGreaterThanOrEqual(HEADER_PX);
+      expect(box!.y + box!.height, `${selector} is above the fold`).toBeLessThanOrEqual(vh);
+    }
+
+    test("at 390, choosing a door shows the form's first field without scrolling", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await installRoutes(page);
+      await page.goto("/contact");
+
+      // Both paths sit right under the intro, in the first screen.
+      await expectInViewport(page, '[data-testid="contact-path-desks"]');
+      await expectInViewport(page, '[data-testid="contact-path-message"]');
+
+      await page.getByTestId("contact-path-message").click();
+      await expect(page).toHaveURL(/#inquiry-form$/);
+      // The jump lands the section just under the sticky header (html scroll-padding-top).
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Math.round(document.getElementById("inquiry-form")!.getBoundingClientRect().top),
+          ),
+        )
+        .toBe(HEADER_PX + 12);
+      await expectInViewport(page, '[data-testid="door-chip-sponsorship"]');
+
+      const before = await page.evaluate(() => Math.round(window.scrollY));
+      await page.getByTestId("door-chip-sponsorship").click();
+      await expect(page.getByTestId("door-chip-sponsorship")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(before);
+      await expectInViewport(page, '[data-testid="inquiry-form"] select');
+    });
+
+    test("at 390, a door deep link lands on the form with the first field visible", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await installRoutes(page);
+      await page.goto("/contact?door=bulk_event#inquiry-form");
+      await expect(page.getByTestId("door-chip-bulk_event")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await expectInViewport(page, '[data-testid="inquiry-form"] select');
+    });
+
+    test("the desk deep link opens a compact directory: Guam open, other islands collapsed", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await installRoutes(page);
+      await page.goto("/contact#who-to-contact");
+      const directory = page.getByTestId("contact-desk-directory");
+      await expect(directory).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Math.round(document.getElementById("desks-title")!.getBoundingClientRect().top),
+          ),
+        )
+        .toBeLessThan(844);
+
+      const guam = page.getByTestId("desk-group-toggle-guam-hq");
+      const saipan = page.getByTestId("desk-group-toggle-saipan-marpac");
+      await expect(guam).toHaveAttribute("aria-expanded", "true");
+      await expect(saipan).toHaveAttribute("aria-expanded", "false");
+      await expect(page.getByTestId("desk-synthetic-saipan-sales")).toBeHidden();
+      for (const toggle of await page.locator(".desk-group-toggle").all()) {
+        expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+
+      // UI-07: opening a disclosure never moves the header that was tapped.
+      await saipan.scrollIntoViewIfNeeded();
+      const topBefore = (await saipan.boundingBox())!.y;
+      await saipan.click();
+      await expect(saipan).toHaveAttribute("aria-expanded", "true");
+      await expect(page.getByTestId("desk-synthetic-saipan-sales")).toBeVisible();
+      expect(Math.round((await saipan.boundingBox())!.y)).toBe(Math.round(topBefore));
+    });
   });
 
   test("dismissing the notice with the menu open keeps focus inside the menu", async ({ page }) => {

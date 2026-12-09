@@ -310,7 +310,7 @@ export function CareersPage({
                 </button>
               ) : null}
               <Link
-                to="/contact?door=general"
+                to="/contact?door=general#inquiry-form"
                 className="ambros-btn ambros-btn--line h-[44px] px-5 text-[14px]"
               >
                 Contact our team

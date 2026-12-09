@@ -2559,12 +2559,57 @@ h3.ambros-display {
   border-bottom: 1px solid var(--line);
 }
 .desk-group {
-  margin-top: 32px;
+  margin-top: 24px;
+}
+.desk-group + .desk-group {
+  margin-top: 0;
 }
 .desk-group-name {
   margin: 0;
-  padding-bottom: 10px;
   border-bottom: 1.5px solid var(--ink);
+}
+/* One island per disclosure: a full-width 44px header; the desks open below it, so the
+   header itself never moves (UI-07). */
+.desk-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.desk-group-toggle .label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.desk-group-count {
+  flex: none;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.desk-group-chev {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ink-2);
+  transition: transform 160ms var(--ease-out);
+}
+.desk-group-toggle[aria-expanded="true"] .desk-group-chev {
+  transform: rotate(180deg);
+}
+.desk-list[hidden] {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk-group-chev {
+    transition: none;
+  }
 }
 .desk-list {
   display: grid;
@@ -3320,6 +3365,54 @@ a[href^="tel:"] {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
+}
+
+/* /contact: the two paths under the intro. Stacked full-width on phones, one line above. */
+.contact-paths {
+  display: grid;
+  gap: 8px;
+}
+@media (min-width: 600px) {
+  .contact-paths {
+    grid-auto-flow: column;
+    justify-content: start;
+  }
+}
+.contact-paths a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: var(--r-btn);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  background: var(--mat);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.contact-paths a span {
+  flex: 1 1 auto;
+}
+.contact-path-arrow {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--ink-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .contact-paths a:hover {
+    box-shadow: inset 0 0 0 1.5px var(--ink);
+  }
+}
+/* The door row bleeds to the screen edge on phones; beside the sidebar it stays in its column. */
+.door-chips {
+  --door-row-inset: var(--gutter);
+}
+@media (min-width: 1024px) {
+  .door-chips {
+    --door-row-inset: 0px;
+  }
 }
 
 /* A short list of plain links separated by hairlines: each row is a 44px target. */

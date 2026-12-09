@@ -557,7 +557,7 @@ export function BranchHubPage({
                   </a>
                 )}
                 <Link
-                  to={`/contact?door=new_account&branch=${encodeURIComponent(branch.slug)}`}
+                  to={`/contact?door=new_account&branch=${encodeURIComponent(branch.slug)}#inquiry-form`}
                   className="ambros-btn ambros-btn--red h-[40px] px-3.5 text-[13.5px]"
                 >
                   <span>Wholesale inquiry</span>
@@ -588,7 +588,7 @@ export function BranchHubPage({
               {INQUIRY_DOORS.map((door) => (
                 <Link
                   key={door.kind}
-                  to={`/contact?door=${encodeURIComponent(door.kind)}&branch=${encodeURIComponent(branch.slug)}`}
+                  to={`/contact?door=${encodeURIComponent(door.kind)}&branch=${encodeURIComponent(branch.slug)}#inquiry-form`}
                   data-testid={`branch-door-link-${door.kind}`}
                   className="ambros-press flex flex-col justify-between gap-2 rounded-[10px] border border-line bg-mat p-4 text-left no-underline transition-colors hover:border-ink"
                 >

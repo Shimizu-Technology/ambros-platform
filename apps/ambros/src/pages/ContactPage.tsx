@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getPlatformMode } from "../lib/siteSettings";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
   Building2,
@@ -10,6 +11,8 @@ import {
   Handshake,
   Info,
   Mail,
+  PhoneCall,
+  Send,
   ShieldCheck,
   Sparkles,
   Truck,
@@ -210,6 +213,8 @@ export function ContactPage({
   });
 
   const activeDoor = normalizeInquiryDoor(searchParams.get("door"));
+  // The path links keep the chosen door and island in the URL while jumping to a section.
+  const currentSearch = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const activeDoorMeta = getInquiryDoorMeta(activeDoor);
   const selectedBranchSlug = useMemo(
     () => normalizeBranchSlug(searchParams.get("branch"), branchOptions),
@@ -549,88 +554,79 @@ export function ContactPage({
             </p>
           </div>
 
-          {/* Mobile Horizontal Scroll Chips (UI-01: single row, never flex-wrap) */}
-          <div className="lg:hidden">
-            <ChipRow label="Inquiry doors" activeKey={activeDoor}>
-              {INQUIRY_DOORS.map((door) => {
-                const Icon = DOOR_ICONS[door.kind];
-                const isSelected = door.kind === activeDoor;
-                return (
-                  <button
-                    key={door.kind}
-                    type="button"
-                    aria-pressed={isSelected}
-                    data-testid={`door-chip-${door.kind}`}
-                    onClick={() => handleDoorSelect(door.kind)}
-                    className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[10px] border px-3.5 py-2 text-[13.5px] font-semibold transition-colors ${
-                      isSelected
-                        ? "border-red-ink bg-red-ink text-white"
-                        : "border-line bg-mat text-ink hover:border-ink"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{door.shortLabel}</span>
-                  </button>
-                );
-              })}
-            </ChipRow>
-          </div>
-
-          {/* Desktop 5-Door Selector Cards */}
-          <div
-            role="tablist"
-            aria-label="Inquiry doors desktop"
-            className="hidden lg:grid lg:grid-cols-5 lg:gap-3"
-          >
-            {INQUIRY_DOORS.map((door, idx) => {
-              const Icon = DOOR_ICONS[door.kind];
-              const isSelected = door.kind === activeDoor;
-              return (
-                <button
-                  key={door.kind}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  data-testid={`door-card-${door.kind}`}
-                  onClick={() => handleDoorSelect(door.kind)}
-                  className={`ambros-press flex flex-col items-start gap-2 rounded-[10px] border p-4 text-left transition-colors ${
-                    isSelected
-                      ? "border-red bg-mat text-ink"
-                      : "border-line bg-mat text-ink hover:border-ink"
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span
-                      className="ambros-display text-[12px] font-semibold uppercase tracking-[0.16em]"
-                      style={{ color: "var(--red-ink)" }}
-                    >
-                      0{idx + 1}
-                    </span>
-                    <Icon
-                      className={`h-4 w-4 ${isSelected ? "text-red-ink" : "text-kraft-ink"}`}
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <span className="ambros-display text-[15px] font-bold uppercase leading-tight tracking-[0.04em]">
-                    {door.title}
-                  </span>
-                  <span className="text-[12.5px] leading-snug text-ink-2">{door.teamLabel}</span>
-                </button>
-              );
-            })}
-          </div>
+          {/* Two clear paths right under the intro, so neither is buried below the other. A
+              pair of actions: one line where it fits, stacked full-width on phones, never
+              half-hidden off the edge of a scrolling row. */}
+          <nav aria-label="Ways to reach us" className="contact-paths" data-testid="contact-paths">
+            <Link
+              to={{ search: currentSearch, hash: "#who-to-contact" }}
+              data-testid="contact-path-desks"
+            >
+              <PhoneCall className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
+              <span>Call or message a desk</span>
+              <ArrowDown className="contact-path-arrow" aria-hidden="true" />
+            </Link>
+            <Link
+              to={{ search: currentSearch, hash: "#inquiry-form" }}
+              data-testid="contact-path-message"
+            >
+              <Send className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
+              <span>Send us a message</span>
+              <ArrowDown className="contact-path-arrow" aria-hidden="true" />
+            </Link>
+          </nav>
         </div>
       </section>
 
-      {/* "Who to contact for what": reach the right desk before writing in (spec §2 item 11a). */}
-      <ContactDeskDirectory state={contactDesks} onRetry={contactDesks.retry} />
-
-      {/* Form / Confirmation Body (UI-08 consistent top padding below header band) */}
-      <section className="py-10 sm:py-14" id="inquiry-form">
+      {/* Send us a message: the door selector sits directly above the form it controls, so
+          picking a door never needs a scroll to reach the first field. */}
+      <section
+        className="contact-sec py-10 sm:py-14"
+        id="inquiry-form"
+        aria-labelledby="message-title"
+        data-testid="contact-message-section"
+      >
         <div className="ambros-wrap">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
             {/* Primary Column */}
             <div className="lg:col-span-8">
+              <div className="space-y-3 pb-5">
+                <p className="kicker m-0">Send us a message</p>
+                <h2 className="h3 m-0" id="message-title">
+                  What do you need?
+                </h2>
+                {!confirmation ? (
+                  <ChipRow
+                    label="Inquiry doors"
+                    activeKey={activeDoor}
+                    testId="door-chips"
+                    inset="var(--door-row-inset)"
+                    className="door-chips"
+                  >
+                    {INQUIRY_DOORS.map((door) => {
+                      const Icon = DOOR_ICONS[door.kind];
+                      const isSelected = door.kind === activeDoor;
+                      return (
+                        <button
+                          key={door.kind}
+                          type="button"
+                          aria-pressed={isSelected}
+                          data-testid={`door-chip-${door.kind}`}
+                          onClick={() => handleDoorSelect(door.kind)}
+                          className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[6px] border px-3.5 py-2 text-[14px] font-semibold transition-colors ${
+                            isSelected
+                              ? "border-red-ink bg-red-ink text-white"
+                              : "border-line bg-mat text-ink hover:border-ink"
+                          }`}
+                        >
+                          <Icon className="h-4 w-4 shrink-0 lg:hidden" aria-hidden="true" />
+                          <span>{door.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </ChipRow>
+                ) : null}
+              </div>
               {confirmation && (
                 <div
                   data-testid="inquiry-confirmation"
@@ -731,9 +727,9 @@ export function ContactPage({
                       {selectedBranch.name}
                     </span>
                   </div>
-                  <h2 className="ambros-display m-0 text-[clamp(1.6rem,3vw,2.1rem)] font-bold uppercase leading-tight text-ink">
+                  <h3 className="ambros-display m-0 text-[clamp(1.5rem,2.6vw,1.9rem)] font-bold uppercase leading-tight text-ink">
                     {activeDoorMeta.title}
-                  </h2>
+                  </h3>
                   <p className="m-0 text-[15px] leading-[1.55] text-ink-2">
                     {activeDoorMeta.summary}
                   </p>
@@ -851,7 +847,7 @@ export function ContactPage({
                           htmlFor={`${formIdPrefix}-sponsorship-event-name`}
                           className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Event or League Name (Optional)
+                          Event or league name (optional)
                         </label>
                         <input
                           id={`${formIdPrefix}-sponsorship-event-name`}
@@ -1162,7 +1158,7 @@ export function ContactPage({
                       htmlFor={`${formIdPrefix}-org`}
                       className="block text-[14px] font-semibold text-ink"
                     >
-                      Business or Organization (Optional)
+                      Business or organization (optional)
                     </label>
                     <input
                       id={`${formIdPrefix}-org`}
@@ -1307,6 +1303,10 @@ export function ContactPage({
           </div>
         </div>
       </section>
+
+      {/* "Who to contact for what" (spec §2 item 11a): compact, Guam open and the other islands
+          behind a disclosure each. It sits after the form, so loading it never moves the form. */}
+      <ContactDeskDirectory state={contactDesks} onRetry={contactDesks.retry} />
     </div>
   );
 }

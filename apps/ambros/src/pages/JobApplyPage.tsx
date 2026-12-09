@@ -1008,7 +1008,7 @@ export function JobApplyPage({
                       className="block text-[14.5px] font-semibold text-ink"
                     >
                       Mailing address{" "}
-                      <span className="text-[13px] font-normal text-ink-2">(Optional)</span>
+                      <span className="text-[13px] font-normal text-ink-2">(optional)</span>
                     </label>
                     <input
                       id="applicant-address"
@@ -1057,7 +1057,7 @@ export function JobApplyPage({
                     <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-ink">
                       Résumé or Supporting Document{" "}
                       <span className="font-sans text-[13px] font-normal normal-case tracking-normal text-ink-2">
-                        (Optional)
+                        (optional)
                       </span>
                     </h3>
                     <p className="m-0 text-[13.5px] leading-[1.5] text-ink-2">

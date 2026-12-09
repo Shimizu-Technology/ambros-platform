@@ -88,7 +88,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     // Initial door & branch read from URL params
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/Contact Ambros Inc/i);
     expect(
-      screen.getByRole("heading", { level: 2, name: /Brand Partner \/ Supplier/i }),
+      screen.getByRole("heading", { level: 3, name: /Brand Partner \/ Supplier/i }),
     ).toBeTruthy();
     const branchSelect = screen.getByLabelText(/^Island company/i) as HTMLSelectElement;
     expect(branchSelect.value).toBe("saipan-marpac");
@@ -109,7 +109,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
       target: { value: "Interested in wholesale distribution terms." },
     });
 
-    fireEvent.click(screen.getByTestId("door-card-new_account"));
+    fireEvent.click(screen.getByTestId("door-chip-new_account"));
     expect(screen.getByTestId("location-search").textContent).toBe(
       "/contact?door=new_account&branch=saipan-marpac",
     );
@@ -350,10 +350,10 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
 
     expect(screen.getByTestId("branch-contact-desk-section")).toBeTruthy();
     expect(screen.getByTestId("branch-door-link-new_account").getAttribute("href")).toBe(
-      "/contact?door=new_account&branch=saipan-marpac",
+      "/contact?door=new_account&branch=saipan-marpac#inquiry-form",
     );
     expect(screen.getByTestId("branch-door-link-sponsorship").getAttribute("href")).toBe(
-      "/contact?door=sponsorship&branch=saipan-marpac",
+      "/contact?door=sponsorship&branch=saipan-marpac#inquiry-form",
     );
   });
 });
