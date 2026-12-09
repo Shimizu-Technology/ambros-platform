@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Eye, KeyRound, Lock, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { permissionsDroppedByScope } from "../lib/permissions";
@@ -76,6 +76,48 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
 
   const selected = roles.find((role) => role.id === selectedId) ?? null;
 
+  // The preview is a modal: focus moves into it, Tab stays inside, Escape closes it, and focus
+  // returns to what opened it.
+  const previewDialogRef = useRef<HTMLDivElement | null>(null);
+  const previewCloseRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!preview) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previewCloseRef.current?.focus();
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setPreview(null);
+        return;
+      }
+      if (event.key !== "Tab" || !previewDialogRef.current) return;
+      const focusable = Array.from(
+        previewDialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !previewDialogRef.current.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (
+        !event.shiftKey &&
+        (active === last || !previewDialogRef.current.contains(active))
+      ) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      opener?.focus();
+    };
+  }, [preview]);
+
   const hydrate = useCallback((role: AdminStaffRole) => {
     setSelectedId(role.id);
     setDraftName(role.name);
@@ -83,6 +125,11 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
     setDraftLevels({ ...role.permissions });
     setConfirmDelete(false);
     setPreview(null);
+    // Owner can only be previewed (and assigned) for everything.
+    if (role.is_owner) {
+      setPreviewScope("all");
+      setPreviewTargetId(null);
+    }
   }, []);
 
   const load = useCallback(
@@ -152,6 +199,13 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
 
   async function runPreview() {
     if (!selected) return;
+    if (previewScope !== "all" && previewTargetId === null) {
+      setFeedback({
+        kind: "error",
+        message: `Pick a ${previewScope === "branch" ? "branch" : "store"} to preview.`,
+      });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     try {
@@ -174,7 +228,9 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
     return <div className="p-8 text-center text-sm text-neutral-600">Loading roles...</div>;
   }
 
-  if (loadError) {
+  // Only a failed first load replaces the screen; a failed refresh after a save keeps the
+  // editor and offers a retry (the save itself is never repeated).
+  if (loadError && roles.length === 0) {
     return (
       <div
         role="alert"
@@ -193,6 +249,21 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
 
   return (
     <section className="space-y-6">
+      {loadError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void load(selectedId ?? undefined)}
+            className="inline-flex min-h-10 items-center rounded-lg border border-red-300 bg-white px-3 text-sm font-semibold text-red-900"
+          >
+            Refresh roles
+          </button>
+        </div>
+      )}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-neutral-950">Roles</h2>
@@ -536,7 +607,11 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
                     type="button"
                     role="radio"
                     aria-checked={previewScope === value}
-                    disabled={locked && value !== "all"}
+                    disabled={
+                      (locked && value !== "all") ||
+                      (value === "branch" && branches.length === 0) ||
+                      (value === "store" && stores.length === 0)
+                    }
                     onClick={() => {
                       setPreviewScope(value);
                       setPreviewTargetId(
@@ -593,6 +668,7 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
       {preview && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
+          ref={previewDialogRef}
           role="dialog"
           aria-modal="true"
           aria-label={`Preview: ${preview.role.name}`}
@@ -610,6 +686,7 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
               </span>
               <button
                 type="button"
+                ref={previewCloseRef}
                 onClick={() => setPreview(null)}
                 aria-label="Close preview"
                 className="inline-flex h-11 w-11 items-center justify-center rounded-lg hover:bg-white/10"

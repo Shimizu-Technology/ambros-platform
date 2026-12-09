@@ -238,4 +238,67 @@ describe("RolesView", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Close preview" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("moves focus into the preview, closes it with Escape and returns focus to Preview", async () => {
+    const api = mockApi();
+    render(<RolesView api={api} />);
+    await screen.findByTestId("role-checklist");
+
+    const trigger = screen.getByRole("button", { name: /^Preview$/ });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "Preview: Current Guam marketing" });
+    expect(document.activeElement).toBe(
+      within(dialog).getByRole("button", { name: "Close preview" }),
+    );
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("resets the preview scope for Owner and disables scopes with nothing to pick", async () => {
+    const api = mockApi();
+    (api.listStaffRoles as ReturnType<typeof vi.fn>).mockResolvedValue({
+      staff_roles: [OWNER, CG, CUSTOM],
+      catalog: CATALOG,
+      branches: [{ id: 2, slug: "saipan", name: "Saipan Branch" }],
+      pickup_stores: [],
+    });
+    render(<RolesView api={api} />);
+    await screen.findByTestId("role-checklist");
+
+    expect((screen.getByRole("radio", { name: "One store" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "One branch" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Owner/ }));
+    expect(screen.getByRole("radio", { name: "Everything" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Preview$/ }));
+    await waitFor(() => {
+      expect(api.previewStaffRole).toHaveBeenCalledWith(1, {
+        branch_id: null,
+        pickup_store_id: null,
+      });
+    });
+  });
+
+  it("keeps the editor and offers a retry when the refresh after a save fails", async () => {
+    const api = mockApi();
+    render(<RolesView api={api} />);
+    await screen.findByTestId("role-checklist");
+    (api.listStaffRoles as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("offline"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Save role/i }));
+    const retry = await screen.findByRole("button", { name: "Refresh roles" });
+    expect(screen.getByTestId("role-checklist")).toBeTruthy();
+
+    fireEvent.click(retry);
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Refresh roles" })).toBeNull();
+    });
+    expect(api.updateStaffRole).toHaveBeenCalledTimes(1);
+  });
 });
