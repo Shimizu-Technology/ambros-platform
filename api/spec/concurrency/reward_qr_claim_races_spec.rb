@@ -7,7 +7,7 @@ require "rails_helper"
 #   2. the first racer to hold the locks (LOCKED_EVENT) stays inside its transaction until the
 #      database shows another racer's backend blocked on a lock, so the second claim provably
 #      queued behind the first instead of running after it.
-RSpec.describe "Rewards QR claim concurrency" do
+RSpec.describe "Rewards QR claim and void concurrency" do
   self.use_transactional_tests = false
 
   # The test database may be seeded (CI's db:prepare seeds it), so only rows this file created go.
@@ -54,14 +54,14 @@ RSpec.describe "Rewards QR claim concurrency" do
   end
 
   # Subscribes the two overlap probes for the duration of the block. Returns what they observed.
-  def with_overlap_probes(racers)
+  def with_overlap_probes(racers, before_event: RewardQrClaim::BEFORE_LOCK_EVENT, locked_event: RewardQrClaim::LOCKED_EVENT)
     observed = { arrived_together: false, blocked_waiter_seen: false, wait_events: [] }
     arrivals = 0
     mutex = Mutex.new
     all_arrived = ConditionVariable.new
     first_locker = nil
 
-    before_lock = ActiveSupport::Notifications.subscribe(RewardQrClaim::BEFORE_LOCK_EVENT) do
+    before_lock = ActiveSupport::Notifications.subscribe(before_event) do
       mutex.synchronize do
         arrivals += 1
         if arrivals == racers
@@ -79,7 +79,7 @@ RSpec.describe "Rewards QR claim concurrency" do
       end
     end
 
-    locked = ActiveSupport::Notifications.subscribe(RewardQrClaim::LOCKED_EVENT) do
+    locked = ActiveSupport::Notifications.subscribe(locked_event) do
       is_first = mutex.synchronize { first_locker.nil? && (first_locker = Thread.current) }
       next unless is_first
 
@@ -184,5 +184,22 @@ RSpec.describe "Rewards QR claim concurrency" do
     expect(results.grep(RewardQrClaim::Result).size).to eq(1)
     expect(results.grep(RewardClaimError).map(&:status).uniq).to eq([ :conflict ])
     expect(RewardLedgerEntry.count).to eq(1)
+  end
+
+  # audit_logs is append-only, so this example's rows stay; it counts only its own batch's rows.
+  it "two staff voiding one batch at once: one void and one audit row, and they really overlapped" do
+    batch, = create_qr_batch!
+    results = nil
+    observed = with_overlap_probes(
+      2, before_event: RewardQrBatchVoider::BEFORE_LOCK_EVENT, locked_event: RewardQrBatchVoider::LOCKED_EVENT
+    ) do
+      results = race(*Array.new(2) { -> { RewardQrBatchVoider.call(batch: RewardQrBatch.find(batch.id), staff_user: nil) } })
+    end
+
+    expect(results.grep(Exception)).to be_empty
+    expect(observed).to include(arrived_together: true, blocked_waiter_seen: true)
+    expect(results.sort_by { |r| r ? 0 : 1 }).to eq([ true, false ])
+    expect(batch.reload.voided_at).to be_present
+    expect(AuditLog.where(action: "reward_qr_batch.voided", target_id: batch.id.to_s).count).to eq(1)
   end
 end

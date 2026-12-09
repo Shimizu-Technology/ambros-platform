@@ -112,6 +112,57 @@ RSpec.describe "Rewards QR and ledger database constraints" do
       expect { savepoint { code.update_columns(code_hmac_hash: "0" * 64) } }
         .to raise_error(ActiveRecord::StatementInvalid, /identity columns are immutable/)
     end
+
+    describe "preview purge reset of a claimed card" do
+      let!(:code) do
+        _batch, tokens = create_qr_batch!(brand: brand)
+        RewardQrClaim.call(account: create_active_member!(demo_phone(1)), raw_code: tokens[0])
+        RewardQrCode.find_by_token(tokens[0])
+      end
+
+      # The marker lives only inside this savepoint (preview and production markers can't be
+      # deleted afterwards), and the reset is rolled back either way.
+      def reset_in_window(environment)
+        savepoint do
+          PlatformRuntimeMarker.delete_all
+          PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: environment) if environment
+          RewardLedgerEntry.allow_purge_in_current_transaction!
+          code.update_columns(claimed_by_consumer_id: nil, claimed_at: nil)
+          raise ActiveRecord::Rollback
+        end
+      end
+
+      it "is allowed inside the purge window on a preview, development or test database" do
+        %w[preview development test].each do |environment|
+          expect { reset_in_window(environment) }.not_to raise_error
+        end
+      end
+
+      it "is refused on a production database or one with no marker, even inside the window" do
+        [ nil, "production" ].each do |environment|
+          expect { reset_in_window(environment) }
+            .to raise_error(ActiveRecord::StatementInvalid, /cannot be unclaimed or reassigned/)
+        end
+      end
+
+      it "only resets both columns: moving the claim to someone else stays refused inside the window" do
+        PlatformRuntimeMarker.delete_all
+        PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")
+        other = create_active_member!(demo_phone(2))
+        expect do
+          savepoint do
+            RewardLedgerEntry.allow_purge_in_current_transaction!
+            code.update_columns(claimed_by_consumer_id: other.id)
+          end
+        end.to raise_error(ActiveRecord::StatementInvalid, /cannot be unclaimed or reassigned/)
+        expect do
+          savepoint do
+            RewardLedgerEntry.allow_purge_in_current_transaction!
+            code.update_columns(claimed_at: nil)
+          end
+        end.to raise_error(ActiveRecord::StatementInvalid)
+      end
+    end
   end
 
   describe "reward_ledger_entries append-only" do

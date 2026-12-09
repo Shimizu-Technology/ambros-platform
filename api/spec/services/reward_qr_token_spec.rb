@@ -13,6 +13,8 @@ RSpec.describe RewardQrToken do
     expect(described_class.normalize(token)).to eq(token)
     expect(described_class.normalize(described_class.display(token).downcase)).to eq(token)
     expect(described_class.normalize("  #{token.tr('0', 'O').tr('1', 'I')}  ")).to eq(token)
+    expect(described_class.normalize("#{token[0, 14]}\r\n#{token[14..]}\n")).to eq(token)
+    expect(described_class.normalize("\t#{described_class.display(token)}\r")).to eq(token)
     expect(described_class.display(token)).to match(/\A(?:[0-9A-Z]{4}-){6}[0-9A-Z]{4}\z/)
 
     [ nil, 123, "", token[0..-2], "#{token}A", "U" * 28, "x" * 65 ].each do |bad|

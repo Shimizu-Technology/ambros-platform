@@ -39,7 +39,10 @@ class RewardQrClaim
     ConsumerAuthLock.for_account(account, now: now) do |locked_account, at|
       raise ConsumerAuthError.new(:invalid_consumer_token) if locked_account.nil? || !locked_account.active?
 
-      locked_code = RewardQrCode.lock.find(code.id)
+      # nil if the row was deleted between the lookup and the lock: same answer as an unknown code.
+      locked_code = RewardQrCode.lock.find_by(id: code.id)
+      raise RewardClaimError.new(:qr_code_not_found) if locked_code.nil?
+
       ActiveSupport::Notifications.instrument(LOCKED_EVENT, reward_qr_code_id: code.id)
       batch = locked_code.reward_qr_batch
 

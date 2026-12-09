@@ -28,6 +28,22 @@ module RewardQrHelper
     [ batch, tokens ]
   end
 
+  # POSTs straight through the Rack stack with PATH_INFO exactly as given (the integration session
+  # can tidy a path before Rack::Attack sees it). Returns [status, parsed JSON or {}].
+  def raw_rack_post(path, body = {}, headers = {})
+    env = Rack::MockRequest.env_for(
+      "http://www.example.com",
+      method: "POST", input: body.to_json,
+      "CONTENT_TYPE" => "application/json", "HTTP_ACCEPT" => "application/json", "REMOTE_ADDR" => "203.0.113.77"
+    ).merge(headers)
+    env["PATH_INFO"] = path
+    status, _headers, rack_body = Rails.application.call(env)
+    text = +""
+    rack_body.each { |chunk| text << chunk }
+    rack_body.close if rack_body.respond_to?(:close)
+    [ status, (JSON.parse(text) rescue {}) ]
+  end
+
   def create_active_member!(phone)
     now = Time.current
     ConsumerAccount.create!(

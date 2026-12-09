@@ -33,8 +33,8 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
       t.integer :serial, null: false
       # HMAC-SHA256 (REWARD_QR_HMAC_KEY) of the normalized token. Never the token itself.
       t.string :code_hmac_hash, null: false
-      # SET NULL only when the preview purge deletes the account; claimed_at stays, so the code
-      # stays claimed and can never be claimed again.
+      # The preview purge resets a purged member's cards (both claim columns NULL) before it
+      # deletes the account, so printed demo cards can be claimed again. SET NULL is only a backstop.
       t.references :claimed_by_consumer, foreign_key: { to_table: :consumer_accounts, on_delete: :nullify }
       t.datetime :claimed_at
       t.datetime :voided_at
@@ -82,11 +82,14 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
         category_slug text;
         corporate_only boolean;
       BEGIN
+        -- FOR SHARE holds the brand (and its category) until this transaction ends, so a
+        -- concurrent reclassification to tobacco waits and then sees this batch.
         SELECT brand_categories.slug, brands.is_tobacco_corporate_only
           INTO category_slug, corporate_only
           FROM brands
           JOIN brand_categories ON brand_categories.id = brands.brand_category_id
-         WHERE brands.id = NEW.brand_id;
+         WHERE brands.id = NEW.brand_id
+           FOR SHARE;
 
         IF category_slug = 'tobacco' OR corporate_only IS TRUE THEN
           RAISE EXCEPTION 'reward_qr_batches cannot reference a tobacco brand'
@@ -148,16 +151,30 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
       EXECUTE FUNCTION prevent_reward_qr_category_tobacco_reclassification();
 
       -- A code's digest never changes, and a claim can't be undone or moved to another member.
-      -- The only allowed change to claimed_by_consumer_id after a claim is the FK's SET NULL when
-      -- the preview purge deletes the account.
+      -- Two exceptions:
+      --   * the preview purge resets a claimed card (claimed_by_consumer_id AND claimed_at both
+      --     NULL) so the printed demo cards can be claimed again, but only inside its purge window
+      --     (SET LOCAL ambros.reward_ledger_purge = 'on') on a preview, development or test
+      --     database, mirroring protect_reward_ledger_entries; production never resets a claim;
+      --   * the FK's SET NULL on claimed_by_consumer_id (claimed_at stays) if an account row goes.
       CREATE OR REPLACE FUNCTION protect_reward_qr_code_claims()
       RETURNS trigger AS $$
+      DECLARE
+        marker_env text;
       BEGIN
         IF NEW.code_hmac_hash IS DISTINCT FROM OLD.code_hmac_hash
            OR NEW.reward_qr_batch_id IS DISTINCT FROM OLD.reward_qr_batch_id
            OR NEW.serial IS DISTINCT FROM OLD.serial THEN
           RAISE EXCEPTION 'reward_qr_codes identity columns are immutable'
             USING ERRCODE = '23514';
+        END IF;
+
+        IF OLD.claimed_at IS NOT NULL AND NEW.claimed_at IS NULL AND NEW.claimed_by_consumer_id IS NULL THEN
+          SELECT platform_environment INTO marker_env FROM platform_runtime_markers LIMIT 1;
+          IF current_setting('ambros.reward_ledger_purge', true) = 'on'
+             AND marker_env IN ('preview', 'development', 'test') THEN
+            RETURN NEW;
+          END IF;
         END IF;
 
         IF OLD.claimed_at IS NOT NULL AND (

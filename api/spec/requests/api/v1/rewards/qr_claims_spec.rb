@@ -75,6 +75,17 @@ RSpec.describe "Rewards QR claims (POST /api/v1/rewards/claims)", type: :request
     expect(RewardLedgerEntry.count).to eq(0)
   end
 
+  it "404s (not 500) when the code row is deleted between the lookup and the lock" do
+    stale = RewardQrCode.find_by_token(codes[2])
+    allow(RewardQrCode).to receive(:find_by_token).and_return(stale)
+    RewardQrCode.where(id: stale.id).delete_all
+
+    claim(codes[2])
+    expect(response).to have_http_status(:not_found)
+    expect(response.parsed_body["code"]).to eq("qr_code_not_found")
+    expect(RewardLedgerEntry.count).to eq(0)
+  end
+
   it "410s an expired code (checked at claim time in the lock)" do
     travel_to(batch.expires_at + 1.second) { claim(codes[0], member_access_token(member)) }
     expect(response).to have_http_status(:gone)
@@ -177,6 +188,22 @@ RSpec.describe "Rewards QR claims (POST /api/v1/rewards/claims)", type: :request
       (limit - suffixes.size).times { claim("not-a-code") }
       claim(codes[0])
       expect(response).to have_http_status(:too_many_requests)
+    end
+
+    it "counts double-slash paths (which still reach the controller) against the same limit" do
+      variants = [ "/api/v1/rewards//claims", "//api/v1/rewards/claims", "/api//v1//rewards/claims/" ]
+      variants.each do |path|
+        status, = raw_rack_post(path, { code: "not-a-code" }, "HTTP_AUTHORIZATION" => "Bearer #{token}")
+        expect(status).to eq(404), "#{path} should reach the claim action (404 for a bad code), got #{status}"
+      end
+
+      (limit - variants.size).times { raw_rack_post("/api/v1/rewards/claims", { code: "not-a-code" }, "HTTP_AUTHORIZATION" => "Bearer #{token}") }
+      variants.each do |path|
+        status, body = raw_rack_post(path, { code: codes[0] }, "HTTP_AUTHORIZATION" => "Bearer #{token}")
+        expect(status).to eq(429), "#{path} got #{status}"
+        expect(body["error"]).to eq("rate_limited")
+      end
+      expect(RewardLedgerEntry.count).to eq(0)
     end
   end
 end

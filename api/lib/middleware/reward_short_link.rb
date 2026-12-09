@@ -11,7 +11,10 @@ require "uri"
 # with history.replaceState, and POSTs it to /api/v1/rewards/claims after sign-in.
 #
 # Headers: X-Robots-Tag noindex (never in search), Referrer-Policy no-referrer (the page the camera
-# opens can't leak the URL onward), Cache-Control no-store.
+# opens can't leak the URL onward), Cache-Control no-store, Permissions-Policy camera=().
+#
+# CURRENT_GUAM_APP_URL must be an absolute https URL in production (http only in development and
+# test) with no userinfo, query or fragment; anything else answers 503 rather than redirecting.
 class RewardShortLink
   PATH = %r{\A/s/([^/]*)/?\z}
   TOKEN_SHAPE = /\A[0-9A-Za-z-]{1,64}\z/
@@ -21,7 +24,8 @@ class RewardShortLink
     "X-Robots-Tag" => "noindex, nofollow, noarchive",
     "Referrer-Policy" => "no-referrer",
     "Cache-Control" => "no-store",
-    "X-Content-Type-Options" => "nosniff"
+    "X-Content-Type-Options" => "nosniff",
+    "Permissions-Policy" => "camera=()"
   }.freeze
 
   def initialize(app, env: ENV, production: -> { Rails.env.production? })
@@ -37,7 +41,8 @@ class RewardShortLink
     app_url = configured_app_url
     if app_url.nil?
       log(rack_env, 503)
-      return [ 503, HEADERS.merge("Content-Type" => "text/plain; charset=utf-8"), [ "Rewards scanning is not configured." ] ]
+      body = rack_env["REQUEST_METHOD"] == "HEAD" ? [] : [ "Rewards scanning is not configured." ]
+      return [ 503, HEADERS.merge("Content-Type" => "text/plain; charset=utf-8"), body ]
     end
 
     log(rack_env, 303)
@@ -51,7 +56,8 @@ class RewardShortLink
     target = "#{app_url}/scan"
     # Only the safe characters a printed or typed code can contain go into the fragment; anything
     # else lands on the Scan tab with no code, where the typed-code field is.
-    TOKEN_SHAPE.match?(token) ? "#{target}#code=#{token.upcase.delete('-')}" : target
+    cleaned = TOKEN_SHAPE.match?(token) ? token.upcase.delete("-") : ""
+    cleaned.empty? ? target : "#{target}#code=#{cleaned}"
   end
 
   def decode(raw)
@@ -66,7 +72,11 @@ class RewardShortLink
     return DEVELOPMENT_APP_URL if value.empty?
 
     uri = URI.parse(value)
-    uri.is_a?(URI::HTTP) && uri.host.present? ? value : nil
+    allowed_scheme = @production.call ? uri.is_a?(URI::HTTPS) : uri.is_a?(URI::HTTP)
+    return nil unless allowed_scheme && uri.host.present?
+    return nil if uri.userinfo || uri.query || uri.fragment
+
+    value
   rescue URI::InvalidURIError
     nil
   end

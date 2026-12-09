@@ -12,6 +12,13 @@ class Rack::Attack
     raise ArgumentError, "#{name} must be a positive integer, got #{raw.inspect}"
   end
 
+  # The path every throttle matches on. Rails' router treats "//" as "/", so
+  # POST /api/v1/rewards//claims or //api/v1/rewards/claims reaches the controller; squeezing
+  # repeated slashes here makes those count against the same limits as the plain path.
+  def self.path_of(req)
+    req.path.squeeze("/")
+  end
+
   INQUIRY_THROTTLE_LIMIT = positive_int_env("INQUIRY_RATE_LIMIT_MAX", 10)
   INQUIRY_THROTTLE_PERIOD = positive_int_env("INQUIRY_RATE_LIMIT_PERIOD_SECONDS", 600).seconds
 
@@ -26,13 +33,13 @@ class Rack::Attack
   UNTHROTTLED_PATHS = [ "/api/v1/health", "/up" ].freeze
 
   def self.public_read?(req)
-    (req.get? || req.head?) && req.path.match?(PUBLIC_READ_PATH)
+    (req.get? || req.head?) && path_of(req).match?(PUBLIC_READ_PATH)
   end
 
   # Baseline IP throttle for writes and non-public reads; endpoint-specific OTP and form
   # throttles are layered below.
   throttle("req/ip", limit: proc { BASELINE_THROTTLE_LIMIT }, period: 5.minutes) do |req|
-    req.ip unless UNTHROTTLED_PATHS.include?(req.path) || public_read?(req)
+    req.ip unless UNTHROTTLED_PATHS.include?(path_of(req)) || public_read?(req)
   end
 
   # Public read-only content (brands, branches, events, settings): a wider per-IP budget.
@@ -42,7 +49,7 @@ class Rack::Attack
 
   # Public 5-door inquiry submission throttle
   throttle("public_inquiries/ip", limit: INQUIRY_THROTTLE_LIMIT, period: INQUIRY_THROTTLE_PERIOD) do |req|
-    req.ip if req.post? && req.path.match?(%r{\A/api/v1/public/inquiries(?:\.json)?/?\z})
+    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/inquiries(?:\.json)?/?\z})
   end
 
   # Careers online application submission throttle
@@ -51,7 +58,7 @@ class Rack::Attack
     limit: proc { ENV.fetch("CAREERS_APPLY_RATE_LIMIT", 5).to_i },
     period: proc { ENV.fetch("CAREERS_APPLY_RATE_PERIOD_SECONDS", 600).to_i.seconds }
   ) do |req|
-    req.ip if req.post? && req.path.match?(%r{\A/api/v1/public/jobs/[^/]+/applications(?:\.json)?/?\z})
+    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/jobs/[^/]+/applications(?:\.json)?/?\z})
   end
 
   # Careers private applicant document upload-token throttle
@@ -60,7 +67,7 @@ class Rack::Attack
     limit: proc { ENV.fetch("CAREERS_UPLOAD_TOKEN_RATE_LIMIT", 15).to_i },
     period: proc { ENV.fetch("CAREERS_UPLOAD_TOKEN_RATE_PERIOD_SECONDS", 600).to_i.seconds }
   ) do |req|
-    req.ip if req.post? && req.path.match?(%r{\A/api/v1/public/jobs/[^/]+/upload_tokens(?:\.json)?/?\z})
+    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/jobs/[^/]+/upload_tokens(?:\.json)?/?\z})
   end
 
   # Current Guam Rewards (Lane 2). Per-number send and lockout limits live in ConsumerPhoneGuard
@@ -86,18 +93,18 @@ class Rack::Attack
   REWARDS_PATH = %r{\A/api/v1/rewards(?:[/.]|\z)}
 
   def self.rewards_write?(req)
-    !(req.get? || req.head? || req.options?) && req.path.match?(REWARDS_PATH)
+    !(req.get? || req.head? || req.options?) && path_of(req).match?(REWARDS_PATH)
   end
 
   REWARDS_THROTTLES.each do |name, (path_pattern, limit)|
     throttle(name, limit: limit, period: REWARDS_RATE_PERIOD) do |req|
-      req.ip if req.post? && req.path.match?(path_pattern)
+      req.ip if req.post? && path_of(req).match?(path_pattern)
     end
   end
 
   throttle("rewards/writes/ip", limit: REWARDS_WRITE_LIMIT, period: REWARDS_RATE_PERIOD) do |req|
     # Skip only what an endpoint throttle above already counted: a POST to one of its paths.
-    endpoint_counted = req.post? && REWARDS_THROTTLES.values.any? { |(pattern, _)| req.path.match?(pattern) }
+    endpoint_counted = req.post? && REWARDS_THROTTLES.values.any? { |(pattern, _)| path_of(req).match?(pattern) }
     req.ip if rewards_write?(req) && !endpoint_counted
   end
 

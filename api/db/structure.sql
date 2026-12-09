@@ -53,11 +53,14 @@ DECLARE
   category_slug text;
   corporate_only boolean;
 BEGIN
+  -- FOR SHARE holds the brand (and its category) until this transaction ends, so a
+  -- concurrent reclassification to tobacco waits and then sees this batch.
   SELECT brand_categories.slug, brands.is_tobacco_corporate_only
     INTO category_slug, corporate_only
     FROM brands
     JOIN brand_categories ON brand_categories.id = brands.brand_category_id
-   WHERE brands.id = NEW.brand_id;
+   WHERE brands.id = NEW.brand_id
+     FOR SHARE;
 
   IF category_slug = 'tobacco' OR corporate_only IS TRUE THEN
     RAISE EXCEPTION 'reward_qr_batches cannot reference a tobacco brand'
@@ -215,12 +218,22 @@ $$;
 CREATE FUNCTION public.protect_reward_qr_code_claims() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
+DECLARE
+  marker_env text;
 BEGIN
   IF NEW.code_hmac_hash IS DISTINCT FROM OLD.code_hmac_hash
      OR NEW.reward_qr_batch_id IS DISTINCT FROM OLD.reward_qr_batch_id
      OR NEW.serial IS DISTINCT FROM OLD.serial THEN
     RAISE EXCEPTION 'reward_qr_codes identity columns are immutable'
       USING ERRCODE = '23514';
+  END IF;
+
+  IF OLD.claimed_at IS NOT NULL AND NEW.claimed_at IS NULL AND NEW.claimed_by_consumer_id IS NULL THEN
+    SELECT platform_environment INTO marker_env FROM platform_runtime_markers LIMIT 1;
+    IF current_setting('ambros.reward_ledger_purge', true) = 'on'
+       AND marker_env IN ('preview', 'development', 'test') THEN
+      RETURN NEW;
+    END IF;
   END IF;
 
   IF OLD.claimed_at IS NOT NULL AND (

@@ -60,23 +60,70 @@ RSpec.describe "Rewards QR short link (GET /s/{code})", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it "sends Permissions-Policy camera=() and never appends an empty #code=" do
+    get "/s/#{token}"
+    expect(response.headers["Permissions-Policy"]).to eq("camera=()")
+
+    [ "-", "---", "%2D%2D" ].each do |raw|
+      get "/s/#{raw}"
+      expect(response).to have_http_status(:see_other)
+      expect(response.headers["Location"]).to eq("https://current.example.test/scan")
+    end
+  end
+
   describe "configuration" do
-    def call_middleware(env_values, production:)
+    def call_middleware(env_values, production:, method: "GET")
       middleware = RewardShortLink.new(->(_env) { [ 404, {}, [] ] }, env: env_values, production: -> { production })
-      middleware.call(Rack::MockRequest.env_for("/s/#{token}"))
+      middleware.call(Rack::MockRequest.env_for("/s/#{token}", method: method))
     end
 
     it "fails closed (503, same headers, no redirect) in production without CURRENT_GUAM_APP_URL" do
-      status, headers, = call_middleware({}, production: true)
+      status, headers, body = call_middleware({}, production: true)
       expect(status).to eq(503)
-      expect(headers).to include("X-Robots-Tag" => "noindex, nofollow, noarchive", "Referrer-Policy" => "no-referrer")
+      expect(headers).to include("X-Robots-Tag" => "noindex, nofollow, noarchive", "Referrer-Policy" => "no-referrer",
+                                 "Permissions-Policy" => "camera=()")
       expect(headers).not_to have_key("Location")
+      expect(body.join).to eq("Rewards scanning is not configured.")
+
+      status, _headers, body = call_middleware({}, production: true, method: "HEAD")
+      expect(status).to eq(503)
+      expect(body.to_a).to be_empty
     end
 
-    it "refuses a non-http app URL and uses the local Current Guam app in development" do
-      status, = call_middleware({ "CURRENT_GUAM_APP_URL" => "javascript:alert(1)" }, production: false)
+    it "requires https in production and allows http only outside it" do
+      status, = call_middleware({ "CURRENT_GUAM_APP_URL" => "http://current.example.test" }, production: true)
       expect(status).to eq(503)
 
+      status, headers, = call_middleware({ "CURRENT_GUAM_APP_URL" => "https://current.example.test/" }, production: true)
+      expect(status).to eq(303)
+      expect(headers["Location"]).to eq("https://current.example.test/scan#code=#{token}")
+
+      status, headers, = call_middleware({ "CURRENT_GUAM_APP_URL" => "http://localhost:5175" }, production: false)
+      expect(status).to eq(303)
+      expect(headers["Location"]).to start_with("http://localhost:5175/scan#code=")
+    end
+
+    it "refuses an app URL with userinfo, a query or a fragment, or a non-http scheme" do
+      [
+        "https://user:pass@current.example.test",
+        "https://user@current.example.test",
+        "https://current.example.test/?next=evil",
+        "https://current.example.test/?",
+        "https://current.example.test/#frag",
+        "javascript:alert(1)",
+        "ftp://current.example.test",
+        "current.example.test",
+        "https:///nohost"
+      ].each do |value|
+        [ true, false ].each do |production|
+          status, headers, = call_middleware({ "CURRENT_GUAM_APP_URL" => value }, production: production)
+          expect(status).to eq(503), "#{value.inspect} (production: #{production}) got #{status}"
+          expect(headers).not_to have_key("Location")
+        end
+      end
+    end
+
+    it "uses the local Current Guam app in development when unset" do
       status, headers, = call_middleware({}, production: false)
       expect(status).to eq(303)
       expect(headers["Location"]).to eq("http://localhost:5175/scan#code=#{token}")

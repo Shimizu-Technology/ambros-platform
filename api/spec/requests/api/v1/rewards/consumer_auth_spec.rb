@@ -398,6 +398,21 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
           expect(response).to have_http_status(:too_many_requests)
         end
 
+        it "counts double-slash variants of #{path} (which the router still routes) against its limit" do
+          variants = [ path.sub("/rewards/", "/rewards//"), "/#{path}", path.gsub("/", "//") ]
+          variants.each do |variant|
+            status, = raw_rack_post(variant, {})
+            expect(status).not_to eq(404), "#{variant} should still route, got #{status}"
+          end
+          (limit - variants.size).times { raw_rack_post(path, {}) }
+
+          variants.each do |variant|
+            status, body = raw_rack_post(variant, {})
+            expect(status).to eq(429), "#{variant} got #{status}"
+            expect(body["error"]).to eq("rate_limited")
+          end
+        end
+
         it "404s every suffixed #{path} at the router (format: false) and still routes the plain and trailing-slash paths" do
           [ ".foo_bar", ".foo-bar", ".%6a%73%6f%6e", ".json", ".xml" ].each do |suffix|
             post_json "#{path}#{suffix}", {}

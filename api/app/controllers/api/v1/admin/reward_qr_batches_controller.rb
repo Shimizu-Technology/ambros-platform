@@ -79,21 +79,10 @@ module Api
         end
 
         # POST /api/v1/admin/reward_qr_batches/:id/void. Every unclaimed card in the batch then
-        # answers 410; claimed points stay. Voiding twice is a no-op.
+        # answers 410; claimed points stay. Voiding twice (or two staff at once) is one void and
+        # one audit row: RewardQrBatchVoider checks under the batch row lock.
         def void
-          unless @batch.voided?
-            ActiveRecord::Base.transaction do
-              @batch.update!(voided_at: Time.current, voided_by_staff_user: current_staff_user)
-              AuditLog.record!(
-                actor: current_staff_user,
-                action: "reward_qr_batch.voided",
-                target_type: "RewardQrBatch",
-                target_id: @batch.id,
-                metadata: { public_reference: @batch.public_reference, brand_id: @batch.brand_id },
-                request_id: request.request_id
-              )
-            end
-          end
+          RewardQrBatchVoider.call(batch: @batch, staff_user: current_staff_user, request_id: request.request_id)
 
           claimed = @batch.reward_qr_codes.where.not(claimed_at: nil).count
           render json: { reward_qr_batch: serialize_batch(@batch.reload, claimed) }

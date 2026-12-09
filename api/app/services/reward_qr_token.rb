@@ -7,7 +7,7 @@ require "securerandom"
 # HMAC-SHA256 under REWARD_QR_HMAC_KEY is stored (reward_qr_codes.code_hmac_hash); the raw token
 # exists only in memory while the batch's one-time card PDF is built.
 #
-# Typed codes are forgiving: case, spaces and hyphens are ignored, and the Crockford look-alikes
+# Typed codes are forgiving: case, spaces, tabs, line breaks and hyphens are ignored, and the Crockford look-alikes
 # O, I and L read as 0, 1 and 1, so "abcd-efgh-..." and "ABCDEFGH..." are the same code.
 module RewardQrToken
   class ConfigurationError < StandardError; end
@@ -33,7 +33,7 @@ module RewardQrToken
   def normalize(raw)
     return nil unless raw.is_a?(String) && raw.length <= MAX_INPUT_LENGTH
 
-    candidate = raw.upcase.delete("- \t").tr("OIL", "011")
+    candidate = raw.upcase.delete("- \t\r\n").tr("OIL", "011")
     FORMAT.match?(candidate) ? candidate : nil
   end
 
