@@ -78,29 +78,25 @@ export function AnnouncementBanner({
         <p className="notice-text">
           <span className="notice-kicker">{kicker}</span> <strong>{primary.title}.</strong>{" "}
           <span className="notice-body">{primary.body}</span>
-          {primary.cta_url &&
-            (isSafeAnnouncementRelativePath(primary.cta_url) ? (
-              <>
-                {" "}
-                <Link to={primary.cta_url} className="notice-link">
-                  {primary.cta_label || "Learn more"}
-                </Link>
-              </>
-            ) : isSafeAnnouncementHttpsUrl(primary.cta_url) ? (
-              <>
-                {" "}
-                <a
-                  href={primary.cta_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="notice-link"
-                >
-                  {primary.cta_label || "Learn more"}
-                  <span aria-hidden="true"> ↗</span>
-                </a>
-              </>
-            ) : null)}
         </p>
+        {/* The link sits outside the clamped text so a long notice never clips or hides it. */}
+        {primary.cta_url ? (
+          isSafeAnnouncementRelativePath(primary.cta_url) ? (
+            <Link to={primary.cta_url} className="notice-link notice-cta">
+              {primary.cta_label || "Learn more"}
+            </Link>
+          ) : isSafeAnnouncementHttpsUrl(primary.cta_url) ? (
+            <a
+              href={primary.cta_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="notice-link notice-cta"
+            >
+              {primary.cta_label || "Learn more"}
+              <span aria-hidden="true"> ↗</span>
+            </a>
+          ) : null
+        ) : null}
         <button
           type="button"
           onClick={() => setDismissedIds((prev) => [...prev, primary.id])}

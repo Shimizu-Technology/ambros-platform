@@ -128,6 +128,7 @@ export function MosaicHero({
     if (mode !== "running") return;
     if (
       reduced ||
+      !photo ||
       photoFailed ||
       tiles.length === 0 ||
       window.innerHeight < 600 ||
@@ -135,7 +136,7 @@ export function MosaicHero({
     ) {
       setMode("settled");
     }
-  }, [mode, reduced, photoFailed, tiles.length]);
+  }, [mode, reduced, photo, photoFailed, tiles.length]);
 
   // Turning on reduced motion settles the hero in every mode (waiting or running).
   useEffect(() => {

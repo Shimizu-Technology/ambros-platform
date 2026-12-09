@@ -582,11 +582,7 @@ export function ContactPage({
                   <span className="ambros-display text-[15px] font-bold uppercase leading-tight tracking-[0.04em]">
                     {door.title}
                   </span>
-                  <span
-                    className={`text-[12.5px] leading-snug ${isSelected ? "text-ink-2" : "text-ink-2"}`}
-                  >
-                    {door.teamLabel}
-                  </span>
+                  <span className="text-[12.5px] leading-snug text-ink-2">{door.teamLabel}</span>
                 </button>
               );
             })}

@@ -516,6 +516,13 @@ h3.ambros-display {
   text-underline-offset: 3px;
   text-decoration-color: var(--kraft);
 }
+.notice-cta {
+  flex: none;
+  align-self: center;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 1.45;
+}
 .notice-close {
   flex: none;
   display: grid;

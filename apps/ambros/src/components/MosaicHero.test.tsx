@@ -210,4 +210,24 @@ describe("MosaicHero settled state", () => {
     );
     expect(screen.getByTestId("mosaic-hero").getAttribute("data-hero-state")).toBe("running");
   });
+
+  it("settles when the target photo goes away while the mosaic is running", () => {
+    stubMatchMedia();
+    const view = renderHero({ reducedMotionOverride: false });
+    expect(screen.getByTestId("mosaic-hero").getAttribute("data-hero-state")).toBe("running");
+    view.rerender(
+      <MemoryRouter>
+        <MosaicHero
+          eyebrow="Ambros Inc. · Family-owned since 1949"
+          headline="Generations serving Micronesia."
+          lede="Synthetic support line."
+          photo={null}
+          mosaic={MOSAIC}
+          reducedMotionOverride={false}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("mosaic-hero").getAttribute("data-hero-state")).toBe("settled");
+    expect(screen.queryByTestId("mosaic-hero-photo")).toBeNull();
+  });
 });

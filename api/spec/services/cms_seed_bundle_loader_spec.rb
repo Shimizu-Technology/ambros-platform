@@ -478,6 +478,33 @@ RSpec.describe CmsSeedBundleLoader do
     end
   end
 
+  describe "company crests" do
+    it "refuses a crest that breaks the open-page rule" do
+      crest = {
+        "object_key" => "seed/crests/kids-crest.png",
+        "public_url" => "https://media.shimizu-technology.com/seed/crests/kids-crest.png",
+        "alt_text" => "Synthetic crest",
+        "license_status" => "licensed",
+        "usage_scope" => "open_corporate",
+        "needs_supplier_clearance" => true
+      }
+      expect do
+        described_class.load!(bundle_data: {
+          "media_assets" => [ crest ],
+          "branches" => [
+            {
+              "slug" => "american-samoa-sopac",
+              "name" => "SoPac Inc. · American Samoa",
+              "territory_code" => "AS",
+              "timezone" => "Pacific/Pago_Pago",
+              "crest_media_object_key" => crest["object_key"]
+            }
+          ]
+        })
+      end.to raise_error(ActiveRecord::RecordInvalid, /company crest/)
+    end
+  end
+
   describe "production safety guard" do
     it "hard-refuses is_sample=true items when PLATFORM_MODE=production" do
       sample_bundle = valid_bundle.deep_dup

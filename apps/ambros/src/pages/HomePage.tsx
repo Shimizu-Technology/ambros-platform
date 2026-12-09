@@ -32,24 +32,28 @@ interface HomePageProps {
 const COMPANIES = [
   {
     slug: "guam-hq",
+    key: "ambros",
     name: "Ambros Inc.",
     detail: "Guam headquarters, Harmon",
     label: "Guam · since 1949",
   },
   {
     slug: "saipan-marpac",
+    key: "marpac",
     name: "MarPac",
     detail: "Marianas Pacific Distributors",
     label: "Saipan, Tinian & Rota · since 1974",
   },
   {
     slug: "palau-shimbros",
+    key: "shimbros",
     name: "Shimbros",
     detail: "Shimbros International",
     label: "Koror, Palau · since 1990",
   },
   {
     slug: "american-samoa-sopac",
+    key: "sopac",
     name: "SoPac",
     detail: "South Pacific Distributors",
     label: "Pago Pago, American Samoa · since 2014",
@@ -143,13 +147,6 @@ export function HomePage({
 
   // Company crests: only what /api/v1/public/branches serves (open-page rule on the server).
   const crests = useMemo(() => crestMapFromBranches(branches), [branches]);
-  const crestBySlug = useMemo(() => {
-    const map = new Map<string, PublicMediaAsset>();
-    for (const branch of branches) {
-      if (branch.crest_media?.url) map.set(branch.slug, branch.crest_media);
-    }
-    return map;
-  }, [branches]);
 
   // The settled hero photo is whatever the API says the target is. `target: null` means no
   // photo (empty frame), whatever the tile count. While the API is still loading, the photo
@@ -243,7 +240,7 @@ export function HomePage({
           </Reveal>
           <Reveal as="ul" className="cos">
             {COMPANIES.map((company) => {
-              const crest = crestBySlug.get(company.slug);
+              const crest = crests[company.key];
               return (
                 <li className="co" key={company.slug} data-testid={`company-${company.slug}`}>
                   <span className="co-crest">

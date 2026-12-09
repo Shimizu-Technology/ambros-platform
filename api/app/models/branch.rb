@@ -137,6 +137,20 @@ class Branch < ApplicationRecord
   def validate_open_corporate_media_slots
     validate_open_corporate_slot(:crest_media, crest_media_id, crest_media)
     validate_open_corporate_slot(:hero_media, hero_media_id, hero_media)
+    validate_crest_open_page_rule
+  end
+
+  # Crests show on the homepage companies row and follow the heritage road, so a crest must
+  # pass the same open-page rule as the other homepage-owned photos (MediaAsset#open_page_safe?).
+  # Like those slots, it is checked when the crest is set or changed, so a branch manager's
+  # hours edit never fails because a crest was flagged later (the public read hides it).
+  def validate_crest_open_page_rule
+    return if crest_media_id.nil? || crest_media.nil?
+    return unless new_record? || will_save_change_to_crest_media_id?
+
+    crest_media.open_page_refusal_reasons.each do |reason|
+      errors.add(:crest_media, "#{reason} on a company crest (open homepage)")
+    end
   end
 
   def validate_open_corporate_slot(attribute_name, media_id, media_asset)

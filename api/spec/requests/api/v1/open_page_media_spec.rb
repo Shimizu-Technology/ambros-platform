@@ -143,6 +143,42 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
     end
   end
 
+  describe "company crest writes (admin PATCH /admin/branches/:id)" do
+    let!(:branch) do
+      Branch.find_or_create_by!(slug: "palau-shimbros") do |b|
+        b.name = "Shimbros International · Palau"
+        b.territory_code = "PW"
+        b.timezone = "Pacific/Palau"
+      end
+    end
+
+    it "returns 422 for every unsafe flag and keeps a safe crest" do
+      safe = create_media("shimbros-crest")
+      patch "/api/v1/admin/branches/#{branch.id}", params: { crest_media_id: safe.id }, as: :json, headers: sa_headers
+      expect(response).to have_http_status(:ok)
+
+      unsafe_variants.each do |label, attrs|
+        unsafe = create_media("unsafe-crest-#{label.parameterize}", **attrs)
+        patch "/api/v1/admin/branches/#{branch.id}", params: { crest_media_id: unsafe.id }, as: :json, headers: sa_headers
+        expect(response).to have_http_status(:unprocessable_content), "expected 422 for crest #{label}"
+        expect(branch.reload.crest_media_id).to eq(safe.id)
+      end
+    end
+
+    it "still lets an unrelated branch edit save after the attached crest is flagged" do
+      crest = create_media("palau-crest")
+      branch.update!(crest_media: crest)
+      crest.update!(shows_minors: true)
+
+      patch "/api/v1/admin/branches/#{branch.id}", params: { phone: "+1 680-000-0000" }, as: :json, headers: sa_headers
+      expect(response).to have_http_status(:ok)
+
+      get "/api/v1/public/branches"
+      row = response.parsed_body["branches"].find { |b| b["slug"] == "palau-shimbros" }
+      expect(row["crest_media"]).to be_nil
+    end
+  end
+
   describe "malformed mosaic payloads" do
     before do
       patch "/api/v1/admin/site_settings",
@@ -190,6 +226,15 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
     it "does not rebuild for an alt-text-only edit" do
       racks.update!(alt_text: "Synthetic racks, new alt text")
       expect(NetlifyRebuildHookService).not_to have_received(:trigger_debounced).with(reason: "MediaAsset")
+    end
+
+    it "never enqueues a mosaic rebuild for a save that rolls back" do
+      unsafe = create_media("rollback-kids", shows_minors: true)
+      patch "/api/v1/admin/site_settings",
+            params: { hero_mosaic_tiles: [ { media_asset_id: founder.id }, { media_asset_id: unsafe.id } ] },
+            as: :json, headers: sa_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(NetlifyRebuildHookService).not_to have_received(:trigger_debounced).with(reason: "HeroMosaicTile")
     end
 
     it "enqueues a rebuild when the mosaic list is emptied (delete_all skips callbacks)" do

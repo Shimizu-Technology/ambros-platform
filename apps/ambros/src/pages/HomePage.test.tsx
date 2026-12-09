@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { AmbrosAppRoutes } from "../App";
+import { AnnouncementBanner } from "../components/AnnouncementBanner";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
 import { ThenNowSplit } from "../components/ThenNowSplit";
 import { DEFAULT_SITE_SETTINGS, type PublicMediaAsset } from "../lib/siteSettings";
@@ -187,5 +188,35 @@ describe("HomePage open-page media (p1.13 rework)", () => {
     // Flushing the frame queued at pointer-down must not restore 50%.
     frames.forEach((cb) => cb(0));
     expect(slider.getAttribute("aria-valuenow")).toBe("55");
+  });
+
+  it("keeps the notice link outside the clamped text so a long notice never hides it", () => {
+    render(
+      <MemoryRouter>
+        <AnnouncementBanner
+          skipRemoteFetch
+          initialAnnouncements={[
+            {
+              id: 1,
+              title: "Holiday hours",
+              body: "A very long synthetic notice body. ".repeat(20),
+              cta_label: "View Island Hours",
+              cta_url: "/oceania",
+              branch_id: null,
+              branch_slug: null,
+              branch_name: null,
+              timezone: "Pacific/Guam",
+              starts_at: "2020-01-01T00:00:00Z",
+              ends_at: null,
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    const banner = screen.getByTestId("live-announcement-banner");
+    const link = within(banner).getByRole("link", { name: "View Island Hours" });
+    expect(link.closest(".notice-text")).toBeNull();
+    expect(link.className).toContain("notice-cta");
+    expect(banner.querySelector(".notice-text")?.textContent).toContain("Island notice");
   });
 });

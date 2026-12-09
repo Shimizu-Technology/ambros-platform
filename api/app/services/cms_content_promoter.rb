@@ -80,12 +80,12 @@ class CmsContentPromoter
       nil
     end
 
-    resolve_open_page_media_key = lambda do |asset, record_key:, field:|
+    resolve_open_page_media_key = lambda do |asset, record_key:, field:, table: "site_settings"|
       return nil if asset.nil?
       return asset.object_key if asset.open_page_safe?(mode: "production") && promoted_media_by_id.key?(asset.id)
 
       flagged_unpromoted_media << {
-        "table" => "site_settings",
+        "table" => table,
         "record_key" => record_key,
         "field" => field,
         "media_object_key" => asset.object_key,
@@ -125,11 +125,12 @@ class CmsContentPromoter
         "hours_json" => branch.hours_json,
         "external_consumer_url" => branch.external_consumer_url,
         "external_consumer_label" => branch.external_consumer_label,
-        "crest_media_object_key" => resolve_promoted_media_key.call(
-          branch.crest_media_id,
-          table: "branches",
+        # Crests are homepage-owned: same production open-page rule as the site_settings slots.
+        "crest_media_object_key" => resolve_open_page_media_key.call(
+          branch.crest_media,
           record_key: branch.slug,
-          field: "crest_media_id"
+          field: "crest_media_id",
+          table: "branches"
         ),
         "hero_media_object_key" => resolve_promoted_media_key.call(
           branch.hero_media_id,

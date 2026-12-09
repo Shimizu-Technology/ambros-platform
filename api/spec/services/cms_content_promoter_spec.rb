@@ -512,6 +512,36 @@ RSpec.describe CmsContentPromoter do
     expect(SiteSetting.current.brands_door_media.object_key).to eq(door.object_key)
   end
 
+  it "exports a branch crest only when it passes the production open-page rule, flagging the rest" do
+    safe = MediaAsset.create!(
+      object_key: "promote/crests/marpac.png",
+      public_url: "https://media.shimizu-technology.com/promote/crests/marpac.png",
+      alt_text: "Synthetic MarPac crest",
+      license_status: "licensed",
+      usage_scope: "open_corporate"
+    )
+    flagged = MediaAsset.create!(
+      object_key: "promote/crests/palau.png",
+      public_url: "https://media.shimizu-technology.com/promote/crests/palau.png",
+      alt_text: "Synthetic Palau crest",
+      license_status: "licensed",
+      usage_scope: "open_corporate"
+    )
+    saipan = Branch.create!(slug: "promote-saipan", name: "Synthetic Saipan", territory_code: "MP",
+                            timezone: "Pacific/Guam", crest_media: safe)
+    palau = Branch.create!(slug: "promote-palau", name: "Synthetic Palau", territory_code: "PW",
+                           timezone: "Pacific/Palau", crest_media: flagged)
+    flagged.update!(shows_minors: true)
+
+    bundle = described_class.export(s3_key: "promotions/test-crests.json", storage_adapter: memory_storage)
+    rows = bundle["data"]["branches"].index_by { |b| b["slug"] }
+    expect(rows[saipan.slug]["crest_media_object_key"]).to eq(safe.object_key)
+    expect(rows[palau.slug]["crest_media_object_key"]).to be_nil
+    entry = bundle["flagged_unpromoted_media"].find { |f| f["record_key"] == palau.slug }
+    expect(entry).to include("table" => "branches", "field" => "crest_media_id", "media_object_key" => flagged.object_key)
+    expect(entry["open_page_refusal_reasons"]).to include("cannot show minors")
+  end
+
   it "refuses importing a bundle that injects non-evergreen tables" do
     bad_bundle = {
       "schema_version" => described_class::SCHEMA_VERSION,

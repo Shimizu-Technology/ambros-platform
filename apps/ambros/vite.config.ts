@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -23,12 +24,23 @@ type BuildEnv = Record<string, string | undefined>;
  * Production builds must point at the production media CDN, never the preview bucket.
  * (The prerender only accepts a hero photo hosted on VITE_MEDIA_BASE_URL.)
  */
+const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
+
+function isRealHttpsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 function assertMediaBaseUrl(env: BuildEnv, platformMode: string) {
   const base = (env.VITE_MEDIA_BASE_URL ?? "").trim();
   if (platformMode !== "production") return;
-  if (!base || !/^https:\/\//i.test(base) || PREVIEW_MEDIA_BUCKET_PATTERN.test(base)) {
+  if (!isRealHttpsUrl(base) || PREVIEW_MEDIA_BUCKET_PATTERN.test(new URL(base).hostname)) {
     throw new Error(
-      "PLATFORM_MODE=production needs VITE_MEDIA_BASE_URL set to the production media CDN (https, not the preview bucket).",
+      "PLATFORM_MODE=production needs VITE_MEDIA_BASE_URL set to the production media CDN (https, a real host, not the preview bucket).",
     );
   }
 }
@@ -95,7 +107,7 @@ function prerenderHeroPlugin(env: BuildEnv, platformMode: string): Plugin {
 
 export default defineConfig(({ mode }) => {
   // .env.<mode> / .env.local values, with real process env taking precedence.
-  const env: BuildEnv = { ...loadEnv(mode, process.cwd(), ""), ...process.env };
+  const env: BuildEnv = { ...loadEnv(mode, APP_ROOT, ""), ...process.env };
   const platformMode = (env.PLATFORM_MODE || env.VITE_PLATFORM_MODE || "preview")
     .trim()
     .toLowerCase();

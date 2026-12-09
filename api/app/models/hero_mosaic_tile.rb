@@ -33,7 +33,10 @@ class HeroMosaicTile < ApplicationRecord
     rows.each_with_index do |row, index|
       create!(media_asset: row.fetch(:media_asset), focal_point: row[:focal_point], sort_order: index)
     end
-    NetlifyRebuildHookService.trigger_debounced(reason: "HeroMosaicTile")
+    # Enqueue only once the surrounding transaction commits (never for a rolled-back save).
+    ActiveRecord.after_all_transactions_commit do
+      NetlifyRebuildHookService.trigger_debounced(reason: "HeroMosaicTile")
+    end
   end
 
   private
