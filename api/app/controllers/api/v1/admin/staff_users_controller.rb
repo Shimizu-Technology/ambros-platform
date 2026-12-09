@@ -31,8 +31,8 @@ module Api
 
         # The person and their assignments are saved under the Owner lock; the Clerk invite goes
         # out after that commits, so a slow HTTPS call never holds the global lock. If Clerk
-        # refuses, the never-invited person is removed again (502, nothing left behind) and the
-        # failure is audited.
+        # refuses, the never-invited person is removed again (502, nothing left behind) only if
+        # nothing about them changed since this request created them; the failure is audited.
         def create
           staff_user = nil
           actor = nil
@@ -46,8 +46,9 @@ module Api
             )
             StaffAccessAdmin.replace_assignments!(staff_user, inputs)
           end
+          created_state = invite_attempt_state(staff_user.id)
 
-          invitation = deliver_invitation(staff_user, actor, resend: false)
+          invitation = deliver_invitation(staff_user, actor, resend: false, created_state: created_state)
           ActiveRecord::Base.transaction do
             staff_user.record_invitation!(invited_by: actor, clerk_invitation_id: invitation.invitation_id)
             AuditLog.record!(
@@ -222,18 +223,31 @@ module Api
         # Calls Clerk outside any transaction. On failure: audits `staff.invite_failed`, removes a
         # newly created person who was never invited or signed in (so a failed invite leaves
         # nothing behind, as before), then re-raises for the 502.
-        def deliver_invitation(staff_user, actor, resend:)
+        def deliver_invitation(staff_user, actor, resend:, created_state: nil)
           ClerkInvitationClient.deliver!(staff_user)
         rescue ClerkInvitationClient::DeliveryError
-          record_invitation_failure!(staff_user, actor, resend: resend)
+          record_invitation_failure!(staff_user, actor, resend: resend, created_state: created_state)
           raise
         end
 
-        def record_invitation_failure!(staff_user, actor, resend:)
+        # This attempt's view of the person it created: if another Owner changed them (after the
+        # in-flight window, say), the state differs and the failed attempt leaves them alone.
+        def invite_attempt_state(staff_user_id)
+          user = StaffUser.find_by(id: staff_user_id)
+          return nil if user.nil?
+
+          [
+            user.updated_at, user.deactivated_at, user.clerk_user_id, user.invited_at,
+            user.staff_role_assignments.reload.map { |a| [ a.id, a.staff_role_id, a.branch_id, a.pickup_store_id ] }
+          ]
+        end
+
+        def record_invitation_failure!(staff_user, actor, resend:, created_state: nil)
           ActiveRecord::Base.transaction do
             StaffAccessAdmin.lock!
             target = StaffUser.lock.find_by(id: staff_user.id)
-            removed = !resend && target.present? && target.clerk_user_id.nil? && target.invited_at.nil?
+            removed = !resend && target.present? && !created_state.nil? &&
+                      invite_attempt_state(target.id) == created_state
             target.destroy! if removed
 
             AuditLog.record!(

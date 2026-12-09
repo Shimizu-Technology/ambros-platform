@@ -64,21 +64,37 @@ RSpec.describe "Owner removal races" do
     gate = ActiveRecord::Base.connection
     gate.execute("SELECT pg_advisory_lock(#{StaffAccessAdmin::LOCK_KEY})")
     threads = []
+    failure = nil
     begin
       requests.each_with_index do |request, index|
-        threads << Thread.new { ActiveRecord::Base.connection_pool.with_connection { request.call } }
+        threads << Thread.new do
+          # Each racer reports its own error instead of raising out of join.
+          ActiveRecord::Base.connection_pool.with_connection { [ :ok, request.call ] }
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          [ :error, e ]
+        end
         wait_for_waiters(index + 1)
       end
+    rescue StandardError => e
+      failure = e
     ensure
       # Release the gate, then drain every started racer on every exit path, so fixture teardown
-      # never runs under a live request. The first failure (queueing, timeout or racer error) wins.
+      # never runs under a live request; a killed racer is joined again until it has finished.
       gate.execute("SELECT pg_advisory_unlock(#{StaffAccessAdmin::LOCK_KEY})")
-      unfinished = threads.reject { |thread| thread.join(30) }
-      unfinished.each(&:kill)
-    end
-    raise "#{unfinished.size} racer(s) did not finish within 30s (possible deadlock)" if unfinished.any?
+      threads.each do |thread|
+        next if thread.join(30)
 
-    threads.map(&:value)
+        failure ||= RuntimeError.new("a racer did not finish within 30s (possible deadlock)")
+        thread.kill
+        thread.join
+      end
+    end
+
+    outcomes = threads.map { |thread| thread.value || [ :error, RuntimeError.new("racer was killed") ] }
+    failure ||= outcomes.find { |kind, _| kind == :error }&.last
+    raise failure if failure
+
+    outcomes.map(&:last)
   end
 
   it "two Owners removing each other: one 200, one 403, one active Owner left" do

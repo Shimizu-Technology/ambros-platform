@@ -356,6 +356,24 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       expect(response).to have_http_status(:ok)
     end
 
+    it "keeps a new person another Owner changed before this attempt's invite failed" do
+      allow(ClerkInvitationClient).to receive(:deliver!) do |user|
+        # The delivery outlives the in-flight window; another Owner then saves a role change.
+        user.update_columns(created_at: (StaffUser::INVITE_DELIVERY_WINDOW + 1.minute).ago)
+        user.staff_role_assignments.create!(staff_role: StaffRoleDefaults.role!("read-only"))
+        raise ClerkInvitationClient::DeliveryError, "Clerk said no"
+      end
+
+      post "/api/v1/admin/staff_users",
+           params: { email: "edited-meanwhile@example.test", full_name: "Edited Meanwhile", role_assignments: [ { role_slug: "hr" } ] }.to_json,
+           headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:bad_gateway)
+      kept = StaffUser.find_by(email: "edited-meanwhile@example.test")
+      expect(kept).to be_present
+      expect(kept.staff_role_assignments.map { |a| a.staff_role.slug }).to contain_exactly("hr", "read-only")
+      expect(AuditLog.where(action: "staff.invite_failed").last.metadata_json).to eq("resend" => false, "staff_record_removed" => false)
+    end
+
     it "re-checks the acting Owner inside the lock before refusing a resend to a deactivated person" do
       expect(ClerkInvitationClient).not_to receive(:deliver!)
       deactivated = staff_with_roles!("read-only", bound: false, deactivated: true)
@@ -471,16 +489,20 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       end
     end
 
-    it "refuses an edit or delete once the locked row is outside the person's scope" do
+    it "refuses an edit once the locked row is outside the person's scope" do
       move_to_guam_while_waiting_for_lock
       patch "/api/v1/admin/application_form_templates/#{template.id}", params: { name: "Hijacked" }.to_json,
                                                                          headers: json_headers(staff_headers(saipan_hr))
       expect(response).to have_http_status(:forbidden)
       expect(response.parsed_body["code"]).to eq("template_scope_forbidden")
       expect(template.reload.name).to eq("Saipan Lock Template")
+    end
 
+    it "refuses a delete once the locked row is outside the person's scope" do
+      move_to_guam_while_waiting_for_lock
       delete "/api/v1/admin/application_form_templates/#{template.id}", headers: staff_headers(saipan_hr)
       expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("template_scope_forbidden")
       expect(ApplicationFormTemplate.exists?(template.id)).to be(true)
     end
 
