@@ -398,6 +398,14 @@ describe("apps/ambros flagship shell & routes", () => {
     }
   });
 
+  it("links staff to the separate admin app from the footer", () => {
+    renderAtRoute("/");
+    const staff = screen.getByTestId("footer-staff-signin");
+    expect(staff.textContent).toBe("Staff sign-in");
+    expect(staff.getAttribute("href")).toMatch(/^https:\/\/admin/);
+    expect(staff.getAttribute("rel")).toBe("nofollow");
+  });
+
   it("keeps the footer responsibility notice linked to responsibility.org and has no age-gate reset control", () => {
     renderAtRoute("/");
     const notice = screen.getByTestId("footer-responsibility-notice");

@@ -1,6 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { resolveCurrentGuamTarget, type PublicSiteSettings } from "../lib/siteSettings";
+import {
+  resolveCurrentGuamTarget,
+  resolveStaffAdminUrl,
+  type PublicSiteSettings,
+} from "../lib/siteSettings";
 import type { PublicAnnouncement } from "../lib/oceania";
 import { AnnouncementBanner } from "./AnnouncementBanner";
 import { AmbrosCrestMark } from "./BrandMarks";
@@ -64,6 +68,7 @@ export function AmbrosLayout({
   const [menuTop, setMenuTop] = useState<number | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const currentGuam = resolveCurrentGuamTarget(currentGuamUrlOverride);
+  const staffAdminUrl = resolveStaffAdminUrl();
   const oceaniaSlugMatch = location.pathname.match(/^\/oceania\/([^/]+)\/?$/i);
   const activeBranchSlug = oceaniaSlugMatch?.[1] ?? null;
 
@@ -337,6 +342,9 @@ export function AmbrosLayout({
               <span className="foot-links" data-testid="footer-legal-links">
                 <Link to="/privacy">Privacy</Link>
                 <Link to="/terms">Terms</Link>
+                <a href={staffAdminUrl} rel="nofollow" data-testid="footer-staff-signin">
+                  Staff sign-in
+                </a>
               </span>
             </span>
           </div>

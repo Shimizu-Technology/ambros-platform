@@ -106,6 +106,32 @@ export function getPlatformMode(): string {
   return "preview";
 }
 
+export const PREVIEW_STAFF_ADMIN_URL = "https://admin-ambros.shimizu-technology.com";
+export const PRODUCTION_STAFF_ADMIN_URL = "https://admin.ambrosguam.com";
+
+/**
+ * Staff sign-in link for the footer. The admin is its own app (one admin for Ambros and
+ * Current Guam, with its own Clerk sign-in and MFA), so this is always an external https URL:
+ * `VITE_ADMIN_URL` when set, otherwise the preview or production admin host.
+ */
+export function resolveStaffAdminUrl(
+  overrideUrl?: string | null,
+  platformMode: string = getPlatformMode(),
+): string {
+  const fallback =
+    platformMode.trim().toLowerCase() === "production"
+      ? PRODUCTION_STAFF_ADMIN_URL
+      : PREVIEW_STAFF_ADMIN_URL;
+  const configured = (overrideUrl ?? import.meta.env.VITE_ADMIN_URL ?? "").trim();
+  if (configured.length === 0) return fallback;
+  try {
+    const parsed = new URL(configured);
+    return parsed.protocol === "https:" ? parsed.origin : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function getPublicApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL;
   if (typeof configured === "string" && configured.trim().length > 0) {
