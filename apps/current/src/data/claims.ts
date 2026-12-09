@@ -178,13 +178,17 @@ export function createLiveScanClient({
         if (outcome === "renewed") return "ok";
         return outcome === "ended" ? "ended" : "stale";
       };
+      // Every post checks the session first: `post` sends whatever access token is in memory,
+      // which after a switch would be the next member's.
+      const postIfOurs = async () => (ours() ? post(code) : null);
       const attempt = async (): Promise<ClaimResult> => {
         if (!tokens.access) {
           const r = await renew();
           if (r === "stale") return stale;
           if (r === "ended") return ended;
         }
-        let res = await post(code);
+        let res = await postIfOurs();
+        if (!res) return stale;
         if (res.status === 401) {
           // The member signed out, or someone else signed in, while this request was out.
           if (!ours()) return stale;
@@ -198,7 +202,8 @@ export function createLiveScanClient({
             if (r === "stale") return stale;
             if (r === "ended") return ended;
           }
-          res = await post(code);
+          res = await postIfOurs();
+          if (!res) return stale;
           if (res.status === 401) return signedOut();
         }
         return claimResultFromResponse(res.status, res.body);

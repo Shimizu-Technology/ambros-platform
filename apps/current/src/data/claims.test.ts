@@ -344,7 +344,11 @@ describe("a live claim belongs to the session it started in", () => {
    * The live client and the real Rewards API (single-flight, session-guarded refresh) over one
    * stubbed fetch. Each reply is a function so a test can hold it until after a session switch.
    */
-  function live(replies: Array<() => Promise<Response>>) {
+  function live(
+    replies: Array<() => Promise<Response>>,
+    /** Runs once a refresh settles, before the claim's own continuation sees the outcome. */
+    afterRefresh?: (outcome: RefreshOutcome) => void,
+  ) {
     const calls: Array<{ url: string; auth: string | undefined; body: unknown }> = [];
     const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
       const headers = init.headers as Record<string, string>;
@@ -358,7 +362,11 @@ describe("a live claim belongs to the session it started in", () => {
       baseUrl: BASE,
       fetchImpl: fetchImpl as unknown as typeof fetch,
       tokens: tokenStore,
-      refresh: () => api.refresh(),
+      refresh: () =>
+        api.refresh().then((outcome) => {
+          afterRefresh?.(outcome);
+          return outcome;
+        }),
     });
     return { client, calls };
   }
@@ -476,6 +484,36 @@ describe("a live claim belongs to the session it started in", () => {
     expect(await pending).toEqual({ ok: false, reason: "stale" });
     expect(calls).toHaveLength(2);
     expect(calls.some((c) => c.auth === "Bearer acc-b")).toBe(false);
+    expectBUntouched();
+  });
+
+  it("a switch right after a renewed refresh: the retry isn't posted under B", async () => {
+    tokenStore.set("acc-a", "cgr_stub_a");
+    const outcomes: RefreshOutcome[] = [];
+    const { client, calls } = live(
+      [async () => unauthorized(), async () => rotated("acc-a2", "cgr_stub_a2")],
+      (outcome) => {
+        outcomes.push(outcome);
+        switchToB(); // after the refresh stored A's new tokens, before the retry posts
+      },
+    );
+    expect(await client.claim(PRINTED)).toEqual({ ok: false, reason: "stale" });
+    expect(outcomes).toEqual(["renewed"]);
+    // The first post (A's token) and the refresh; no retry.
+    expect(calls).toHaveLength(2);
+    expect(calls.some((c) => c.auth === "Bearer acc-b")).toBe(false);
+    expectBUntouched();
+  });
+
+  it("a switch right after the first refresh (no token in memory): nothing posted under B", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_stub_a");
+    tokenStore.access = null;
+    const { client, calls } = live([async () => rotated("acc-a2", "cgr_stub_a2")], () =>
+      switchToB(),
+    );
+    expect(await client.claim(PRINTED)).toEqual({ ok: false, reason: "stale" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toMatch(/\/token\/refresh$/);
     expectBUntouched();
   });
 
