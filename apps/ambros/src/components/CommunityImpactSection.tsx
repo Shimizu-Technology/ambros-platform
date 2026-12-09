@@ -124,7 +124,8 @@ export function CommunityImpactSection({
   }, [apiBaseUrl, skipRemoteFetch, showEventsPreview]);
 
   const displayedInitiatives = compact ? initiatives.slice(0, 3) : initiatives;
-  // Homepage events preview shows open all-ages signature events only; 21+ events live on /events behind DOB gate
+  // The homepage preview shows all-ages events only (a family-and-history homepage); events for
+  // adults 21 and over are listed on /events, which has no age gate (spec v8 §4.0).
   const displayedEvents = showEventsPreview
     ? events.filter((event) => !event.age_gate_21).slice(0, 3)
     : [];

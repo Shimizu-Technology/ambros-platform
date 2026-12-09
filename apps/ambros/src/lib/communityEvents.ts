@@ -62,8 +62,6 @@ export interface PublicEventDetailResponse {
   og: PublicEventOg;
 }
 
-export { DEFAULT_21_PLUS_OG_IMAGE_PATH, resolveNeutral21PlusOgImageUrl } from "./ogMeta";
-
 export const DEFAULT_COMMUNITY_INITIATIVES: PublicCommunityInitiative[] = [
   {
     id: 1,

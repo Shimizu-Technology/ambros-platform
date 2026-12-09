@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  Lock,
   Package,
   Pencil,
   Plus,
@@ -42,7 +41,6 @@ interface BrandFormState {
   brand_family_id: string;
   summary: string;
   tasting_notes: string;
-  age_gate_21: boolean;
   is_tobacco_corporate_only: boolean;
   logo_media_asset_id: string;
   hero_media_asset_id: string;
@@ -53,13 +51,13 @@ interface BrandFormState {
   featured: boolean;
   sort_order: string;
   active: boolean;
-  age_gate_override_reason: string;
-  originalAgeGate21: boolean;
-  originalCategorySlug: string | null;
 }
 
 const MAX_SORT_ORDER = 2_147_483_647;
 const OPEN_MEDIA_SCOPES = new Set(["open_corporate", "archival_corporate"]);
+// Spec v8 §4.0: beer, wine and liquor brands may show alcohol imagery (gated_alcohol scope)
+// on the brands directory and their detail page. The API enforces the same rule.
+const ALCOHOL_CATEGORY_SLUGS = new Set(["beer", "wine", "liquor"]);
 
 function readUrlState(): { tab: ActiveTab; category: string; q: string } {
   if (typeof window === "undefined") {
@@ -86,8 +84,6 @@ function writeUrlState(next: { tab: ActiveTab; category: string; q: string }): v
 function createEmptyBrandForm(defaultCategory: AdminBrandCategory | null): BrandFormState {
   const slug = defaultCategory?.slug ?? "non-alcoholic";
   const isTobacco = slug === "tobacco";
-  // All new brands default to age_gate_21 = true for compliance safety; unlocking requires Super Admin + audit reason.
-  const defaultGate = true;
 
   return {
     id: null,
@@ -98,7 +94,6 @@ function createEmptyBrandForm(defaultCategory: AdminBrandCategory | null): Brand
     brand_family_id: "",
     summary: "",
     tasting_notes: "",
-    age_gate_21: defaultGate,
     is_tobacco_corporate_only: isTobacco,
     logo_media_asset_id: "",
     hero_media_asset_id: "",
@@ -109,9 +104,6 @@ function createEmptyBrandForm(defaultCategory: AdminBrandCategory | null): Brand
     featured: false,
     sort_order: "10",
     active: true,
-    age_gate_override_reason: "",
-    originalAgeGate21: true,
-    originalCategorySlug: null,
   };
 }
 
@@ -125,7 +117,6 @@ function brandToFormState(brand: AdminBrand): BrandFormState {
     brand_family_id: brand.brand_family_id ?? "",
     summary: brand.summary ?? "",
     tasting_notes: brand.tasting_notes ?? "",
-    age_gate_21: brand.age_gate_21,
     is_tobacco_corporate_only: brand.is_tobacco_corporate_only,
     logo_media_asset_id:
       brand.logo_media_asset_id === null ? "" : String(brand.logo_media_asset_id),
@@ -138,9 +129,6 @@ function brandToFormState(brand: AdminBrand): BrandFormState {
     featured: brand.featured,
     sort_order: String(brand.sort_order),
     active: brand.active,
-    age_gate_override_reason: "",
-    originalAgeGate21: brand.age_gate_21,
-    originalCategorySlug: brand.category_slug,
   };
 }
 
@@ -152,7 +140,6 @@ interface BrandEditorFormProps {
   branches: BranchRef[];
   serviceMarkets: AdminBrandsServiceMarketRef[];
   mediaAssets: AdminMediaAsset[];
-  canOverrideAgeGate: boolean;
   guamDate: string;
   saving: boolean;
   formError: string | null;
@@ -168,7 +155,6 @@ function BrandEditorForm({
   branches,
   serviceMarkets,
   mediaAssets,
-  canOverrideAgeGate,
   guamDate,
   saving,
   formError,
@@ -177,53 +163,27 @@ function BrandEditorForm({
 }: BrandEditorFormProps) {
   const selectedCategory =
     categories.find((cat) => String(cat.id) === form.brand_category_id) ?? null;
-  const isRegulated = selectedCategory?.regulated_category === true;
   const isTobacco = selectedCategory?.slug === "tobacco";
-  const isNonAlcoholic = selectedCategory?.slug === "non-alcoholic";
+  const isAlcohol = ALCOHOL_CATEGORY_SLUGS.has(selectedCategory?.slug ?? "");
 
-  // Whether setting age_gate_21 = false in this submission counts as a privileged unlock requiring an audit reason
-  const needsOverrideAuditReason =
-    !isRegulated &&
-    form.age_gate_21 === false &&
-    (mode === "create" ||
-      form.originalAgeGate21 === true ||
-      (isNonAlcoholic && form.originalCategorySlug !== "non-alcoholic"));
-
-  const canToggleGateOff =
-    !isRegulated &&
-    (canOverrideAgeGate ||
-      (mode === "edit" &&
-        form.originalAgeGate21 === false &&
-        (!isNonAlcoholic || form.originalCategorySlug === "non-alcoholic")));
-
+  // Mirrors MediaAsset#brand_page_refusal_reasons on the API (which has the final say).
   const eligibleMediaAssets = useMemo(() => {
     if (isTobacco) return [];
-    if (!form.age_gate_21) {
-      return mediaAssets.filter(
-        (asset) => OPEN_MEDIA_SCOPES.has(asset.usage_scope) && !asset.depicts_alcohol_or_tobacco,
-      );
-    }
-    return mediaAssets;
-  }, [mediaAssets, isTobacco, form.age_gate_21]);
+    return mediaAssets.filter((asset) => {
+      if (asset.shows_minors) return false;
+      if (isAlcohol && asset.usage_scope === "gated_alcohol") return true;
+      return OPEN_MEDIA_SCOPES.has(asset.usage_scope) && !asset.depicts_alcohol_or_tobacco;
+    });
+  }, [mediaAssets, isTobacco, isAlcohol]);
 
   function handleCategoryChange(nextCategoryId: string) {
     const nextCat = categories.find((cat) => String(cat.id) === nextCategoryId) ?? null;
-    const nextIsRegulated = nextCat?.regulated_category === true;
     const nextIsTobacco = nextCat?.slug === "tobacco";
-    const nextIsNa = nextCat?.slug === "non-alcoholic";
 
     setForm((prev) => {
-      let nextGate = prev.age_gate_21;
-      if (nextIsRegulated) {
-        nextGate = true;
-      } else if (nextIsNa && (mode === "create" || prev.originalCategorySlug !== "non-alcoholic")) {
-        nextGate = true;
-      }
-
       return {
         ...prev,
         brand_category_id: nextCategoryId,
-        age_gate_21: nextGate,
         is_tobacco_corporate_only: nextIsTobacco,
         logo_media_asset_id: nextIsTobacco ? "" : prev.logo_media_asset_id,
         hero_media_asset_id: nextIsTobacco ? "" : prev.hero_media_asset_id,
@@ -296,7 +256,6 @@ function BrandEditorForm({
             {categories.map((cat) => (
               <option key={cat.id} value={String(cat.id)}>
                 {cat.name}
-                {cat.regulated_category ? " (21+ Locked)" : ""}
               </option>
             ))}
           </select>
@@ -423,93 +382,6 @@ function BrandEditorForm({
         </div>
       )}
 
-      {/* 21+ Compliance & Super-Admin Non-Alcoholic Unlock Panel */}
-      <div
-        data-testid="brand-age-gate-controls"
-        className="rounded-lg border border-neutral-200 bg-white p-4 space-y-3"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-2 text-sm font-bold text-neutral-950">
-            <ShieldCheck className="h-4 w-4 text-[#e22526]" aria-hidden="true" />
-            <span>21+ Age Gate Compliance</span>
-          </span>
-          <span
-            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold ${
-              form.age_gate_21
-                ? "bg-neutral-950 text-white"
-                : "bg-emerald-50 text-emerald-800 border border-emerald-200"
-            }`}
-          >
-            {form.age_gate_21 ? "21+ Gated" : "Open Portfolio"}
-          </span>
-        </div>
-
-        {isRegulated ? (
-          <p className="m-0 flex items-center gap-2 text-xs text-neutral-700">
-            <Lock className="h-3.5 w-3.5 shrink-0 text-neutral-500" aria-hidden="true" />
-            <span>
-              Unconditionally locked to 21+ for Beer, Wine, Liquor, and Tobacco divisions.
-            </span>
-          </p>
-        ) : (
-          <div className="space-y-3">
-            <label className="flex items-start gap-2.5 text-sm">
-              <input
-                type="checkbox"
-                checked={!form.age_gate_21}
-                disabled={!canToggleGateOff && form.age_gate_21}
-                onChange={(e) => {
-                  const wantOpen = e.target.checked;
-                  setForm((prev) => ({
-                    ...prev,
-                    age_gate_21: !wantOpen,
-                  }));
-                }}
-                aria-label="Unlock 21+ gate for open portfolio access"
-                className="mt-1 h-4 w-4 rounded border-neutral-300"
-              />
-              <span className="text-neutral-800">
-                <strong className="font-semibold">Allow open access (disable 21+ gate)</strong>
-                {isNonAlcoholic ? (
-                  <span className="block text-xs text-neutral-600">
-                    Non-Alcoholic brands default to 21+ to protect NA beer extensions.{" "}
-                    {canOverrideAgeGate
-                      ? "As Super Admin, unlocking requires an audit reason logged to the immutable audit trail."
-                      : "Only a Super Admin can unlock the 21+ gate."}
-                  </span>
-                ) : (
-                  <span className="block text-xs text-neutral-600">
-                    All new brands default to 21+ and require open-corporate media when unlocked.{" "}
-                    {canOverrideAgeGate
-                      ? "As Super Admin, unlocking requires an audit reason logged to the immutable audit trail."
-                      : "Only a Super Admin can unlock the 21+ gate."}
-                  </span>
-                )}
-              </span>
-            </label>
-
-            {needsOverrideAuditReason && (
-              <label className="block space-y-1.5 text-sm" data-testid="override-reason-field">
-                <span className="font-semibold text-neutral-900">
-                  Audit Reason for Unlocking 21+ Gate (required, min 10 chars)
-                </span>
-                <input
-                  type="text"
-                  required
-                  minLength={10}
-                  value={form.age_gate_override_reason}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, age_gate_override_reason: e.target.value }))
-                  }
-                  placeholder="e.g. Confirmed standalone iced tea product with no alcohol brand tie"
-                  className="w-full rounded-lg border border-amber-400 bg-amber-50/40 px-3 py-2 text-sm text-neutral-950"
-                />
-              </label>
-            )}
-          </div>
-        )}
-      </div>
-
       {/* Media Asset Pickers — Hidden/Disabled for Tobacco */}
       {isTobacco ? (
         <div
@@ -524,6 +396,11 @@ function BrandEditorForm({
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2" data-testid="brand-media-pickers">
+          <p className="m-0 text-xs text-neutral-600 sm:col-span-2" data-testid="brand-media-rule">
+            {isAlcohol
+              ? "Beer, wine and liquor brands may use alcohol brand imagery (gated_alcohol) on the brands pages. Homepage photo slots never show it."
+              : "Open or archival corporate media only, with no alcohol or tobacco."}
+          </p>
           <div className="space-y-1.5 text-sm">
             <label className="block space-y-1.5">
               <span className="font-semibold text-neutral-800">Logo Media Asset (optional)</span>
@@ -695,7 +572,6 @@ export function BrandsView({ api }: BrandsViewProps) {
   const [branches, setBranches] = useState<BranchRef[]>([]);
   const [serviceMarkets, setServiceMarkets] = useState<AdminBrandsServiceMarketRef[]>([]);
   const [mediaAssets, setMediaAssets] = useState<AdminMediaAsset[]>([]);
-  const [canOverrideAgeGate, setCanOverrideAgeGate] = useState(false);
   const [guamDate, setGuamDate] = useState("");
 
   const [loading, setLoading] = useState(true);
@@ -722,7 +598,6 @@ export function BrandsView({ api }: BrandsViewProps) {
       setCategories(brandsRes.brand_categories);
       setBranches(brandsRes.branches);
       setServiceMarkets(brandsRes.service_markets);
-      setCanOverrideAgeGate(brandsRes.can_override_age_gate);
       setGuamDate(brandsRes.guam_date);
       setMediaAssets(mediaRes.media_assets);
     } catch (err) {
@@ -799,7 +674,6 @@ export function BrandsView({ api }: BrandsViewProps) {
       brand_family_id: isTobacco ? null : brandForm.brand_family_id.trim() || null,
       summary: isTobacco ? null : brandForm.summary.trim() || null,
       tasting_notes: isTobacco ? null : brandForm.tasting_notes.trim() || null,
-      age_gate_21: brandForm.age_gate_21,
       is_tobacco_corporate_only: isTobacco,
       logo_media_asset_id:
         isTobacco || !brandForm.logo_media_asset_id
@@ -817,10 +691,6 @@ export function BrandsView({ api }: BrandsViewProps) {
       sort_order: Number.parseInt(brandForm.sort_order, 10) || 0,
       active: brandForm.active,
     };
-
-    if (brandForm.age_gate_override_reason.trim()) {
-      payload.age_gate_override_reason = brandForm.age_gate_override_reason.trim();
-    }
 
     try {
       if (brandForm.id !== null) {
@@ -882,12 +752,10 @@ export function BrandsView({ api }: BrandsViewProps) {
       {/* Header + Action Bar */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
-          <h2 className="text-xl font-bold tracking-tight text-neutral-950">
-            Brand Portfolio &amp; 21+ Compliance
-          </h2>
+          <h2 className="text-xl font-bold tracking-tight text-neutral-950">Brand Portfolio</h2>
           <p className="text-sm text-neutral-600">
             Manage Ambros Inc.&apos;s 7 divisions, territory availability, Guam New Arrival dates,
-            and regulated 21+ / Tobacco rules.
+            and the text-only tobacco listings.
           </p>
         </div>
 
@@ -1009,7 +877,6 @@ export function BrandsView({ api }: BrandsViewProps) {
                   }`}
                 >
                   {cat.name}
-                  {cat.regulated_category ? " · 21+" : ""}
                 </button>
               ))}
             </div>
@@ -1027,7 +894,6 @@ export function BrandsView({ api }: BrandsViewProps) {
           branches={branches}
           serviceMarkets={serviceMarkets}
           mediaAssets={mediaAssets}
-          canOverrideAgeGate={canOverrideAgeGate}
           guamDate={guamDate}
           saving={saving}
           formError={formError}
@@ -1056,15 +922,11 @@ export function BrandsView({ api }: BrandsViewProps) {
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-bold text-neutral-950">{cat.name}</h3>
-                <span
-                  className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
-                    cat.regulated_category
-                      ? "bg-neutral-950 text-white"
-                      : "bg-neutral-100 text-neutral-700"
-                  }`}
-                >
-                  {cat.regulated_category ? "Regulated 21+ Locked" : "Non-Regulated"}
-                </span>
+                {cat.slug === "tobacco" ? (
+                  <span className="rounded-md bg-neutral-950 px-2 py-0.5 text-xs font-semibold text-white">
+                    Text-only listings
+                  </span>
+                ) : null}
               </div>
               <p className="text-xs font-mono text-neutral-500">slug: {cat.slug}</p>
               {cat.description && <p className="text-sm text-neutral-700">{cat.description}</p>}
@@ -1098,16 +960,6 @@ export function BrandsView({ api }: BrandsViewProps) {
                       <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-700">
                         {brand.category_name}
                       </span>
-                      {brand.age_gate_21 ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-neutral-950 px-2 py-0.5 text-xs font-semibold text-white">
-                          <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                          <span>21+</span>
-                        </span>
-                      ) : (
-                        <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">
-                          Open
-                        </span>
-                      )}
                       {brand.is_tobacco_corporate_only && (
                         <span className="rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-800">
                           Corporate Text-Only
@@ -1208,7 +1060,6 @@ export function BrandsView({ api }: BrandsViewProps) {
                     branches={branches}
                     serviceMarkets={serviceMarkets}
                     mediaAssets={mediaAssets}
-                    canOverrideAgeGate={canOverrideAgeGate}
                     guamDate={guamDate}
                     saving={saving}
                     formError={formError}

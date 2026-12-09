@@ -55,10 +55,9 @@ module Api
             og_description: og[:description]
           }
 
-          # For 21+ events on open list views, omit summary, venue, media, rules_pdf_url,
-          # and partner_link_url so no alcohol copy or imagery leaks before DOB verification.
-          return base if event.age_gate_21?
-
+          # Spec v8 §4.0: the Ambros site has no age gate, so a 21+ event lists like any other
+          # (`age_gate_21` now only says who may attend). Its photo still keeps the
+          # open-corporate rule: alcohol imagery shows on brand pages only.
           base.merge(
             venue: event.venue,
             summary: event.summary,
@@ -86,7 +85,7 @@ module Api
             age_gate_21: event.age_gate_21,
             is_sample: event.is_sample,
             branch: serialize_branch(event.branch),
-            media: event.media&.public_payload(for_open_corporate: !event.age_gate_21?),
+            media: event.media&.public_payload(for_open_corporate: true),
             updated_at: event.updated_at.iso8601
           }
         end

@@ -112,7 +112,7 @@ function BrandSlugOrDivisionRoute({
 
 function CurrentGuamExternalRedirect({ overrideUrl }: { overrideUrl?: string | null }) {
   const target = resolveCurrentGuamTarget(overrideUrl);
-  usePageTitle("Current Guam (21+)");
+  usePageTitle("Current Guam");
 
   useEffect(() => {
     if (typeof window !== "undefined" && typeof window.location?.replace === "function") {
@@ -127,10 +127,10 @@ function CurrentGuamExternalRedirect({ overrideUrl }: { overrideUrl?: string | n
   return (
     <div className="ambros-wrap flex flex-col items-center gap-4 py-16 text-center">
       <p className="text-[16px] text-ink-2">
-        Redirecting to the standalone Current Guam (21+) experience…
+        Redirecting to the standalone Current Guam experience…
       </p>
       <a href={target.href} target="_blank" rel="noopener noreferrer" className="ambros-btn">
-        Open Current Guam (21+)
+        Open Current Guam
       </a>
     </div>
   );
@@ -158,8 +158,8 @@ export function AmbrosAppRoutes({
 }: AmbrosAppRoutesProps) {
   const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(initialSettings);
 
-  // Signals that React has mounted and run its effects (the age gate opens from an effect),
-  // so tests and audits can tell the hydrated app from the prerendered HTML.
+  // Signals that React has mounted and run its effects, so tests and audits can tell the
+  // hydrated app from the prerendered HTML.
   useEffect(() => {
     document.documentElement.dataset.appReady = "true";
   }, []);

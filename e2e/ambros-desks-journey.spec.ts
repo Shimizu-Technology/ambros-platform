@@ -15,7 +15,6 @@ const DESKS = [
     hours_text: null,
     branch: { slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU" },
     brand_category_slugs: ["beer", "wine", "liquor"],
-    age_restricted: true,
     phone: "+1 671 000 0101",
     whatsapp_e164: "+16710000101",
     email: null,
@@ -32,7 +31,6 @@ const DESKS = [
     hours_text: "Synthetic hours",
     branch: { slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU" },
     brand_category_slugs: [],
-    age_restricted: false,
     phone: null,
     whatsapp_e164: null,
     email: "accounts@example.test",
@@ -75,7 +73,6 @@ const BRAND_DETAIL = {
     category_slug: "non-alcoholic",
     category_name: "Non-Alcoholic Beverages",
     summary: "Synthetic summary.",
-    age_gate_21: false,
     is_tobacco_corporate_only: false,
     is_new_arrival: true,
     territory_slugs: ["guam-hq", "saipan-marpac", "palau-shimbros", "american-samoa-sopac"],
@@ -90,7 +87,6 @@ const BRAND_DETAIL = {
     og_title: "Synthetic",
     og_description: "Synthetic",
     og_image: null,
-    age_restricted: false,
   },
   territories: [
     { id: 1, slug: "guam-hq", name: "Ambros Inc. — Guam HQ", territory_code: "GU" },
@@ -165,7 +161,9 @@ test.describe("Who to contact for what (p1.14)", () => {
       const directory = page.getByTestId("contact-desk-directory");
       await expect(directory).toBeVisible();
       const beer = page.getByTestId("desk-synthetic-beer-wine");
-      await expect(beer.getByText("21+")).toBeVisible();
+      // Spec v8 §4.0: no 21+ tag on any desk.
+      await expect(beer.locator(".tag21")).toHaveCount(0);
+      await expect(beer).not.toContainText("21+");
       await expect(page.getByTestId("desk-demo-synthetic-beer-wine")).toBeVisible();
       await expect(beer.locator('a[href="tel:+16710000101"]')).toBeVisible();
       await expect(beer.locator('a[href="https://wa.me/16710000101"]')).toBeVisible();
@@ -177,7 +175,7 @@ test.describe("Who to contact for what (p1.14)", () => {
       await expect(accounts.locator('a[href^="https://wa.me"]')).toHaveCount(0);
       await expect(page.getByTestId("desk-demo-synthetic-new-accounts")).toHaveCount(0);
 
-      // Text only: the 21+ desk carries no imagery and never opens the age gate.
+      // Text only: desks carry no imagery, and there is no age gate.
       await expect(directory.locator("img")).toHaveCount(0);
       await expect(page.locator("#age-gate")).toHaveCount(0);
 

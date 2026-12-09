@@ -104,13 +104,16 @@ jobs:
       - name: Verify indexability guards
         run: pnpm check:indexability
 
-      - name: Verify age-gate CSP hashes & prerender guards
+      - name: Verify Current Guam age-gate CSP hashes & prerender guards
         env:
           PLATFORM_MODE: "production"
         run: pnpm check:age-gate
 
+      - name: Verify Ambros CSP (exact inline-script hashes) & no age gate
+        run: pnpm check:ambros-csp
+
   playwright-age-gate:
-    name: Playwright Age-Gate Q5 E2E
+    name: Playwright Ambros E2E
     if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
     runs-on: ubuntu-latest
     steps:
@@ -139,7 +142,7 @@ jobs:
           SITE_INDEXABLE: "false"
         run: pnpm --filter @ambros/web... build
 
-      - name: Run Playwright Q5 Age-Gate E2E suite
+      - name: Run Playwright Ambros E2E suite (open brands / no age gate, hero, desks, polish)
         run: pnpm test:e2e:ambros
 
   secret-scan:

@@ -1,0 +1,439 @@
+import fs from "node:fs";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+
+// p1.17 / spec v8 §4.0: the Ambros site has no age gate. No prerendered file or SPA route
+// renders a gate, a lockout, #app[inert], an age cookie or a 21+ badge; beer brands are open
+// (logo on /brands, detail page on a cold load); tobacco stays text-only with the statutory
+// notice. Hermetic: API and media requests are stubbed. Set E2E_SCREENSHOT_DIR to keep local
+// QA screenshots (never commit them: the repo is public).
+
+const IS_LIVE_ENV = Boolean(process.env.E2E_BASE_URL?.trim());
+const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR?.trim() || "";
+// Playwright runs from the repo root (playwright.config.ts).
+const DIST_DIR = path.resolve(process.cwd(), "apps/ambros/dist");
+const MEDIA = "https://media.ambros-e2e.invalid";
+const TOBACCO_NOTICE =
+  "Tobacco and nicotine products are for adults 21+. Sale to anyone under 21 is prohibited in Guam (11 GCA Ch. 6).";
+
+const VIEWPORTS = [
+  { width: 390, height: 844 },
+  { width: 1440, height: 900 },
+];
+
+function category(id: number, slug: string, name: string, brandCount: number, regulated = false) {
+  return {
+    id,
+    slug,
+    name,
+    description: `Synthetic ${name.toLowerCase()} division.`,
+    regulated_category: regulated,
+    sort_order: id * 10,
+    brand_count: brandCount,
+  };
+}
+
+const CATEGORIES = [
+  category(1, "beer", "Beer & Malt Beverages", 1, true),
+  category(2, "wine", "Wine & Champagne", 0, true),
+  category(3, "liquor", "Spirits & Liquor", 0, true),
+  category(4, "non-alcoholic", "Non-Alcoholic Beverages", 1),
+  category(5, "sweets-snacks", "Sweets & Snacks", 0),
+  category(6, "tobacco", "Tobacco (Corporate)", 1, true),
+  category(7, "specialty-other", "Specialty, Household & Industrial", 0),
+];
+
+function media(id: number, key: string, alt: string, scope: string) {
+  return {
+    id,
+    object_key: key,
+    url: `${MEDIA}/${key}`,
+    alt_text: alt,
+    license_status: "licensed",
+    usage_scope: scope,
+  };
+}
+
+const LAGER = {
+  id: 101,
+  slug: "synthetic-lager-01",
+  name: "Synthetic Island Lager",
+  supplier_name: "Synthetic Brewing Partner",
+  category_slug: "beer",
+  category_name: "Beer & Malt Beverages",
+  summary: "Crisp synthetic island lager.",
+  tasting_notes: "Synthetic malt notes.",
+  is_tobacco_corporate_only: false,
+  logo_media: media(
+    11,
+    "brands/synthetic-lager-logo.svg",
+    "Synthetic Island Lager logo",
+    "gated_alcohol",
+  ),
+  hero_media: media(
+    12,
+    "brands/synthetic-lager-hero.svg",
+    "Synthetic Island Lager bottles",
+    "gated_alcohol",
+  ),
+  is_new_arrival: true,
+  territory_slugs: ["guam-hq"],
+  service_market_ids: [],
+  featured: true,
+  sort_order: 10,
+};
+
+const TEA = {
+  id: 102,
+  slug: "synthetic-island-tea-01",
+  name: "Synthetic Island Tea",
+  supplier_name: "Synthetic Refreshment Co.",
+  category_slug: "non-alcoholic",
+  category_name: "Non-Alcoholic Beverages",
+  summary: "Open refreshment beverage.",
+  is_tobacco_corporate_only: false,
+  logo_media: media(
+    13,
+    "brands/synthetic-tea-logo.svg",
+    "Synthetic Island Tea logo",
+    "open_corporate",
+  ),
+  is_new_arrival: false,
+  territory_slugs: ["guam-hq"],
+  service_market_ids: [],
+  featured: true,
+  sort_order: 20,
+};
+
+const TOBACCO = {
+  id: 104,
+  slug: null,
+  name: "Synthetic Tobacco Corp Group",
+  corporate_name: "Synthetic Tobacco Corp Group",
+  supplier_name: "Synthetic Tobacco Corp Group",
+  category_slug: "tobacco",
+  category_name: "Tobacco (Corporate)",
+  statutory_notice: TOBACCO_NOTICE,
+  is_tobacco_corporate_only: true,
+  is_new_arrival: false,
+  territory_slugs: ["guam-hq"],
+  service_market_ids: [],
+  featured: false,
+  sort_order: 40,
+};
+
+const BRANCH = {
+  id: 1,
+  slug: "guam-hq",
+  name: "Guam Headquarters",
+  territory_code: "GU",
+  timezone: "Pacific/Guam",
+  address: "100 Synthetic Harmon Way, Guam",
+  phone: "(671) 477-1826",
+  hours_json: { warehouse: [{ days: "Mon-Fri", hours: "8:00 AM - 4:30 PM" }] },
+  crest_media: null,
+  hero_media: null,
+  description: "Synthetic Guam HQ.",
+  sort_order: 1,
+  service_markets: [],
+  announcements: [],
+};
+
+const ADULT_EVENT = {
+  id: 90,
+  slug: "synthetic-adult-event",
+  title: "Synthetic Evening Tasting",
+  site_scope: "ambros",
+  timezone: "Pacific/Guam",
+  starts_at: "2027-09-12T08:00:00Z",
+  ends_at: "2027-09-12T12:00:00Z",
+  venue: "Synthetic Ballroom",
+  summary: "Synthetic tasting for adults 21 and over.",
+  rules_pdf_url: null,
+  partner_link_url: null,
+  source_kind: "curated",
+  age_gate_21: true,
+  is_sample: true,
+  branch: { id: 1, slug: "guam-hq", name: "Guam Headquarters", territory_code: "GU" },
+  media: null,
+};
+
+/** A small labelled SVG so screenshots show where each image sits. */
+function svg(label: string, width: number, height: number) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#EBE3D6"/><text x="50%" y="50%" font-family="sans-serif" font-size="${Math.round(height / 6)}" fill="#1C1916" text-anchor="middle" dominant-baseline="middle">${label}</text></svg>`;
+}
+
+async function installRoutes(page: Page) {
+  if (IS_LIVE_ENV) return;
+  await page.route(`${MEDIA}/**`, (route) => {
+    const key = new URL(route.request().url()).pathname;
+    const body = key.includes("hero")
+      ? svg("Synthetic lager bottles", 1200, 600)
+      : svg(key.includes("tea") ? "Island Tea" : "Island Lager", 320, 160);
+    return route.fulfill({ status: 200, contentType: "image/svg+xml", body });
+  });
+  await page.route("**/api/v1/public/**", (route) => {
+    const url = new URL(route.request().url());
+    const p = url.pathname;
+    const json = (payload: unknown, status = 200) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(payload) });
+
+    if (p.endsWith("/brand_categories")) return json({ brand_categories: CATEGORIES });
+    if (p.endsWith("/brands")) {
+      const cat = (url.searchParams.get("category") ?? "").toLowerCase();
+      const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+      if (cat === "tobacco")
+        return json({ brands: [TOBACCO], tobacco_statutory_notice: TOBACCO_NOTICE });
+      const brands = [LAGER, TEA].filter(
+        (b) =>
+          (!cat || b.category_slug === cat) &&
+          (!q || `${b.name} ${b.summary}`.toLowerCase().includes(q)),
+      );
+      return json({ brands, guam_date: "2026-12-09", tobacco_statutory_notice: TOBACCO_NOTICE });
+    }
+    if (p.endsWith(`/brands/${LAGER.slug}`)) {
+      return json({
+        brand: LAGER,
+        og: {
+          title: `${LAGER.name} · Ambros Inc.`,
+          description: LAGER.summary,
+          image_url: null,
+          og_title: `${LAGER.name} · Ambros Inc.`,
+          og_description: LAGER.summary,
+          og_image: null,
+          age_restricted: false,
+        },
+        territories: [{ id: 1, slug: "guam-hq", name: "Guam Headquarters", territory_code: "GU" }],
+        service_markets: [],
+      });
+    }
+    if (p.endsWith(`/events/${ADULT_EVENT.slug}`)) {
+      return json({
+        event: ADULT_EVENT,
+        og: {
+          title: `${ADULT_EVENT.title} · Ambros Inc.`,
+          description: ADULT_EVENT.summary,
+          image_url: null,
+          age_restricted: true,
+        },
+      });
+    }
+    if (p.endsWith("/events")) return json({ events: [ADULT_EVENT] });
+    if (p.endsWith("/branches/guam-hq")) return json({ branch: BRANCH });
+    if (p.endsWith("/branches")) return json({ branches: [BRANCH] });
+    if (p.endsWith("/jobs")) return json({ jobs: [], departments: [], platform_mode: "preview" });
+    if (p.endsWith("/site_settings"))
+      return json({ site_settings: { hero_mosaic: { target: null, tiles: [] } } });
+    if (p.endsWith("/history_milestones")) return json({ history_milestones: [] });
+    if (p.endsWith("/leadership_profiles")) return json({ leadership_profiles: [] });
+    if (p.endsWith("/community_initiatives")) return json({ community_initiatives: [] });
+    if (p.endsWith("/contact_desks")) return json({ contact_desks: [] });
+    if (p.endsWith("/announcements")) return json({ announcements: [] });
+    return json({});
+  });
+}
+
+async function waitForApp(page: Page) {
+  await page.waitForFunction(() => document.documentElement.dataset.appReady === "true");
+}
+
+/** Spec v8 §4.0: nothing on the page may gate, lock out or badge a visitor by age. */
+async function expectNoAgeGate(page: Page, label: string) {
+  const findings = await page.evaluate(() => {
+    const problems: string[] = [];
+    if (document.getElementById("age-gate")) problems.push("#age-gate");
+    if (document.getElementById("app")?.hasAttribute("inert")) problems.push("#app[inert]");
+    if (document.documentElement.dataset.age) problems.push("html[data-age]");
+    if (/(^|;\s*)ambros_age=/.test(document.cookie)) problems.push("ambros_age cookie");
+    const badge = document.querySelector(
+      '.tag21, .card-badge-21, .gated-card, [data-ag-reset], [data-testid*="gated"], [data-testid^="event-badge-21"]',
+    );
+    if (badge) problems.push(`badge or gated element: ${badge.outerHTML.slice(0, 120)}`);
+    // Any element whose own text is just "21+" is a badge.
+    for (const el of Array.from(document.body.querySelectorAll("*"))) {
+      if (el.children.length === 0 && el.textContent?.trim() === "21+") {
+        problems.push(`21+ badge: ${el.outerHTML.slice(0, 120)}`);
+        break;
+      }
+    }
+    const text = document.body.innerText;
+    for (const phrase of ["Verify age", "Reset age gate", "Age verification required"]) {
+      if (text.toLowerCase().includes(phrase.toLowerCase())) problems.push(`text "${phrase}"`);
+    }
+    return problems;
+  });
+  expect(findings, `${label}: ${findings.join(", ")}`).toEqual([]);
+  const cookies = await page.context().cookies();
+  expect(cookies.map((c) => c.name)).not.toContain("ambros_age");
+}
+
+async function saveScreenshot(page: Page, name: string) {
+  if (!SCREENSHOT_DIR) return;
+  fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, `${name}.png`), fullPage: true });
+}
+
+test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
+  test.skip(IS_LIVE_ENV, "Hermetic no-gate checks run against the local build only.");
+
+  test("no prerendered file carries gate markup, an inert app root, age state or a gated route shell", async ({
+    request,
+  }) => {
+    const htmlFiles = fs
+      .readdirSync(DIST_DIR, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".html"));
+    expect(htmlFiles.sort()).toEqual(["app-shell.html", "index.html"]);
+    expect(fs.existsSync(path.join(DIST_DIR, "brands"))).toBe(false);
+
+    for (const file of htmlFiles) {
+      const response = await request.get(`/${file}`);
+      expect(response.ok(), file).toBe(true);
+      const html = await response.text();
+      expect(html, file).not.toMatch(/id=["']age-gate["']/);
+      expect(html, file).not.toMatch(/<div[^>]*id=["']app["'][^>]*\binert\b/);
+      expect(html, file).not.toMatch(
+        /ambros_age|data-age=|data-ag-reset|Reset age gate|Verify age/,
+      );
+      expect(html, file).not.toMatch(/<script>(?!<\/script>)/);
+    }
+
+    // CSP still blocks inline scripts: no keyword escape hatch and no hash left from the gate.
+    const headers = fs.readFileSync(path.join(DIST_DIR, "_headers"), "utf8");
+    const scriptSrc = headers.match(/script-src ([^;]+)/)?.[1] ?? "";
+    expect(scriptSrc).toContain("'self'");
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).not.toContain("'sha256-");
+  });
+
+  test("no SPA route renders a gate, lockout, inert app, age cookie or 21+ badge (prerendered HTML with JS off, then hydrated)", async ({
+    browser,
+    baseURL,
+  }) => {
+    const routes = [
+      "/",
+      "/about",
+      "/brands",
+      "/brands?q=lager",
+      "/brands/beer",
+      "/brands/wine",
+      "/brands/liquor",
+      "/brands/non-alcoholic",
+      "/brands/tobacco",
+      `/brands/${LAGER.slug}`,
+      "/oceania",
+      "/oceania/guam-hq",
+      "/careers",
+      "/community",
+      "/events",
+      "/events?filter=21-plus",
+      `/events/${ADULT_EVENT.slug}`,
+      "/contact",
+      "/privacy",
+      "/terms",
+      "/no-such-page",
+    ];
+
+    const noJs = await browser.newContext({ javaScriptEnabled: false });
+    const staticPage = await noJs.newPage();
+    for (const route of routes) {
+      await staticPage.goto(`${baseURL}${route}`, { waitUntil: "load" });
+      await expectNoAgeGate(staticPage, `prerendered ${route}`);
+    }
+    await noJs.close();
+
+    const context = await browser.newContext({ viewport: VIEWPORTS[0] });
+    const page = await context.newPage();
+    await installRoutes(page);
+    for (const route of routes) {
+      await page.goto(`${baseURL}${route}`, { waitUntil: "load" });
+      await waitForApp(page);
+      await page.waitForLoadState("networkidle");
+      await expectNoAgeGate(page, `hydrated ${route}`);
+    }
+    await context.close();
+  });
+
+  for (const viewport of VIEWPORTS) {
+    test(`beer brands are open at ${viewport.width}px: logo on /brands and a detail page that opens on a cold load`, async ({
+      browser,
+      baseURL,
+    }) => {
+      const context = await browser.newContext({ viewport });
+      const page = await context.newPage();
+      await installRoutes(page);
+
+      await page.goto(`${baseURL}/brands`, { waitUntil: "load" });
+      await waitForApp(page);
+      const card = page.getByTestId(`brand-card-${LAGER.slug}`);
+      const logo = card.locator("img");
+      await expect(logo).toBeVisible();
+      await expect(logo).toHaveAttribute("src", LAGER.logo_media.url);
+      await expect
+        .poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+        .toBeGreaterThan(0);
+      await expect(page.getByTestId("division-tile-tobacco")).toBeVisible();
+      await expectNoAgeGate(page, "/brands");
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+      ).toBe(true);
+      await saveScreenshot(page, `brands-${viewport.width}`);
+
+      // Cold load of the detail page in a fresh context (no cookies, no history).
+      const cold = await browser.newContext({ viewport });
+      const detailPage = await cold.newPage();
+      await installRoutes(detailPage);
+      await detailPage.goto(`${baseURL}/brands/${LAGER.slug}`, { waitUntil: "load" });
+      await waitForApp(detailPage);
+      const content = detailPage.getByTestId("brand-detail-content");
+      await expect(content).toBeVisible();
+      await expect(detailPage.getByRole("heading", { level: 1 })).toHaveText(`${LAGER.name}.`);
+      await expect(content.locator(`img[src="${LAGER.logo_media.url}"]`)).toBeVisible();
+      await expect(content.locator(`img[src="${LAGER.hero_media.url}"]`)).toBeVisible();
+      await expect(content).toContainText(LAGER.summary);
+      await expectNoAgeGate(detailPage, `/brands/${LAGER.slug}`);
+      expect(
+        await detailPage.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+        ),
+      ).toBe(true);
+      await saveScreenshot(detailPage, `beer-detail-${viewport.width}`);
+      await cold.close();
+      await context.close();
+    });
+
+    test(`tobacco stays text-only with the statutory notice and no gate at ${viewport.width}px`, async ({
+      browser,
+      baseURL,
+    }) => {
+      const context = await browser.newContext({ viewport });
+      const page = await context.newPage();
+      await installRoutes(page);
+      await page.goto(`${baseURL}/brands/tobacco`, { waitUntil: "load" });
+      await waitForApp(page);
+      const tobacco = page.getByTestId("tobacco-corporate-page");
+      await expect(tobacco).toBeVisible();
+      await expect(page.getByTestId("tobacco-statutory-notice")).toContainText("11 GCA Ch. 6");
+      await expect(page.getByTestId("tobacco-manufacturers-list")).toContainText(TOBACCO.name);
+      await expect(tobacco.locator("img")).toHaveCount(0);
+      await expect(page.locator('meta[property="og:image"]')).toHaveCount(0);
+      await expectNoAgeGate(page, "/brands/tobacco");
+      await saveScreenshot(page, `tobacco-${viewport.width}`);
+
+      // Tobacco never appears in site search.
+      await page.goto(`${baseURL}/brands?q=synthetic`, { waitUntil: "load" });
+      await waitForApp(page);
+      await expect(page.getByTestId(`brand-card-${LAGER.slug}`)).toBeVisible();
+      await expect(page.getByText(TOBACCO.name)).toHaveCount(0);
+
+      await page.goto(`${baseURL}/`, { waitUntil: "load" });
+      await waitForApp(page);
+      await expect(page.getByTestId("footer-responsibility-notice")).toHaveAttribute(
+        "href",
+        "https://www.responsibility.org/",
+      );
+      await expectNoAgeGate(page, "/");
+      await saveScreenshot(page, `home-${viewport.width}`);
+      await context.close();
+    });
+  }
+});

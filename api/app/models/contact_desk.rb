@@ -2,8 +2,7 @@ require "uri"
 
 # "Who to contact for what" (spec §2 item 11a, §3 `contact_desks`). A desk is role-based by
 # default (a team, not a person); it names someone only when admin sets a display name. Every
-# channel is optional and is rendered only when set. Desks never carry images, so the 21+
-# beer and wine desk is plain text and is listed without the age gate.
+# channel is optional and is rendered only when set. Desks never carry images.
 class ContactDesk < ApplicationRecord
   # Desks are hydrated live, but the static build re-runs too so prerendered pages never lag.
   include TriggersNetlifyRebuild
@@ -50,12 +49,6 @@ class ContactDesk < ApplicationRecord
     relation
   end
 
-  # Desks linked to a regulated (21+) division get a text "21+" tag. They never show
-  # product imagery, so they do not open the age gate.
-  def age_restricted?
-    (brand_category_slugs & BrandCategory::REGULATED_SLUGS).any?
-  end
-
   def main_line_phone
     uses_main_line? ? branch&.phone.presence : nil
   end
@@ -73,7 +66,6 @@ class ContactDesk < ApplicationRecord
         territory_code: branch.territory_code
       },
       brand_category_slugs: brand_category_slugs,
-      age_restricted: age_restricted?,
       phone: phone,
       whatsapp_e164: whatsapp_e164,
       email: email,

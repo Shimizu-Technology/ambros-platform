@@ -48,8 +48,9 @@ const FORBIDDEN_MEDIA_EXTENSIONS = new Set([
 const MAX_ICON_BYTES = 25 * 1024;
 const TINY_ICON_BASENAME_PATTERN = /^(favicon|icon|apple-touch-icon).*\.(png|ico)$/i;
 const MAX_NEUTRAL_OG_CARD_BYTES = 50 * 1024;
-// Narrow allowlist for neutral, typographic 21+ Open Graph card PNGs (zero alcohol/tobacco/client photography).
-const ALLOWED_NEUTRAL_OG_PNG_PATHS = new Set(["apps/ambros/public/og-21-plus.png"]);
+// Narrow allowlist for neutral, typographic Open Graph card PNGs (zero alcohol/tobacco/client
+// photography). Empty since p1.17 removed the Ambros 21+ card along with the age gate.
+const ALLOWED_NEUTRAL_OG_PNG_PATHS = new Set([]);
 
 const RESERVED_DEMO_PHONE_REGEX = /555[-.\s]?01\d\d/;
 const PRIVATE_EMAIL_REGEX =

@@ -4,48 +4,42 @@ import { ArrowLeft, ShieldAlert } from "lucide-react";
 import { TOBACCO_STATUTORY_NOTICE, fetchPublicBrands, type PublicBrandItem } from "../lib/brands";
 import { applyDocumentOgMeta } from "../lib/ogMeta";
 import type { PublicSiteSettings } from "../lib/siteSettings";
-import { useAgeGate } from "../lib/useAgeGate";
-
-const TOBACCO_LOCKOUT_LINKS = [{ label: "Return to Brand Portfolio", href: "/brands" }];
 
 export interface TobaccoDivisionPageProps {
-  siteSettings: PublicSiteSettings;
+  /** Kept for a uniform page signature; the tobacco page needs no site copy since p1.17. */
+  siteSettings?: PublicSiteSettings;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialManufacturers?: PublicBrandItem[];
 }
 
+/**
+ * Spec v8 §4.0: tobacco stays text-only but ungated. Manufacturer corporate names as plain
+ * text, the statutory Guam 21+ sale notice, and no logos, pack shots, flavors or OG image.
+ * The rule comes from tobacco advertising law (21 CFR 1140, Guam 11 GCA Ch. 6), not an age check.
+ */
 export function TobaccoDivisionPage({
-  siteSettings,
   apiBaseUrl,
   skipRemoteFetch = false,
   initialManufacturers,
 }: TobaccoDivisionPageProps) {
-  const { ageGateState } = useAgeGate({
-    active: true,
-    copyVersion: siteSettings.age_gate_copy_version,
-    subtitle:
-      "You must be 21 or older to view Ambros Inc. corporate tobacco manufacturer listings.",
-    lockoutLinks: TOBACCO_LOCKOUT_LINKS,
-  });
   const [manufacturers, setManufacturers] = useState<PublicBrandItem[]>(initialManufacturers ?? []);
   const [notice, setNotice] = useState<string>(TOBACCO_STATUTORY_NOTICE);
   const [loading, setLoading] = useState(!initialManufacturers && !skipRemoteFetch);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
 
-  // Set compliant tobacco page metadata with ZERO og:image and "21+ only." description
+  // Tobacco page metadata: statutory description and ZERO og:image.
   useEffect(() => {
     return applyDocumentOgMeta({
-      title: "Tobacco Division (Corporate 21+) · Ambros Inc.",
+      title: "Tobacco Division · Ambros Inc.",
       description: `${TOBACCO_STATUTORY_NOTICE} 21+ only.`,
       ogImage: null,
     });
   }, []);
 
-  // Fetch corporate-only manufacturer names only after age verification passes
+  // Corporate manufacturer names only (the API never sends tobacco imagery).
   useEffect(() => {
-    if (ageGateState !== "ok") return;
     if (initialManufacturers) {
       setManufacturers(initialManufacturers);
       setLoading(false);
@@ -79,24 +73,7 @@ export function TobaccoDivisionPage({
       active = false;
       controller.abort();
     };
-  }, [ageGateState, apiBaseUrl, skipRemoteFetch, initialManufacturers, retryCount]);
-
-  if (ageGateState !== "ok") {
-    return (
-      <section
-        data-testid="tobacco-gated-placeholder"
-        aria-label="Age verification required"
-        className="ambros-wrap page-top pb-20 text-center"
-      >
-        <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-ink-2">
-          21+ Age Verification Required
-        </p>
-        <p className="mt-3 mb-0 text-[16px] text-ink-2">
-          Verify your date of birth to view corporate tobacco manufacturer information.
-        </p>
-      </section>
-    );
-  }
+  }, [apiBaseUrl, skipRemoteFetch, initialManufacturers, retryCount]);
 
   return (
     <div data-testid="tobacco-corporate-page">
@@ -111,7 +88,7 @@ export function TobaccoDivisionPage({
             className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.18em]"
             style={{ color: "var(--red-ink)" }}
           >
-            Corporate distribution directory · 21+ only
+            Corporate distribution directory
           </p>
           <h1 className="ambros-display m-0 text-[clamp(2.2rem,5.2vw,4.1rem)] font-bold uppercase leading-[0.94] text-ink">
             Tobacco division.
@@ -137,7 +114,7 @@ export function TobaccoDivisionPage({
           />
           <div className="space-y-1">
             <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
-              Statutory 21+ Compliance Notice
+              Statutory notice
             </p>
             <p className="m-0 text-[15px] leading-[1.55] text-ink">{notice}</p>
           </div>
@@ -200,8 +177,8 @@ export function TobaccoDivisionPage({
                   <span className="text-[16px] font-semibold text-ink">
                     {item.corporate_name || item.supplier_name || item.name}
                   </span>
-                  <span className="ambros-display rounded-full bg-ink px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-white">
-                    Corporate only · 21+
+                  <span className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-ink-2">
+                    Corporate only
                   </span>
                 </li>
               ))}

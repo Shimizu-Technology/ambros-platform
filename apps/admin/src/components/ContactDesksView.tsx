@@ -277,10 +277,7 @@ export function ContactDesksView({ api }: ContactDesksViewProps) {
                   checked={form.brand_category_slugs.includes(category.slug)}
                   onChange={() => toggleCategory(category.slug)}
                 />
-                <span>
-                  {category.name}
-                  {category.regulated_category ? " (21+, text only)" : ""}
-                </span>
+                <span>{category.name}</span>
               </label>
             ))}
           </div>
@@ -435,7 +432,7 @@ export function ContactDesksView({ api }: ContactDesksViewProps) {
           <h2 className="text-2xl font-bold text-neutral-950">Who to contact for what</h2>
           <p className="max-w-2xl text-sm text-neutral-600">
             Role-based desks shown on /contact and under the matching /brands divisions. Desks are
-            text only, so the 21+ beer and wine desk is listed without the age gate.
+            text only.
             {data && !data.can_manage_all_branches
               ? " You can manage your own branch's desks."
               : ""}
@@ -497,7 +494,6 @@ export function ContactDesksView({ api }: ContactDesksViewProps) {
                 <div className="min-w-0 space-y-1">
                   <p className="font-semibold text-neutral-950">
                     {desk.name}
-                    {desk.age_restricted ? " · 21+" : ""}
                     {desk.is_demo_placeholder ? " · demo number" : ""}
                     {desk.active ? "" : " · hidden"}
                   </p>

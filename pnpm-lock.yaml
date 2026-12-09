@@ -87,9 +87,6 @@ importers:
 
   apps/ambros:
     dependencies:
-      '@ambros/age-gate':
-        specifier: workspace:*
-        version: link:../../packages/age-gate
       '@ambros/ui-tokens':
         specifier: workspace:*
         version: link:../../packages/ui-tokens

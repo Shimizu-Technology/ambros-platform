@@ -13,7 +13,10 @@ class Brand < ApplicationRecord
   belongs_to :logo_media_asset, class_name: "MediaAsset", optional: true
   belongs_to :hero_media_asset, class_name: "MediaAsset", optional: true
 
+  ALCOHOL_CATEGORY_SLUGS = %w[beer wine liquor].freeze
+
   before_validation :normalize_fields
+  before_validation :sync_regulated_age_gate_flag
 
   validates :brand_category_id, presence: true
   validates :slug,
@@ -35,7 +38,6 @@ class Brand < ApplicationRecord
             }
 
   validate :validate_brand_category_exists
-  validate :validate_regulated_category_age_gate_lock
   validate :validate_tobacco_compliance
   validate :validate_external_url
   validate :validate_territory_slugs
@@ -82,12 +84,32 @@ class Brand < ApplicationRecord
     brand_category&.tobacco? == true
   end
 
-  def effective_age_gate_21?
-    age_gate_21? || regulated_category? || tobacco_category?
+  # Beer, wine and liquor brands: their logos and product imagery may show on the brands
+  # directory and brand detail pages (spec v8 §4.0). Tobacco is never an alcohol brand.
+  def alcohol_brand?
+    ALCOHOL_CATEGORY_SLUGS.include?(brand_category&.slug)
+  end
+
+  # Tobacco stays a text-only corporate listing: no logos, pack shots, flavors or OG image.
+  def tobacco_listing?
+    is_tobacco_corporate_only? || tobacco_category?
+  end
+
+  # The brand directory / detail slot payloads. Every public brand path reads media here.
+  def logo_page_payload(mode: PlatformMode.current)
+    return nil if tobacco_listing?
+
+    logo_media_asset&.brand_page_payload(self, mode: mode)
+  end
+
+  def hero_page_payload(mode: PlatformMode.current)
+    return nil if tobacco_listing?
+
+    hero_media_asset&.brand_page_payload(self, mode: mode)
   end
 
   def og_metadata(mode: PlatformMode.current)
-    if is_tobacco_corporate_only? || tobacco_category?
+    if tobacco_listing?
       corporate_name = supplier_name.presence || name
       title = "#{corporate_name} · Tobacco Division · Ambros Inc."
       description = "#{TOBACCO_STATUTORY_NOTICE} 21+ only."
@@ -100,21 +122,11 @@ class Brand < ApplicationRecord
         og_image: nil,
         age_restricted: true
       }
-    elsif effective_age_gate_21?
-      title = "#{name} · Ambros Inc."
-      description = "21+ · Enjoy responsibly. Brand details intended for adults 21+ only."
-      {
-        title: title,
-        description: description,
-        image_url: nil,
-        og_title: title,
-        og_description: description,
-        og_image: nil,
-        age_restricted: true
-      }
     else
       title = "#{name} · Ambros Inc."
       description = (summary.presence || "#{name} distributed by Ambros Inc. in Guam, Saipan, Palau and American Samoa.").truncate(160)
+      # Social unfurls travel beyond the brand pages, so the OG image keeps the stricter
+      # open-corporate rule: an alcohol brand's gated_alcohol imagery never becomes og:image.
       image_url =
         hero_media_asset&.public_payload(mode: mode, for_open_corporate: true)&.dig(:url) ||
         logo_media_asset&.public_payload(mode: mode, for_open_corporate: true)&.dig(:url)
@@ -165,25 +177,18 @@ class Brand < ApplicationRecord
     errors.add(:brand_category, "must reference an existing brand category")
   end
 
-  def validate_regulated_category_age_gate_lock
-    return if brand_category.nil?
-    return unless brand_category.regulated?
-    return if age_gate_21?
-
-    errors.add(
-      :age_gate_21,
-      "is unconditionally locked to true for regulated categories (#{BrandCategory::REGULATED_SLUGS.join(', ')})"
-    )
+  # `age_gate_21` is a data-only column since spec v8 §4.0: nothing on the Ambros site reads
+  # it. The database still requires it to be true for regulated categories (a trigger and
+  # the tobacco check constraint), so keep the value in step with the category instead of
+  # asking staff to set it.
+  def sync_regulated_age_gate_flag
+    self.age_gate_21 = true if brand_category&.regulated?
   end
 
   def validate_tobacco_compliance
     if brand_category&.tobacco?
       unless is_tobacco_corporate_only?
         errors.add(:is_tobacco_corporate_only, "must be true for tobacco brands")
-      end
-
-      unless age_gate_21?
-        errors.add(:age_gate_21, "must be true for tobacco brands")
       end
 
       if logo_media_asset_id.present?
@@ -260,21 +265,16 @@ class Brand < ApplicationRecord
 
   def validate_media_slot(attribute, media_id, asset)
     return if media_id.nil?
-    return if is_tobacco_corporate_only? || brand_category&.tobacco?
+    # Tobacco listings refuse any media in validate_tobacco_compliance.
+    return if tobacco_listing?
 
     if asset.nil?
       errors.add(attribute, "must reference an existing media asset")
       return
     end
 
-    unless age_gate_21?
-      unless MediaAsset::OPEN_CORPORATE_HERO_SCOPES.include?(asset.usage_scope)
-        errors.add(attribute, "must use open_corporate or archival_corporate usage_scope for open brands")
-      end
-
-      if asset.depicts_alcohol_or_tobacco?
-        errors.add(attribute, "cannot depict alcohol or tobacco on an open brand")
-      end
+    asset.brand_page_refusal_reasons(self).each do |reason|
+      errors.add(attribute, reason)
     end
 
     return if asset.serveable_in_current_mode?

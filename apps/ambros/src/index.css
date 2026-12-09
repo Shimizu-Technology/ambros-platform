@@ -352,19 +352,6 @@ h3.ambros-display {
     text-underline-offset: 4px;
     text-decoration-color: var(--kraft);
   }
-  .tag21 {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 6px;
-    border-radius: 999px;
-    border: 1px solid currentColor;
-    font-family: var(--label);
-    font-weight: 500;
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    line-height: 1.4;
-    color: var(--red-ink);
-  }
   .chip {
     display: inline-flex;
     align-items: center;
@@ -2132,9 +2119,6 @@ h3.ambros-display {
   color: #fff;
   min-height: 44px;
 }
-.foot .c21 .tag21 {
-  color: #f3c9c3;
-}
 .foot-base {
   display: flex;
   flex-wrap: wrap;
@@ -2162,15 +2146,15 @@ h3.ambros-display {
   min-height: 44px;
   white-space: nowrap;
 }
-.foot-base button {
-  border: 0;
-  background: none;
-  padding: 0;
+/* The responsibility notice links to responsibility.org (spec v8 §4.0 keeps it, no gate). */
+.foot-legal > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: rgba(244, 239, 230, 0.85);
-  font: inherit;
   text-decoration: underline;
+  text-decoration-color: rgba(244, 239, 230, 0.35);
   text-underline-offset: 3px;
-  cursor: pointer;
 }
 
 /* Quiet fade-up: 12px, 400ms, ease-out, once (useReveal). */
@@ -2274,8 +2258,7 @@ h3.ambros-display {
   color: var(--paper);
   box-shadow: none;
 }
-.tab[aria-pressed="true"] .n,
-.tab[aria-pressed="true"] .tag21 {
+.tab[aria-pressed="true"] .n {
   color: #e9d9bf;
 }
 .tab-sep {
@@ -2395,48 +2378,25 @@ h3.ambros-display {
   text-transform: uppercase;
   color: var(--ink-2);
 }
-.card-badge-21 {
-  color: var(--red-ink);
-}
 .card-badge-new {
   color: var(--ink);
 }
-.gated-card {
-  display: grid;
-  gap: 12px;
-  align-content: space-between;
-  padding: 18px;
-  background: var(--mat);
-}
-.gated-card .btn {
-  min-width: 0;
-  padding: 10px 12px;
-  gap: 6px;
-  white-space: normal;
-  text-align: left;
-  line-height: 1.25;
-  font-size: 14.5px;
-}
-.gated-card .h3 {
-  font-size: 1.25rem;
-  overflow-wrap: anywhere;
-}
-.doors21 {
+.b-doors {
   display: grid;
   gap: 12px;
   margin-top: 20px;
 }
 @media (min-width: 700px) {
-  .doors21 {
+  .b-doors {
     grid-template-columns: repeat(2, 1fr);
   }
 }
 @media (min-width: 1100px) {
-  .doors21 {
+  .b-doors {
     grid-template-columns: repeat(4, 1fr);
   }
 }
-.door21 {
+.b-door {
   display: grid;
   gap: 10px;
   align-content: start;
@@ -2448,21 +2408,18 @@ h3.ambros-display {
     box-shadow 160ms ease,
     transform 140ms var(--ease-out);
 }
-.door21:active {
+.b-door:active {
   transform: scale(0.99);
 }
-.door21 .tag21 {
-  justify-self: start;
-}
-.door21 .h3 {
+.b-door .h3 {
   font-size: 1.5rem;
 }
-.door21 p {
+.b-door p {
   margin: 0;
   font-size: 15px;
   color: var(--ink-2);
 }
-.door21 .go {
+.b-door .go {
   margin-top: 6px;
   font-weight: 600;
   color: var(--red-ink);
@@ -2509,7 +2466,7 @@ h3.ambros-display {
     transform: scaleX(1);
   }
   .job:hover,
-  .door21:hover,
+  .b-door:hover,
   a.logo:hover {
     box-shadow: 0 0 0 1.5px var(--ink);
   }

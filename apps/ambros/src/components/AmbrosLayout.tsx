@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { AMBROS_AGE_GATE_CONFIG, clearAgeGateCookie } from "@ambros/age-gate";
 import { resolveCurrentGuamTarget, type PublicSiteSettings } from "../lib/siteSettings";
 import type { PublicAnnouncement } from "../lib/oceania";
 import { AnnouncementBanner } from "./AnnouncementBanner";
 import { AmbrosCrestMark } from "./BrandMarks";
 import { armReveal } from "./Reveal";
 
-const IS_PREVIEW = typeof __AGE_GATE_PREVIEW__ !== "undefined" && __AGE_GATE_PREVIEW__;
+// Spec v8 §4.0: the Ambros site has no age gate, so the footer keeps only the
+// responsibility notice (linked to responsibility.org), never a gate reset control.
+const RESPONSIBILITY_URL = "https://www.responsibility.org/";
 
 const PRIMARY_NAV = [
   { to: "/about", label: "Our story" },
@@ -51,7 +52,6 @@ export function AmbrosLayout({
   children,
 }: AmbrosLayoutProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [resetFeedback, setResetFeedback] = useState(false);
   const location = useLocation();
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const firstMenuLinkRef = useRef<HTMLAnchorElement | null>(null);
@@ -140,15 +140,6 @@ export function AmbrosLayout({
     armReveal();
   }, []);
 
-  const handlePreviewAgeGateReset = () => {
-    if (!IS_PREVIEW) return;
-    clearAgeGateCookie({ cookieName: AMBROS_AGE_GATE_CONFIG.cookieName });
-    if (typeof document !== "undefined") {
-      delete document.documentElement.dataset.age;
-    }
-    setResetFeedback(true);
-  };
-
   return (
     <div className="app-frame flex flex-col text-ink">
       <a className="skip" href="#main-content">
@@ -195,11 +186,11 @@ export function AmbrosLayout({
               href={currentGuam.href}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Current Guam, 21+ events and rewards (opens in a new tab)"
+              aria-label="Current Guam, events and rewards (opens in a new tab)"
               data-testid="desktop-header-current-guam"
               className="c21"
             >
-              Current Guam <span className="tag21">21+</span> <span aria-hidden="true">↗</span>
+              Current Guam <span aria-hidden="true">↗</span>
             </a>
           </nav>
 
@@ -249,12 +240,12 @@ export function AmbrosLayout({
             href={currentGuam.href}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="Current Guam, 21+ events and rewards (opens in a new tab)"
+            aria-label="Current Guam, events and rewards (opens in a new tab)"
             data-testid="mobile-drawer-current-guam"
             onClick={() => setMenuOpen(false)}
             className="c21"
           >
-            Current Guam <span className="tag21">21+</span> <span aria-hidden="true">↗</span>
+            Current Guam <span aria-hidden="true">↗</span>
           </a>
         </div>
       )}
@@ -318,11 +309,11 @@ export function AmbrosLayout({
                   href={currentGuam.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Current Guam, 21+ events and rewards (opens in a new tab)"
+                  aria-label="Current Guam, events and rewards (opens in a new tab)"
                   data-testid="footer-current-guam-link"
                   className="c21"
                 >
-                  Current Guam <span className="tag21">21+</span> <span aria-hidden="true">↗</span>
+                  Current Guam <span aria-hidden="true">↗</span>
                 </a>
               </p>
             </div>
@@ -334,15 +325,18 @@ export function AmbrosLayout({
             <span>© {new Date().getFullYear()} Ambros Inc. · Generations serving Micronesia.</span>
             {/* Notice on its own line, then the legal links on one line (never a ragged wrap). */}
             <span className="foot-legal">
-              <span>{siteSettings.responsible_drinking_notice}</span>
+              <a
+                href={RESPONSIBILITY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="footer-responsibility-notice"
+                aria-label={`${siteSettings.responsible_drinking_notice} (responsibility.org, opens in a new tab)`}
+              >
+                {siteSettings.responsible_drinking_notice}
+              </a>
               <span className="foot-links" data-testid="footer-legal-links">
                 <Link to="/privacy">Privacy</Link>
                 <Link to="/terms">Terms</Link>
-                {IS_PREVIEW && (
-                  <button type="button" data-ag-reset onClick={handlePreviewAgeGateReset}>
-                    {resetFeedback ? "Age gate cleared" : "Reset age gate"}
-                  </button>
-                )}
               </span>
             </span>
           </div>

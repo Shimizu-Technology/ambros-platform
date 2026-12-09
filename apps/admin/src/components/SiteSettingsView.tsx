@@ -411,11 +411,11 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
       >
         <div className="space-y-1">
           <h2 className="text-lg font-bold tracking-tight text-neutral-950">
-            21+ Compliance, Current Guam Bridge &amp; Legal Copy
+            Compliance, Current Guam Bridge &amp; Legal Copy
           </h2>
           <p className="text-sm text-neutral-600">
-            Incrementing the age-gate copy version invalidates prior visitor verification cookies so
-            visitors re-confirm under updated compliance wording.
+            The Ambros site has no age gate. The copy version applies to the Current Guam age gate
+            only: incrementing it asks Current Guam visitors to confirm again under updated wording.
           </p>
         </div>
 
@@ -425,7 +425,7 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
               htmlFor="ss-age-gate-version"
               className="block text-xs font-semibold uppercase tracking-wider text-neutral-700"
             >
-              Age Gate Copy Version
+              Current Guam Age Gate Copy Version
             </label>
             <input
               id="ss-age-gate-version"

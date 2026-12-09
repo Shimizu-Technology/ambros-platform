@@ -94,11 +94,65 @@ class MediaAsset < ApplicationRecord
     payload if payload && payload[:url].to_s.start_with?("https://")
   end
 
-  # Every other open-corporate slot (milestones, community, events, open brand logos,
+  # Every other open-corporate slot (milestones, community, events, non-alcohol brand logos,
   # then/now). Minors never show on an open page; supplier-clearance photos stay visible
   # in preview only, as items on the pre-production sign-off list (spec §2 item 6).
   def open_corporate_hero_eligible?
     OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope) && !depicts_alcohol_or_tobacco? && !shows_minors?
+  end
+
+  # Brand directory and brand detail slot rule (spec v8 §4.0 media split). The Ambros site
+  # has no age gate, so alcohol brands show their logos and product imagery on /brands and
+  # /brands/:slug, and only there: the homepage-owned slots keep `open_page_safe?`.
+  #
+  # - Tobacco listings never carry imagery (the brand validation and the DB check constraint
+  #   refuse the attachment too).
+  # - Beer, wine and liquor brands accept open/archival corporate media that shows no
+  #   alcohol or tobacco, or `gated_alcohol` media. That scope means alcohol brand imagery,
+  #   so it is the only way alcohol imagery reaches a page. An open or archival asset that
+  #   is flagged as depicting alcohol or tobacco could be tobacco, so it stays refused.
+  # - Every other brand keeps the open-corporate rule above.
+  # - Minors never show; production additionally needs a cleared license.
+  #
+  # The brand validation (admin writes and the seed loader), the attached-asset update
+  # guard below and every public brand payload (list, detail, OG) all use this one rule.
+  BRAND_PAGE_ALCOHOL_SCOPES = %w[gated_alcohol].freeze
+
+  def brand_page_refusal_reasons(brand)
+    return [ "cannot be shown on a tobacco listing (tobacco stays text-only)" ] if brand.nil? || brand.tobacco_listing?
+
+    reasons = []
+    reasons << "cannot show minors" if shows_minors?
+    if brand.alcohol_brand? && BRAND_PAGE_ALCOHOL_SCOPES.include?(usage_scope)
+      return reasons
+    end
+
+    unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
+      reasons << if brand.alcohol_brand?
+        "must use open_corporate, archival_corporate or gated_alcohol usage_scope on an alcohol brand"
+      else
+        "must use open_corporate or archival_corporate usage_scope for non-alcohol brands"
+      end
+    end
+    if depicts_alcohol_or_tobacco?
+      reasons << if brand.alcohol_brand?
+        "can depict alcohol on an alcohol brand only with the gated_alcohol usage_scope (tobacco imagery is refused everywhere)"
+      else
+        "cannot depict alcohol or tobacco on a non-alcohol brand"
+      end
+    end
+    reasons
+  end
+
+  def brand_page_safe?(brand, mode: PlatformMode.current)
+    brand_page_refusal_reasons(brand).empty? && serveable_in_current_mode?(mode: mode)
+  end
+
+  # Payload for a brand's logo or hero on the brands directory and the brand detail page.
+  def brand_page_payload(brand, mode: PlatformMode.current)
+    return nil unless brand_page_safe?(brand, mode: mode)
+
+    public_payload(mode: mode)
   end
 
   def serveable_in_current_mode?(mode: PlatformMode.current)
@@ -213,10 +267,7 @@ class MediaAsset < ApplicationRecord
                                .exists?
     attached_to_history = HistoryMilestone.where(media_id: id).exists?
     attached_to_open_content = CommunityInitiative.where(media_id: id).exists? ||
-                               CuratedEvent.where(media_id: id, age_gate_21: false).exists? ||
-                               Brand.where(age_gate_21: false)
-                                    .where("logo_media_asset_id = :id OR hero_media_asset_id = :id", id: id)
-                                    .exists?
+                               CuratedEvent.where(media_id: id, age_gate_21: false).exists?
 
     if attached_to_hero || attached_to_branch || attached_to_history || attached_to_open_content
       slot_label =
@@ -244,8 +295,22 @@ class MediaAsset < ApplicationRecord
       return
     end
 
-    attached_to_gated_content = CuratedEvent.where(media_id: id).exists? ||
-                                Brand.where("logo_media_asset_id = :id OR hero_media_asset_id = :id", id: id).exists?
+    attached_brands = Brand.includes(:brand_category)
+                           .where("logo_media_asset_id = :id OR hero_media_asset_id = :id", id: id)
+                           .to_a
+    if attached_brands.any?
+      attached_brands.each do |brand|
+        brand_page_refusal_reasons(brand).each do |reason|
+          errors.add(:base, "#{reason} while attached to the brand #{brand.slug}")
+        end
+      end
+      unless serveable_in_current_mode?
+        errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to a brand")
+      end
+      return
+    end
+
+    attached_to_gated_content = CuratedEvent.where(media_id: id).exists?
     return unless attached_to_gated_content && !serveable_in_current_mode?
 
     errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to a curated event or brand")

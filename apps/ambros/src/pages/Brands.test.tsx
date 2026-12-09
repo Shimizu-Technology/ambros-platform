@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { AMBROS_AGE_GATE_CONFIG, clearAgeGateCookie } from "@ambros/age-gate";
 import { AmbrosAppRoutes } from "../App";
 import type { PublicBrandCategory, PublicBrandItem } from "../lib/brands";
 import type { PublicBranch } from "../lib/oceania";
@@ -12,7 +11,7 @@ const SAMPLE_CATEGORIES: PublicBrandCategory[] = [
     id: 1,
     slug: "beer",
     name: "Beer & Malt Beverages",
-    description: "Regulated 21+ malt portfolio.",
+    description: "Malt beverage portfolio.",
     regulated_category: true,
     sort_order: 10,
     brand_count: 1,
@@ -21,7 +20,7 @@ const SAMPLE_CATEGORIES: PublicBrandCategory[] = [
     id: 2,
     slug: "wine",
     name: "Wine & Champagne",
-    description: "Regulated 21+ wine portfolio.",
+    description: "Wine portfolio.",
     regulated_category: true,
     sort_order: 20,
     brand_count: 0,
@@ -30,7 +29,7 @@ const SAMPLE_CATEGORIES: PublicBrandCategory[] = [
     id: 3,
     slug: "liquor",
     name: "Spirits & Liquor",
-    description: "Regulated 21+ spirits portfolio.",
+    description: "Spirits portfolio.",
     regulated_category: true,
     sort_order: 30,
     brand_count: 0,
@@ -39,7 +38,7 @@ const SAMPLE_CATEGORIES: PublicBrandCategory[] = [
     id: 4,
     slug: "non-alcoholic",
     name: "Non-Alcoholic Beverages",
-    description: "Refreshment and 21+-gated NA extensions.",
+    description: "Refreshments and NA extensions.",
     regulated_category: false,
     sort_order: 40,
     brand_count: 2,
@@ -56,7 +55,7 @@ const SAMPLE_CATEGORIES: PublicBrandCategory[] = [
   {
     id: 6,
     slug: "tobacco",
-    name: "Tobacco (Corporate 21+)",
+    name: "Tobacco (Corporate)",
     description: "Text-only corporate directory.",
     regulated_category: true,
     sort_order: 60,
@@ -80,8 +79,16 @@ const SAMPLE_BRANDS: PublicBrandItem[] = [
     name: "Synthetic Island Lager",
     category_slug: "beer",
     category_name: "Beer & Malt Beverages",
-    age_gate_21: true,
+    summary: "Crisp synthetic island lager.",
     is_tobacco_corporate_only: false,
+    logo_media: {
+      id: 11,
+      object_key: "brands/synthetic-lager.jpg",
+      url: "https://media.shimizu-technology.com/brands/synthetic-lager.jpg",
+      alt_text: "Synthetic Island Lager mark",
+      license_status: "licensed",
+      usage_scope: "gated_alcohol",
+    },
     is_new_arrival: true,
     territory_slugs: ["guam-hq", "saipan-marpac"],
     service_market_ids: [],
@@ -96,7 +103,6 @@ const SAMPLE_BRANDS: PublicBrandItem[] = [
     category_slug: "non-alcoholic",
     category_name: "Non-Alcoholic Beverages",
     summary: "Open refreshment tea for all ages.",
-    age_gate_21: false,
     is_tobacco_corporate_only: false,
     logo_media: {
       id: 10,
@@ -118,7 +124,6 @@ const SAMPLE_BRANDS: PublicBrandItem[] = [
     name: "Synthetic Lager Zero",
     category_slug: "non-alcoholic",
     category_name: "Non-Alcoholic Beverages",
-    age_gate_21: true,
     is_tobacco_corporate_only: false,
     is_new_arrival: false,
     territory_slugs: ["guam-hq"],
@@ -133,8 +138,7 @@ const SAMPLE_BRANDS: PublicBrandItem[] = [
     corporate_name: "Synthetic Tobacco Manufacturer Group",
     supplier_name: "Synthetic Tobacco Manufacturer Group",
     category_slug: "tobacco",
-    category_name: "Tobacco (Corporate 21+)",
-    age_gate_21: true,
+    category_name: "Tobacco (Corporate)",
     is_tobacco_corporate_only: true,
     statutory_notice:
       "Tobacco and nicotine products are for adults 21+. Sale to anyone under 21 is prohibited in Guam (11 GCA Ch. 6).",
@@ -181,24 +185,27 @@ function setupAppRoot(): HTMLDivElement {
   return root;
 }
 
-describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Brands", () => {
+/** Spec v8 §4.0: no age gate anywhere on Ambros. */
+function expectNoGate(appRoot: HTMLElement) {
+  expect(document.getElementById("age-gate")).toBeNull();
+  expect(appRoot.hasAttribute("inert")).toBe(false);
+  expect(document.cookie).not.toContain("ambros_age");
+  expect(document.querySelector(".tag21, .card-badge-21")).toBeNull();
+  expect(document.body.textContent).not.toMatch(/Verify age|Reset age gate/i);
+}
+
+describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Territory Brands", () => {
   beforeEach(() => {
-    clearAgeGateCookie({ cookieName: AMBROS_AGE_GATE_CONFIG.cookieName });
-    delete document.documentElement.dataset.age;
-    document.getElementById("age-gate")?.remove();
     setupAppRoot();
   });
 
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-    clearAgeGateCookie({ cookieName: AMBROS_AGE_GATE_CONFIG.cookieName });
-    delete document.documentElement.dataset.age;
-    document.getElementById("age-gate")?.remove();
     document.getElementById("app")?.remove();
   });
 
-  it("renders single-row scroll chips (UI-01), persists URL params (UX-05), excludes tobacco from search, never pops gate mid-keystroke, and opens #age-gate in place on gated brand tap", async () => {
+  it("renders single-row scroll chips (UI-01), persists URL params (UX-05), excludes tobacco from search, and shows beer brands as open logo cards with no gate", () => {
     const appRoot = document.getElementById("app") as HTMLDivElement;
 
     render(
@@ -220,26 +227,46 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
       expect(row.className).toContain("flex-nowrap");
     }
 
+    // Browse-all: the beer division is an ordinary section with the brand's logo and link.
+    const beerCard = screen.getByTestId("brand-card-synthetic-beer-01");
+    const beerLogo = beerCard.querySelector("img");
+    expect(beerLogo?.getAttribute("src")).toBe(
+      "https://media.shimizu-technology.com/brands/synthetic-lager.jpg",
+    );
+    expect(beerCard.querySelector("a")?.getAttribute("href")).toBe("/brands/synthetic-beer-01");
+    expect(beerCard.textContent).toContain("Crisp synthetic island lager.");
+    expect(screen.getByRole("link", { name: "Beer & Malt Beverages" })).toBeTruthy();
+    // Tobacco is a text-only door to /brands/tobacco, never a logo grid.
+    const tobaccoDoor = screen.getByTestId("division-tile-tobacco");
+    expect(tobaccoDoor.getAttribute("href")).toBe("/brands/tobacco");
+    expect(tobaccoDoor.querySelectorAll("img").length).toBe(0);
+    expectNoGate(appRoot);
+
     // Tobacco is excluded from open directory & search
     expect(screen.queryByText("Synthetic Tobacco Manufacturer Group")).toBeNull();
 
-    // Typing "Synthetic" updates URL search param `q`, never opens #age-gate mid-keystroke
     const searchInput = screen.getByLabelText(/Search brands/i);
     fireEvent.change(searchInput, { target: { value: "Synthetic" } });
-    expect(document.getElementById("age-gate")).toBeNull();
     expect(screen.getByTestId("location-probe").textContent).toContain("q=Synthetic");
     expect(screen.queryByText("Synthetic Tobacco Manufacturer Group")).toBeNull();
+    expect(screen.getByTestId("brand-card-synthetic-beer-01").querySelectorAll("img").length).toBe(
+      1,
+    );
+
+    // A beer brand's summary is searchable like any other brand's.
+    fireEvent.change(searchInput, { target: { value: "crisp synthetic" } });
+    expect(screen.getByTestId("brand-card-synthetic-beer-01")).toBeTruthy();
+    expect(screen.queryByTestId("brand-card-synthetic-na-open-01")).toBeNull();
+    fireEvent.change(searchInput, { target: { value: "Synthetic" } });
 
     // Toggle New Arrivals + Territory filter persists in URL (UX-05)
     fireEvent.click(screen.getByRole("button", { name: "New arrivals" }));
     fireEvent.click(screen.getByRole("button", { name: "Saipan" }));
     expect(screen.getByTestId("location-probe").textContent).toContain("new=1");
     expect(screen.getByTestId("location-probe").textContent).toContain("territory=saipan-marpac");
-
-    // Gated beer row renders text-only "21+ — Verify age to view" with ZERO <img> tags
-    const gatedCard = screen.getByTestId("brand-card-gated-synthetic-beer-01");
-    expect(gatedCard.querySelectorAll("img").length).toBe(0);
-    expect(gatedCard.textContent).toContain("21+ — Verify age to view");
+    expect(screen.getByTestId("brand-card-synthetic-beer-01").querySelectorAll("img").length).toBe(
+      1,
+    );
 
     // Clear territory to inspect open brand card too
     fireEvent.click(screen.getByRole("button", { name: "All islands" }));
@@ -247,12 +274,30 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
     expect(openCard.querySelectorAll("img").length).toBe(1);
     expect(openCard.textContent).toContain("Open refreshment tea for all ages.");
 
-    // Explicit tap on gated brand opens #age-gate in place and marks #app inert
-    fireEvent.click(gatedCard.querySelector("button") as HTMLButtonElement);
-    await waitFor(() => {
-      expect(document.getElementById("age-gate")).not.toBeNull();
-      expect(appRoot.hasAttribute("inert")).toBe(true);
-    });
+    // The division chips show counts for every division, never a 21+ tag.
+    const chips = screen.getByTestId("brands-division-filters");
+    expect(chips.textContent).not.toContain("21+");
+    expectNoGate(appRoot);
+  });
+
+  it("opens the /brands/beer division directly with logos", () => {
+    const appRoot = document.getElementById("app") as HTMLDivElement;
+    render(
+      <MemoryRouter initialEntries={["/brands/beer"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          initialBrandCategories={SAMPLE_CATEGORIES}
+          initialBrands={SAMPLE_BRANDS}
+        />
+      </MemoryRouter>,
+      { container: appRoot },
+    );
+    expect(screen.getByTestId("brands-directory-page")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Beer & Malt Beverages");
+    expect(screen.getByTestId("brand-card-synthetic-beer-01").querySelectorAll("img").length).toBe(
+      1,
+    );
+    expectNoGate(appRoot);
   });
 
   it("shows the empty state when unfiltered browsing has no divisions or brands", () => {
@@ -281,7 +326,7 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
     expect(screen.getAllByRole("button", { name: "Retry" }).length).toBeGreaterThanOrEqual(1);
   });
 
-  it("gates /brands/tobacco until verified, then renders plain-text corporate names + Guam 11 GCA Ch. 6 notice with zero images and zero og:image", async () => {
+  it("opens /brands/tobacco without a gate as plain-text corporate names + Guam 11 GCA Ch. 6 notice with zero images and zero og:image", () => {
     const appRoot = document.getElementById("app") as HTMLDivElement;
 
     render(
@@ -294,28 +339,6 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
       { container: appRoot },
     );
 
-    // Starts gated behind #age-gate with #app inert
-    await waitFor(() => {
-      expect(document.getElementById("age-gate")).not.toBeNull();
-      expect(appRoot.hasAttribute("inert")).toBe(true);
-    });
-    expect(screen.queryByTestId("tobacco-corporate-page")).toBeNull();
-
-    // Pass age gate with valid 21+ DOB
-    const month = document.getElementById("ag-month") as HTMLInputElement;
-    const day = document.getElementById("ag-day") as HTMLInputElement;
-    const year = document.getElementById("ag-year") as HTMLInputElement;
-    const form = document.getElementById("ag-form") as HTMLFormElement;
-
-    month.value = "01";
-    day.value = "15";
-    year.value = "1985";
-    fireEvent.submit(form);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("tobacco-corporate-page")).toBeTruthy();
-    });
-
     const tobaccoPage = screen.getByTestId("tobacco-corporate-page");
     expect(tobaccoPage.querySelectorAll("img").length).toBe(0);
     expect(screen.getByTestId("tobacco-statutory-notice").textContent).toContain("11 GCA Ch. 6");
@@ -326,34 +349,44 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
     expect(
       document.head.querySelector('meta[property="og:description"]')?.getAttribute("content"),
     ).toMatch(/21\+ only\.$/);
+    expectNoGate(appRoot);
   });
 
-  it("starts un-prerendered /brands/:slug gated while loading, unlocks automatically for open brands, and stays gated + restores OG tags for 21+ brands", async () => {
+  it("opens an un-prerendered beer brand detail page directly with its logo and hero, and restores document metadata on unmount", async () => {
     const appRoot = document.getElementById("app") as HTMLDivElement;
     const originalTitle = "Ambros Initial Title";
     document.title = originalTitle;
 
-    let resolveOpenFetch: (value: Response) => void = () => {};
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = String(input);
-      if (url.includes("/api/v1/public/brands/brand-open-new")) {
-        return new Promise<Response>((resolve) => {
-          resolveOpenFetch = resolve;
-        });
-      }
-      if (url.includes("/api/v1/public/brands/brand-gated-new")) {
+      if (url.includes("/api/v1/public/brands/brand-lager-new")) {
         return Promise.resolve(
           new Response(
             JSON.stringify({
               brand: {
                 id: 501,
-                slug: "brand-gated-new",
-                name: "Newly Added Gated Lager",
+                slug: "brand-lager-new",
+                name: "Newly Added Lager",
                 category_slug: "beer",
                 category_name: "Beer & Malt Beverages",
-                summary: "Gated lager detail copy.",
-                age_gate_21: true,
+                summary: "Lager detail copy.",
                 is_tobacco_corporate_only: false,
+                logo_media: {
+                  id: 21,
+                  object_key: "brands/new-lager-logo.jpg",
+                  url: "https://media.shimizu-technology.com/brands/new-lager-logo.jpg",
+                  alt_text: "Newly Added Lager logo",
+                  license_status: "licensed",
+                  usage_scope: "gated_alcohol",
+                },
+                hero_media: {
+                  id: 22,
+                  object_key: "brands/new-lager-hero.jpg",
+                  url: "https://media.shimizu-technology.com/brands/new-lager-hero.jpg",
+                  alt_text: "Newly Added Lager bottles",
+                  license_status: "licensed",
+                  usage_scope: "gated_alcohol",
+                },
                 is_new_arrival: true,
                 territory_slugs: ["guam-hq"],
                 service_market_ids: [],
@@ -361,14 +394,13 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
                 sort_order: 10,
               },
               og: {
-                title: "Newly Added Gated Lager · Ambros Inc.",
-                description: "21+ · Enjoy responsibly. Brand details intended for adults 21+ only.",
+                title: "Newly Added Lager · Ambros Inc.",
+                description: "Lager detail copy.",
                 image_url: null,
-                og_title: "Newly Added Gated Lager · Ambros Inc.",
-                og_description:
-                  "21+ · Enjoy responsibly. Brand details intended for adults 21+ only.",
+                og_title: "Newly Added Lager · Ambros Inc.",
+                og_description: "Lager detail copy.",
                 og_image: null,
-                age_restricted: true,
+                age_restricted: false,
               },
               territories: [
                 { id: 1, slug: "guam-hq", name: "Guam Headquarters", territory_code: "GU" },
@@ -382,90 +414,37 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
       return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
     });
 
-    // 1. Open brand starts gated while loading, then unlocks cleanly once API confirms age_gate_21: false
-    const { unmount: unmountOpen } = render(
-      <MemoryRouter initialEntries={["/brands/brand-open-new"]}>
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/brands/brand-lager-new"]}>
         <AmbrosAppRoutes apiBaseUrl="https://api.example.test" />
       </MemoryRouter>,
       { container: appRoot },
     );
 
-    await waitFor(() => {
-      expect(document.getElementById("age-gate")).not.toBeNull();
-      expect(appRoot.hasAttribute("inert")).toBe(true);
-    });
-
-    resolveOpenFetch(
-      new Response(
-        JSON.stringify({
-          brand: {
-            id: 500,
-            slug: "brand-open-new",
-            name: "Newly Added Open Tea",
-            category_slug: "non-alcoholic",
-            category_name: "Non-Alcoholic Beverages",
-            summary: "Open tea copy.",
-            age_gate_21: false,
-            is_tobacco_corporate_only: false,
-            is_new_arrival: true,
-            territory_slugs: ["guam-hq"],
-            service_market_ids: [],
-            featured: false,
-            sort_order: 10,
-          },
-          og: {
-            title: "Newly Added Open Tea · Ambros Inc.",
-            description: "Open tea copy.",
-            image_url: null,
-            og_title: "Newly Added Open Tea · Ambros Inc.",
-            og_description: "Open tea copy.",
-            og_image: null,
-            age_restricted: false,
-          },
-          territories: [],
-          service_markets: [],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
+    // While loading: a skeleton, never a gate.
+    expect(screen.getByTestId("brand-detail-loading")).toBeTruthy();
+    expectNoGate(appRoot);
 
     await waitFor(() => {
       expect(screen.getByTestId("brand-detail-content")).toBeTruthy();
-      expect(document.getElementById("age-gate")).toBeNull();
-      expect(appRoot.hasAttribute("inert")).toBe(false);
     });
-    expect(document.title).toBe("Newly Added Open Tea · Ambros Inc.");
-
-    unmountOpen();
-    expect(document.title).toBe(originalTitle);
-
-    // 2. Gated brand stays gated until DOB verified, and sets compliant "21+ · Enjoy responsibly" OG copy
-    const appRootGated = setupAppRoot();
-    const { unmount: unmountGated } = render(
-      <MemoryRouter initialEntries={["/brands/brand-gated-new"]}>
-        <AmbrosAppRoutes apiBaseUrl="https://api.example.test" />
-      </MemoryRouter>,
-      { container: appRootGated },
-    );
-
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalled();
-      expect(
-        document.head.querySelector('meta[property="og:description"]')?.getAttribute("content"),
-      ).toContain("21+ · Enjoy responsibly");
-      expect(
-        document.head.querySelector('meta[property="og:image"]')?.getAttribute("content"),
-      ).toMatch(/\/og-21-plus\.png$/);
-    });
-    expect(document.getElementById("age-gate")).not.toBeNull();
-    expect(screen.queryByTestId("brand-detail-content")).toBeNull();
-
-    unmountGated();
-    expect(document.title).toBe(originalTitle);
+    const content = screen.getByTestId("brand-detail-content");
+    const srcs = Array.from(content.querySelectorAll("img")).map((img) => img.getAttribute("src"));
+    expect(srcs).toEqual([
+      "https://media.shimizu-technology.com/brands/new-lager-hero.jpg",
+      "https://media.shimizu-technology.com/brands/new-lager-logo.jpg",
+    ]);
+    expect(content.textContent).toContain("Lager detail copy.");
+    expect(content.textContent).not.toMatch(/21\+|All ages/);
+    expect(document.title).toBe("Newly Added Lager · Ambros Inc.");
     expect(document.head.querySelector('meta[property="og:image"]')).toBeNull();
+    expectNoGate(appRoot);
+
+    unmount();
+    expect(document.title).toBe(originalTitle);
   });
 
-  it("renders territory-tagged brands cleanly on /oceania/:slug branch hubs (gated text-only vs open cards)", () => {
+  it("renders territory-tagged brands on /oceania/:slug branch hubs as open cards, beer included", () => {
     render(
       <MemoryRouter initialEntries={["/oceania/guam-hq"]}>
         <AmbrosAppRoutes
@@ -479,9 +458,10 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
     const section = screen.getByTestId("branch-territory-brands-section");
     expect(section).toBeTruthy();
 
-    const gatedRow = screen.getByTestId("branch-brand-gated-synthetic-beer-01");
-    expect(gatedRow.querySelectorAll("img").length).toBe(0);
-    expect(gatedRow.textContent).toContain("21+ — Verify age to view");
+    const beerCard = screen.getByTestId("branch-brand-open-synthetic-beer-01");
+    expect(beerCard.getAttribute("href")).toBe("/brands/synthetic-beer-01");
+    expect(screen.queryByTestId("branch-brand-gated-synthetic-beer-01")).toBeNull();
+    expect(section.textContent).not.toMatch(/Verify age|21\+/);
 
     const openCard = screen.getByTestId("branch-brand-open-synthetic-na-open-01");
     expect(openCard.textContent).toContain("Synthetic Island Tea");

@@ -172,7 +172,6 @@ describe("Contact page paths", () => {
     hours_text: null,
     branch: { slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU" },
     brand_category_slugs: [],
-    age_restricted: false,
     phone: "+1 671 000 0102",
     whatsapp_e164: null,
     email: null,

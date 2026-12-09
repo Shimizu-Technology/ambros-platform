@@ -1,27 +1,28 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowUpRight, Calendar, FileText, MapPin, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Calendar, FileText, MapPin } from "lucide-react";
 import {
   fetchPublicEventDetail,
   formatEventSchedule,
   type PublicEventDetailResponse,
 } from "../lib/communityEvents";
-import { applyDocumentOgMeta, resolveNeutral21PlusOgImageUrl } from "../lib/ogMeta";
+import { applyDocumentOgMeta } from "../lib/ogMeta";
 import type { PublicSiteSettings } from "../lib/siteSettings";
-import { useAgeGate } from "../lib/useAgeGate";
 import { usePageTitle } from "../lib/pageTitle";
 
-const EVENT_LOCKOUT_LINKS = [{ label: "Return to Ambros Events", href: "/events" }];
-
 export interface EventDetailPageProps {
-  siteSettings: PublicSiteSettings;
+  /** Kept for a uniform page signature; the event page needs no site copy since p1.17. */
+  siteSettings?: PublicSiteSettings;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialEventDetail?: PublicEventDetailResponse | null;
 }
 
+/**
+ * Spec v8 §4.0: no age gate on Ambros. A 21+ event opens like any other; its eligibility row
+ * says who may attend. Event photos keep the open-corporate rule on the API (no alcohol imagery).
+ */
 export function EventDetailPage({
-  siteSettings,
   apiBaseUrl,
   skipRemoteFetch = false,
   initialEventDetail,
@@ -73,49 +74,29 @@ export function EventDetailPage({
     };
   }, [slug, apiBaseUrl, skipRemoteFetch, initialEventDetail, retryCount]);
 
-  // Compliance invariant: start gated while loading before API confirms age_gate_21: false,
-  // and remain gated whenever event.age_gate_21 === true.
-  const requiresAgeGate = loading || detail?.event.age_gate_21 === true;
-  const { ageGateState } = useAgeGate({
-    active: requiresAgeGate,
-    copyVersion: siteSettings.age_gate_copy_version,
-    subtitle: "You must be 21 or older to view this 21+ event.",
-    lockoutLinks: EVENT_LOCKOUT_LINKS,
-  });
-  const isBlockedByGate = requiresAgeGate && ageGateState !== "ok";
-
-  // Update document metadata (including "21+ · Enjoy responsibly" OG metadata for 21+ events)
-  // and restore previous title/meta tags cleanly on unmount.
+  // Update document metadata and restore previous title/meta tags cleanly on unmount.
   useEffect(() => {
     if (!detail) return;
-    const ogImage = detail.event.age_gate_21
-      ? resolveNeutral21PlusOgImageUrl()
-      : (detail.og.image_url ?? null);
-
     return applyDocumentOgMeta({
       title: detail.og.title,
       description: detail.og.description,
-      ogImage,
+      ogImage: detail.og.image_url ?? null,
     });
   }, [detail]);
 
-  // While gated (either loading before API confirms age_gate_21:false, or confirmed 21+ before pass),
-  // render ZERO event details and ZERO alcohol imagery.
   usePageTitle(notFound ? "Event not found" : null);
 
-  if (isBlockedByGate) {
+  if (loading) {
     return (
       <section
-        data-testid="event-detail-gated-placeholder"
-        aria-label="Age verification required"
-        className="ambros-wrap page-top pb-20 text-center"
+        data-testid="event-detail-loading"
+        className="ambros-wrap page-top pb-16 space-y-4"
+        role="status"
+        aria-live="polite"
       >
-        <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-ink-2">
-          {siteSettings.responsible_drinking_notice}
-        </p>
-        <p className="mt-3 mb-0 text-[16px] text-ink-2">
-          Verifying age eligibility before displaying event details.
-        </p>
+        <div className="h-6 w-40 animate-pulse bg-paper-2" />
+        <div className="h-12 w-2/3 animate-pulse bg-paper-2" />
+        <div className="h-44 w-full animate-pulse bg-paper-2" />
       </section>
     );
   }
@@ -178,23 +159,13 @@ export function EventDetailPage({
             <span>All events</span>
           </Link>
 
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            {event.age_gate_21 ? (
-              <span className="ambros-display inline-flex items-center gap-1.5 rounded-full bg-red-ink px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{siteSettings.responsible_drinking_notice}</span>
-              </span>
-            ) : (
-              <span className="ambros-display inline-flex items-center rounded-full bg-mat px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink">
-                All ages
-              </span>
-            )}
-            {event.branch ? (
+          {event.branch ? (
+            <div className="mt-5 flex flex-wrap items-center gap-3">
               <span className="ambros-display text-[12.5px] font-semibold uppercase tracking-[0.14em] text-kraft-ink">
                 {event.branch.name}
               </span>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
 
           <h1 className="ambros-display m-0 mt-4 text-[clamp(2.3rem,5.8vw,4.6rem)] font-bold uppercase leading-[0.92] text-ink">
             {event.title}
@@ -264,7 +235,9 @@ export function EventDetailPage({
                     Eligibility
                   </dt>
                   <dd className="m-0 mt-0.5 text-ink">
-                    {event.age_gate_21 ? "Adults 21+ only · Enjoy responsibly" : "Open to all ages"}
+                    {event.age_gate_21
+                      ? "Adults 21 and over · Enjoy responsibly"
+                      : "Open to all ages"}
                   </dd>
                 </div>
               </dl>

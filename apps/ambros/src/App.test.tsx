@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { clearAgeGateCookie, AMBROS_AGE_GATE_CONFIG } from "@ambros/age-gate";
 import { AmbrosAppRoutes } from "./App";
 import { AnnouncementBanner } from "./components/AnnouncementBanner";
 import { CommunityImpactSection } from "./components/CommunityImpactSection";
@@ -53,7 +52,7 @@ const FIXTURE_EVENTS: PublicEventDetail[] = [
     starts_at: "2027-09-12T08:00:00Z",
     ends_at: "2027-09-12T12:00:00Z",
     venue: "Synthetic Ballroom, Guam",
-    summary: "Confidential 21+ beverage tasting copy that must stay behind the age gate.",
+    summary: "Synthetic beverage tasting for adults 21 and over.",
     rules_pdf_url: null,
     partner_link_url: "https://media.shimizu-technology.com/events/synthetic-gated-tasting",
     source_kind: "curated",
@@ -212,10 +211,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.sessionStorage.clear();
   delete window.turnstile;
-  clearAgeGateCookie({ cookieName: AMBROS_AGE_GATE_CONFIG.cookieName, doc: document });
-  delete document.documentElement.dataset.age;
-  document.getElementById("age-gate")?.remove();
-  document.getElementById("app")?.removeAttribute("inert");
   document.head.querySelector('meta[property="og:description"]')?.remove();
   document.head.querySelector('meta[property="og:title"]')?.remove();
   document.head.querySelector('meta[property="og:image"]')?.remove();
@@ -386,7 +381,7 @@ describe("apps/ambros flagship shell & routes", () => {
     // Oversized Current Guam promotional pre-footer card is removed from Ambros homepage
     expect(screen.queryByTestId("current-guam-prefooter-card")).toBeNull();
 
-    // Desktop header and footer both link directly out to the standalone gated preview site
+    // Desktop header and footer both link directly out to the standalone preview site
     const desktopLink = screen.getByTestId("desktop-header-current-guam");
     expect(desktopLink.getAttribute("href")).toBe("https://current.shimizu-technology.com");
     expect(desktopLink.getAttribute("target")).toBe("_blank");
@@ -401,6 +396,20 @@ describe("apps/ambros flagship shell & routes", () => {
     for (const link of allLinks) {
       expect(link.getAttribute("href") ?? "").not.toContain("currentguam.com");
     }
+  });
+
+  it("keeps the footer responsibility notice linked to responsibility.org and has no age-gate reset control", () => {
+    renderAtRoute("/");
+    const notice = screen.getByTestId("footer-responsibility-notice");
+    expect(notice.textContent).toBe(DEFAULT_SITE_SETTINGS.responsible_drinking_notice);
+    expect(notice.getAttribute("href")).toBe("https://www.responsibility.org/");
+    expect(notice.getAttribute("target")).toBe("_blank");
+    expect(notice.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(document.querySelector("[data-ag-reset]")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Reset age gate|Age gate cleared/);
+    expect(screen.getByTestId("footer-current-guam-link").getAttribute("href")).toBe(
+      "https://current.shimizu-technology.com",
+    );
   });
 
   it("keeps the mobile header clean (UI-04) and provides direct external Current Guam link inside the mobile drawer", () => {
@@ -421,7 +430,10 @@ describe("apps/ambros flagship shell & routes", () => {
       "https://current.shimizu-technology.com",
     );
     expect(drawerCurrentGuamLink.getAttribute("target")).toBe("_blank");
-    expect(drawerCurrentGuamLink.textContent).toContain("21+");
+    expect(drawerCurrentGuamLink.textContent).toContain("Current Guam");
+    // Spec v8 §4.0: no 21+ badge anywhere on Ambros, the Current Guam link included.
+    expect(drawerCurrentGuamLink.querySelector(".tag21")).toBeNull();
+    expect(drawerCurrentGuamLink.textContent).not.toContain("21+");
   });
 
   it("refuses un-gated currentguam.com targets unless platform mode is production", () => {
@@ -702,38 +714,43 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByTestId("community-card-irecycle-guam")).toBeTruthy();
     expect(screen.getByTestId("home-event-card-synthetic-open-derby")).toBeTruthy();
 
-    // Primary header nav: Our story · Brands · Careers · Contact, then the Current Guam 21+ link
+    // Primary header nav: Our story · Brands · Careers · Contact, then the Current Guam link
     const primaryNav = screen.getByRole("navigation", { name: "Primary" });
     const navLinkLabels = within(primaryNav)
       .getAllByRole("link")
       .map((el) => el.textContent?.replace(/\s+/g, " ").trim() ?? "");
     expect(navLinkLabels.slice(0, 4)).toEqual(["Our story", "Brands", "Careers", "Contact"]);
-    expect(navLinkLabels[4]).toMatch(/Current Guam 21\+/);
+    expect(navLinkLabels[4]).toMatch(/^Current Guam ↗$/);
     expect(navLinkLabels).not.toContain("Events");
     // Oceania hubs are reached from the companies row and the footer
     expect(
       screen.getByTestId("company-saipan-marpac").querySelector('a[href="/oceania/saipan-marpac"]'),
     ).toBeTruthy();
 
-    // 21+ events stay off the open family-heritage homepage (/events handles them behind DOB gate)
+    // Events for adults 21 and over stay off the family-heritage homepage; /events lists them.
     expect(screen.queryByTestId("home-event-card-synthetic-gated-tasting")).toBeNull();
   });
 
-  it("renders /events with aria-pressed filter buttons, text-only 21+ cards omitting summary/venue/imagery, independent error retry, and empty state", async () => {
+  it("renders /events with aria-pressed filter buttons, open 21+ event cards (no gate, no badge), independent error retry, and empty state", async () => {
     const { unmount } = renderAtRoute("/events", { initialEvents: FIXTURE_EVENTS });
 
     const filterGroup = screen.getByRole("group", { name: "Filter community and events" });
     expect(filterGroup.hasAttribute("data-scroll-row")).toBe(true);
 
-    // 21+ event card on open listing has 21+ badge, ZERO <img> elements, and NO summary/venue copy
+    // Spec v8 §4.0: a 21+ event card lists like any other (venue, summary, plain eligibility
+    // text), with no badge and no "verify" step.
     const gatedCard = screen.getByTestId("event-card-synthetic-gated-tasting");
-    expect(within(gatedCard).getByTestId("event-badge-21-synthetic-gated-tasting")).toBeTruthy();
+    expect(screen.queryByTestId("event-badge-21-synthetic-gated-tasting")).toBeNull();
+    expect(
+      within(gatedCard).getByTestId("event-eligibility-synthetic-gated-tasting").textContent,
+    ).toBe("Adults 21 and over");
     expect(gatedCard.querySelectorAll("img").length).toBe(0);
-    expect(gatedCard.textContent).not.toContain("Synthetic Ballroom");
-    expect(gatedCard.textContent).not.toContain("Confidential 21+ beverage tasting");
+    expect(gatedCard.textContent).toContain("Synthetic Ballroom");
+    expect(gatedCard.textContent).toContain("Synthetic beverage tasting for adults 21 and over.");
+    expect(gatedCard.textContent).not.toMatch(/Verify/i);
 
-    // Filter to 21+ Events uses aria-pressed and hides ungated event and community initiatives
-    const gatedFilterBtn = within(filterGroup).getByRole("button", { name: "21+ events" });
+    // Filter to adults-only events uses aria-pressed and hides the all-ages event and initiatives
+    const gatedFilterBtn = within(filterGroup).getByRole("button", { name: "Adults 21 and over" });
     expect(gatedFilterBtn.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(gatedFilterBtn);
     expect(gatedFilterBtn.getAttribute("aria-pressed")).toBe("true");
@@ -877,7 +894,7 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(document.body.textContent).not.toContain("Wine Soiree");
   });
 
-  it("marks #app inert while gated on 21+ /events/:slug, sets neutral /og-21-plus.png og:image, removes inert on verification or unmount, and restores document metadata", async () => {
+  it("opens a 21+ /events/:slug directly with no gate, keeps the API OG copy with no image, and restores document metadata", async () => {
     const previousTitle = "Ambros Inc. — Generations Serving Oceania";
     document.title = previousTitle;
 
@@ -893,87 +910,34 @@ describe("apps/ambros flagship shell & routes", () => {
         { container: appRoot },
       );
 
-      // Starts gated: event content is NOT in DOM, #age-gate overlay is mounted, and #app is inert
       await waitFor(() => {
-        expect(document.getElementById("age-gate")).toBeTruthy();
-        expect(appRoot.hasAttribute("inert")).toBe(true);
+        expect(screen.getByTestId("event-detail-content")).toBeTruthy();
       });
-      expect(screen.queryByTestId("event-detail-content")).toBeNull();
-      expect(screen.getByTestId("event-detail-gated-placeholder")).toBeTruthy();
-
-      // OG description includes "21+ · Enjoy responsibly" and ends with "21+ only.", and og:image uses /og-21-plus.png
-      await waitFor(() => {
-        const ogDesc = document.head
-          .querySelector('meta[property="og:description"]')
-          ?.getAttribute("content");
-        const ogImg = document.head
-          .querySelector('meta[property="og:image"]')
-          ?.getAttribute("content");
-        expect(ogDesc).toContain("21+ · Enjoy responsibly");
-        expect(ogDesc).toMatch(/21\+ only\.$/);
-        expect(ogImg).toMatch(/\/og-21-plus\.png$/);
-      });
-
-      // Unmounting / navigating away while gated cleanly removes inert and restores title/meta
-      unmount();
-      expect(appRoot.hasAttribute("inert")).toBe(false);
       expect(document.getElementById("age-gate")).toBeNull();
+      expect(appRoot.hasAttribute("inert")).toBe(false);
+      expect(screen.queryByTestId("event-detail-gated-placeholder")).toBeNull();
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
+        /Synthetic 21\+ Evening Tasting/i,
+      );
+      expect(screen.getByText("Adults 21 and over · Enjoy responsibly")).toBeTruthy();
+      expect(document.head.querySelector('meta[property="og:image"]')).toBeNull();
+      expect(document.title).toBe("Synthetic 21+ Evening Tasting · Ambros Inc.");
+
+      unmount();
       expect(document.title).toBe(previousTitle);
       expect(document.head.querySelector('meta[property="og:description"]')).toBeNull();
-      expect(document.head.querySelector('meta[property="og:image"]')).toBeNull();
-
-      // Re-mount into a fresh #app root and submit a valid 21+ DOB through the shared #age-gate form
-      appRoot.remove();
-      const secondAppRoot = document.createElement("div");
-      secondAppRoot.id = "app";
-      document.body.appendChild(secondAppRoot);
-
-      try {
-        render(
-          <MemoryRouter initialEntries={["/events/synthetic-gated-tasting"]}>
-            <AmbrosAppRoutes skipRemoteFetch initialEventDetail={FIXTURE_GATED_EVENT_DETAIL} />
-          </MemoryRouter>,
-          { container: secondAppRoot },
-        );
-
-        await waitFor(() => {
-          expect(document.getElementById("age-gate")).toBeTruthy();
-          expect(secondAppRoot.hasAttribute("inert")).toBe(true);
-        });
-
-        const monthInput = document.getElementById("ag-month") as HTMLInputElement;
-        const dayInput = document.getElementById("ag-day") as HTMLInputElement;
-        const yearInput = document.getElementById("ag-year") as HTMLInputElement;
-        const form = document.getElementById("ag-form") as HTMLFormElement;
-
-        fireEvent.input(monthInput, { target: { value: "05" } });
-        fireEvent.input(dayInput, { target: { value: "15" } });
-        fireEvent.input(yearInput, { target: { value: "1990" } });
-        fireEvent.submit(form);
-
-        await waitFor(() => {
-          expect(screen.getByTestId("event-detail-content")).toBeTruthy();
-          expect(secondAppRoot.hasAttribute("inert")).toBe(false);
-        });
-        expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
-          /Synthetic 21\+ Evening Tasting/i,
-        );
-      } finally {
-        cleanup();
-        secondAppRoot.remove();
-      }
     } finally {
       cleanup();
       appRoot.remove();
     }
   });
 
-  it("injects safe non-leaking OG metadata in Netlify og-meta edge function (zero og:image on /brands/tobacco, neutral /og-21-plus.png on /events/* and /brands/*, and passes through non-2xx responses)", async () => {
+  it("injects neutral OG metadata in the Netlify og-meta edge function (statutory text and zero og:image on /brands/tobacco, neutral no-image cards on /events/* and /brands/*, and passes through non-2xx responses)", async () => {
     const baseHtml =
       '<!doctype html><html><head><title>Ambros</title><meta property="og:image" content="https://example.invalid/old.jpg" /></head><body><div id="app"></div></body></html>';
     const origin = "https://ambros.shimizu-technology.com";
 
-    const tobaccoMeta = resolveOgMetaForPath("/brands/tobacco", origin);
+    const tobaccoMeta = resolveOgMetaForPath("/brands/tobacco");
     expect(tobaccoMeta).not.toBeNull();
     expect(tobaccoMeta!.title).toContain("Tobacco Division");
     expect(tobaccoMeta!.description).toContain("11 GCA Ch. 6");
@@ -985,23 +949,22 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(tobaccoHtml).not.toContain('name="twitter:image"');
     expect(tobaccoHtml).toContain("11 GCA Ch. 6");
 
-    const eventMeta = resolveOgMetaForPath("/events/any-event-slug", origin);
+    const eventMeta = resolveOgMetaForPath("/events/any-event-slug");
     expect(eventMeta).not.toBeNull();
-    expect(eventMeta!.title).toContain("21+ · Enjoy Responsibly");
-    expect(eventMeta!.description).toMatch(/21\+ only\.$/);
-    expect(eventMeta!.image).toBe("https://ambros.shimizu-technology.com/og-21-plus.png");
+    expect(eventMeta!.title).toBe("Events · Ambros Inc.");
+    expect(eventMeta!.image).toBeNull();
 
     const eventHtml = injectOgMetaIntoHtml(baseHtml, eventMeta!);
-    expect(eventHtml).toContain(
-      '<meta property="og:image" content="https://ambros.shimizu-technology.com/og-21-plus.png" />',
-    );
+    expect(eventHtml).not.toContain('property="og:image"');
+    expect(eventHtml).not.toContain("21+");
 
-    const brandMeta = resolveOgMetaForPath("/brands/island-lager", origin);
+    const brandMeta = resolveOgMetaForPath("/brands/island-lager");
     expect(brandMeta).not.toBeNull();
-    expect(brandMeta!.image).toBe("https://ambros.shimizu-technology.com/og-21-plus.png");
-    expect(brandMeta!.description).toMatch(/21\+ only\.$/);
+    expect(brandMeta!.title).toBe("Our brands · Ambros Inc.");
+    expect(brandMeta!.image).toBeNull();
+    expect(brandMeta!.description).not.toContain("21+");
 
-    expect(resolveOgMetaForPath("/careers", origin)).toBeNull();
+    expect(resolveOgMetaForPath("/careers")).toBeNull();
 
     // Non-2xx responses (304 Not Modified, 404 Not Found) pass through untouched without throwing
     const notModifiedResponse = new Response(null, {
@@ -1798,7 +1761,7 @@ describe("apps/ambros flagship shell & routes", () => {
       expect(replaceSpy).toHaveBeenCalledTimes(1);
       expect(replaceSpy).toHaveBeenCalledWith("https://current.shimizu-technology.com");
 
-      const fallbackLink = screen.getByRole("link", { name: /Open Current Guam \(21\+\)/i });
+      const fallbackLink = screen.getByRole("link", { name: /^Open Current Guam$/i });
       expect(fallbackLink.getAttribute("href")).toBe("https://current.shimizu-technology.com");
       expect(fallbackLink.getAttribute("target")).toBe("_blank");
     } finally {

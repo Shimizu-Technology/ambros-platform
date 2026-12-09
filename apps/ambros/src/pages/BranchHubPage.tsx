@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,7 +13,6 @@ import {
   Megaphone,
   Package,
   Phone,
-  ShieldCheck,
 } from "lucide-react";
 import { fetchPublicBrands, isPlaceholderBrandSummary, type PublicBrandItem } from "../lib/brands";
 import { INQUIRY_DOORS } from "../lib/inquiries";
@@ -33,16 +32,11 @@ import {
   type HoursRow,
   type PublicBranch,
 } from "../lib/oceania";
-import { DEFAULT_SITE_SETTINGS, type PublicSiteSettings } from "../lib/siteSettings";
+import type { PublicSiteSettings } from "../lib/siteSettings";
 import { ArchivalMediaFrame, inferMediaFraming } from "../components/ArchivalMediaFrame";
 import { usePageTitle } from "../lib/pageTitle";
-import { useAgeGate } from "../lib/useAgeGate";
 import { ChipRow } from "../components/ChipRow";
 import { AmbrosCrestMark } from "../components/BrandMarks";
-
-const BRANCH_HUB_LOCKOUT_LINKS = [
-  { label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" },
-];
 
 /** Plain place names for the hub kicker (never an IANA time zone ID). */
 const HUB_PLACE_LABELS: Record<string, string> = {
@@ -53,6 +47,7 @@ const HUB_PLACE_LABELS: Record<string, string> = {
 };
 
 interface BranchHubPageProps {
+  /** Kept for a uniform page signature; the hub needs no site copy since p1.17. */
   siteSettings?: PublicSiteSettings;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
@@ -101,14 +96,12 @@ function ScheduleSection({ title, rows }: { title: string; rows: HoursRow[] }) {
 }
 
 export function BranchHubPage({
-  siteSettings = DEFAULT_SITE_SETTINGS,
   apiBaseUrl,
   skipRemoteFetch = false,
   initialBranch,
   initialBrands,
   initialJobs,
 }: BranchHubPageProps) {
-  const navigate = useNavigate();
   const { slug = "" } = useParams<{ slug: string }>();
   const normalizedSlug = slug.trim().toLowerCase();
 
@@ -138,24 +131,6 @@ export function BranchHubPage({
   const [brandsLoading, setBrandsLoading] = useState(!initialBrands && !skipRemoteFetch);
   const [brandsError, setBrandsError] = useState<string | null>(null);
   const [brandsAttempt, setBrandsAttempt] = useState(0);
-
-  const [pendingGateBrandSlug, setPendingGateBrandSlug] = useState<string | null>(null);
-  const { ageGateState } = useAgeGate({
-    active: pendingGateBrandSlug !== null,
-    copyVersion: siteSettings.age_gate_copy_version,
-    subtitle: "You must be 21 or older to view regulated alcohol brands.",
-    lockoutLinks: BRANCH_HUB_LOCKOUT_LINKS,
-    onPassed: () => {
-      if (pendingGateBrandSlug) {
-        const targetSlug = pendingGateBrandSlug;
-        setPendingGateBrandSlug(null);
-        navigate(`/brands/${targetSlug}`);
-      }
-    },
-    onLocked: () => {
-      setPendingGateBrandSlug(null);
-    },
-  });
 
   useEffect(() => {
     if (initialBrands) {
@@ -700,42 +675,6 @@ export function BranchHubPage({
             ) : (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {territoryBrands.map((brand) => {
-                  const isGatedUnverified = brand.age_gate_21 && ageGateState !== "ok";
-                  if (isGatedUnverified) {
-                    return (
-                      <div
-                        key={brand.slug ?? brand.id}
-                        data-testid={`branch-brand-gated-${brand.slug ?? brand.id}`}
-                        className="flex flex-col justify-between rounded-[10px] border border-ink/20 bg-paper-2 p-4 space-y-3"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-ink-2">
-                              {brand.category_name}
-                            </span>
-                            <span className="ambros-display inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[10.5px] font-semibold uppercase text-white">
-                              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                              <span>21+</span>
-                            </span>
-                          </div>
-                          <p className="ambros-display m-0 text-[18px] font-bold uppercase text-ink">
-                            {brand.name}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (brand.slug) setPendingGateBrandSlug(brand.slug);
-                          }}
-                          className="ambros-btn ambros-btn--line h-[38px] w-full justify-between px-3 text-[13px]"
-                        >
-                          <span>21+ — Verify age to view</span>
-                          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        </button>
-                      </div>
-                    );
-                  }
-
                   return (
                     <Link
                       key={brand.slug ?? brand.id}

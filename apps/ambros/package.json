@@ -11,7 +11,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ambros/age-gate": "workspace:*",
     "@ambros/ui-tokens": "workspace:*",
     "@fontsource/oswald": "^5.3.1",
     "@fontsource-variable/fraunces": "5.3.0",

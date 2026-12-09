@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowRight, Calendar, HeartHandshake, MapPin, ShieldCheck } from "lucide-react";
+import { ArrowRight, Calendar, HeartHandshake, MapPin } from "lucide-react";
 import {
   DEFAULT_COMMUNITY_INITIATIVES,
   fetchPublicCommunityInitiatives,
@@ -19,7 +19,7 @@ const FILTER_CHIPS: ReadonlyArray<{ id: EventsFilter; label: string }> = [
   { id: "all", label: "All" },
   { id: "community", label: "Community" },
   { id: "signature", label: "Signature events" },
-  { id: "21-plus", label: "21+ events" },
+  { id: "21-plus", label: "Adults 21 and over" },
 ];
 
 function parseFilterParam(raw: string | null): EventsFilter {
@@ -167,8 +167,7 @@ export function EventsPage({
             Events across our islands.
           </h1>
           <p className="mt-4 max-w-[58ch] text-[16.5px] leading-[1.55] text-ink-2">
-            Community impact programs, island tournaments, and signature gatherings. Events marked
-            21+ require age verification before viewing details.
+            Community impact programs, island tournaments, and signature gatherings.
           </p>
         </div>
       </section>
@@ -273,7 +272,7 @@ export function EventsPage({
                       className="ambros-display m-0 text-[clamp(1.6rem,3vw,2.4rem)] font-bold uppercase leading-none text-ink"
                     >
                       {activeFilter === "21-plus"
-                        ? "21+ events"
+                        ? "Events for adults 21 and over"
                         : activeFilter === "signature"
                           ? "Open signature events"
                           : "Signature events"}
@@ -285,8 +284,8 @@ export function EventsPage({
 
                   <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
                     {visibleEvents.map((event) => (
-                      // One card layout for every event: date, tag, title and details as text.
-                      // Photos live on the event page, and 21+ cards never carry any imagery.
+                      // One card layout for every event: date, who may attend, title and details
+                      // as text. Photos live on the event page. No age gate (spec v8 §4.0).
                       <article
                         key={event.slug}
                         data-testid={`event-card-${event.slug}`}
@@ -304,32 +303,24 @@ export function EventsPage({
                                 )}
                               </span>
                             </span>
-                            {event.age_gate_21 ? (
-                              <span
-                                data-testid={`event-badge-21-${event.slug}`}
-                                className="ambros-display inline-flex items-center gap-1 rounded-full bg-ink px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.1em] text-white"
-                              >
-                                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>21+</span>
-                              </span>
-                            ) : (
-                              <span className="ambros-display inline-flex items-center rounded-full bg-paper-2 px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.1em] text-ink">
-                                All ages
-                              </span>
-                            )}
+                            <span
+                              data-testid={`event-eligibility-${event.slug}`}
+                              className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.1em] text-ink-2"
+                            >
+                              {event.age_gate_21 ? "Adults 21 and over" : "All ages"}
+                            </span>
                           </div>
 
                           <h3 className="h3">{event.title}</h3>
 
-                          {/* For 21+ events on open pages, render ONLY title, date/time, and 21+ badge */}
-                          {!event.age_gate_21 && event.venue ? (
+                          {event.venue ? (
                             <p className="m-0 inline-flex items-center gap-1.5 text-[14px] text-ink-2">
                               <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
                               <span>{event.venue}</span>
                             </p>
                           ) : null}
 
-                          {!event.age_gate_21 && event.summary ? (
+                          {event.summary ? (
                             <p className="m-0 text-[15px] leading-[1.55] text-ink-2">
                               {event.summary}
                             </p>
@@ -340,11 +331,7 @@ export function EventsPage({
                               to={`/events/${event.slug}`}
                               className="ambros-btn ambros-btn--line w-full"
                             >
-                              <span>
-                                {event.age_gate_21
-                                  ? "Verify 21+ to view details"
-                                  : "View event details"}
-                              </span>
+                              <span>View event details</span>
                               <ArrowRight className="h-4 w-4" aria-hidden="true" />
                             </Link>
                           </div>

@@ -21,7 +21,7 @@ const SAMPLE_CATEGORIES: AdminBrandCategory[] = [
     id: 1,
     slug: "beer",
     name: "Beer & Malt Beverages",
-    description: "Regulated 21+ beer division.",
+    description: "Beer division.",
     regulated_category: true,
     sort_order: 10,
     active: true,
@@ -38,7 +38,7 @@ const SAMPLE_CATEGORIES: AdminBrandCategory[] = [
   {
     id: 6,
     slug: "tobacco",
-    name: "Tobacco (Corporate 21+)",
+    name: "Tobacco (Corporate)",
     description: "Corporate text-only directory.",
     regulated_category: true,
     sort_order: 60,
@@ -59,7 +59,6 @@ const SAMPLE_BRANDS: AdminBrand[] = [
     brand_family_id: "synthetic-lager",
     summary: "Zero alcohol line extension.",
     tasting_notes: null,
-    age_gate_21: true,
     is_tobacco_corporate_only: false,
     logo_media_asset_id: null,
     logo_media: null,
@@ -89,7 +88,6 @@ const SAMPLE_BRANDS: AdminBrand[] = [
     brand_family_id: "synthetic-lager",
     summary: "Synthetic beer fixture.",
     tasting_notes: null,
-    age_gate_21: true,
     is_tobacco_corporate_only: false,
     logo_media_asset_id: null,
     logo_media: null,
@@ -124,9 +122,23 @@ const SAMPLE_MEDIA: AdminMediaAsset[] = [
     created_at: "2026-12-09T00:00:00Z",
     updated_at: "2026-12-09T00:00:00Z",
   },
+  {
+    id: 51,
+    object_key: "brands/synthetic-lager-bottle.jpg",
+    public_url: "https://media.shimizu-technology.com/brands/synthetic-lager-bottle.jpg",
+    url: "https://media.shimizu-technology.com/brands/synthetic-lager-bottle.jpg",
+    alt_text: "Synthetic Lager Bottle",
+    license_status: "licensed",
+    depicts_alcohol_or_tobacco: true,
+    needs_supplier_clearance: false,
+    usage_scope: "gated_alcohol",
+    serveable_in_current_mode: true,
+    created_at: "2026-12-09T00:00:00Z",
+    updated_at: "2026-12-09T00:00:00Z",
+  },
 ];
 
-function buildMockApi(options: { canOverrideAgeGate?: boolean } = {}): AdminApiClient {
+function buildMockApi(): AdminApiClient {
   const response: AdminBrandsResponse = {
     brands: SAMPLE_BRANDS,
     brand_categories: SAMPLE_CATEGORIES,
@@ -147,7 +159,6 @@ function buildMockApi(options: { canOverrideAgeGate?: boolean } = {}): AdminApiC
       },
     ],
     service_markets: [{ id: 1, slug: "fsm-yap", name: "Yap", region_group: "fsm" }],
-    can_override_age_gate: options.canOverrideAgeGate ?? true,
     guam_date: "2026-12-09",
   };
 
@@ -171,12 +182,14 @@ function buildMockApi(options: { canOverrideAgeGate?: boolean } = {}): AdminApiC
 
 describe("BrandsView Staff Admin CRUD & Compliance", () => {
   it("renders single-row division filter chips (UI-01), persists URL params (UX-05), supports inline edit below the edited row (UI-07), and inline delete without window.confirm", async () => {
-    const api = buildMockApi({ canOverrideAgeGate: true });
+    const api = buildMockApi();
     render(<BrandsView api={api} />);
 
     await waitFor(() => {
       expect(screen.getByTestId("admin-brand-row-synthetic-na-beer-01")).toBeTruthy();
     });
+    // Spec v8 §4.0: no 21+ toggle, lock or badge anywhere in the brand admin.
+    expect(screen.getByTestId("admin-brands-view").textContent).not.toMatch(/21\+/);
 
     // Single-row scroll chips (UI-01)
     const scrollRow = document.querySelector("[data-scroll-row]");
@@ -195,27 +208,22 @@ describe("BrandsView Staff Admin CRUD & Compliance", () => {
     const inlineForm = within(naRow).getByTestId("inline-edit-brand-form-10");
     expect(inlineForm).toBeTruthy();
 
-    // Super Admin unlocking Non-Alcoholic brand reveals required Audit Reason field and sends it
-    const unlockCheckbox = within(inlineForm).getByLabelText(/Unlock 21\+ gate/i);
-    fireEvent.click(unlockCheckbox);
-
-    const reasonInput = within(inlineForm).getByPlaceholderText(/Confirmed standalone iced tea/i);
-    fireEvent.change(reasonInput, {
-      target: { value: "Verified standalone non-alcoholic tea with zero alcohol branding" },
+    expect(within(inlineForm).queryByTestId("brand-age-gate-controls")).toBeNull();
+    expect(within(inlineForm).queryByLabelText(/Unlock 21\+ gate/i)).toBeNull();
+    fireEvent.change(within(inlineForm).getByLabelText(/Summary/i), {
+      target: { value: "Synthetic zero-alcohol malt." },
     });
-
     fireEvent.click(within(inlineForm).getByRole("button", { name: /Save Changes/i }));
 
     await waitFor(() => {
       expect(api.updateBrand).toHaveBeenCalledWith(
         10,
-        expect.objectContaining({
-          age_gate_21: false,
-          age_gate_override_reason:
-            "Verified standalone non-alcoholic tea with zero alcohol branding",
-        }),
+        expect.objectContaining({ summary: "Synthetic zero-alcohol malt." }),
       );
     });
+    const sent = (api.updateBrand as ReturnType<typeof vi.fn>).mock.calls[0]![1];
+    expect(sent).not.toHaveProperty("age_gate_21");
+    expect(sent).not.toHaveProperty("age_gate_override_reason");
 
     // Inline delete confirmation (no window.confirm)
     fireEvent.click(within(naRow).getByRole("button", { name: "Delete" }));
@@ -228,8 +236,8 @@ describe("BrandsView Staff Admin CRUD & Compliance", () => {
     });
   });
 
-  it("hides/disables media pickers for Tobacco division and disables NA 21+ unlock for marketing role", async () => {
-    const api = buildMockApi({ canOverrideAgeGate: false });
+  it("offers alcohol imagery only on beer, wine and liquor brands and hides media pickers for Tobacco", async () => {
+    const api = buildMockApi();
     render(<BrandsView api={api} />);
 
     await waitFor(() => {
@@ -239,13 +247,24 @@ describe("BrandsView Staff Admin CRUD & Compliance", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add Brand/i }));
     const form = screen.getByTestId("create-brand-form");
 
-    // Default division is Non-Alcoholic; marketing cannot uncheck 21+ gate
-    const unlockCheckbox = within(form).getByLabelText(/Unlock 21\+ gate/i) as HTMLInputElement;
-    expect(unlockCheckbox.disabled).toBe(true);
+    const divisionSelect = within(form).getByLabelText("Division");
+    const logoOptions = () =>
+      Array.from(
+        (within(form).getByLabelText("Logo Media Asset") as HTMLSelectElement).options,
+      ).map((option) => option.textContent);
+
+    // Non-alcohol division: open media only.
+    fireEvent.change(divisionSelect, { target: { value: "4" } });
     expect(within(form).getByTestId("brand-media-pickers")).toBeTruthy();
+    expect(logoOptions()).toContain("Synthetic Open Tea Logo (open_corporate)");
+    expect(logoOptions()).not.toContain("Synthetic Lager Bottle (gated_alcohol)");
+
+    // Beer division: alcohol brand imagery is offered too.
+    fireEvent.change(divisionSelect, { target: { value: "1" } });
+    expect(logoOptions()).toContain("Synthetic Lager Bottle (gated_alcohol)");
+    expect(within(form).getByTestId("brand-media-rule").textContent).toContain("gated_alcohol");
 
     // Switching to Tobacco hides media pickers and displays statutory 21 CFR / 11 GCA Ch. 6 notice
-    const divisionSelect = within(form).getByLabelText("Division");
     fireEvent.change(divisionSelect, { target: { value: "6" } });
 
     expect(within(form).queryByTestId("brand-media-pickers")).toBeNull();

@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRight, Search, Sparkles, X } from "lucide-react";
+import { Search, Sparkles, X } from "lucide-react";
 import {
-  REGULATED_DIVISION_SLUGS,
   fetchPublicBrandCategories,
   fetchPublicBrands,
   isBrandDivisionSlug,
@@ -13,37 +12,27 @@ import {
 } from "../lib/brands";
 import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicServiceMarket } from "../lib/oceania";
 import type { PublicSiteSettings } from "../lib/siteSettings";
-import { useAgeGate } from "../lib/useAgeGate";
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
 import { usePageTitle } from "../lib/pageTitle";
-import { DIVISION_LOCKOUT_LINKS as DIRECTORY_LOCKOUT_LINKS } from "../lib/ageGateLinks";
-
-const TERRITORY_LABELS: Record<string, string> = {
-  "guam-hq": "Guam",
-  "saipan-marpac": "Saipan",
-  "palau-shimbros": "Palau",
-  "american-samoa-sopac": "American Samoa",
-};
 
 /**
- * Card badges as one line of plain middle-dot text ("21+ · New arrival"). It never wraps:
- * on a very narrow card the line ends in an ellipsis instead.
+ * Card badge as one line of plain text ("New arrival"). It never wraps: on a very narrow
+ * card the line ends in an ellipsis instead.
  */
-function CardBadges({ ageGated, isNew }: { ageGated: boolean; isNew: boolean }) {
-  if (!ageGated && !isNew) return null;
+function CardBadges({ isNew }: { isNew: boolean }) {
+  if (!isNew) return null;
   return (
     <span className="card-badges" data-testid="brand-card-badges">
-      {ageGated ? <span className="card-badge-21">21+</span> : null}
-      {ageGated && isNew ? <span aria-hidden="true"> · </span> : null}
-      {isNew ? <span className="card-badge-new">New arrival</span> : null}
+      <span className="card-badge-new">New arrival</span>
     </span>
   );
 }
 
 export interface BrandsDirectoryPageProps {
-  siteSettings: PublicSiteSettings;
+  /** Kept for a uniform page signature; the directory needs no site copy since p1.17. */
+  siteSettings?: PublicSiteSettings;
   fixedCategory?: BrandDivisionSlug | null;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
@@ -52,8 +41,12 @@ export interface BrandsDirectoryPageProps {
   initialContactDesks?: PublicContactDesk[];
 }
 
+/**
+ * Spec v8 §4.0: the Ambros site has no age gate. Every division, including beer, wine and
+ * liquor, is an ordinary open directory with logos and detail pages. Tobacco alone stays a
+ * text-only corporate list on /brands/tobacco and never appears in search.
+ */
 export function BrandsDirectoryPage({
-  siteSettings,
   fixedCategory = null,
   apiBaseUrl,
   skipRemoteFetch = false,
@@ -100,8 +93,6 @@ export function BrandsDirectoryPage({
     setSearchDraft(urlQuery);
   }, [urlQuery]);
 
-  const [pendingGateBrandSlug, setPendingGateBrandSlug] = useState<string | null>(null);
-
   const [categories, setCategories] = useState<PublicBrandCategory[]>(initialCategories ?? []);
   const [categoriesLoading, setCategoriesLoading] = useState(
     !initialCategories && !skipRemoteFetch,
@@ -113,28 +104,6 @@ export function BrandsDirectoryPage({
   const [brandsLoading, setBrandsLoading] = useState(!initialBrands && !skipRemoteFetch);
   const [brandsError, setBrandsError] = useState<string | null>(null);
   const [brandsAttempt, setBrandsAttempt] = useState(0);
-
-  // If user landed directly on a regulated division page (/brands/beer, /brands/wine, /brands/liquor),
-  // gate the division view behind #age-gate + inert until verified.
-  const isRegulatedDivisionRoute =
-    fixedCategory !== null && REGULATED_DIVISION_SLUGS.has(fixedCategory);
-  const { ageGateState, readCurrentCookieState } = useAgeGate({
-    active: isRegulatedDivisionRoute || pendingGateBrandSlug !== null,
-    copyVersion: siteSettings.age_gate_copy_version,
-    subtitle: "You must be 21 or older to view regulated alcohol brands.",
-    lockoutLinks: DIRECTORY_LOCKOUT_LINKS,
-    onPassed: () => {
-      if (pendingGateBrandSlug) {
-        const targetSlug = pendingGateBrandSlug;
-        setPendingGateBrandSlug(null);
-        navigate(`/brands/${targetSlug}`);
-      }
-    },
-    onLocked: () => {
-      setPendingGateBrandSlug(null);
-    },
-  });
-  const needsDivisionGate = isRegulatedDivisionRoute && ageGateState !== "ok";
 
   // Load 7 divisions from API (zero hardcoded fallback arrays)
   useEffect(() => {
@@ -283,15 +252,6 @@ export function BrandsDirectoryPage({
     }
   }
 
-  function handleGatedBrandTap(brand: PublicBrandItem) {
-    if (!brand.slug) return;
-    if (readCurrentCookieState() === "ok") {
-      navigate(`/brands/${brand.slug}`);
-      return;
-    }
-    setPendingGateBrandSlug(brand.slug);
-  }
-
   // Defense-in-depth client filter (also handles initialBrands in unit tests cleanly):
   // NEVER show tobacco in open search/directory; apply local filtering when initialBrands provided.
   const displayedBrands = useMemo(() => {
@@ -317,7 +277,7 @@ export function BrandsDirectoryPage({
           brand.name,
           brand.supplier_name ?? "",
           brand.brand_family_id ?? "",
-          !brand.age_gate_21 ? (brand.summary ?? "") : "",
+          brand.summary ?? "",
         ];
         if (!haystacks.some((h) => h.toLowerCase().includes(normalizedQuery))) {
           return false;
@@ -341,68 +301,17 @@ export function BrandsDirectoryPage({
     activeMarketId !== null ||
     onlyNewArrivals;
 
-  if (needsDivisionGate) {
-    return (
-      <section
-        data-testid="division-gated-placeholder"
-        aria-label="Age verification required"
-        className="wrap py-20 text-center"
-      >
-        <p className="kicker">{siteSettings.responsible_drinking_notice}</p>
-        <p className="mt-3 mb-0 text-[17px] text-ink-2">
-          Verify your date of birth to browse this 21+ division.
-        </p>
-        {/* No desk links here: the gate makes #app inert, so they could not be used. The
-            gate's own links (and the open adult-division doors) lead to the desk directory. */}
-      </section>
-    );
-  }
-
   const isBrowseAll = !hasAnyFilter && !fixedCategory;
-  const openCategories = categories.filter((cat) => !cat.regulated_category);
-  const regulatedCategories = categories.filter((cat) => cat.regulated_category);
-  const regulatedBrandTotal = regulatedCategories.reduce((sum, cat) => sum + cat.brand_count, 0);
+  // Tobacco is a text-only corporate list on its own page, never a logo grid.
+  const tobaccoCategory = categories.find((cat) => cat.slug === "tobacco") ?? null;
+  const browseCategories = categories.filter((cat) => cat.slug !== "tobacco");
   // Unfiltered browsing with nothing to show falls through to the empty state below.
   const hasBrowseContent =
-    regulatedCategories.length > 0 ||
-    openCategories.some((cat) => displayedBrands.some((b) => b.category_slug === cat.slug));
+    tobaccoCategory !== null ||
+    browseCategories.some((cat) => displayedBrands.some((b) => b.category_slug === cat.slug));
 
   const renderBrandCard = (brand: PublicBrandItem) => {
-    const isGatedUnverified = brand.age_gate_21 && ageGateState !== "ok";
-
-    if (isGatedUnverified) {
-      // Q5 invariant: text-only "21+ — Verify age to view" row with ZERO <img> tags.
-      // Opens #age-gate in place ONLY on explicit tap/click.
-      return (
-        <li key={brand.slug ?? brand.id}>
-          <article
-            data-testid={`brand-card-gated-${brand.slug ?? brand.id}`}
-            className="card gated-card h-full"
-          >
-            <div className="grid gap-2">
-              <CardBadges ageGated isNew={brand.is_new_arrival} />
-              <h3 className="h3">{brand.name}</h3>
-              <p className="label m-0">{brand.category_name}</p>
-              {brand.territory_slugs.length > 0 && (
-                <p className="logo-territories m-0">
-                  {brand.territory_slugs.map((t) => TERRITORY_LABELS[t] ?? t).join(" · ")}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => handleGatedBrandTap(brand)}
-              className="btn btn-secondary w-full justify-between text-[15px]"
-            >
-              <span>21+ — Verify age to view</span>
-              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-            </button>
-          </article>
-        </li>
-      );
-    }
-
-    const logoUrl = !brand.age_gate_21 ? (brand.logo_media?.url ?? null) : null;
+    const logoUrl = brand.logo_media?.url ?? null;
     const body = (
       <>
         <span className="logo-img">
@@ -424,9 +333,7 @@ export function BrandsDirectoryPage({
               {brand.summary}
             </span>
           ) : null}
-          {(brand.is_new_arrival || brand.age_gate_21) && (
-            <CardBadges ageGated={brand.age_gate_21} isNew={brand.is_new_arrival} />
-          )}
+          <CardBadges isNew={brand.is_new_arrival} />
         </span>
       </>
     );
@@ -468,7 +375,7 @@ export function BrandsDirectoryPage({
         </h1>
         <p className="lede">
           {fixedCategoryMeta?.description ||
-            "97 brands across seven divisions: the household names Ambros carries for Guam and the islands. Beer, wine, liquor and tobacco brands stay text-only until you confirm you are 21 or over."}
+            "97 brands across seven divisions: the household names Ambros carries for Guam and the islands."}
         </p>
       </div>
 
@@ -530,11 +437,7 @@ export function BrandsDirectoryPage({
                 onClick={() => updateFilters({ category: cat.slug })}
               >
                 <span>{cat.name}</span>
-                {cat.regulated_category ? (
-                  <span className="tag21">21+</span>
-                ) : (
-                  <span className="n">{cat.brand_count}</span>
-                )}
+                <span className="n">{cat.brand_count}</span>
               </button>
             ))}
           </ChipRow>
@@ -649,7 +552,7 @@ export function BrandsDirectoryPage({
           </div>
         ) : isBrowseAll && hasBrowseContent ? (
           <>
-            {openCategories.map((cat) => {
+            {browseCategories.map((cat) => {
               const inDivision = displayedBrands.filter((b) => b.category_slug === cat.slug);
               if (inDivision.length === 0) return null;
               return (
@@ -677,49 +580,30 @@ export function BrandsDirectoryPage({
               );
             })}
 
-            {regulatedCategories.length > 0 ? (
-              <section aria-labelledby="division-adult" data-testid="adult-division-doors">
+            {tobaccoCategory ? (
+              <section aria-labelledby="division-tobacco" data-testid="tobacco-division-door">
                 <div className="b-div-head">
-                  <h2 className="h3" id="division-adult">
-                    For adults 21 and over
+                  <h2 className="h3" id="division-tobacco">
+                    {tobaccoCategory.name}
                   </h2>
                   <span className="num">
-                    {regulatedBrandTotal} {regulatedBrandTotal === 1 ? "brand" : "brands"}
+                    {tobaccoCategory.brand_count}{" "}
+                    {tobaccoCategory.brand_count === 1 ? "listing" : "listings"}
                   </span>
                 </div>
-                <p className="b-note mt-3">
-                  Beer, wine, liquor and tobacco open behind a 21+ age check. No logos or photos of
-                  these brands appear on this page, and tobacco stays text-only.
-                </p>
-                <div className="doors21">
-                  {regulatedCategories.map((cat) => (
-                    <Link
-                      key={cat.slug}
-                      to={cat.slug === "tobacco" ? "/brands/tobacco" : `/brands/${cat.slug}`}
-                      className="card door21"
-                      data-testid={`division-tile-${cat.slug}`}
-                    >
-                      <span className="tag21">21+</span>
-                      <h3 className="h3">{cat.name}</h3>
-                      <p>
-                        {cat.brand_count} {cat.brand_count === 1 ? "listing" : "listings"}.{" "}
-                        {cat.slug === "tobacco"
-                          ? "Corporate manufacturer names only."
-                          : "Confirm you are 21 or over to browse."}
-                      </p>
-                      <span className="go">
-                        Verify age to view <span aria-hidden="true">→</span>
-                      </span>
-                    </Link>
-                  ))}
+                <div className="b-doors">
+                  <Link
+                    to="/brands/tobacco"
+                    className="card b-door"
+                    data-testid="division-tile-tobacco"
+                  >
+                    <h3 className="h3">Tobacco manufacturers</h3>
+                    <p>Corporate manufacturer names only, as plain text.</p>
+                    <span className="go">
+                      See the list <span aria-hidden="true">&rarr;</span>
+                    </span>
+                  </Link>
                 </div>
-                <DivisionDesks
-                  desks={deskState.desks}
-                  categorySlugs={regulatedCategories
-                    .map((cat) => cat.slug)
-                    .filter((slug) => slug !== "tobacco")}
-                  testId="division-desk-adult"
-                />
               </section>
             ) : null}
           </>

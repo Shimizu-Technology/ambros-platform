@@ -12,7 +12,8 @@ module Api
 
           brands = Brand.publicly_visible.includes(:brand_category, :logo_media_asset, :hero_media_asset)
 
-          # Q5 & 21 CFR compliance: tobacco NEVER appears in search results/suggestions when `q` is present.
+          # 21 CFR 1140 / Guam 11 GCA Ch. 6: tobacco never appears in search results or
+          # suggestions when `q` is present (spec v8 §4.0 keeps this without any age gate).
           if query.present?
             brands = brands.non_tobacco.where.not(brand_categories: { slug: "tobacco" })
           elsif category_slug != "tobacco" && !include_tobacco
@@ -38,10 +39,8 @@ module Api
               "brands.name ILIKE :pat " \
               "OR COALESCE(brands.supplier_name, '') ILIKE :pat " \
               "OR COALESCE(brands.brand_family_id, '') ILIKE :pat " \
-              "OR (brands.age_gate_21 = false AND brand_categories.regulated_category = false " \
-              "AND brand_categories.slug NOT IN (:regulated_slugs) AND COALESCE(brands.summary, '') ILIKE :pat)",
-              pat: pattern,
-              regulated_slugs: BrandCategory::REGULATED_SLUGS
+              "OR COALESCE(brands.summary, '') ILIKE :pat",
+              pat: pattern
             )
           end
 
@@ -107,8 +106,11 @@ module Api
 
         private
 
+        # Spec v8 §4.0: the Ambros site has no age gate, so every non-tobacco brand is an
+        # ordinary open listing. Logos and hero images come from the one brand-page media
+        # rule (Brand#logo_page_payload / MediaAsset#brand_page_refusal_reasons).
         def serialize_public_list_item(brand, guam_today)
-          if brand.is_tobacco_corporate_only? || brand.tobacco_category?
+          if brand.tobacco_listing?
             corporate_name = brand.supplier_name.presence || brand.name
             return {
               id: brand.id,
@@ -118,31 +120,11 @@ module Api
               supplier_name: corporate_name,
               category_slug: brand.brand_category.slug,
               category_name: brand.brand_category.name,
-              age_gate_21: true,
               is_tobacco_corporate_only: true,
               statutory_notice: Brand::TOBACCO_STATUTORY_NOTICE,
               is_new_arrival: false,
               territory_slugs: brand.territory_slugs || [],
               service_market_ids: brand.service_market_ids || [],
-              featured: brand.featured,
-              sort_order: brand.sort_order
-            }
-          end
-
-          if brand.effective_age_gate_21?
-            # Critical Q5 invariant: omit logo_media, hero_media, summary, tasting_notes,
-            # and external_url on open listing responses for any 21+ gated brand.
-            return {
-              id: brand.id,
-              slug: brand.slug,
-              name: brand.name,
-              category_slug: brand.brand_category.slug,
-              category_name: brand.brand_category.name,
-              age_gate_21: true,
-              is_tobacco_corporate_only: false,
-              territory_slugs: brand.territory_slugs || [],
-              service_market_ids: brand.service_market_ids || [],
-              is_new_arrival: brand.new_arrival?(today: guam_today),
               featured: brand.featured,
               sort_order: brand.sort_order
             }
@@ -158,10 +140,9 @@ module Api
             category_name: brand.brand_category.name,
             summary: brand.summary,
             tasting_notes: brand.tasting_notes,
-            age_gate_21: false,
             is_tobacco_corporate_only: false,
-            logo_media: brand.logo_media_asset&.public_payload(for_open_corporate: true),
-            hero_media: brand.hero_media_asset&.public_payload(for_open_corporate: true),
+            logo_media: brand.logo_page_payload,
+            hero_media: brand.hero_page_payload,
             new_until: brand.new_until&.iso8601,
             is_new_arrival: brand.new_arrival?(today: guam_today),
             territory_slugs: brand.territory_slugs || [],
@@ -173,7 +154,7 @@ module Api
         end
 
         def serialize_public_detail(brand, guam_today)
-          if brand.is_tobacco_corporate_only? || brand.tobacco_category?
+          if brand.tobacco_listing?
             corporate_name = brand.supplier_name.presence || brand.name
             return {
               id: brand.id,
@@ -183,7 +164,6 @@ module Api
               supplier_name: corporate_name,
               category_slug: brand.brand_category.slug,
               category_name: brand.brand_category.name,
-              age_gate_21: true,
               is_tobacco_corporate_only: true,
               statutory_notice: Brand::TOBACCO_STATUTORY_NOTICE,
               logo_media: nil,
@@ -201,8 +181,6 @@ module Api
             }
           end
 
-          effective_age_gate = brand.effective_age_gate_21?
-          for_open_corporate = !effective_age_gate
           {
             id: brand.id,
             slug: brand.slug,
@@ -213,10 +191,9 @@ module Api
             category_name: brand.brand_category.name,
             summary: brand.summary,
             tasting_notes: brand.tasting_notes,
-            age_gate_21: effective_age_gate,
             is_tobacco_corporate_only: false,
-            logo_media: brand.logo_media_asset&.public_payload(for_open_corporate: for_open_corporate),
-            hero_media: brand.hero_media_asset&.public_payload(for_open_corporate: for_open_corporate),
+            logo_media: brand.logo_page_payload,
+            hero_media: brand.hero_page_payload,
             new_until: brand.new_until&.iso8601,
             is_new_arrival: brand.new_arrival?(today: guam_today),
             territory_slugs: brand.territory_slugs || [],

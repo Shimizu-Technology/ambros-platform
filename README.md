@@ -8,7 +8,7 @@ Unified full-stack platform powering the **Ambros Inc.** Oceania corporate web e
 - `apps/ambros/` — Ambros Inc. Oceania corporate React + Vite + Tailwind app
 - `apps/current/` — Current Guam mobile-first events & rewards React + Vite + Tailwind PWA
 - `apps/admin/` — Staff administration portal (Clerk authentication + 5-role RBAC)
-- `packages/age-gate/` — Shared pre-hydration 21+ DOB age-gate module
+- `packages/age-gate/` — Shared pre-hydration 21+ DOB age-gate module, used by Current Guam (`apps/current`) only. The Ambros site has no age gate (spec v8 §4.0).
 - `packages/ui-tokens/` — Shared brand design tokens
 
 ## Preview Deployment Layout

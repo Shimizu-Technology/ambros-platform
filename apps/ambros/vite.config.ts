@@ -4,16 +4,14 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { AMBROS_AGE_GATE_CONFIG } from "@ambros/age-gate";
 import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin.mjs";
-import { createAgeGatePlugin } from "../../scripts/vite-age-gate-plugin.mjs";
+import { createCspPlugin } from "../../scripts/vite-csp-plugin.mjs";
 import {
   renderAppShellMain,
   renderPrerenderHero,
   resolvePrerenderHeroCopy,
   resolvePrerenderHeroPhoto,
 } from "./src/lib/heroPrerender";
-import { DIVISION_LOCKOUT_LINKS } from "./src/lib/ageGateLinks";
 
 const PREVIEW_MEDIA_BUCKET_PATTERN = /ambros-media-preview/i;
 const PRERENDER_HERO_MARKER = "<!--AMBROS_PRERENDER_HERO-->";
@@ -123,60 +121,10 @@ export default defineConfig(({ mode }) => {
       prerenderHeroPlugin(env, platformMode),
       tailwindcss(),
       createIndexabilityPlugin({ appName: "apps/ambros" }),
-      createAgeGatePlugin({
-        config: AMBROS_AGE_GATE_CONFIG,
-        gateIndexHtml: false,
-        gatedRoutes: [
-          {
-            path: "brands/beer",
-            title: "Beer & Malt Beverages · Ambros Inc.",
-            heading: "Beer & Malt Beverages",
-            body: "Ambros Inc. regulated 21+ domestic, imported, and craft malt beverage portfolio in Guam, Saipan, Palau and American Samoa.",
-            subtitle: "You must be 21 or older to view regulated alcohol brands.",
-            lockoutLinks: DIVISION_LOCKOUT_LINKS,
-            ogTitle: "Ambros Inc. · 21+ · Enjoy Responsibly",
-            ogDescription:
-              "21+ · Enjoy responsibly. Portfolio details intended for adults 21+ only.",
-            ogImage: "/og-21-plus.png",
-          },
-          {
-            path: "brands/wine",
-            title: "Wine & Champagne · Ambros Inc.",
-            heading: "Wine & Champagne",
-            body: "Ambros Inc. regulated 21+ table, sparkling, and estate wine portfolio in Guam, Saipan, Palau and American Samoa.",
-            subtitle: "You must be 21 or older to view regulated alcohol brands.",
-            lockoutLinks: DIVISION_LOCKOUT_LINKS,
-            ogTitle: "Ambros Inc. · 21+ · Enjoy Responsibly",
-            ogDescription:
-              "21+ · Enjoy responsibly. Portfolio details intended for adults 21+ only.",
-            ogImage: "/og-21-plus.png",
-          },
-          {
-            path: "brands/liquor",
-            title: "Spirits & Liquor · Ambros Inc.",
-            heading: "Spirits & Liquor",
-            body: "Ambros Inc. regulated 21+ distilled spirits and liqueurs portfolio in Guam, Saipan, Palau and American Samoa.",
-            subtitle: "You must be 21 or older to view regulated alcohol brands.",
-            lockoutLinks: DIVISION_LOCKOUT_LINKS,
-            ogTitle: "Ambros Inc. · 21+ · Enjoy Responsibly",
-            ogDescription:
-              "21+ · Enjoy responsibly. Portfolio details intended for adults 21+ only.",
-            ogImage: "/og-21-plus.png",
-          },
-          {
-            path: "brands/tobacco",
-            title: "Tobacco Division (Corporate 21+) · Ambros Inc.",
-            heading: "Tobacco Division",
-            body: "Tobacco and nicotine products are for adults 21+. Sale to anyone under 21 is prohibited in Guam (11 GCA Ch. 6).",
-            subtitle:
-              "You must be 21 or older to view Ambros Inc. corporate tobacco manufacturer listings.",
-            ogTitle: "Tobacco Division (Corporate 21+) · Ambros Inc.",
-            ogDescription:
-              "Tobacco and nicotine products are for adults 21+. Sale to anyone under 21 is prohibited in Guam (11 GCA Ch. 6). 21+ only.",
-            ogImage: null,
-          },
-        ],
-        cspExtraSources: {
+      // Spec v8 §4.0: no age gate on Ambros, so no gated route shells and no gate scripts.
+      // The CSP still blocks inline script: script-src lists only exact build hashes.
+      createCspPlugin({
+        extraSources: {
           "script-src": ["https://challenges.cloudflare.com"],
           "frame-src": ["'self'", "https://challenges.cloudflare.com"],
           "connect-src": ["https://challenges.cloudflare.com"],

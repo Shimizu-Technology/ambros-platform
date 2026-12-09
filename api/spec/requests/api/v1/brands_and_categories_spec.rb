@@ -319,214 +319,56 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
     end
   end
 
-  describe "Regulated category unconditional 21+ lock & Non-Alcoholic unlock rules" do
-    it "unconditionally refuses age_gate_21=false (422) for beer, wine, liquor, and tobacco even for super_admin with a reason" do
-      [ beer_cat, wine_cat, liquor_cat, tobacco_cat ].each do |cat|
-        post "/api/v1/admin/brands",
-             params: {
-               brand: {
-                 brand_category_id: cat.id,
-                 slug: "illegal-open-#{cat.slug}",
-                 name: "Illegal Open #{cat.slug}",
-                 age_gate_21: false,
-                 is_tobacco_corporate_only: cat.tobacco?
-               },
-               age_gate_override_reason: "Super admin attempting to bypass regulated category lock"
+  describe "No 21+ toggle in admin (spec v8 §4.0: age_gate_21 is data only)" do
+    it "lets marketing create and edit beer and non-alcoholic brands without any 21+ override, and never exposes age_gate_21" do
+      get "/api/v1/admin/brands", headers: marketing_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).not_to have_key("can_override_age_gate")
+
+      # A stale client still sending age_gate_21 / an override reason is ignored, not refused.
+      post "/api/v1/admin/brands",
+           params: {
+             brand: {
+               brand_category_id: beer_cat.id,
+               slug: "synthetic-open-lager",
+               name: "Synthetic Open Lager",
+               age_gate_21: false
              },
-             headers: sa_headers,
-             as: :json
+             age_gate_override_reason: "Stale client field that is now ignored"
+           },
+           headers: marketing_headers,
+           as: :json
+      expect(response).to have_http_status(:created)
+      beer_id = response.parsed_body.dig("brand", "id")
+      expect(response.parsed_body["brand"]).not_to have_key("age_gate_21")
+      expect(response.parsed_body.dig("brand", "alcohol_brand")).to be(true)
+      # The database still requires the flag on regulated categories; the model keeps it in step.
+      expect(Brand.find(beer_id).age_gate_21).to be(true)
+      created_audit = AuditLog.where(action: "brand.created", target_id: beer_id.to_s).order(:id).last
+      expect(created_audit.metadata_json).not_to have_key("age_gate_override_reason")
+      expect(created_audit.metadata_json).not_to have_key("age_gate_21")
 
-        expect(response).to have_http_status(:unprocessable_content)
-        expect(response.parsed_body.dig("details", "age_gate_21")).to be_present
-      end
-    end
-
-    it "defaults new non-alcoholic brands to age_gate_21=true, returns 403 for marketing unlocking, 422 for super_admin without reason, and 200+audit for super_admin with reason" do
-      # Default create by marketing -> age_gate_21 defaults to true
       post "/api/v1/admin/brands",
            params: {
              brand: {
                brand_category_id: na_cat.id,
                slug: "synthetic-zero-na-default",
-               name: "Synthetic Zero NA Default",
-               brand_family_id: "synthetic-lager"
+               name: "Synthetic Zero NA Default"
              }
            },
            headers: marketing_headers,
            as: :json
-
       expect(response).to have_http_status(:created)
       na_id = response.parsed_body.dig("brand", "id")
-      expect(response.parsed_body.dig("brand", "age_gate_21")).to be(true)
+      expect(response.parsed_body.dig("brand", "alcohol_brand")).to be(false)
 
-      # Marketing cannot create NA brand with age_gate_21: false -> 403
-      post "/api/v1/admin/brands",
-           params: {
-             brand: {
-               brand_category_id: na_cat.id,
-               slug: "marketing-na-open-attempt",
-               name: "Marketing NA Open Attempt",
-               age_gate_21: false
-             },
-             age_gate_override_reason: "Marketing trying to unlock NA brand"
-           },
-           headers: marketing_headers,
-           as: :json
-      expect(response).to have_http_status(:forbidden)
-
-      # Marketing cannot flip existing NA brand from true -> false -> 403
+      # Moving a non-alcoholic brand into a regulated division needs no special role either.
       patch "/api/v1/admin/brands/#{na_id}",
-            params: {
-              brand: { age_gate_21: false },
-              age_gate_override_reason: "Marketing trying to flip NA brand"
-            },
-            headers: marketing_headers,
-            as: :json
-      expect(response).to have_http_status(:forbidden)
-
-      # Super admin cannot unlock without reason -> 422
-      patch "/api/v1/admin/brands/#{na_id}",
-            params: { brand: { age_gate_21: false } },
-            headers: sa_headers,
-            as: :json
-      expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["code"]).to eq("age_gate_override_reason_required")
-
-      # Super admin cannot unlock with too-short reason -> 422
-      patch "/api/v1/admin/brands/#{na_id}",
-            params: { brand: { age_gate_21: false }, age_gate_override_reason: "too short" },
-            headers: sa_headers,
-            as: :json
-      expect(response).to have_http_status(:unprocessable_content)
-
-      # Super admin WITH >= 10 char reason succeeds and records reason in audit_logs
-      reason = "Confirmed standalone iced tea product with zero alcohol brand tie"
-      patch "/api/v1/admin/brands/#{na_id}",
-            params: { brand: { age_gate_21: false }, age_gate_override_reason: reason },
-            headers: sa_headers,
-            as: :json
-
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body.dig("brand", "age_gate_21")).to be(false)
-
-      audit = AuditLog.where(action: "brand.updated", target_type: "Brand", target_id: na_id.to_s).order(:id).last
-      expect(audit).to be_present
-      expect(audit.metadata_json["age_gate_override_reason"]).to eq(reason)
-
-      # Marketing can still edit non-gate fields on an already-open NA brand
-      patch "/api/v1/admin/brands/#{na_id}",
-            params: { brand: { summary: "Refreshing standalone tea." } },
+            params: { brand: { brand_category_id: wine_cat.id } },
             headers: marketing_headers,
             as: :json
       expect(response).to have_http_status(:ok)
-
-      # Marketing cannot move an open sweets-snacks brand into non-alcoholic while keeping age_gate_21=false
-      open_snack = Brand.create!(
-        brand_category: snacks_cat,
-        slug: "open-snack-move-test",
-        name: "Open Snack Move Test",
-        age_gate_21: false
-      )
-      patch "/api/v1/admin/brands/#{open_snack.id}",
-            params: { brand: { brand_category_id: na_cat.id, age_gate_21: false } },
-            headers: marketing_headers,
-            as: :json
-      expect(response).to have_http_status(:forbidden)
-    end
-
-    it "consistently enforces super_admin + >=10-char audit reason when creating or updating sweets-snacks and specialty-other with age_gate_21=false" do
-      [ snacks_cat, specialty_cat ].each do |cat|
-        # Marketing cannot create with age_gate_21: false -> 403
-        post "/api/v1/admin/brands",
-             params: {
-               brand: {
-                 brand_category_id: cat.id,
-                 slug: "marketing-open-#{cat.slug}",
-                 name: "Marketing Open #{cat.slug}",
-                 age_gate_21: false
-               },
-               age_gate_override_reason: "Marketing attempting to bypass super_admin check"
-             },
-             headers: marketing_headers,
-             as: :json
-        expect(response).to have_http_status(:forbidden)
-        expect(response.parsed_body["code"]).to eq("age_gate_override_forbidden")
-
-        # Super admin cannot create with age_gate_21: false without >=10 char reason -> 422
-        post "/api/v1/admin/brands",
-             params: {
-               brand: {
-                 brand_category_id: cat.id,
-                 slug: "sa-short-reason-#{cat.slug}",
-                 name: "SA Short Reason #{cat.slug}",
-                 age_gate_21: false
-               },
-               age_gate_override_reason: "short"
-             },
-             headers: sa_headers,
-             as: :json
-        expect(response).to have_http_status(:unprocessable_content)
-        expect(response.parsed_body["code"]).to eq("age_gate_override_reason_required")
-
-        # Super admin WITH >=10 char reason succeeds and records audit_logs metadata
-        create_reason = "Verified non-regulated #{cat.slug} product with zero alcohol branding"
-        post "/api/v1/admin/brands",
-             params: {
-               brand: {
-                 brand_category_id: cat.id,
-                 slug: "sa-open-#{cat.slug}",
-                 name: "SA Open #{cat.slug}",
-                 age_gate_21: false
-               },
-               age_gate_override_reason: create_reason
-             },
-             headers: sa_headers,
-             as: :json
-        expect(response).to have_http_status(:created)
-        created_id = response.parsed_body.dig("brand", "id")
-        expect(response.parsed_body.dig("brand", "age_gate_21")).to be(false)
-
-        create_audit = AuditLog.where(action: "brand.created", target_type: "Brand", target_id: created_id.to_s).order(:id).last
-        expect(create_audit.metadata_json["age_gate_override_reason"]).to eq(create_reason)
-
-        # Marketing can create with default age_gate_21=true, then cannot unlock on update (403)
-        post "/api/v1/admin/brands",
-             params: {
-               brand: {
-                 brand_category_id: cat.id,
-                 slug: "default-gated-#{cat.slug}",
-                 name: "Default Gated #{cat.slug}"
-               }
-             },
-             headers: marketing_headers,
-             as: :json
-        expect(response).to have_http_status(:created)
-        gated_id = response.parsed_body.dig("brand", "id")
-        expect(response.parsed_body.dig("brand", "age_gate_21")).to be(true)
-
-        patch "/api/v1/admin/brands/#{gated_id}",
-              params: {
-                brand: { age_gate_21: false },
-                age_gate_override_reason: "Marketing trying to unlock #{cat.slug}"
-              },
-              headers: marketing_headers,
-              as: :json
-        expect(response).to have_http_status(:forbidden)
-
-        update_reason = "Super admin approved open listing for #{cat.slug} brand"
-        patch "/api/v1/admin/brands/#{gated_id}",
-              params: {
-                brand: { age_gate_21: false },
-                age_gate_override_reason: update_reason
-              },
-              headers: sa_headers,
-              as: :json
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body.dig("brand", "age_gate_21")).to be(false)
-
-        update_audit = AuditLog.where(action: "brand.updated", target_type: "Brand", target_id: gated_id.to_s).order(:id).last
-        expect(update_audit.metadata_json["age_gate_override_reason"]).to eq(update_reason)
-      end
+      expect(Brand.find(na_id).age_gate_21).to be(true)
     end
 
     it "rejects all 7 reserved division slugs on brands.slug (422)" do
@@ -659,11 +501,10 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
         end
       end.to raise_error(ActiveRecord::StatementInvalid, /brand_categories_regulated_slugs_locked/)
 
-      # Defense-in-depth read check: effective_age_gate_21? stays true even if in-memory attribute is tampered
+      # The model keeps the data-only flag in step with the category before the trigger sees it.
       beer_brand.age_gate_21 = false
-      expect(beer_brand.effective_age_gate_21?).to be(true)
-      expect(beer_brand.og_metadata[:age_restricted]).to be(true)
-      expect(beer_brand.og_metadata[:og_image]).to be_nil
+      expect(beer_brand.save).to be(true)
+      expect(beer_brand.reload.age_gate_21).to be(true)
     end
 
     it "excludes tobacco brands from public search (?q=...) even when include_tobacco=true, while serving corporate-name-only rows on ?category=tobacco and /brands/:slug" do
@@ -738,32 +579,39 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       )
     end
 
-    it "omits media, summary, tasting_notes, and external_url for gated brands on public index while returning full OG + detail on show" do
+    it "serves alcohol brands as ordinary open listings (logo, summary, detail) with no 21+ fields, while the OG image keeps the open rule" do
       get "/api/v1/public/brands", params: { q: "Spec" }
       expect(response).to have_http_status(:ok)
       brands = response.parsed_body["brands"]
 
-      gated = brands.find { |b| b["slug"] == "spec-gated-beer" }
-      expect(gated).to be_present
-      expect(gated["age_gate_21"]).to be(true)
-      expect(gated).not_to have_key("logo_media")
-      expect(gated).not_to have_key("hero_media")
-      expect(gated).not_to have_key("summary")
-      expect(gated).not_to have_key("tasting_notes")
-      expect(gated).not_to have_key("external_url")
+      beer = brands.find { |b| b["slug"] == "spec-gated-beer" }
+      expect(beer).to be_present
+      expect(beer).not_to have_key("age_gate_21")
+      expect(beer.dig("logo_media", "url")).to eq(gated_alcohol_media.public_url)
+      expect(beer.dig("hero_media", "url")).to eq(gated_alcohol_media.public_url)
+      expect(beer["summary"]).to include("Confidential gated beer summary")
+      expect(beer["tasting_notes"]).to eq("Confidential tasting notes.")
+      expect(beer["external_url"]).to eq("https://media.shimizu-technology.com/brands/spec-lager")
 
       open = brands.find { |b| b["slug"] == "spec-open-tea" }
-      expect(open["age_gate_21"]).to be(false)
+      expect(open).not_to have_key("age_gate_21")
       expect(open["summary"]).to eq("Open refreshment tea for all ages.")
       expect(open.dig("logo_media", "url")).to eq(open_licensed_media.public_url)
+
+      # Search matches an alcohol brand's summary like any other brand's.
+      get "/api/v1/public/brands", params: { q: "gated beer summary" }
+      expect(response.parsed_body["brands"].map { |b| b["slug"] }).to eq([ "spec-gated-beer" ])
 
       get "/api/v1/public/brands/spec-gated-beer"
       expect(response).to have_http_status(:ok)
       detail = response.parsed_body
+      expect(detail["brand"]).not_to have_key("age_gate_21")
       expect(detail.dig("brand", "summary")).to include("Confidential gated beer summary")
       expect(detail.dig("brand", "logo_media", "url")).to eq(gated_alcohol_media.public_url)
-      expect(detail.dig("og", "description")).to include("21+ · Enjoy responsibly")
-      expect(detail.dig("og", "description")).to end_with("21+ only.")
+      expect(detail.dig("brand", "hero_media", "url")).to eq(gated_alcohol_media.public_url)
+      expect(detail.dig("og", "description")).to eq("Confidential gated beer summary that must not leak on open list.")
+      expect(detail.dig("og", "age_restricted")).to be(false)
+      # Social unfurls travel beyond the brand pages: no alcohol imagery as og:image.
       expect(detail.dig("og", "og_image")).to be_nil
       expect(detail["territories"].map { |t| t["slug"] }).to contain_exactly("guam-hq", "saipan-marpac")
       expect(detail["service_markets"].map { |m| m["id"] }).to eq([ yap_market.id ])
@@ -860,10 +708,8 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
                brand_category_id: snacks_cat.id,
                slug: "http-url-rejected",
                name: "HTTP URL Rejected",
-               age_gate_21: false,
                external_url: "http://example.com"
-             },
-             age_gate_override_reason: "Confirmed standalone snack item for URL check"
+             }
            },
            headers: sa_headers,
            as: :json
@@ -895,10 +741,8 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
                brand_category_id: snacks_cat.id,
                slug: "prod-sample-blocked",
                name: "Prod Sample Blocked",
-               age_gate_21: false,
                is_sample: true
-             },
-             age_gate_override_reason: "Confirmed standalone snack item for sample check"
+             }
            },
            headers: sa_headers,
            as: :json
@@ -910,10 +754,8 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
                brand_category_id: snacks_cat.id,
                slug: "prod-placeholder-media-blocked",
                name: "Prod Placeholder Blocked",
-               age_gate_21: false,
                logo_media_asset_id: placeholder_open_media.id
-             },
-             age_gate_override_reason: "Confirmed standalone snack item for media check"
+             }
            },
            headers: sa_headers,
            as: :json

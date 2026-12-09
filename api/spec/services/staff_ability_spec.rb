@@ -54,7 +54,6 @@ RSpec.describe StaffAbility do
     expect(ability.manage_inquiries?(branch_id: guam.id)).to be(true)
     expect(ability.manage_history_milestones?).to be(true)
     expect(ability.view_audit_logs?).to be(true)
-    expect(ability.downgrade_age_gate_21?).to be(true)
     expect(ability.view_applications?(branch_id: guam.id)).to be(true)
     expect(ability.fulfill_redemptions?(pickup_store_id: store_a.id)).to be(true)
     expect(ability.permitted_sections).to include("site_settings", "staff", "audit_logs", "branches", "announcements", "inquiries", "history")

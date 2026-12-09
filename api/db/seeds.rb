@@ -273,28 +273,28 @@ SYNTHETIC_BRAND_CATEGORIES = [
   {
     slug: "beer",
     name: "Beer & Malt Beverages",
-    description: "Regulated 21+ domestic, imported, and craft malt beverage portfolio.",
+    description: "Domestic, imported, and craft malt beverage portfolio.",
     regulated_category: true,
     sort_order: 10
   },
   {
     slug: "wine",
     name: "Wine & Champagne",
-    description: "Regulated 21+ table, sparkling, and estate wine portfolio.",
+    description: "Table, sparkling, and estate wine portfolio.",
     regulated_category: true,
     sort_order: 20
   },
   {
     slug: "liquor",
     name: "Spirits & Liquor",
-    description: "Regulated 21+ distilled spirits and liqueurs portfolio.",
+    description: "Distilled spirits and liqueurs portfolio.",
     regulated_category: true,
     sort_order: 30
   },
   {
     slug: "non-alcoholic",
     name: "Non-Alcoholic Beverages",
-    description: "Refreshment beverages and 21+-gated non-alcoholic malt line extensions.",
+    description: "Refreshment beverages and non-alcoholic malt line extensions.",
     regulated_category: false,
     sort_order: 40
   },
@@ -307,8 +307,8 @@ SYNTHETIC_BRAND_CATEGORIES = [
   },
   {
     slug: "tobacco",
-    name: "Tobacco (Corporate 21+)",
-    description: "Text-only corporate manufacturer directory for adults 21+ only.",
+    name: "Tobacco (Corporate)",
+    description: "Text-only corporate manufacturer directory.",
     regulated_category: true,
     sort_order: 60
   },
@@ -321,9 +321,18 @@ SYNTHETIC_BRAND_CATEGORIES = [
   }
 ].freeze
 
-# Earlier seed wording ("Oceania" as a visible label), replaced by the copy decision on #42.
+# Earlier seed wording ("Oceania" as a visible label), replaced by the copy decision on #42,
+# and the 21+ gate wording retired with the Ambros age gate (spec v8 §4.0, p1.17).
 RETIRED_CATEGORY_DESCRIPTIONS = {
-  "sweets-snacks" => "Confectionery, packaged snacks, and pantry staples for Oceania retailers."
+  "sweets-snacks" => "Confectionery, packaged snacks, and pantry staples for Oceania retailers.",
+  "beer" => "Regulated 21+ domestic, imported, and craft malt beverage portfolio.",
+  "wine" => "Regulated 21+ table, sparkling, and estate wine portfolio.",
+  "liquor" => "Regulated 21+ distilled spirits and liqueurs portfolio.",
+  "non-alcoholic" => "Refreshment beverages and 21+-gated non-alcoholic malt line extensions.",
+  "tobacco" => "Text-only corporate manufacturer directory for adults 21+ only."
+}.freeze
+RETIRED_CATEGORY_NAMES = {
+  "tobacco" => "Tobacco (Corporate 21+)"
 }.freeze
 RETIRED_TEMPLATE_DESCRIPTION =
   "Default screening questions for open positions across Oceania branches.".freeze
@@ -342,6 +351,8 @@ SYNTHETIC_BRAND_CATEGORIES.each do |attrs|
   if retired_description && category.description == retired_description
     category.update!(description: attrs[:description])
   end
+  retired_name = RETIRED_CATEGORY_NAMES[category.slug]
+  category.update!(name: attrs[:name]) if retired_name && category.name == retired_name
   brand_categories_by_slug[category.slug] = category
 end
 
@@ -356,8 +367,8 @@ unless PlatformMode.current == "production"
       name: "Synthetic Island Lager 01",
       supplier_name: "Synthetic Brewing Partner",
       brand_family_id: "synthetic-lager-family",
-      summary: "Synthetic 21+ regulated malt beverage fixture for local development and CI.",
-      tasting_notes: "Crisp synthetic malt profile for testing gated detail display.",
+      summary: "Synthetic malt beverage fixture for local development and CI.",
+      tasting_notes: "Crisp synthetic malt profile for testing brand detail display.",
       age_gate_21: true,
       is_tobacco_corporate_only: false,
       new_until: guam_today + 30.days,
@@ -390,7 +401,7 @@ unless PlatformMode.current == "production"
       name: "Synthetic Lager Zero 01",
       supplier_name: "Synthetic Brewing Partner",
       brand_family_id: "synthetic-lager-family",
-      summary: "Synthetic 0.0% malt line extension gated 21+ by default per Beer Institute §1.",
+      summary: "Synthetic 0.0% malt line extension fixture.",
       tasting_notes: "Zero-alcohol malt extension fixture.",
       age_gate_21: true,
       is_tobacco_corporate_only: false,

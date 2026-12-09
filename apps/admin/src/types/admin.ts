@@ -387,7 +387,6 @@ export interface AdminContactDesk {
   branch_id: number;
   branch: { slug: string; name: string; territory_code: string } | null;
   brand_category_slugs: string[];
-  age_restricted: boolean;
   description: string | null;
   hours_text: string | null;
   phone: string | null;
@@ -542,8 +541,9 @@ export interface AdminBrand {
   brand_family_id: string | null;
   summary: string | null;
   tasting_notes: string | null;
-  age_gate_21: boolean;
   is_tobacco_corporate_only: boolean;
+  /** Beer, wine or liquor: may use gated_alcohol imagery on the brands pages (spec v8 §4.0). */
+  alcohol_brand?: boolean;
   logo_media_asset_id: number | null;
   logo_media: AdminBrandMediaRef | null;
   hero_media_asset_id: number | null;
@@ -569,7 +569,6 @@ export interface AdminBrandInput {
   brand_family_id?: string | null;
   summary?: string | null;
   tasting_notes?: string | null;
-  age_gate_21?: boolean;
   is_tobacco_corporate_only?: boolean;
   logo_media_asset_id?: number | null;
   hero_media_asset_id?: number | null;
@@ -580,7 +579,6 @@ export interface AdminBrandInput {
   featured?: boolean;
   sort_order?: number;
   active?: boolean;
-  age_gate_override_reason?: string;
 }
 
 export interface AdminBrandsServiceMarketRef {
@@ -595,7 +593,6 @@ export interface AdminBrandsResponse {
   brand_categories: AdminBrandCategory[];
   branches: BranchRef[];
   service_markets: AdminBrandsServiceMarketRef[];
-  can_override_age_gate: boolean;
   guam_date: string;
 }
 

@@ -371,7 +371,7 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
         kind: "success",
         text:
           field === "age_gate_21"
-            ? `"${res.curated_event.title}" 21+ gate ${res.curated_event.age_gate_21 ? "enabled" : "disabled"}.`
+            ? `"${res.curated_event.title}" marked ${res.curated_event.age_gate_21 ? "adults 21 and over" : "all ages"}.`
             : `"${res.curated_event.title}" ${res.curated_event.active ? "activated" : "hidden"}.`,
       });
     } catch (err) {
@@ -744,7 +744,7 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
               checked={eventForm.age_gate_21}
               onChange={(e) => setEventForm((prev) => ({ ...prev, age_gate_21: e.target.checked }))}
             />
-            <span>Require 21+ age gate</span>
+            <span>Adults 21 and over only (who may attend; the Ambros site has no age gate)</span>
           </label>
 
           <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
@@ -1077,7 +1077,7 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
                             onClick={() => void handleToggleEventField(item, "age_gate_21")}
                             className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
                           >
-                            {item.age_gate_21 ? "Remove 21+ Gate" : "Enable 21+ Gate"}
+                            {item.age_gate_21 ? "Mark all ages" : "Mark adults 21+"}
                           </button>
                           <button
                             type="button"

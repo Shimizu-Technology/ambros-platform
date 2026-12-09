@@ -86,16 +86,16 @@ RSpec.describe "Contact desks API", type: :request do
         "whatsapp_e164" => "+16710000101",
         "email" => nil,
         "main_line_phone" => nil,
-        "age_restricted" => true,
         "is_demo_placeholder" => true,
         "brand_category_slugs" => %w[beer wine liquor]
       )
       expect(beer["branch"]).to include("slug" => "guam-desk-spec")
-      # Desks are text only: no media of any kind in the payload.
+      # Desks are text only: no media of any kind in the payload, and no 21+ flag (spec v8 §4.0).
       expect(beer.keys.grep(/media|photo|image|logo/)).to be_empty
+      expect(beer).not_to have_key("age_restricted")
 
       juice = desks.second
-      expect(juice).to include("age_restricted" => false, "phone" => nil, "email" => "juice-desk@example.test")
+      expect(juice).to include("phone" => nil, "email" => "juice-desk@example.test")
 
       saipan_general = desks.third
       expect(saipan_general["main_line_phone"]).to eq("+1 (670) 000-1974")

@@ -90,7 +90,6 @@ const DESK: AdminContactDesk = {
   branch_id: 2,
   branch: { slug: "saipan-marpac", name: "Synthetic Saipan", territory_code: "MP" },
   brand_category_slugs: [],
-  age_restricted: false,
   description: null,
   hours_text: null,
   phone: null,
