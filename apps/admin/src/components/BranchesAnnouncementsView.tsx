@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Building2, Clock, Megaphone, Plus, Save, Trash2 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { canEverywhere } from "../lib/permissions";
 import {
   formatIsoForDisplayInTimeZone,
   formatIsoForTimeZoneInput,
@@ -48,7 +49,8 @@ export function BranchesAnnouncementsView({
 }: BranchesAnnouncementsViewProps) {
   const canManageBranches =
     mode !== "announcements_only" && me.permitted_sections.includes("branches");
-  const isSuperAdmin = me.staff_user.roles.some((r) => r.role === "super_admin");
+  // HQ fields (name, timezone) need an all-scope `ambros.branches: manage` assignment.
+  const canEditHqFields = canEverywhere(me, "ambros.branches", "manage");
 
   const [branches, setBranches] = useState<AdminBranch[]>([]);
   const [branchOptions, setBranchOptions] = useState<BranchRef[]>([]);
@@ -269,7 +271,7 @@ export function BranchesAnnouncementsView({
         },
       };
 
-      if (isSuperAdmin) {
+      if (canEditHqFields) {
         payload.name = branchName.trim();
         payload.timezone = branchTimezone.trim();
       }
@@ -456,7 +458,7 @@ export function BranchesAnnouncementsView({
         )}
       </div>
 
-      {/* Section 1: Branch Profile & Hours Editor (super_admin & branch_manager only) */}
+      {/* Section 1: Branch Profile & Hours Editor (ambros.branches) */}
       {canManageBranches && (
         <section
           data-testid="branch-profile-section"
@@ -509,13 +511,13 @@ export function BranchesAnnouncementsView({
                     <input
                       type="text"
                       required
-                      disabled={!isSuperAdmin}
+                      disabled={!canEditHqFields}
                       value={branchName}
                       onChange={(e) => setBranchName(e.target.value)}
                       className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100 disabled:text-neutral-600"
                     />
                   </label>
-                  {!isSuperAdmin && (
+                  {!canEditHqFields && (
                     <p className="text-xs text-neutral-500">Managed by headquarters.</p>
                   )}
                 </div>
@@ -524,7 +526,7 @@ export function BranchesAnnouncementsView({
                   <label className="block space-y-1.5">
                     <span className="font-medium text-neutral-800">Island time zone</span>
                     <select
-                      disabled={!isSuperAdmin}
+                      disabled={!canEditHqFields}
                       value={branchTimezone}
                       onChange={(e) => setBranchTimezone(e.target.value)}
                       className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100 disabled:text-neutral-600"
@@ -539,7 +541,7 @@ export function BranchesAnnouncementsView({
                       ) && <option value={branchTimezone}>{branchTimezone}</option>}
                     </select>
                   </label>
-                  {!isSuperAdmin && (
+                  {!canEditHqFields && (
                     <p className="text-xs text-neutral-500">Managed by headquarters.</p>
                   )}
                 </div>

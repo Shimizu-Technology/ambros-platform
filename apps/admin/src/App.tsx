@@ -12,11 +12,13 @@ import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
 import { InquiriesView } from "./components/InquiriesView";
 import { LeadershipView } from "./components/LeadershipView";
 import { RewardQrBatchesView } from "./components/RewardQrBatchesView";
+import { RolesView } from "./components/RolesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "./lib/api";
 import { STAFF_SIGN_IN_APPEARANCE } from "./lib/clerkAppearance";
+import { canAny } from "./lib/permissions";
 import type { AdminMeResponse, AdminSectionId } from "./types/admin";
 
 export interface AdminShellSessionProps {
@@ -41,6 +43,8 @@ type BackendGateState =
 const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId>([
   "dashboard",
   "staff",
+  "roles",
+  "homepage",
   "site_settings",
   "audit_logs",
   "branches",
@@ -148,6 +152,16 @@ export function AdminShell({
     }
   }, [api]);
 
+  // Two-step sign-in applies to the whole session (spec §3a): any admin request can answer
+  // staff_mfa_required (for example after an Owner adds a sensitive permission mid-session),
+  // and the shell then goes straight to the two-step prompt.
+  useEffect(() => {
+    if (!api.subscribeMfaRequired) return undefined;
+    return api.subscribeMfaRequired((error) => {
+      setGate({ status: "mfa_required", code: error.code, message: error.message });
+    });
+  }, [api]);
+
   useEffect(() => {
     if (!isLoaded) return;
     if (!isSignedIn) {
@@ -232,8 +246,22 @@ export function AdminShell({
     >
       {activeSection === "staff" && me.permitted_sections.includes("staff") ? (
         <StaffManagementView api={api} currentStaffUserId={me.staff_user.id} />
+      ) : activeSection === "roles" && me.permitted_sections.includes("roles") ? (
+        <RolesView api={api} activeOwnerCount={me.active_owner_count} />
+      ) : activeSection === "homepage" && me.permitted_sections.includes("homepage") ? (
+        <SiteSettingsView
+          key="homepage"
+          api={api}
+          mode="homepage"
+          canEdit={canAny(me, "ambros.homepage", "manage")}
+        />
       ) : activeSection === "site_settings" && me.permitted_sections.includes("site_settings") ? (
-        <SiteSettingsView api={api} />
+        <SiteSettingsView
+          key="legal"
+          api={api}
+          mode="legal"
+          canEdit={canAny(me, "admin.site_settings", "manage")}
+        />
       ) : activeSection === "branches" && me.permitted_sections.includes("branches") ? (
         <BranchesAnnouncementsView api={api} me={me} mode="branches_and_announcements" />
       ) : activeSection === "announcements" && me.permitted_sections.includes("announcements") ? (
@@ -241,7 +269,7 @@ export function AdminShell({
       ) : activeSection === "brands" && me.permitted_sections.includes("brands") ? (
         <BrandsView api={api} />
       ) : activeSection === "inquiries" && me.permitted_sections.includes("inquiries") ? (
-        <InquiriesView api={api} staffUser={me.staff_user} />
+        <InquiriesView api={api} me={me} />
       ) : activeSection === "history" && me.permitted_sections.includes("history") ? (
         <HistoryMilestonesView api={api} />
       ) : activeSection === "leadership" && me.permitted_sections.includes("leadership") ? (
@@ -251,7 +279,7 @@ export function AdminShell({
       ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
         <AuditLogsView api={api} />
       ) : activeSection === "events" && me.permitted_sections.includes("events") ? (
-        <CommunityEventsView api={api} />
+        <CommunityEventsView api={api} me={me} />
       ) : activeSection === "rewards_qr" && me.permitted_sections.includes("rewards_qr") ? (
         <RewardQrBatchesView api={api} />
       ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (

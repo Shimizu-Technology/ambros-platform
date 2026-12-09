@@ -22,6 +22,7 @@ module Api
           render json: {
             staff_users: staff_users.map { |user| serialize_staff_user(user, include_access: true) },
             roles: StaffRole.ordered.includes(:staff_role_permissions).map { |role| serialize_role_option(role) },
+            catalog: StaffPermissionCatalog.as_json_catalog,
             active_owner_count: StaffUser.active_owners.count,
             branches: Branch.active.order(:name).map { |b| { id: b.id, slug: b.slug, name: b.name, territory_code: b.territory_code, timezone: b.timezone } },
             pickup_stores: PickupStore.active.order(:name).map { |s| { id: s.id, slug: s.slug, name: s.name, village: s.village } }

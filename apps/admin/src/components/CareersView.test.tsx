@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "../lib/api";
 import type { AdminJobApplication, AdminMeResponse } from "../types/admin";
 import { CareersView } from "./CareersView";
+import { fixtureAssignment } from "../test/roleFixtures";
 
 const SAMPLE_APPLICATION: AdminJobApplication = {
   id: 501,
@@ -65,12 +66,10 @@ function buildMe(role: "hr_manager" | "branch_manager"): AdminMeResponse {
       mfa_verified_at: "2026-12-09T00:00:00Z",
       deactivated_at: null,
       roles: [
-        {
+        fixtureAssignment(role === "hr_manager" ? "hr" : "island-manager", {
           id: 1,
-          role,
           branch_id: role === "branch_manager" ? 1 : null,
-          pickup_store_id: null,
-        },
+        }),
       ],
       created_at: "2026-12-08T00:00:00Z",
       updated_at: "2026-12-08T00:00:00Z",

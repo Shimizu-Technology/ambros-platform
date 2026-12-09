@@ -83,8 +83,8 @@ function channelSummary(desk: AdminContactDesk): string {
 }
 
 /**
- * "Who to contact for what" desks (spec §2 item 11a). marketing and super_admin manage every
- * desk; a branch_manager sees and edits only its own branch (the API enforces the same rule).
+ * "Who to contact for what" desks (spec §2 item 11a). An all-scope `ambros.contact_desks` holder manages every
+ * desk; a branch-scoped holder sees and edits only its own branch (the API enforces the same rule).
  */
 export function ContactDesksView({ api }: ContactDesksViewProps) {
   const [data, setData] = useState<AdminContactDesksResponse | null>(null);

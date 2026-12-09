@@ -85,6 +85,9 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       expect(response).to have_http_status(:created)
       copy = response.parsed_body["staff_role"]
       expect(copy["name"]).to eq("Copy of Current Guam marketing")
+      post "/api/v1/admin/staff_roles", params: { copy_from_role_id: source.id }.to_json, headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body.dig("staff_role", "name")).to eq("Copy of Current Guam marketing (2)")
       expect(copy["permissions"]).to eq(source.permission_levels)
       expect(AuditLog.where(action: "staff_role.created").order(:id).last.metadata_json["copied_from_role_slug"]).to eq("current-guam-marketing")
     end

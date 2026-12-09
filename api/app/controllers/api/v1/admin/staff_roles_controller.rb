@@ -38,7 +38,7 @@ module Api
 
             levels = params.key?(:permissions) ? parse_permissions(params[:permissions]) : copied_levels(source)
             role = StaffRole.create!(
-              name: params[:name].presence || (source && "Copy of #{source.name}"),
+              name: params[:name].presence || (source && available_copy_name(source)),
               description: params.key?(:description) ? params[:description] : source&.description,
               built_in: false
             )
@@ -192,6 +192,18 @@ module Api
           return StaffPermissionCatalog.all.to_h { |p| [ p.key, p.levels.last ] } if source.owner?
 
           source.permission_levels
+        end
+
+        # "Copy of HR", then "Copy of HR (2)", so copying twice never collides on the name.
+        def available_copy_name(source)
+          base = "Copy of #{source.name}"[0, 72]
+          taken = StaffRole.where("LOWER(name) LIKE ?", "#{StaffRole.sanitize_sql_like(base.downcase)}%").pluck(:name).map(&:downcase)
+          return base unless taken.include?(base.downcase)
+
+          (2..).each do |n|
+            candidate = "#{base} (#{n})"
+            return candidate unless taken.include?(candidate.downcase)
+          end
         end
 
         def write_permissions!(role, levels)

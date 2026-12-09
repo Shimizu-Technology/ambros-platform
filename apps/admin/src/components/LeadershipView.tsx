@@ -52,7 +52,7 @@ function toForm(profile: AdminLeadershipProfile): ProfileFormState {
 }
 
 /**
- * "Leadership today" (spec §2 item 4a), marketing and super_admin only. Portraits come only
+ * "Leadership today" (spec §2 item 4a), `ambros.leadership` only. Portraits come only
  * from open-safe media (no alcohol or tobacco, no supplier clearance, no minors); the API
  * refuses anything else with 422 and drops a portrait from the public row once it is flagged.
  * Every name and photo needs Ambros's okay before production.

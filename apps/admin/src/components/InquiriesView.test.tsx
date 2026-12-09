@@ -5,6 +5,7 @@ import { AdminShell } from "../App";
 import type { AdminApiClient } from "../lib/api";
 import type { AdminInquiry, AdminMeResponse } from "../types/admin";
 import { InquiriesView } from "./InquiriesView";
+import { branchScope, fixtureAssignment, permissionMap } from "../test/roleFixtures";
 
 const SAMPLE_INQUIRIES: AdminInquiry[] = [
   {
@@ -81,7 +82,7 @@ function buildMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
       mfa_required: true,
       mfa_verified_at: "2026-12-08T00:00:00Z",
       deactivated_at: null,
-      roles: [{ id: 1, role: "super_admin", branch_id: null, pickup_store_id: null }],
+      roles: [fixtureAssignment("owner", { id: 1 })],
       created_at: "2026-12-08T00:00:00Z",
       updated_at: "2026-12-08T00:00:00Z",
     },
@@ -253,32 +254,12 @@ describe("Admin InquiriesView & Role Gating", () => {
       listInquiries: listInquiriesSpy,
     });
 
-    const branchManagerStaffUser = {
-      id: 3,
-      clerk_user_id: "user_saipan_mgr",
-      email: "saipan-mgr@example.test",
-      full_name: "Synthetic Saipan Manager",
-      active: true,
-      status: "active" as const,
-      invited_at: null,
-      mfa_required: false,
-      mfa_verified_at: null,
-      deactivated_at: null,
-      roles: [
-        {
-          id: 3,
-          role: "branch_manager" as const,
-          branch_id: 2,
-          branch_slug: "saipan-marpac",
-          branch_name: "Saipan Branch",
-          pickup_store_id: null,
-        },
-      ],
-      created_at: "2026-12-08T00:00:00Z",
-      updated_at: "2026-12-08T00:00:00Z",
-    };
-
-    render(<InquiriesView api={branchManagerApi} staffUser={branchManagerStaffUser} />);
+    render(
+      <InquiriesView
+        api={branchManagerApi}
+        me={{ permissions: permissionMap({ inquiries: branchScope(2) }) }}
+      />,
+    );
 
     await waitFor(() => {
       expect(screen.getByTestId("branch-scope-locked-badge").textContent).toContain(
@@ -311,7 +292,7 @@ describe("Admin InquiriesView & Role Gating", () => {
           mfa_required: true,
           mfa_verified_at: "2026-12-08T00:00:00Z",
           deactivated_at: null,
-          roles: [{ id: 4, role: "hr_manager", branch_id: null, pickup_store_id: null }],
+          roles: [fixtureAssignment("hr", { id: 4 })],
           created_at: "2026-12-08T00:00:00Z",
           updated_at: "2026-12-08T00:00:00Z",
         },

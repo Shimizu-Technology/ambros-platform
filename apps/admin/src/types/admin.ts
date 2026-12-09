@@ -1,9 +1,8 @@
-export type StaffRole =
-  "super_admin" | "hr_manager" | "marketing" | "branch_manager" | "rewards_ops";
-
 export type AdminSectionId =
   | "dashboard"
   | "staff"
+  | "roles"
+  | "homepage"
   | "site_settings"
   | "audit_logs"
   | "branches"
@@ -20,15 +19,55 @@ export type AdminSectionId =
   | "rewards_qr"
   | "rewards_pickup";
 
+/** A permission key from the API's code catalog, e.g. "ambros.brands" or "inquiries". */
+export type PermissionKey = string;
+export type PermissionLevel = "view" | "manage";
+export type PermissionScopeType = "global" | "branch" | "store";
+
+/** Where one level of one permission applies: everywhere, or listed branches / stores. */
+export interface PermissionScopeSet {
+  all: boolean;
+  branch_ids: number[];
+  pickup_store_ids: number[];
+}
+
+/** /admin/me `permissions`: view and manage scopes, separately per key (spec §3a). */
+export type PermissionMap = Record<
+  PermissionKey,
+  { view: PermissionScopeSet; manage: PermissionScopeSet }
+>;
+
+export type AssignmentScopeKind = "all" | "branch" | "store";
+
 export interface RoleAssignment {
   id?: number;
-  role: StaffRole;
+  role_id: number;
+  role_slug: string;
+  role_name: string;
+  is_owner: boolean;
+  scope: AssignmentScopeKind;
   branch_id: number | null;
   branch_slug?: string | null;
   branch_name?: string | null;
   pickup_store_id: number | null;
   pickup_store_slug?: string | null;
   pickup_store_name?: string | null;
+}
+
+export interface AccessSummaryEntry {
+  key: PermissionKey;
+  label: string;
+  scope: string | null;
+}
+
+/** Plain-language description of someone's access (Person screen, Preview as role). */
+export interface AccessSummary {
+  owner: boolean;
+  sentences: string[];
+  can_edit: AccessSummaryEntry[];
+  can_view: AccessSummaryEntry[];
+  hidden_areas: string[];
+  mfa_required: boolean;
 }
 
 export interface StaffUser {
@@ -43,7 +82,9 @@ export interface StaffUser {
   mfa_required: boolean;
   mfa_verified_at: string | null;
   deactivated_at: string | null;
+  is_owner?: boolean;
   roles: RoleAssignment[];
+  access_summary?: AccessSummary;
   created_at: string;
   updated_at: string;
 }
@@ -67,13 +108,87 @@ export interface AdminMeResponse {
   staff_user: StaffUser;
   mfa_required: boolean;
   mfa_verified: boolean;
+  is_owner?: boolean;
   permitted_sections: AdminSectionId[];
+  permissions?: PermissionMap;
+  /** Owners only: active Owners right now (the admin warns below two). */
+  active_owner_count?: number;
+}
+
+/** A role as the staff screens pick it (built-in or custom). */
+export interface StaffRoleOption {
+  id: number;
+  slug: string;
+  name: string;
+  description: string | null;
+  built_in: boolean;
+  is_owner: boolean;
+  permissions: Record<PermissionKey, PermissionLevel>;
 }
 
 export interface StaffUsersListResponse {
   staff_users: StaffUser[];
+  roles: StaffRoleOption[];
+  catalog?: PermissionCatalog;
+  active_owner_count: number;
   branches: BranchRef[];
   pickup_stores: PickupStoreRef[];
+}
+
+export interface CatalogPermission {
+  key: PermissionKey;
+  area: string;
+  label: string;
+  scope: PermissionScopeType;
+  levels: PermissionLevel[];
+  sensitive: boolean;
+}
+
+export interface PermissionCatalog {
+  areas: { slug: string; label: string }[];
+  permissions: CatalogPermission[];
+}
+
+export interface StaffRoleHolder {
+  assignment_id: number;
+  staff_user_id: number;
+  full_name: string;
+  active: boolean;
+  scope: AssignmentScopeKind;
+  branch_id: number | null;
+  branch_name: string | null;
+  pickup_store_id: number | null;
+  pickup_store_name: string | null;
+}
+
+export interface AdminStaffRole extends StaffRoleOption {
+  default_permissions: Record<PermissionKey, PermissionLevel> | null;
+  holders: StaffRoleHolder[];
+}
+
+export interface StaffRolesResponse {
+  staff_roles: AdminStaffRole[];
+  catalog: PermissionCatalog;
+  branches: { id: number; slug: string; name: string }[];
+  pickup_stores: { id: number; slug: string; name: string }[];
+}
+
+export interface StaffRoleInput {
+  name?: string;
+  description?: string | null;
+  permissions?: Record<PermissionKey, PermissionLevel>;
+  copy_from_role_id?: number;
+}
+
+export interface StaffRolePreview {
+  read_only: true;
+  role: { id: number; slug: string; name: string };
+  scope: { kind: AssignmentScopeKind; branch_id: number | null; pickup_store_id: number | null };
+  permitted_sections: AdminSectionId[];
+  permissions: PermissionMap;
+  mfa_required: boolean;
+  access_summary: AccessSummary;
+  dropped_by_scope: PermissionKey[];
 }
 
 export interface AuditLogEntry {
@@ -99,11 +214,75 @@ export interface AuditLogsResponse {
 }
 
 export interface RoleAssignmentInput {
-  role: StaffRole;
+  role_id: number;
   branch_id: number | null;
   pickup_store_id: number | null;
 }
 
+/** /admin/site_settings: legal copy and compliance settings (`admin.site_settings`). */
+export interface AdminLegalSettings {
+  id: number;
+  age_gate_copy_version: number;
+  responsible_drinking_notice: string;
+  terms_markdown: string;
+  privacy_markdown: string;
+  applicant_privacy_notice: string;
+  updated_by_staff_user_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminLegalSettingsUpdateInput {
+  age_gate_copy_version?: number;
+  responsible_drinking_notice?: string;
+  terms_markdown?: string;
+  privacy_markdown?: string;
+  applicant_privacy_notice?: string;
+}
+
+/** /admin/homepage: the Ambros homepage (`ambros.homepage`). */
+export interface AdminHomepageSettings {
+  id: number;
+  hero_eyebrow: string;
+  hero_headline: string;
+  hero_subheadline: string;
+  hero_then_label: string;
+  hero_now_label: string;
+  hero_then_media_id: number | null;
+  hero_now_media_id: number | null;
+  hero_mosaic_target_media_id?: number | null;
+  hero_mosaic_target_media?: AdminMosaicMediaRef | null;
+  hero_mosaic_tiles?: AdminHeroMosaicTile[];
+  brands_door_media_id?: number | null;
+  brands_door_media?: AdminMosaicMediaRef | null;
+  team_media_id?: number | null;
+  hero_mosaic_caption?: string | null;
+  team_media_caption?: string | null;
+  team_media?: AdminMosaicMediaRef | null;
+  current_guam_bridge_copy: string;
+  footer_greeting: string;
+  updated_by_staff_user_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminHomepageUpdateInput {
+  hero_mosaic_target_media_id?: number | null;
+  hero_mosaic_tiles?: AdminHeroMosaicTileInput[];
+  brands_door_media_id?: number | null;
+  team_media_id?: number | null;
+  hero_mosaic_caption?: string | null;
+  team_media_caption?: string | null;
+  hero_eyebrow?: string;
+  hero_headline?: string;
+  hero_subheadline?: string;
+  hero_then_label?: string;
+  hero_now_label?: string;
+  current_guam_bridge_copy?: string;
+  footer_greeting?: string;
+}
+
+/** The whole singleton record (used by fixtures); each endpoint returns only its half. */
 export interface AdminSiteSettings {
   id: number;
   age_gate_copy_version: number;
@@ -160,27 +339,6 @@ export interface AdminHeroMosaicTile {
 export interface AdminHeroMosaicTileInput {
   media_asset_id: number;
   focal_point: string | null;
-}
-
-export interface AdminSiteSettingsUpdateInput {
-  hero_mosaic_target_media_id?: number | null;
-  hero_mosaic_tiles?: AdminHeroMosaicTileInput[];
-  brands_door_media_id?: number | null;
-  team_media_id?: number | null;
-  hero_mosaic_caption?: string | null;
-  team_media_caption?: string | null;
-  age_gate_copy_version?: number;
-  hero_eyebrow?: string;
-  hero_headline?: string;
-  hero_subheadline?: string;
-  hero_then_label?: string;
-  hero_now_label?: string;
-  responsible_drinking_notice?: string;
-  current_guam_bridge_copy?: string;
-  terms_markdown?: string;
-  privacy_markdown?: string;
-  applicant_privacy_notice?: string;
-  footer_greeting?: string;
 }
 
 export interface HoursRow {
@@ -859,14 +1017,6 @@ export interface AdminJobApplicationsResponse {
   job_applications: AdminJobApplication[];
   meta?: AdminJobApplicationsMeta;
 }
-
-export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
-  super_admin: "Super Admin",
-  hr_manager: "HR Manager",
-  marketing: "Marketing",
-  branch_manager: "Branch Manager",
-  rewards_ops: "Rewards Pickup Ops",
-};
 
 export type AdminRewardQrBatchStatus = "active" | "expired" | "void";
 

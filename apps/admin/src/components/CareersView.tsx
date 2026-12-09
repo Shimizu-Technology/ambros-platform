@@ -864,7 +864,7 @@ export function CareersView({
 
   return (
     <section className="space-y-6">
-      {/* Sub-Tabs for Super Admin & HR Manager (UI-01 single horizontal scroll row; hidden for branch_manager) */}
+      {/* Sub-Tabs when the person holds careers.applications (UI-01 single horizontal scroll row; job postings only otherwise) */}
       {canManageHr ? (
         <div
           role="tablist"
@@ -1363,7 +1363,7 @@ export function CareersView({
         </div>
       )}
 
-      {/* TAB 2: HR APPLICANT INBOX (super_admin & hr_manager ONLY) */}
+      {/* TAB 2: HR APPLICANT INBOX (careers.applications) */}
       {canManageHr && activeTab === "applications" && (
         <div className="space-y-5" data-testid="hr-applicant-inbox">
           <div className="space-y-2">
@@ -1741,7 +1741,7 @@ export function CareersView({
         </div>
       )}
 
-      {/* TAB 3: APPLICATION FORM TEMPLATES (super_admin & hr_manager ONLY) */}
+      {/* TAB 3: APPLICATION FORM TEMPLATES (careers.templates) */}
       {canManageHr && activeTab === "templates" && (
         <div className="space-y-5" data-testid="hr-form-templates">
           <div className="space-y-1">

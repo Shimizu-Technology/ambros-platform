@@ -1,5 +1,6 @@
 import { ShieldCheck } from "lucide-react";
-import { STAFF_ROLE_LABELS, type AdminMeResponse, type AdminSectionId } from "../types/admin";
+import type { AdminMeResponse, AdminSectionId } from "../types/admin";
+import { assignmentLabel } from "../lib/permissions";
 
 interface SectionOverviewViewProps {
   me: AdminMeResponse;
@@ -14,13 +15,20 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
       "Your workspace displays only the modules authorized for your assigned roles and territory scopes.",
   },
   staff: {
-    title: "Staff & Roles",
-    summary: "Manage invited staff accounts and territory scopes.",
+    title: "Staff",
+    summary: "Invite staff, give them roles for everything, one island or one store.",
+  },
+  roles: {
+    title: "Roles",
+    summary: "Choose what each role can see and change, area by area.",
+  },
+  homepage: {
+    title: "Homepage",
+    summary: "Edit the Ambros homepage hero, mosaic, photos and footer copy.",
   },
   site_settings: {
     title: "Site Settings",
-    summary:
-      "Manage flagship hero copy, the Current Guam age-gate copy version, and legal notices.",
+    summary: "Manage the Current Guam age-gate copy version and legal notices.",
   },
   audit_logs: {
     title: "Audit Logs",
@@ -109,12 +117,10 @@ export function SectionOverviewView({ me, section, onNavigate }: SectionOverview
             <div className="flex flex-wrap gap-1.5">
               {me.staff_user.roles.map((r, idx) => (
                 <span
-                  key={`${r.role}-${idx}`}
+                  key={`${r.role_slug}-${r.branch_id ?? "all"}-${r.pickup_store_id ?? "all"}-${idx}`}
                   className="inline-flex rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-900"
                 >
-                  {STAFF_ROLE_LABELS[r.role]}
-                  {r.branch_name ? ` · ${r.branch_name}` : ""}
-                  {r.pickup_store_name ? ` · ${r.pickup_store_name}` : ""}
+                  {assignmentLabel(r)}
                 </span>
               ))}
             </div>
@@ -128,8 +134,8 @@ export function SectionOverviewView({ me, section, onNavigate }: SectionOverview
               <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
               {me.mfa_required
                 ? me.mfa_verified
-                  ? "MFA verified for privileged role"
-                  : "MFA verification required"
+                  ? "Two-step sign-in verified"
+                  : "Two-step sign-in required"
                 : "Standard staff session active"}
             </p>
           </div>

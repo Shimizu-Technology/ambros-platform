@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CalendarDays, HeartHandshake, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/eventDateTime";
+import { canAny } from "../lib/permissions";
 import type {
   AdminCommunityInitiative,
   AdminCuratedEvent,
+  AdminMeResponse,
   BranchRef,
   EventSiteScope,
   EventSourceKind,
@@ -12,6 +14,35 @@ import type {
 
 interface CommunityEventsViewProps {
   api: AdminApiClient;
+  /**
+   * `/admin/me` permissions decide which halves show: community initiatives need
+   * `ambros.community`; events need `ambros.events` or `current.events`, and the site-scope
+   * picker offers only sites the person manages (both needs both).
+   */
+  me?: Pick<AdminMeResponse, "permissions">;
+}
+
+const SCOPE_OPTIONS: { value: EventSiteScope; label: string }[] = [
+  { value: "ambros", label: "Ambros Corporate" },
+  { value: "current", label: "Current Guam" },
+  { value: "both", label: "Both Sites" },
+];
+
+function eventAccess(me?: Pick<AdminMeResponse, "permissions">) {
+  if (!me?.permissions) {
+    return { initiatives: true, events: true, scopes: SCOPE_OPTIONS.map((o) => o.value) };
+  }
+  const manageAmbros = canAny(me, "ambros.events", "manage");
+  const manageCurrent = canAny(me, "current.events", "manage");
+  const scopes: EventSiteScope[] = [];
+  if (manageAmbros) scopes.push("ambros");
+  if (manageCurrent) scopes.push("current");
+  if (manageAmbros && manageCurrent) scopes.push("both");
+  return {
+    initiatives: canAny(me, "ambros.community", "view"),
+    events: canAny(me, "ambros.events", "view") || canAny(me, "current.events", "view"),
+    scopes,
+  };
 }
 
 type ActiveTab = "initiatives" | "events";
@@ -92,8 +123,18 @@ function writeTabToUrl(tab: ActiveTab): void {
   window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
-export function CommunityEventsView({ api }: CommunityEventsViewProps) {
-  const [activeTab, setActiveTab] = useState<ActiveTab>(readTabFromUrl);
+export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
+  const access = eventAccess(me);
+  const emptyEventForm: EventFormState = {
+    ...EMPTY_EVENT_FORM,
+    site_scope: access.scopes[0] ?? EMPTY_EVENT_FORM.site_scope,
+  };
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
+    const fromUrl = readTabFromUrl();
+    if (fromUrl === "initiatives" && !access.initiatives) return "events";
+    if (fromUrl === "events" && !access.events) return "initiatives";
+    return fromUrl;
+  });
   const [initiatives, setInitiatives] = useState<AdminCommunityInitiative[]>([]);
   const [events, setEvents] = useState<AdminCuratedEvent[]>([]);
   const [branches, setBranches] = useState<BranchRef[]>([]);
@@ -112,19 +153,19 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
 
   const [creatingEvent, setCreatingEvent] = useState(false);
   const [editingEventId, setEditingEventId] = useState<number | null>(null);
-  const [eventForm, setEventForm] = useState<EventFormState>(EMPTY_EVENT_FORM);
+  const [eventForm, setEventForm] = useState<EventFormState>(emptyEventForm);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<number | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const [ciRes, evRes] = await Promise.all([
-        api.listCommunityInitiatives(),
-        api.listCuratedEvents(),
+        access.initiatives ? api.listCommunityInitiatives() : Promise.resolve(null),
+        access.events ? api.listCuratedEvents() : Promise.resolve(null),
       ]);
-      setInitiatives(ciRes.community_initiatives);
-      setEvents(evRes.curated_events);
-      setBranches(evRes.branches ?? []);
+      setInitiatives(ciRes?.community_initiatives ?? []);
+      setEvents(evRes?.curated_events ?? []);
+      setBranches(evRes?.branches ?? []);
     } catch (err) {
       setStatusMessage({
         kind: "error",
@@ -136,7 +177,7 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, access.initiatives, access.events]);
 
   useEffect(() => {
     void loadAll();
@@ -278,13 +319,13 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
   function closeEventForm() {
     setCreatingEvent(false);
     setEditingEventId(null);
-    setEventForm(EMPTY_EVENT_FORM);
+    setEventForm(emptyEventForm);
   }
 
   function openCreateEvent() {
     setEditingEventId(null);
     setConfirmDeleteEventId(null);
-    setEventForm(EMPTY_EVENT_FORM);
+    setEventForm(emptyEventForm);
     setCreatingEvent(true);
     setStatusMessage(null);
   }
@@ -597,9 +638,18 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
               }
               className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
             >
-              <option value="ambros">Ambros Corporate</option>
-              <option value="current">Current Guam</option>
-              <option value="both">Both Sites</option>
+              {SCOPE_OPTIONS.filter(
+                (option) =>
+                  access.scopes.includes(option.value) || option.value === eventForm.site_scope,
+              ).map((option) => (
+                <option
+                  key={option.value}
+                  value={option.value}
+                  disabled={!access.scopes.includes(option.value)}
+                >
+                  {option.label}
+                </option>
+              ))}
             </select>
           </label>
 
@@ -821,35 +871,39 @@ export function CommunityEventsView({ api }: CommunityEventsViewProps) {
         className="flex flex-nowrap items-center gap-2 overflow-x-auto border-b pb-3"
         style={{ borderColor: "var(--ambros-hairline)" }}
       >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "initiatives"}
-          onClick={() => selectTab("initiatives")}
-          className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-            activeTab === "initiatives"
-              ? "bg-neutral-950 text-white"
-              : "bg-white text-neutral-700 hover:bg-neutral-100"
-          }`}
-        >
-          <HeartHandshake className="h-4 w-4" aria-hidden="true" />
-          <span>Community Initiatives ({initiatives.length})</span>
-        </button>
+        {access.initiatives && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "initiatives"}
+            onClick={() => selectTab("initiatives")}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+              activeTab === "initiatives"
+                ? "bg-neutral-950 text-white"
+                : "bg-white text-neutral-700 hover:bg-neutral-100"
+            }`}
+          >
+            <HeartHandshake className="h-4 w-4" aria-hidden="true" />
+            <span>Community Initiatives ({initiatives.length})</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "events"}
-          onClick={() => selectTab("events")}
-          className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-            activeTab === "events"
-              ? "bg-neutral-950 text-white"
-              : "bg-white text-neutral-700 hover:bg-neutral-100"
-          }`}
-        >
-          <CalendarDays className="h-4 w-4" aria-hidden="true" />
-          <span>Curated Events ({events.length})</span>
-        </button>
+        {access.events && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "events"}
+            onClick={() => selectTab("events")}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+              activeTab === "events"
+                ? "bg-neutral-950 text-white"
+                : "bg-white text-neutral-700 hover:bg-neutral-100"
+            }`}
+          >
+            <CalendarDays className="h-4 w-4" aria-hidden="true" />
+            <span>Curated Events ({events.length})</span>
+          </button>
+        )}
       </div>
 
       {/* Community Initiatives Tab */}

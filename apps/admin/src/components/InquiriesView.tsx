@@ -15,6 +15,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { canEverywhere } from "../lib/permissions";
 import type {
   AdminAssignableStaffRef,
   AdminInquiriesCounts,
@@ -22,12 +23,13 @@ import type {
   BranchRef,
   InquiryKind,
   InquiryStatus,
-  StaffUser,
+  AdminMeResponse,
 } from "../types/admin";
 
 interface InquiriesViewProps {
   api: AdminApiClient;
-  staffUser?: StaffUser;
+  /** Drives the branch filter from `/admin/me` permissions (never role names). */
+  me?: Pick<AdminMeResponse, "permissions">;
 }
 
 const STATUS_OPTIONS: Array<{ value: InquiryStatus | ""; label: string }> = [
@@ -119,11 +121,9 @@ function syncFiltersToUrl(filters: {
   window.history.replaceState(null, "", nextUrl);
 }
 
-function staffCanViewAllBranches(staffUser?: StaffUser): boolean | null {
-  if (!staffUser) return null;
-  return staffUser.roles.some(
-    (assignment) => assignment.role === "super_admin" || assignment.role === "marketing",
-  );
+function staffCanViewAllBranches(me?: Pick<AdminMeResponse, "permissions">): boolean | null {
+  if (!me?.permissions) return null;
+  return canEverywhere(me, "inquiries", "view");
 }
 
 function formatDetailLabel(key: string): string {
@@ -175,9 +175,9 @@ interface RowDraft {
   internalNotes: string;
 }
 
-export function InquiriesView({ api, staffUser }: InquiriesViewProps) {
+export function InquiriesView({ api, me }: InquiriesViewProps) {
   const initial = readInitialFilters();
-  const derivedCanViewAll = staffCanViewAllBranches(staffUser);
+  const derivedCanViewAll = staffCanViewAllBranches(me);
   const [statusFilter, setStatusFilter] = useState<InquiryStatus | "">(initial.status);
   const [kindFilter, setKindFilter] = useState<InquiryKind | "">(initial.kind);
   const [branchFilter, setBranchFilter] = useState<number | "">(

@@ -56,6 +56,8 @@ const SETTINGS: AdminSiteSettings = {
 
 function mockApi() {
   return {
+    getHomepage: vi.fn().mockResolvedValue({ homepage: SETTINGS }),
+    updateHomepage: vi.fn().mockResolvedValue({ homepage: SETTINGS }),
     getSiteSettings: vi.fn().mockResolvedValue({ site_settings: SETTINGS }),
     updateSiteSettings: vi.fn().mockResolvedValue({ site_settings: SETTINGS }),
     listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [media(1), media(2), media(4)] }),
@@ -67,7 +69,7 @@ describe("SiteSettingsView homepage mosaic", () => {
 
   it("loads open-safe photos only, flags photos the public site now hides, and saves the ordered list", async () => {
     const api = mockApi();
-    render(<SiteSettingsView api={api} />);
+    render(<SiteSettingsView api={api} mode="homepage" />);
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Homepage Mosaic/ })).toBeTruthy();
@@ -92,10 +94,10 @@ describe("SiteSettingsView homepage mosaic", () => {
       screen.getByRole("button", { name: "Remove Synthetic photo 3 from the mosaic" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Move Synthetic photo 4 up" }));
-    fireEvent.click(screen.getByRole("button", { name: /Save Site Settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
 
     await waitFor(() => {
-      expect(api.updateSiteSettings).toHaveBeenCalledWith(
+      expect(api.updateHomepage).toHaveBeenCalledWith(
         expect.objectContaining({
           hero_mosaic_target_media_id: 1,
           hero_mosaic_tiles: [
@@ -109,17 +111,17 @@ describe("SiteSettingsView homepage mosaic", () => {
 
   it("does not resend unchanged mosaic tiles when only other settings change", async () => {
     const api = mockApi();
-    render(<SiteSettingsView api={api} />);
+    render(<SiteSettingsView api={api} mode="homepage" />);
     await waitFor(() => {
       expect(screen.getByLabelText("Footer Greeting")).toBeTruthy();
     });
     fireEvent.change(screen.getByLabelText("Footer Greeting"), { target: { value: "Håfa adai!" } });
     fireEvent.change(screen.getByLabelText("Brands Door Photo"), { target: { value: "2" } });
-    fireEvent.click(screen.getByRole("button", { name: /Save Site Settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
     await waitFor(() => {
-      expect(api.updateSiteSettings).toHaveBeenCalled();
+      expect(api.updateHomepage).toHaveBeenCalled();
     });
-    const payload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+    const payload = (api.updateHomepage as ReturnType<typeof vi.fn>).mock.calls[0]![0];
     expect(payload.footer_greeting).toBe("Håfa adai!");
     expect(payload.brands_door_media_id).toBe(2);
     expect(payload).not.toHaveProperty("hero_mosaic_tiles");
@@ -127,7 +129,7 @@ describe("SiteSettingsView homepage mosaic", () => {
 
   it("re-checks a pending add after Reset so the same photo is never added twice", async () => {
     const api = mockApi();
-    render(<SiteSettingsView api={api} />);
+    render(<SiteSettingsView api={api} mode="homepage" />);
     await waitFor(() => {
       expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy();
     });
@@ -150,7 +152,7 @@ describe("SiteSettingsView homepage mosaic", () => {
     (api.listMediaAssets as ReturnType<typeof vi.fn>)
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce({ media_assets: [media(1), media(2), media(4)] });
-    render(<SiteSettingsView api={api} />);
+    render(<SiteSettingsView api={api} mode="homepage" />);
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Retry photos/i })).toBeTruthy();
     });
@@ -167,17 +169,60 @@ describe("SiteSettingsView homepage mosaic", () => {
 
   it("refuses to save a malformed focal point", async () => {
     const api = mockApi();
-    render(<SiteSettingsView api={api} />);
+    render(<SiteSettingsView api={api} mode="homepage" />);
     await waitFor(() => {
       expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy();
     });
     fireEvent.change(screen.getByLabelText("Focal point for Synthetic photo 2"), {
       target: { value: "120% 40%" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Save Site Settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
     await waitFor(() => {
       expect(screen.getByText(/Mosaic focal points look like/)).toBeTruthy();
     });
-    expect(api.updateSiteSettings).not.toHaveBeenCalled();
+    expect(api.updateHomepage).not.toHaveBeenCalled();
+  });
+});
+
+describe("SiteSettingsView legal copy (admin.site_settings)", () => {
+  afterEach(() => cleanup());
+
+  it("loads only /site_settings, shows no homepage fields, and sends only legal fields", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} mode="legal" />);
+    await waitFor(() => {
+      expect(screen.getByLabelText("Current Guam Age Gate Copy Version")).toBeTruthy();
+    });
+    expect(api.getHomepage).not.toHaveBeenCalled();
+    expect(api.listMediaAssets).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Hero Headline")).toBeNull();
+    expect(screen.queryByLabelText("Footer Greeting")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Terms of Use Markdown (IARD)"), {
+      target: { value: "# Updated terms" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save Site Settings/i }));
+    await waitFor(() => {
+      expect(api.updateSiteSettings).toHaveBeenCalledTimes(1);
+    });
+    const payload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+    expect(Object.keys(payload).sort()).toEqual([
+      "age_gate_copy_version",
+      "applicant_privacy_notice",
+      "privacy_markdown",
+      "responsible_drinking_notice",
+      "terms_markdown",
+    ]);
+    expect(payload.terms_markdown).toBe("# Updated terms");
+  });
+
+  it("is read-only for view-level access: inputs disabled and no save button", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} mode="homepage" canEdit={false} />);
+    await waitFor(() => {
+      expect(screen.getByText("You can view this page but not change it.")).toBeTruthy();
+    });
+    expect(screen.getByLabelText("Hero Headline").matches(":disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: /Save Homepage/i })).toBeNull();
   });
 });
