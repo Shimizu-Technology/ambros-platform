@@ -2,9 +2,29 @@ class Rack::Attack
   INQUIRY_THROTTLE_LIMIT = Integer(ENV.fetch("INQUIRY_RATE_LIMIT_MAX", "10"))
   INQUIRY_THROTTLE_PERIOD = Integer(ENV.fetch("INQUIRY_RATE_LIMIT_PERIOD_SECONDS", "600")).seconds
 
-  # Baseline IP throttle; endpoint-specific OTP and form throttles are layered below.
-  throttle("req/ip", limit: 300, period: 5.minutes) do |req|
-    req.ip unless req.path == "/api/v1/health" || req.path == "/up"
+  BASELINE_THROTTLE_LIMIT = Integer(ENV.fetch("BASELINE_RATE_LIMIT_MAX", "300"))
+  # One visitor's 5-minute session (home, brands with a typed search, a brand, Back, contact)
+  # makes about 40 public GETs. Several visitors behind one office IP (a pitch room, Ambros
+  # HQ) would hit the 300 baseline, so public reads get their own, wider per-IP budget
+  # (about 35 concurrent heavy sessions). Writes and every non-public path stay on the
+  # baseline, with the tight per-endpoint form throttles below on top.
+  PUBLIC_READ_THROTTLE_LIMIT = Integer(ENV.fetch("PUBLIC_READ_RATE_LIMIT_MAX", "1500"))
+  PUBLIC_READ_PATH = %r{\A/api/v1/public/}
+  UNTHROTTLED_PATHS = [ "/api/v1/health", "/up" ].freeze
+
+  def self.public_read?(req)
+    (req.get? || req.head?) && req.path.match?(PUBLIC_READ_PATH)
+  end
+
+  # Baseline IP throttle for writes and non-public reads; endpoint-specific OTP and form
+  # throttles are layered below.
+  throttle("req/ip", limit: proc { BASELINE_THROTTLE_LIMIT }, period: 5.minutes) do |req|
+    req.ip unless UNTHROTTLED_PATHS.include?(req.path) || public_read?(req)
+  end
+
+  # Public read-only content (brands, branches, events, settings): a wider per-IP budget.
+  throttle("public_reads/ip", limit: proc { PUBLIC_READ_THROTTLE_LIMIT }, period: 5.minutes) do |req|
+    req.ip if public_read?(req)
   end
 
   # Public 5-door inquiry submission throttle

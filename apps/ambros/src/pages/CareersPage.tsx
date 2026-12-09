@@ -14,7 +14,7 @@ import { ChipRow } from "../components/ChipRow";
 import { usePageTitle } from "../lib/pageTitle";
 
 const BRANCH_FILTER_CHIPS = [
-  { slug: "", label: "All Islands" },
+  { slug: "", label: "All islands" },
   ...OCEANIA_HUB_LINKS.map((hub) => ({ slug: hub.slug, label: hub.label })),
 ] as const;
 
@@ -213,7 +213,7 @@ export function CareersPage({
                     : "border-ink/15 bg-mat text-ink-2 hover:border-ink"
                 }`}
               >
-                All Divisions
+                All divisions
               </button>
               {availableDepartments.map((department) => {
                 const selected = activeDepartment.toLowerCase() === department.toLowerCase();
@@ -243,6 +243,7 @@ export function CareersPage({
         {state.status === "loading" && (
           <section
             aria-label="Loading open positions"
+            aria-busy="true"
             data-testid="careers-loading-state"
             role="status"
             aria-live="polite"
@@ -291,7 +292,7 @@ export function CareersPage({
           >
             <Briefcase className="mx-auto h-8 w-8 text-ink-2" aria-hidden="true" />
             <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
-              No Open Positions Right Now
+              No open positions right now
             </h2>
             <p className="mx-auto m-0 max-w-[54ch] text-[15.5px] leading-[1.6] text-ink-2">
               {activeBranch || activeDepartment
@@ -305,14 +306,14 @@ export function CareersPage({
                   onClick={handleClearFilters}
                   className="ambros-btn ambros-btn--red h-[44px] px-5 text-[14px]"
                 >
-                  View All Openings
+                  View all openings
                 </button>
               ) : null}
               <Link
                 to="/contact?door=general"
                 className="ambros-btn ambros-btn--line h-[44px] px-5 text-[14px]"
               >
-                Contact Our Team
+                Contact our team
               </Link>
             </div>
           </div>
@@ -325,7 +326,7 @@ export function CareersPage({
                 id="open-roles-heading"
                 className="ambros-display m-0 text-[clamp(1.6rem,3vw,2.4rem)] font-bold uppercase leading-none text-ink"
               >
-                Open Positions
+                Open positions
               </h2>
               <span className="text-[14px] text-ink-2 tabular-nums">
                 {state.jobs.length} {state.jobs.length === 1 ? "opening" : "openings"}
@@ -385,7 +386,7 @@ export function CareersPage({
                         to={`/careers/${job.slug}/apply`}
                         className="ambros-btn ambros-btn--red h-[44px] flex-1 min-w-[160px] px-4 text-[14px]"
                       >
-                        <span>Apply Online</span>
+                        <span>Apply online</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
                       </Link>
                       <a
@@ -405,7 +406,7 @@ export function CareersPage({
           </section>
         )}
 
-        {/* Applicant Privacy Notice */}
+        {/* Applicant privacy notice */}
         <section
           aria-labelledby="careers-privacy-heading"
           className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-2.5"
@@ -419,7 +420,7 @@ export function CareersPage({
               style={{ color: "var(--red-ink)" }}
               aria-hidden="true"
             />
-            <span>Applicant Privacy &amp; Data Protection</span>
+            <span>Applicant privacy &amp; data protection</span>
           </h2>
           <p className="m-0 text-[15px] leading-[1.6] text-ink-2">
             {siteSettings.applicant_privacy_notice}

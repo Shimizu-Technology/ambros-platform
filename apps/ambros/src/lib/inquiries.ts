@@ -17,9 +17,9 @@ export interface InquiryDoorMeta {
 export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
   {
     kind: "new_account",
-    shortLabel: "Business Account",
-    title: "Open a Business Account",
-    teamLabel: "Sales & New Accounts",
+    shortLabel: "Business account",
+    title: "Open a business account",
+    teamLabel: "Sales & new accounts",
     summary:
       "Set up a wholesale trade account for your store, restaurant, hotel, bar, or island retail business.",
     messagePlaceholder:
@@ -27,9 +27,9 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
   },
   {
     kind: "bulk_event",
-    shortLabel: "Bulk / Event Order",
-    title: "Bulk / Event Beverage Order",
-    teamLabel: "Events & Bulk Orders",
+    shortLabel: "Bulk / event order",
+    title: "Bulk / event beverage order",
+    teamLabel: "Events & bulk orders",
     summary:
       "Coordinate high-volume beverage orders and scheduled delivery for festivals, receptions, or corporate events (21+ required).",
     messagePlaceholder:
@@ -38,8 +38,8 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
   {
     kind: "sponsorship",
     shortLabel: "Sponsorship",
-    title: "Sponsorship / Community Event",
-    teamLabel: "Marketing & Community",
+    title: "Sponsorship / community event",
+    teamLabel: "Marketing & community",
     summary:
       "Submit an island-wide league, cultural festival, or community sponsorship proposal for Marketing review.",
     messagePlaceholder:
@@ -47,9 +47,9 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
   },
   {
     kind: "brand_partner",
-    shortLabel: "Brand Partner",
-    title: "Brand Partner / Supplier",
-    teamLabel: "Brand Partnerships",
+    shortLabel: "Brand partner",
+    title: "Brand partner / supplier",
+    teamLabel: "Brand partnerships",
     summary:
       "Connect with our distribution leadership regarding supplier portfolios, regional launches, and coverage across Guam, Saipan, Palau and American Samoa.",
     messagePlaceholder:
@@ -57,9 +57,9 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
   },
   {
     kind: "general",
-    shortLabel: "General Inquiry",
-    title: "General Island Inquiry",
-    teamLabel: "Island Desk",
+    shortLabel: "General inquiry",
+    title: "General island inquiry",
+    teamLabel: "Island desk",
     summary:
       "Reach your local island desk for general questions, warehouse directions, or routing assistance.",
     messagePlaceholder: "How can our local island desk help you today?",

@@ -1,0 +1,256 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// p1.16: final Phase 1 polish from the live re-audit (issue #44). Hermetic: the public API is
+// stubbed with synthetic data, so these run against the local preview build only. Desk
+// numbers use the never-assigned 000 exchange.
+
+const IS_LIVE_ENV = Boolean(process.env.E2E_BASE_URL?.trim());
+
+const CATEGORIES = [
+  { slug: "beer", name: "Beer", regulated: true },
+  { slug: "wine", name: "Wine", regulated: true },
+  { slug: "liquor", name: "Liquor", regulated: true },
+  { slug: "non-alcoholic", name: "Non-alcoholic beverages", regulated: false },
+  { slug: "sweets-snacks", name: "Sweets and snacks", regulated: false },
+  { slug: "tobacco", name: "Tobacco", regulated: true },
+].map((cat, index) => ({
+  id: index + 1,
+  slug: cat.slug,
+  name: cat.name,
+  description: `Synthetic ${cat.name.toLowerCase()} division.`,
+  regulated_category: cat.regulated,
+  sort_order: (index + 1) * 10,
+  brand_count: cat.regulated ? 1 : 18,
+}));
+
+const ALL_ISLANDS = ["guam-hq", "saipan-marpac", "palau-shimbros", "american-samoa-sopac"];
+
+function brand(id: number, category: "non-alcoholic" | "sweets-snacks" | "beer") {
+  return {
+    id,
+    slug: `synthetic-${category}-${id}`,
+    name: `Synthetic ${category === "beer" ? "Lager" : category === "sweets-snacks" ? "Snack" : "Tea"} ${id}`,
+    supplier_name: "Synthetic Supplier",
+    category_slug: category,
+    category_name: CATEGORIES.find((c) => c.slug === category)!.name,
+    summary: "Synthetic brand.",
+    age_gate_21: category === "beer",
+    is_tobacco_corporate_only: false,
+    is_new_arrival: false,
+    territory_slugs: ALL_ISLANDS,
+    service_market_ids: [],
+    featured: false,
+    sort_order: id,
+  };
+}
+
+const BRANDS = [
+  brand(1, "beer"),
+  ...Array.from({ length: 18 }, (_, i) => brand(100 + i, "non-alcoholic")),
+  ...Array.from({ length: 18 }, (_, i) => brand(200 + i, "sweets-snacks")),
+];
+
+const DESKS = [
+  {
+    id: 2,
+    slug: "synthetic-new-accounts",
+    name: "New accounts",
+    description: "Synthetic accounts desk.",
+    hours_text: "Synthetic hours",
+    branch: { slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU" },
+    brand_category_slugs: [],
+    age_restricted: false,
+    phone: "+1 671 000 0102",
+    whatsapp_e164: null,
+    email: null,
+    main_line_phone: null,
+    display_contact_name: null,
+    is_demo_placeholder: true,
+    position: 20,
+  },
+];
+
+const NOTICE = {
+  id: 1,
+  title: "Synthetic holiday hours",
+  body: "Synthetic warehouse cutoffs change for the holiday week across all four island companies.",
+  cta_label: "View hours",
+  cta_url: "/oceania/guam-hq",
+  branch_id: null,
+  branch_slug: null,
+  branch_name: null,
+  timezone: "Pacific/Guam",
+  starts_at: "2026-01-01T00:00:00Z",
+  ends_at: null,
+};
+
+interface RouteOptions {
+  /** Delay for every /brands list response after the first (the list a visitor returns to). */
+  brandsDelayAfterFirstMs?: number;
+  announcements?: unknown[];
+}
+
+async function installRoutes(page: Page, options: RouteOptions = {}) {
+  let brandListCalls = 0;
+  await page.route("**/api/v1/public/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (request.method() !== "GET") {
+      return route.fulfill({ status: 500, body: "{}" });
+    }
+    const json = (payload: unknown) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(payload),
+      });
+
+    if (path.endsWith("/brand_categories")) return json({ brand_categories: CATEGORIES });
+    if (path.endsWith("/brands")) {
+      brandListCalls += 1;
+      if (brandListCalls > 1 && options.brandsDelayAfterFirstMs) {
+        await new Promise((resolve) => setTimeout(resolve, options.brandsDelayAfterFirstMs));
+      }
+      const category = url.searchParams.get("category") ?? "";
+      const q = (url.searchParams.get("q") ?? "").toLowerCase();
+      return json({
+        brands: BRANDS.filter(
+          (b) =>
+            (!category || b.category_slug === category) && (!q || b.name.toLowerCase().includes(q)),
+        ),
+      });
+    }
+    const detail = path.match(/\/brands\/([^/]+)$/);
+    if (detail) {
+      const found = BRANDS.find((b) => b.slug === detail[1]) ?? BRANDS[1]!;
+      return json({
+        brand: found,
+        og: {
+          title: found.name,
+          description: "Synthetic.",
+          image_url: null,
+          age_restricted: found.age_gate_21,
+        },
+        territories: [],
+        service_markets: [],
+      });
+    }
+    if (path.endsWith("/announcements"))
+      return json({ announcements: options.announcements ?? [] });
+    if (path.endsWith("/contact_desks")) return json({ contact_desks: DESKS });
+    if (path.endsWith("/site_settings"))
+      return json({ site_settings: { hero_mosaic: { target: null, tiles: [] } } });
+    if (path.endsWith("/history_milestones")) return json({ history_milestones: [] });
+    if (path.endsWith("/leadership_profiles")) return json({ leadership_profiles: [] });
+    if (path.endsWith("/branches")) return json({ branches: [] });
+    if (path.endsWith("/community_initiatives")) return json({ community_initiatives: [] });
+    if (path.endsWith("/jobs"))
+      return json({ jobs: [], departments: [], platform_mode: "preview" });
+    return json({ events: [] });
+  });
+}
+
+async function heightOf(page: Page, selector: string) {
+  const box = await page.locator(selector).first().boundingBox();
+  expect(box, `${selector} is rendered`).not.toBeNull();
+  return box!.height;
+}
+
+test.describe("p1.16 final Phase 1 polish", () => {
+  test.skip(IS_LIVE_ENV, "Hermetic: needs the stubbed API and the local preview build.");
+
+  test("Back restores the /brands list position even when the list loads late", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page, { brandsDelayAfterFirstMs: 1500 });
+
+    await page.goto("/brands");
+    await expect(page.locator('main a[href="/brands/synthetic-sweets-snacks-217"]')).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 1600));
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(1600);
+    // Let the position be recorded (it is flushed on the next frame).
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+
+    const href = await page.evaluate(() => {
+      const link = [
+        ...document.querySelectorAll<HTMLAnchorElement>('main a[href^="/brands/synthetic-"]'),
+      ].find((a) => {
+        const r = a.getBoundingClientRect();
+        return r.top > 160 && r.bottom < window.innerHeight - 40;
+      });
+      return link?.getAttribute("href") ?? null;
+    });
+    expect(href).not.toBeNull();
+    const topBefore = await page
+      .locator(`main a[href="${href}"]`)
+      .evaluate((el) => Math.round(el.getBoundingClientRect().top));
+
+    await page.locator(`main a[href="${href}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/brands$/);
+
+    // While the list is still loading the page must not jump to a clamped spot (the footer).
+    const whileLoading: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      whileLoading.push(await page.evaluate(() => Math.round(window.scrollY)));
+      await page.waitForTimeout(120);
+    }
+    expect(Math.max(...whileLoading)).toBeLessThanOrEqual(1600);
+
+    await expect
+      .poll(() => page.evaluate(() => Math.round(window.scrollY)), { timeout: 6000 })
+      .toBe(1600);
+    // And it stays there once late layout settles.
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(1600);
+    const topAfter = await page
+      .locator(`main a[href="${href}"]`)
+      .evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    expect(Math.abs(topAfter - topBefore)).toBeLessThanOrEqual(2);
+  });
+
+  test("small links are 44px tap targets at 320px", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await installRoutes(page);
+
+    await page.goto("/");
+    expect(await heightOf(page, '[data-testid="home-phone-link"]')).toBeGreaterThanOrEqual(44);
+
+    await page.goto("/brands");
+    await expect(page.locator(".b-div-head h2 a").first()).toBeVisible();
+    for (const h of await page
+      .locator(".b-div-head h2 a")
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))) {
+      expect(h).toBeGreaterThanOrEqual(44);
+    }
+    await page.locator("#brands-search-input").fill("snack");
+    const clear = page.getByRole("button", { name: "Clear search" });
+    const clearBox = await clear.boundingBox();
+    expect(clearBox!.height).toBeGreaterThanOrEqual(44);
+    expect(clearBox!.width).toBeGreaterThanOrEqual(44);
+
+    await page.goto("/contact");
+    expect(await heightOf(page, '[data-testid="desks-send-message-link"]')).toBeGreaterThanOrEqual(
+      44,
+    );
+  });
+
+  test("dismissing the notice with the menu open keeps focus inside the menu", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page, { announcements: [NOTICE] });
+    await page.goto("/careers");
+    await expect(page.getByTestId("live-announcement-banner")).toBeVisible();
+    await page.getByRole("button", { name: "Open navigation menu" }).click();
+    await expect(page.getByTestId("mobile-menu")).toBeVisible();
+    await page.getByRole("button", { name: "Dismiss announcement" }).click();
+    await expect(page.getByTestId("live-announcement-banner")).toHaveCount(0);
+    const focusedInMenu = await page.evaluate(() =>
+      Boolean(document.activeElement?.closest('[data-testid="mobile-menu"]')),
+    );
+    expect(focusedInMenu).toBe(true);
+  });
+});

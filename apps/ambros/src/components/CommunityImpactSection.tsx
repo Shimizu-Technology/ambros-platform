@@ -48,7 +48,7 @@ function getImpactPlateCopy(initiative: PublicCommunityInitiative): {
   return {
     metric: cmsMetric || "EST. 1949",
     label: cmsLabel || initiative.title,
-    eyebrow: "Island Stewardship",
+    eyebrow: "Island stewardship",
   };
 }
 

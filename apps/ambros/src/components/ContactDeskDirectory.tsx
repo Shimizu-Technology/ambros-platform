@@ -214,12 +214,16 @@ export function ContactDeskDirectory({
           </h2>
           <p className="lede">
             Each desk handles one kind of order, so you give your account details once instead of
-            being passed between reps.{" "}
-            <a className="text-link" href="#inquiry-form">
-              Or send us a message
-            </a>
-            .
+            being passed between reps.
           </p>
+          {/* Its own line, so it can be a full 44px target at every width. */}
+          <a
+            className="text-link text-link--cta w-fit"
+            href="#inquiry-form"
+            data-testid="desks-send-message-link"
+          >
+            Or send us a message
+          </a>
         </div>
 
         {state.status === "loading" ? (

@@ -576,12 +576,11 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByText("Yap")).toBeTruthy();
     expect(screen.getByText("Majuro / Kwajalein")).toBeTruthy();
 
-    // Guam HQ crest & hero media rendering
+    // Guam HQ: the square Ambros vector crest (never an uploaded wordmark) & hero media
     cleanup();
     renderAtRoute("/oceania/guam-hq", { initialBranch: FIXTURE_BRANCHES[0] });
-    expect(screen.getByTestId("branch-crest-media").getAttribute("src")).toBe(
-      "https://cdn.example.test/guam-crest.svg",
-    );
+    expect(screen.getByTestId("branch-crest-mark").querySelector("svg")).toBeTruthy();
+    expect(screen.queryByTestId("branch-crest-media")).toBeNull();
     expect(screen.getByTestId("branch-hero-media").getAttribute("src")).toBe(
       "https://cdn.example.test/guam-hero.jpg",
     );
@@ -1350,7 +1349,7 @@ describe("apps/ambros flagship shell & routes", () => {
     fireEvent.click(within(divisionGroup).getByRole("button", { name: "Warehouse & Logistics" }));
     expect(screen.getByTestId("job-card-synthetic-warehouse-associate-guam")).toBeTruthy();
     expect(screen.queryByTestId("job-card-synthetic-delivery-helper-saipan")).toBeNull();
-    fireEvent.click(within(divisionGroup).getByRole("button", { name: "All Divisions" }));
+    fireEvent.click(within(divisionGroup).getByRole("button", { name: "All divisions" }));
     expect(screen.getByTestId("job-card-synthetic-delivery-helper-saipan")).toBeTruthy();
 
     // Filter to Saipan
@@ -1452,13 +1451,13 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByTestId("career-section-eligibility")).toBeTruthy();
     expect(screen.getByTestId("career-section-availability")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+    fireEvent.change(screen.getByLabelText(/Full name/i), {
       target: { value: "Synthetic Applicant" },
     });
-    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "applicant@example.test" },
     });
-    fireEvent.change(screen.getByLabelText(/Phone Number/i), {
+    fireEvent.change(screen.getByLabelText(/Phone number/i), {
       target: { value: "+1 (671) 000-0255" },
     });
 
@@ -1472,10 +1471,10 @@ describe("apps/ambros flagship shell & routes", () => {
       initialJob: sampleJob,
       apiBaseUrl: "https://api.example.test",
     });
-    expect((screen.getByLabelText(/Full Name/i) as HTMLInputElement).value).toBe(
+    expect((screen.getByLabelText(/Full name/i) as HTMLInputElement).value).toBe(
       "Synthetic Applicant",
     );
-    expect((screen.getByLabelText(/Email Address/i) as HTMLInputElement).value).toBe(
+    expect((screen.getByLabelText(/Email address/i) as HTMLInputElement).value).toBe(
       "applicant@example.test",
     );
 
@@ -1486,7 +1485,7 @@ describe("apps/ambros flagship shell & routes", () => {
     fireEvent.change(screen.getByLabelText(/Preferred Shift/i), {
       target: { value: "Day Shift" },
     });
-    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant Privacy Notice/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant privacy notice/i }));
     fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
 
     await waitFor(() => {
@@ -1571,17 +1570,17 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(capturedCallback).toBeTruthy();
     capturedCallback!("single-use-turnstile-token");
 
-    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+    fireEvent.change(screen.getByLabelText(/Full name/i), {
       target: { value: "Synthetic Applicant" },
     });
-    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
       // Valid on the client; the (mocked) API still rejects it with a 422.
       target: { value: "applicant@example.test" },
     });
-    fireEvent.change(screen.getByLabelText(/Phone Number/i), {
+    fireEvent.change(screen.getByLabelText(/Phone number/i), {
       target: { value: "+1 (671) 000-0255" },
     });
-    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant Privacy Notice/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant privacy notice/i }));
     fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
 
     await waitFor(() => {
@@ -1641,7 +1640,7 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByTestId("branch-jobs-empty")).toBeTruthy();
   });
 
-  it("dynamically loads Cloudflare Turnstile, forwards callback token, and resets widget after failed submit and Submit Another Inquiry", async () => {
+  it("dynamically loads Cloudflare Turnstile, forwards callback token, and resets widget after failed submit and Submit another inquiry", async () => {
     const win = window as Window & {
       turnstile?: {
         render: ReturnType<typeof vi.fn>;
@@ -1729,7 +1728,7 @@ describe("apps/ambros flagship shell & routes", () => {
       fireEvent.change(screen.getByLabelText(/Your Name/i), {
         target: { value: "Synthetic Turnstile Caller" },
       });
-      fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      fireEvent.change(screen.getByLabelText(/Email address/i), {
         target: { value: "turnstile@example.test" },
       });
       fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
@@ -1761,8 +1760,8 @@ describe("apps/ambros flagship shell & routes", () => {
       const secondBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
       expect(secondBody.turnstile_token).toBe("single-use-token-2");
 
-      // Click "Submit Another Inquiry" -> must call reset(widgetId) again so token is never reused
-      fireEvent.click(screen.getByRole("button", { name: /Submit Another Inquiry/i }));
+      // Click "Submit another inquiry" -> must call reset(widgetId) again so token is never reused
+      fireEvent.click(screen.getByRole("button", { name: /Submit another inquiry/i }));
       expect(turnstileMock.reset).toHaveBeenCalledTimes(2);
       expect(turnstileMock.reset).toHaveBeenLastCalledWith("widget-ambros-1");
 

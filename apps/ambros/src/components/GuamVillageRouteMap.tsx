@@ -284,10 +284,12 @@ export function GuamVillageRouteMap({
         </span>
       </div>
 
-      {/* Two-panel cartographic stage: Guam whole-island locator + edge-to-edge Asan–Harmon corridor */}
+      {/* Two-panel cartographic stage: Guam whole-island locator + edge-to-edge Asan–Harmon
+          corridor. The panels sit straight on the stop panel's map section, split by one hairline,
+          with no frame of their own (shape rule: no boxes inside the card). */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-stretch">
         {/* Left: Whole-island Guam locator silhouette */}
-        <div className="relative flex items-center justify-center rounded-[2px] border border-line bg-paper p-3">
+        <div className="relative flex items-center justify-center p-3">
           <span className="ambros-display pointer-events-none absolute top-2.5 left-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-kraft-ink">
             Guam · 13°28&prime;N
           </span>
@@ -346,7 +348,7 @@ export function GuamVillageRouteMap({
         </div>
 
         {/* Right: Edge-to-edge magnified Asan–Harmon coastal corridor (no box-in-box letterboxing) */}
-        <div className="relative flex flex-col overflow-hidden rounded-[2px] border border-line bg-paper">
+        <div className="relative flex flex-col overflow-hidden border-t border-line pt-3 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
           <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
             <span className="ambros-display text-[10px] font-semibold uppercase tracking-[0.16em] text-kraft-ink">
               Asan → Harmon Corridor<span className="hidden sm:inline"> (Zoomed)</span>

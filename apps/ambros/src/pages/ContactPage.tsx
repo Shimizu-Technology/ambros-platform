@@ -643,7 +643,7 @@ export function ContactPage({
                     />
                     <div className="space-y-1">
                       <p className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em] text-emerald-800">
-                        Inquiry Logged &amp; Routed
+                        Inquiry logged &amp; routed
                       </p>
                       <h2 className="ambros-display m-0 text-[clamp(1.7rem,3.5vw,2.4rem)] font-bold uppercase leading-tight text-ink">
                         Reference {confirmation.public_reference}
@@ -677,7 +677,7 @@ export function ContactPage({
                     </div>
                     <div>
                       <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-2">
-                        Routed Team
+                        Routed team
                       </dt>
                       <dd className="m-0 mt-1 text-[14.5px] font-semibold text-ink">
                         {confirmation.assigned_team_label ?? activeDoorMeta.teamLabel}
@@ -699,7 +699,7 @@ export function ContactPage({
                       onClick={handleResetForNewInquiry}
                       className="ambros-btn ambros-btn--red h-[44px] px-5 text-[14px]"
                     >
-                      Submit Another Inquiry
+                      Submit another inquiry
                     </button>
                     <Link
                       to={`/oceania/${confirmation.branch_slug}`}
@@ -766,7 +766,7 @@ export function ContactPage({
                     name="branch_slug"
                     value={selectedBranchSlug}
                     onChange={(e) => handleBranchSelect(e.target.value)}
-                    className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink focus:border-ink focus:outline-none"
+                    className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink focus:border-ink"
                   >
                     {branchOptions.map((branch) => (
                       <option key={branch.slug} value={branch.slug}>
@@ -776,14 +776,14 @@ export function ContactPage({
                   </select>
                 </div>
 
-                {/* Door-Specific Fields: Sponsorship Scope */}
+                {/* Door-Specific Fields: Sponsorship scope */}
                 {activeDoor === "sponsorship" && (
                   <fieldset
                     data-testid="sponsorship-scope-fieldset"
                     className="hair-section m-0 min-w-0 space-y-3 border-x-0 border-b-0 p-0 pt-5"
                   >
                     <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
-                      Sponsorship Scope <span className="text-red-ink">*</span>
+                      Sponsorship scope <span className="text-red-ink">*</span>
                     </legend>
                     <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
                       Ambros Inc. and our supplier partners focus community sponsorships on
@@ -835,7 +835,7 @@ export function ContactPage({
                         />
                         <span className="space-y-0.5 text-[14px]">
                           <span className="block font-semibold text-ink">
-                            Individual Team Request
+                            Individual team request
                           </span>
                           <span className="block text-[12.5px] text-ink-2">
                             Single-team uniforms, travel, or roster sponsorship (flagged for
@@ -867,7 +867,7 @@ export function ContactPage({
                           htmlFor={`${formIdPrefix}-sponsorship-event-date`}
                           className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Target Event Date (Optional)
+                          Target event date (optional)
                         </label>
                         <input
                           id={`${formIdPrefix}-sponsorship-event-date`}
@@ -885,7 +885,7 @@ export function ContactPage({
                 {activeDoor === "bulk_event" && (
                   <div data-testid="bulk-event-details-panel" className="hair-section space-y-4">
                     <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
-                      Event &amp; Order Details
+                      Event &amp; order details
                     </p>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -894,7 +894,7 @@ export function ContactPage({
                           htmlFor={`${formIdPrefix}-event-date`}
                           className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Event Date <span className="text-red-ink">*</span>
+                          Event date <span className="text-red-ink">*</span>
                         </label>
                         <input
                           id={`${formIdPrefix}-event-date`}
@@ -923,7 +923,7 @@ export function ContactPage({
                           htmlFor={`${formIdPrefix}-headcount`}
                           className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Estimated Headcount <span className="text-red-ink">*</span>
+                          Estimated headcount <span className="text-red-ink">*</span>
                         </label>
                         <input
                           id={`${formIdPrefix}-headcount`}
@@ -956,7 +956,7 @@ export function ContactPage({
                           htmlFor={`${formIdPrefix}-cases`}
                           className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Estimated Cases
+                          Estimated cases
                         </label>
                         <input
                           id={`${formIdPrefix}-cases`}
@@ -1030,7 +1030,7 @@ export function ContactPage({
                       htmlFor={`${formIdPrefix}-business-type`}
                       className="block text-[14px] font-semibold text-ink"
                     >
-                      Business Type (Optional)
+                      Business type (optional)
                     </label>
                     <input
                       id={`${formIdPrefix}-business-type`}
@@ -1051,7 +1051,7 @@ export function ContactPage({
                         htmlFor={`${formIdPrefix}-brand-portfolio`}
                         className="block text-[14px] font-semibold text-ink"
                       >
-                        Brand / Product Portfolio (Optional)
+                        Brand or product portfolio (optional)
                       </label>
                       <input
                         id={`${formIdPrefix}-brand-portfolio`}
@@ -1067,7 +1067,7 @@ export function ContactPage({
                         htmlFor={`${formIdPrefix}-territory-interest`}
                         className="block text-[14px] font-semibold text-ink"
                       >
-                        Target Territories (Optional)
+                        Target territories (optional)
                       </label>
                       <input
                         id={`${formIdPrefix}-territory-interest`}
@@ -1088,7 +1088,7 @@ export function ContactPage({
                       htmlFor={`${formIdPrefix}-name`}
                       className="block text-[14px] font-semibold text-ink"
                     >
-                      Your Name <span className="text-red-ink">*</span>
+                      Your name <span className="text-red-ink">*</span>
                     </label>
                     <input
                       id={`${formIdPrefix}-name`}
@@ -1116,7 +1116,7 @@ export function ContactPage({
                       htmlFor={`${formIdPrefix}-email`}
                       className="block text-[14px] font-semibold text-ink"
                     >
-                      Email Address <span className="text-red-ink">*</span>
+                      Email address <span className="text-red-ink">*</span>
                     </label>
                     <input
                       id={`${formIdPrefix}-email`}
@@ -1144,7 +1144,7 @@ export function ContactPage({
                       htmlFor={`${formIdPrefix}-phone`}
                       className="block text-[14px] font-semibold text-ink"
                     >
-                      Phone Number (Optional)
+                      Phone number (optional)
                     </label>
                     <input
                       id={`${formIdPrefix}-phone`}
@@ -1227,14 +1227,14 @@ export function ContactPage({
                     data-testid="inquiry-submit-btn"
                     className="ambros-btn ambros-btn--red min-w-[200px] disabled:opacity-60"
                   >
-                    <span>{submitting ? "Sending Inquiry…" : "Send Inquiry"}</span>
+                    <span>{submitting ? "Sending inquiry…" : "Send inquiry"}</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                   <Link
                     to="/privacy"
                     className="inline-flex min-h-11 items-center text-[13.5px] font-medium text-ink-2 underline underline-offset-2 hover:text-ink"
                   >
-                    Privacy Policy
+                    Privacy policy
                   </Link>
                 </div>
 
@@ -1249,9 +1249,10 @@ export function ContactPage({
               </form>
             </div>
 
-            {/* Sidebar: Island Desk Directory & Routing Guide */}
-            <aside className="lg:col-span-4 space-y-6">
-              <div className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-4">
+            {/* Sidebar: island companies and careers, as hairline sections rather than boxes
+                (shape rule: a card is only for a real item). */}
+            <aside className="lg:col-span-4 space-y-10">
+              <div className="hair-section space-y-4" data-testid="contact-island-companies">
                 <p
                   className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
                   style={{ color: "var(--red-ink)" }}
@@ -1263,24 +1264,25 @@ export function ContactPage({
                   Need local warehouse hours, delivery cutoffs, or holiday alerts before sending a
                   message? Visit your island company page.
                 </p>
-                <ChipRow as="ul" label="Island companies" inset="24px" testId="contact-hub-links">
+                <ul
+                  className="rule-links"
+                  aria-label="Island companies"
+                  data-testid="contact-hub-links"
+                >
                   {OCEANIA_HUB_LINKS.map((hub) => (
                     <li key={hub.slug}>
-                      <Link
-                        to={`/oceania/${hub.slug}`}
-                        className="inline-flex items-center gap-2 rounded-[10px] border border-line bg-mat px-3.5 text-[14.5px] font-semibold text-ink no-underline hover:border-ink"
-                      >
+                      <Link to={`/oceania/${hub.slug}`}>
                         <span>{hub.label}</span>
                         <ArrowRight className="h-4 w-4 text-red-ink" aria-hidden="true" />
                       </Link>
                     </li>
                   ))}
-                </ChipRow>
+                </ul>
               </div>
 
-              <div className="rounded-[10px] border border-line bg-mat p-6 space-y-3">
+              <div className="hair-section space-y-3">
                 <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
-                  Looking for Careers?
+                  Looking for careers?
                 </p>
                 <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
                   Employment applications are handled separately through our private HR Careers
@@ -1290,7 +1292,7 @@ export function ContactPage({
                   to="/careers"
                   className="ambros-btn ambros-btn--line h-[42px] px-4 text-[13.5px]"
                 >
-                  <span>Explore Open Roles</span>
+                  <span>Explore open roles</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </div>
@@ -1298,7 +1300,7 @@ export function ContactPage({
               <div>
                 <Link to="/" className="ambros-btn ambros-btn--line h-[42px] px-4 text-[13.5px]">
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                  <span>Return to Home</span>
+                  <span>Return to home</span>
                 </Link>
               </div>
             </aside>

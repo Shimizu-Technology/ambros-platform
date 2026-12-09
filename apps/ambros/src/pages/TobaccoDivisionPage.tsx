@@ -111,10 +111,10 @@ export function TobaccoDivisionPage({
             className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.18em]"
             style={{ color: "var(--red-ink)" }}
           >
-            Corporate Distribution Directory · 21+ Only
+            Corporate distribution directory · 21+ only
           </p>
           <h1 className="ambros-display m-0 text-[clamp(2.2rem,5.2vw,4.1rem)] font-bold uppercase leading-[0.94] text-ink">
-            Tobacco Division.
+            Tobacco division.
           </h1>
           <p className="m-0 max-w-[62ch] text-[16px] leading-[1.6] text-ink-2">
             Plain-text corporate manufacturer directory for wholesale trade reference only. No
@@ -186,7 +186,7 @@ export function TobaccoDivisionPage({
               id="tobacco-mfr-heading"
               className="ambros-display m-0 text-[22px] font-bold uppercase text-ink"
             >
-              Represented Corporate Manufacturers
+              Represented corporate manufacturers
             </h2>
             <ul
               data-testid="tobacco-manufacturers-list"
@@ -201,7 +201,7 @@ export function TobaccoDivisionPage({
                     {item.corporate_name || item.supplier_name || item.name}
                   </span>
                   <span className="ambros-display rounded-full bg-ink px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-white">
-                    Corporate Only · 21+
+                    Corporate only · 21+
                   </span>
                 </li>
               ))}

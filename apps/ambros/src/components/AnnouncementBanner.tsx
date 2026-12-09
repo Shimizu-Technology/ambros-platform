@@ -16,6 +16,11 @@ interface AnnouncementBannerProps {
   branchSlug?: string | null;
   skipRemoteFetch?: boolean;
   initialAnnouncements?: PublicAnnouncement[];
+  /**
+   * Called after the visitor dismisses the notice. The close button leaves the page with it, so
+   * the layout uses this to move focus somewhere sensible instead of dropping it on <body>.
+   */
+  onDismissed?: () => void;
 }
 
 export function AnnouncementBanner({
@@ -23,6 +28,7 @@ export function AnnouncementBanner({
   branchSlug = null,
   skipRemoteFetch = false,
   initialAnnouncements = EMPTY_ANNOUNCEMENTS,
+  onDismissed,
 }: AnnouncementBannerProps) {
   const [announcements, setAnnouncements] = useState<PublicAnnouncement[]>(() =>
     initialAnnouncements.filter((item) => isAnnouncementCurrentlyLive(item)),
@@ -99,7 +105,10 @@ export function AnnouncementBanner({
         ) : null}
         <button
           type="button"
-          onClick={() => setDismissedIds((prev) => [...prev, primary.id])}
+          onClick={() => {
+            setDismissedIds((prev) => [...prev, primary.id]);
+            onDismissed?.();
+          }}
           aria-label="Dismiss announcement"
           className="notice-close"
         >

@@ -18,7 +18,7 @@ export type EventsFilter = "all" | "community" | "signature" | "21-plus";
 const FILTER_CHIPS: ReadonlyArray<{ id: EventsFilter; label: string }> = [
   { id: "all", label: "All" },
   { id: "community", label: "Community" },
-  { id: "signature", label: "Signature Events" },
+  { id: "signature", label: "Signature events" },
   { id: "21-plus", label: "21+ Events" },
 ];
 
@@ -218,7 +218,7 @@ export function EventsPage({
                 onClick={() => handleSelectFilter("all")}
                 className="ambros-btn mt-5"
               >
-                Show All
+                Show all
               </button>
             ) : null}
           </div>
@@ -227,7 +227,7 @@ export function EventsPage({
             {/* Signature & 21+ Events Section */}
             {showEventsSection ? (
               eventsLoading ? (
-                <section aria-label="Loading events" className="space-y-6">
+                <section aria-label="Loading events" aria-busy="true" className="space-y-6">
                   <div
                     role="status"
                     aria-live="polite"
@@ -248,7 +248,7 @@ export function EventsPage({
                     id="events-error-heading"
                     className="ambros-display m-0 text-[clamp(1.6rem,3vw,2.4rem)] font-bold uppercase leading-none text-ink"
                   >
-                    Signature Events
+                    Signature events
                   </h2>
                   <div
                     role="alert"
@@ -275,8 +275,8 @@ export function EventsPage({
                       {activeFilter === "21-plus"
                         ? "21+ Events"
                         : activeFilter === "signature"
-                          ? "Open Signature Events"
-                          : "Signature Events"}
+                          ? "Open signature events"
+                          : "Signature events"}
                     </h2>
                     <span className="text-[14px] text-ink-2 tabular-nums">
                       {visibleEvents.length} {visibleEvents.length === 1 ? "event" : "events"}
@@ -359,7 +359,11 @@ export function EventsPage({
             {/* Community Initiatives Section */}
             {showInitiativesSection ? (
               initiativesLoading ? (
-                <section aria-label="Loading community initiatives" className="space-y-6">
+                <section
+                  aria-label="Loading community initiatives"
+                  aria-busy="true"
+                  className="space-y-6"
+                >
                   <div
                     role="status"
                     aria-live="polite"
@@ -385,7 +389,7 @@ export function EventsPage({
                       style={{ color: "var(--red-ink)" }}
                       aria-hidden="true"
                     />
-                    <span>Community Impact</span>
+                    <span>Community impact</span>
                   </h2>
                   <div
                     role="alert"
@@ -414,7 +418,7 @@ export function EventsPage({
                         style={{ color: "var(--red-ink)" }}
                         aria-hidden="true"
                       />
-                      <span>Community Impact</span>
+                      <span>Community impact</span>
                     </h2>
                     <span className="text-[14px] text-ink-2 tabular-nums">
                       {visibleInitiatives.length}{" "}

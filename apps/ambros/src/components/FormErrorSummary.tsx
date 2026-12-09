@@ -19,41 +19,45 @@ interface FormErrorSummaryProps {
 /**
  * The summary that sits right after a form's submit button. Its space is reserved from the
  * start (`.form-summary`), so the button never moves when it appears (UI-07). It names each
- * field above that needs a fix, and each name moves focus to that field.
+ * field above that needs a fix as a left-aligned list, one 44px target per field, and each
+ * name moves focus to that field. A long question label wraps inside its own row, so no
+ * separator is ever left alone on a line.
  *
  * One live region only: the summary itself is the `role="alert"`, with no wrapping
  * `aria-live`, so screen readers announce it once.
  */
 export function FormErrorSummary({ message, fields, testId }: FormErrorSummaryProps) {
   const hasContent = Boolean(message) || fields.length > 0;
+  const lead =
+    fields.length === 1
+      ? "Check this field above:"
+      : fields.length > 1
+        ? `Check these ${fields.length} fields above:`
+        : null;
   return (
     <div className="form-summary">
       {hasContent ? (
-        <p role="alert" data-testid={testId} className="m-0 flex items-start gap-2">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>
-            {message ? `${message} ` : null}
-            {fields.length > 0 ? (
-              <>
-                {fields.length === 1
-                  ? "Check this field above: "
-                  : `Check these ${fields.length} fields above: `}
-                {fields.map((field, index) => (
-                  <span key={field.key}>
-                    {index > 0 ? ", " : null}
-                    <button
-                      type="button"
-                      onClick={() => document.getElementById(field.id)?.focus()}
-                    >
-                      {field.label}
-                    </button>
-                  </span>
-                ))}
-                .
-              </>
-            ) : null}
-          </span>
-        </p>
+        <div role="alert" data-testid={testId} className="form-summary__body">
+          <p className="form-summary__lead">
+            <AlertCircle className="form-summary__icon" aria-hidden="true" />
+            <span>
+              {message}
+              {message && lead ? " " : null}
+              {lead}
+            </span>
+          </p>
+          {fields.length > 0 ? (
+            <ul className="form-summary__list">
+              {fields.map((field) => (
+                <li key={field.key}>
+                  <button type="button" onClick={() => document.getElementById(field.id)?.focus()}>
+                    {field.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
