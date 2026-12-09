@@ -338,7 +338,8 @@ SYNTHETIC_BRAND_CATEGORIES.each do |attrs|
     record.active = true
   end
   # Refresh copy that still reads like an older seed default; an edited description stays.
-  if RETIRED_CATEGORY_DESCRIPTIONS[category.slug] == category.description
+  retired_description = RETIRED_CATEGORY_DESCRIPTIONS[category.slug]
+  if retired_description && category.description == retired_description
     category.update!(description: attrs[:description])
   end
   brand_categories_by_slug[category.slug] = category
