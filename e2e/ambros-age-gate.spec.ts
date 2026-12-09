@@ -556,8 +556,10 @@ test.describe("Ambros Q5 Co-Signed 21+ Age Gate Acceptance Suite", () => {
     await expect(page.locator("#ag-lockout-title")).toBeVisible();
 
     // Open Ambros corporate routes remain fully open with ZERO #age-gate overlay
+    // `load`, not `networkidle`: /contact renders the Cloudflare Turnstile widget, which keeps a
+    // connection open on the live preview, so the page never reaches network idle.
     for (const openPath of ["/", "/about", "/careers", "/community", "/contact"]) {
-      await page.goto(openPath, { waitUntil: "networkidle" });
+      await page.goto(openPath, { waitUntil: "load" });
       await expect(page.locator("#age-gate")).toHaveCount(0);
       await expect(page.locator("#app")).not.toHaveAttribute("inert", "");
       await expect(page.locator("h1").first()).toBeVisible();

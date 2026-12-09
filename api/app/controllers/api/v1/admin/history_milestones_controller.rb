@@ -28,7 +28,8 @@ module Api
                 year_label: milestone.year_label,
                 sort_order: milestone.sort_order,
                 active: milestone.active,
-                media_id: milestone.media_id
+                media_id: milestone.media_id,
+                photo_media_id: milestone.photo_media_id
               },
               request_id: request.request_id
             )
@@ -57,7 +58,8 @@ module Api
                 era_slug: @milestone.era_slug,
                 sort_order: @milestone.sort_order,
                 active: @milestone.active,
-                media_id: @milestone.media_id
+                media_id: @milestone.media_id,
+                photo_media_id: @milestone.photo_media_id
               },
               request_id: request.request_id
             )
@@ -126,9 +128,14 @@ module Api
             :title,
             :body,
             :media_id,
+            :photo_media_id,
             :sort_order,
-            :active
-          )
+            :active,
+            facts: []
+          ).tap do |permitted|
+            # An explicit empty list arrives as nil from JSON params; keep it an empty array.
+            permitted[:facts] = [] if source.key?(:facts) && permitted[:facts].nil?
+          end
         end
 
         def serialize_milestone(milestone)
@@ -141,10 +148,26 @@ module Api
             body: milestone.body,
             media_id: milestone.media_id,
             media: milestone.media&.public_payload(for_open_corporate: true),
+            photo_media_id: milestone.photo_media_id,
+            photo: serialize_admin_photo(milestone.photo_media),
+            facts: milestone.facts,
             sort_order: milestone.sort_order,
             active: milestone.active,
             created_at: milestone.created_at.iso8601,
             updated_at: milestone.updated_at.iso8601
+          }
+        end
+
+        def serialize_admin_photo(photo)
+          return nil if photo.nil?
+
+          {
+            id: photo.id,
+            object_key: photo.object_key,
+            url: photo.resolved_url,
+            alt_text: photo.alt_text,
+            open_page_safe: photo.open_page_safe?,
+            open_page_refusal_reasons: photo.open_page_refusal_reasons
           }
         end
 

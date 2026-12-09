@@ -11,6 +11,8 @@ import { AmbrosCrestMark } from "../components/BrandMarks";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
 import { FounderStorySection } from "../components/FounderStorySection";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
+import { LeadershipRow } from "../components/LeadershipRow";
+import type { PublicLeadershipProfile } from "../lib/leadership";
 import { MosaicHero, type MosaicHeroPhoto } from "../components/MosaicHero";
 import { Reveal } from "../components/Reveal";
 import { ThenNowSplit } from "../components/ThenNowSplit";
@@ -23,6 +25,7 @@ interface HomePageProps {
   initialMilestones?: PublicHistoryMilestone[];
   initialBranches?: PublicBranch[];
   initialJobs?: PublicJobSummary[];
+  initialLeadership?: PublicLeadershipProfile[];
   currentGuamUrlOverride?: string | null;
   reducedMotionOverride?: boolean;
   /** The photo the build prerendered (already open-page safe); used only while the API loads. */
@@ -109,6 +112,7 @@ export function HomePage({
   initialMilestones,
   initialBranches,
   initialJobs,
+  initialLeadership,
   reducedMotionOverride,
   initialHeroPhoto = null,
 }: HomePageProps) {
@@ -173,14 +177,18 @@ export function HomePage({
         photo={heroPhoto}
         mosaic={mosaic}
         reducedMotionOverride={reducedMotionOverride}
+        caption={siteSettings.hero_mosaic_caption ?? null}
       />
 
       {/* 2. Founder story */}
-      <FounderStorySection
-        founderMedia={founderMedia}
-        familyMedia={familyMedia}
-        headingLevel="h2"
-      />
+      <FounderStorySection founderMedia={founderMedia} familyMedia={familyMedia} headingLevel="h2">
+        {/* 2a. Leadership today (names and photos only from the API / private seed) */}
+        <LeadershipRow
+          apiBaseUrl={apiBaseUrl}
+          skipRemoteFetch={skipRemoteFetch}
+          initialProfiles={initialLeadership}
+        />
+      </FounderStorySection>
 
       {/* 3. Full-width then/now split */}
       <section className="section band" id="then-now" aria-labelledby="tn-title">
@@ -306,9 +314,11 @@ export function HomePage({
       {teamPhoto?.url ? (
         <Reveal as="figure" className="team">
           <img src={teamPhoto.url} alt={teamPhoto.alt_text} loading="lazy" decoding="async" />
-          <figcaption className="wrap">
-            <span className="label">{teamPhoto.alt_text}</span>
-          </figcaption>
+          {siteSettings.team_media_caption?.trim() ? (
+            <figcaption className="wrap">
+              <span className="label">{siteSettings.team_media_caption.trim()}</span>
+            </figcaption>
+          ) : null}
         </Reveal>
       ) : null}
 

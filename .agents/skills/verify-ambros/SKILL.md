@@ -47,7 +47,7 @@ gitleaks git --verbose --redact --no-banner .
 
 ```bash
 # Hermetic local run against built apps/ambros preview server:
-pnpm test:e2e:ambros   # runs e2e/ambros-age-gate.spec.ts + e2e/ambros-hero-mosaic.spec.ts
+pnpm test:e2e:ambros   # runs e2e/ambros-age-gate.spec.ts + e2e/ambros-hero-mosaic.spec.ts + e2e/ambros-desks-journey.spec.ts
 
 # Live preview run against deployed ambros.shimizu-technology.com:
 E2E_BASE_URL=https://ambros.shimizu-technology.com pnpm exec playwright test e2e/ambros-age-gate.spec.ts

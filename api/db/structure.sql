@@ -410,6 +410,52 @@ ALTER SEQUENCE public.community_initiatives_id_seq OWNED BY public.community_ini
 
 
 --
+-- Name: contact_desks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.contact_desks (
+    id bigint NOT NULL,
+    slug character varying NOT NULL,
+    name character varying NOT NULL,
+    branch_id bigint NOT NULL,
+    brand_category_slugs character varying[] DEFAULT '{}'::character varying[] NOT NULL,
+    description text,
+    hours_text character varying,
+    phone character varying,
+    whatsapp_e164 character varying,
+    email character varying,
+    uses_main_line boolean DEFAULT false NOT NULL,
+    display_contact_name text,
+    "position" integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    is_demo_placeholder boolean DEFAULT false NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT contact_desks_position_non_negative CHECK (("position" >= 0)),
+    CONSTRAINT contact_desks_whatsapp_e164_format CHECK (((whatsapp_e164 IS NULL) OR ((whatsapp_e164)::text ~ '^\+[1-9][0-9]{6,14}$'::text)))
+);
+
+
+--
+-- Name: contact_desks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.contact_desks_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: contact_desks_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.contact_desks_id_seq OWNED BY public.contact_desks.id;
+
+
+--
 -- Name: curated_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -507,7 +553,10 @@ CREATE TABLE public.history_milestones (
     sort_order integer DEFAULT 0 NOT NULL,
     active boolean DEFAULT true NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL,
+    photo_media_id bigint,
+    facts jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT history_milestones_facts_array CHECK (((jsonb_typeof(facts) = 'array'::text) AND (jsonb_array_length(facts) <= 3)))
 );
 
 
@@ -721,6 +770,44 @@ CREATE SEQUENCE public.job_postings_id_seq
 --
 
 ALTER SEQUENCE public.job_postings_id_seq OWNED BY public.job_postings.id;
+
+
+--
+-- Name: leadership_profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.leadership_profiles (
+    id bigint NOT NULL,
+    slug character varying NOT NULL,
+    name character varying NOT NULL,
+    title character varying NOT NULL,
+    generation_label character varying,
+    photo_media_id bigint,
+    "position" integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT leadership_profiles_position_non_negative CHECK (("position" >= 0))
+);
+
+
+--
+-- Name: leadership_profiles_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.leadership_profiles_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: leadership_profiles_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.leadership_profiles_id_seq OWNED BY public.leadership_profiles.id;
 
 
 --
@@ -951,6 +1038,8 @@ CREATE TABLE public.site_settings (
     hero_mosaic_target_media_id bigint,
     brands_door_media_id bigint,
     team_media_id bigint,
+    hero_mosaic_caption character varying DEFAULT 'Ambros headquarters · Harmon, Guam'::character varying,
+    team_media_caption character varying DEFAULT 'Ambros family and managers · Harmon, Guam'::character varying,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
     CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
 );
@@ -1102,6 +1191,13 @@ ALTER TABLE ONLY public.community_initiatives ALTER COLUMN id SET DEFAULT nextva
 
 
 --
+-- Name: contact_desks id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_desks ALTER COLUMN id SET DEFAULT nextval('public.contact_desks_id_seq'::regclass);
+
+
+--
 -- Name: curated_events id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -1148,6 +1244,13 @@ ALTER TABLE ONLY public.job_applications ALTER COLUMN id SET DEFAULT nextval('pu
 --
 
 ALTER TABLE ONLY public.job_postings ALTER COLUMN id SET DEFAULT nextval('public.job_postings_id_seq'::regclass);
+
+
+--
+-- Name: leadership_profiles id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.leadership_profiles ALTER COLUMN id SET DEFAULT nextval('public.leadership_profiles_id_seq'::regclass);
 
 
 --
@@ -1271,6 +1374,14 @@ ALTER TABLE ONLY public.community_initiatives
 
 
 --
+-- Name: contact_desks contact_desks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_desks
+    ADD CONSTRAINT contact_desks_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: curated_events curated_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1324,6 +1435,14 @@ ALTER TABLE ONLY public.job_applications
 
 ALTER TABLE ONLY public.job_postings
     ADD CONSTRAINT job_postings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: leadership_profiles leadership_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.leadership_profiles
+    ADD CONSTRAINT leadership_profiles_pkey PRIMARY KEY (id);
 
 
 --
@@ -1581,6 +1700,27 @@ CREATE UNIQUE INDEX index_community_initiatives_on_slug ON public.community_init
 
 
 --
+-- Name: index_contact_desks_on_active_and_branch_id_and_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_contact_desks_on_active_and_branch_id_and_position ON public.contact_desks USING btree (active, branch_id, "position");
+
+
+--
+-- Name: index_contact_desks_on_branch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_contact_desks_on_branch_id ON public.contact_desks USING btree (branch_id);
+
+
+--
+-- Name: index_contact_desks_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_contact_desks_on_slug ON public.contact_desks USING btree (slug);
+
+
+--
 -- Name: index_curated_events_active_scope_start; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1641,6 +1781,13 @@ CREATE UNIQUE INDEX index_history_milestones_on_era_slug ON public.history_miles
 --
 
 CREATE INDEX index_history_milestones_on_media_id ON public.history_milestones USING btree (media_id);
+
+
+--
+-- Name: index_history_milestones_on_photo_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_history_milestones_on_photo_media_id ON public.history_milestones USING btree (photo_media_id);
 
 
 --
@@ -1781,6 +1928,27 @@ CREATE UNIQUE INDEX index_job_postings_on_slug ON public.job_postings USING btre
 --
 
 CREATE INDEX index_job_postings_on_status_sort_order_id ON public.job_postings USING btree (status, sort_order, id);
+
+
+--
+-- Name: index_leadership_profiles_on_active_and_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_leadership_profiles_on_active_and_position ON public.leadership_profiles USING btree (active, "position");
+
+
+--
+-- Name: index_leadership_profiles_on_photo_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_leadership_profiles_on_photo_media_id ON public.leadership_profiles USING btree (photo_media_id);
+
+
+--
+-- Name: index_leadership_profiles_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_leadership_profiles_on_slug ON public.leadership_profiles USING btree (slug);
 
 
 --
@@ -2174,6 +2342,14 @@ ALTER TABLE ONLY public.history_milestones
 
 
 --
+-- Name: history_milestones fk_rails_a3eea501de; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.history_milestones
+    ADD CONSTRAINT fk_rails_a3eea501de FOREIGN KEY (photo_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
 -- Name: job_postings fk_rails_a7a88ceca3; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2187,6 +2363,14 @@ ALTER TABLE ONLY public.job_postings
 
 ALTER TABLE ONLY public.job_applications
     ADD CONSTRAINT fk_rails_a83b7c1642 FOREIGN KEY (reviewed_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: leadership_profiles fk_rails_b7f540065c; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.leadership_profiles
+    ADD CONSTRAINT fk_rails_b7f540065c FOREIGN KEY (photo_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
 
 
 --
@@ -2286,12 +2470,22 @@ ALTER TABLE ONLY public.job_applications
 
 
 --
+-- Name: contact_desks fk_rails_ff432dc196; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_desks
+    ADD CONSTRAINT fk_rails_ff432dc196 FOREIGN KEY (branch_id) REFERENCES public.branches(id);
+
+
+--
 -- PostgreSQL database dump complete
 --
 
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261210000003'),
+('20261210000002'),
 ('20261210000001'),
 ('20261209000009'),
 ('20261209000008'),

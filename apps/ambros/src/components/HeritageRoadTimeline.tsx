@@ -17,12 +17,13 @@ import {
   COMPANY_NAMES,
   companyForMilestone,
   crestMapFromBranches,
+  liveryFor,
   type CompanyCrestMap,
   type CompanyKey,
 } from "../lib/companies";
 import { fetchPublicBranches } from "../lib/oceania";
 import { AmbrosCrestMark } from "./BrandMarks";
-import { GuamVillageRouteMap } from "./GuamVillageRouteMap";
+import { HeritageJourneyMap } from "./OceaniaJourneyMap";
 
 interface HeritageRoadTimelineProps {
   apiBaseUrl?: string;
@@ -82,9 +83,17 @@ export function AmbrosDeliveryTruckSvg({
   crest?: CompanyKey;
   crestMedia?: CompanyCrestMap;
 }) {
-  // A company without a served crest keeps the Ambros emblem (the truck is Ambros livery).
-  const shownCrest: CompanyKey = crest !== "ambros" && crestMedia[crest]?.url ? crest : "ambros";
+  // The whole livery follows the company (colours from COMPANY_LIVERY, keyed by branch slug).
+  // The small crest badge shows only when that company's crest is served; otherwise the box
+  // carries the lettering alone (the Ambros emblem never sits on another company's truck).
+  const livery = liveryFor(crest);
+  const shownCrest: CompanyKey | null =
+    crest === "ambros" ? "ambros" : crestMedia[crest]?.url ? crest : null;
   const crestTransition = prefersReduced ? "none" : "opacity 240ms ease-out";
+  const paint = (color: string) => ({
+    fill: color,
+    transition: prefersReduced ? "none" : "fill 240ms ease-out",
+  });
   const wheelStyle = {
     transform: `rotate(${prefersReduced ? 0 : wheelRotationDeg}deg)`,
     transition: prefersReduced
@@ -108,18 +117,30 @@ export function AmbrosDeliveryTruckSvg({
       {/* Continuous steel chassis rail */}
       <rect x="14" y="73" width="200" height="7" fill="#1A1A1A" />
 
-      {/* Insulated White Cargo Box */}
-      <rect x="10" y="12" width="150" height="64" rx="3" fill={AMBROS_PALETTE.white} />
+      {/* Cargo box in the company's body colour */}
+      <rect
+        x="10"
+        y="12"
+        width="150"
+        height="64"
+        rx="3"
+        style={paint(livery.box)}
+        data-truck-part="box"
+      />
       {/* Brushed aluminum top roof rail */}
       <rect x="10" y="12" width="150" height="4" rx="2" fill="#E4E2DD" />
 
-      {/* Crimson Speed-Chevron Livery Stripe */}
-      <path d="M10 54H124L138 40H160V48H142L128 62H10Z" fill={AMBROS_PALETTE.crimson} />
+      {/* Speed-chevron livery stripe */}
+      <path
+        d="M10 54H124L138 40H160V48H142L128 62H10Z"
+        style={paint(livery.stripe)}
+        data-truck-part="stripe"
+      />
       {/* Lower Matte-Black Accent Rule */}
       <path d="M10 65H131L127 69H10Z" fill={AMBROS_PALETTE.black} />
 
       {/* Rear panel seam & amber roof clearance markers */}
-      <line x1="15" y1="17" x2="15" y2="74" stroke="#D8D5CF" />
+      <line x1="15" y1="17" x2="15" y2="74" stroke="#000000" strokeOpacity="0.12" />
       <rect x="12" y="13" width="4" height="2" rx="0.5" fill="#F5A524" />
       <rect x="154" y="13" width="4" height="2" rx="0.5" fill="#F5A524" />
 
@@ -149,40 +170,59 @@ export function AmbrosDeliveryTruckSvg({
         const href = crestMedia[key]?.url;
         if (!href) return null;
         return (
-          <image
+          <g
             key={key}
             data-truck-crest={key}
-            href={href}
-            x={19}
-            y={17}
-            width={30}
-            height={30}
-            preserveAspectRatio="xMidYMid meet"
             style={{ opacity: shownCrest === key ? 1 : 0, transition: crestTransition }}
-          />
+          >
+            {/* White roundel so the crest reads on a coloured box. */}
+            <circle cx={34} cy={32} r={16} fill="#FFFFFF" />
+            <image
+              href={href}
+              x={21}
+              y={19}
+              width={26}
+              height={26}
+              preserveAspectRatio="xMidYMid meet"
+            />
+          </g>
         );
       })}
-      <text
-        x="54"
-        y="39"
-        fill={AMBROS_PALETTE.black}
-        fontFamily="Oswald, 'Arial Narrow', sans-serif"
-        fontWeight="700"
-        fontSize="19"
-        letterSpacing="1.6"
-      >
-        AMBROS
-      </text>
+      {/* Big side lettering: the company name, crossfading (opacity) at arrival. */}
+      {COMPANY_KEYS.map((key) => {
+        const keyLivery = liveryFor(key);
+        const size = keyLivery.name.length >= 8 ? 15.5 : keyLivery.name.length >= 7 ? 17 : 19;
+        return (
+          <text
+            key={key}
+            x="54"
+            y="39"
+            data-truck-name={key}
+            fill={keyLivery.text}
+            fontFamily="Oswald, 'Arial Narrow', sans-serif"
+            fontWeight="700"
+            fontSize={size}
+            letterSpacing="1.6"
+            style={{ opacity: crest === key ? 1 : 0, transition: crestTransition }}
+          >
+            {keyLivery.name}
+          </text>
+        );
+      })}
 
       {/* Under-body frame guard */}
       <rect x="62" y="76" width="96" height="3" fill="#2A2A2A" />
 
       {/* Aerodynamic Cab Roof Fairing */}
-      <path d="M164 26L170 14H200L206 26Z" fill="#B81D1E" />
+      <path d="M164 26L170 14H200L206 26Z" style={paint(livery.cabDark)} />
 
-      {/* COE Cab Body — Ambros Crimson */}
-      <path d="M162 26H208Q216 26 219 33L225 56V80H162Z" fill={AMBROS_PALETTE.crimson} />
-      <path d="M162 62H225V80H162Z" fill="#B81D1E" />
+      {/* COE cab body in the company colour */}
+      <path
+        d="M162 26H208Q216 26 219 33L225 56V80H162Z"
+        style={paint(livery.cab)}
+        data-truck-part="cab"
+      />
+      <path d="M162 62H225V80H162Z" style={paint(livery.cabDark)} />
 
       {/* Raked Windshield + Subtle Glass Sheen */}
       <path d="M200 30H210Q213.5 30 215 34L219.5 52H200Z" fill="#1D2B34" />
@@ -193,7 +233,7 @@ export function AmbrosDeliveryTruckSvg({
       <path d="M182 31H186L180 50H176Z" fill="#FFFFFF" fillOpacity="0.12" />
 
       {/* Cab Door Seams & Handle */}
-      <path d="M172 29V74M198 29V62" stroke="#9F1819" />
+      <path d="M172 29V74M198 29V62" stroke="#000000" strokeOpacity="0.22" />
       <rect x="189" y="55" width="6" height="2" rx="1" fill={AMBROS_PALETTE.black} />
 
       {/* Side-View Mirror */}
@@ -406,6 +446,8 @@ export function HeritageRoadTimeline({
   const [wheelTransition, setWheelTransition] = useState("none");
   const [moving, setMoving] = useState(false);
   const [truckCrest, setTruckCrest] = useState<CompanyKey>("ambros");
+  // The map's camera move takes as long as the truck's drive, so both land together.
+  const [mapMoveMs, setMapMoveMs] = useState(0);
 
   useEffect(() => {
     if (typeof reducedMotionOverride === "boolean") {
@@ -475,6 +517,13 @@ export function HeritageRoadTimeline({
   const activeMilestone = milestones[safeIndex] ?? null;
   const activeCompany = companyForMilestone(activeMilestone);
   const activePlate = activeMilestone ? plateFor(activeMilestone) : null;
+  const activePhotoUrl =
+    activeMilestone?.photo?.url && /^https:\/\//i.test(activeMilestone.photo.url)
+      ? activeMilestone.photo.url
+      : null;
+  const activeFacts = (activeMilestone?.facts ?? [])
+    .filter((fact): fact is string => typeof fact === "string" && fact.trim().length > 0)
+    .slice(0, 3);
 
   // ----- Road geometry (layout) -----
   const camFor = useCallback((k: number) => {
@@ -559,6 +608,7 @@ export function HeritageRoadTimeline({
       motion.current.truckX = x;
       motion.current.entered = true;
       place(x, camFor(k), dur);
+      setMapMoveMs(dur);
       setWheelTransition(dur ? `transform ${dur}ms ${ROAD_EASE}` : "none");
       setWheelDeg(wheelDegFor());
       window.clearTimeout(motion.current.moveTimer);
@@ -902,14 +952,40 @@ export function HeritageRoadTimeline({
                   </p>
                   <CardHeadingTag className="h3">{activeMilestone.title}</CardHeadingTag>
                   <p className="stop-body">{activeMilestone.body}</p>
+                  {activePhotoUrl && activeMilestone.photo ? (
+                    <figure className="print stop-photo" data-testid="heritage-stop-photo">
+                      <div className="print-mat">
+                        <div className="archival">
+                          <img
+                            src={activePhotoUrl}
+                            alt={activeMilestone.photo.alt_text}
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        </div>
+                      </div>
+                    </figure>
+                  ) : null}
+                  {activeFacts.length > 0 ? (
+                    <ul
+                      className="stop-facts-list"
+                      aria-label={`About ${COMPANY_NAMES[activeCompany]}`}
+                      data-testid="heritage-stop-facts"
+                    >
+                      {activeFacts.map((fact) => (
+                        <li key={fact}>{fact}</li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </article>
               ) : null}
               <div className="stop-map">
-                <GuamVillageRouteMap
+                <HeritageJourneyMap
                   milestones={milestones}
                   activeMilestone={activeMilestone}
                   onSelectMilestone={(idx) => selectIndex(idx)}
                   prefersReduced={prefersReduced}
+                  moveMs={mapMoveMs}
                 />
               </div>
             </div>

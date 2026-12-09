@@ -25,6 +25,9 @@ module Api
             hero_mosaic: setting.public_hero_mosaic,
             brands_door_media: setting.public_open_page_media(:brands_door_media),
             team_media: setting.public_open_page_media(:team_media),
+            # Short visible captions; the full alt text stays on each <img>.
+            hero_mosaic_caption: setting.hero_mosaic_caption,
+            team_media_caption: setting.team_media_caption,
             responsible_drinking_notice: setting.responsible_drinking_notice,
             current_guam_bridge_copy: setting.current_guam_bridge_copy,
             terms_markdown: setting.terms_markdown,

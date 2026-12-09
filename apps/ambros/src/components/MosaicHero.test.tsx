@@ -78,6 +78,21 @@ describe("MosaicHero settled state", () => {
     vi.useRealTimers();
   });
 
+  it("prints the short caption, keeping the full alt text on the photo", () => {
+    stubMatchMedia({ reduced: true });
+    renderHero({ caption: "Ambros headquarters · Harmon, Guam" });
+    expect(screen.getByTestId("mosaic-hero-caption").textContent).toBe(
+      "Ambros headquarters · Harmon, Guam",
+    );
+    expect(screen.getByTestId("mosaic-hero-photo").getAttribute("alt")).toBe(PHOTO.alt);
+  });
+
+  it("prints no caption (never the alt text) when none is set", () => {
+    stubMatchMedia({ reduced: true });
+    renderHero({ caption: null });
+    expect(screen.getByTestId("mosaic-hero-caption").textContent).toBe("");
+  });
+
   it("shows the settled full photo with no tiles and no Play button under reduced motion", () => {
     stubMatchMedia({ reduced: true });
     renderHero({ reducedMotionOverride: true });

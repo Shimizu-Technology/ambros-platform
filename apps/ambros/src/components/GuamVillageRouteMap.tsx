@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { AMBROS_PALETTE } from "@ambros/ui-tokens";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
+import { ChipRow } from "./ChipRow";
 
 export type GuamVillageStopKey = "east_hagatna" | "asan" | "tamuning" | "anigua" | "harmon";
 export type OceaniaPillKey = "saipan" | "micronesia" | "palau" | "american_samoa";
@@ -235,6 +236,8 @@ interface GuamVillageRouteMapProps {
   activeMilestone: PublicHistoryMilestone | null;
   onSelectMilestone: (index: number) => void;
   prefersReduced: boolean;
+  /** The journey map renders the pills once, below both map layers. */
+  showOceaniaPills?: boolean;
 }
 
 export function GuamVillageRouteMap({
@@ -242,6 +245,7 @@ export function GuamVillageRouteMap({
   activeMilestone,
   onSelectMilestone,
   prefersReduced,
+  showOceaniaPills = true,
 }: GuamVillageRouteMapProps) {
   const clipId = useId();
   const target = resolveMilestoneMapTarget(activeMilestone);
@@ -499,37 +503,64 @@ export function GuamVillageRouteMap({
         </div>
       </div>
 
-      {/* Directional Oceania Island Expansion Pills */}
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-        {OCEANIA_PILLS.map((pill) => {
-          const isActive = target.oceaniaPills.includes(pill.key);
-          const targetIdx = findMilestoneIndexForOceania(milestones, pill.key);
-          return (
-            <button
-              key={pill.key}
-              type="button"
-              disabled={targetIdx < 0}
-              onClick={() => {
-                if (targetIdx >= 0) onSelectMilestone(targetIdx);
-              }}
-              className={`ambros-display ambros-press flex items-center justify-between gap-1.5 rounded-full border px-2.5 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors duration-150 ${
-                isActive
-                  ? "border-red-ink bg-red-ink text-white"
-                  : "border-line bg-mat text-ink-2 hover:border-ink hover:text-ink"
-              } disabled:cursor-default disabled:opacity-60`}
-            >
-              <span className="whitespace-nowrap">
-                {pill.arrow} {pill.label}
-              </span>
-              <span
-                className={`shrink-0 tabular-nums ${isActive ? "text-white/95" : "text-kraft-ink"}`}
-              >
-                {pill.year}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {showOceaniaPills ? (
+        <OceaniaPillRow
+          milestones={milestones}
+          activeTarget={target}
+          onSelectMilestone={onSelectMilestone}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** Directional Oceania island expansion pills (jump to the Saipan, export, Palau or Samoa stop). */
+export function OceaniaPillRow({
+  milestones,
+  activeTarget,
+  onSelectMilestone,
+}: {
+  milestones: PublicHistoryMilestone[];
+  activeTarget: MilestoneMapTarget;
+  onSelectMilestone: (index: number) => void;
+}) {
+  return (
+    <ChipRow
+      label="Jump to an island"
+      inset="18px"
+      className="mt-3"
+      testId="oceania-pills"
+      activeKey={activeTarget.oceaniaPills.join(",")}
+    >
+      {OCEANIA_PILLS.map((pill) => {
+        const isActive = activeTarget.oceaniaPills.includes(pill.key);
+        const targetIdx = findMilestoneIndexForOceania(milestones, pill.key);
+        return (
+          <button
+            key={pill.key}
+            type="button"
+            disabled={targetIdx < 0}
+            onClick={() => {
+              if (targetIdx >= 0) onSelectMilestone(targetIdx);
+            }}
+            aria-pressed={isActive}
+            className={`ambros-display ambros-press flex items-center justify-between gap-3 rounded-full border px-3.5 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors duration-150 ${
+              isActive
+                ? "border-red-ink bg-red-ink text-white"
+                : "border-line bg-mat text-ink-2 hover:border-ink hover:text-ink"
+            } disabled:cursor-default disabled:opacity-60`}
+          >
+            <span className="whitespace-nowrap">
+              {pill.arrow} {pill.label}
+            </span>
+            <span
+              className={`shrink-0 tabular-nums ${isActive ? "text-white/95" : "text-kraft-ink"}`}
+            >
+              {pill.year}
+            </span>
+          </button>
+        );
+      })}
+    </ChipRow>
   );
 }

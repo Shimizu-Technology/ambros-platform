@@ -47,6 +47,14 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
     summary:
       "Manage the Guam and Oceania Heritage Road Timeline stops displayed on the Ambros Inc. flagship site.",
   },
+  leadership: {
+    title: "Leadership Today",
+    summary: "Manage the leadership row after the founder story (open-safe portraits only).",
+  },
+  contact_desks: {
+    title: "Who to Contact for What",
+    summary: "Manage the role-based contact desks shown on /contact and the /brands divisions.",
+  },
   events: {
     title: "Events & HåfaPass Curation",
     summary: "Event curation and partner link management ship in upcoming Phase 1–2 modules.",

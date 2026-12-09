@@ -36,6 +36,7 @@ import {
 import { DEFAULT_SITE_SETTINGS, type PublicSiteSettings } from "../lib/siteSettings";
 import { ArchivalMediaFrame } from "../components/ArchivalMediaFrame";
 import { useAgeGate } from "../lib/useAgeGate";
+import { ChipRow } from "../components/ChipRow";
 
 const BRANCH_HUB_LOCKOUT_LINKS = [
   { label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" },
@@ -328,18 +329,18 @@ export function BranchHubPage({
             </p>
           </div>
 
-          <div data-testid="not-found-hub-links" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <ChipRow label="Oceania island hubs" testId="not-found-hub-links">
             {OCEANIA_HUB_LINKS.map((hub) => (
               <Link
                 key={hub.slug}
                 to={`/oceania/${hub.slug}`}
-                className="flex items-center justify-between rounded-[10px] border border-line bg-paper-2 px-4 py-3 text-[15px] font-semibold text-ink no-underline hover:border-ink"
+                className="inline-flex items-center gap-2 rounded-[10px] border border-line bg-paper-2 px-4 text-[15px] font-semibold text-ink no-underline hover:border-ink"
               >
                 <span>{hub.label}</span>
                 <ArrowRight className="h-4 w-4 text-red-ink" aria-hidden="true" />
               </Link>
             ))}
-          </div>
+          </ChipRow>
 
           <Link to="/oceania" className="ambros-btn ambros-btn--red">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />

@@ -558,3 +558,29 @@ unless PlatformMode.current == "production"
     end
   end
 end
+
+# p1.14 synthetic contact desks (role-based, example.test addresses only). Real desks and any
+# demo numbers load from the private seed bundle, never from this public repo.
+unless PlatformMode.current == "production"
+  desk_branch = Branch.find_by(slug: "guam-hq")
+  synthetic_desks = [
+    { slug: "synthetic-desk-open", name: "Synthetic Open Division Desk", brand_category_slugs: %w[non-alcoholic],
+      email: "synthetic-desk-open@example.test", position: 10 },
+    { slug: "synthetic-desk-accounts", name: "Synthetic New Accounts Desk", brand_category_slugs: [],
+      email: "synthetic-desk-accounts@example.test", position: 20 }
+  ]
+
+  synthetic_desks.each do |attrs|
+    next if desk_branch.nil?
+
+    ContactDesk.find_or_create_by!(slug: attrs[:slug]) do |desk|
+      desk.branch = desk_branch
+      desk.name = attrs[:name]
+      desk.brand_category_slugs = attrs[:brand_category_slugs]
+      desk.email = attrs[:email]
+      desk.position = attrs[:position]
+      desk.description = "Synthetic structural fixture for local development and CI."
+      desk.active = true
+    end
+  end
+end

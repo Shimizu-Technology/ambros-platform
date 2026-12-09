@@ -505,6 +505,91 @@ RSpec.describe CmsSeedBundleLoader do
     end
   end
 
+  describe "p1.14 desks, leadership and milestone enrichment" do
+    def open_media(key, **flags)
+      {
+        "object_key" => "seed/p114/#{key}.jpg",
+        "public_url" => "https://media.shimizu-technology.com/seed/p114/#{key}.jpg",
+        "alt_text" => "Synthetic #{key} photo",
+        "license_status" => "needs_rights",
+        "usage_scope" => "archival_corporate",
+        "depicts_alcohol_or_tobacco" => false,
+        "needs_supplier_clearance" => false,
+        "shows_minors" => false
+      }.merge(flags.transform_keys(&:to_s))
+    end
+
+    before do
+      described_class.load!(bundle_data: valid_bundle)
+    end
+
+    it "loads desks and leadership, and patches a stop without clearing what the patch omits" do
+      stop = HistoryMilestone.first
+      original = stop.attributes.slice("title", "body", "year_label", "media_id")
+
+      result = described_class.load!(bundle_data: {
+        "media_assets" => [ open_media("portrait"), open_media("stop-photo") ],
+        "leadership_profiles" => [
+          { "slug" => "leader-one", "name" => "Synthetic Leader", "title" => "General Manager",
+            "photo_media_object_key" => "seed/p114/portrait.jpg", "position" => 1 }
+        ],
+        "contact_desks" => [
+          { "slug" => "desk-one", "name" => "Synthetic Desk", "branch_slug" => "guam-hq",
+            "brand_category_slugs" => %w[beer], "phone" => "+1 671 000 0101", "is_demo_placeholder" => true },
+          { "slug" => "desk-two", "name" => "Main line desk", "branch_slug" => "guam-hq", "uses_main_line" => true }
+        ],
+        "history_milestones" => [
+          { "era_slug" => stop.era_slug, "photo_media_object_key" => "seed/p114/stop-photo.jpg",
+            "facts" => [ "Synthetic fact one.", "Synthetic fact two." ] }
+        ]
+      })
+
+      expect(result[:counts]).to include("leadership_profiles" => 1, "contact_desks" => 2, "history_milestones" => 1)
+      expect(LeadershipProfile.find_by!(slug: "leader-one").photo_media.object_key).to eq("seed/p114/portrait.jpg")
+      expect(ContactDesk.find_by!(slug: "desk-one")).to have_attributes(is_demo_placeholder: true, brand_category_slugs: %w[beer])
+
+      stop.reload
+      expect(stop.attributes.slice("title", "body", "year_label", "media_id")).to eq(original)
+      expect(stop.photo_media.object_key).to eq("seed/p114/stop-photo.jpg")
+      expect(stop.facts).to eq([ "Synthetic fact one.", "Synthetic fact two." ])
+    end
+
+    { "shows_minors" => { shows_minors: true }, "needs_supplier_clearance" => { needs_supplier_clearance: true } }.each do |label, flags|
+      it "rolls back the whole load when a leadership or milestone photo is #{label}" do
+        expect do
+          described_class.load!(bundle_data: {
+            "media_assets" => [ open_media("unsafe", **flags) ],
+            "leadership_profiles" => [
+              { "slug" => "leader-unsafe", "name" => "Synthetic", "title" => "Title",
+                "photo_media_object_key" => "seed/p114/unsafe.jpg" }
+            ]
+          })
+        end.to raise_error(ActiveRecord::RecordInvalid, /leadership profile/)
+        expect(LeadershipProfile.exists?(slug: "leader-unsafe")).to be(false)
+
+        expect do
+          described_class.load!(bundle_data: {
+            "media_assets" => [ open_media("unsafe", **flags) ],
+            "history_milestones" => [
+              { "era_slug" => HistoryMilestone.first.era_slug, "photo_media_object_key" => "seed/p114/unsafe.jpg" }
+            ]
+          })
+        end.to raise_error(ActiveRecord::RecordInvalid, /milestone photo/)
+      end
+    end
+
+    it "refuses demo placeholder desks in production" do
+      expect do
+        described_class.load!(
+          bundle_data: { "contact_desks" => [
+            { "slug" => "demo-desk", "name" => "Demo", "branch_slug" => "guam-hq", "is_demo_placeholder" => true }
+          ] },
+          env: { "PLATFORM_MODE" => "production" }
+        )
+      end.to raise_error(described_class::ProductionSafetyError, /demo placeholder/)
+    end
+  end
+
   describe "production safety guard" do
     it "hard-refuses is_sample=true items when PLATFORM_MODE=production" do
       sample_bundle = valid_bundle.deep_dup

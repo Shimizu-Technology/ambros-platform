@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
-import { companyForMilestone } from "../lib/companies";
+import { COMPANY_LIVERY, companyForMilestone } from "../lib/companies";
 import { HeritageRoadTimeline } from "./HeritageRoadTimeline";
 
 const STOPS: PublicHistoryMilestone[] = [
@@ -104,25 +104,79 @@ describe("HeritageRoadTimeline company crest", () => {
     expect(truckCrestOpacity("sopac")).toBe("1");
 
     // Crest images come only from the API-served crest media.
-    const marpacImage = document.querySelector('[data-truck-crest="marpac"]');
+    const marpacImage = document.querySelector('[data-truck-crest="marpac"] image');
     expect(marpacImage?.getAttribute("href")).toBe(
       "https://media.example.test/poc-v1/ambros-archive/marpac-logo.png",
     );
 
-    // The truck stays strictly company livery: the AMBROS wordmark and crests only.
+    // The truck stays strictly company livery: company names and crests only.
     const truck = screen.getByTestId("ambros-delivery-truck-svg");
-    expect(truck.textContent).toBe("AMBROS");
+    expect(Array.from(truck.querySelectorAll("text")).map((t) => t.textContent)).toEqual([
+      "AMBROS",
+      "MARPAC",
+      "SHIMBROS",
+      "SOPAC",
+    ]);
   });
 
-  it("keeps the Ambros emblem when a company crest is not served (filtered or missing)", () => {
+  it("repaints the truck in each company's livery and lettering, instantly under reduced motion", () => {
     render(
       <HeritageRoadTimeline initialMilestones={STOPS} reducedMotionOverride crestMedia={{}} />,
     );
+    const part = (name: string) =>
+      document.querySelector<SVGElement>(`[data-truck-part="${name}"]`)!.style;
+    const shownName = () =>
+      Array.from(document.querySelectorAll<SVGTextElement>("[data-truck-name]"))
+        .filter((t) => t.style.opacity === "1")
+        .map((t) => t.textContent);
+
+    expect(part("box").fill.toLowerCase()).toMatch(/#ffffff|rgb\(255, 255, 255\)/);
+    expect(shownName()).toEqual(["AMBROS"]);
+
+    const expected: [RegExp, string, string][] = [
+      [/1974/, "saipan-marpac", "MARPAC"],
+      [/1990/, "palau-shimbros", "SHIMBROS"],
+      [/2014/, "american-samoa-sopac", "SOPAC"],
+    ];
+    for (const [tab, slug, name] of expected) {
+      fireEvent.click(screen.getByRole("tab", { name: tab }));
+      expect(toHex(part("box").fill)).toBe(COMPANY_LIVERY[slug]!.box.toLowerCase());
+      expect(toHex(part("cab").fill)).toBe(COMPANY_LIVERY[slug]!.cab.toLowerCase());
+      expect(part("box").transition).toBe("none");
+      expect(shownName()).toEqual([name]);
+    }
+
+    // No crest served for MarPac: no badge, and never the Ambros emblem on another truck.
     fireEvent.click(screen.getByRole("tab", { name: /1974/ }));
     expect(document.querySelector('[data-truck-crest="marpac"]')).toBeNull();
-    expect(truckCrestOpacity("ambros")).toBe("1");
+    expect(truckCrestOpacity("ambros")).toBe("0");
     const badge = screen.getByTestId("stop-company-crest");
     expect(badge.getAttribute("data-company")).toBe("marpac");
     expect(badge.querySelector("img")).toBeNull();
   });
+
+  it("keeps every livery's side lettering AA-legible (4.5:1) on its box colour", () => {
+    for (const livery of Object.values(COMPANY_LIVERY)) {
+      expect(contrast(livery.text, livery.box), livery.name).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 });
+
+function toHex(value: string): string {
+  const m = /rgb\((\d+), (\d+), (\d+)\)/.exec(value);
+  if (!m) return value.toLowerCase();
+  return `#${[m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}

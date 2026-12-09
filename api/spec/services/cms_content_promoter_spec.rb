@@ -344,6 +344,8 @@ RSpec.describe CmsContentPromoter do
     StaffUser.delete_all
     PickupStore.delete_all
     SiteSetting.delete_all
+    ContactDesk.delete_all
+    LeadershipProfile.delete_all
     Branch.delete_all
     MediaAsset.delete_all
 

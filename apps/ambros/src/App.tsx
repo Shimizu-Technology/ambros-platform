@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ScrollManager } from "./components/ScrollManager";
 import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { AmbrosLayout } from "./components/AmbrosLayout";
 import {
@@ -179,6 +180,8 @@ export function AmbrosAppRoutes({
       skipRemoteFetch={skipRemoteFetch}
       initialAnnouncements={initialAnnouncements}
     >
+      {/* One app-wide scroll policy: new pages start at the top, Back restores, #hash scrolls. */}
+      <ScrollManager />
       <Routes>
         <Route
           path="/"

@@ -16,7 +16,7 @@
     "check:indexability": "node scripts/check-indexability.mjs",
     "check:age-gate": "node scripts/check-age-gate-build.mjs",
     "check:hygiene": "node scripts/check-public-hygiene.mjs",
-    "test:e2e:ambros": "SITE_INDEXABLE=false PLATFORM_MODE=preview VITE_API_BASE_URL=https://api.ambros-e2e.invalid VITE_MEDIA_BASE_URL=https://media.ambros-e2e.invalid AMBROS_PRERENDER_SITE_SETTINGS_FILE=$PWD/e2e/fixtures/prerender-site-settings.json pnpm --filter @ambros/web... build && playwright test e2e/ambros-age-gate.spec.ts e2e/ambros-hero-mosaic.spec.ts"
+    "test:e2e:ambros": "SITE_INDEXABLE=false PLATFORM_MODE=preview VITE_API_BASE_URL=https://api.ambros-e2e.invalid VITE_MEDIA_BASE_URL=https://media.ambros-e2e.invalid AMBROS_PRERENDER_SITE_SETTINGS_FILE=$PWD/e2e/fixtures/prerender-site-settings.json pnpm --filter @ambros/web... build && playwright test e2e/ambros-age-gate.spec.ts e2e/ambros-hero-mosaic.spec.ts e2e/ambros-desks-journey.spec.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

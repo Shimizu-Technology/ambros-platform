@@ -14,6 +14,8 @@ class CmsSeedBundleLoader
     service_markets
     pickup_stores
     history_milestones
+    leadership_profiles
+    contact_desks
     community_initiatives
     curated_events
     brand_categories
@@ -33,6 +35,7 @@ class CmsSeedBundleLoader
     crest_media_object_key
     hero_media_object_key
     logo_media_object_key
+    photo_media_object_key
   ].freeze
 
   def self.load!(
@@ -89,6 +92,8 @@ class CmsSeedBundleLoader
       categories_by_slug = upsert_brand_categories!(Array(data["brand_categories"]), counts)
       upsert_brands!(Array(data["brands"]), categories_by_slug, markets_by_slug, media_by_key, counts)
       upsert_history_milestones!(Array(data["history_milestones"]), media_by_key, counts)
+      upsert_leadership_profiles!(Array(data["leadership_profiles"]), media_by_key, counts)
+      upsert_contact_desks!(Array(data["contact_desks"]), branches_by_slug, counts)
       upsert_community_initiatives!(Array(data["community_initiatives"]), media_by_key, counts)
       upsert_curated_events!(Array(data["curated_events"]), branches_by_slug, media_by_key, counts)
       templates_by_slug = upsert_application_form_templates!(
@@ -225,6 +230,12 @@ class CmsSeedBundleLoader
           label = row["slug"] || row["era_slug"] || row["title"] || "##{idx + 1}"
           raise ProductionSafetyError,
                 "Production safety guard refused sample record '#{label}' in #{table} (is_sample=true)."
+        end
+
+        if ActiveModel::Type::Boolean.new.cast(row["is_demo_placeholder"]) == true
+          label = row["slug"] || "##{idx + 1}"
+          raise ProductionSafetyError,
+                "Production safety guard refused demo placeholder record '#{label}' in #{table}."
         end
 
         MEDIA_REFERENCE_KEYS.each do |media_key_field|
@@ -419,23 +430,80 @@ class CmsSeedBundleLoader
     end
   end
 
+  # An existing stop is patched with only the keys its row carries, so an additive patch (for
+  # example p1.14's milestone photos and facts) never clears copy or archival media it omits.
+  # A new stop takes every field (missing required copy fails validation as before).
   def upsert_history_milestones!(rows, media_by_key, counts)
     counts["history_milestones"] = 0
 
     rows.each do |attrs|
       era_slug = attrs.fetch("era_slug").to_s.strip.downcase
       record = HistoryMilestone.find_or_initialize_by(era_slug: era_slug)
+      full = record.new_record?
+      assignable = {}
+      %w[year_label stop_location title body].each do |field|
+        assignable[field] = attrs[field] if full || attrs.key?(field)
+      end
+      if full || attrs.key?("media_object_key")
+        assignable["media"] = resolve_media(attrs["media_object_key"], media_by_key)
+      end
+      if attrs.key?("photo_media_object_key")
+        assignable["photo_media"] = resolve_media(attrs["photo_media_object_key"], media_by_key)
+      end
+      assignable["facts"] = Array(attrs["facts"]) if attrs.key?("facts")
+      if full || attrs.key?("sort_order")
+        assignable["sort_order"] = attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0)
+      end
+      assignable["active"] = boolean_attr(attrs, "active", default: true) if full || attrs.key?("active")
+      record.assign_attributes(assignable)
+      record.save!
+      counts["history_milestones"] += 1
+    end
+  end
+
+  def upsert_leadership_profiles!(rows, media_by_key, counts)
+    counts["leadership_profiles"] = 0
+
+    rows.each do |attrs|
+      slug = attrs.fetch("slug").to_s.strip.downcase
+      record = LeadershipProfile.find_or_initialize_by(slug: slug)
       record.assign_attributes(
-        year_label: attrs["year_label"],
-        stop_location: attrs["stop_location"],
+        name: attrs["name"],
         title: attrs["title"],
-        body: attrs["body"],
-        media: resolve_media(attrs["media_object_key"], media_by_key),
-        sort_order: attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0),
+        generation_label: attrs["generation_label"],
+        photo_media: resolve_media(attrs["photo_media_object_key"], media_by_key),
+        position: attrs.key?("position") ? attrs["position"].to_i : (record.position || 0),
         active: boolean_attr(attrs, "active", default: true)
       )
       record.save!
-      counts["history_milestones"] += 1
+      counts["leadership_profiles"] += 1
+    end
+  end
+
+  def upsert_contact_desks!(rows, branches_by_slug, counts)
+    counts["contact_desks"] = 0
+
+    rows.each do |attrs|
+      slug = attrs.fetch("slug").to_s.strip.downcase
+      branch = resolve_branch!(attrs["branch_slug"], branches_by_slug, required: true)
+      record = ContactDesk.find_or_initialize_by(slug: slug)
+      record.assign_attributes(
+        name: attrs["name"],
+        branch: branch,
+        brand_category_slugs: Array(attrs["brand_category_slugs"]),
+        description: attrs["description"],
+        hours_text: attrs["hours_text"],
+        phone: attrs["phone"],
+        whatsapp_e164: attrs["whatsapp_e164"],
+        email: attrs["email"],
+        uses_main_line: boolean_attr(attrs, "uses_main_line", default: false),
+        display_contact_name: attrs["display_contact_name"],
+        position: attrs.key?("position") ? attrs["position"].to_i : (record.position || 0),
+        active: boolean_attr(attrs, "active", default: true),
+        is_demo_placeholder: boolean_attr(attrs, "is_demo_placeholder", default: false)
+      )
+      record.save!
+      counts["contact_desks"] += 1
     end
   end
 
@@ -604,6 +672,8 @@ class CmsSeedBundleLoader
       privacy_markdown
       applicant_privacy_notice
       footer_greeting
+      hero_mosaic_caption
+      team_media_caption
     ].each do |field|
       assignable[field] = attrs[field] if attrs.key?(field)
     end

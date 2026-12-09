@@ -1,0 +1,228 @@
+import { Mail, MessageCircle, Phone, PhoneCall, type LucideIcon } from "lucide-react";
+import {
+  deskChannels,
+  desksForCategory,
+  type ContactDesksState,
+  type DeskChannelKind,
+  type PublicContactDesk,
+} from "../lib/contactDesks";
+
+const CHANNEL_ICONS: Record<DeskChannelKind, LucideIcon> = {
+  phone: Phone,
+  whatsapp: MessageCircle,
+  email: Mail,
+  main_line: PhoneCall,
+};
+
+/** Channel links for one desk: only the channels that are set, each a real tel/wa.me/mailto link. */
+export function DeskChannelLinks({
+  desk,
+  compact = false,
+}: {
+  desk: PublicContactDesk;
+  compact?: boolean;
+}) {
+  const channels = deskChannels(desk);
+  if (channels.length === 0) return null;
+  return (
+    <ul
+      className={`desk-ch${compact ? " desk-ch--compact" : ""}`}
+      aria-label={`Ways to reach ${desk.name}`}
+    >
+      {channels.map((channel) => {
+        const Icon = CHANNEL_ICONS[channel.kind];
+        const external = channel.kind === "whatsapp";
+        return (
+          <li key={channel.kind}>
+            <a
+              className="desk-link"
+              href={channel.href}
+              aria-label={channel.ariaLabel}
+              data-channel={channel.kind}
+              {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+            >
+              <Icon className="desk-ic" aria-hidden="true" />
+              <span className="desk-link-label">{channel.label}</span>
+              <span className="desk-link-value">{channel.value}</span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function DemoNumberLabel({ desk }: { desk: PublicContactDesk }) {
+  if (!desk.is_demo_placeholder) return null;
+  return (
+    <span className="desk-demo" data-testid={`desk-demo-${desk.slug}`}>
+      Demo number · not a real line yet
+    </span>
+  );
+}
+
+/** One desk, as a ruled row: name, 21+ text tag, what it handles, hours, then its channels. */
+export function DeskEntry({
+  desk,
+  headingLevel = "h3",
+  compact = false,
+}: {
+  desk: PublicContactDesk;
+  headingLevel?: "h2" | "h3" | "h4";
+  compact?: boolean;
+}) {
+  const Heading = headingLevel;
+  const meta = [
+    desk.hours_text,
+    desk.display_contact_name ? `Ask for ${desk.display_contact_name}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <div className={`desk${compact ? " desk--compact" : ""}`} data-testid={`desk-${desk.slug}`}>
+      <div className="desk-head">
+        <Heading className="desk-name">
+          {desk.name}
+          {desk.age_restricted ? (
+            <span className="tag21" aria-label="21 and over">
+              21+
+            </span>
+          ) : null}
+        </Heading>
+        <DemoNumberLabel desk={desk} />
+      </div>
+      {desk.description ? <p className="desk-desc">{desk.description}</p> : null}
+      {meta ? <p className="desk-meta">{meta}</p> : null}
+      <DeskChannelLinks desk={desk} compact={compact} />
+    </div>
+  );
+}
+
+/**
+ * The desk(s) for one or more brand divisions, shown under a `/brands` division and on brand
+ * detail pages. Text only (no logos or product imagery), so the 21+ desk can sit outside the
+ * age gate.
+ */
+export function DivisionDesks({
+  desks,
+  categorySlugs,
+  testId,
+  headingLevel = "h3",
+}: {
+  desks: PublicContactDesk[];
+  categorySlugs: string[];
+  testId?: string;
+  headingLevel?: "h2" | "h3" | "h4";
+}) {
+  const matched: PublicContactDesk[] = [];
+  for (const slug of categorySlugs) {
+    for (const desk of desksForCategory(desks, slug)) {
+      if (!matched.some((m) => m.slug === desk.slug)) matched.push(desk);
+    }
+  }
+  if (matched.length === 0) return null;
+  return (
+    <aside className="desk-inline" aria-label="Who to contact" data-testid={testId}>
+      <p className="label desk-inline-kicker">Who to contact</p>
+      {matched.map((desk) => (
+        <DeskEntry key={desk.slug} desk={desk} headingLevel={headingLevel} compact />
+      ))}
+    </aside>
+  );
+}
+
+interface DeskGroup {
+  key: string;
+  name: string;
+  desks: PublicContactDesk[];
+}
+
+function groupByBranch(desks: PublicContactDesk[]): DeskGroup[] {
+  const groups: DeskGroup[] = [];
+  for (const desk of desks) {
+    const key = desk.branch?.slug ?? "other";
+    let group = groups.find((g) => g.key === key);
+    if (!group) {
+      group = { key, name: desk.branch?.name ?? "Other desks", desks: [] };
+      groups.push(group);
+    }
+    group.desks.push(desk);
+  }
+  return groups;
+}
+
+/**
+ * Public "Who to contact for what" directory on `/contact`. Built to be scanned on a phone:
+ * desks grouped by island (Guam first, as the API orders them), one ruled row per desk, and
+ * every channel a large tap target. Plain text only, so it never needs the 21+ gate.
+ */
+export function ContactDeskDirectory({
+  state,
+  onRetry,
+}: {
+  state: ContactDesksState;
+  onRetry?: () => void;
+}) {
+  if (state.status === "ok" && state.desks.length === 0) return null;
+  const groups = groupByBranch(state.desks);
+
+  return (
+    <section
+      className="desks-sec"
+      id="who-to-contact"
+      aria-labelledby="desks-title"
+      data-testid="contact-desk-directory"
+    >
+      <div className="ambros-wrap">
+        <div className="sec-head">
+          <p className="kicker">Who to contact for what</p>
+          <h2 className="h2" id="desks-title">
+            Reach the right desk first.
+          </h2>
+          <p className="lede">
+            Each desk handles one kind of order, so you give your account details once instead of
+            being passed between reps.{" "}
+            <a className="text-link" href="#inquiry-form">
+              Or send us a message
+            </a>
+            .
+          </p>
+        </div>
+
+        {state.status === "loading" ? (
+          <div role="status" aria-live="polite" className="desk-list" data-testid="desks-loading">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="desk">
+                <span className="block h-5 w-1/3 animate-pulse rounded bg-paper-2" />
+                <span className="mt-3 block h-11 w-2/3 animate-pulse rounded bg-paper-2" />
+              </div>
+            ))}
+            <span className="sr-only">Loading the desk directory…</span>
+          </div>
+        ) : state.status === "error" ? (
+          <div role="alert" className="desk-error" data-testid="desks-error">
+            <p className="m-0">{state.message}</p>
+            {onRetry ? (
+              <button type="button" className="btn btn-secondary" onClick={onRetry}>
+                Retry
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          groups.map((group) => (
+            <div key={group.key} className="desk-group" data-testid={`desk-group-${group.key}`}>
+              <h3 className="desk-group-name label">{group.name}</h3>
+              <ul className="desk-list" role="list">
+                {group.desks.map((desk) => (
+                  <li key={desk.slug}>
+                    <DeskEntry desk={desk} headingLevel="h4" />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}

@@ -441,6 +441,19 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       };
     }),
     deleteHistoryMilestone: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
+    listLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: [] }),
+    createLeadershipProfile: vi.fn().mockRejectedValue(new Error("not mocked")),
+    updateLeadershipProfile: vi.fn().mockRejectedValue(new Error("not mocked")),
+    deleteLeadershipProfile: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
+    listContactDesks: vi.fn().mockResolvedValue({
+      contact_desks: [],
+      branches: [],
+      brand_categories: [],
+      can_manage_all_branches: true,
+    }),
+    createContactDesk: vi.fn().mockRejectedValue(new Error("not mocked")),
+    updateContactDesk: vi.fn().mockRejectedValue(new Error("not mocked")),
+    deleteContactDesk: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
     listBrands: vi.fn().mockResolvedValue({
       brands: [],
       brand_categories: [

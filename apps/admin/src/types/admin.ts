@@ -11,6 +11,8 @@ export type AdminSectionId =
   | "inquiries"
   | "brands"
   | "history"
+  | "leadership"
+  | "contact_desks"
   | "events"
   | "careers"
   | "applications"
@@ -117,6 +119,8 @@ export interface AdminSiteSettings {
   brands_door_media_id?: number | null;
   brands_door_media?: AdminMosaicMediaRef | null;
   team_media_id?: number | null;
+  hero_mosaic_caption?: string | null;
+  team_media_caption?: string | null;
   team_media?: AdminMosaicMediaRef | null;
   responsible_drinking_notice: string;
   current_guam_bridge_copy: string;
@@ -162,6 +166,8 @@ export interface AdminSiteSettingsUpdateInput {
   hero_mosaic_tiles?: AdminHeroMosaicTileInput[];
   brands_door_media_id?: number | null;
   team_media_id?: number | null;
+  hero_mosaic_caption?: string | null;
+  team_media_caption?: string | null;
   age_gate_copy_version?: number;
   hero_eyebrow?: string;
   hero_headline?: string;
@@ -316,6 +322,11 @@ export interface AdminHistoryMilestone {
   body: string;
   media_id: number | null;
   media: AdminMilestoneMedia | null;
+  /** p1.14 small milestone photo: open-safe media only (422 otherwise). */
+  photo_media_id?: number | null;
+  photo?: AdminOpenPagePhoto | null;
+  /** p1.14 up to three verified facts (sister-company stops). */
+  facts?: string[];
   sort_order: number;
   active: boolean;
   created_at: string;
@@ -329,8 +340,91 @@ export interface AdminHistoryMilestoneInput {
   title?: string;
   body?: string;
   media_id?: number | null;
+  photo_media_id?: number | null;
+  facts?: string[];
   sort_order?: number;
   active?: boolean;
+}
+
+/** A photo attached to an open-page slot, with whether it still passes the open-page rule. */
+export interface AdminOpenPagePhoto {
+  id: number;
+  object_key: string;
+  url: string | null;
+  alt_text: string;
+  open_page_safe: boolean;
+  open_page_refusal_reasons: string[];
+}
+
+export interface AdminLeadershipProfile {
+  id: number;
+  slug: string;
+  name: string;
+  title: string;
+  generation_label: string | null;
+  photo_media_id: number | null;
+  photo: AdminOpenPagePhoto | null;
+  position: number;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminLeadershipProfileInput {
+  slug?: string;
+  name?: string;
+  title?: string;
+  generation_label?: string | null;
+  photo_media_id?: number | null;
+  position?: number;
+  active?: boolean;
+}
+
+export interface AdminContactDesk {
+  id: number;
+  slug: string;
+  name: string;
+  branch_id: number;
+  branch: { slug: string; name: string; territory_code: string } | null;
+  brand_category_slugs: string[];
+  age_restricted: boolean;
+  description: string | null;
+  hours_text: string | null;
+  phone: string | null;
+  whatsapp_e164: string | null;
+  email: string | null;
+  uses_main_line: boolean;
+  main_line_phone: string | null;
+  display_contact_name: string | null;
+  is_demo_placeholder: boolean;
+  position: number;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminContactDeskInput {
+  slug?: string;
+  name?: string;
+  branch_id?: number;
+  brand_category_slugs?: string[];
+  description?: string | null;
+  hours_text?: string | null;
+  phone?: string | null;
+  whatsapp_e164?: string | null;
+  email?: string | null;
+  uses_main_line?: boolean;
+  display_contact_name?: string | null;
+  is_demo_placeholder?: boolean;
+  position?: number;
+  active?: boolean;
+}
+
+export interface AdminContactDesksResponse {
+  contact_desks: AdminContactDesk[];
+  branches: { id: number; slug: string; name: string; phone: string | null }[];
+  brand_categories: { slug: string; name: string; regulated_category: boolean }[];
+  can_manage_all_branches: boolean;
 }
 
 export interface AdminHistoryMilestonesResponse {

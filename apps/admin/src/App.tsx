@@ -7,8 +7,10 @@ import { BranchesAnnouncementsView } from "./components/BranchesAnnouncementsVie
 import { BrandsView } from "./components/BrandsView";
 import { CareersView } from "./components/CareersView";
 import { CommunityEventsView } from "./components/CommunityEventsView";
+import { ContactDesksView } from "./components/ContactDesksView";
 import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
 import { InquiriesView } from "./components/InquiriesView";
+import { LeadershipView } from "./components/LeadershipView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
@@ -44,6 +46,8 @@ const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId
   "inquiries",
   "brands",
   "history",
+  "leadership",
+  "contact_desks",
   "events",
   "careers",
   "applications",
@@ -237,6 +241,10 @@ export function AdminShell({
         <InquiriesView api={api} staffUser={me.staff_user} />
       ) : activeSection === "history" && me.permitted_sections.includes("history") ? (
         <HistoryMilestonesView api={api} />
+      ) : activeSection === "leadership" && me.permitted_sections.includes("leadership") ? (
+        <LeadershipView api={api} />
+      ) : activeSection === "contact_desks" && me.permitted_sections.includes("contact_desks") ? (
+        <ContactDesksView api={api} />
       ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
         <AuditLogsView api={api} />
       ) : activeSection === "events" && me.permitted_sections.includes("events") ? (

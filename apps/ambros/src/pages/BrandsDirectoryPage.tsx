@@ -13,6 +13,9 @@ import {
 import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicServiceMarket } from "../lib/oceania";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useAgeGate } from "../lib/useAgeGate";
+import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
+import { DivisionDesks } from "../components/ContactDeskDirectory";
+import { ChipRow } from "../components/ChipRow";
 
 const DIRECTORY_LOCKOUT_LINKS = [
   { label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" },
@@ -32,6 +35,7 @@ export interface BrandsDirectoryPageProps {
   skipRemoteFetch?: boolean;
   initialCategories?: PublicBrandCategory[];
   initialBrands?: PublicBrandItem[];
+  initialContactDesks?: PublicContactDesk[];
 }
 
 export function BrandsDirectoryPage({
@@ -41,8 +45,15 @@ export function BrandsDirectoryPage({
   skipRemoteFetch = false,
   initialCategories,
   initialBrands,
+  initialContactDesks,
 }: BrandsDirectoryPageProps) {
   const navigate = useNavigate();
+  // Text-only desks per division (spec §2 item 11a); never gated, never imagery.
+  const { desks } = useContactDesks({
+    apiBaseUrl,
+    skipRemoteFetch,
+    initialDesks: initialContactDesks,
+  });
   const [searchParams, setSearchParams] = useSearchParams();
 
   const urlQuery = searchParams.get("q") ?? "";
@@ -318,6 +329,14 @@ export function BrandsDirectoryPage({
         <p className="mt-3 mb-0 text-[17px] text-ink-2">
           Verify your date of birth to browse this 21+ division.
         </p>
+        <div className="mx-auto mt-8 max-w-[560px] text-left">
+          <DivisionDesks
+            desks={desks}
+            categorySlugs={activeCategory ? [activeCategory] : []}
+            testId="gated-division-desk"
+            headingLevel="h2"
+          />
+        </div>
       </section>
     );
   }
@@ -478,94 +497,90 @@ export function BrandsDirectoryPage({
             )}
           </div>
 
-          <div className="tabs-row">
-            <div
-              role="group"
-              aria-label="Filter by division"
-              data-scroll-row
-              className="tabs flex-nowrap"
+          <ChipRow
+            label="Filter by division"
+            className="tabs-chips"
+            activeKey={activeCategory}
+            testId="brands-division-filters"
+          >
+            <button
+              type="button"
+              className="tab"
+              aria-pressed={activeCategory === ""}
+              onClick={() => updateFilters({ category: "" })}
             >
+              All divisions
+            </button>
+            {categories.map((cat) => (
               <button
+                key={cat.slug}
                 type="button"
                 className="tab"
-                aria-pressed={activeCategory === ""}
-                onClick={() => updateFilters({ category: "" })}
+                aria-pressed={activeCategory === cat.slug}
+                onClick={() => updateFilters({ category: cat.slug })}
               >
-                All divisions
+                <span>{cat.name}</span>
+                {cat.regulated_category ? (
+                  <span className="tag21">21+</span>
+                ) : (
+                  <span className="n">{cat.brand_count}</span>
+                )}
               </button>
-              {categories.map((cat) => (
-                <button
-                  key={cat.slug}
-                  type="button"
-                  className="tab"
-                  aria-pressed={activeCategory === cat.slug}
-                  onClick={() => updateFilters({ category: cat.slug })}
-                >
-                  <span>{cat.name}</span>
-                  {cat.regulated_category ? (
-                    <span className="tag21">21+</span>
-                  ) : (
-                    <span className="n">{cat.brand_count}</span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
+            ))}
+          </ChipRow>
 
-          <div className="tabs-row">
-            <div
-              role="group"
-              aria-label="Filter by island territory and new arrivals"
-              data-scroll-row
-              className="tabs flex-nowrap"
+          <ChipRow
+            label="Filter by island territory and new arrivals"
+            className="tabs-chips"
+            activeKey={`${activeTerritory}|${activeMarketId ?? ""}|${onlyNewArrivals}`}
+            testId="brands-island-filters"
+          >
+            <button
+              type="button"
+              className="tab tab--sm"
+              aria-pressed={onlyNewArrivals}
+              onClick={() => updateFilters({ newArrivals: !onlyNewArrivals })}
             >
+              <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />
+              <span>New Arrivals</span>
+            </button>
+            <span className="tab-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="tab tab--sm"
+              aria-pressed={activeTerritory === "" && activeMarketId === null}
+              onClick={() => updateFilters({ territory: "", market: "" })}
+            >
+              All Islands
+            </button>
+            {OCEANIA_HUB_LINKS.map((hub) => (
               <button
+                key={hub.slug}
                 type="button"
                 className="tab tab--sm"
-                aria-pressed={onlyNewArrivals}
-                onClick={() => updateFilters({ newArrivals: !onlyNewArrivals })}
+                aria-pressed={activeTerritory === hub.slug}
+                onClick={() => updateFilters({ territory: hub.slug })}
               >
-                <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />
-                <span>New Arrivals</span>
+                {hub.label}
               </button>
-              <span className="tab-sep" aria-hidden="true" />
+            ))}
+            {serviceMarkets.length > 0 ? <span className="tab-sep" aria-hidden="true" /> : null}
+            {serviceMarkets.map((market) => (
               <button
+                key={market.id}
                 type="button"
                 className="tab tab--sm"
-                aria-pressed={activeTerritory === "" && activeMarketId === null}
-                onClick={() => updateFilters({ territory: "", market: "" })}
+                aria-pressed={activeMarketId === market.id}
+                onClick={() =>
+                  updateFilters({
+                    market: activeMarketId === market.id ? "" : String(market.id),
+                  })
+                }
               >
-                All Islands
+                {market.name}
               </button>
-              {OCEANIA_HUB_LINKS.map((hub) => (
-                <button
-                  key={hub.slug}
-                  type="button"
-                  className="tab tab--sm"
-                  aria-pressed={activeTerritory === hub.slug}
-                  onClick={() => updateFilters({ territory: hub.slug })}
-                >
-                  {hub.label}
-                </button>
-              ))}
-              {serviceMarkets.length > 0 ? <span className="tab-sep" aria-hidden="true" /> : null}
-              {serviceMarkets.map((market) => (
-                <button
-                  key={market.id}
-                  type="button"
-                  className="tab tab--sm"
-                  aria-pressed={activeMarketId === market.id}
-                  onClick={() =>
-                    updateFilters({
-                      market: activeMarketId === market.id ? "" : String(market.id),
-                    })
-                  }
-                >
-                  {market.name}
-                </button>
-              ))}
-            </div>
-          </div>
+            ))}
+          </ChipRow>
         </div>
       </div>
 
@@ -624,6 +639,11 @@ export function BrandsDirectoryPage({
                     </span>
                   </div>
                   {cat.description ? <p className="b-note mt-3">{cat.description}</p> : null}
+                  <DivisionDesks
+                    desks={desks}
+                    categorySlugs={[cat.slug]}
+                    testId={`division-desk-${cat.slug}`}
+                  />
                   <ul className="logos" role="list">
                     {inDivision.map(renderBrandCard)}
                   </ul>
@@ -667,6 +687,13 @@ export function BrandsDirectoryPage({
                     </Link>
                   ))}
                 </div>
+                <DivisionDesks
+                  desks={desks}
+                  categorySlugs={regulatedCategories
+                    .map((cat) => cat.slug)
+                    .filter((slug) => slug !== "tobacco")}
+                  testId="division-desk-adult"
+                />
               </section>
             ) : null}
           </>
@@ -680,6 +707,13 @@ export function BrandsDirectoryPage({
                 {displayedBrands.length} {displayedBrands.length === 1 ? "brand" : "brands"}
               </span>
             </div>
+            {activeCategory && activeCategory !== "tobacco" ? (
+              <DivisionDesks
+                desks={desks}
+                categorySlugs={[activeCategory]}
+                testId={`division-desk-${activeCategory}`}
+              />
+            ) : null}
 
             {displayedBrands.length === 0 ? (
               <div
