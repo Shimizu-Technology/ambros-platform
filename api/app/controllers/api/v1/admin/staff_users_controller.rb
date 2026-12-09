@@ -29,19 +29,27 @@ module Api
           }
         end
 
+        # The person and their assignments are saved under the Owner lock; the Clerk invite goes
+        # out after that commits, so a slow HTTPS call never holds the global lock. If Clerk
+        # refuses, the never-invited person is removed again (502, nothing left behind) and the
+        # failure is audited.
         def create
           staff_user = nil
-          StaffAccessAdmin.as_owner(current_staff_user.id) do |actor|
+          actor = nil
+          StaffAccessAdmin.as_owner(current_staff_user.id) do |owner|
+            actor = owner
             inputs = required_assignment_inputs
             staff_user = StaffUser.create!(
               email: staff_create_params[:email],
               full_name: staff_create_params[:full_name],
-              invited_by: actor
+              invited_by: owner
             )
             StaffAccessAdmin.replace_assignments!(staff_user, inputs)
-            invitation = ClerkInvitationClient.deliver!(staff_user)
-            staff_user.record_invitation!(invited_by: actor, clerk_invitation_id: invitation.invitation_id)
+          end
 
+          invitation = deliver_invitation(staff_user, actor, resend: false)
+          ActiveRecord::Base.transaction do
+            staff_user.record_invitation!(invited_by: actor, clerk_invitation_id: invitation.invitation_id)
             AuditLog.record!(
               actor: actor,
               action: "staff.invited",
@@ -108,33 +116,36 @@ module Api
                  status: :unprocessable_content
         end
 
+        # The target is loaded and checked inside the Owner lock (a revoked Owner gets 403 before
+        # any 422); Clerk is called after that commits.
         def resend_invite
-          if @staff_user.deactivated?
-            render json: {
-              error: "validation_failed",
-              code: "staff_deactivated",
-              message: "Cannot resend an invite to a deactivated staff account."
-            }, status: :unprocessable_content
-            return
+          target = nil
+          actor = nil
+          StaffAccessAdmin.as_owner(current_staff_user.id) do |owner|
+            actor = owner
+            target = StaffUser.with_access.lock.find(@staff_user.id)
+            if target.deactivated?
+              raise StaffAccessAdmin::Invalid.new("staff_deactivated", "Cannot resend an invite to a deactivated staff account.")
+            end
           end
 
-          StaffAccessAdmin.as_owner(current_staff_user.id) do |actor|
-            invitation = ClerkInvitationClient.deliver!(@staff_user)
-            @staff_user.record_invitation!(invited_by: actor, clerk_invitation_id: invitation.invitation_id)
+          invitation = deliver_invitation(target, actor, resend: true)
+          ActiveRecord::Base.transaction do
+            target.record_invitation!(invited_by: actor, clerk_invitation_id: invitation.invitation_id)
             AuditLog.record!(
               actor: actor,
               action: "staff.invite_resent",
               target_type: "StaffUser",
-              target_id: @staff_user.id,
+              target_id: target.id,
               metadata: {
-                invited_at: @staff_user.invited_at.iso8601,
+                invited_at: target.invited_at.iso8601,
                 clerk_invitation_dispatched: invitation.dispatched
               },
               request_id: request.request_id
             )
           end
 
-          render json: { staff_user: serialize_staff_user(reloaded(@staff_user), include_access: true) }
+          render json: { staff_user: serialize_staff_user(reloaded(target), include_access: true) }
         rescue ClerkInvitationClient::DeliveryError => e
           render json: { error: "upstream_error", code: "clerk_invitation_failed", message: e.message },
                  status: :bad_gateway
@@ -187,6 +198,34 @@ module Api
           @staff_user = StaffUser.with_access.find(params[:id])
         rescue ActiveRecord::RecordNotFound
           render json: { error: "not_found", code: "staff_not_found", message: "Staff user not found." }, status: :not_found
+        end
+
+        # Calls Clerk outside any transaction. On failure: audits `staff.invite_failed`, removes a
+        # newly created person who was never invited or signed in (so a failed invite leaves
+        # nothing behind, as before), then re-raises for the 502.
+        def deliver_invitation(staff_user, actor, resend:)
+          ClerkInvitationClient.deliver!(staff_user)
+        rescue ClerkInvitationClient::DeliveryError
+          record_invitation_failure!(staff_user, actor, resend: resend)
+          raise
+        end
+
+        def record_invitation_failure!(staff_user, actor, resend:)
+          ActiveRecord::Base.transaction do
+            StaffAccessAdmin.lock!
+            target = StaffUser.lock.find_by(id: staff_user.id)
+            removed = !resend && target.present? && target.clerk_user_id.nil? && target.invited_at.nil?
+            target.destroy! if removed
+
+            AuditLog.record!(
+              actor: actor,
+              action: "staff.invite_failed",
+              target_type: "StaffUser",
+              target_id: staff_user.id,
+              metadata: { resend: resend, staff_record_removed: removed },
+              request_id: request.request_id
+            )
+          end
         end
 
         def reloaded(staff_user)

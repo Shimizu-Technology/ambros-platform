@@ -215,6 +215,65 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       )
     end
 
+    it "calls Clerk only after the Owner lock's transaction commits, on invite and on resend" do
+      baseline = ActiveRecord::Base.connection.open_transactions
+      depths = []
+      allow(ClerkInvitationClient).to receive(:deliver!) do
+        depths << ActiveRecord::Base.connection.open_transactions
+        ClerkInvitationClient::Result.new(dispatched: true, invitation_id: "inv_after_commit_#{depths.size}", status: "pending")
+      end
+
+      post "/api/v1/admin/staff_users",
+           params: { email: "after-commit@example.test", full_name: "After Commit", role_assignments: [ { role_slug: "hr" } ] }.to_json,
+           headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body.dig("staff_user", "clerk_invitation_id")).to eq("inv_after_commit_1")
+
+      pending_person = staff_with_roles!("read-only", bound: false)
+      post "/api/v1/admin/staff_users/#{pending_person.id}/resend_invite", headers: owner_headers
+      expect(response).to have_http_status(:ok)
+
+      expect(depths).to eq([ baseline, baseline ])
+      expect(AuditLog.where(action: %w[staff.invited staff.invite_resent]).pluck(:action)).to contain_exactly("staff.invited", "staff.invite_resent")
+    end
+
+    it "audits a failed Clerk invite, removing a never-invited new person but keeping a resend's person" do
+      allow(ClerkInvitationClient).to receive(:deliver!).and_raise(ClerkInvitationClient::DeliveryError, "Clerk said no")
+
+      expect do
+        post "/api/v1/admin/staff_users",
+             params: { email: "clerk-no@example.test", full_name: "Clerk No", role_assignments: [ { role_slug: "hr" } ] }.to_json,
+             headers: json_headers(owner_headers)
+      end.not_to change(StaffUser, :count)
+      expect(response).to have_http_status(:bad_gateway)
+      expect(response.parsed_body["code"]).to eq("clerk_invitation_failed")
+      expect(StaffRoleAssignment.joins(:staff_user).where(staff_users: { email: "clerk-no@example.test" })).to be_empty
+      expect(AuditLog.where(action: "staff.invite_failed").last.metadata_json).to eq("resend" => false, "staff_record_removed" => true)
+
+      pending_person = staff_with_roles!("read-only", bound: false)
+      post "/api/v1/admin/staff_users/#{pending_person.id}/resend_invite", headers: owner_headers
+      expect(response).to have_http_status(:bad_gateway)
+      expect(StaffUser.exists?(pending_person.id)).to be(true)
+      expect(AuditLog.where(action: "staff.invite_failed").last.metadata_json).to eq("resend" => true, "staff_record_removed" => false)
+    end
+
+    it "re-checks the acting Owner inside the lock before refusing a resend to a deactivated person" do
+      expect(ClerkInvitationClient).not_to receive(:deliver!)
+      deactivated = staff_with_roles!("read-only", bound: false, deactivated: true)
+
+      post "/api/v1/admin/staff_users/#{deactivated.id}/resend_invite", headers: owner_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("staff_deactivated")
+
+      # An Owner revoked after the request passed require_owner! (simulated by skipping it) gets
+      # 403 from the in-lock re-check, not the 422 about the target.
+      revoked = staff_with_roles!("read-only")
+      allow_any_instance_of(Api::V1::Admin::StaffUsersController).to receive(:require_owner!).and_return(nil)
+      post "/api/v1/admin/staff_users/#{deactivated.id}/resend_invite", headers: staff_headers(revoked)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("owner_required")
+    end
+
     it "reports the active Owner count so the admin can warn while there are fewer than two" do
       get "/api/v1/admin/me", headers: owner_headers
       expect(response.parsed_body["active_owner_count"]).to eq(1)
