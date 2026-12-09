@@ -182,8 +182,12 @@ export function ScanScreen() {
       // must not touch the new session's balance or end it.
       if (!app.claimIsCurrent(ticket)) return;
       if (!res.ok) {
-        // The claim's session is gone (signed out, or someone else signed in): nothing to show.
-        if (res.reason === "stale") return;
+        // `stale` only comes back for a session that's gone, and this claim's session is still
+        // current (checked above), so don't drop the scan: show a network error to retry.
+        if (res.reason === "stale") {
+          setResult({ kind: "fail", reason: "network" });
+          return;
+        }
         if (res.reason === "signed_out") {
           app.endSession();
           holdForJoin(code, true);

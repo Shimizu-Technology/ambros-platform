@@ -480,6 +480,55 @@ describe("Scan with live claims", () => {
     expect(headerPoints().textContent).toContain("120");
   });
 
+  it("a new member's reconcile doesn't wait on the previous member's abandoned claim", async () => {
+    // Member A's claim never answers. A signs out, B signs in and makes two overlapping
+    // claims. Once both of B's settle, B's balance reconciles from /me.
+    let finishB1: (r: ClaimResult) => void = () => {};
+    let finishB2: (r: ClaimResult) => void = () => {};
+    const replies: Array<() => Promise<ClaimResult>> = [
+      () => new Promise<ClaimResult>(() => {}), // A's, abandoned
+      () => new Promise<ClaimResult>((r) => (finishB1 = r)),
+      () => new Promise<ClaimResult>((r) => (finishB2 = r)),
+    ];
+    const clients = liveClients(() => replies.shift()!());
+    let ledger = 0;
+    const me = vi.fn(async () => ({ ...account, points_balance: ledger }));
+    const rewardsApi = api({
+      restore: vi.fn(async () => ({ ...account, points_balance: 100 })),
+      verify: vi.fn(async () => account),
+      me,
+    });
+    setPendingScanCode(CODE);
+    renderApp("/scan", { clients, rewardsApi });
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledTimes(1));
+    const tabs = () => within(screen.getByRole("navigation", { name: "Tabs" }));
+    fireEvent.click(tabs().getByText("Rewards"));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Join, it’s free" }));
+    await signInThroughSheet();
+    fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(me).toHaveBeenCalledTimes(1)); // B's post-verify load
+
+    const typeCode = async (value: string) => {
+      fireEvent.click(tabs().getByText("Rewards"));
+      fireEvent.click(tabs().getByText("Scan"));
+      fireEvent.click(await screen.findByRole("button", { name: "Type the code instead" }));
+      const sheet = await screen.findByTestId("code-sheet");
+      fireEvent.change(within(sheet).getByLabelText("12-pack code"), { target: { value } });
+      fireEvent.click(within(sheet).getByRole("button", { name: "Add my points" }));
+    };
+    await typeCode("9K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A");
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledTimes(2));
+    await typeCode("8K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A");
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledTimes(3));
+
+    ledger = 20;
+    finishB2({ ok: true, points: 10, balance: 20, replayed: false });
+    finishB1({ ok: true, points: 10, balance: 10, replayed: false });
+    await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(headerPoints().textContent).toContain("20"));
+  });
+
   it("an ended session during a background claim goes back to visitor and keeps the code", async () => {
     const clients = liveClients(async () => ({ ok: false, reason: "signed_out" }));
     const rewardsApi = api({ verify: vi.fn(async () => account) });

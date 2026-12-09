@@ -115,11 +115,11 @@ describe("live scan client (POST /api/v1/rewards/claims)", () => {
   function setup(replies: Array<Response | Error>, refreshResult: boolean | Error = true) {
     const tokens = {
       access: "acc-1" as string | null,
-      epoch: 1,
+      session: 1,
       cleared: 0,
       clear() {
         this.access = null;
-        this.epoch += 1;
+        this.session += 1;
         this.cleared += 1;
       },
     };
@@ -134,7 +134,6 @@ describe("live scan client (POST /api/v1/rewards/claims)", () => {
       if (refreshResult instanceof Error) throw refreshResult;
       if (refreshResult) {
         tokens.access = "acc-2";
-        tokens.epoch += 1;
         return "renewed";
       }
       tokens.clear();
@@ -342,7 +341,7 @@ describe("a live claim belongs to the session it started in", () => {
   });
 
   /**
-   * The live client and the real Rewards API (single-flight, epoch-guarded refresh) over one
+   * The live client and the real Rewards API (single-flight, session-guarded refresh) over one
    * stubbed fetch. Each reply is a function so a test can hold it until after a session switch.
    */
   function live(replies: Array<() => Promise<Response>>) {
@@ -380,6 +379,58 @@ describe("a live claim belongs to the session it started in", () => {
     expect(tokenStore.access).toBe("acc-b");
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_stub_b");
   };
+
+  const earnedReply = (points: number, balance: number) => async () =>
+    new Response(
+      JSON.stringify({ status: "claimed", replayed: false, points_earned: points, balance }),
+      { status: 200 },
+    );
+
+  it("same session: a delayed 401 after another claim refreshed retries with the new token", async () => {
+    tokenStore.set("acc-a", "cgr_stub_a");
+    const secondPost = held();
+    const { client, calls } = live([
+      async () => unauthorized(), // claim 1
+      secondPost.reply, // claim 2, answered later
+      async () => rotated("acc-a2", "cgr_stub_a2"), // claim 1's refresh
+      earnedReply(10, 110), // claim 1's retry
+      earnedReply(10, 120), // claim 2's retry
+    ]);
+    const sessionBefore = tokenStore.session;
+    const one = client.claim(PRINTED);
+    const two = client.claim("9K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A");
+    expect(await one).toMatchObject({ ok: true, balance: 110 });
+    // The refresh rotated the tokens but it's still the same session.
+    expect(tokenStore.session).toBe(sessionBefore);
+    secondPost.release(unauthorized());
+    expect(await two).toEqual({ ok: true, points: 10, balance: 120, replayed: false });
+    const refreshes = calls.filter((c) => c.url.endsWith("/token/refresh"));
+    expect(refreshes).toHaveLength(1);
+    expect(calls).toHaveLength(5);
+    expect(calls[1]!.auth).toBe("Bearer acc-a");
+    expect(calls[4]!.auth).toBe("Bearer acc-a2");
+    expect(tokenStore.access).toBe("acc-a2");
+  });
+
+  it("same session: a 401 during another claim's refresh shares that refresh", async () => {
+    tokenStore.set("acc-a", "cgr_stub_a");
+    const refreshReply = held();
+    const { client, calls } = live([
+      async () => unauthorized(), // claim 1
+      async () => unauthorized(), // claim 2
+      refreshReply.reply, // the one shared refresh
+      earnedReply(10, 110),
+      earnedReply(10, 120),
+    ]);
+    const one = client.claim(PRINTED);
+    const two = client.claim("9K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A");
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    refreshReply.release(rotated("acc-a2", "cgr_stub_a2"));
+    expect(await one).toMatchObject({ ok: true });
+    expect(await two).toMatchObject({ ok: true });
+    expect(calls.filter((c) => c.url.endsWith("/token/refresh"))).toHaveLength(1);
+    expect(calls.slice(3).map((c) => c.auth)).toEqual(["Bearer acc-a2", "Bearer acc-a2"]);
+  });
 
   it("a 401 that answers after the switch: no refresh, no retry under B", async () => {
     tokenStore.set("acc-a", "cgr_stub_a");

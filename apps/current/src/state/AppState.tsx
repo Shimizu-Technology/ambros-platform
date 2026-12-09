@@ -177,9 +177,15 @@ export function AppStateProvider({
   const sessionGen = useRef(0);
   const claimSeq = useRef(0);
   const claimApplied = useRef(0);
-  // Claims still out, and whether any two were out at once since the last reconcile.
-  const claimsInFlight = useRef(0);
-  const claimsOverlapped = useRef(false);
+  // This session's claims still out, and whether any two were out at once since the last
+  // reconcile. Per session: a new or ended session starts a fresh count, so one member's
+  // abandoned claim never holds up another member's reconcile.
+  const claimTrack = useRef({ session: 0, inFlight: 0, overlapped: false });
+  /** A new member session (sign-in, sign-out, session end, demo switch). */
+  const nextSession = () => {
+    sessionGen.current += 1;
+    claimTrack.current = { session: sessionGen.current, inFlight: 0, overlapped: false };
+  };
   const liveMember = useRef(false);
   liveMember.current = session.status === "member" && session.kind === "live";
   const applyBalance = useCallback((balance: number) => {
@@ -244,7 +250,7 @@ export function AppStateProvider({
 
   const resetMemberState = useCallback(() => {
     balanceVersion.current += 1;
-    sessionGen.current += 1;
+    nextSession();
     // Not a live member any more (until setLiveMember), so no reconcile runs for this session.
     liveMember.current = false;
     setNotifiedState(new Set());
@@ -262,20 +268,30 @@ export function AppStateProvider({
 
   const startClaim = useCallback((): ClaimTicket => {
     claimSeq.current += 1;
-    if (claimsInFlight.current > 0) claimsOverlapped.current = true;
-    claimsInFlight.current += 1;
+    const track = claimTrack.current;
+    if (track.session !== sessionGen.current) {
+      claimTrack.current = { session: sessionGen.current, inFlight: 0, overlapped: false };
+    }
+    if (claimTrack.current.inFlight > 0) claimTrack.current.overlapped = true;
+    claimTrack.current.inFlight += 1;
     return { session: sessionGen.current, seq: claimSeq.current };
   }, []);
 
-  const finishClaim = useCallback(() => {
-    claimsInFlight.current = Math.max(0, claimsInFlight.current - 1);
-    if (claimsInFlight.current > 0 || !claimsOverlapped.current) return;
-    claimsOverlapped.current = false;
-    // Overlapping claims can answer in a different order than the server ran them, so the
-    // ordering check may have kept an older number. The ledger is the truth: reload it.
-    // loadBalance ignores the answer if the member changes meanwhile.
-    if (liveMember.current) loadBalance();
-  }, [loadBalance]);
+  const finishClaim = useCallback(
+    (ticket: ClaimTicket) => {
+      const track = claimTrack.current;
+      // A claim from a session that has since ended counts for nothing here.
+      if (ticket.session !== sessionGen.current || track.session !== ticket.session) return;
+      track.inFlight = Math.max(0, track.inFlight - 1);
+      if (track.inFlight > 0 || !track.overlapped) return;
+      track.overlapped = false;
+      // Overlapping claims can answer in a different order than the server ran them, so the
+      // ordering check may have kept an older number. The ledger is the truth: reload it.
+      // loadBalance ignores the answer if the member changes meanwhile.
+      if (liveMember.current) loadBalance();
+    },
+    [loadBalance],
+  );
 
   const value = useMemo<AppStateValue>(() => {
     const demoData = [
@@ -350,11 +366,11 @@ export function AppStateProvider({
         } finally {
           // Only after this claim's own balance is applied: a reconcile it starts must be the
           // last word, not something this claim's older number then overwrites.
-          finishClaim();
+          finishClaim(ticket);
         }
       },
       setLiveMember: (account) => {
-        sessionGen.current += 1;
+        nextSession();
         liveMember.current = true;
         setSession({ status: "member", kind: "live", account });
         // Verify carries no balance, so it comes from `/me`.

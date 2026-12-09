@@ -97,10 +97,11 @@ export interface LiveScanDeps {
   baseUrl: string;
   fetchImpl?: typeof fetch;
   /**
-   * Where the in-memory consumer access token lives (`tokenStore` in the app). `epoch` changes
-   * with every new session or clear, so a claim can tell when its session is gone.
+   * Where the in-memory consumer access token lives (`tokenStore` in the app). `session` changes
+   * on sign-in, sign-out and session end, never on a refresh, so a claim can tell when its
+   * session is gone.
    */
-  tokens: { readonly access: string | null; readonly epoch: number; clear(): void };
+  tokens: { readonly access: string | null; readonly session: number; clear(): void };
   /** The Rewards API's shared, single-flight token refresh. */
   refresh: RewardsApi["refresh"];
 }
@@ -123,13 +124,17 @@ export function createLiveScanClient({
 }: LiveScanDeps): ScanClient {
   const url = `${baseUrl}/api/v1/rewards/claims`;
 
-  async function post(code: string): Promise<{ status: number; body: unknown }> {
+  /** Posts the claim; `sentWith` is the access token it carried. */
+  async function post(
+    code: string,
+  ): Promise<{ status: number; body: unknown; sentWith: string | null }> {
+    const sentWith = tokens.access;
     const response = await fetchImpl(url, {
       method: "POST",
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
-        ...(tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {}),
+        ...(sentWith ? { Authorization: `Bearer ${sentWith}` } : {}),
       },
       body: JSON.stringify({ code }),
       credentials: "omit",
@@ -141,7 +146,7 @@ export function createLiveScanClient({
     } catch {
       body = null;
     }
-    return { status: response.status, body };
+    return { status: response.status, body, sentWith };
   }
 
   return {
@@ -151,31 +156,29 @@ export function createLiveScanClient({
     async claim(raw) {
       if (!isPrintedCode(raw)) return { ok: false, reason: "format" };
       const code = normalizeClaimCode(raw);
-      // The session this claim belongs to; a refresh this claim makes moves it along.
-      let epoch = tokens.epoch;
-      const ours = () => tokens.epoch === epoch;
+      // The session this claim belongs to. Token rotations (refreshes) don't change it.
+      const session = tokens.session;
+      const ours = () => tokens.session === session;
       const stale: ClaimResult = { ok: false, reason: "stale" };
+      const ended: ClaimResult = { ok: false, reason: "signed_out" };
       const signedOut = (): ClaimResult => {
         if (!ours()) return stale;
         tokens.clear();
-        return { ok: false, reason: "signed_out" };
+        return ended;
       };
       let refreshed = false;
-      const ended: ClaimResult = { ok: false, reason: "signed_out" };
       /**
-       * The one refresh this claim may make, for its own session only. `ended`: the refresh
-       * found the session over and already cleared its tokens. `stale`: the session changed.
+       * The one refresh this claim may make (shared with any refresh already in flight for the
+       * session). `ended`: the session is over and its tokens are cleared. `stale`: the session
+       * changed.
        */
       const renew = async (): Promise<"ok" | "ended" | "stale"> => {
         refreshed = true;
         const outcome = await refresh();
-        if (outcome === "renewed") {
-          epoch = tokens.epoch;
-          return "ok";
-        }
+        if (outcome === "renewed") return "ok";
         return outcome === "ended" ? "ended" : "stale";
       };
-      try {
+      const attempt = async (): Promise<ClaimResult> => {
         if (!tokens.access) {
           const r = await renew();
           if (r === "stale") return stale;
@@ -185,15 +188,29 @@ export function createLiveScanClient({
         if (res.status === 401) {
           // The member signed out, or someone else signed in, while this request was out.
           if (!ours()) return stale;
-          // Already refreshed once for this claim: the session is over.
-          if (refreshed) return signedOut();
-          const r = await renew();
-          if (r === "stale") return stale;
-          if (r === "ended") return ended;
+          // Another claim in this session already refreshed: retry with the rotated token
+          // instead of refreshing again.
+          const rotatedMeanwhile = tokens.access !== null && tokens.access !== res.sentWith;
+          if (!rotatedMeanwhile) {
+            // Already refreshed once for this claim: the session is over.
+            if (refreshed) return signedOut();
+            const r = await renew();
+            if (r === "stale") return stale;
+            if (r === "ended") return ended;
+          }
           res = await post(code);
           if (res.status === 401) return signedOut();
         }
         return claimResultFromResponse(res.status, res.body);
+      };
+      try {
+        const result = await attempt();
+        // `stale` is only for a session that's gone. Never drop a current member's scan: if it
+        // somehow comes back for this session, report it as a network error they can retry.
+        if (!result.ok && result.reason === "stale" && ours()) {
+          return { ok: false, reason: "network" };
+        }
+        return result;
       } catch {
         // A failed fetch or an unreachable refresh: the session may still be good.
         return { ok: false, reason: "network" };

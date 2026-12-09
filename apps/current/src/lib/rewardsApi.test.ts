@@ -301,6 +301,19 @@ describe("token refresh and the balance", () => {
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_new");
   });
 
+  it("a refresh rotates the tokens within the same session; sign-in and clear start new ones", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
+    const before = tokenStore.session;
+    const api = createRewardsApi(BASE, reply(200, { session }) as unknown as typeof fetch);
+    expect(await api.refresh()).toBe("renewed");
+    expect(tokenStore.session).toBe(before);
+    expect(tokenStore.access).toBe("acc-r");
+    tokenStore.set("acc-new", "cgr_new");
+    expect(tokenStore.session).toBe(before + 1);
+    tokenStore.clear();
+    expect(tokenStore.session).toBe(before + 2);
+  });
+
   it("reads points_balance from /me", async () => {
     tokenStore.access = "acc-me";
     const consumer = {

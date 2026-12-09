@@ -120,15 +120,24 @@ export function errorCodeFor(status: number, code: unknown): RewardsErrorCode {
 const REFRESH_KEY = "cg_rewards_refresh_v1";
 
 /**
- * In-memory access token; refresh token in sessionStorage (see TODO above). `epoch` counts every
- * change (a new session or a clear), so a refresh that was in flight across a sign-out or a new
- * sign-in can tell and leave the newer state alone.
+ * In-memory access token; refresh token in sessionStorage (see TODO above).
+ *
+ * `session` identifies the signed-in session. It changes when a new session starts (`set`, on
+ * sign-in) and when one ends (`clear`), never when a refresh rotates the tokens (`rotate`). A
+ * refresh or a claim that was in flight across a sign-out or a new sign-in can tell, and leave
+ * the newer state alone, while claims in the same session keep working across rotations.
  */
 export const tokenStore = {
   access: null as string | null,
-  epoch: 0,
+  session: 0,
+  /** A new session (sign-in). */
   set(access: string, refresh: string) {
-    this.epoch += 1;
+    this.session += 1;
+    this.access = access;
+    this.writeRefresh(refresh);
+  },
+  /** The same session with rotated tokens (refresh). */
+  rotate(access: string, refresh: string) {
     this.access = access;
     this.writeRefresh(refresh);
   },
@@ -148,7 +157,7 @@ export const tokenStore = {
     }
   },
   clear() {
-    this.epoch += 1;
+    this.session += 1;
     this.access = null;
     this.writeRefresh(null);
   },
@@ -159,7 +168,7 @@ export const tokenStore = {
  * so two overlapping refreshes (say, a claim's 401 retry and a session restore) would spend the
  * same token twice. Every caller shares the refresh already in flight.
  */
-let refreshInFlight: { epoch: number; run: Promise<RefreshOutcome> } | null = null;
+let refreshInFlight: { session: number; run: Promise<RefreshOutcome> } | null = null;
 
 /**
  * What a refresh did: `renewed` stored a new token pair for the session it started in; `ended`
@@ -219,6 +228,7 @@ export function createRewardsApi(
     return payload as T;
   }
 
+  /** A new session from sign-in. */
   const keep = (session: SessionPair) => {
     tokenStore.set(session.access_token, session.refresh_token);
   };
@@ -245,8 +255,10 @@ export function createRewardsApi(
   function refresh(): Promise<RefreshOutcome> {
     // Share a refresh only with callers in the same session: one started before a sign-out or
     // a new sign-in answers for the old session, so a caller in the new one starts its own.
-    if (refreshInFlight && refreshInFlight.epoch === tokenStore.epoch) return refreshInFlight.run;
-    const flightEpoch = tokenStore.epoch;
+    if (refreshInFlight && refreshInFlight.session === tokenStore.session) {
+      return refreshInFlight.run;
+    }
+    const flightSession = tokenStore.session;
     const run = (async (): Promise<RefreshOutcome> => {
       if (!available) return "ended";
       const token = tokenStore.readRefresh();
@@ -255,16 +267,16 @@ export function createRewardsApi(
         tokenStore.clear();
         return "ended";
       }
-      const epoch = tokenStore.epoch;
+      const session = tokenStore.session;
       // A sign-out or a new sign-in landed while this refresh was in flight: its answer is about
       // the old session, so it neither keeps nor clears anything.
-      const superseded = () => tokenStore.epoch !== epoch;
+      const superseded = () => tokenStore.session !== session;
       try {
         const res = await call<{ session: SessionPair }>("POST", "/token/refresh", {
           refresh_token: token,
         });
         if (superseded()) return "superseded";
-        keep(res.session);
+        tokenStore.rotate(res.session.access_token, res.session.refresh_token);
         return "renewed";
       } catch (error) {
         if (superseded()) return "superseded";
@@ -275,7 +287,7 @@ export function createRewardsApi(
         throw error;
       }
     })();
-    const flight = { epoch: flightEpoch, run };
+    const flight = { session: flightSession, run };
     refreshInFlight = flight;
     const done = () => {
       if (refreshInFlight === flight) refreshInFlight = null;
