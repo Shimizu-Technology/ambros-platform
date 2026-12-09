@@ -3,16 +3,18 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
+import type { ScanClient } from "../data/claims";
 import { createFixtureClients, type DataClients } from "../data/clients";
 import { EventMarker } from "../flows/EventSheet";
 import type { CurrentEvent } from "../data/types";
-import type { RewardsApi } from "../lib/rewardsApi";
-import { setPendingScanCode } from "../lib/scanCode";
+import { RewardsApiError, tokenStore, type RewardsApi } from "../lib/rewardsApi";
+import { peekPendingScanCode, setPendingScanCode } from "../lib/scanCode";
 import type { Session } from "../state/AppState";
 
 afterEach(() => {
   cleanup();
   setPendingScanCode(null);
+  tokenStore.clear();
 });
 
 const DEMO: Session = { status: "member", kind: "demo" };
@@ -31,6 +33,7 @@ function api(overrides: Partial<RewardsApi> = {}): RewardsApi {
     verify: vi.fn(),
     restore: vi.fn(async () => null),
     me: vi.fn(),
+    refresh: vi.fn(async () => false),
     signOut: vi.fn(async () => undefined),
     ...overrides,
   } as RewardsApi;
@@ -134,6 +137,165 @@ describe("Scan claims a captured code once the session and data are ready", () =
     expect(screen.queryByTestId("join-form")).toBeNull();
     finish(null);
     expect(await screen.findByTestId("join-form")).toBeTruthy();
+  });
+});
+
+describe("Scan with live claims", () => {
+  const CODE = "7K2M9QXR4HTW3N8DPZ6V1BC5JE0A";
+  const account = {
+    public_reference: "cg_t",
+    status: "active",
+    phone_masked: "•••-•••-0000",
+    age_verified: true,
+    sms_marketing_opt_in: false,
+    points_balance: null,
+  };
+
+  function liveClients(claim: ScanClient["claim"]) {
+    const clients = createFixtureClients();
+    clients.scan = {
+      source: "live",
+      label: "test-live",
+      accepts: (c) => c.replace(/[^A-Za-z0-9]/g, "").length === 28,
+      claim: vi.fn(claim),
+    };
+    return clients;
+  }
+
+  const headerPoints = () =>
+    within(screen.getByTestId("site-header")).getByRole("link", { name: /points, open Rewards/ });
+
+  it("a restored member's balance comes from /me, then from the claim", async () => {
+    const clients = liveClients(async () => ({
+      ok: true,
+      points: 25,
+      balance: 160,
+      replayed: false,
+    }));
+    const rewardsApi = api({
+      restore: vi.fn(async () => ({ ...account, points_balance: 135 })),
+    });
+    setPendingScanCode(CODE);
+    renderApp("/scan", { clients, rewardsApi });
+    expect(await screen.findByTestId("scan-result")).toBeTruthy();
+    // The count-up runs from the real earned points (the settled text is for screen readers).
+    expect(screen.getByText("Plus 25 points")).toBeTruthy();
+    expect(clients.scan.claim).toHaveBeenCalledWith(CODE);
+    await waitFor(() => expect(headerPoints().textContent).toContain("160"));
+    // Live members don't get the simulated-camera shutter.
+    expect(screen.queryByTestId("scan-shutter")).toBeNull();
+  });
+
+  it("keeps a visitor's code through a closed Join, then claims it once they're in", async () => {
+    const clients = liveClients(async () => ({
+      ok: true,
+      points: 10,
+      balance: 10,
+      replayed: false,
+    }));
+    const rewardsApi = api({
+      verify: vi.fn(async () => account),
+      me: vi.fn(async () => ({ ...account, points_balance: 0 })),
+    });
+    setPendingScanCode(CODE);
+    renderApp("/scan", { clients, rewardsApi });
+    expect(await screen.findByTestId("join-form")).toBeTruthy();
+    fireEvent.click(within(screen.getByTestId("sheet")).getByRole("button", { name: "Close" }));
+    const held = await screen.findByTestId("scan-held");
+    expect(clients.scan.claim).not.toHaveBeenCalled();
+
+    fireEvent.click(within(held).getByRole("button", { name: "Join or sign in" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Already a member? Sign in" }));
+    const signin = await screen.findByTestId("join-signin");
+    fireEvent.change(within(signin).getByLabelText("Mobile number"), {
+      target: { value: "6710000000" },
+    });
+    fireEvent.click(within(signin).getByRole("button", { name: "Text me a code" }));
+    fireEvent.change(await screen.findByLabelText("6-digit code"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+
+    expect(await screen.findByTestId("scan-result")).toBeTruthy();
+    expect(clients.scan.claim).toHaveBeenCalledTimes(1);
+    expect(clients.scan.claim).toHaveBeenCalledWith(CODE);
+    expect(screen.getByText("Your first points are in")).toBeTruthy();
+    expect(screen.queryByTestId("join-done")).toBeNull();
+    await waitFor(() => expect(headerPoints().textContent).toContain("10"));
+  });
+
+  it("an ended session clears the tokens, holds the code and opens Sign in", async () => {
+    const clients = liveClients(async () => ({ ok: false, reason: "signed_out" }));
+    const rewardsApi = api({ restore: vi.fn(async () => ({ ...account, points_balance: 40 })) });
+    tokenStore.set("acc-ended", "cgr_stub_ended");
+    setPendingScanCode(CODE);
+    renderApp("/scan", { clients, rewardsApi });
+    const signin = await screen.findByTestId("join-signin");
+    expect(within(signin).getByTestId("signin-lead").textContent).toContain(
+      "Your session ended. Sign in again",
+    );
+    expect(await screen.findByTestId("scan-held")).toBeTruthy();
+    expect(peekPendingScanCode()).toBe(CODE);
+    expect(tokenStore.access).toBeNull();
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+    expect(
+      within(screen.getByTestId("site-header")).getByRole("button", { name: "Join" }),
+    ).toBeTruthy();
+  });
+
+  it("under 21 drops the held code", async () => {
+    const clients = liveClients(async () => ({ ok: false, reason: "network" }));
+    const rewardsApi = api({
+      signup: vi.fn(async () => Promise.reject(new RewardsApiError("under_21", 422))),
+    });
+    setPendingScanCode(CODE);
+    renderApp("/scan", { clients, rewardsApi });
+    const form = await screen.findByTestId("join-form");
+    fireEvent.change(within(form).getByLabelText("Mobile number"), {
+      target: { value: "6710000000" },
+    });
+    fireEvent.change(within(form).getByLabelText("Month, 2 digits"), { target: { value: "06" } });
+    fireEvent.change(within(form).getByLabelText("Day, 2 digits"), { target: { value: "15" } });
+    fireEvent.change(within(form).getByLabelText("Year, 4 digits"), { target: { value: "2010" } });
+    fireEvent.click(within(form).getAllByRole("checkbox")[0]!);
+    fireEvent.click(within(form).getByRole("button", { name: "Text me a code" }));
+    expect(await screen.findByTestId("join-under-21")).toBeTruthy();
+    expect(peekPendingScanCode()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to browsing" }));
+    await waitFor(() => expect(screen.queryByTestId("scan-held")).toBeNull());
+    expect(clients.scan.claim).not.toHaveBeenCalled();
+  });
+
+  it("the typed-code sheet takes only the 28-character printed code on live claims", async () => {
+    const clients = liveClients(async () => ({
+      ok: true,
+      points: 10,
+      balance: 50,
+      replayed: false,
+    }));
+    const rewardsApi = api({ restore: vi.fn(async () => ({ ...account, points_balance: 40 })) });
+    renderApp("/scan", { clients, rewardsApi });
+    fireEvent.click(await screen.findByRole("button", { name: "Type the code instead" }));
+    const sheet = await screen.findByTestId("code-sheet");
+    const field = within(sheet).getByLabelText("12-pack code") as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "ABC-DEF-GHJ" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add my points" }));
+    expect(within(sheet).getByRole("alert").textContent).toContain("28 letters and numbers");
+    expect(clients.scan.claim).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "7K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add my points" }));
+    expect(await screen.findByTestId("scan-result")).toBeTruthy();
+    expect(clients.scan.claim).toHaveBeenCalledTimes(1);
+    expect(field.value).toBe("");
+  });
+
+  it("the demo member keeps fixture claims and points even when claims are live", async () => {
+    const clients = liveClients(async () => ({ ok: false, reason: "network" }));
+    renderApp("/scan", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("scan-shutter"));
+    expect(await screen.findByTestId("scan-result")).toBeTruthy();
+    expect(clients.scan.claim).not.toHaveBeenCalled();
+    await waitFor(() => expect(headerPoints().textContent).toContain("95"));
   });
 });
 

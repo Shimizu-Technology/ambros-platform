@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -7,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createFixtureScanClient, type ScanClient } from "../data/claims";
 import { createFixtureClients, type DataClients } from "../data/clients";
 import { DEMO_MEMBER_POINTS } from "../data/fixtures";
 import type {
@@ -17,7 +19,13 @@ import type {
   RewardItem,
 } from "../data/types";
 import type { DropPhase } from "../lib/dropState";
-import { createRewardsApi, type ConsumerSummary, type RewardsApi } from "../lib/rewardsApi";
+import {
+  createRewardsApi,
+  tokenStore,
+  type ConsumerSummary,
+  type RewardsApi,
+} from "../lib/rewardsApi";
+import { setPendingScanCode } from "../lib/scanCode";
 
 export interface PickupOrder {
   code: string;
@@ -53,6 +61,8 @@ interface AppStateValue {
   /** True while a stored Rewards session is being restored on load. */
   restoring: boolean;
   clients: DataClients;
+  /** The claim client for this session: live for members, the fixture for the demo member. */
+  scanClient: ScanClient;
   rewardsApi: RewardsApi;
   data: AppData;
   reload: () => void;
@@ -60,11 +70,16 @@ interface AppStateValue {
   demoData: boolean;
   session: Session;
   isMember: boolean;
+  /** Live members: the ledger balance (`/me`, then each claim). Demo member: fixture points. */
   points: number;
   addPoints: (delta: number) => void;
+  /** Sets the balance from a claim response; a `/me` load already in flight won't overwrite it. */
+  setBalance: (balance: number) => void;
   setLiveMember: (account: ConsumerSummary) => void;
   setDemoMember: (on: boolean) => void;
   signOut: () => Promise<void>;
+  /** The server ended the session (refresh refused): back to visitor, nothing sent. */
+  endSession: () => void;
   notified: Set<string>;
   setNotified: (dropId: string, on: boolean) => void;
   orders: PickupOrder[];
@@ -109,6 +124,11 @@ export function AppStateProvider({
 }) {
   const clients = useMemo(() => injectedClients ?? createFixtureClients(), [injectedClients]);
   const rewardsApi = useMemo(() => injectedApi ?? createRewardsApi(), [injectedApi]);
+  // The demo member's fixture claims exist only outside production (compiled out there).
+  const demoScan = useMemo(
+    () => (__PLATFORM_MODE__ !== "production" ? createFixtureScanClient() : null),
+    [],
+  );
   const [data, setData] = useState<AppData>(EMPTY);
   const [attempt, setAttempt] = useState(0);
   const [session, setSession] = useState<Session>(initialSession ?? { status: "visitor" });
@@ -119,6 +139,27 @@ export function AppStateProvider({
   const [orders, setOrders] = useState<PickupOrder[]>([]);
   const [entries, setEntries] = useState<Record<string, number>>({});
   const [dropOverride, setDropOverride] = useState<DropPhase | null>(initialDropOverride);
+
+  // Each balance write bumps this, so a `/me` response that left before a claim can't roll the
+  // balance back to its older number.
+  const balanceVersion = useRef(0);
+  const applyBalance = useCallback((balance: number) => {
+    balanceVersion.current += 1;
+    setPoints(Math.max(0, balance));
+  }, []);
+  const loadBalance = useCallback(() => {
+    const version = balanceVersion.current;
+    Promise.resolve()
+      .then(() => rewardsApi.me())
+      .then((account) => {
+        if (typeof account?.points_balance === "number" && balanceVersion.current === version) {
+          applyBalance(account.points_balance);
+        }
+      })
+      .catch(() => {
+        // The header keeps its last number; the next claim brings the real balance.
+      });
+  }, [rewardsApi, applyBalance]);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,12 +190,16 @@ export function AppStateProvider({
     void rewardsApi
       .restore()
       .then((account) => {
-        if (account) setSession({ status: "member", kind: "live", account });
+        if (account) {
+          setSession({ status: "member", kind: "live", account });
+          if (typeof account.points_balance === "number") applyBalance(account.points_balance);
+        }
       })
       .finally(() => setRestoring(false));
-  }, [rewardsApi, initialSession]);
+  }, [rewardsApi, initialSession, applyBalance]);
 
   const resetMemberState = () => {
+    balanceVersion.current += 1;
     setNotifiedState(new Set());
     setOrders([]);
     setEntries({});
@@ -171,6 +216,13 @@ export function AppStateProvider({
     return {
       restoring,
       clients,
+      scanClient:
+        demoScan &&
+        session.status === "member" &&
+        session.kind === "demo" &&
+        clients.scan.source === "live"
+          ? demoScan
+          : clients.scan,
       rewardsApi,
       data,
       reload: () => {
@@ -180,12 +232,18 @@ export function AppStateProvider({
       demoData,
       session,
       isMember: session.status === "member",
-      // Points come from the QR-claim ledger in p2.05; until then the balance is a demo balance.
       points,
+      // Redemptions are still fixtures (p2.06), so spending points stays local for now.
       addPoints: (delta) => setPoints((p) => Math.max(0, p + delta)),
+      setBalance: applyBalance,
       setLiveMember: (account) => {
         setSession({ status: "member", kind: "live", account });
-        setPoints(0);
+        // Verify carries no balance, so it comes from `/me`.
+        if (typeof account.points_balance === "number") applyBalance(account.points_balance);
+        else {
+          applyBalance(0);
+          loadBalance();
+        }
       },
       setDemoMember: (on) => {
         resetMemberState();
@@ -199,6 +257,16 @@ export function AppStateProvider({
       },
       signOut: async () => {
         if (session.status === "member" && session.kind === "live") await rewardsApi.signOut();
+        resetMemberState();
+        // Signing out on purpose drops a scanned code waiting to be claimed.
+        setPendingScanCode(null);
+        setSession({ status: "visitor" });
+        setPoints(0);
+      },
+      endSession: () => {
+        // The server ended the session: clear both tokens so a reload can't restore it. A held
+        // scan code stays, so signing in again still claims it.
+        tokenStore.clear();
         resetMemberState();
         setSession({ status: "visitor" });
         setPoints(0);
@@ -223,7 +291,10 @@ export function AppStateProvider({
   }, [
     restoring,
     clients,
+    demoScan,
     rewardsApi,
+    applyBalance,
+    loadBalance,
     data,
     session,
     points,

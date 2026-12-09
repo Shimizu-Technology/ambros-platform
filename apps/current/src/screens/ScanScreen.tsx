@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { useOpenJoin } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import { ItemPhoto } from "../components/Media";
-import { demoClaimCode, isClaimCodeShaped, TYPED_CODE_MAX_LENGTH } from "../data/claims";
+import { demoClaimCode, TYPED_CODE_MAX_LENGTH } from "../data/claims";
 import type { ClaimFailure, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
 import { crossedRung, goalCopy, nextRung, packsTo, progressTo } from "../lib/ladder";
-import { setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
+import { peekPendingScanCode, setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
 import { dropWhenLong } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
@@ -15,7 +15,8 @@ import { useDrop } from "../state/useDrop";
 type Result =
   | {
       kind: "ok";
-      code: string;
+      /** Kept only outside production, for the "scan the same code again" demo button. */
+      code?: string;
       points: number;
       before: number;
       balance: number;
@@ -31,6 +32,7 @@ const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out">, [string, string]
   not_found: ["We couldn’t find that code", "Check it and try again."],
   claimed_by_other: ["Already claimed", "Someone already used this code. Each code counts once."],
   expired: ["This code has expired", "Codes stop working after their end date."],
+  void: ["This code is no longer valid", "Check you scanned the right card, or try another."],
   rate_limited: ["Too many tries", "Wait a few minutes, then try again."],
   network: ["We couldn’t reach Rewards", "Check your connection and try again."],
 };
@@ -59,18 +61,28 @@ function countUp(
   frames.push(requestAnimationFrame(step));
 }
 
-function CodeSheet({ onCode }: { onCode: (code: string) => void }) {
+function CodeSheet({
+  onCode,
+  accepts,
+}: {
+  onCode: (code: string) => void;
+  /** The claim client's rule: live claims take only the 28-character printed code. */
+  accepts: (code: string) => boolean;
+}) {
   const sheet = useSheet();
   const [value, setValue] = useState("");
   const [msg, setMsg] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!isClaimCodeShaped(value)) {
+    if (!accepts(value)) {
       setMsg("Check the code: it’s the 28 letters and numbers printed on your card.");
       return;
     }
+    const code = value;
+    // Don't leave the code sitting in the closed sheet's field.
+    setValue("");
     sheet.close();
-    onCode(value);
+    onCode(code);
   };
   return (
     <form onSubmit={submit} noValidate data-testid="code-sheet">
@@ -129,11 +141,15 @@ export function ScanScreen() {
   const { rungs, dropLeadId, hero } = useDrop();
   const sheet = useSheet();
   const openJoin = useOpenJoin();
-  const navigate = useNavigate();
   const location = useLocation();
   const [result, setResult] = useState<Result | null>(null);
   const [scans, setScans] = useState(0);
   const [busy, setBusy] = useState(false);
+  // The ref guards re-entry between renders (a held code arriving mid-claim waits its turn).
+  const busyRef = useRef(false);
+  /** A visitor's code, kept in memory until they join or sign in (never in the URL or storage). */
+  const [held, setHeld] = useState<string | null>(null);
+  const prompted = useRef(false);
   const pointsRef = useRef(app.points);
   pointsRef.current = app.points;
   const plusRef = useRef<HTMLSpanElement | null>(null);
@@ -143,32 +159,46 @@ export function ScanScreen() {
   const resultActionRef = useRef<HTMLButtonElement | null>(null);
   useNoReferrer();
 
-  async function doScan(code: string, first = false) {
+  /** Keeps the code in memory and asks the visitor to Join or sign in; it's claimed after. */
+  function holdForJoin(code: string, sessionEnded = false) {
+    setPendingScanCode(code);
+    setHeld(code);
+    prompted.current = true;
+    openJoin({ type: "scan", code, sessionEnded });
+  }
+
+  async function doScan(code: string) {
     if (!app.isMember) {
-      openJoin({ type: "scan", code });
+      holdForJoin(code);
       return;
     }
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
-      const res = await app.clients.scan.claim(code);
+      const res = await app.scanClient.claim(code);
       if (!res.ok) {
-        if (res.reason === "signed_out") openJoin({ type: "scan", code });
-        else setResult({ kind: "fail", reason: res.reason });
+        if (res.reason === "signed_out") {
+          app.endSession();
+          holdForJoin(code, true);
+        } else setResult({ kind: "fail", reason: res.reason });
         return;
       }
       if (res.replayed) {
+        if (res.balance !== null) app.setBalance(res.balance);
         setResult({ kind: "replayed" });
         return;
       }
-      const before = pointsRef.current;
-      const balance = res.balance ?? before + res.points;
-      app.addPoints(balance - before);
+      // The live claim returns the new balance; the count-up runs from the points it earned.
+      const balance = res.balance ?? pointsRef.current + res.points;
+      const before = Math.max(0, balance - res.points);
+      const first = before === 0 && res.points > 0;
+      app.setBalance(balance);
       // The copy starts hidden so it can react after the count-up (at once under reduced motion).
       setSayIn(prefersReducedMotion());
       setResult({
         kind: "ok",
-        code,
+        code: __PLATFORM_MODE__ !== "production" ? code : undefined,
         points: res.points,
         before,
         balance,
@@ -180,26 +210,28 @@ export function ScanScreen() {
     } catch {
       setResult({ kind: "fail", reason: "network" });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
-  // A printed-QR code (captured from `#code=` or `/s/:code` before React started) or the code
-  // handed back after Join is claimed once, after the stored session and the data are ready.
-  const pending = useRef<{ code: string; first: boolean } | null>(null);
-  if (pending.current === null) {
-    const captured = takePendingScanCode();
-    const afterJoin = (location.state as { afterJoin?: boolean } | null)?.afterJoin === true;
-    if (captured) pending.current = { code: captured, first: afterJoin };
-  }
+  // A printed-QR code (captured from `#code=` or `/s/:code` before React started) or a code held
+  // for a visitor waits in memory until the stored session and the data are ready. A member's is
+  // claimed once; a visitor is asked to Join or sign in, and it's claimed as soon as they're in.
   useEffect(() => {
-    const next = pending.current;
-    if (!next || app.restoring || app.data.status !== "ready") return;
-    pending.current = null;
-    if (location.state) navigate("/scan", { replace: true, state: null });
-    void doScan(next.code, next.first);
+    if (app.restoring || app.data.status !== "ready" || busyRef.current) return;
+    const code = peekPendingScanCode();
+    if (!code) return;
+    if (!app.isMember) {
+      setHeld(code);
+      if (!prompted.current) holdForJoin(code);
+      return;
+    }
+    takePendingScanCode();
+    setHeld(null);
+    void doScan(code);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [app.restoring, app.data.status, location.key]);
+  }, [app.restoring, app.data.status, app.isMember, location.key, busy]);
 
   // The "+10" moment: count up, then fill the bar and roll the balance, then the copy reacts.
   // Reduced motion shows the settled state at once.
@@ -237,7 +269,16 @@ export function ScanScreen() {
     };
   }, [result]);
 
-  const openCode = () => sheet.open(<CodeSheet onCode={(c) => void doScan(c)} />, "Type the code");
+  // When a sheet closes (Join dismissed, or under-21 dropped the code), show what's really held.
+  useEffect(() => {
+    if (!sheet.isOpen) setHeld(peekPendingScanCode());
+  }, [sheet.isOpen]);
+
+  const openCode = () =>
+    sheet.open(
+      <CodeSheet onCode={(c) => void doScan(c)} accepts={app.scanClient.accepts} />,
+      "Type the code",
+    );
 
   let overlay = null;
   if (result && result.kind !== "ok") {
@@ -330,8 +371,13 @@ export function ScanScreen() {
             {result.crossed ? "Get it" : "Rewards"}
           </Link>
         </div>
-        {__PLATFORM_MODE__ !== "production" ? (
-          <button type="button" className="linkbtn" onClick={() => void doScan(result.code)}>
+        {__PLATFORM_MODE__ !== "production" && result.code ? (
+          <button
+            type="button"
+            className="linkbtn"
+            onClick={() => result.code && void doScan(result.code)}
+            disabled={busy}
+          >
             Demo: scan the same code again
           </button>
         ) : null}
@@ -370,7 +416,21 @@ export function ScanScreen() {
           </div>
         </div>
         <div className="scan-ctl">
-          {__PLATFORM_MODE__ !== "production" ? (
+          {held && !app.isMember ? (
+            <div className="scan-held" data-testid="scan-held">
+              <p>Your code is saved. Join or sign in to add its points.</p>
+              <button
+                type="button"
+                className="btn btn-teal"
+                onClick={() => openJoin({ type: "scan", code: held })}
+              >
+                Join or sign in
+              </button>
+            </div>
+          ) : null}
+          {/* The simulated camera makes fake codes, so it's offered only where claims are demo
+              claims (the preview's demo member, or a build with no API). */}
+          {__PLATFORM_MODE__ !== "production" && app.scanClient.source === "demo" ? (
             <>
               <button
                 type="button"
@@ -385,7 +445,7 @@ export function ScanScreen() {
               <p className="shutter-l">Demo: tap to simulate a scan</p>
             </>
           ) : null}
-          <button type="button" className="linkbtn lt" onClick={openCode}>
+          <button type="button" className="linkbtn lt" onClick={openCode} disabled={busy}>
             Type the code instead
           </button>
         </div>

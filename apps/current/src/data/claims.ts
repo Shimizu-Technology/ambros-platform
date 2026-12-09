@@ -1,18 +1,25 @@
 /**
- * 12-pack code claims. Everything the Scan screen needs about codes lives here, so p2.05 swaps
- * the claim to the live API by changing this one file: replace `createFixtureScanClient` in
- * `createScanClient` with a client that POSTs `{ code }` to `/api/v1/rewards/claims` with the
- * consumer Bearer token and passes the response through `claimResultFromResponse`.
+ * 12-pack code claims. Everything the Scan screen needs about codes lives here. The live client
+ * POSTs `{ code }` to `/api/v1/rewards/claims` with the consumer Bearer token, refreshes the
+ * session once on a 401 and retries, and maps the response through `claimResultFromResponse`.
+ * Without an API base (local dev with no API), and for the preview's demo member, claims use the
+ * fixture client instead.
  *
  * Codes (PR #54 contract): printed cards carry 28 Crockford base32 characters (0-9, A-Z without
  * I L O U), shown in 7 groups of 4 for typing (up to 34 characters with hyphens). Typed input may
  * use any case, spaces, line breaks or hyphens. The demo shutter makes 9-character codes.
  * A code is never logged, sent to analytics or written to storage.
  */
+import { getApiBaseUrl } from "../lib/config";
+import { createRewardsApi, tokenStore, type RewardsApi } from "../lib/rewardsApi";
 import type { ClaimFailure, ClaimResult, DataSource } from "./types";
 
 export interface ScanClient {
   readonly source: DataSource;
+  /** Which implementation this is. The production build check asserts the fixture's is absent. */
+  readonly label: string;
+  /** Codes this client can claim: printed cards only (live), or printed and demo (fixture). */
+  accepts(code: string): boolean;
   claim(code: string): Promise<ClaimResult>;
 }
 
@@ -47,17 +54,25 @@ const FAILURE_BY_STATUS: Record<number, ClaimFailure> = {
   429: "rate_limited",
 };
 
-/** Maps a `/api/v1/rewards/claims` response (status + JSON body) to a ClaimResult. */
+const isPrintedCode = (value: string) => normalizeClaimCode(value).length === PRINTED_CODE_LENGTH;
+
+/**
+ * Maps a `/api/v1/rewards/claims` response (status + JSON body) to a ClaimResult. A 200 must be
+ * an object with numeric `points_earned` and `balance`; anything else is treated as a network
+ * failure, never as a "+0" success. A 410 is `void` for a withdrawn batch, else `expired`.
+ */
 export function claimResultFromResponse(status: number, body: unknown): ClaimResult {
-  if (status === 200 && body && typeof body === "object") {
-    const b = body as { points_earned?: unknown; balance?: unknown; replayed?: unknown };
-    return {
-      ok: true,
-      points: typeof b.points_earned === "number" ? b.points_earned : 0,
-      balance: typeof b.balance === "number" ? b.balance : null,
-      replayed: b.replayed === true,
-    };
+  const b =
+    body && typeof body === "object" && !Array.isArray(body)
+      ? (body as { points_earned?: unknown; balance?: unknown; replayed?: unknown; code?: unknown })
+      : null;
+  if (status === 200) {
+    if (!b || typeof b.points_earned !== "number" || typeof b.balance !== "number") {
+      return { ok: false, reason: "network" };
+    }
+    return { ok: true, points: b.points_earned, balance: b.balance, replayed: b.replayed === true };
   }
+  if (status === 410 && b?.code === "qr_code_void") return { ok: false, reason: "void" };
   return { ok: false, reason: FAILURE_BY_STATUS[status] ?? "network" };
 }
 
@@ -66,6 +81,8 @@ export function createFixtureScanClient(): ScanClient {
   const used = new Set<string>();
   return {
     source: "demo",
+    label: "fixture-scan-client",
+    accepts: isClaimCodeShaped,
     async claim(raw) {
       if (!isClaimCodeShaped(raw)) return { ok: false, reason: "format" };
       const code = normalizeClaimCode(raw);
@@ -76,6 +93,104 @@ export function createFixtureScanClient(): ScanClient {
   };
 }
 
-export function createScanClient(): ScanClient {
-  return createFixtureScanClient();
+export interface LiveScanDeps {
+  baseUrl: string;
+  fetchImpl?: typeof fetch;
+  /** Where the in-memory consumer access token lives (`tokenStore` in the app). */
+  tokens: { readonly access: string | null; clear(): void };
+  /** The Rewards API's shared, single-flight token refresh. */
+  refresh: RewardsApi["refresh"];
+}
+
+/**
+ * The live claim. The code travels only in the JSON body: never in the URL, a header, storage,
+ * a log or analytics. A 401 triggers at most one refresh per claim and one retry; if the session
+ * has ended, both tokens are cleared and the result is `signed_out`, and the Scan screen keeps
+ * the code and asks the member to sign in again.
+ */
+export function createLiveScanClient({
+  baseUrl,
+  fetchImpl = (...args) => fetch(...args),
+  tokens,
+  refresh,
+}: LiveScanDeps): ScanClient {
+  const url = `${baseUrl}/api/v1/rewards/claims`;
+
+  async function post(code: string): Promise<{ status: number; body: unknown }> {
+    const response = await fetchImpl(url, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...(tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {}),
+      },
+      body: JSON.stringify({ code }),
+      credentials: "omit",
+      cache: "no-store",
+    });
+    let body: unknown = null;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+    return { status: response.status, body };
+  }
+
+  const signedOut = (): ClaimResult => {
+    tokens.clear();
+    return { ok: false, reason: "signed_out" };
+  };
+
+  return {
+    source: "live",
+    label: "live-scan-client",
+    accepts: isPrintedCode,
+    async claim(raw) {
+      if (!isPrintedCode(raw)) return { ok: false, reason: "format" };
+      const code = normalizeClaimCode(raw);
+      let refreshed = false;
+      try {
+        if (!tokens.access) {
+          refreshed = true;
+          if (!(await refresh())) return signedOut();
+        }
+        let res = await post(code);
+        if (res.status === 401) {
+          if (refreshed || !(await refresh())) return signedOut();
+          refreshed = true;
+          res = await post(code);
+          if (res.status === 401) return signedOut();
+        }
+        return claimResultFromResponse(res.status, res.body);
+      } catch {
+        // A failed fetch or an unreachable refresh: the session may still be good.
+        return { ok: false, reason: "network" };
+      }
+    },
+  };
+}
+
+/** Production with no API base fails closed: every claim is a network failure. */
+function createUnavailableScanClient(): ScanClient {
+  return {
+    source: "live",
+    label: "unavailable-scan-client",
+    accepts: isPrintedCode,
+    claim: async () => ({ ok: false, reason: "network" }),
+  };
+}
+
+/**
+ * Live when the build has an API base. Without one, preview and dev builds use the fixture;
+ * a production build never does (and `vite.config.ts` refuses to build production without one).
+ */
+export function createScanClient(baseUrl: string = getApiBaseUrl()): ScanClient {
+  const api = createRewardsApi(baseUrl);
+  if (!api.available) {
+    return __PLATFORM_MODE__ !== "production"
+      ? createFixtureScanClient()
+      : createUnavailableScanClient();
+  }
+  return createLiveScanClient({ baseUrl, tokens: tokenStore, refresh: () => api.refresh() });
 }

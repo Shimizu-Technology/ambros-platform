@@ -161,7 +161,7 @@ function SignOutLine() {
 }
 
 export function Footer() {
-  const { demoData } = useAppState();
+  const { demoData, clients } = useAppState();
   return (
     <footer className="foot" data-testid="site-footer">
       <p>
@@ -174,8 +174,8 @@ export function Footer() {
       <SignOutLine />
       {demoData ? (
         <p className="foot-demo" data-testid="demo-data-label">
-          Preview by Shimizu Technology for Ambros Inc. Events, drops, scans and the shop show demo
-          data.
+          Preview by Shimizu Technology for Ambros Inc. Events, drops
+          {clients.scan.source === "live" ? "" : ", scans"} and the shop show demo data.
         </p>
       ) : null}
       {__PLATFORM_MODE__ !== "production" ? <DemoSwitch /> : null}

@@ -55,7 +55,12 @@ function previewHeadersFromBuild(): Plugin {
       outDir = path.resolve(resolved.root, resolved.build.outDir);
     },
     configurePreviewServer(server) {
-      server.middlewares.use((_req, res, next) => {
+      server.middlewares.use((req, res, next) => {
+        // Mirrors netlify.toml: the printed-QR landings send no referrer, so a code in /s/{code}
+        // never reaches another request's Referer. The e2e suite checks this.
+        if (/^\/(scan\/?|s\/[^/?#]+)(\?|$)/.test(req.url ?? "")) {
+          res.setHeader("Referrer-Policy", "no-referrer");
+        }
         try {
           const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
           const csp = headers.match(/^\s*Content-Security-Policy\s*:\s*(.+)$/im)?.[1];
@@ -109,6 +114,21 @@ export default defineConfig(({ mode }) => {
       throw new Error(
         "PLATFORM_MODE=production needs VITE_MEDIA_BASE_URL set to the production media CDN (https, not the preview bucket).",
       );
+    }
+  }
+
+  // Production claims must reach the API: without an https API base the Scan tab would have
+  // nothing to claim against, so the build stops instead of shipping one that can't.
+  if (mode !== "test" && platformMode === "production") {
+    const api = (env.VITE_API_BASE_URL ?? "").trim();
+    let ok = false;
+    try {
+      ok = new URL(api).protocol === "https:";
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      throw new Error("PLATFORM_MODE=production needs VITE_API_BASE_URL set to the https API.");
     }
   }
 

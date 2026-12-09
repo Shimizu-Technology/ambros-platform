@@ -1,9 +1,9 @@
 /**
- * One small client interface per domain. Today every implementation below is fixture-backed
- * (`source: "demo"`); the ticket that ships each API replaces only its factory here:
+ * One small client interface per domain. The scan claim is live (p2.05); the rest are still
+ * fixture-backed (`source: "demo"`), and the ticket that ships each API replaces only its factory:
  *   EventsClient     → p2.02 (GET /api/v1/current/events)
  *   PromotionsClient → p2.03 (featured drop, promotions, past drops, Notify me interest)
- *   ScanClient       → p2.05 (QR claim, POST /api/v1/rewards/claims), in data/claims.ts
+ *   ScanClient       → live since p2.05 (POST /api/v1/rewards/claims), in data/claims.ts
  *   CatalogClient + PickupClient → p2.06 (catalog, stores, redemptions)
  * Screens only see these interfaces, so swapping a factory changes no UI.
  */

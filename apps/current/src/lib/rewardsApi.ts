@@ -4,7 +4,7 @@
  *   POST   /api/v1/rewards/otp             phone → 202 otp_sent (sign-in code)
  *   POST   /api/v1/rewards/otp/verify      phone, code → 200 { session, consumer, age_verified }
  *   POST   /api/v1/rewards/token/refresh   refresh_token → 200 { session } (rotates)
- *   GET    /api/v1/rewards/me              Bearer → 200 { consumer, age_verified }
+ *   GET    /api/v1/rewards/me              Bearer → 200 { consumer, age_verified, points_balance }
  *   DELETE /api/v1/rewards/session         refresh_token → 204 (signs this device out)
  * Errors are `{ error, code, message }`; under-21 is 422 `under_21` and creates nothing.
  *
@@ -21,6 +21,8 @@ export interface ConsumerSummary {
   phone_masked: string | null;
   age_verified: boolean;
   sms_marketing_opt_in: boolean;
+  /** The member's ledger balance from `/me`; null when the response didn't carry one (verify). */
+  points_balance: number | null;
 }
 
 export interface OtpSent {
@@ -117,9 +119,19 @@ export function errorCodeFor(status: number, code: unknown): RewardsErrorCode {
 
 const REFRESH_KEY = "cg_rewards_refresh_v1";
 
-/** In-memory access token; refresh token in sessionStorage (see TODO above). */
+/**
+ * In-memory access token; refresh token in sessionStorage (see TODO above). `epoch` counts every
+ * change (a new session or a clear), so a refresh that was in flight across a sign-out or a new
+ * sign-in can tell and leave the newer state alone.
+ */
 export const tokenStore = {
   access: null as string | null,
+  epoch: 0,
+  set(access: string, refresh: string) {
+    this.epoch += 1;
+    this.access = access;
+    this.writeRefresh(refresh);
+  },
   readRefresh(): string | null {
     try {
       return window.sessionStorage.getItem(REFRESH_KEY);
@@ -136,10 +148,18 @@ export const tokenStore = {
     }
   },
   clear() {
+    this.epoch += 1;
     this.access = null;
     this.writeRefresh(null);
   },
 };
+
+/**
+ * One token refresh at a time for the whole tab. The API rotates the refresh token on every use,
+ * so two overlapping refreshes (say, a claim's 401 retry and a session restore) would spend the
+ * same token twice. Every caller shares the refresh already in flight.
+ */
+let refreshInFlight: Promise<boolean> | null = null;
 
 export interface RewardsApi {
   readonly available: boolean;
@@ -148,6 +168,11 @@ export interface RewardsApi {
   verify(phone: string, code: string): Promise<ConsumerSummary>;
   restore(): Promise<ConsumerSummary | null>;
   me(): Promise<ConsumerSummary>;
+  /**
+   * Swaps the stored refresh token for a new access token. Resolves false (and clears both
+   * tokens) when the session has ended; rejects with `network` when the API can't be reached.
+   */
+  refresh(): Promise<boolean>;
   signOut(): Promise<void>;
 }
 
@@ -188,21 +213,65 @@ export function createRewardsApi(
   }
 
   const keep = (session: SessionPair) => {
-    tokenStore.access = session.access_token;
-    tokenStore.writeRefresh(session.refresh_token);
+    tokenStore.set(session.access_token, session.refresh_token);
   };
 
-  const toSummary = (c: ConsumerSummary): ConsumerSummary => ({
+  const toSummary = (c: ConsumerSummary, balance?: unknown): ConsumerSummary => ({
     public_reference: c.public_reference,
     status: c.status,
     phone_masked: c.phone_masked,
     age_verified: c.age_verified,
     sms_marketing_opt_in: c.sms_marketing_opt_in,
+    points_balance: typeof balance === "number" ? balance : null,
   });
 
   async function me(): Promise<ConsumerSummary> {
-    const res = await call<{ consumer: ConsumerSummary }>("GET", "/me", undefined, true);
-    return toSummary(res.consumer);
+    const res = await call<{ consumer: ConsumerSummary; points_balance?: unknown }>(
+      "GET",
+      "/me",
+      undefined,
+      true,
+    );
+    return toSummary(res.consumer, res.points_balance);
+  }
+
+  function refresh(): Promise<boolean> {
+    if (refreshInFlight) return refreshInFlight;
+    const run = (async () => {
+      if (!available) return false;
+      const token = tokenStore.readRefresh();
+      if (!token) {
+        // No way to renew: drop any access token left in memory too.
+        tokenStore.clear();
+        return false;
+      }
+      const epoch = tokenStore.epoch;
+      // A sign-out or a new sign-in landed while this refresh was in flight: its answer is about
+      // the old session, so neither keep nor clear. Report whether a session is in memory now
+      // (false after a sign-out; true after a fresh verify, which mustn't be ended).
+      const superseded = () => tokenStore.epoch !== epoch;
+      try {
+        const res = await call<{ session: SessionPair }>("POST", "/token/refresh", {
+          refresh_token: token,
+        });
+        if (superseded()) return tokenStore.access !== null;
+        keep(res.session);
+        return true;
+      } catch (error) {
+        if (superseded()) return tokenStore.access !== null;
+        if (error instanceof RewardsApiError && error.status === 401) {
+          tokenStore.clear();
+          return false;
+        }
+        throw error;
+      }
+    })();
+    refreshInFlight = run;
+    const done = () => {
+      if (refreshInFlight === run) refreshInFlight = null;
+    };
+    run.then(done, done);
+    return run;
   }
 
   return {
@@ -237,13 +306,9 @@ export function createRewardsApi(
       return toSummary(res.consumer);
     },
     async restore() {
-      const refresh = tokenStore.readRefresh();
-      if (!refresh || !available) return null;
+      if (!tokenStore.readRefresh() || !available) return null;
       try {
-        const res = await call<{ session: SessionPair }>("POST", "/token/refresh", {
-          refresh_token: refresh,
-        });
-        keep(res.session);
+        if (!(await refresh())) return null;
         return await me();
       } catch (error) {
         if (error instanceof RewardsApiError && error.status === 401) tokenStore.clear();
@@ -251,6 +316,7 @@ export function createRewardsApi(
       }
     },
     me,
+    refresh,
     async signOut() {
       const refresh = tokenStore.readRefresh();
       try {
