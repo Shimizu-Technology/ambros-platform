@@ -28,6 +28,12 @@ class CuratedEvent < ApplicationRecord
   validate :validate_ends_at_after_starts_at
   validate :validate_https_urls
   validate :validate_branch_exists
+
+  # The one normalization for site_scope, shared with the admin scope check so a permission
+  # lookup and the saved value never disagree ("AMBROS", " both ").
+  def self.normalize_site_scope(value)
+    value.to_s.strip.downcase
+  end
   validate :validate_media_compliance
   validate :refuse_sample_in_production
 
@@ -75,7 +81,7 @@ class CuratedEvent < ApplicationRecord
   def normalize_fields
     self.slug = slug.to_s.strip.downcase
     self.title = title.to_s.strip
-    self.site_scope = site_scope.to_s.strip.downcase if site_scope.present?
+    self.site_scope = self.class.normalize_site_scope(site_scope) if site_scope.present?
     self.timezone = timezone.to_s.strip if timezone.present?
     self.venue = venue.to_s.strip.presence
     self.summary = summary.to_s.strip

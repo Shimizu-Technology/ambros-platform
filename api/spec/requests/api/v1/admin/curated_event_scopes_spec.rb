@@ -93,4 +93,48 @@ RSpec.describe "Admin curated event site scopes", type: :request do
     patch "/api/v1/admin/curated_events/#{current_event.id}", params: { title: "Locked edit" }.to_json, headers: h(current_only)
     expect(response).to have_http_status(:ok)
   end
+
+  # The scope check normalizes exactly as the model does before saving, so case and padding
+  # can't slip an event past it onto a site the person doesn't manage.
+  [ "AMBROS", "BOTH", " ambros ", "Both " ].each do |raw_scope|
+    it "refuses #{raw_scope.inspect} for a Current Guam-only editor on create and update" do
+      post "/api/v1/admin/curated_events",
+           params: { slug: "sneaky-#{raw_scope.strip.downcase}", title: "Sneaky", site_scope: raw_scope, timezone: "Pacific/Guam",
+                     starts_at: 3.days.from_now.iso8601, summary: "Synthetic", source_kind: "curated" }.to_json,
+           headers: h(current_only)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("event_scope_forbidden")
+      expect(CuratedEvent.where(slug: "sneaky-#{raw_scope.strip.downcase}")).not_to exist
+
+      patch "/api/v1/admin/curated_events/#{current_event.id}", params: { site_scope: raw_scope }.to_json, headers: h(current_only)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("event_scope_forbidden")
+      expect(current_event.reload.site_scope).to eq("current")
+    end
+  end
+
+  it "accepts a padded or capitalised scope the person does manage, saved normalized" do
+    post "/api/v1/admin/curated_events",
+         params: { slug: "padded-current", title: "Padded", site_scope: " CURRENT ", timezone: "Pacific/Guam",
+                   starts_at: 3.days.from_now.iso8601, summary: "Synthetic", source_kind: "curated" }.to_json,
+         headers: h(current_only)
+    expect(response).to have_http_status(:created)
+    expect(CuratedEvent.find_by!(slug: "padded-current").site_scope).to eq("current")
+  end
+
+  it "fails closed with 422 on a scope outside the known sites, for every editor" do
+    [ current_only, both_sites ].each do |user|
+      [ "everywhere", "", "ambros,current" ].each do |raw_scope|
+        post "/api/v1/admin/curated_events",
+             params: { slug: "unknown-scope-#{user.id}", title: "Unknown", site_scope: raw_scope, timezone: "Pacific/Guam",
+                       starts_at: 3.days.from_now.iso8601, summary: "Synthetic", source_kind: "curated" }.to_json,
+             headers: h(user)
+        expect(response).to have_http_status(:unprocessable_content), "create #{raw_scope.inspect}: #{response.status}"
+
+        patch "/api/v1/admin/curated_events/#{current_event.id}", params: { site_scope: raw_scope }.to_json, headers: h(user)
+        expect(response).to have_http_status(:unprocessable_content), "update #{raw_scope.inspect}: #{response.status}"
+      end
+    end
+    expect(current_event.reload.site_scope).to eq("current")
+  end
 end

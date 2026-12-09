@@ -14,6 +14,7 @@ module Api
         }.freeze
 
         class EventScopeForbidden < StandardError; end
+        class InvalidSiteScope < StandardError; end
 
         before_action :require_events_access!
         before_action :set_curated_event, only: %i[update destroy]
@@ -62,6 +63,8 @@ module Api
           render json: { curated_event: serialize_event(event) }, status: :created
         rescue EventScopeForbidden
           render_event_scope_forbidden
+        rescue InvalidSiteScope
+          render_invalid_site_scope
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -99,6 +102,8 @@ module Api
           render json: { curated_event: serialize_event(@curated_event) }
         rescue EventScopeForbidden
           render_event_scope_forbidden
+        rescue InvalidSiteScope
+          render_invalid_site_scope
         rescue ActiveRecord::RecordNotFound
           render_event_not_found
         rescue ActiveRecord::RecordInvalid => e
@@ -133,6 +138,8 @@ module Api
           render json: { deleted: true, id: deleted_id }
         rescue EventScopeForbidden
           render_event_scope_forbidden
+        rescue InvalidSiteScope
+          render_invalid_site_scope
         rescue ActiveRecord::RecordNotFound
           render_event_not_found
         end
@@ -161,11 +168,14 @@ module Api
           scopes
         end
 
-        # Unknown scopes fall through to model validation (422); known scopes need manage on every
-        # permission that scope covers.
+        # The scope is normalized exactly as the model normalizes it before saving, then needs
+        # manage on every permission it covers. Anything outside CuratedEvent::SITE_SCOPES after
+        # normalizing is a 422 here, so the check never falls through.
         def ensure_scope_manageable!(site_scope)
-          keys = SCOPE_PERMISSIONS[site_scope.to_s]
-          return if keys.nil?
+          normalized = CuratedEvent.normalize_site_scope(site_scope)
+          raise InvalidSiteScope unless CuratedEvent::SITE_SCOPES.include?(normalized)
+
+          keys = SCOPE_PERMISSIONS.fetch(normalized)
           return if keys.all? { |key| current_ability.can?(key, :manage) }
 
           raise EventScopeForbidden
@@ -178,6 +188,15 @@ module Api
             code: "event_scope_forbidden",
             message: "You can only add, change or remove events on a site you manage."
           )
+        end
+
+        def render_invalid_site_scope
+          render json: {
+            error: "validation_failed",
+            code: "validation_failed",
+            message: "Site scope must be one of: #{CuratedEvent::SITE_SCOPES.join(', ')}.",
+            details: { site_scope: [ "is not included in the list" ] }
+          }, status: :unprocessable_content
         end
 
         def render_event_not_found
