@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "../lib/api";
 import type { AdminJobApplication, AdminMeResponse } from "../types/admin";
 import { CareersView } from "./CareersView";
-import { fixtureAssignment } from "../test/roleFixtures";
+import { EVERYWHERE, branchScope, fixtureAssignment, permissionMap } from "../test/roleFixtures";
 
 const SAMPLE_APPLICATION: AdminJobApplication = {
   id: 501,
@@ -78,6 +78,29 @@ function buildMe(role: "hr_manager" | "branch_manager"): AdminMeResponse {
     mfa_verified: true,
     permitted_sections:
       role === "hr_manager" ? ["dashboard", "careers", "applications"] : ["dashboard", "careers"],
+    permissions:
+      role === "hr_manager"
+        ? permissionMap({
+            "careers.jobs": EVERYWHERE,
+            "careers.templates": EVERYWHERE,
+            "careers.applications": EVERYWHERE,
+          })
+        : permissionMap({ "careers.jobs": branchScope(1) }),
+  };
+}
+
+function withCareersPermissions(
+  keys: Array<"careers.jobs" | "careers.templates" | "careers.applications">,
+): AdminMeResponse {
+  const me = buildMe("hr_manager");
+  return {
+    ...me,
+    permitted_sections: [
+      "dashboard",
+      "careers",
+      ...(keys.includes("careers.applications") ? (["applications"] as const) : []),
+    ],
+    permissions: permissionMap(Object.fromEntries(keys.map((key) => [key, EVERYWHERE]))),
   };
 }
 
@@ -284,5 +307,58 @@ describe("CareersView HR applicant document metadata & audited stream download",
     expect(screen.queryByTestId("download-document-btn-701")).toBeNull();
     expect(api.listJobApplications).not.toHaveBeenCalled();
     expect(api.downloadJobApplicationDocument).not.toHaveBeenCalled();
+  });
+});
+
+describe("CareersView tabs follow each careers permission separately", () => {
+  it("shows only Form Templates, and loads only templates, for someone who holds careers.templates alone", async () => {
+    const api = buildMockApi();
+    render(<CareersView api={api} me={withCareersPermissions(["careers.templates"])} />);
+
+    await waitFor(() => {
+      expect(api.listApplicationFormTemplates).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByTestId("branch-manager-careers-scope")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Job Postings" })).toBeNull();
+    expect(api.listJobPostings).not.toHaveBeenCalled();
+    expect(api.listJobApplications).not.toHaveBeenCalled();
+  });
+
+  it("offers only the permitted tabs and falls back to the first one when the requested tab isn't permitted", async () => {
+    const api = buildMockApi();
+    render(
+      <CareersView
+        api={api}
+        me={withCareersPermissions(["careers.jobs", "careers.applications"])}
+        initialTab="templates"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(api.listJobPostings).toHaveBeenCalled();
+    });
+    const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
+    expect(tabs).toEqual(["Job Postings", "Applicant Inbox"]);
+    expect(screen.getByRole("tab", { name: "Job Postings" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(api.listApplicationFormTemplates).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Applicant Inbox" }));
+    await waitFor(() => {
+      expect(api.listJobApplications).toHaveBeenCalled();
+    });
+  });
+
+  it("opens on the Applicant Inbox for someone who holds careers.applications but not careers.jobs", async () => {
+    const api = buildMockApi();
+    render(<CareersView api={api} me={withCareersPermissions(["careers.applications"])} />);
+
+    await waitFor(() => {
+      expect(api.listJobApplications).toHaveBeenCalled();
+    });
+    expect(api.listJobPostings).not.toHaveBeenCalled();
+    expect(api.listApplicationFormTemplates).not.toHaveBeenCalled();
   });
 });

@@ -17,6 +17,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { canAny } from "../lib/permissions";
 import type {
   AdminApplicationFormTemplate,
   AdminJobApplication,
@@ -32,6 +33,7 @@ import type {
   JobApplicationStatus,
   JobEmploymentType,
   JobPostingStatus,
+  PermissionKey,
 } from "../types/admin";
 
 type CareersTabId = "postings" | "applications" | "templates";
@@ -69,14 +71,25 @@ function slugify(value: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-function parseTabFromUrl(fallback: CareersTabId, canManageHr: boolean): CareersTabId {
-  if (!canManageHr) return "postings";
-  if (typeof window === "undefined") return fallback;
+/** Each tab, and its loader, needs `view` on its own permission (spec §3a). */
+const CAREERS_TAB_PERMISSIONS: Record<CareersTabId, PermissionKey> = {
+  postings: "careers.jobs",
+  applications: "careers.applications",
+  templates: "careers.templates",
+};
+
+/** The requested tab when it's permitted, otherwise the first permitted tab. */
+function permittedTab(requested: CareersTabId, permitted: CareersTabId[]): CareersTabId {
+  return permitted.includes(requested) ? requested : (permitted[0] ?? "postings");
+}
+
+function parseTabFromUrl(fallback: CareersTabId, permitted: CareersTabId[]): CareersTabId {
+  if (typeof window === "undefined") return permittedTab(fallback, permitted);
   const raw = new URLSearchParams(window.location.search).get("tab");
   if (raw === "postings" || raw === "applications" || raw === "templates") {
-    return raw;
+    return permittedTab(raw, permitted);
   }
-  return fallback;
+  return permittedTab(fallback, permitted);
 }
 
 function persistTabToUrl(tab: CareersTabId) {
@@ -341,9 +354,19 @@ export function CareersView({
   initialTab = "postings",
   resetNonce = 0,
 }: CareersViewProps) {
-  const canManageHr = me.permitted_sections.includes("applications");
+  const canPostings = canAny(me, CAREERS_TAB_PERMISSIONS.postings, "view");
+  const canApplications = canAny(me, CAREERS_TAB_PERMISSIONS.applications, "view");
+  const canTemplates = canAny(me, CAREERS_TAB_PERMISSIONS.templates, "view");
+  const permittedTabsKey = [
+    canPostings && "postings",
+    canApplications && "applications",
+    canTemplates && "templates",
+  ]
+    .filter(Boolean)
+    .join(",");
+  const permittedTabs = permittedTabsKey ? (permittedTabsKey.split(",") as CareersTabId[]) : [];
   const [activeTab, setActiveTab] = useState<CareersTabId>(() =>
-    parseTabFromUrl(initialTab, canManageHr),
+    parseTabFromUrl(initialTab, permittedTabs),
   );
   const lastResetNonceRef = useRef(resetNonce);
 
@@ -435,24 +458,24 @@ export function CareersView({
   const [confirmDeleteTplId, setConfirmDeleteTplId] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!canManageHr && activeTab !== "postings") {
-      setActiveTab("postings");
-    }
-  }, [canManageHr, activeTab]);
+    const allowed = permittedTabsKey ? (permittedTabsKey.split(",") as CareersTabId[]) : [];
+    const next = permittedTab(activeTab, allowed);
+    if (next !== activeTab) setActiveTab(next);
+  }, [permittedTabsKey, activeTab]);
 
   useEffect(() => {
     if (resetNonce === lastResetNonceRef.current) return;
     lastResetNonceRef.current = resetNonce;
-    const nextTab: CareersTabId = canManageHr ? initialTab : "postings";
-    setActiveTab(nextTab);
+    const allowed = permittedTabsKey ? (permittedTabsKey.split(",") as CareersTabId[]) : [];
+    setActiveTab(permittedTab(initialTab, allowed));
     setApplicationRefFilter("");
     setApplicationPage(1);
     setExpandedAppId(null);
     autoExpandedRefKey.current = "";
-  }, [resetNonce, initialTab, canManageHr]);
+  }, [resetNonce, initialTab, permittedTabsKey]);
 
   function handleSelectTab(next: CareersTabId) {
-    if (!canManageHr && next !== "postings") return;
+    if (!permittedTabs.includes(next)) return;
     setActiveTab(next);
     persistTabToUrl(next);
   }
@@ -469,6 +492,7 @@ export function CareersView({
   }
 
   const loadPostings = useCallback(async () => {
+    if (!canPostings) return;
     setPostingsLoading(true);
     setPostingsError(null);
     try {
@@ -486,10 +510,10 @@ export function CareersView({
     } finally {
       setPostingsLoading(false);
     }
-  }, [api]);
+  }, [api, canPostings]);
 
   const loadApplications = useCallback(async () => {
-    if (!canManageHr) return;
+    if (!canApplications) return;
     setApplicationsLoading(true);
     setApplicationsError(null);
     try {
@@ -530,10 +554,10 @@ export function CareersView({
     } finally {
       setApplicationsLoading(false);
     }
-  }, [api, canManageHr, applicationStatusFilter, applicationRefFilter, applicationPage]);
+  }, [api, canApplications, applicationStatusFilter, applicationRefFilter, applicationPage]);
 
   const loadTemplates = useCallback(async () => {
-    if (!canManageHr) return;
+    if (!canTemplates) return;
     setTemplatesLoading(true);
     setTemplatesError(null);
     try {
@@ -553,23 +577,23 @@ export function CareersView({
     } finally {
       setTemplatesLoading(false);
     }
-  }, [api, canManageHr]);
+  }, [api, canTemplates]);
 
   useEffect(() => {
     void loadPostings();
   }, [loadPostings]);
 
   useEffect(() => {
-    if (canManageHr && activeTab === "applications") {
+    if (canApplications && activeTab === "applications") {
       void loadApplications();
     }
-  }, [canManageHr, activeTab, loadApplications]);
+  }, [canApplications, activeTab, loadApplications]);
 
   useEffect(() => {
-    if (canManageHr && activeTab === "templates") {
+    if (canTemplates && activeTab === "templates") {
       void loadTemplates();
     }
-  }, [canManageHr, activeTab, loadTemplates]);
+  }, [canTemplates, activeTab, loadTemplates]);
 
   async function handleCreatePosting(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -724,7 +748,7 @@ export function CareersView({
   }
 
   async function handleDownloadDocument(applicationId: number, doc: AdminJobApplicationDocument) {
-    if (!canManageHr || downloadingDocId !== null) return;
+    if (!canApplications || downloadingDocId !== null) return;
     setDownloadingDocId(doc.id);
     setAppFeedback(null);
     try {
@@ -864,8 +888,8 @@ export function CareersView({
 
   return (
     <section className="space-y-6">
-      {/* Sub-Tabs when the person holds careers.applications (UI-01 single horizontal scroll row; job postings only otherwise) */}
-      {canManageHr ? (
+      {/* Sub-Tabs for the permitted tabs when there's more than one (UI-01 single horizontal scroll row) */}
+      {permittedTabs.length > 1 ? (
         <div
           role="tablist"
           aria-label="Careers workspace sections"
@@ -878,29 +902,31 @@ export function CareersView({
               { id: "applications", label: "Applicant Inbox", icon: FileText },
               { id: "templates", label: "Form Templates", icon: SlidersHorizontal },
             ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const selected = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => handleSelectTab(tab.id)}
-                className={`inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-4 py-2 text-sm font-semibold transition-colors ${
-                  selected
-                    ? "border-neutral-950 bg-neutral-950 text-white"
-                    : "border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-50"
-                }`}
-              >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+          )
+            .filter((tab) => permittedTabs.includes(tab.id))
+            .map((tab) => {
+              const Icon = tab.icon;
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-4 py-2 text-sm font-semibold transition-colors ${
+                    selected
+                      ? "border-neutral-950 bg-neutral-950 text-white"
+                      : "border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-50"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
         </div>
-      ) : (
+      ) : permittedTabs.length === 1 && permittedTabs[0] === "postings" ? (
         <div
           data-testid="branch-manager-careers-scope"
           className="rounded-xl border border-neutral-200 bg-white px-5 py-4 text-sm text-neutral-700"
@@ -909,10 +935,10 @@ export function CareersView({
           can publish and update open roles for your assigned island branch. Applicant records and
           HR form templates are restricted to authorized HR staff.
         </div>
-      )}
+      ) : null}
 
       {/* TAB 1: JOB POSTINGS */}
-      {activeTab === "postings" && (
+      {canPostings && activeTab === "postings" && (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1364,7 +1390,7 @@ export function CareersView({
       )}
 
       {/* TAB 2: HR APPLICANT INBOX (careers.applications) */}
-      {canManageHr && activeTab === "applications" && (
+      {canApplications && activeTab === "applications" && (
         <div className="space-y-5" data-testid="hr-applicant-inbox">
           <div className="space-y-2">
             <h2 className="text-lg font-bold tracking-tight text-neutral-950">
@@ -1742,7 +1768,7 @@ export function CareersView({
       )}
 
       {/* TAB 3: APPLICATION FORM TEMPLATES (careers.templates) */}
-      {canManageHr && activeTab === "templates" && (
+      {canTemplates && activeTab === "templates" && (
         <div className="space-y-5" data-testid="hr-form-templates">
           <div className="space-y-1">
             <h2 className="text-lg font-bold tracking-tight text-neutral-950">
