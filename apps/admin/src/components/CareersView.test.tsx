@@ -2,7 +2,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "../lib/api";
-import type { AdminJobApplication, AdminMeResponse } from "../types/admin";
+import type {
+  AdminApplicationFormTemplate,
+  AdminJobApplication,
+  AdminMeResponse,
+} from "../types/admin";
 import { CareersView } from "./CareersView";
 import { EVERYWHERE, branchScope, fixtureAssignment, permissionMap } from "../test/roleFixtures";
 
@@ -360,5 +364,66 @@ describe("CareersView tabs follow each careers permission separately", () => {
     });
     expect(api.listJobPostings).not.toHaveBeenCalled();
     expect(api.listApplicationFormTemplates).not.toHaveBeenCalled();
+  });
+
+  it("shows templates outside the manage scope as view only and offers only manageable branches", async () => {
+    const tpl = (id: number, branchId: number | null): AdminApplicationFormTemplate => ({
+      id,
+      branch_id: branchId,
+      branch_slug: branchId ? `branch-${branchId}` : null,
+      branch_name: branchId === 2 ? "Saipan Branch" : branchId === 1 ? "Guam Headquarters" : null,
+      slug: `tpl-${id}`,
+      name: `Template ${id}`,
+      description: null,
+      fields_json: [],
+      active: true,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    });
+    const ref = (id: number) => ({
+      id,
+      slug: `branch-${id}`,
+      name: id === 2 ? "Saipan Branch" : "Guam Headquarters",
+      territory_code: id === 2 ? "MP" : "GU",
+      timezone: "Pacific/Guam",
+    });
+    const api = buildMockApi({
+      listApplicationFormTemplates: vi.fn().mockResolvedValue({
+        application_form_templates: [tpl(1, null), tpl(2, 1), tpl(3, 2)],
+        branches: [ref(1), ref(2)],
+        manageable_branches: [ref(2)],
+        can_manage_global: false,
+      }),
+    });
+    const me = {
+      ...withCareersPermissions(["careers.templates"]),
+      permissions: {
+        "careers.templates": {
+          view: EVERYWHERE,
+          manage: branchScope(2),
+        },
+      },
+    };
+    render(<CareersView api={api} me={me} />);
+
+    await screen.findByText("Template 3");
+    expect(screen.getByTestId("template-view-only-1")).toBeTruthy();
+    expect(screen.getByTestId("template-view-only-2")).toBeTruthy();
+    expect(screen.queryByTestId("template-view-only-3")).toBeNull();
+    expect(screen.getByTestId("locked-template-branch-scope").textContent).toContain(
+      "Saipan Branch",
+    );
+
+    cleanup();
+    const viewOnly = {
+      view: EVERYWHERE,
+      manage: { all: false, branch_ids: [], pickup_store_ids: [] },
+    };
+    render(
+      <CareersView api={api} me={{ ...me, permissions: { "careers.templates": viewOnly } }} />,
+    );
+    await screen.findByText("Template 3");
+    expect(screen.queryByRole("button", { name: /Save Template/ })).toBeNull();
+    expect(screen.getByTestId("template-view-only-3")).toBeTruthy();
   });
 });

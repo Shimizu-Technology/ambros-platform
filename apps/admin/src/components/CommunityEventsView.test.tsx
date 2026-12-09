@@ -141,4 +141,37 @@ describe("CommunityEventsView driven by /admin/me permissions", () => {
     expect(screen.queryByRole("button", { name: /New Event/ })).toBeNull();
     expect(screen.getByTestId("event-view-only-1")).toBeTruthy();
   });
+
+  it("lets someone with ambros.community view see initiatives without New, Edit or Delete", async () => {
+    const api = {
+      listCommunityInitiatives: vi.fn().mockResolvedValue({
+        community_initiatives: [
+          {
+            id: 7,
+            slug: "beach-cleanup",
+            title: "Beach cleanup",
+            metric_highlight: null,
+            body: "Synthetic initiative.",
+            media_id: null,
+            sort_order: 1,
+            active: true,
+            created_at: "2026-12-08T00:00:00Z",
+            updated_at: "2026-12-08T00:00:00Z",
+          },
+        ],
+      }),
+      listCuratedEvents: vi.fn().mockResolvedValue({ curated_events: [], branches: [] }),
+    } as unknown as AdminApiClient;
+    const none = { all: false, branch_ids: [], pickup_store_ids: [] };
+    render(
+      <CommunityEventsView
+        api={api}
+        me={{ permissions: { "ambros.community": { view: EVERYWHERE, manage: none } } }}
+      />,
+    );
+
+    expect(await screen.findByTestId("initiative-view-only-7")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /New Initiative/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Edit Beach cleanup/ })).toBeNull();
+  });
 });

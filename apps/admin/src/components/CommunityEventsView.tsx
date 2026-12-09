@@ -30,7 +30,12 @@ const SCOPE_OPTIONS: { value: EventSiteScope; label: string }[] = [
 
 function eventAccess(me?: Pick<AdminMeResponse, "permissions">) {
   if (!me?.permissions) {
-    return { initiatives: true, events: true, scopes: SCOPE_OPTIONS.map((o) => o.value) };
+    return {
+      initiatives: true,
+      manageInitiatives: true,
+      events: true,
+      scopes: SCOPE_OPTIONS.map((o) => o.value),
+    };
   }
   const manageAmbros = canAny(me, "ambros.events", "manage");
   const manageCurrent = canAny(me, "current.events", "manage");
@@ -40,6 +45,7 @@ function eventAccess(me?: Pick<AdminMeResponse, "permissions">) {
   if (manageAmbros && manageCurrent) scopes.push("both");
   return {
     initiatives: canAny(me, "ambros.community", "view"),
+    manageInitiatives: canAny(me, "ambros.community", "manage"),
     events: canAny(me, "ambros.events", "view") || canAny(me, "current.events", "view"),
     scopes,
   };
@@ -914,14 +920,16 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               <p className="text-sm text-neutral-600">
                 Open corporate initiatives displayed on the homepage and Community page.
               </p>
-              <button
-                type="button"
-                onClick={openCreateInitiative}
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>New Initiative</span>
-              </button>
+              {access.manageInitiatives && (
+                <button
+                  type="button"
+                  onClick={openCreateInitiative}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>New Initiative</span>
+                </button>
+              )}
             </div>
 
             {/* UI-07: Create form opens directly below the Add button */}
@@ -994,7 +1002,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                             Cancel
                           </button>
                         </div>
-                      ) : (
+                      ) : access.manageInitiatives ? (
                         <>
                           <button
                             type="button"
@@ -1022,6 +1030,13 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                             <span>Delete</span>
                           </button>
                         </>
+                      ) : (
+                        <span
+                          data-testid={`initiative-view-only-${item.id}`}
+                          className="text-xs font-medium text-neutral-500"
+                        >
+                          View only
+                        </span>
                       )}
                     </div>
                   </div>
