@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@ambros/ui-tokens": "workspace:*",
-    "@clerk/clerk-react": "^5.61.3",
+    "@clerk/react": "^6.20.1",
     "lucide-react": "^1.89.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
