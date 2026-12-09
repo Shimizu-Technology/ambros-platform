@@ -1,0 +1,163 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createRewardsApi, ERROR_COPY, RewardsApiError, tokenStore } from "./rewardsApi";
+
+const BASE = "https://api.current-test.invalid";
+
+function reply(status: number, body?: unknown) {
+  return vi.fn(async () =>
+    body === undefined
+      ? new Response(null, { status })
+      : new Response(JSON.stringify(body), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        }),
+  );
+}
+
+afterEach(() => {
+  tokenStore.clear();
+  sessionStorage.clear();
+});
+
+const signup = { birthDate: "1990-01-15", phone: "+16710000000", attested: true, smsOptIn: false };
+
+describe("Rewards API client", () => {
+  it("posts the signup shape the API permits", async () => {
+    const fetchImpl = reply(202, {
+      status: "otp_sent",
+      message: "",
+      preview_mode: true,
+      expires_in_seconds: 600,
+      sandbox_otp: "123456",
+    });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    const res = await api.signup(signup);
+    expect(res.sandbox_otp).toBe("123456");
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${BASE}/api/v1/rewards/signup`);
+    expect(JSON.parse(String(init.body))).toEqual({
+      birth_date: "1990-01-15",
+      phone: "+16710000000",
+      exclusion_attested: true,
+      guam_residency_attested: true,
+      sms_marketing_opt_in: false,
+    });
+  });
+
+  it.each([
+    [422, "under_21"],
+    [422, "invalid_birth_date"],
+    [422, "sandbox_number_not_allowed"],
+    [422, "attestation_required"],
+    [422, "turnstile_failed"],
+    [429, "otp_rate_limited"],
+    [409, "signup_conflict"],
+    [503, "otp_delivery_unavailable"],
+  ])("maps a %i %s refusal to its code and calm copy", async (status, code) => {
+    const api = createRewardsApi(
+      BASE,
+      reply(status, { error: "x", code, message: "server text" }) as unknown as typeof fetch,
+    );
+    const error = await api.signup(signup).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RewardsApiError);
+    expect((error as RewardsApiError).code).toBe(code);
+    expect((error as RewardsApiError).message).toBe(ERROR_COPY[code as keyof typeof ERROR_COPY]);
+  });
+
+  it("maps unknown refusals, network failures and a missing API base", async () => {
+    const unknown = createRewardsApi(
+      BASE,
+      reply(500, { error: "boom" }) as unknown as typeof fetch,
+    );
+    await expect(unknown.signup(signup)).rejects.toMatchObject({ code: "unknown" });
+    const offline = createRewardsApi(
+      BASE,
+      vi.fn(async () => Promise.reject(new TypeError("offline"))) as unknown as typeof fetch,
+    );
+    await expect(offline.signup(signup)).rejects.toMatchObject({ code: "network" });
+    const none = createRewardsApi("", reply(200, {}) as unknown as typeof fetch);
+    expect(none.available).toBe(false);
+    await expect(none.signup(signup)).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  it("keeps the access token in memory and the refresh token in sessionStorage", async () => {
+    const session = {
+      access_token: "acc-1",
+      access_token_expires_at: "2099-01-01T00:00:00Z",
+      refresh_token: "cgr_1",
+      refresh_token_expires_at: "2099-01-01T00:00:00Z",
+    };
+    const consumer = {
+      public_reference: "cg_1",
+      status: "active",
+      phone_masked: "•••-•••-0000",
+      age_verified: true,
+      sms_marketing_opt_in: false,
+    };
+    const api = createRewardsApi(
+      BASE,
+      reply(200, { session, consumer, age_verified: true }) as unknown as typeof fetch,
+    );
+    const account = await api.verify("+16710000000", "123456");
+    expect(account.public_reference).toBe("cg_1");
+    expect(tokenStore.access).toBe("acc-1");
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_1");
+    expect(JSON.stringify({ ...localStorage })).not.toContain("acc-1");
+  });
+
+  it("restores a session with the stored refresh token, and clears it on 401", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_old");
+    const session = {
+      access_token: "acc-2",
+      access_token_expires_at: "",
+      refresh_token: "cgr_new",
+      refresh_token_expires_at: "",
+    };
+    const consumer = {
+      public_reference: "cg_2",
+      status: "active",
+      phone_masked: null,
+      age_verified: true,
+      sms_marketing_opt_in: false,
+    };
+    const fetchImpl = vi.fn(
+      async (url: string) =>
+        new Response(
+          JSON.stringify(
+            url.endsWith("/token/refresh") ? { session } : { consumer, age_verified: true },
+          ),
+          { status: 200 },
+        ),
+    );
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    expect((await api.restore())?.public_reference).toBe("cg_2");
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_new");
+    const meCall = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect((meCall[1].headers as Record<string, string>).Authorization).toBe("Bearer acc-2");
+
+    const expired = createRewardsApi(
+      BASE,
+      reply(401, {
+        error: "unauthorized",
+        code: "invalid_refresh_token",
+      }) as unknown as typeof fetch,
+    );
+    expect(await expired.restore()).toBeNull();
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+  });
+
+  it("signs out with the refresh token and clears both tokens", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_x");
+    tokenStore.access = "acc-x";
+    const fetchImpl = reply(204);
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    await api.signOut();
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${BASE}/api/v1/rewards/session`);
+    expect(init.method).toBe("DELETE");
+    expect(JSON.parse(String(init.body))).toEqual({ refresh_token: "cgr_x" });
+    expect(tokenStore.access).toBeNull();
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+  });
+});

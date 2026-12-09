@@ -1,0 +1,427 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { useSheet } from "../components/Sheet";
+import { IconCheck } from "../components/Icons";
+import { DobInput } from "../components/DobInput";
+import { getTurnstileSiteKey } from "../lib/config";
+import { parseDob } from "../lib/dob";
+import { formatPhone, phoneComplete, phoneForApi } from "../lib/phone";
+import { ERROR_COPY, RewardsApiError, type OtpSent } from "../lib/rewardsApi";
+import {
+  removeTurnstileWidget,
+  renderTurnstileWidget,
+  resetTurnstileWidget,
+} from "../lib/turnstile";
+import { useAppState } from "../state/AppState";
+import { ItemFlow } from "./ItemFlow";
+
+export type JoinPending =
+  | { type: "scan"; code: string }
+  | { type: "item"; itemId: string }
+  | { type: "notify"; dropId: string; whenLong: string }
+  | null;
+
+type Step = "form" | "signin" | "otp" | "under" | "done";
+
+function errorMessage(error: unknown): string {
+  return error instanceof RewardsApiError ? ERROR_COPY[error.code] : ERROR_COPY.unknown;
+}
+
+function useTurnstile(active: boolean) {
+  const siteKey = getTurnstileSiteKey();
+  const ref = useRef<HTMLDivElement | null>(null);
+  const widget = useRef<string | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    if (!siteKey || !active || !ref.current) return;
+    let cancelled = false;
+    renderTurnstileWidget(ref.current, {
+      sitekey: siteKey,
+      callback: (t) => setToken(t),
+      "expired-callback": () => setToken(null),
+      "error-callback": () => setToken(null),
+    })
+      .then((id) => {
+        if (cancelled) removeTurnstileWidget(id);
+        else widget.current = id;
+      })
+      .catch(() => setToken(null));
+    return () => {
+      cancelled = true;
+      removeTurnstileWidget(widget.current);
+      widget.current = null;
+    };
+  }, [siteKey, active]);
+  return {
+    required: Boolean(siteKey),
+    token,
+    ref,
+    reset: () => {
+      setToken(null);
+      resetTurnstileWidget(widget.current);
+    },
+  };
+}
+
+export function JoinFlow({ pending }: { pending: JoinPending }) {
+  const { rewardsApi, setLiveMember, setNotified, clients } = useAppState();
+  const sheet = useSheet();
+  const navigate = useNavigate();
+  const [step, setStep] = useState<Step>("form");
+  const [phone, setPhone] = useState("");
+  const [dob, setDob] = useState<[string, string, string]>(["", "", ""]);
+  const [attested, setAttested] = useState(false);
+  const [smsOptIn, setSmsOptIn] = useState(pending?.type === "notify");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [sent, setSent] = useState<OtpSent | null>(null);
+  const turnstile = useTurnstile(step === "form" || step === "signin");
+
+  const lead =
+    pending?.type === "scan"
+      ? "Join to keep the 10 points from that scan. It takes about a minute."
+      : pending?.type === "item"
+        ? "Join to redeem. Your item will be waiting when you’re done."
+        : pending?.type === "notify"
+          ? `Join and we’ll let you know when the drop goes live, ${pending.whenLong}.`
+          : "Scan codes from your 12-packs and trade points for merch and drops.";
+
+  const formReady =
+    phoneComplete(phone) &&
+    dob[0] !== "" &&
+    dob[1] !== "" &&
+    dob[2].length === 4 &&
+    attested &&
+    (!turnstile.required || Boolean(turnstile.token));
+
+  async function submitSignup(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setError("");
+    const checked = parseDob(dob[0], dob[1], dob[2]);
+    if (!checked.ok) {
+      setError(checked.message);
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await rewardsApi.signup({
+        birthDate: checked.iso,
+        phone: phoneForApi(phone),
+        attested,
+        smsOptIn,
+        turnstileToken: turnstile.token ?? undefined,
+      });
+      setDob(["", "", ""]); // checked once by the server, never kept
+      setSent(res);
+      setOtp("");
+      setStep("otp");
+    } catch (err) {
+      if (err instanceof RewardsApiError && err.code === "under_21") {
+        setDob(["", "", ""]);
+        setStep("under");
+      } else {
+        setError(errorMessage(err));
+        turnstile.reset();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitSignin(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      const res = await rewardsApi.requestCode(phoneForApi(phone), turnstile.token ?? undefined);
+      setSent(res);
+      setOtp("");
+      setStep("otp");
+    } catch (err) {
+      setError(errorMessage(err));
+      turnstile.reset();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resend() {
+    setError("");
+    try {
+      setSent(await rewardsApi.requestCode(phoneForApi(phone)));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function submitOtp(e: FormEvent) {
+    e.preventDefault();
+    if (busy || otp.length !== 6) return;
+    setError("");
+    setBusy(true);
+    try {
+      const account = await rewardsApi.verify(phoneForApi(phone), otp);
+      setLiveMember(account);
+      if (pending?.type === "notify") {
+        setNotified(pending.dropId, true);
+        void clients.promotions.requestDropNotify(pending.dropId, true);
+      }
+      setStep("done");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function continueAfterJoin() {
+    if (pending?.type === "item") {
+      sheet.replace(<ItemFlow itemId={pending.itemId} />, "Reward");
+      return;
+    }
+    sheet.close();
+    if (pending?.type === "scan")
+      navigate("/scan", { state: { claimCode: pending.code, first: true } });
+  }
+
+  if (step === "under") {
+    return (
+      <div data-testid="join-under-21">
+        <div className="done">
+          <h2>Come see us when you hit the big 2‑1.</h2>
+          <p>
+            Rewards are for adults 21 and older. You can still browse events and drops. We didn’t
+            save your birth date.
+          </p>
+        </div>
+        <div className="pfoot">
+          <button type="button" className="btn btn-primary btn-block" onClick={sheet.close}>
+            Back to browsing
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === "done") {
+    const msg =
+      pending?.type === "scan"
+        ? "Your first 10 points are going on your account."
+        : pending?.type === "notify"
+          ? `You’re on the list for ${pending.whenLong}.`
+          : "Scan a code from any Bud Family or Michelob Ultra 12-pack to start earning.";
+    return (
+      <div data-testid="join-done">
+        <div className="done">
+          <div className="ok">
+            <IconCheck />
+          </div>
+          <h2>You’re in.</h2>
+          <p>{msg}</p>
+        </div>
+        <div className="pfoot">
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            onClick={continueAfterJoin}
+            data-autofocus
+          >
+            {pending?.type === "scan"
+              ? "See my points"
+              : pending?.type === "item"
+                ? "Back to the item"
+                : "Done"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === "otp") {
+    return (
+      <form onSubmit={submitOtp} noValidate data-testid="join-otp">
+        <div className="su">
+          <p className="k">Step 2 of 2</p>
+          <h2 className="p-title">Enter your code</h2>
+          <p className="su-lead">
+            We sent a 6-digit code to {phone}.{" "}
+            <button
+              type="button"
+              className="linkbtn"
+              onClick={() => {
+                setError("");
+                setStep("form");
+              }}
+            >
+              Change
+            </button>
+          </p>
+          <label className="vh" htmlFor="otp">
+            6-digit code
+          </label>
+          <input
+            id="otp"
+            className="otp num"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            placeholder="––––––"
+            value={otp}
+            onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            data-autofocus
+          />
+          {sent?.sandbox_otp ? (
+            <div className="demo-otp" data-testid="sandbox-otp-banner">
+              <span>
+                Preview: no text is sent. Your code is <b className="num">{sent.sandbox_otp}</b>.
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setOtp(sent.sandbox_otp ?? "")}
+              >
+                Fill it in
+              </button>
+            </div>
+          ) : null}
+          <p className="msg" role="alert">
+            {error}
+          </p>
+          <button type="button" className="linkbtn" onClick={() => void resend()}>
+            Send a new code
+          </button>
+        </div>
+        <div className="pfoot">
+          <button
+            type="submit"
+            className="btn btn-primary btn-block"
+            disabled={otp.length !== 6 || busy}
+          >
+            {busy ? "Checking…" : "Verify"}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  const phoneField = (
+    <div className="field">
+      <label htmlFor="suPhone">Mobile number</label>
+      <div className="phone">
+        <span>+1</span>
+        <input
+          id="suPhone"
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel-national"
+          placeholder="(671) 000-0000"
+          value={phone}
+          onChange={(e) => setPhone(formatPhone(e.target.value))}
+          data-autofocus
+        />
+      </div>
+      <p className="hint">A Guam mobile number. We’ll text you a 6-digit code.</p>
+    </div>
+  );
+
+  if (step === "signin") {
+    return (
+      <form onSubmit={submitSignin} noValidate data-testid="join-signin">
+        <div className="su">
+          <p className="k">Current Rewards</p>
+          <h2 className="p-title">Sign in</h2>
+          <p className="su-lead">
+            Already a member? We’ll text a code to the number on your account.
+          </p>
+          {phoneField}
+          {turnstile.required ? <div ref={turnstile.ref} className="ts" /> : null}
+          <p className="msg" role="alert">
+            {error}
+          </p>
+          <button
+            type="button"
+            className="linkbtn"
+            onClick={() => {
+              setError("");
+              setStep("form");
+            }}
+          >
+            New here? Join instead
+          </button>
+        </div>
+        <div className="pfoot">
+          <button
+            type="submit"
+            className="btn btn-primary btn-block"
+            disabled={!phoneComplete(phone) || busy || (turnstile.required && !turnstile.token)}
+          >
+            {busy ? "Sending…" : "Text me a code"}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <form onSubmit={submitSignup} noValidate data-testid="join-form">
+      <div className="su">
+        <p className="k">Current Rewards</p>
+        <h2 className="p-title">Join Rewards</h2>
+        <p className="su-lead">{lead}</p>
+        {phoneField}
+        <fieldset className="field">
+          <legend>Birth date</legend>
+          <DobInput value={dob} onChange={setDob} />
+          <p className="hint">
+            Rewards are for adults 21+. We check once and don’t keep your birth date.
+          </p>
+        </fieldset>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={attested}
+            onChange={(e) => setAttested(e.target.checked)}
+          />
+          <span>
+            <b>I’m 21 or older and live in Guam.</b> I don’t work for Ambros Inc., its suppliers,
+            agencies or retail licensees, and no one in my household does.
+          </span>
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={smsOptIn}
+            onChange={(e) => setSmsOptIn(e.target.checked)}
+          />
+          <span>
+            <b>Text me about new drops and promos.</b> Optional. Up to 4 texts a month; message and
+            data rates may apply. Reply STOP to cancel.
+          </span>
+        </label>
+        {turnstile.required ? <div ref={turnstile.ref} className="ts" /> : null}
+        <p className="msg" role="alert" data-testid="join-error">
+          {error}
+        </p>
+        <button
+          type="button"
+          className="linkbtn"
+          onClick={() => {
+            setError("");
+            setStep("signin");
+          }}
+        >
+          Already a member? Sign in
+        </button>
+      </div>
+      <div className="pfoot">
+        <button type="submit" className="btn btn-primary btn-block" disabled={!formReady || busy}>
+          {busy ? "Sending…" : "Text me a code"}
+        </button>
+        <p className="hint">By joining you agree to the Terms and Privacy Policy.</p>
+      </div>
+    </form>
+  );
+}

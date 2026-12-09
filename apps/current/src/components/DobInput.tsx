@@ -1,0 +1,76 @@
+import { useRef, type ClipboardEvent, type KeyboardEvent } from "react";
+import { cleanDobField, DOB_MAX_LENGTHS, splitPastedDob } from "../lib/dob";
+
+const FIELDS = [
+  { id: "dobM", placeholder: "MM", label: "Month, 2 digits", className: "" },
+  { id: "dobD", placeholder: "DD", label: "Day, 2 digits", className: "" },
+  { id: "dobY", placeholder: "YYYY", label: "Year, 4 digits", className: "y" },
+] as const;
+
+/**
+ * MM / DD / YYYY as three numeric text fields: `inputmode="numeric"`, 20px text (no iOS zoom),
+ * `autocomplete="off"` (never `bday`, never `type="date"`). The cursor moves on when a field is
+ * full and back on Backspace in an empty field; a pasted full date fills all three.
+ */
+export function DobInput({
+  value,
+  onChange,
+}: {
+  value: [string, string, string];
+  onChange: (next: [string, string, string]) => void;
+}) {
+  const refs = useRef<(HTMLInputElement | null)[]>([]);
+
+  const set = (index: 0 | 1 | 2, raw: string) => {
+    const next = [...value] as [string, string, string];
+    next[index] = cleanDobField(raw, index);
+    onChange(next);
+    if (next[index].length === DOB_MAX_LENGTHS[index] && index < 2)
+      refs.current[index + 1]?.focus();
+  };
+
+  const onKeyDown = (index: number) => (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Backspace" && e.currentTarget.value === "" && index > 0)
+      refs.current[index - 1]?.focus();
+  };
+
+  const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const parts = splitPastedDob(e.clipboardData.getData("text"));
+    if (!parts) return;
+    e.preventDefault();
+    onChange([cleanDobField(parts[0], 0), cleanDobField(parts[1], 1), cleanDobField(parts[2], 2)]);
+    refs.current[2]?.focus();
+  };
+
+  return (
+    <div className="dob" data-testid="dob-input">
+      {FIELDS.map((f, i) => (
+        <span key={f.id} className="dob-f">
+          {i > 0 ? (
+            <span className="dob-sep" aria-hidden="true">
+              /
+            </span>
+          ) : null}
+          <input
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
+            id={f.id}
+            className={f.className}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoComplete="off"
+            placeholder={f.placeholder}
+            aria-label={f.label}
+            maxLength={DOB_MAX_LENGTHS[i]}
+            value={value[i]}
+            onChange={(e) => set(i as 0 | 1 | 2, e.target.value)}
+            onKeyDown={onKeyDown(i)}
+            onPaste={onPaste}
+          />
+        </span>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,257 @@
+/**
+ * Live client for the consumer Rewards API (p2.04, `api/app/controllers/api/v1/rewards`):
+ *   POST   /api/v1/rewards/signup          birth_date, phone, attestations → 202 otp_sent
+ *   POST   /api/v1/rewards/otp             phone → 202 otp_sent (sign-in code)
+ *   POST   /api/v1/rewards/otp/verify      phone, code → 200 { session, consumer, age_verified }
+ *   POST   /api/v1/rewards/token/refresh   refresh_token → 200 { session } (rotates)
+ *   GET    /api/v1/rewards/me              Bearer → 200 { consumer, age_verified }
+ *   DELETE /api/v1/rewards/session         refresh_token → 204 (signs this device out)
+ * Errors are `{ error, code, message }`; under-21 is 422 `under_21` and creates nothing.
+ *
+ * Tokens: the access token lives in memory only. The API returns the refresh token in the JSON
+ * body today (no cookie), so it is kept in sessionStorage for this tab.
+ * TODO(p2.x): move the refresh token to an HttpOnly, Secure, SameSite cookie set by the API and
+ * drop it from the body and from sessionStorage.
+ */
+import { getApiBaseUrl } from "./config";
+
+export interface ConsumerSummary {
+  public_reference: string;
+  status: string;
+  phone_masked: string | null;
+  age_verified: boolean;
+  sms_marketing_opt_in: boolean;
+}
+
+export interface OtpSent {
+  status: "otp_sent";
+  message: string;
+  preview_mode: boolean;
+  expires_in_seconds: number;
+  /** Present only in sandbox preview mode, for the preview code banner. */
+  sandbox_otp?: string;
+}
+
+interface SessionPair {
+  access_token: string;
+  access_token_expires_at: string;
+  refresh_token: string;
+  refresh_token_expires_at: string;
+}
+
+export interface SignupInput {
+  birthDate: string;
+  phone: string;
+  attested: boolean;
+  smsOptIn: boolean;
+  turnstileToken?: string;
+}
+
+/** Codes the UI reacts to. `network` and `unavailable` are client-side. */
+export type RewardsErrorCode =
+  | "under_21"
+  | "invalid_birth_date"
+  | "invalid_phone"
+  | "sandbox_number_not_allowed"
+  | "attestation_required"
+  | "invalid_email"
+  | "turnstile_failed"
+  | "otp_rate_limited"
+  | "otp_locked"
+  | "otp_invalid"
+  | "signup_conflict"
+  | "otp_delivery_unavailable"
+  | "invalid_refresh_token"
+  | "invalid_consumer_token"
+  | "missing_consumer_token"
+  | "network"
+  | "unavailable"
+  | "unknown";
+
+/** Calm, specific copy for each refusal. */
+export const ERROR_COPY: Record<RewardsErrorCode, string> = {
+  under_21: "Rewards are for adults 21 and older.",
+  invalid_birth_date: "That date doesn’t exist. Check the month and day.",
+  invalid_phone: "Enter a 10-digit mobile number.",
+  sandbox_number_not_allowed:
+    "This preview only accepts the reserved demo numbers. Use one from your test list.",
+  attestation_required: "Check the box to confirm you’re 21+, live in Guam and aren’t excluded.",
+  invalid_email: "Enter a valid email address or leave it blank.",
+  turnstile_failed: "We couldn’t confirm you’re human. Try again.",
+  otp_rate_limited: "Too many codes requested. Wait a few minutes, then try again.",
+  otp_locked: "Too many wrong codes. Wait 15 minutes, then ask for a new code.",
+  otp_invalid: "That code doesn’t match or has expired. Check the text or send a new code.",
+  signup_conflict: "We couldn’t finish signing you up. Try again.",
+  otp_delivery_unavailable: "We couldn’t send a code right now. Try again in a little while.",
+  invalid_refresh_token: "Your Rewards session ended. Sign in again.",
+  invalid_consumer_token: "Your Rewards session ended. Sign in again.",
+  missing_consumer_token: "Sign in to Current Guam Rewards to continue.",
+  network: "We couldn’t reach Rewards. Check your connection and try again.",
+  unavailable: "Rewards sign-up isn’t available in this preview right now.",
+  unknown: "Something went wrong. Try again.",
+};
+
+export class RewardsApiError extends Error {
+  readonly code: RewardsErrorCode;
+  readonly status: number;
+  constructor(code: RewardsErrorCode, status: number) {
+    super(ERROR_COPY[code]);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const KNOWN = new Set(Object.keys(ERROR_COPY));
+
+const REFRESH_KEY = "cg_rewards_refresh_v1";
+
+/** In-memory access token; refresh token in sessionStorage (see TODO above). */
+export const tokenStore = {
+  access: null as string | null,
+  readRefresh(): string | null {
+    try {
+      return window.sessionStorage.getItem(REFRESH_KEY);
+    } catch {
+      return null;
+    }
+  },
+  writeRefresh(token: string | null) {
+    try {
+      if (token) window.sessionStorage.setItem(REFRESH_KEY, token);
+      else window.sessionStorage.removeItem(REFRESH_KEY);
+    } catch {
+      // Storage can be blocked (private mode); the session then lasts until the tab closes.
+    }
+  },
+  clear() {
+    this.access = null;
+    this.writeRefresh(null);
+  },
+};
+
+export interface RewardsApi {
+  readonly available: boolean;
+  signup(input: SignupInput): Promise<OtpSent>;
+  requestCode(phone: string, turnstileToken?: string): Promise<OtpSent>;
+  verify(phone: string, code: string): Promise<ConsumerSummary>;
+  restore(): Promise<ConsumerSummary | null>;
+  me(): Promise<ConsumerSummary>;
+  signOut(): Promise<void>;
+}
+
+export function createRewardsApi(
+  baseUrl: string = getApiBaseUrl(),
+  fetchImpl: typeof fetch = (...args) => fetch(...args),
+): RewardsApi {
+  const available = /^https?:\/\//i.test(baseUrl);
+
+  async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
+    if (!available) throw new RewardsApiError("unavailable", 0);
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (auth && tokenStore.access) headers.Authorization = `Bearer ${tokenStore.access}`;
+    let response: Response;
+    try {
+      response = await fetchImpl(`${baseUrl}/api/v1/rewards${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: "omit",
+      });
+    } catch {
+      throw new RewardsApiError("network", 0);
+    }
+    if (response.status === 204) return undefined as T;
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok) {
+      const code = (payload as { code?: unknown } | null)?.code;
+      throw new RewardsApiError(
+        typeof code === "string" && KNOWN.has(code) ? (code as RewardsErrorCode) : "unknown",
+        response.status,
+      );
+    }
+    return payload as T;
+  }
+
+  const keep = (session: SessionPair) => {
+    tokenStore.access = session.access_token;
+    tokenStore.writeRefresh(session.refresh_token);
+  };
+
+  const toSummary = (c: ConsumerSummary): ConsumerSummary => ({
+    public_reference: c.public_reference,
+    status: c.status,
+    phone_masked: c.phone_masked,
+    age_verified: c.age_verified,
+    sms_marketing_opt_in: c.sms_marketing_opt_in,
+  });
+
+  async function me(): Promise<ConsumerSummary> {
+    const res = await call<{ consumer: ConsumerSummary }>("GET", "/me", undefined, true);
+    return toSummary(res.consumer);
+  }
+
+  return {
+    available,
+    signup(input) {
+      // The birth date goes to the server once; nothing here stores or logs it.
+      return call<OtpSent>("POST", "/signup", {
+        birth_date: input.birthDate,
+        phone: input.phone,
+        exclusion_attested: input.attested,
+        guam_residency_attested: input.attested,
+        sms_marketing_opt_in: input.smsOptIn,
+        ...(input.turnstileToken ? { turnstile_token: input.turnstileToken } : {}),
+      });
+    },
+    requestCode(phone, turnstileToken) {
+      return call<OtpSent>("POST", "/otp", {
+        phone,
+        ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+      });
+    },
+    async verify(phone, code) {
+      const res = await call<{ session: SessionPair; consumer: ConsumerSummary }>(
+        "POST",
+        "/otp/verify",
+        {
+          phone,
+          code,
+        },
+      );
+      keep(res.session);
+      return toSummary(res.consumer);
+    },
+    async restore() {
+      const refresh = tokenStore.readRefresh();
+      if (!refresh || !available) return null;
+      try {
+        const res = await call<{ session: SessionPair }>("POST", "/token/refresh", {
+          refresh_token: refresh,
+        });
+        keep(res.session);
+        return await me();
+      } catch (error) {
+        if (error instanceof RewardsApiError && error.status === 401) tokenStore.clear();
+        return null;
+      }
+    },
+    me,
+    async signOut() {
+      const refresh = tokenStore.readRefresh();
+      try {
+        if (refresh) await call<void>("DELETE", "/session", { refresh_token: refresh });
+        else if (tokenStore.access) await call<void>("DELETE", "/session", undefined, true);
+      } catch {
+        // Signing out locally still works if the server call fails.
+      } finally {
+        tokenStore.clear();
+      }
+    },
+  };
+}

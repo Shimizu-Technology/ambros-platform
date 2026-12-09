@@ -1,0 +1,353 @@
+import { Link } from "react-router-dom";
+import { EventRow } from "../components/EventRow";
+import { IconBell, IconCheck, IconChevron, IconScan } from "../components/Icons";
+import { Photo } from "../components/Media";
+import { Footer, useOpenJoin } from "../components/Shell";
+import { useSheet } from "../components/Sheet";
+import { ScreenState } from "../components/ScreenState";
+import { ItemFlow } from "../flows/ItemFlow";
+import { JoinFlow } from "../flows/JoinFlow";
+import { demoControlsEnabled, mediaUrl } from "../lib/config";
+import { countdownTo, promoRows, type DropPhase } from "../lib/dropState";
+import { filterEvents } from "../lib/events";
+import { dropWhenLong, dropWhenShort, monthDay } from "../lib/time";
+import { useAppState } from "../state/AppState";
+import { useDrop } from "../state/useDrop";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+function CountdownBlock({ target, now }: { target: number; now: number }) {
+  const c = countdownTo(target, now);
+  const units = [
+    [c.days, "days"],
+    [c.hours, "hrs"],
+    [c.minutes, "min"],
+    [c.seconds, "sec"],
+  ] as const;
+  return (
+    <div
+      className="cd-n"
+      role="timer"
+      aria-label="Time until the drop"
+      data-testid="drop-countdown"
+    >
+      {units.map(([v, label]) => (
+        <span key={label}>
+          <b className="num">{pad(v)}</b>
+          <i>{label}</i>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function DemoPhaseSwitch({ phase }: { phase: DropPhase }) {
+  const { dropOverride, setDropOverride } = useAppState();
+  if (!demoControlsEnabled()) return null;
+  const options: DropPhase[] = ["before", "live", "over"];
+  return (
+    <div
+      className="demo-seg"
+      role="group"
+      aria-label="Demo: drop state"
+      data-testid="demo-drop-state"
+    >
+      <span>Demo</span>
+      {options.map((p) => (
+        <button
+          key={p}
+          type="button"
+          aria-pressed={(dropOverride ?? phase) === p}
+          onClick={() => setDropOverride(p)}
+        >
+          {p === "before" ? "Before" : p === "live" ? "Live" : "Over"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function DropScreen() {
+  const app = useAppState();
+  const { hero, now, dropGoal } = useDrop();
+  const sheet = useSheet();
+  const openJoin = useOpenJoin();
+  const { data } = app;
+
+  if (data.status !== "ready") return <ScreenState status={data.status} onRetry={app.reload} />;
+
+  const weekend = filterEvents(data.events, "weekend", now).slice(0, 5);
+  const promos = promoRows(
+    data.promotions.promotions,
+    now,
+    hero.kind === "promotion" ? hero.promotion.id : null,
+  );
+  const gone = [...data.promotions.pastDrops]
+    .sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt))
+    .slice(0, 3);
+
+  let top;
+  if (hero.kind === "drop") {
+    const { drop, phase } = hero;
+    const lead = app.itemById(drop.leadItemId);
+    const release = Date.parse(drop.startsAt);
+    const notified = app.notified.has(drop.id);
+    const owned = app.orders.some((o) => o.item.id === drop.leadItemId);
+    const whenLong = dropWhenLong(release);
+    const notify = () => {
+      if (!app.isMember) {
+        sheet.open(
+          <JoinFlow pending={{ type: "notify", dropId: drop.id, whenLong }} />,
+          "Join Rewards",
+        );
+        return;
+      }
+      app.setNotified(drop.id, !notified);
+      void app.clients.promotions.requestDropNotify(drop.id, !notified);
+    };
+    top = (
+      <div className="b-top" data-testid="drop-hero" data-phase={phase}>
+        <section className="hero" aria-labelledby="h-drop">
+          <div className="hero-ph">
+            <Photo media={drop.heroPhoto} priority />
+          </div>
+          <div className="hero-tx">
+            <p className="k hero-k">
+              Drop {drop.number} · {drop.collab}
+            </p>
+            <h1 className="dh hero-h" id="h-drop">
+              {drop.headline.map((line, i) => (
+                <span key={i} className="hero-line">
+                  {line}
+                </span>
+              ))}
+            </h1>
+            <p className="line hero-l">{drop.tagline}</p>
+          </div>
+        </section>
+        <section className="cd" aria-label="Drop status">
+          {phase === "live" ? (
+            <>
+              <p className="k cd-k">Live now · {drop.perMemberLimit} per member</p>
+              <p className="cd-live num" data-testid="drop-left">
+                {drop.stockLeft} of {drop.stockTotal} left
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="k cd-k">Drops {dropWhenShort(release)}</p>
+              <CountdownBlock target={release} now={now} />
+            </>
+          )}
+          <div className="cd-btn">
+            {phase === "live" ? (
+              owned ? (
+                <button type="button" className="btn btn-primary btn-block" disabled>
+                  You’ve got yours · 1 per member
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-block"
+                  onClick={() => sheet.open(<ItemFlow itemId={drop.leadItemId} />, "Reward")}
+                >
+                  Redeem · {lead?.points ?? 0} pts
+                </button>
+              )
+            ) : app.isMember && notified ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-block"
+                aria-pressed="true"
+                onClick={notify}
+              >
+                <IconCheck /> On the list
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={notify}
+                data-testid="notify-me"
+              >
+                <IconBell /> Notify me
+              </button>
+            )}
+          </div>
+          <p className="cd-fine">
+            {lead
+              ? `${lead.shortName.replace(/^./, (c) => c.toUpperCase())} ${lead.points} pts · `
+              : ""}
+            {drop.perMemberLimit} per member · {drop.stockTotal} on island.
+            {drop.drawItemId
+              ? ` The ${app.itemById(drop.drawItemId)?.shortName ?? "draw item"} is a draw.`
+              : ""}
+          </p>
+          <DemoPhaseSwitch phase={phase} />
+        </section>
+      </div>
+    );
+  } else if (hero.kind === "promotion") {
+    const p = hero.promotion;
+    top = (
+      <div className="b-top" data-testid="drop-hero" data-phase="over">
+        <section className="hero" aria-labelledby="h-drop">
+          {p.photo ? (
+            <div className="hero-ph">
+              <Photo media={p.photo} priority />
+            </div>
+          ) : null}
+          <div className="hero-tx">
+            <p className="k hero-k">{p.kicker}</p>
+            <h1 className="dh hero-h" id="h-drop">
+              {p.title}
+            </h1>
+            <p className="line hero-l">{p.line}</p>
+          </div>
+        </section>
+        <section className="cd" aria-label="Drop status">
+          <p className="k cd-k">
+            {hero.endedDrop ? `Drop ${hero.endedDrop.number} is gone` : "Next drop"}
+          </p>
+          <p className="cd-over" data-testid="drop-over">
+            {hero.endedDrop
+              ? "That one’s gone. The next drop is on its way."
+              : "The next drop is on its way."}
+          </p>
+          <div className="cd-btn">
+            {app.isMember ? (
+              <Link className="btn btn-primary btn-block" to="/scan">
+                <IconScan /> Scan to stack points
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={() => openJoin()}
+              >
+                Join Rewards
+              </button>
+            )}
+          </div>
+          <DemoPhaseSwitch phase="over" />
+        </section>
+      </div>
+    );
+  } else {
+    top = (
+      <div className="wrap rew" data-testid="drop-hero" data-phase="over">
+        <p className="k">Current Guam</p>
+        <h1 className="dh">Next drop soon</h1>
+        <p className="line">Scan your 12-packs now and you’ll be ready when it lands.</p>
+        <DemoPhaseSwitch phase="over" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="screen-drop">
+      {top}
+      <div className="wrap b-low">
+        <section className="pr" aria-label="Your points" data-testid="points-strip">
+          {app.isMember ? (
+            <>
+              <Link className="pr-l" to="/rewards">
+                <span className="k">Your points</span>
+                <span className="pr-v">
+                  <b className="num">{app.points}</b>
+                  <span>{dropGoal.say}</span>
+                </span>
+              </Link>
+              <Link className="btn btn-primary btn-sm" to="/scan">
+                <IconScan /> Scan
+              </Link>
+            </>
+          ) : (
+            <>
+              <p className="pr-p">
+                <b>1 twelve-pack = 10 pts.</b> Points get you into drops.
+              </p>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
+                Join Rewards
+              </button>
+            </>
+          )}
+        </section>
+
+        {promos.length ? (
+          <section className="promos" aria-label="Promotions">
+            <ul className="promo-rows">
+              {promos.map((p) => (
+                <li key={p.id} className="promo">
+                  {p.photo ? (
+                    <span className="promo-ph">
+                      <img src={mediaUrl(p.photo.path)} alt="" loading="lazy" />
+                    </span>
+                  ) : null}
+                  <span className="promo-m">
+                    <span className="k">{p.kicker}</span>
+                    <b>{p.title}</b>
+                    <span>{p.line}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        <section className="wk" aria-labelledby="h-wk">
+          <div className="sh-row">
+            <h2 className="sh" id="h-wk">
+              This weekend
+            </h2>
+            <Link className="more" to="/events?when=weekend">
+              All events <IconChevron />
+            </Link>
+          </div>
+          {weekend.length ? (
+            <ul className="evs">
+              {weekend.map((e) => (
+                <EventRow key={e.id} event={e} now={now} />
+              ))}
+            </ul>
+          ) : (
+            <p className="empty">Nothing on the list yet. Check back Thursday.</p>
+          )}
+        </section>
+
+        {gone.length ? (
+          <section className="rs gone-sec" aria-labelledby="h-gone">
+            <div className="sh-row">
+              <h2 className="sh" id="h-gone">
+                Gone
+              </h2>
+              <span className="k">Past drops</span>
+            </div>
+            <div className="gone-row">
+              {gone.map((g) => {
+                const item = app.itemById(g.itemId);
+                if (!item) return null;
+                return (
+                  <figure className="gone" key={g.number}>
+                    <span className="gone-ph">
+                      <img src={mediaUrl(item.image.path)} alt={item.name} loading="lazy" />
+                      <b>Gone</b>
+                    </span>
+                    <figcaption>
+                      <span className="k">
+                        Drop {g.number} · {monthDay(Date.parse(g.endedAt))}
+                      </span>
+                      <b>{item.name}</b>
+                      <span>{g.note}</span>
+                    </figcaption>
+                  </figure>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+        <Footer />
+      </div>
+    </div>
+  );
+}
