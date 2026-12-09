@@ -410,6 +410,212 @@ ALTER SEQUENCE public.community_initiatives_id_seq OWNED BY public.community_ini
 
 
 --
+-- Name: consumer_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.consumer_accounts (
+    id bigint NOT NULL,
+    public_reference character varying NOT NULL,
+    phone_e164 text,
+    email text,
+    status character varying DEFAULT 'pending_verification'::character varying NOT NULL,
+    age_verified_at timestamp(6) without time zone NOT NULL,
+    age_verification_method character varying DEFAULT 'self_attested_dob'::character varying NOT NULL,
+    phone_verified_at timestamp(6) without time zone,
+    exclusion_attested_at timestamp(6) without time zone NOT NULL,
+    residency_attested_at timestamp(6) without time zone NOT NULL,
+    sms_marketing_opt_in boolean DEFAULT false NOT NULL,
+    sms_consent_at timestamp(6) without time zone,
+    closed_at timestamp(6) without time zone,
+    anonymized_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT consumer_accounts_active_requires_verified_phone CHECK ((((status)::text <> 'active'::text) OR (phone_verified_at IS NOT NULL))),
+    CONSTRAINT consumer_accounts_closed_is_anonymized CHECK ((((status)::text <> 'closed'::text) OR ((phone_e164 IS NULL) AND (email IS NULL) AND (closed_at IS NOT NULL) AND (anonymized_at IS NOT NULL) AND (sms_marketing_opt_in = false)))),
+    CONSTRAINT consumer_accounts_open_requires_phone CHECK ((((status)::text = 'closed'::text) OR (phone_e164 IS NOT NULL))),
+    CONSTRAINT consumer_accounts_sms_opt_in_requires_consent_at CHECK (((sms_marketing_opt_in = false) OR (sms_consent_at IS NOT NULL))),
+    CONSTRAINT consumer_accounts_valid_age_verification_method CHECK (((age_verification_method)::text = 'self_attested_dob'::text)),
+    CONSTRAINT consumer_accounts_valid_status CHECK (((status)::text = ANY ((ARRAY['pending_verification'::character varying, 'active'::character varying, 'closed'::character varying])::text[])))
+);
+
+
+--
+-- Name: consumer_accounts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.consumer_accounts_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: consumer_accounts_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.consumer_accounts_id_seq OWNED BY public.consumer_accounts.id;
+
+
+--
+-- Name: consumer_otp_challenges; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.consumer_otp_challenges (
+    id bigint NOT NULL,
+    consumer_account_id bigint NOT NULL,
+    phone_e164 text NOT NULL,
+    purpose character varying NOT NULL,
+    delivery_mode character varying NOT NULL,
+    code_hash character varying NOT NULL,
+    expires_at timestamp(6) without time zone NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    consumed_at timestamp(6) without time zone,
+    verified_at timestamp(6) without time zone,
+    delivery_failed_at timestamp(6) without time zone,
+    requested_ip_hash character varying,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT consumer_otp_challenges_attempts_range CHECK (((attempts >= 0) AND (attempts <= 5))),
+    CONSTRAINT consumer_otp_challenges_failed_delivery_is_unusable CHECK (((delivery_failed_at IS NULL) OR ((consumed_at IS NOT NULL) AND (verified_at IS NULL)))),
+    CONSTRAINT consumer_otp_challenges_valid_delivery_mode CHECK (((delivery_mode)::text = ANY ((ARRAY['sandbox'::character varying, 'sms'::character varying])::text[]))),
+    CONSTRAINT consumer_otp_challenges_valid_purpose CHECK (((purpose)::text = ANY ((ARRAY['signup'::character varying, 'sign_in'::character varying])::text[]))),
+    CONSTRAINT consumer_otp_challenges_verified_is_consumed CHECK (((verified_at IS NULL) OR (consumed_at IS NOT NULL)))
+);
+
+
+--
+-- Name: consumer_otp_challenges_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.consumer_otp_challenges_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: consumer_otp_challenges_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.consumer_otp_challenges_id_seq OWNED BY public.consumer_otp_challenges.id;
+
+
+--
+-- Name: consumer_phone_guards; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.consumer_phone_guards (
+    id bigint NOT NULL,
+    phone_digest character varying NOT NULL,
+    otp_window_started_at timestamp(6) without time zone,
+    otp_requests_in_window integer DEFAULT 0 NOT NULL,
+    failed_attempts integer DEFAULT 0 NOT NULL,
+    failed_attempts_started_at timestamp(6) without time zone,
+    locked_until timestamp(6) without time zone,
+    last_verified_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT consumer_phone_guards_non_negative_counters CHECK (((otp_requests_in_window >= 0) AND (failed_attempts >= 0)))
+);
+
+
+--
+-- Name: consumer_phone_guards_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.consumer_phone_guards_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: consumer_phone_guards_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.consumer_phone_guards_id_seq OWNED BY public.consumer_phone_guards.id;
+
+
+--
+-- Name: consumer_refresh_tokens; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.consumer_refresh_tokens (
+    id bigint NOT NULL,
+    consumer_session_id bigint NOT NULL,
+    token_digest character varying NOT NULL,
+    generation integer NOT NULL,
+    superseded_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: consumer_refresh_tokens_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.consumer_refresh_tokens_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: consumer_refresh_tokens_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.consumer_refresh_tokens_id_seq OWNED BY public.consumer_refresh_tokens.id;
+
+
+--
+-- Name: consumer_sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.consumer_sessions (
+    id bigint NOT NULL,
+    consumer_account_id bigint NOT NULL,
+    public_id character varying NOT NULL,
+    refresh_expires_at timestamp(6) without time zone NOT NULL,
+    absolute_expires_at timestamp(6) without time zone NOT NULL,
+    last_refreshed_at timestamp(6) without time zone,
+    revoked_at timestamp(6) without time zone,
+    revoked_reason character varying,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT consumer_sessions_absolute_lifetime_max_90_days CHECK ((absolute_expires_at <= (created_at + '90 days'::interval))),
+    CONSTRAINT consumer_sessions_refresh_within_absolute_lifetime CHECK ((refresh_expires_at <= absolute_expires_at))
+);
+
+
+--
+-- Name: consumer_sessions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.consumer_sessions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: consumer_sessions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.consumer_sessions_id_seq OWNED BY public.consumer_sessions.id;
+
+
+--
 -- Name: contact_desks; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1666,6 +1872,41 @@ ALTER TABLE ONLY public.community_initiatives ALTER COLUMN id SET DEFAULT nextva
 
 
 --
+-- Name: consumer_accounts id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_accounts ALTER COLUMN id SET DEFAULT nextval('public.consumer_accounts_id_seq'::regclass);
+
+
+--
+-- Name: consumer_otp_challenges id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_otp_challenges ALTER COLUMN id SET DEFAULT nextval('public.consumer_otp_challenges_id_seq'::regclass);
+
+
+--
+-- Name: consumer_phone_guards id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_phone_guards ALTER COLUMN id SET DEFAULT nextval('public.consumer_phone_guards_id_seq'::regclass);
+
+
+--
+-- Name: consumer_refresh_tokens id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_refresh_tokens ALTER COLUMN id SET DEFAULT nextval('public.consumer_refresh_tokens_id_seq'::regclass);
+
+
+--
+-- Name: consumer_sessions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_sessions ALTER COLUMN id SET DEFAULT nextval('public.consumer_sessions_id_seq'::regclass);
+
+
+--
 -- Name: contact_desks id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -1944,6 +2185,46 @@ ALTER TABLE ONLY public.brands
 
 ALTER TABLE ONLY public.community_initiatives
     ADD CONSTRAINT community_initiatives_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: consumer_accounts consumer_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_accounts
+    ADD CONSTRAINT consumer_accounts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: consumer_otp_challenges consumer_otp_challenges_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_otp_challenges
+    ADD CONSTRAINT consumer_otp_challenges_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: consumer_phone_guards consumer_phone_guards_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_phone_guards
+    ADD CONSTRAINT consumer_phone_guards_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: consumer_refresh_tokens consumer_refresh_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_refresh_tokens
+    ADD CONSTRAINT consumer_refresh_tokens_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: consumer_sessions consumer_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_sessions
+    ADD CONSTRAINT consumer_sessions_pkey PRIMARY KEY (id);
 
 
 --
@@ -2382,6 +2663,118 @@ CREATE INDEX index_community_initiatives_on_media_id ON public.community_initiat
 --
 
 CREATE UNIQUE INDEX index_community_initiatives_on_slug ON public.community_initiatives USING btree (slug);
+
+
+--
+-- Name: index_consumer_accounts_on_phone_e164; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_consumer_accounts_on_phone_e164 ON public.consumer_accounts USING btree (phone_e164) WHERE (phone_e164 IS NOT NULL);
+
+
+--
+-- Name: index_consumer_accounts_on_public_reference; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_consumer_accounts_on_public_reference ON public.consumer_accounts USING btree (public_reference);
+
+
+--
+-- Name: index_consumer_accounts_on_status_and_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consumer_accounts_on_status_and_created_at ON public.consumer_accounts USING btree (status, created_at);
+
+
+--
+-- Name: index_consumer_otp_challenges_on_consumed_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consumer_otp_challenges_on_consumed_at ON public.consumer_otp_challenges USING btree (consumed_at);
+
+
+--
+-- Name: index_consumer_otp_challenges_on_consumer_account_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consumer_otp_challenges_on_consumer_account_id ON public.consumer_otp_challenges USING btree (consumer_account_id);
+
+
+--
+-- Name: index_consumer_otp_challenges_on_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consumer_otp_challenges_on_expires_at ON public.consumer_otp_challenges USING btree (expires_at);
+
+
+--
+-- Name: index_consumer_otp_challenges_on_phone_e164_and_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consumer_otp_challenges_on_phone_e164_and_created_at ON public.consumer_otp_challenges USING btree (phone_e164, created_at);
+
+
+--
+-- Name: index_consumer_phone_guards_on_phone_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_consumer_phone_guards_on_phone_digest ON public.consumer_phone_guards USING btree (phone_digest);
+
+
+--
+-- Name: index_consumer_phone_guards_on_updated_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consumer_phone_guards_on_updated_at ON public.consumer_phone_guards USING btree (updated_at);
+
+
+--
+-- Name: index_consumer_refresh_tokens_on_session_and_generation; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_consumer_refresh_tokens_on_session_and_generation ON public.consumer_refresh_tokens USING btree (consumer_session_id, generation);
+
+
+--
+-- Name: index_consumer_refresh_tokens_on_token_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_consumer_refresh_tokens_on_token_digest ON public.consumer_refresh_tokens USING btree (token_digest);
+
+
+--
+-- Name: index_consumer_refresh_tokens_one_current_per_session; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_consumer_refresh_tokens_one_current_per_session ON public.consumer_refresh_tokens USING btree (consumer_session_id) WHERE (superseded_at IS NULL);
+
+
+--
+-- Name: index_consumer_sessions_on_consumer_account_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consumer_sessions_on_consumer_account_id ON public.consumer_sessions USING btree (consumer_account_id);
+
+
+--
+-- Name: index_consumer_sessions_on_public_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_consumer_sessions_on_public_id ON public.consumer_sessions USING btree (public_id);
+
+
+--
+-- Name: index_consumer_sessions_on_refresh_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consumer_sessions_on_refresh_expires_at ON public.consumer_sessions USING btree (refresh_expires_at);
+
+
+--
+-- Name: index_consumer_sessions_on_revoked_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consumer_sessions_on_revoked_at ON public.consumer_sessions USING btree (revoked_at);
 
 
 --
@@ -3122,6 +3515,14 @@ ALTER TABLE ONLY public.job_application_documents
 
 
 --
+-- Name: consumer_otp_challenges fk_rails_104ed3bad5; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_otp_challenges
+    ADD CONSTRAINT fk_rails_104ed3bad5 FOREIGN KEY (consumer_account_id) REFERENCES public.consumer_accounts(id) ON DELETE CASCADE;
+
+
+--
 -- Name: pending_uploads fk_rails_2b9e6eedc7; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3234,6 +3635,14 @@ ALTER TABLE ONLY public.solid_queue_batch_executions
 
 
 --
+-- Name: consumer_sessions fk_rails_817c0873df; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_sessions
+    ADD CONSTRAINT fk_rails_817c0873df FOREIGN KEY (consumer_account_id) REFERENCES public.consumer_accounts(id) ON DELETE CASCADE;
+
+
+--
 -- Name: solid_queue_ready_executions fk_rails_81fcbd66af; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3303,6 +3712,14 @@ ALTER TABLE ONLY public.history_milestones
 
 ALTER TABLE ONLY public.solid_queue_claimed_executions
     ADD CONSTRAINT fk_rails_9cfe4d4944 FOREIGN KEY (job_id) REFERENCES public.solid_queue_jobs(id) ON DELETE CASCADE;
+
+
+--
+-- Name: consumer_refresh_tokens fk_rails_9d40c752cc; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_refresh_tokens
+    ADD CONSTRAINT fk_rails_9d40c752cc FOREIGN KEY (consumer_session_id) REFERENCES public.consumer_sessions(id) ON DELETE CASCADE;
 
 
 --
@@ -3466,6 +3883,7 @@ SET search_path TO "$user", public;
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261210080001'),
 ('20261210080000'),
+('20261210000005'),
 ('20261210000004'),
 ('20261210000003'),
 ('20261210000002'),

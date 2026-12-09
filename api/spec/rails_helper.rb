@@ -16,12 +16,15 @@ RSpec.configure do |config|
   config.use_transactional_fixtures = true
   config.include FactoryBot::Syntax::Methods
   config.include ClerkJwtHelper
+  config.include ActiveSupport::Testing::TimeHelpers
   config.filter_rails_from_backtrace!
 
   config.after do
     ClerkStaffJwtVerifier.custom_jwks_loader = nil
     ClerkStaffJwtVerifier.reset_cache!
     TurnstileVerifier.custom_verifier = nil
+    ConsumerOtpDelivery.sandbox_sender = nil
+    ConsumerOtpDelivery.sms_adapter = nil
     CareersNotificationService.delivery_adapter = nil
     CareersRetentionPurgeJob.attachment_cleanup_hook = nil
     PrivateDocumentStorage.adapter = nil

@@ -1,0 +1,61 @@
+module Api
+  module V1
+    module Rewards
+      # Lane 2 base controller. Shares nothing with Admin::BaseController: consumer access tokens are
+      # verified only by ConsumerTokens, and staff Clerk tokens are never accepted here.
+      class BaseController < ApplicationController
+        wrap_parameters false
+
+        rescue_from ConsumerAuthError do |error|
+          render json: error.as_json, status: error.status
+        end
+
+        private
+
+        attr_reader :current_consumer_account, :current_consumer_session
+
+        def authenticate_consumer!
+          token = extract_bearer_token
+          raise ConsumerAuthError.new(:missing_consumer_token) if token.blank?
+
+          authenticated = ConsumerTokens.authenticate!(token)
+          @current_consumer_account = authenticated.consumer_account
+          @current_consumer_session = authenticated.consumer_session
+        end
+
+        def extract_bearer_token
+          scheme, token = request.headers["Authorization"].to_s.split(" ", 2)
+          return nil unless scheme&.casecmp?("Bearer") && token.present?
+
+          token.strip
+        end
+
+        def otp_sent_payload(issued)
+          payload = {
+            status: "otp_sent",
+            message: "If this number can receive a code, we sent one. It expires in 10 minutes.",
+            preview_mode: ConsumerOtpDelivery.sandbox?,
+            expires_in_seconds: ConsumerOtpChallenge::TTL.to_i
+          }
+          # Preview banner helper: present only in sandbox mode outside production, never in production.
+          payload[:sandbox_otp] = issued.inline_code if issued&.inline_code
+          payload
+        end
+
+        def serialize_consumer(account)
+          {
+            public_reference: account.public_reference,
+            status: account.status,
+            phone_masked: account.masked_phone,
+            email: account.email,
+            age_verified: account.age_verified?,
+            age_verified_at: account.age_verified_at&.iso8601,
+            sms_marketing_opt_in: account.sms_marketing_opt_in,
+            sms_consent_at: account.sms_consent_at&.iso8601,
+            created_at: account.created_at.iso8601
+          }
+        end
+      end
+    end
+  end
+end

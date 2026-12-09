@@ -42,3 +42,26 @@ In production/preview (`RAILS_ENV=production` or `PLATFORM_MODE_ENFORCE=true`), 
 - The singleton PostgreSQL row in `platform_runtime_markers` matches `PLATFORM_MODE`.
 
 Render runs `bundle exec rails db:migrate platform:init_marker` as `preDeployCommand` (see `../render.yaml`) so the database marker is initialized idempotently before Puma boots. `PlatformRuntimeMarker.ensure!` refuses to overwrite an existing different environment marker.
+
+## Current Guam Rewards consumer auth (Lane 2)
+
+Consumer accounts never touch Clerk or `staff_users`. Routes live under `/api/v1/rewards`:
+
+| Route                      | Purpose                                                                       |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| `POST /signup`             | 21+ check, then a pending account and a signup code (`202`)                   |
+| `POST /otp`                | Sign-in code for an existing member (same `202` for unknown numbers)          |
+| `POST /otp/verify`         | Checks the code, activates the account, returns access and refresh tokens     |
+| `POST /token/refresh`      | Rotates the refresh token; replaying any superseded token ends the session    |
+| `DELETE /session`          | Signs out by refresh token, or by the Bearer access token's session           |
+| `GET /me` / `DELETE /me`   | Member profile with `age_verified`; account closure with PII anonymization    |
+
+- **Under-21 signup creates nothing and sends nothing.** `ConsumerSignup` runs `ConsumerAgePolicy` (calendar date in `Pacific/Guam`, Feb 29 birthdays turn 21 on Mar 1 in non-leap years) before Turnstile, before any database query and before any code is generated. The date of birth is checked in memory and discarded: no DOB, birth year or age is stored, logged or returned. Accounts keep only `age_verified_at` and `age_verification_method` (`self_attested_dob`).
+- `OTP_DELIVERY_MODE=sandbox` accepts only numbers in `SANDBOX_OTP_ALLOWLIST` (comma-separated E.164). Entries outside the reserved fictional 555-01xx range are ignored, and an empty list accepts nothing. Codes go to the `EMAIL_SANDBOX_TO` inbox and come back inline as `sandbox_otp` outside production only.
+- `OTP_DELIVERY_MODE=sms` sends through `ConsumerOtpDelivery.sms_adapter`. No provider is wired yet, so requests fail closed with `503` before anything is written.
+- Codes are sent by `ConsumerOtpDeliveryJob` after the challenge commits, so no request waits on (or holds a lock during) delivery. A failed send makes that code unusable.
+- **Lock order.** Every write path (signup, `/otp`, `/otp/verify`, refresh, sign-out, closure) goes through `ConsumerAuthLock`: a transaction-scoped Postgres advisory lock on an HMAC of the phone (or of the account id once closed), then the `consumer_accounts` row lock, then child rows.
+- Per-IP limits: `REWARDS_SIGNUP_RATE_LIMIT` (5), `REWARDS_OTP_RATE_LIMIT` (5), `REWARDS_OTP_VERIFY_RATE_LIMIT` (10), `REWARDS_TOKEN_REFRESH_RATE_LIMIT` (30) per `REWARDS_RATE_PERIOD_SECONDS` (600). Per number (`consumer_phone_guards`, keyed by an HMAC of the number, the same for known and unknown numbers): 3 code requests per 15 minutes, and 5 fresh wrong codes lock the number for 15 minutes.
+- Sessions slide by 30 days per refresh but end 90 days after sign-in at the latest.
+- `ConsumerAuthRetentionJob` (daily in `config/recurring.yml`, or `bin/rails consumer:prune_auth_records`) prunes revoked or expired sessions and their refresh tokens, old OTP challenges and idle per-number guards after 7 days. It is production-safe and uses `SKIP LOCKED`, so it never waits on a consumer-auth lock.
+- Token signing and OTP hashing keys are derived from `SECRET_KEY_BASE`, so each environment has its own.

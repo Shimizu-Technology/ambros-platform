@@ -1,0 +1,48 @@
+# A refusal on the consumer Rewards lane, rendered as { error, code, message } with its HTTP status.
+# Messages never echo the submitted phone, birth date, email or code.
+class ConsumerAuthError < StandardError
+  REFUSALS = {
+    invalid_birth_date: [ :unprocessable_content, "validation_failed",
+                          "Enter a real date of birth as YYYY-MM-DD." ],
+    under_21: [ :unprocessable_content, "age_requirement_not_met",
+                "You must be 21 or older to join Current Guam Rewards." ],
+    invalid_phone: [ :unprocessable_content, "validation_failed",
+                     "Enter a valid mobile number." ],
+    sandbox_number_not_allowed: [ :unprocessable_content, "sandbox_number_not_allowed",
+                                  "Preview mode only accepts reserved demo numbers." ],
+    attestation_required: [ :unprocessable_content, "validation_failed",
+                            "Confirm the eligibility and Guam residency statements to join." ],
+    invalid_email: [ :unprocessable_content, "validation_failed",
+                     "Enter a valid email address or leave it blank." ],
+    turnstile_failed: [ :unprocessable_content, "turnstile_failed",
+                        "Human verification failed. Please retry." ],
+    otp_rate_limited: [ :too_many_requests, "rate_limited",
+                        "Too many codes requested. Please wait a few minutes and try again." ],
+    otp_locked: [ :too_many_requests, "otp_locked",
+                  "Too many incorrect codes. Please wait 15 minutes and request a new code." ],
+    otp_invalid: [ :unprocessable_content, "otp_invalid",
+                   "That code is incorrect or has expired. Request a new code." ],
+    signup_conflict: [ :conflict, "signup_conflict",
+                       "We could not finish signing you up. Please try again." ],
+    otp_delivery_unavailable: [ :service_unavailable, "otp_delivery_unavailable",
+                                "We could not send a code right now. Please try again later." ],
+    missing_consumer_token: [ :unauthorized, "unauthorized",
+                              "Sign in to Current Guam Rewards to continue." ],
+    invalid_consumer_token: [ :unauthorized, "unauthorized",
+                              "Your Rewards session is invalid or has expired. Sign in again." ],
+    invalid_refresh_token: [ :unauthorized, "unauthorized",
+                             "Your Rewards session has ended. Sign in again." ]
+  }.freeze
+
+  attr_reader :status, :error, :code
+
+  def initialize(code, message: nil)
+    @code = code.to_s
+    @status, @error, default_message = REFUSALS.fetch(code.to_sym)
+    super(message || default_message)
+  end
+
+  def as_json(*)
+    { error: error, code: code, message: message }
+  end
+end

@@ -63,6 +63,23 @@ class Rack::Attack
     req.ip if req.post? && req.path.match?(%r{\A/api/v1/public/jobs/[^/]+/upload_tokens(?:\.json)?/?\z})
   end
 
+  # Current Guam Rewards (Lane 2). Per-number send and lockout limits live in ConsumerPhoneGuard
+  # (counted under ConsumerAuthLock); these per-IP limits sit in front of them.
+  {
+    "rewards/signup/ip" => [ %r{\A/api/v1/rewards/signup(?:\.json)?/?\z}, "REWARDS_SIGNUP_RATE_LIMIT", 5 ],
+    "rewards/otp/ip" => [ %r{\A/api/v1/rewards/otp(?:\.json)?/?\z}, "REWARDS_OTP_RATE_LIMIT", 5 ],
+    "rewards/otp_verify/ip" => [ %r{\A/api/v1/rewards/otp/verify(?:\.json)?/?\z}, "REWARDS_OTP_VERIFY_RATE_LIMIT", 10 ],
+    "rewards/token_refresh/ip" => [ %r{\A/api/v1/rewards/token/refresh(?:\.json)?/?\z}, "REWARDS_TOKEN_REFRESH_RATE_LIMIT", 30 ]
+  }.each do |name, (path_pattern, limit_env, default_limit)|
+    throttle(
+      name,
+      limit: proc { ENV.fetch(limit_env, default_limit).to_i },
+      period: proc { ENV.fetch("REWARDS_RATE_PERIOD_SECONDS", 600).to_i.seconds }
+    ) do |req|
+      req.ip if req.post? && req.path.match?(path_pattern)
+    end
+  end
+
   self.throttled_responder = lambda do |request|
     match_data = request.env["rack.attack.match_data"] || {}
     period = match_data[:period].to_i

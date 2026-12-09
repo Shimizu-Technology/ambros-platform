@@ -14,6 +14,8 @@ class PreviewPiiPurgeJob < ApplicationJob
     purged_applications_count = 0
     purged_pending_uploads_count = 0
     purged_inquiries_count = 0
+    purged_consumer_accounts_count = 0
+    purged_consumer_otp_challenges_count = 0
     storage_keys_to_delete = []
 
     ActiveRecord::Base.transaction do
@@ -46,6 +48,21 @@ class PreviewPiiPurgeJob < ApplicationJob
         else
           Inquiry.where("created_at < ?", effective_cutoff).delete_all
         end
+
+      # Rewards consumers, in ConsumerAuthLock order: accounts (their sessions, refresh tokens and
+      # challenges cascade), then per-number guards, then any remaining old challenges.
+      old_accounts = purge_all_flag ? ConsumerAccount.all : ConsumerAccount.where("created_at < ?", effective_cutoff)
+      cascaded_challenges = ConsumerOtpChallenge.where(consumer_account_id: old_accounts.select(:id)).count
+      purged_consumer_accounts_count = old_accounts.delete_all
+
+      if purge_all_flag
+        ConsumerPhoneGuard.delete_all
+      else
+        ConsumerPhoneGuard.where("updated_at < ?", effective_cutoff).delete_all
+      end
+
+      remaining_challenges = purge_all_flag ? ConsumerOtpChallenge.all : ConsumerOtpChallenge.where("created_at < ?", effective_cutoff)
+      purged_consumer_otp_challenges_count = cascaded_challenges + remaining_challenges.delete_all
     end
 
     document_purge = CareersDocumentPurger.purge(storage_keys_to_delete)
@@ -57,6 +74,8 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_documents_count: purged_documents_count,
       purged_pending_uploads_count: purged_pending_uploads_count,
       purged_inquiries_count: purged_inquiries_count,
+      purged_consumer_accounts_count: purged_consumer_accounts_count,
+      purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
       purge_all: purge_all_flag,
       cutoff: effective_cutoff.utc.iso8601
     }
@@ -76,6 +95,8 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_documents_count: purged_documents_count,
       purged_pending_uploads_count: purged_pending_uploads_count,
       purged_inquiries_count: purged_inquiries_count,
+      purged_consumer_accounts_count: purged_consumer_accounts_count,
+      purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
       purge_all: purge_all_flag
     }
     result[:failed_document_keys] = failed_document_keys if failed_document_keys.any?

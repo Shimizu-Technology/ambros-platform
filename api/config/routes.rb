@@ -26,6 +26,17 @@ Rails.application.routes.draw do
         end
       end
 
+      # Lane 2: Current Guam 21+ Rewards consumers (OTP sessions, never Clerk).
+      namespace :rewards do
+        post :signup, to: "signups#create"
+        post :otp, to: "otp_challenges#create"
+        post "otp/verify", to: "otp_verifications#create", as: :otp_verify
+        post "token/refresh", to: "tokens#refresh", as: :token_refresh
+        delete :session, to: "tokens#destroy"
+        get :me, to: "me#show"
+        delete :me, to: "me#destroy"
+      end
+
       namespace :admin do
         get :me, to: "me#show"
         resource :site_settings, only: %i[show update]
