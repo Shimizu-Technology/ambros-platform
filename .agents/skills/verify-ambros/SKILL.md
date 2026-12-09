@@ -155,7 +155,7 @@ Solid Queue runs inside the API's Puma process and runs `api/config/recurring.ym
 # Local: boot Puma with Solid Queue in-process against your own dev database, then watch the log.
 cd api
 AMBROS_DEV_DATABASE=<your_dev_db> AMBROS_TEST_DATABASE=<your_test_db> bundle exec puma -C config/puma.rb -p 3018
-# Expect "Started Supervisor", "Started Dispatcher", "Started Worker" and "Started Scheduler".
+# Expect "Started Supervisor(async)", "Started Dispatcher", "Started Worker" and "Started Scheduler".
 # Development has no recurring section, so the scheduler only starts if you point it at a schedule, e.g.
 #   SOLID_QUEUE_RECURRING_SCHEDULE=<file with a development: section and "every minute">
 ```
@@ -163,12 +163,12 @@ AMBROS_DEV_DATABASE=<your_dev_db> AMBROS_TEST_DATABASE=<your_test_db> bundle exe
 On the deployed API (Render shell, read-only checks):
 
 ```bash
-bin/rails runner 'p SolidQueue::Process.pluck(:kind, :last_heartbeat_at)'   # Supervisor, Dispatcher, Worker, Scheduler alive
-bin/rails runner 'p SolidQueue::RecurringTask.pluck(:key, :schedule)'        # careers_retention_purge, preview_pii_purge, ...
+bin/rails runner 'p SolidQueue::Process.pluck(:kind, :last_heartbeat_at)'   # Supervisor(async), Dispatcher, Worker, Scheduler alive
+bin/rails runner 'p SolidQueue::RecurringTask.pluck(:key, :schedule)'        # careers_retention_purge, clear_solid_queue_finished_jobs (+ preview_pii_purge on preview only)
 bin/rails runner 'p SolidQueue::RecurringExecution.group(:task_key).maximum(:run_at)'  # last scheduled run per task (kept 1 day)
 bin/rails runner 'p AuditLog.where(action: %w[careers.retention_purge preview.pii_purged]).order(:id).last(4).map { |a| [a.action, a.created_at] }'
 bin/rails runner 'p SolidQueue::FailedExecution.joins(:job).pluck("solid_queue_jobs.class_name", :created_at)'
 ```
 
 - Each daily run leaves a `careers.retention_purge` (3am UTC) and, on preview, a `preview.pii_purged` (4am UTC) row in `audit_logs`, and logs `Performed <JobClass> … from SolidQueue(default)`.
-- On a `PLATFORM_MODE=production` service the daily `preview_pii_purge` must show up as a failed execution with `PreviewPiiPurgeJob::PreviewOnlyOperationError` and no `preview.pii_purged` audit row. That failure is the refusal guard working.
+- On a `PLATFORM_MODE=production` service `preview_pii_purge` must be absent from `SolidQueue::RecurringTask` (the ERB gate in `recurring.yml`), and there must be no `preview.pii_purged` audit row. If someone enqueues the job there by hand it fails with `PreviewPiiPurgeJob::PreviewOnlyOperationError` and deletes nothing.

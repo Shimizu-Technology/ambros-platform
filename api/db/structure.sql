@@ -505,6 +505,38 @@ ALTER SEQUENCE public.curated_events_id_seq OWNED BY public.curated_events.id;
 
 
 --
+-- Name: debounce_tokens; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.debounce_tokens (
+    id bigint NOT NULL,
+    key character varying NOT NULL,
+    token character varying NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: debounce_tokens_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.debounce_tokens_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: debounce_tokens_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.debounce_tokens_id_seq OWNED BY public.debounce_tokens.id;
+
+
+--
 -- Name: hero_mosaic_tiles; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1648,6 +1680,13 @@ ALTER TABLE ONLY public.curated_events ALTER COLUMN id SET DEFAULT nextval('publ
 
 
 --
+-- Name: debounce_tokens id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.debounce_tokens ALTER COLUMN id SET DEFAULT nextval('public.debounce_tokens_id_seq'::regclass);
+
+
+--
 -- Name: hero_mosaic_tiles id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -1921,6 +1960,14 @@ ALTER TABLE ONLY public.contact_desks
 
 ALTER TABLE ONLY public.curated_events
     ADD CONSTRAINT curated_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: debounce_tokens debounce_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.debounce_tokens
+    ADD CONSTRAINT debounce_tokens_pkey PRIMARY KEY (id);
 
 
 --
@@ -2384,6 +2431,13 @@ CREATE INDEX index_curated_events_on_media_id ON public.curated_events USING btr
 --
 
 CREATE UNIQUE INDEX index_curated_events_on_slug ON public.curated_events USING btree (slug);
+
+
+--
+-- Name: index_debounce_tokens_on_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_debounce_tokens_on_key ON public.debounce_tokens USING btree (key);
 
 
 --
@@ -3410,6 +3464,7 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261210080001'),
 ('20261210080000'),
 ('20261210000004'),
 ('20261210000003'),

@@ -1,4 +1,5 @@
 require_relative "boot"
+require_relative "solid_queue_settings"
 
 require "rails"
 # Pick the frameworks you want:
@@ -46,6 +47,8 @@ module Api
     # its processes running inside Puma (config/puma.rb). Jobs survive restarts and deploys, and
     # config/recurring.yml runs through its scheduler. The test environment uses the :test adapter.
     config.active_job.queue_adapter = :solid_queue
+    # Let in-flight jobs finish on deploy instead of being released and run again (SOLID_QUEUE_SHUTDOWN_TIMEOUT).
+    config.solid_queue.shutdown_timeout = SolidQueueSettings.shutdown_timeout_seconds.seconds
 
     config.action_dispatch.default_headers.merge!(
       "X-Robots-Tag" => "noindex",

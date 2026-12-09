@@ -14,31 +14,23 @@ require "uri"
 # Trailing debounce semantics:
 #   `after_commit` calls `trigger_debounced`, which NEVER makes a synchronous HTTP
 #   request inside the admin web request. Instead it stores a unique trigger token
-#   in `Rails.cache` (with an in-process mutex fallback when using `:null_store` in
-#   tests) and schedules `NetlifyRebuildHookJob` 60 seconds later. When each job
-#   runs, `execute_debounced` posts to Netlify ONLY if its `trigger_token` still
-#   matches the latest token in cache — coalescing bursts of edits while guaranteeing
-#   the final edit always triggers a rebuild.
+#   in the `debounce_tokens` table and schedules `NetlifyRebuildHookJob` 60 seconds
+#   later. When each job runs, `execute_debounced` posts to Netlify ONLY if its
+#   `trigger_token` still matches the latest stored token — coalescing bursts of
+#   edits while guaranteeing the final edit always triggers a rebuild.
 #
-# Solid Queue: the scheduled jobs persist in `solid_queue_jobs` and run on the
-# Solid Queue worker threads inside the same Puma process (config/puma.rb, async
-# mode), so they read the same Rails.cache (production: the instance's file store)
-# that the web request wrote the token to. A deploy replaces the instance and its
-# cache, so a job whose token was written before the deploy no-ops as superseded;
-# the next CMS edit (or `execute_now`) rebuilds.
+# Durability: the scheduled jobs persist in `solid_queue_jobs` and the token in
+# Postgres, so a job run after a restart or deploy, or by a different process
+# (clustered Puma, a one-off rake process), compares against the same latest token.
 class NetlifyRebuildHookService
   ALLOWED_HOST = "api.netlify.com".freeze
   DEFAULT_DEBOUNCE_SECONDS = 60
-  TOKEN_CACHE_KEY = "netlify_rebuild_hook:ambros:latest_trigger_token".freeze
-  MIN_TOKEN_TTL_SECONDS = 300
+  TOKEN_KEY = "netlify_rebuild_hook:ambros:latest_trigger_token".freeze
   OPEN_TIMEOUT_SECONDS = 3
   READ_TIMEOUT_SECONDS = 5
 
   class_attribute :http_poster, default: nil
   class_attribute :clock, default: nil
-
-  @mutex = Mutex.new
-  @latest_trigger_token = nil
 
   class << self
     def trigger_debounced(reason: nil, env: ENV, debounce_seconds: DEFAULT_DEBOUNCE_SECONDS)
@@ -53,7 +45,7 @@ class NetlifyRebuildHookService
 
       wait_seconds = [ debounce_seconds.to_f, 0.0 ].max
       token = generate_trigger_token
-      write_latest_trigger_token(token, debounce_seconds: wait_seconds)
+      DebounceToken.write!(TOKEN_KEY, token)
 
       NetlifyRebuildHookJob
         .set(wait: wait_seconds.seconds)
@@ -90,12 +82,11 @@ class NetlifyRebuildHookService
       { triggered: false, status: :error, error_class: e.class.name }
     end
 
-    # Synchronous, undebounced rebuild for one-off processes (rake tasks run as Render jobs).
-    # A one-off job runs no Solid Queue worker, and the debounced `NetlifyRebuildHookJob` it
-    # enqueues is later run by the web service, whose Rails.cache never saw this process's
-    # trigger token, so that job no-ops as superseded. Seed loads and content imports call this
-    # at the end instead. It also supersedes any debounced trigger still pending in this
-    # process's cache, so a queued job that does see it does not fire a second, redundant build.
+    # Synchronous, undebounced rebuild for one-off processes (rake tasks run as Render jobs),
+    # so seed loads and content imports rebuild as soon as they finish instead of waiting for
+    # the web service's worker. On success it clears the pending debounced token, so the
+    # queued jobs (including the ones this process's saves enqueued) no-op instead of firing a
+    # second, redundant build. If the POST fails, the queued job still rebuilds later.
     def execute_now(reason: nil, env: ENV)
       raw_url = env["NETLIFY_AMBROS_BUILD_HOOK_URL"].to_s.strip
       return { triggered: false, status: :unconfigured } if raw_url.empty?
@@ -120,10 +111,7 @@ class NetlifyRebuildHookService
     end
 
     def reset_debounce_state!
-      @mutex.synchronize do
-        @latest_trigger_token = nil
-      end
-      Rails.cache.delete(TOKEN_CACHE_KEY) unless null_cache_store?
+      DebounceToken.where(key: TOKEN_KEY).delete_all
     rescue StandardError
       nil
     end
@@ -151,36 +139,12 @@ class NetlifyRebuildHookService
       "#{timestamp_ms}-#{SecureRandom.hex(8)}"
     end
 
-    def null_cache_store?
-      !defined?(Rails.cache) || Rails.cache.nil? || Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
-    end
-
-    def write_latest_trigger_token(token, debounce_seconds:)
-      ttl_seconds = [ (debounce_seconds.to_f * 5).ceil, MIN_TOKEN_TTL_SECONDS ].max
-
-      if null_cache_store?
-        @mutex.synchronize { @latest_trigger_token = token }
-      else
-        Rails.cache.write(TOKEN_CACHE_KEY, token, expires_in: ttl_seconds.seconds)
-      end
-    end
-
     def read_latest_trigger_token
-      if null_cache_store?
-        @mutex.synchronize { @latest_trigger_token }
-      else
-        Rails.cache.read(TOKEN_CACHE_KEY)
-      end
+      DebounceToken.read(TOKEN_KEY)
     end
 
     def clear_latest_trigger_token_if_matches!(token)
-      if null_cache_store?
-        @mutex.synchronize do
-          @latest_trigger_token = nil if @latest_trigger_token == token
-        end
-      elsif Rails.cache.read(TOKEN_CACHE_KEY) == token
-        Rails.cache.delete(TOKEN_CACHE_KEY)
-      end
+      DebounceToken.clear_if_matches!(TOKEN_KEY, token)
     end
 
     def success_status?(http_status)

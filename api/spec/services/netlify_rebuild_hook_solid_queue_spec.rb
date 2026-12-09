@@ -6,7 +6,6 @@ RSpec.describe NetlifyRebuildHookService, "on Solid Queue" do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:valid_hook_url) { "https://api.netlify.com/build_hooks/synthetic123456" }
-  let(:memory_cache) { ActiveSupport::Cache::MemoryStore.new }
   let(:calls) { [] }
 
   around do |example|
@@ -14,7 +13,6 @@ RSpec.describe NetlifyRebuildHookService, "on Solid Queue" do
   end
 
   before do
-    allow(Rails).to receive(:cache).and_return(memory_cache)
     allow(ENV).to receive(:[]).and_call_original
     allow(ENV).to receive(:[]).with("NETLIFY_AMBROS_BUILD_HOOK_URL").and_return(valid_hook_url)
     described_class.http_poster = ->(uri:, reason:) { calls << reason }

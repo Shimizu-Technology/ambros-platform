@@ -12,7 +12,11 @@ production:
   clear_solid_queue_finished_jobs:
     command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
     schedule: every hour at minute 12
+  # Scheduled only on the preview service (the ERB sits in comments so the raw file stays valid
+  # YAML). A production service never enqueues it; PreviewPiiPurgeJob still refuses on its own.
+  # <% if ENV["PLATFORM_MODE"].to_s.strip == "preview" %>
   preview_pii_purge:
     class: PreviewPiiPurgeJob
     queue: default
     schedule: every day at 4am
+  # <% end %>

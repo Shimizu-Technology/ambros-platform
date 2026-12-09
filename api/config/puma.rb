@@ -41,9 +41,10 @@ pidfile ENV["PIDFILE"] if ENV["PIDFILE"]
 # Run Solid Queue (Active Job backend + config/recurring.yml scheduler) inside this web process,
 # so no separate worker or cron service is needed. Async mode runs its supervisor, dispatcher,
 # scheduler and worker as threads in the Puma process instead of forked processes, which keeps the
-# memory footprint inside a small Render instance and lets jobs share the in-process Rails.cache the
-# debounced Netlify rebuild relies on. Set SOLID_QUEUE_IN_PUMA=false to boot without it (for
-# example when running bin/jobs as a separate process).
+# memory footprint inside a small Render instance. Jobs keep no state in the process: the debounced
+# Netlify rebuild's token lives in Postgres (debounce_tokens), so they behave the same with
+# clustered Puma (WEB_CONCURRENCY > 1) or a separate bin/jobs process. Set SOLID_QUEUE_IN_PUMA=false
+# to boot without it.
 unless ENV["SOLID_QUEUE_IN_PUMA"].to_s.strip.downcase == "false"
   plugin :solid_queue
   solid_queue_mode :async
