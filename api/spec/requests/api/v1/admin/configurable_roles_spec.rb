@@ -127,18 +127,32 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       expect(reset.metadata_json).to include("permissions_removed" => { "media.assets" => "view" }, "staff_affected" => 2)
     end
 
-    it "refuses with 422 to reset a built-in whose default name a custom role has since taken" do
+    it "keeps each built-in's default name reserved so Reset to default always works" do
       role = StaffRoleDefaults.role!("inquiries-desk")
       patch "/api/v1/admin/staff_roles/#{role.id}", params: { name: "Front desk" }.to_json, headers: json_headers(owner_headers)
       expect(response).to have_http_status(:ok)
-      post "/api/v1/admin/staff_roles", params: { name: "Inquiries desk", permissions: { "inquiries" => "view" } }.to_json,
+
+      post "/api/v1/admin/staff_roles", params: { name: "inquiries DESK", permissions: { "inquiries" => "view" } }.to_json,
                                          headers: json_headers(owner_headers)
-      expect(response).to have_http_status(:created)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include("reserved for the built-in Inquiries desk role")
+      hr = StaffRoleDefaults.role!("hr")
+      patch "/api/v1/admin/staff_roles/#{hr.id}", params: { name: "Inquiries desk" }.to_json, headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:unprocessable_content)
+
+      post "/api/v1/admin/staff_roles/#{role.id}/reset", headers: owner_headers
+      expect(response).to have_http_status(:ok)
+      expect(role.reload.name).to eq("Inquiries desk")
+    end
+
+    it "still answers 422, not 500, if a reset hits a name collision from older data" do
+      role = StaffRoleDefaults.role!("inquiries-desk")
+      role.update!(name: "Front desk")
+      custom_role!("Placeholder", { "inquiries" => "view" }).update_columns(name: "Inquiries desk")
 
       post "/api/v1/admin/staff_roles/#{role.id}/reset", headers: owner_headers
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["error"]).to eq("validation_failed")
-      expect(response.parsed_body["message"]).to include("Name")
       expect(role.reload.name).to eq("Front desk")
       expect(AuditLog.where(action: "staff_role.reset_to_default")).to be_empty
     end

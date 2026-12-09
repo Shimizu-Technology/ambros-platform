@@ -13,6 +13,7 @@ class StaffRole < ApplicationRecord
   validates :description, length: { maximum: 500 }
   validates :slug, presence: true, on: :update
   validate :owner_must_be_built_in
+  validate :built_in_default_names_reserved
 
   scope :ordered, -> { order(built_in: :desc, is_owner: :desc, id: :asc) }
 
@@ -34,6 +35,18 @@ class StaffRole < ApplicationRecord
   end
 
   private
+
+  # Each built-in's default name stays free for it, so "Reset to default" always works: no
+  # other role (custom or another built-in) may take it. The built-in itself may use it or any
+  # unused name.
+  def built_in_default_names_reserved
+    return if name.blank?
+
+    reserved = StaffRoleDefaults::ROLES.find { |definition| definition[:name].casecmp?(name) }
+    return if reserved.nil? || (built_in? && slug == reserved[:slug])
+
+    errors.add(:name, "#{name} is reserved for the built-in #{reserved[:name]} role")
+  end
 
   def normalize_name
     self.name = name.to_s.strip.gsub(/\s+/, " ") unless name.nil?
