@@ -161,6 +161,28 @@ RSpec.describe "Brand page media slots (spec v8 §4.0 split)", type: :request do
     end
   end
 
+  describe "an asset attached to an open slot and a brand at once" do
+    it "still runs the brand check, and a license downgrade gets one error" do
+      shared = create_media("shared-open-and-brand")
+      CommunityInitiative.create!(slug: "spec-split-initiative", title: "Synthetic", metric_highlight: "1",
+                                  body: "Synthetic.", media: shared)
+      attach_logo(juice, shared)
+      expect(response).to have_http_status(:ok)
+
+      # The open-slot path alone allows minors; the brand rule refuses them.
+      patch "/api/v1/admin/media_assets/#{shared.id}", params: { shows_minors: true }, as: :json, headers: sa_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include("cannot show minors while attached to the brand spec-split-juice")
+      expect(shared.reload.shows_minors).to be(false)
+
+      expect(shared.update(license_status: "needs_rights")).to be(true)
+      allow(PlatformMode).to receive(:current).and_return("production")
+      expect(shared.update(license_status: "placeholder")).to be(false)
+      expect(shared.errors[:license_status].size).to eq(1)
+      expect(shared.errors[:license_status].first).to include("an open community or event slot")
+    end
+  end
+
   describe "tobacco imagery is refused everywhere" do
     it "refuses any media on a tobacco listing through the admin API and the database" do
       [ lager_shot, open_mark ].each do |media|

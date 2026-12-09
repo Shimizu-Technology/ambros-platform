@@ -609,6 +609,113 @@ RSpec.describe CmsContentPromoter do
     end
   end
 
+  describe "brand and open-corporate media export (p1.17 media split)" do
+    let!(:guam) do
+      Branch.find_or_create_by!(slug: "guam-hq") do |b|
+        b.name = "Ambros Guam HQ"
+        b.territory_code = "GU"
+        b.timezone = "Pacific/Guam"
+      end
+    end
+    let!(:beer_cat) do
+      BrandCategory.find_or_create_by!(slug: "beer") do |c|
+        c.name = "Beer & Malt Beverages"
+        c.regulated_category = true
+        c.sort_order = 10
+      end
+    end
+
+    def split_media(key, **attrs)
+      MediaAsset.create!({
+        object_key: "promote/p117/#{key}.jpg",
+        public_url: "https://media.shimizu-technology.com/promote/p117/#{key}.jpg",
+        alt_text: "Synthetic #{key}",
+        license_status: "licensed",
+        usage_scope: "open_corporate"
+      }.merge(attrs))
+    end
+
+    # `before_import` simulates a clean target: the refused attachments only exist here in
+    # the source database, not in the production database the bundle is imported into.
+    def export_and_import(key, before_import: nil)
+      bundle = described_class.export(s3_key: "promotions/#{key}.json", storage_adapter: memory_storage)
+      before_import&.call
+      result = described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+      [ bundle, result ]
+    end
+
+    it "promotes a licensed gated_alcohol beer logo and hero cleanly" do
+      shot = split_media("lager-shot", usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true)
+      lager = Brand.create!(brand_category: beer_cat, slug: "promote-split-lager", name: "Synthetic Split Lager",
+                            logo_media_asset: shot, hero_media_asset: shot)
+
+      bundle, result = export_and_import("test-split-ok")
+      row = bundle["data"]["brands"].find { |b| b["slug"] == lager.slug }
+      expect(row).to include("logo_media_object_key" => shot.object_key, "hero_media_object_key" => shot.object_key)
+      expect(bundle["flagged_unpromoted_media"].select { |f| f["record_key"] == lager.slug }).to be_empty
+      expect(result[:counts]["brands"]).to be >= 1
+      expect(lager.reload.logo_media_asset.object_key).to eq(shot.object_key)
+    end
+
+    it "nulls and flags an unsafe brand asset with its brand-page reasons, and the bundle still imports" do
+      shot = split_media("minors-shot", usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true)
+      archival = split_media("flagged-archival", usage_scope: "archival_corporate")
+      lager = Brand.create!(brand_category: beer_cat, slug: "promote-unsafe-lager", name: "Synthetic Unsafe Lager",
+                            logo_media_asset: shot, hero_media_asset: archival)
+      # Forced past the update guard, as a stale or hand-edited row would be.
+      shot.update_columns(shows_minors: true)
+      archival.update_columns(depicts_alcohol_or_tobacco: true)
+
+      bundle, result = export_and_import(
+        "test-split-unsafe",
+        before_import: -> { lager.update_columns(logo_media_asset_id: nil, hero_media_asset_id: nil) }
+      )
+      row = bundle["data"]["brands"].find { |b| b["slug"] == lager.slug }
+      expect(row["logo_media_object_key"]).to be_nil
+      expect(row["hero_media_object_key"]).to be_nil
+      flagged = bundle["flagged_unpromoted_media"].select { |f| f["record_key"] == lager.slug }.index_by { |f| f["field"] }
+      expect(flagged["logo_media_asset_id"]["brand_page_refusal_reasons"]).to include("cannot show minors")
+      expect(flagged["hero_media_asset_id"]["brand_page_refusal_reasons"].join).to include("gated_alcohol")
+      expect(result[:counts]["brands"]).to be >= 1
+      expect(lager.reload.logo_media_asset_id).to be_nil
+      expect(lager.hero_media_asset_id).to be_nil
+    end
+
+    it "applies each open-corporate slot's own rule on export (branch hero, milestone, community, then/now)" do
+      # Archival scope: the database refuses alcohol flags on open_corporate rows outright.
+      hero = split_media("branch-hero", usage_scope: "archival_corporate")
+      stop_photo = split_media("stop-media", usage_scope: "archival_corporate")
+      community = split_media("community-media", usage_scope: "archival_corporate")
+      then_photo = split_media("then-photo", usage_scope: "archival_corporate")
+      guam.update!(hero_media: hero)
+      stop = HistoryMilestone.create!(year_label: "1949", era_slug: "promote-split-stop", stop_location: "Hub",
+                                      title: "Synthetic", body: "Synthetic.", media: stop_photo)
+      initiative = CommunityInitiative.create!(slug: "promote-split-initiative", title: "Synthetic",
+                                               metric_highlight: "1", body: "Synthetic.", media: community)
+      SiteSetting.ensure_defaults!.update!(hero_then_media: then_photo)
+      [ hero, stop_photo, community, then_photo ].each { |asset| asset.update_columns(depicts_alcohol_or_tobacco: true) }
+
+      bundle, result = export_and_import(
+        "test-split-open",
+        before_import: lambda {
+          guam.update_columns(hero_media_id: nil)
+          stop.update_columns(media_id: nil)
+          initiative.update_columns(media_id: nil)
+          SiteSetting.current.update_columns(hero_then_media_id: nil)
+        }
+      )
+      data = bundle["data"]
+      expect(data["branches"].find { |b| b["slug"] == guam.slug }["hero_media_object_key"]).to be_nil
+      expect(data["history_milestones"].find { |m| m["era_slug"] == stop.era_slug }["media_object_key"]).to be_nil
+      expect(data["community_initiatives"].find { |i| i["slug"] == initiative.slug }["media_object_key"]).to be_nil
+      expect(data["site_settings"]["hero_then_media_object_key"]).to be_nil
+      reasons = bundle["flagged_unpromoted_media"].filter_map { |f| f["open_corporate_refusal_reasons"] }
+      expect(reasons.size).to be >= 4
+      expect(reasons).to all(include("cannot depict alcohol or tobacco"))
+      expect(result[:counts]["site_settings"]).to eq(1)
+    end
+  end
+
   it "refuses importing a bundle that injects non-evergreen tables" do
     bad_bundle = {
       "schema_version" => described_class::SCHEMA_VERSION,

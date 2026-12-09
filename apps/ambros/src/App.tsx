@@ -58,14 +58,12 @@ export interface AmbrosAppRoutesProps {
 }
 
 function BrandSlugOrDivisionRoute({
-  siteSettings,
   apiBaseUrl,
   skipRemoteFetch,
   initialBrandCategories,
   initialBrands,
   initialBrandDetail,
 }: {
-  siteSettings: PublicSiteSettings;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialBrandCategories?: PublicBrandCategory[];
@@ -78,7 +76,6 @@ function BrandSlugOrDivisionRoute({
   if (normalized === "tobacco") {
     return (
       <TobaccoDivisionPage
-        siteSettings={siteSettings}
         apiBaseUrl={apiBaseUrl}
         skipRemoteFetch={skipRemoteFetch}
         initialManufacturers={initialBrands}
@@ -89,7 +86,6 @@ function BrandSlugOrDivisionRoute({
   if (isBrandDivisionSlug(normalized)) {
     return (
       <BrandsDirectoryPage
-        siteSettings={siteSettings}
         fixedCategory={normalized}
         apiBaseUrl={apiBaseUrl}
         skipRemoteFetch={skipRemoteFetch}
@@ -101,7 +97,6 @@ function BrandSlugOrDivisionRoute({
 
   return (
     <BrandDetailPage
-      siteSettings={siteSettings}
       slugOverride={normalized}
       apiBaseUrl={apiBaseUrl}
       skipRemoteFetch={skipRemoteFetch}
@@ -224,7 +219,6 @@ export function AmbrosAppRoutes({
           path="/events/:slug"
           element={
             <EventDetailPage
-              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialEventDetail={initialEventDetail}
@@ -249,7 +243,6 @@ export function AmbrosAppRoutes({
           path="/brands"
           element={
             <BrandsDirectoryPage
-              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialCategories={initialBrandCategories}
@@ -261,7 +254,6 @@ export function AmbrosAppRoutes({
           path="/brands/tobacco"
           element={
             <TobaccoDivisionPage
-              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialManufacturers={initialBrands}
@@ -272,7 +264,6 @@ export function AmbrosAppRoutes({
           path="/brands/:slugOrCategory"
           element={
             <BrandSlugOrDivisionRoute
-              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialBrandCategories={initialBrandCategories}
@@ -295,7 +286,6 @@ export function AmbrosAppRoutes({
           path="/oceania/:slug"
           element={
             <BranchHubPage
-              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialBranch={initialBranch}

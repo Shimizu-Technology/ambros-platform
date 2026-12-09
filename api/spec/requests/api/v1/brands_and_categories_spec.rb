@@ -371,6 +371,24 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       expect(Brand.find(na_id).age_gate_21).to be(true)
     end
 
+    it "moves a pre-existing open non-regulated brand into wine and keeps the data-only flag true" do
+      open_snack = Brand.create!(
+        brand_category: snacks_cat,
+        slug: "open-snack-into-wine",
+        name: "Open Snack Into Wine",
+        age_gate_21: false
+      )
+      expect(open_snack.reload.age_gate_21).to be(false)
+
+      patch "/api/v1/admin/brands/#{open_snack.id}",
+            params: { brand: { brand_category_id: wine_cat.id } },
+            headers: marketing_headers,
+            as: :json
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("brand", "category_slug")).to eq("wine")
+      expect(open_snack.reload.age_gate_21).to be(true)
+    end
+
     it "rejects all 7 reserved division slugs on brands.slug (422)" do
       BrandCategory::SLUGS.each do |reserved_slug|
         post "/api/v1/admin/brands",

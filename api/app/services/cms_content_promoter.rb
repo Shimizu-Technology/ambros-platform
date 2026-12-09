@@ -55,47 +55,53 @@ class CmsContentPromoter
     all_media = MediaAsset.order(:object_key, :id).to_a
     promoted_media = all_media.select(&:serveable_in_production?)
     promoted_media_by_id = promoted_media.index_by(&:id)
-    all_media_by_id = all_media.index_by(&:id)
 
-    branches_by_id = Branch.order(:sort_order, :id).index_by(&:id)
+    branches_by_id = Branch.includes(:crest_media, :hero_media).order(:sort_order, :id).index_by(&:id)
     markets_by_id = ServiceMarket.order(:sort_order, :id).index_by(&:id)
     categories_by_id = BrandCategory.order(:sort_order, :id).index_by(&:id)
     templates_by_id = ApplicationFormTemplate.order(:id).index_by(&:id)
 
-    resolve_promoted_media_key = lambda do |media_id, table:, record_key:, field:|
-      return nil if media_id.nil?
-
-      promoted = promoted_media_by_id[media_id]
-      return promoted.object_key if promoted
-
-      unpromoted = all_media_by_id[media_id]
-      if unpromoted
-        flagged_unpromoted_media << {
-          "table" => table,
-          "record_key" => record_key,
-          "field" => field,
-          "media_object_key" => unpromoted.object_key,
-          "license_status" => unpromoted.license_status,
-          "needs_supplier_clearance" => unpromoted.needs_supplier_clearance?
-        }
-      end
-      nil
-    end
-
-    resolve_open_page_media_key = lambda do |asset, record_key:, field:, table: "site_settings"|
-      return nil if asset.nil?
-      return asset.object_key if asset.open_page_safe?(mode: "production") && promoted_media_by_id.key?(asset.id)
-
+    # Every media slot exports through the same rule its model validates on import, so a
+    # bundle can never carry a photo the import would refuse (which would abort the whole
+    # promotion with RecordInvalid). A refused or unpromoted photo is exported as null and
+    # recorded in flagged_unpromoted_media with the reasons, never silently promoted.
+    flag_media = lambda do |asset, table:, record_key:, field:, reasons: {}|
       flagged_unpromoted_media << {
         "table" => table,
         "record_key" => record_key,
         "field" => field,
         "media_object_key" => asset.object_key,
         "license_status" => asset.license_status,
-        "needs_supplier_clearance" => asset.needs_supplier_clearance?,
-        "open_page_refusal_reasons" => asset.open_page_refusal_reasons
-      }
+        "needs_supplier_clearance" => asset.needs_supplier_clearance?
+      }.merge(reasons)
       nil
+    end
+
+    # Homepage-owned slots (crests, mosaic, door/team photos, milestone photos).
+    resolve_open_page_media_key = lambda do |asset, record_key:, field:, table: "site_settings"|
+      return nil if asset.nil?
+      return asset.object_key if asset.open_page_safe?(mode: "production") && promoted_media_by_id.key?(asset.id)
+
+      flag_media.call(asset, table: table, record_key: record_key, field: field,
+                             reasons: { "open_page_refusal_reasons" => asset.open_page_refusal_reasons })
+    end
+
+    # Other open-corporate slots (branch heroes, milestone media, community, then/now).
+    resolve_open_corporate_media_key = lambda do |asset, table:, record_key:, field:|
+      return nil if asset.nil?
+      return asset.object_key if asset.open_corporate_hero_eligible? && promoted_media_by_id.key?(asset.id)
+
+      flag_media.call(asset, table: table, record_key: record_key, field: field,
+                             reasons: { "open_corporate_refusal_reasons" => asset.open_corporate_refusal_reasons })
+    end
+
+    # Brand logo / hero: the brand-page rule (spec v8 §4.0 media split).
+    resolve_brand_page_media_key = lambda do |asset, brand:, field:|
+      return nil if asset.nil?
+      return asset.object_key if asset.brand_page_safe?(brand, mode: "production") && promoted_media_by_id.key?(asset.id)
+
+      flag_media.call(asset, table: "brands", record_key: brand.slug, field: field,
+                             reasons: { "brand_page_refusal_reasons" => asset.brand_page_refusal_reasons(brand) })
     end
 
     data = {}
@@ -134,8 +140,8 @@ class CmsContentPromoter
           field: "crest_media_id",
           table: "branches"
         ),
-        "hero_media_object_key" => resolve_promoted_media_key.call(
-          branch.hero_media_id,
+        "hero_media_object_key" => resolve_open_corporate_media_key.call(
+          branch.hero_media,
           table: "branches",
           record_key: branch.slug,
           field: "hero_media_id"
@@ -178,7 +184,7 @@ class CmsContentPromoter
       }
     end
 
-    brand_scope = Brand.order(:sort_order, :slug, :id)
+    brand_scope = Brand.includes(:brand_category, :logo_media_asset, :hero_media_asset).order(:sort_order, :slug, :id)
     brand_scope = brand_scope.where(is_sample: false) unless include_samples
 
     data["brands"] = brand_scope.map do |brand|
@@ -193,17 +199,11 @@ class CmsContentPromoter
         "tasting_notes" => brand.tasting_notes,
         "age_gate_21" => brand.age_gate_21?,
         "is_tobacco_corporate_only" => brand.is_tobacco_corporate_only?,
-        "logo_media_object_key" => resolve_promoted_media_key.call(
-          brand.logo_media_asset_id,
-          table: "brands",
-          record_key: brand.slug,
-          field: "logo_media_asset_id"
+        "logo_media_object_key" => resolve_brand_page_media_key.call(
+          brand.logo_media_asset, brand: brand, field: "logo_media_asset_id"
         ),
-        "hero_media_object_key" => resolve_promoted_media_key.call(
-          brand.hero_media_asset_id,
-          table: "brands",
-          record_key: brand.slug,
-          field: "hero_media_asset_id"
+        "hero_media_object_key" => resolve_brand_page_media_key.call(
+          brand.hero_media_asset, brand: brand, field: "hero_media_asset_id"
         ),
         "new_until" => brand.new_until&.iso8601,
         "territory_slugs" => Array(brand.territory_slugs),
@@ -216,15 +216,15 @@ class CmsContentPromoter
       }
     end
 
-    data["history_milestones"] = HistoryMilestone.order(:sort_order, :era_slug, :id).map do |milestone|
+    data["history_milestones"] = HistoryMilestone.includes(:media, :photo_media).order(:sort_order, :era_slug, :id).map do |milestone|
       {
         "era_slug" => milestone.era_slug,
         "year_label" => milestone.year_label,
         "stop_location" => milestone.stop_location,
         "title" => milestone.title,
         "body" => milestone.body,
-        "media_object_key" => resolve_promoted_media_key.call(
-          milestone.media_id,
+        "media_object_key" => resolve_open_corporate_media_key.call(
+          milestone.media,
           table: "history_milestones",
           record_key: milestone.era_slug,
           field: "media_id"
@@ -242,14 +242,14 @@ class CmsContentPromoter
       }
     end
 
-    data["community_initiatives"] = CommunityInitiative.order(:sort_order, :slug, :id).map do |initiative|
+    data["community_initiatives"] = CommunityInitiative.includes(:media).order(:sort_order, :slug, :id).map do |initiative|
       {
         "slug" => initiative.slug,
         "title" => initiative.title,
         "metric_highlight" => initiative.metric_highlight,
         "body" => initiative.body,
-        "media_object_key" => resolve_promoted_media_key.call(
-          initiative.media_id,
+        "media_object_key" => resolve_open_corporate_media_key.call(
+          initiative.media,
           table: "community_initiatives",
           record_key: initiative.slug,
           field: "media_id"
@@ -307,14 +307,14 @@ class CmsContentPromoter
           "hero_subheadline" => site_setting.hero_subheadline,
           "hero_then_label" => site_setting.hero_then_label,
           "hero_now_label" => site_setting.hero_now_label,
-          "hero_then_media_object_key" => resolve_promoted_media_key.call(
-            site_setting.hero_then_media_id,
+          "hero_then_media_object_key" => resolve_open_corporate_media_key.call(
+            site_setting.hero_then_media,
             table: "site_settings",
             record_key: "singleton",
             field: "hero_then_media_id"
           ),
-          "hero_now_media_object_key" => resolve_promoted_media_key.call(
-            site_setting.hero_now_media_id,
+          "hero_now_media_object_key" => resolve_open_corporate_media_key.call(
+            site_setting.hero_now_media,
             table: "site_settings",
             record_key: "singleton",
             field: "hero_now_media_id"

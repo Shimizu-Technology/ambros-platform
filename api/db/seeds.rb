@@ -239,7 +239,7 @@ unless PlatformMode.current == "production"
       starts_at: upcoming_base + 45.days,
       ends_at: upcoming_base + 45.days + 4.hours,
       venue: "Synthetic Hospitality Pavilion",
-      summary: "Synthetic 21+ gated event placeholder for local development and CI verification.",
+      summary: "Synthetic 21+ event placeholder for local development and CI verification.",
       rules_pdf_url: nil,
       partner_link_url: "https://media.shimizu-technology.com/events/synthetic-event-gated-01",
       source_kind: "curated",

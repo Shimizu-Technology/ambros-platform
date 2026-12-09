@@ -11,7 +11,6 @@ import {
   type PublicBrandItem,
 } from "../lib/brands";
 import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicServiceMarket } from "../lib/oceania";
-import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
@@ -31,8 +30,6 @@ function CardBadges({ isNew }: { isNew: boolean }) {
 }
 
 export interface BrandsDirectoryPageProps {
-  /** Kept for a uniform page signature; the directory needs no site copy since p1.17. */
-  siteSettings?: PublicSiteSettings;
   fixedCategory?: BrandDivisionSlug | null;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;

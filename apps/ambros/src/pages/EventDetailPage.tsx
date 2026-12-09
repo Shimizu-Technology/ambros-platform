@@ -7,12 +7,9 @@ import {
   type PublicEventDetailResponse,
 } from "../lib/communityEvents";
 import { applyDocumentOgMeta } from "../lib/ogMeta";
-import type { PublicSiteSettings } from "../lib/siteSettings";
 import { usePageTitle } from "../lib/pageTitle";
 
 export interface EventDetailPageProps {
-  /** Kept for a uniform page signature; the event page needs no site copy since p1.17. */
-  siteSettings?: PublicSiteSettings;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialEventDetail?: PublicEventDetailResponse | null;

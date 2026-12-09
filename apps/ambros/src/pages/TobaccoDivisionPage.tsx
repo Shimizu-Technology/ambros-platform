@@ -3,11 +3,8 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, ShieldAlert } from "lucide-react";
 import { TOBACCO_STATUTORY_NOTICE, fetchPublicBrands, type PublicBrandItem } from "../lib/brands";
 import { applyDocumentOgMeta } from "../lib/ogMeta";
-import type { PublicSiteSettings } from "../lib/siteSettings";
 
 export interface TobaccoDivisionPageProps {
-  /** Kept for a uniform page signature; the tobacco page needs no site copy since p1.17. */
-  siteSettings?: PublicSiteSettings;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialManufacturers?: PublicBrandItem[];

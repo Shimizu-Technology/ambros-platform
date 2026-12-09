@@ -9,15 +9,12 @@ import {
   type PublicBrandDetailResponse,
 } from "../lib/brands";
 import { applyDocumentOgMeta } from "../lib/ogMeta";
-import type { PublicSiteSettings } from "../lib/siteSettings";
 import { usePageTitle } from "../lib/pageTitle";
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
 
 export interface BrandDetailPageProps {
-  /** Kept for a uniform page signature; the detail page needs no site copy since p1.17. */
-  siteSettings?: PublicSiteSettings;
   slugOverride?: string;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;

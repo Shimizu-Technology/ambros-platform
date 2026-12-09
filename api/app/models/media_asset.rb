@@ -94,11 +94,21 @@ class MediaAsset < ApplicationRecord
     payload if payload && payload[:url].to_s.start_with?("https://")
   end
 
-  # Every other open-corporate slot (milestones, community, events, non-alcohol brand logos,
-  # then/now). Minors never show on an open page; supplier-clearance photos stay visible
-  # in preview only, as items on the pre-production sign-off list (spec §2 item 6).
+  # Every other open-corporate slot (milestones, community, events, branch heroes, then/now,
+  # and every OG image). Minors never show on an open page; supplier-clearance photos stay
+  # visible in preview only, as items on the pre-production sign-off list (spec §2 item 6).
+  def open_corporate_refusal_reasons
+    reasons = []
+    unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
+      reasons << "must use open_corporate or archival_corporate usage_scope"
+    end
+    reasons << "cannot depict alcohol or tobacco" if depicts_alcohol_or_tobacco?
+    reasons << "cannot show minors" if shows_minors?
+    reasons
+  end
+
   def open_corporate_hero_eligible?
-    OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope) && !depicts_alcohol_or_tobacco? && !shows_minors?
+    open_corporate_refusal_reasons.empty?
   end
 
   # Brand directory and brand detail slot rule (spec v8 §4.0 media split). The Ambros site
@@ -114,8 +124,10 @@ class MediaAsset < ApplicationRecord
   # - Every other brand keeps the open-corporate rule above.
   # - Minors never show; production additionally needs a cleared license.
   #
-  # The brand validation (admin writes and the seed loader), the attached-asset update
-  # guard below and every public brand payload (list, detail, OG) all use this one rule.
+  # The brand validation (admin writes, the seed loader and promotion imports), the
+  # attached-asset update guard below, the production promoter export and the public brand
+  # list and detail payloads all use this one rule. A brand's OG image does not: social
+  # unfurls travel beyond the brand pages, so it keeps the stricter open-corporate rule.
   BRAND_PAGE_ALCOHOL_SCOPES = %w[gated_alcohol].freeze
 
   def brand_page_refusal_reasons(brand)
@@ -256,8 +268,13 @@ class MediaAsset < ApplicationRecord
     errors.add(:depicts_alcohol_or_tobacco, "cannot be true for open_corporate media slots")
   end
 
+  # Blocks an update that would make an attached asset unsafe for a slot it already fills.
+  # Every attachment is checked (an asset can sit on an open slot and a brand at once), and
+  # a license downgrade gets one error naming the first slot found.
   def refuse_invalidating_attached_open_hero_slots
     return unless persisted?
+
+    license_slot_label = nil
 
     attached_to_hero = SiteSetting.where(hero_then_media_id: id)
                                   .or(SiteSetting.where(hero_now_media_id: id))
@@ -278,7 +295,7 @@ class MediaAsset < ApplicationRecord
         elsif attached_to_history
           "an open corporate history milestone"
         else
-          "an open community, event, or brand slot"
+          "an open community or event slot"
         end
 
       unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
@@ -289,30 +306,22 @@ class MediaAsset < ApplicationRecord
         errors.add(:depicts_alcohol_or_tobacco, "cannot be set to true while attached to #{slot_label}")
       end
 
-      unless serveable_in_current_mode?
-        errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to #{slot_label}")
-      end
-      return
+      license_slot_label = slot_label
     end
 
     attached_brands = Brand.includes(:brand_category)
                            .where("logo_media_asset_id = :id OR hero_media_asset_id = :id", id: id)
                            .to_a
-    if attached_brands.any?
-      attached_brands.each do |brand|
-        brand_page_refusal_reasons(brand).each do |reason|
-          errors.add(:base, "#{reason} while attached to the brand #{brand.slug}")
-        end
+    attached_brands.each do |brand|
+      brand_page_refusal_reasons(brand).each do |reason|
+        errors.add(:base, "#{reason} while attached to the brand #{brand.slug}")
       end
-      unless serveable_in_current_mode?
-        errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to a brand")
-      end
-      return
     end
+    license_slot_label ||= "a brand" if attached_brands.any?
+    license_slot_label ||= "a curated event" if CuratedEvent.where(media_id: id).exists?
 
-    attached_to_gated_content = CuratedEvent.where(media_id: id).exists?
-    return unless attached_to_gated_content && !serveable_in_current_mode?
+    return if license_slot_label.nil? || serveable_in_current_mode?
 
-    errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to a curated event or brand")
+    errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to #{license_slot_label}")
   end
 end

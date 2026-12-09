@@ -264,6 +264,18 @@ describe("BrandsView Staff Admin CRUD & Compliance", () => {
     expect(logoOptions()).toContain("Synthetic Lager Bottle (gated_alcohol)");
     expect(within(form).getByTestId("brand-media-rule").textContent).toContain("gated_alcohol");
 
+    // Picking alcohol imagery on beer, then moving to a non-alcohol division clears it;
+    // an open logo stays.
+    const logoSelect = within(form).getByLabelText("Logo Media Asset") as HTMLSelectElement;
+    const heroSelect = within(form).getByLabelText("Hero Media Asset") as HTMLSelectElement;
+    fireEvent.change(logoSelect, { target: { value: "51" } });
+    fireEvent.change(heroSelect, { target: { value: "50" } });
+    expect(logoSelect.value).toBe("51");
+    fireEvent.change(divisionSelect, { target: { value: "4" } });
+    expect((within(form).getByLabelText("Logo Media Asset") as HTMLSelectElement).value).toBe("");
+    expect((within(form).getByLabelText("Hero Media Asset") as HTMLSelectElement).value).toBe("50");
+    fireEvent.change(divisionSelect, { target: { value: "1" } });
+
     // Switching to Tobacco hides media pickers and displays statutory 21 CFR / 11 GCA Ch. 6 notice
     fireEvent.change(divisionSelect, { target: { value: "6" } });
 

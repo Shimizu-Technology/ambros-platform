@@ -59,6 +59,16 @@ const OPEN_MEDIA_SCOPES = new Set(["open_corporate", "archival_corporate"]);
 // on the brands directory and their detail page. The API enforces the same rule.
 const ALCOHOL_CATEGORY_SLUGS = new Set(["beer", "wine", "liquor"]);
 
+/** Mirrors MediaAsset#brand_page_refusal_reasons on the API (which has the final say). */
+function isBrandMediaEligible(asset: AdminMediaAsset, categorySlug: string | null | undefined) {
+  if (categorySlug === "tobacco") return false;
+  if (asset.shows_minors) return false;
+  if (ALCOHOL_CATEGORY_SLUGS.has(categorySlug ?? "") && asset.usage_scope === "gated_alcohol") {
+    return true;
+  }
+  return OPEN_MEDIA_SCOPES.has(asset.usage_scope) && !asset.depicts_alcohol_or_tobacco;
+}
+
 function readUrlState(): { tab: ActiveTab; category: string; q: string } {
   if (typeof window === "undefined") {
     return { tab: "brands", category: "", q: "" };
@@ -166,27 +176,32 @@ function BrandEditorForm({
   const isTobacco = selectedCategory?.slug === "tobacco";
   const isAlcohol = ALCOHOL_CATEGORY_SLUGS.has(selectedCategory?.slug ?? "");
 
-  // Mirrors MediaAsset#brand_page_refusal_reasons on the API (which has the final say).
-  const eligibleMediaAssets = useMemo(() => {
-    if (isTobacco) return [];
-    return mediaAssets.filter((asset) => {
-      if (asset.shows_minors) return false;
-      if (isAlcohol && asset.usage_scope === "gated_alcohol") return true;
-      return OPEN_MEDIA_SCOPES.has(asset.usage_scope) && !asset.depicts_alcohol_or_tobacco;
-    });
-  }, [mediaAssets, isTobacco, isAlcohol]);
+  const categorySlug = selectedCategory?.slug;
+  const eligibleMediaAssets = useMemo(
+    () => mediaAssets.filter((asset) => isBrandMediaEligible(asset, categorySlug)),
+    [mediaAssets, categorySlug],
+  );
 
   function handleCategoryChange(nextCategoryId: string) {
     const nextCat = categories.find((cat) => String(cat.id) === nextCategoryId) ?? null;
     const nextIsTobacco = nextCat?.slug === "tobacco";
+    // Clear a picked logo or hero the new division cannot use (for example gated_alcohol
+    // imagery when moving a beer brand to a non-alcohol division), so the picker never shows
+    // a value that is not in its list and the save is not refused.
+    const keepIfEligible = (assetId: string) => {
+      if (!assetId || nextIsTobacco) return "";
+      const asset = mediaAssets.find((item) => String(item.id) === assetId);
+      if (!asset) return assetId;
+      return isBrandMediaEligible(asset, nextCat?.slug) ? assetId : "";
+    };
 
     setForm((prev) => {
       return {
         ...prev,
         brand_category_id: nextCategoryId,
         is_tobacco_corporate_only: nextIsTobacco,
-        logo_media_asset_id: nextIsTobacco ? "" : prev.logo_media_asset_id,
-        hero_media_asset_id: nextIsTobacco ? "" : prev.hero_media_asset_id,
+        logo_media_asset_id: keepIfEligible(prev.logo_media_asset_id),
+        hero_media_asset_id: keepIfEligible(prev.hero_media_asset_id),
         summary: nextIsTobacco ? "" : prev.summary,
         tasting_notes: nextIsTobacco ? "" : prev.tasting_notes,
         external_url: nextIsTobacco ? "" : prev.external_url,

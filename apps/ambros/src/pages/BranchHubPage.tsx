@@ -32,7 +32,6 @@ import {
   type HoursRow,
   type PublicBranch,
 } from "../lib/oceania";
-import type { PublicSiteSettings } from "../lib/siteSettings";
 import { ArchivalMediaFrame, inferMediaFraming } from "../components/ArchivalMediaFrame";
 import { usePageTitle } from "../lib/pageTitle";
 import { ChipRow } from "../components/ChipRow";
@@ -47,8 +46,6 @@ const HUB_PLACE_LABELS: Record<string, string> = {
 };
 
 interface BranchHubPageProps {
-  /** Kept for a uniform page signature; the hub needs no site copy since p1.17. */
-  siteSettings?: PublicSiteSettings;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialBranch?: PublicBranch | null;
