@@ -70,13 +70,15 @@ RSpec.describe "Owner removal races" do
         wait_for_waiters(index + 1)
       end
     ensure
+      # Release the gate, then drain every started racer on every exit path, so fixture teardown
+      # never runs under a live request. The first failure (queueing, timeout or racer error) wins.
       gate.execute("SELECT pg_advisory_unlock(#{StaffAccessAdmin::LOCK_KEY})")
+      unfinished = threads.reject { |thread| thread.join(30) }
+      unfinished.each(&:kill)
     end
-    threads.map do |thread|
-      raise "racer did not finish within 30s (possible deadlock)" if thread.join(30).nil?
+    raise "#{unfinished.size} racer(s) did not finish within 30s (possible deadlock)" if unfinished.any?
 
-      thread.value
-    end
+    threads.map(&:value)
   end
 
   it "two Owners removing each other: one 200, one 403, one active Owner left" do

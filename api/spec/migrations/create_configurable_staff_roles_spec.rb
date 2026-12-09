@@ -57,7 +57,8 @@ RSpec.describe CreateConfigurableStaffRoles do
     legacy!(manager, "branch_manager", branch_id: branch.id)
     legacy!(pickup_all, "rewards_ops")
     legacy!(pickup_store, "rewards_ops", pickup_store_id: store.id)
-    legacy_count = value("SELECT COUNT(*) FROM staff_role_assignments").to_i
+    legacy_rows = rows("SELECT staff_user_id, role, branch_id, pickup_store_id FROM staff_role_assignments")
+                  .map { |user_id, role, branch_id, store_id| [ user_id.to_i, role, branch_id&.to_i, store_id&.to_i ] }
 
     migrate(described_class, :up)
     migrate(DropLegacyStaffAssignmentRole, :up)
@@ -85,9 +86,7 @@ RSpec.describe CreateConfigurableStaffRoles do
     migrate(described_class, :down)
     restored = rows("SELECT staff_user_id, role, branch_id, pickup_store_id FROM staff_role_assignments ORDER BY staff_user_id, role")
                .map { |user_id, role, branch_id, store_id| [ user_id.to_i, role, branch_id&.to_i, store_id&.to_i ] }
-    expect(restored.size).to eq(legacy_count)
-    expect(restored).to include([ marketing, "marketing", nil, nil ], [ manager, "branch_manager", branch.id, nil ],
-                                [ owner, "super_admin", nil, nil ], [ pickup_store, "rewards_ops", nil, store.id ])
+    expect(restored).to match_array(legacy_rows)
 
     migrate(described_class, :up)
     migrate(DropLegacyStaffAssignmentRole, :up)
@@ -110,5 +109,15 @@ RSpec.describe CreateConfigurableStaffRoles do
 
     migrate(DropLegacyStaffAssignmentRole, :down)
     expect { migrate(described_class, :down) }.to raise_error(ActiveRecord::IrreversibleMigration, /can't be expressed/)
+  end
+
+  it "refuses to roll back when an assigned built-in's permissions were edited" do
+    hr = StaffRoleDefaults.role!("hr")
+    user = StaffUser.create!(email: "mig-hr@example.test", full_name: "Synthetic HR")
+    user.staff_role_assignments.create!(staff_role: hr)
+    hr.staff_role_permissions.find_by!(permission_key: "careers.applications").destroy!
+
+    migrate(DropLegacyStaffAssignmentRole, :down)
+    expect { migrate(described_class, :down) }.to raise_error(ActiveRecord::IrreversibleMigration, /hr have edited permissions/)
   end
 end

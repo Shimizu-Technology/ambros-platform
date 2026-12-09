@@ -115,6 +115,7 @@ module Api
 
           invited = StaffUser.with_access
                              .where(clerk_user_id: nil)
+                             .where.not(id: StaffUser.invite_undelivered.select(:id))
                              .find_by(email: verified_token.email)
           return nil unless invited
           return invited if invited.deactivated?

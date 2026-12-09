@@ -16,7 +16,14 @@ class StaffUser < ApplicationRecord
   validates :clerk_user_id, uniqueness: true, allow_nil: true
   validates :clerk_invitation_id, uniqueness: true, allow_nil: true
 
+  # How long a new person's first Clerk invite may still be in flight (the client's open and
+  # read timeouts are 5s and 10s); during it, other Owner changes to that person are refused.
+  INVITE_DELIVERY_WINDOW = 2.minutes
+
   scope :active, -> { where(deactivated_at: nil) }
+  # Created by an Owner but no invite delivered yet: never bound at sign-in until delivery is
+  # recorded (spec §3a: a refused invite must not leave usable access behind).
+  scope :invite_undelivered, -> { where(clerk_user_id: nil, invited_at: nil).where.not(invited_by_staff_user_id: nil) }
   scope :deactivated, -> { where.not(deactivated_at: nil) }
   scope :with_access, -> { includes(ASSIGNMENT_INCLUDES) }
   # Spec §3a "active Owner": not deactivated, bound to a signed-in Clerk account (not a pending
@@ -31,6 +38,15 @@ class StaffUser < ApplicationRecord
 
   def active?
     deactivated_at.nil?
+  end
+
+  def invite_undelivered?
+    clerk_user_id.nil? && invited_at.nil? && invited_by_staff_user_id.present?
+  end
+
+  # The first invite may still be on its way to Clerk, and a refusal would remove this person.
+  def invite_in_flight?
+    invite_undelivered? && created_at > INVITE_DELIVERY_WINDOW.ago
   end
 
   def deactivated?

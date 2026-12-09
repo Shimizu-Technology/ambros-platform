@@ -11,6 +11,7 @@ module Api
           render json: {
             announcements: announcements.map { |announcement| serialize_admin_announcement(announcement) },
             branches: branches.map { |branch| serialize_branch_ref(branch) },
+            manageable_branches: manageable_branch_refs.ordered.map { |branch| serialize_branch_ref(branch) },
             can_manage_global: current_ability.manage_global_announcements?
           }
         end
@@ -192,6 +193,15 @@ module Api
 
         def scoped_branch_refs
           branch_ids = current_ability.branch_ids_for("ambros.announcements", :view)
+          return Branch.all if branch_ids.nil?
+
+          Branch.where(id: branch_ids)
+        end
+
+        # The write picker follows the `manage` scope, so someone who views everywhere but manages
+        # one branch is offered (and defaults to) the branch they can actually write to.
+        def manageable_branch_refs
+          branch_ids = current_ability.branch_ids_for("ambros.announcements", :manage)
           return Branch.all if branch_ids.nil?
 
           Branch.where(id: branch_ids)

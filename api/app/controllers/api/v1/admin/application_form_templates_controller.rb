@@ -11,6 +11,7 @@ module Api
           render json: {
             application_form_templates: templates.map { |t| serialize_template(t) },
             branches: branches.map { |b| serialize_branch_ref(b) },
+            manageable_branches: manageable_branch_refs.ordered.map { |branch| serialize_branch_ref(branch) },
             can_manage_global: current_ability.manage_global_application_templates?
           }
         end
@@ -168,6 +169,15 @@ module Api
 
         def scoped_branch_refs
           branch_ids = current_ability.branch_ids_for("careers.templates", :view)
+          return Branch.all if branch_ids.nil?
+
+          Branch.where(id: branch_ids)
+        end
+
+        # The write picker follows the `manage` scope, so someone who views everywhere but manages
+        # one branch is offered (and defaults to) the branch they can actually write to.
+        def manageable_branch_refs
+          branch_ids = current_ability.branch_ids_for("careers.templates", :manage)
           return Branch.all if branch_ids.nil?
 
           Branch.where(id: branch_ids)

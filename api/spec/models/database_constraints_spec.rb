@@ -83,7 +83,7 @@ RSpec.describe "PostgreSQL RBAC and immutability constraints", type: :model do
       expect { raw_sql!("INSERT INTO staff_roles (slug, name, built_in, is_owner, created_at, updated_at) VALUES ('owner-two', 'Owner two', TRUE, TRUE, NOW(), NOW())") }
         .to raise_error(ActiveRecord::RecordNotUnique, /index_staff_roles_single_owner/)
       expect { raw_sql!("INSERT INTO staff_roles (slug, name, built_in, is_owner, created_at, updated_at) VALUES ('fake-owner', 'Fake owner', FALSE, TRUE, NOW(), NOW())") }
-        .to raise_error(ActiveRecord::StatementInvalid, /staff_roles_owner_is_built_in|index_staff_roles_single_owner/)
+        .to raise_error(ActiveRecord::StatementInvalid, /staff_roles_owner_is_built_in/)
     end
 
     it "keeps slug, built_in and is_owner immutable" do
@@ -92,6 +92,8 @@ RSpec.describe "PostgreSQL RBAC and immutability constraints", type: :model do
       expect { raw_sql!("UPDATE staff_roles SET slug = 'renamed' WHERE id = ?", custom.id) }
         .to raise_error(ActiveRecord::StatementInvalid, /slug is immutable/)
       expect { raw_sql!("UPDATE staff_roles SET built_in = TRUE WHERE id = ?", custom.id) }
+        .to raise_error(ActiveRecord::StatementInvalid, /immutable/)
+      expect { raw_sql!("UPDATE staff_roles SET is_owner = FALSE WHERE id = ?", role_id("owner")) }
         .to raise_error(ActiveRecord::StatementInvalid, /immutable/)
     end
 

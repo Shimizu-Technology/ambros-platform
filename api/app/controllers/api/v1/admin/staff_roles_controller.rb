@@ -180,11 +180,12 @@ module Api
           hash.each_with_object({}) do |(key, level), out|
             key = key.to_s
             level = level.to_s.strip
-            next if level.empty? || level == "none"
-
+            # Every key is checked, even one set to "none", so a typo never silently clears a role.
             unless StaffPermissionCatalog.key?(key)
               raise StaffAccessAdmin::Invalid.new("unknown_permission", "#{key} is not a known permission.")
             end
+            next if level.empty? || level == "none"
+
             permission = StaffPermissionCatalog.fetch(key)
             unless permission.allows_level?(level)
               raise StaffAccessAdmin::Invalid.new(
@@ -207,7 +208,7 @@ module Api
 
         # "Copy of HR", then "Copy of HR (2)", so copying twice never collides on the name.
         def available_copy_name(source)
-          base = "Copy of #{source.name}"[0, 72]
+          base = "Copy of #{source.name}"[0, 72].strip
           taken = StaffRole.where("LOWER(name) LIKE ?", "#{StaffRole.sanitize_sql_like(base.downcase)}%").pluck(:name).map(&:downcase)
           return base unless taken.include?(base.downcase)
 
@@ -299,6 +300,7 @@ module Api
         end
 
         def optional_id(value)
+          raise StaffAccessAdmin::Invalid.new("assignment_scope_invalid", "Scope ids must be valid ids.") unless value.nil? || value.is_a?(String) || value.is_a?(Integer)
           return nil if value.blank?
           return value.to_i if value.to_s.match?(/\A[1-9]\d*\z/)
 

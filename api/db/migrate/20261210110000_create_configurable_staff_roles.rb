@@ -167,6 +167,15 @@ class CreateConfigurableStaffRoles < ActiveRecord::Migration[8.1]
             "#{unrepresentable} assignment(s) can't be expressed with the five legacy roles; remove them first."
     end
 
+    # A built-in whose permissions were edited no longer means its legacy role: rolling back
+    # would silently restore the legacy role's access (for example HR without applicants getting
+    # applicants back), so an assigned, edited built-in stops the rollback too.
+    edited = assigned_built_ins_with_edited_permissions
+    if edited.any?
+      raise ActiveRecord::IrreversibleMigration,
+            "Assigned built-in role(s) #{edited.join(', ')} have edited permissions; reset them to default first."
+    end
+
     execute "DROP TRIGGER IF EXISTS staff_role_assignments_owner_scope ON public.staff_role_assignments"
     execute "DROP FUNCTION IF EXISTS public.enforce_staff_owner_assignment_scope()"
     remove_check_constraint :staff_role_assignments, name: "staff_role_assignments_single_scope"
@@ -225,6 +234,20 @@ class CreateConfigurableStaffRoles < ActiveRecord::Migration[8.1]
   end
 
   private
+
+  def assigned_built_ins_with_edited_permissions
+    rows = select_rows(<<~SQL.squish)
+      SELECT r.slug, p.permission_key, p.level FROM public.staff_roles r
+      LEFT JOIN public.staff_role_permissions p ON p.staff_role_id = r.id
+      WHERE r.built_in AND NOT r.is_owner
+        AND EXISTS (SELECT 1 FROM public.staff_role_assignments a WHERE a.staff_role_id = r.id)
+    SQL
+    current = rows.group_by(&:first).transform_values { |list| list.filter_map { |_, key, level| [ key, level ] if key }.to_h }
+    current.filter_map do |slug, levels|
+      frozen = BUILT_IN_ROLES.find { |role| role[:slug] == slug }
+      slug if frozen.nil? || frozen[:permissions] != levels
+    end.sort
+  end
 
   def seed_built_in_roles
     BUILT_IN_ROLES.each do |role|

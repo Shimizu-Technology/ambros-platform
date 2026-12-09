@@ -7,7 +7,9 @@ require "rails_helper"
 # file was recorded on the five-role code before p2.09 changed anything; after the migration the
 # same matrix must hold for the migrated users.
 #
-# Re-record (only on purpose): RBAC_PARITY_RECORD=1 bundle exec rspec <this file>
+# The golden file is the legacy baseline and is never re-recorded on migrated code (recording
+# there would bake the intended homepage widening into the baseline). To re-record on purpose,
+# check out the five-role commit (44a7355) and run: RBAC_PARITY_RECORD=1 bundle exec rspec <this file>
 RSpec.describe "Admin RBAC request-matrix parity", type: :request do
   GOLDEN_PATH = Rails.root.join("spec/fixtures/rbac_parity/request_matrix.json")
 
@@ -336,6 +338,10 @@ RSpec.describe "Admin RBAC request-matrix parity", type: :request do
 
   if ENV["RBAC_PARITY_RECORD"] == "1"
     it "records the golden matrix" do
+      if ParityStaff::MIGRATED
+        raise "Refusing to record: the golden matrix is the legacy five-role baseline. Record it on 44a7355."
+      end
+
       matrix = PERSONAS.index_with { |persona| isolated { record_persona(persona) } }
       FileUtils.mkdir_p(GOLDEN_PATH.dirname)
       File.write(GOLDEN_PATH, JSON.pretty_generate(matrix) + "\n")

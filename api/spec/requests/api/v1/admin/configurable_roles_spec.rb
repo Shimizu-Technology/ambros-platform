@@ -90,6 +90,15 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       expect(response.parsed_body.dig("staff_role", "name")).to eq("Copy of Current Guam marketing (2)")
       expect(copy["permissions"]).to eq(source.permission_levels)
       expect(AuditLog.where(action: "staff_role.created").order(:id).last.metadata_json["copied_from_role_slug"]).to eq("current-guam-marketing")
+
+      # A long name cut mid-word at a space: the trimmed prefix is found again, so the next copy gets (2).
+      long_source = custom_role!("#{'A' * 63} B", { "inquiries" => "view" })
+      2.times do |i|
+        post "/api/v1/admin/staff_roles", params: { copy_from_role_id: long_source.id }.to_json, headers: json_headers(owner_headers)
+        expect(response).to have_http_status(:created), response.body
+        expected = "Copy of #{'A' * 63}"
+        expect(response.parsed_body.dig("staff_role", "name")).to eq(i.zero? ? expected : "#{expected} (2)")
+      end
     end
 
     it "edits a built-in under a row lock, audits the diff and staff affected, and resets it to default" do
@@ -165,6 +174,12 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       post "/api/v1/admin/staff_roles", params: { name: "Bad", permissions: { "made.up" => "view" } }.to_json, headers: json_headers(owner_headers)
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("unknown_permission")
+      # A typo set to "none" is refused too, instead of clearing every grant on the role.
+      patch "/api/v1/admin/staff_roles/#{read_only.id}", params: { permissions: { "ambros.homepag" => "none" } }.to_json,
+                                                         headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("unknown_permission")
+      expect(read_only.reload.permission_levels).not_to be_empty
 
       post "/api/v1/admin/staff_roles/#{custom.id}/reset", headers: owner_headers
       expect(response).to have_http_status(:unprocessable_content)
@@ -222,7 +237,22 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       expect(listed["status"]).to eq("deactivated")
       expect(listed["roles"].map { |r| r["role_slug"] }).to eq([ "hr" ])
 
-      post "/api/v1/admin/staff_users/#{person.id}/reactivate", headers: owner_headers
+      confirmed = [ { role_id: StaffRoleDefaults.role!("hr").id, branch_id: guam.id, pickup_store_id: nil } ]
+      post "/api/v1/admin/staff_users/#{person.id}/reactivate", params: {}.to_json, headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("expected_assignments_required")
+
+      # Another Owner widens the deactivated person's roles while this Owner's confirmation is open.
+      person.staff_role_assignments.create!(staff_role: StaffRoleDefaults.owner_role)
+      post "/api/v1/admin/staff_users/#{person.id}/reactivate", params: { expected_assignments: confirmed }.to_json,
+                                                                 headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("assignments_changed")
+      expect(person.reload.deactivated?).to be(true)
+      person.staff_role_assignments.joins(:staff_role).where(staff_roles: { is_owner: true }).destroy_all
+
+      post "/api/v1/admin/staff_users/#{person.id}/reactivate", params: { expected_assignments: confirmed }.to_json,
+                                                                 headers: json_headers(owner_headers)
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body.dig("staff_user", "active")).to be(true)
       audit = AuditLog.where(action: "staff.reactivated").order(:id).last
@@ -271,6 +301,45 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       expect(response).to have_http_status(:bad_gateway)
       expect(StaffUser.exists?(pending_person.id)).to be(true)
       expect(AuditLog.where(action: "staff.invite_failed").last.metadata_json).to eq("resend" => true, "staff_record_removed" => false)
+    end
+
+    it "never binds a sign-in to a person whose invite hasn't been delivered, and binds once it has" do
+      pending_person = StaffUser.create!(email: "in-flight@example.test", full_name: "In Flight", invited_by: owner)
+      pending_person.staff_role_assignments.create!(staff_role: StaffRoleDefaults.role!("hr"))
+      token = build_staff_jwt(sub: "user_in_flight", email: "in-flight@example.test", email_verified: true, mfa: true)
+
+      get "/api/v1/admin/me", headers: auth_headers(token)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("staff_not_invited")
+      expect(pending_person.reload.clerk_user_id).to be_nil
+
+      pending_person.record_invitation!(invited_by: owner, clerk_invitation_id: "inv_in_flight")
+      get "/api/v1/admin/me", headers: auth_headers(token)
+      expect(response).to have_http_status(:ok)
+      expect(pending_person.reload.clerk_user_id).to eq("user_in_flight")
+    end
+
+    it "refuses other Owner changes to a new person while their first invite is in flight" do
+      pending_person = StaffUser.create!(email: "in-flight-2@example.test", full_name: "In Flight", invited_by: owner)
+      pending_person.staff_role_assignments.create!(staff_role: StaffRoleDefaults.role!("read-only"))
+      expect(ClerkInvitationClient).not_to receive(:deliver!)
+
+      [
+        [ :patch, "/api/v1/admin/staff_users/#{pending_person.id}", { role_assignments: [ { role_slug: "owner" } ] } ],
+        [ :post, "/api/v1/admin/staff_users/#{pending_person.id}/deactivate", nil ],
+        [ :post, "/api/v1/admin/staff_users/#{pending_person.id}/resend_invite", nil ]
+      ].each do |method, path, body|
+        send(method, path, params: body&.to_json, headers: json_headers(owner_headers))
+        expect(response).to have_http_status(:unprocessable_content), "#{method} #{path}"
+        expect(response.parsed_body["code"]).to eq("invite_in_flight")
+      end
+      expect(pending_person.reload.staff_role_assignments.map { |a| a.staff_role.slug }).to eq([ "read-only" ])
+
+      # Past the delivery window the invite is a failed one the Owner can fix and resend.
+      pending_person.update_columns(created_at: (StaffUser::INVITE_DELIVERY_WINDOW + 1.minute).ago)
+      patch "/api/v1/admin/staff_users/#{pending_person.id}", params: { role_assignments: [ { role_slug: "hr" } ] }.to_json,
+                                                              headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:ok)
     end
 
     it "re-checks the acting Owner inside the lock before refusing a resend to a deactivated person" do
@@ -352,7 +421,75 @@ RSpec.describe "Admin configurable staff roles", type: :request do
     end
   end
 
+  describe "write pickers follow the manage scope" do
+    it "offers only branches the person can manage for announcements and application templates" do
+      person = staff_with_roles!("read-only", [ "island-manager", { branch: saipan } ], [ "hr", { branch: saipan } ])
+      headers = staff_headers(person)
+
+      get "/api/v1/admin/announcements", headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["branches"].map { |b| b["id"] }).to include(guam.id, saipan.id)
+      expect(response.parsed_body["manageable_branches"].map { |b| b["id"] }).to eq([ saipan.id ])
+      expect(response.parsed_body["can_manage_global"]).to be(false)
+
+      get "/api/v1/admin/application_form_templates", headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["branches"].map { |b| b["id"] }).to include(guam.id, saipan.id)
+      expect(response.parsed_body["manageable_branches"].map { |b| b["id"] }).to eq([ saipan.id ])
+    end
+  end
+
+  describe "application templates re-check permission under the row lock" do
+    let(:saipan_hr) { staff_with_roles!([ "hr", { branch: saipan } ]) }
+    let!(:template) do
+      ApplicationFormTemplate.create!(
+        branch: saipan, slug: "lock-recheck-template", name: "Saipan Lock Template",
+        fields_json: [ { "key" => "ready", "label" => "Ready?", "field_type" => "yes_no", "required" => true } ],
+        active: true
+      )
+    end
+
+    # Another request moves the template to Guam between the first lookup and lock!.
+    def move_to_guam_while_waiting_for_lock
+      allow_any_instance_of(ApplicationFormTemplate).to receive(:lock!).and_wrap_original do |original, *args|
+        ApplicationFormTemplate.where(id: template.id).update_all(branch_id: guam.id)
+        original.call(*args)
+      end
+    end
+
+    it "refuses an edit or delete once the locked row is outside the person's scope" do
+      move_to_guam_while_waiting_for_lock
+      patch "/api/v1/admin/application_form_templates/#{template.id}", params: { name: "Hijacked" }.to_json,
+                                                                         headers: json_headers(staff_headers(saipan_hr))
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("template_scope_forbidden")
+      expect(template.reload.name).to eq("Saipan Lock Template")
+
+      delete "/api/v1/admin/application_form_templates/#{template.id}", headers: staff_headers(saipan_hr)
+      expect(response).to have_http_status(:forbidden)
+      expect(ApplicationFormTemplate.exists?(template.id)).to be(true)
+    end
+
+    it "still edits and deletes when the locked row stays in scope" do
+      patch "/api/v1/admin/application_form_templates/#{template.id}", params: { name: "Renamed" }.to_json,
+                                                                         headers: json_headers(staff_headers(saipan_hr))
+      expect(response).to have_http_status(:ok)
+      expect(template.reload.name).to eq("Renamed")
+
+      delete "/api/v1/admin/application_form_templates/#{template.id}", headers: staff_headers(saipan_hr)
+      expect(response).to have_http_status(:ok)
+      expect(ApplicationFormTemplate.exists?(template.id)).to be(false)
+    end
+  end
+
   describe "Preview as role" do
+    it "refuses an array scope id instead of treating it as Everything" do
+      role = StaffRoleDefaults.role!("island-manager")
+      get "/api/v1/admin/staff_roles/#{role.id}/preview?branch_id[]=", headers: owner_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("assignment_scope_invalid")
+    end
+
     it "refuses a branch or store that doesn't exist with 422" do
       role = StaffRoleDefaults.role!("island-manager")
       [ { branch_id: Branch.maximum(:id) + 1 }, { pickup_store_id: PickupStore.maximum(:id) + 1 } ].each do |scope|

@@ -79,6 +79,7 @@ module Api
 
           StaffAccessAdmin.as_owner(current_staff_user.id) do |actor|
             target = StaffUser.with_access.lock.find(@staff_user.id)
+            refuse_invite_in_flight!(target)
             StaffAccessAdmin.refuse_self!(actor, target, "change the roles on") if changing_assignments
             inputs = changing_assignments ? StaffAccessAdmin.parse_assignments(params[:role_assignments]) : nil
 
@@ -124,6 +125,7 @@ module Api
           StaffAccessAdmin.as_owner(current_staff_user.id) do |owner|
             actor = owner
             target = StaffUser.with_access.lock.find(@staff_user.id)
+            refuse_invite_in_flight!(target)
             if target.deactivated?
               raise StaffAccessAdmin::Invalid.new("staff_deactivated", "Cannot resend an invite to a deactivated staff account.")
             end
@@ -154,6 +156,7 @@ module Api
         def deactivate
           StaffAccessAdmin.as_owner(current_staff_user.id) do |actor|
             target = StaffUser.with_access.lock.find(@staff_user.id)
+            refuse_invite_in_flight!(target)
             StaffAccessAdmin.refuse_self!(actor, target, "deactivate")
             next if target.deactivated?
 
@@ -171,12 +174,20 @@ module Api
           render json: { staff_user: serialize_staff_user(reloaded(@staff_user), include_access: true) }
         end
 
-        # The admin shows the assignments that will come back before the Owner confirms; the
-        # audit row records exactly which ones were restored.
+        # The admin shows the assignments that will come back and sends them as
+        # `expected_assignments`; if another Owner changed them since, nothing is reactivated
+        # (422 assignments_changed) and the Owner confirms again. The audit records what returned.
         def reactivate
+          expected = expected_assignment_keys
           StaffAccessAdmin.as_owner(current_staff_user.id) do |actor|
             target = StaffUser.with_access.lock.find(@staff_user.id)
             next unless target.deactivated?
+
+            current = target.staff_role_assignments.map { |a| [ a.staff_role_id, a.branch_id, a.pickup_store_id ] }
+                            .sort_by { |ids| ids.map(&:to_i) }
+            unless current == expected
+              raise StaffAccessAdmin::Invalid.new("assignments_changed", "This person's roles changed since you opened them. Review them and confirm again.")
+            end
 
             target.update!(deactivated_at: nil)
             AuditLog.record!(
@@ -193,6 +204,14 @@ module Api
         end
 
         private
+
+        # A new person's first invite is still on its way to Clerk; if Clerk refuses it, that
+        # request removes the person, so no other change may land on them meanwhile.
+        def refuse_invite_in_flight!(target)
+          return unless target.invite_in_flight?
+
+          raise StaffAccessAdmin::Invalid.new("invite_in_flight", "This person's invite is still being sent. Try again in a minute.")
+        end
 
         def set_staff_user
           @staff_user = StaffUser.with_access.find(params[:id])
@@ -226,6 +245,24 @@ module Api
               request_id: request.request_id
             )
           end
+        end
+
+        def expected_assignment_keys
+          raw = params[:expected_assignments]
+          unless raw.is_a?(Array)
+            raise StaffAccessAdmin::Invalid.new("expected_assignments_required", "Confirm the roles that will come back.")
+          end
+
+          raw.map do |entry|
+            entry = entry.respond_to?(:to_unsafe_h) ? entry.to_unsafe_h : entry.to_h
+            entry = entry.with_indifferent_access
+            ids = [ entry[:role_id], entry[:branch_id], entry[:pickup_store_id] ].map { |v| v.nil? ? nil : StaffAbility.strict_id(v) }
+            if ids.first.nil? || [ entry[:branch_id], entry[:pickup_store_id] ].zip(ids.drop(1)).any? { |raw_id, id| !raw_id.nil? && id.nil? }
+              raise StaffAccessAdmin::Invalid.new("expected_assignments_invalid", "Each confirmed role needs a valid role id and scope.")
+            end
+
+            ids
+          end.sort_by { |ids| ids.map(&:to_i) }
         end
 
         def reloaded(staff_user)
