@@ -152,13 +152,15 @@ export function BranchesAnnouncementsView({
         const resolvedOptions: BranchRef[] =
           writeBranches && writeBranches.length > 0
             ? writeBranches
-            : branchesRes.branches.map((b) => ({
-                id: b.id,
-                slug: b.slug,
-                name: b.name,
-                territory_code: b.territory_code,
-                timezone: b.timezone,
-              }));
+            : branchesRes.branches
+                .filter((b) => canForBranch(me, "ambros.announcements", "manage", b.id))
+                .map((b) => ({
+                  id: b.id,
+                  slug: b.slug,
+                  name: b.name,
+                  territory_code: b.territory_code,
+                  timezone: b.timezone,
+                }));
         setBranchOptions(resolvedOptions);
 
         const initialBranch = branchesRes.branches[0] ?? null;
@@ -207,7 +209,7 @@ export function BranchesAnnouncementsView({
     } finally {
       setLoading(false);
     }
-  }, [api, canManageBranches, canViewAnnouncements, hydrateBranchForm]);
+  }, [api, canManageBranches, canViewAnnouncements, hydrateBranchForm, me]);
 
   useEffect(() => {
     void loadData();
@@ -779,7 +781,7 @@ export function BranchesAnnouncementsView({
           )}
 
           {/* Create / Edit Announcement Form (needs ambros.announcements: manage) */}
-          {canManageAnnouncements && (
+          {canManageAnnouncements && !announcementsLoadError && (
             <form
               onSubmit={(e) => void handleSaveAnnouncement(e)}
               className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 sm:p-5 space-y-4"

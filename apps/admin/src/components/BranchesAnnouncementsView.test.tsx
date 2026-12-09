@@ -114,6 +114,33 @@ describe("BranchesAnnouncementsView announcements permission", () => {
     expect(screen.getByTestId("announcements-load-error").textContent).toContain(
       "You don't have access to announcements.",
     );
+    // With the announcements list unavailable, the form isn't offered at all, so it can never
+    // fall back to a branch the person can only view.
+    expect(screen.queryByRole("button", { name: /Publish Announcement/ })).toBeNull();
+  });
+
+  it("offers no announcement form after a failed load, even with mixed announcement scopes", async () => {
+    const api = buildMockApi({
+      listBranches: vi.fn().mockResolvedValue({
+        branches: [GUAM_BRANCH, { ...GUAM_BRANCH, id: 2, slug: "saipan", name: "Saipan Branch" }],
+        can_manage_all_branches: false,
+      }),
+      listAnnouncements: vi.fn().mockRejectedValue(new Error("offline")),
+    });
+    render(
+      <BranchesAnnouncementsView
+        api={api}
+        me={buildMe({
+          "ambros.branches": { view: EVERYWHERE, manage: branchScope(1) },
+          "ambros.announcements": { view: EVERYWHERE, manage: branchScope(2) },
+        })}
+      />,
+    );
+
+    await screen.findByTestId("announcements-load-error");
+    expect(screen.getByLabelText("Branch Display Name")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Publish Announcement/ })).toBeNull();
+    expect(screen.queryByTestId("locked-announcement-scope")).toBeNull();
   });
 
   it("shows announcements read-only and the branch editor disabled to someone who can only view", async () => {
