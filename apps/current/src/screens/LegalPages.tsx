@@ -57,8 +57,9 @@ export function TermsPage() {
       <h2>Rewards and pickup</h2>
       <p>
         Merch is picked up at one of our partner stores with a photo ID that matches your account.
-        Staff check your ID before handing anything over. Pickups not collected within 14 days go
-        back to inventory.
+        Staff check your ID before handing anything over. A pickup is held for 7 days after its
+        pickup window. If it expires, or you cancel it, the item goes back to inventory and your
+        points are refunded.
       </p>
       <h2>Drops and raffles</h2>
       <p>

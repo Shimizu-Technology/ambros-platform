@@ -3,14 +3,14 @@
  * (`source: "demo"`); the ticket that ships each API replaces only its factory here:
  *   EventsClient     → p2.02 (GET /api/v1/current/events)
  *   PromotionsClient → p2.03 (featured drop, promotions, past drops, Notify me interest)
- *   ScanClient       → p2.05 (QR claim, POST /api/v1/rewards/claims)
+ *   ScanClient       → p2.05 (QR claim, POST /api/v1/rewards/claims), in data/claims.ts
  *   CatalogClient + PickupClient → p2.06 (catalog, stores, redemptions)
  * Screens only see these interfaces, so swapping a factory changes no UI.
  */
+import { createScanClient, type ScanClient } from "./claims";
 import { buildDemoFixtures, PICKUP_WINDOWS } from "./fixtures";
 import type {
   Catalog,
-  ClaimResult,
   CurrentEvent,
   DataSource,
   PickupStore,
@@ -33,11 +33,6 @@ export interface PromotionsClient {
 export interface CatalogClient {
   readonly source: DataSource;
   getCatalog(): Promise<Catalog>;
-}
-
-export interface ScanClient {
-  readonly source: DataSource;
-  claim(code: string): Promise<ClaimResult>;
 }
 
 export interface PickupBooking {
@@ -72,16 +67,8 @@ export function randomCode(length: number, random: () => number = Math.random): 
   return out;
 }
 
-/** A 12-pack code is 9 letters and numbers, shown as K7Q-2MX-4PD. */
-export const normalizeClaimCode = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-export const demoClaimCode = () => {
-  const c = randomCode(9);
-  return `${c.slice(0, 3)}-${c.slice(3, 6)}-${c.slice(6)}`;
-};
-
 export function createFixtureClients(now: number = Date.now()): DataClients {
   const fx = buildDemoFixtures(now);
-  const usedCodes = new Set<string>();
   const resolve = <T>(value: T) => Promise.resolve(structuredClone(value));
 
   return {
@@ -93,16 +80,7 @@ export function createFixtureClients(now: number = Date.now()): DataClients {
         Promise.resolve({ status: wanted ? ("recorded" as const) : ("removed" as const) }),
     },
     catalog: { source: "demo", getCatalog: () => resolve(fx.catalog) },
-    scan: {
-      source: "demo",
-      async claim(raw) {
-        const code = normalizeClaimCode(raw);
-        if (code.length !== 9) return { ok: false, reason: "format", code: raw };
-        if (usedCodes.has(code)) return { ok: false, reason: "used", code: raw };
-        usedCodes.add(code);
-        return { ok: true, points: 10, code: raw };
-      },
-    },
+    scan: createScanClient(),
     pickup: {
       source: "demo",
       listStores: () => resolve(fx.stores),

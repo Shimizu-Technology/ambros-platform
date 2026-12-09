@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /**
  * apps/current build gate (p2.01, spec v9 §4.0b). Current Guam has no site-wide age gate:
@@ -75,48 +75,53 @@ export function verifyCurrentNoGate(dir) {
   return { errors, html: htmlFiles.length, js: jsFiles.length };
 }
 
-const failures = [];
+function main() {
+  const failures = [];
 
-const result = verifyCurrentNoGate(distDir);
-failures.push(...result.errors.map((e) => `apps/current/dist: ${e}`));
+  const result = verifyCurrentNoGate(distDir);
+  failures.push(...result.errors.map((e) => `apps/current/dist: ${e}`));
 
-const pkg = JSON.parse(fs.readFileSync(path.join(appDir, "package.json"), "utf8"));
-const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-if (deps["@ambros/age-gate"])
-  failures.push("apps/current/package.json still depends on @ambros/age-gate");
+  const pkg = JSON.parse(fs.readFileSync(path.join(appDir, "package.json"), "utf8"));
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  if (deps["@ambros/age-gate"])
+    failures.push("apps/current/package.json still depends on @ambros/age-gate");
 
-// Self-checks: a build with a gate overlay, an inert #app or a gate cookie in the bundle must fail.
-if (fs.existsSync(distDir)) {
-  const tampers = [
-    ["index.html", (s) => s.replace("<body>", '<body><div id="age-gate"></div>')],
-    ["index.html", (s) => s.replace('<div id="app">', '<div id="app" inert>')],
-  ];
-  const js = walk(distDir, (f) => f.endsWith(".js"))[0];
-  if (js)
-    tampers.push([path.relative(distDir, js), (s) => `${s}\ndocument.cookie="cg_age=v1.ok";`]);
-  for (const [file, mutate] of tampers) {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "current-no-gate-"));
-    try {
-      fs.cpSync(distDir, tmp, { recursive: true });
-      const target = path.join(tmp, file);
-      fs.writeFileSync(target, mutate(fs.readFileSync(target, "utf8")), "utf8");
-      if (verifyCurrentNoGate(tmp).errors.length === 0) {
-        failures.push(
-          `Self-check failed: a tampered ${file} with gate markup passed verification.`,
-        );
+  // Self-checks: a build with a gate overlay, an inert #app or a gate cookie in the bundle must fail.
+  if (fs.existsSync(distDir)) {
+    const tampers = [
+      ["index.html", (s) => s.replace("<body>", '<body><div id="age-gate"></div>')],
+      ["index.html", (s) => s.replace('<div id="app">', '<div id="app" inert>')],
+    ];
+    const js = walk(distDir, (f) => f.endsWith(".js"))[0];
+    if (js)
+      tampers.push([path.relative(distDir, js), (s) => `${s}\ndocument.cookie="cg_age=v1.ok";`]);
+    for (const [file, mutate] of tampers) {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "current-no-gate-"));
+      try {
+        fs.cpSync(distDir, tmp, { recursive: true });
+        const target = path.join(tmp, file);
+        fs.writeFileSync(target, mutate(fs.readFileSync(target, "utf8")), "utf8");
+        if (verifyCurrentNoGate(tmp).errors.length === 0) {
+          failures.push(
+            `Self-check failed: a tampered ${file} with gate markup passed verification.`,
+          );
+        }
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
       }
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
     }
   }
+
+  if (failures.length > 0) {
+    console.error("Current Guam no-gate verification failed:");
+    for (const failure of failures) console.error(`  - ${failure}`);
+    process.exit(1);
+  }
+
+  console.log(
+    `Current Guam no-gate verification passed: ${result.html} HTML and ${result.js} JS files carry no age gate (spec v9 §4.0b).`,
+  );
 }
 
-if (failures.length > 0) {
-  console.error("Current Guam no-gate verification failed:");
-  for (const failure of failures) console.error(`  - ${failure}`);
-  process.exit(1);
-}
-
-console.log(
-  `Current Guam no-gate verification passed: ${result.html} HTML and ${result.js} JS files carry no age gate (spec v9 §4.0b).`,
-);
+// Run only as a script, so other checks can import verifyCurrentNoGate.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

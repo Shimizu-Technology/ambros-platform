@@ -4,10 +4,10 @@ import type { CurrentEvent } from "../data/types";
 import { eventWhere } from "../lib/events";
 import { dayLong, guamDay, weekdayShort } from "../lib/time";
 
-/** One marker per row: Drop, else 21+, else Free. */
+/** One marker per row. 21+ always wins, so an alcohol event never hides its age marker. */
 export function EventMarker({ event }: { event: CurrentEvent }) {
-  if (event.isDrop) return <span className="mk mk-drop">Drop</span>;
   if (event.adultOnly) return <span className="mk">21+</span>;
+  if (event.isDrop) return <span className="mk mk-drop">Drop</span>;
   if (event.isFree) return <span className="mk mk-free">Free</span>;
   return null;
 }

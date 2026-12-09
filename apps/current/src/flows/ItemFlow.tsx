@@ -16,6 +16,9 @@ import { JoinFlow } from "./JoinFlow";
 
 type Step = "detail" | "store" | "time" | "review" | "done" | "raffle-done";
 const SIZES = ["S", "M", "L", "XL", "2XL"];
+/** Spec §3: a pickup is held 7 days past its window; expiry or cancel refunds the points. */
+const PICKUP_HOLD =
+  "We hold it for 7 days after your pickup window. If it expires or you cancel, your points come back.";
 
 function Steps({ n }: { n: number }) {
   return (
@@ -56,6 +59,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   const [windowId, setWindowId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   if (!item) {
     return (
@@ -81,41 +85,55 @@ export function ItemFlow({ itemId }: { itemId: string }) {
 
   async function redeem() {
     if (!app.isMember) return openJoin();
-    if (app.points < cost) return;
-    if (raffle) {
-      setBusy(true);
+    if (app.points < cost || busy) return;
+    if (!raffle) {
+      setStep("store");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
       const res = await app.clients.pickup.enterRaffle(item!.id, qty);
       app.addEntries(item!.id, qty);
       app.addPoints(-cost);
       setCode(res.confirmationCode);
-      setBusy(false);
       setStep("raffle-done");
-    } else setStep("store");
+    } catch {
+      setError("We couldn’t enter you in the draw. Your points weren’t used. Try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function confirm() {
-    if (!store || !day || !windowId) return;
+    if (!store || !day || !windowId || busy) return;
+    setError("");
     setBusy(true);
-    const res = await app.clients.pickup.bookPickup({
-      itemId: item!.id,
-      storeId: store.id,
-      day,
-      windowId,
-      size,
-    });
-    const d = pickupDays(store, now).find((x) => x.iso === day);
-    app.addOrder({
-      code: res.confirmationCode,
-      item: item!,
-      size,
-      storeName: store.name,
-      dayLabel: d ? `${d.dow} ${d.label}` : day,
-      windowLabel: windows.find((w) => w.id === windowId)?.label ?? "",
-    });
-    app.addPoints(-item!.points);
-    setCode(res.confirmationCode);
-    setBusy(false);
-    setStep("done");
+    try {
+      const res = await app.clients.pickup.bookPickup({
+        itemId: item!.id,
+        storeId: store.id,
+        day,
+        windowId,
+        size,
+      });
+      const d = pickupDays(store, now).find((x) => x.iso === day);
+      app.addOrder({
+        code: res.confirmationCode,
+        item: item!,
+        size,
+        storeName: store.name,
+        dayLabel: d ? `${d.dow} ${d.label}` : day,
+        windowLabel: windows.find((w) => w.id === windowId)?.label ?? "",
+      });
+      app.addPoints(-item!.points);
+      setCode(res.confirmationCode);
+      setStep("done");
+    } catch {
+      setError("We couldn’t book that pickup. Your points weren’t used. Try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   const toggleNotify = () => {
@@ -134,8 +152,12 @@ export function ItemFlow({ itemId }: { itemId: string }) {
       return;
     }
     const on = !app.notified.has(drop.id);
-    app.setNotified(drop.id, on);
-    void app.clients.promotions.requestDropNotify(drop.id, on);
+    const dropId = drop.id;
+    app.setNotified(dropId, on);
+    app.clients.promotions.requestDropNotify(dropId, on).catch(() => {
+      app.setNotified(dropId, !on);
+      setError("We couldn’t save that. Try again.");
+    });
   };
 
   if (step === "detail") {
@@ -153,7 +175,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             onClick={toggleNotify}
             aria-pressed={on}
           >
-            {on ? <IconCheck /> : <IconBell />} {on ? "On the list" : "Notify me"}
+            {on ? <IconCheck /> : <IconBell />} {on ? "Interest saved" : "Notify me"}
           </button>
         </>
       );
@@ -223,7 +245,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         ? `One raffle entry. You’re not buying the item. Enter as many times as you like; winners are drawn ${drawWhen} (demo date) and announced on @currentguam.`
         : isLead && drop
           ? `Red camo, double canopy, made for Guam beaches. ${live ? `${drop.stockLeft} of ${drop.stockTotal} left.` : `Goes live ${dropWhenLong(Date.parse(drop.startsAt))}.`} Pick it up at one of 7 stores with a photo ID that matches your account.`
-          : "Pick it up at one of 7 stores. Bring a photo ID that matches your account. You have 14 days to pick up.";
+          : `Pick it up at one of 7 stores with a photo ID that matches your account. ${PICKUP_HOLD}`;
     return (
       <div data-testid="item-detail">
         <div className={`p-mat${item.image.framed ? " fr" : ""}`}>
@@ -250,7 +272,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         {item.hasSizes ? (
           <>
             <p className="lbl">Size</p>
-            <div className="sizes" role="group" aria-label="Size">
+            <ChipRow label="Size" className="sizes" activeKey={size}>
               {SIZES.map((s) => (
                 <button
                   key={s}
@@ -262,7 +284,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
                   {s}
                 </button>
               ))}
-            </div>
+            </ChipRow>
           </>
         ) : null}
         {raffle && app.isMember ? (
@@ -290,6 +312,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           </>
         ) : null}
         <div className="spacer" />
+        <p className="msg pad" role="alert">
+          {error}
+        </p>
         <div className="pfoot">{footer}</div>
       </div>
     );
@@ -430,9 +455,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             <dd>{app.points - item.points} pts</dd>
           </div>
         </dl>
-        <p className="fine pad">
-          Bring a photo ID that matches your account. Missed pickups go back to inventory after 14
-          days, and points aren’t refunded.
+        <p className="fine pad">Bring a photo ID that matches your account. {PICKUP_HOLD}</p>
+        <p className="msg pad" role="alert">
+          {error}
         </p>
         <div className="pfoot two">
           {back("time")}

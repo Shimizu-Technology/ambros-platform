@@ -10,7 +10,6 @@ export const PREVIEW_MEDIA_BASE_URL =
 /** Every Current Guam image lives under this prefix in the media bucket, never in the repo. */
 export const CURRENT_MEDIA_PREFIX = "poc-v1/current-guam";
 
-export const AMBROS_SITE_URL = "https://ambros.shimizu-technology.com";
 export const HAFAGOLF_URL = "https://golf.shimizu-technology.com";
 export const RESPONSIBILITY_URL = "https://www.responsibility.org/";
 
@@ -18,18 +17,16 @@ function trimSlash(value: string): string {
   return value.trim().replace(/\/+$/, "");
 }
 
+/**
+ * The platform mode is fixed at build time (`__PLATFORM_MODE__`, from PLATFORM_MODE in
+ * vite.config.ts). It is the single source of truth: nothing reads VITE_PLATFORM_MODE at runtime.
+ * Demo-only UI is written as `__PLATFORM_MODE__ !== "production" ? … : null` at each use site so a
+ * production build compiles it out (checked by scripts/check-current-production.mjs).
+ */
 export function getPlatformMode(): string {
-  const envMode = import.meta.env.VITE_PLATFORM_MODE;
-  if (typeof envMode === "string" && envMode.trim()) return envMode.trim().toLowerCase();
-  if (typeof __PLATFORM_MODE__ === "string" && __PLATFORM_MODE__.trim()) {
-    return __PLATFORM_MODE__.trim().toLowerCase();
-  }
-  return "preview";
-}
-
-/** Demo controls (drop state, member view) exist only outside production. */
-export function demoControlsEnabled(): boolean {
-  return getPlatformMode() !== "production";
+  return typeof __PLATFORM_MODE__ === "string" && __PLATFORM_MODE__.trim()
+    ? __PLATFORM_MODE__.trim().toLowerCase()
+    : "preview";
 }
 
 export function getApiBaseUrl(): string {
@@ -58,7 +55,7 @@ export function readDemoParams(search: string): {
   drop: "before" | "live" | "over" | null;
   member: boolean;
 } {
-  if (!demoControlsEnabled()) return { drop: null, member: false };
+  if (__PLATFORM_MODE__ === "production") return { drop: null, member: false };
   const params = new URLSearchParams(search);
   const drop = params.get("drop");
   return {

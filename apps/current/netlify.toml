@@ -5,8 +5,9 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # The single source of the platform mode (compiled in as __PLATFORM_MODE__). Don't set
+  # VITE_PLATFORM_MODE: the build fails if it disagrees.
   PLATFORM_MODE = "preview"
-  VITE_PLATFORM_MODE = "preview"
   SITE_INDEXABLE = "false"
   SITE_URL = "https://current.shimizu-technology.com"
   VITE_API_BASE_URL = "https://ambros-api.shimizu-technology.com"
@@ -16,6 +17,9 @@
 
 # Single-page app: every route (/, /events, /scan, /s/:code, /rewards, /terms, ...) serves the
 # shell, and the app renders the route (or its Not Found page). Real files win over this rule.
+# PRODUCTION: before currentguam.com goes live, replace this catch-all 200 with explicit 200
+# rules per route plus a final `/*` → `/index.html` with status 404 (as apps/ambros does), so
+# unknown paths answer 404 to crawlers and monitors. The preview keeps the simple SPA 200.
 [[redirects]]
   from = "/*"
   to = "/index.html"
@@ -34,3 +38,17 @@
   for = "/manifest.webmanifest"
   [headers.values]
     Content-Type = "application/manifest+json"
+
+# Printed-QR landings (PR #54): the code arrives in `#code=` (or an in-app /s/:code) and the app
+# strips it on load. Send no referrer from these pages, and keep /s/* out of every index.
+[[headers]]
+  for = "/scan"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+
+[[headers]]
+  for = "/s/*"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+    X-Robots-Tag = "noindex, nofollow, noarchive"
+    Cache-Control = "no-store"

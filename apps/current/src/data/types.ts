@@ -130,6 +130,20 @@ export interface PickupWindow {
   label: string;
 }
 
+/**
+ * A 12-pack code claim, shaped after the p2.05 contract (`POST /api/v1/rewards/claims`):
+ * 200 → ok (with `replayed` for the same member's retry), 404 → not_found, 409 → claimed_by_other,
+ * 410 → expired (expired or void), 429 → rate_limited, 401 → signed_out.
+ */
+export type ClaimFailure =
+  | "format"
+  | "not_found"
+  | "claimed_by_other"
+  | "expired"
+  | "rate_limited"
+  | "signed_out"
+  | "network";
+
 export type ClaimResult =
-  | { ok: true; points: number; code: string }
-  | { ok: false; reason: "format" | "used" | "invalid"; code: string };
+  | { ok: true; points: number; balance: number | null; replayed: boolean }
+  | { ok: false; reason: ClaimFailure };

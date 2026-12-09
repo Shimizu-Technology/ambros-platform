@@ -90,7 +90,13 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     const target =
       body?.querySelector<HTMLElement>("[data-autofocus]") ??
       panelRef.current?.querySelector<HTMLElement>(".pclose");
-    const id = window.setTimeout(() => target?.focus({ preventScroll: true }), 30);
+    // Never steal focus from a field the person (or a fast test runner) is already typing in:
+    // moving focus mid-entry would send their next keystrokes into the wrong field.
+    const id = window.setTimeout(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && panelRef.current?.contains(active)) return;
+      target?.focus({ preventScroll: true });
+    }, 30);
     return () => window.clearTimeout(id);
   }, [isOpen, state?.key]);
 

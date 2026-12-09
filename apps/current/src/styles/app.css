@@ -65,7 +65,8 @@ a {
   touch-action: manipulation;
 }
 button,
-input {
+input,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -642,15 +643,14 @@ main {
   color: var(--ink-2);
   font-weight: 600;
 }
-.foot a {
-  display: inline-block;
-  padding: 10px 0;
-  margin: -10px 0;
+.foot a,
+.foot .linkbtn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  vertical-align: middle;
 }
 .foot .linkbtn {
-  min-height: 0;
-  padding: 10px 0;
-  margin: -10px 0;
   font-weight: 600;
 }
 .foot-acct,
@@ -1476,16 +1476,18 @@ main {
   }
 }
 .codein {
+  display: block;
   width: 100%;
-  height: 58px;
+  min-height: 58px;
   border-radius: var(--r-btn);
   border: 1.5px solid var(--line-2);
   background: #fff;
-  padding: 0 14px;
-  font: 500 22px var(--fl);
-  letter-spacing: 0.16em;
+  padding: 12px 14px;
+  font: 500 20px/1.35 var(--fl);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   text-align: center;
+  resize: none;
 }
 .codein:focus {
   outline: 0;
@@ -1843,8 +1845,9 @@ body[data-view="scan"] .tab[aria-current="page"] {
   text-align: center;
 }
 .pfoot .hint .linkbtn {
-  min-height: 0;
-  display: inline;
+  display: inline-flex;
+  min-height: 44px;
+  vertical-align: middle;
 }
 .steps {
   display: flex;
@@ -1948,12 +1951,6 @@ body[data-view="scan"] .tab[aria-current="page"] {
 }
 .panel .chip-row {
   margin-inline: 0;
-}
-.sizes {
-  display: flex;
-  gap: 8px;
-  padding: 0 var(--g) 6px;
-  flex-wrap: wrap;
 }
 .size {
   min-width: 52px;
@@ -2248,6 +2245,12 @@ body[data-view="scan"] .tab[aria-current="page"] {
 .legal-x {
   margin-top: 28px;
   color: var(--muted);
+}
+.legal-x a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  vertical-align: middle;
 }
 
 @media (hover: hover) and (pointer: fine) {

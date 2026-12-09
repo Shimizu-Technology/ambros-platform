@@ -50,6 +50,8 @@ const EMPTY: AppData = {
 };
 
 interface AppStateValue {
+  /** True while a stored Rewards session is being restored on load. */
+  restoring: boolean;
   clients: DataClients;
   rewardsApi: RewardsApi;
   data: AppData;
@@ -137,14 +139,19 @@ export function AppStateProvider({
     };
   }, [clients, attempt]);
 
-  // A refresh token from earlier in this tab restores the live session.
+  // A refresh token from earlier in this tab restores the live session. Screens that act for
+  // the member on arrival (the /scan claim) wait until this settles.
+  const [restoring, setRestoring] = useState(() => !initialSession && rewardsApi.available);
   const restored = useRef(false);
   useEffect(() => {
-    if (restored.current || initialSession) return;
+    if (restored.current || initialSession || !rewardsApi.available) return;
     restored.current = true;
-    void rewardsApi.restore().then((account) => {
-      if (account) setSession({ status: "member", kind: "live", account });
-    });
+    void rewardsApi
+      .restore()
+      .then((account) => {
+        if (account) setSession({ status: "member", kind: "live", account });
+      })
+      .finally(() => setRestoring(false));
   }, [rewardsApi, initialSession]);
 
   const resetMemberState = () => {
@@ -162,6 +169,7 @@ export function AppStateProvider({
       clients.pickup,
     ].some((c) => c.source === "demo");
     return {
+      restoring,
       clients,
       rewardsApi,
       data,
@@ -212,7 +220,18 @@ export function AppStateProvider({
       setDropOverride,
       itemById: (id) => data.catalog.items.find((i) => i.id === id),
     };
-  }, [clients, rewardsApi, data, session, points, notified, orders, entries, dropOverride]);
+  }, [
+    restoring,
+    clients,
+    rewardsApi,
+    data,
+    session,
+    points,
+    notified,
+    orders,
+    entries,
+    dropOverride,
+  ]);
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
 }

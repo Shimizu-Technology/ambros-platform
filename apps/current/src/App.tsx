@@ -11,7 +11,7 @@ import { DropScreen } from "./screens/DropScreen";
 import { EventsScreen } from "./screens/EventsScreen";
 import { NotFoundPage, PrivacyPage, TermsPage } from "./screens/LegalPages";
 import { RewardsScreen } from "./screens/RewardsScreen";
-import { ScanScreen } from "./screens/ScanScreen";
+import { ScanScreen, ShortLinkRedirect } from "./screens/ScanScreen";
 import { ShopScreen } from "./screens/ShopScreen";
 import { AppStateProvider, type Session } from "./state/AppState";
 
@@ -46,7 +46,7 @@ function Shell() {
           <Route path="/" element={<DropScreen />} />
           <Route path="/events" element={<EventsScreen />} />
           <Route path="/scan" element={<ScanScreen />} />
-          <Route path="/s/:code" element={<ScanScreen />} />
+          <Route path="/s/:code" element={<ShortLinkRedirect />} />
           <Route path="/rewards" element={<RewardsScreen />} />
           <Route path="/rewards/shop" element={<ShopScreen />} />
           <Route path="/rewards/shop/:category" element={<ShopScreen />} />

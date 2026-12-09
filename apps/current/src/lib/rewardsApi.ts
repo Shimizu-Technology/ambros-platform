@@ -57,6 +57,7 @@ export type RewardsErrorCode =
   | "invalid_email"
   | "turnstile_failed"
   | "otp_rate_limited"
+  | "rate_limited"
   | "otp_locked"
   | "otp_invalid"
   | "signup_conflict"
@@ -65,6 +66,7 @@ export type RewardsErrorCode =
   | "invalid_consumer_token"
   | "missing_consumer_token"
   | "network"
+  | "service_unavailable"
   | "unavailable"
   | "unknown";
 
@@ -79,6 +81,8 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   invalid_email: "Enter a valid email address or leave it blank.",
   turnstile_failed: "We couldn’t confirm you’re human. Try again.",
   otp_rate_limited: "Too many codes requested. Wait a few minutes, then try again.",
+  rate_limited: "Too many tries. Wait a few minutes, then try again.",
+  service_unavailable: "Rewards is busy right now. Try again in a minute.",
   otp_locked: "Too many wrong codes. Wait 15 minutes, then ask for a new code.",
   otp_invalid: "That code doesn’t match or has expired. Check the text or send a new code.",
   signup_conflict: "We couldn’t finish signing you up. Try again.",
@@ -102,6 +106,14 @@ export class RewardsApiError extends Error {
 }
 
 const KNOWN = new Set(Object.keys(ERROR_COPY));
+
+/** The code for a refusal: the API's own code when we know it, else one from the status. */
+export function errorCodeFor(status: number, code: unknown): RewardsErrorCode {
+  if (typeof code === "string" && KNOWN.has(code)) return code as RewardsErrorCode;
+  if (status === 429) return "rate_limited";
+  if (status === 502 || status === 503 || status === 504) return "service_unavailable";
+  return "unknown";
+}
 
 const REFRESH_KEY = "cg_rewards_refresh_v1";
 
@@ -170,10 +182,7 @@ export function createRewardsApi(
     }
     if (!response.ok) {
       const code = (payload as { code?: unknown } | null)?.code;
-      throw new RewardsApiError(
-        typeof code === "string" && KNOWN.has(code) ? (code as RewardsErrorCode) : "unknown",
-        response.status,
-      );
+      throw new RewardsApiError(errorCodeFor(response.status, code), response.status);
     }
     return payload as T;
   }

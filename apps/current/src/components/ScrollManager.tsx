@@ -51,6 +51,8 @@ function savePosition(key: string, y: number) {
 
 /** Scrolls to an in-page anchor, retrying briefly while the target renders. */
 function scrollToHash(hash: string): () => void {
+  // A printed-QR code fragment is data, not an anchor (it is stripped on load anyway).
+  if (hash.startsWith("#code=")) return () => {};
   let id = hash.replace(/^#/, "");
   try {
     id = decodeURIComponent(id);

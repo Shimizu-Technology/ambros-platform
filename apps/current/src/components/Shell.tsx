@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { demoControlsEnabled, mediaUrl, RESPONSIBILITY_URL } from "../lib/config";
+import { mediaUrl, RESPONSIBILITY_URL } from "../lib/config";
 import { useAppState } from "../state/AppState";
 import { useSheet } from "./Sheet";
 import { JoinFlow } from "../flows/JoinFlow";
@@ -131,8 +131,7 @@ export function TabBar() {
 /** Demo-only controls. In-flow in the footer so they never cover a control. */
 function DemoSwitch() {
   const { session, setDemoMember } = useAppState();
-  if (!demoControlsEnabled() || (session.status === "member" && session.kind === "live"))
-    return null;
+  if (session.status === "member" && session.kind === "live") return null;
   const on = session.status === "member";
   return (
     <button
@@ -179,17 +178,7 @@ export function Footer() {
           data.
         </p>
       ) : null}
-      <DemoSwitch />
+      {__PLATFORM_MODE__ !== "production" ? <DemoSwitch /> : null}
     </footer>
   );
-}
-
-export function PageWrap({
-  children,
-  className = "",
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return <div className={`wrap ${className}`.trim()}>{children}</div>;
 }

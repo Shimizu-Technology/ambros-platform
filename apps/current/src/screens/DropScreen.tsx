@@ -7,7 +7,7 @@ import { useSheet } from "../components/Sheet";
 import { ScreenState } from "../components/ScreenState";
 import { ItemFlow } from "../flows/ItemFlow";
 import { JoinFlow } from "../flows/JoinFlow";
-import { demoControlsEnabled, mediaUrl } from "../lib/config";
+import { mediaUrl } from "../lib/config";
 import { countdownTo, promoRows, type DropPhase } from "../lib/dropState";
 import { filterEvents } from "../lib/events";
 import { dropWhenLong, dropWhenShort, monthDay } from "../lib/time";
@@ -43,7 +43,6 @@ function CountdownBlock({ target, now }: { target: number; now: number }) {
 
 function DemoPhaseSwitch({ phase }: { phase: DropPhase }) {
   const { dropOverride, setDropOverride } = useAppState();
-  if (!demoControlsEnabled()) return null;
   const options: DropPhase[] = ["before", "live", "over"];
   return (
     <div
@@ -102,8 +101,11 @@ export function DropScreen() {
         );
         return;
       }
-      app.setNotified(drop.id, !notified);
-      void app.clients.promotions.requestDropNotify(drop.id, !notified);
+      const dropId = drop.id;
+      app.setNotified(dropId, !notified);
+      app.clients.promotions
+        .requestDropNotify(dropId, !notified)
+        .catch(() => app.setNotified(dropId, notified));
     };
     top = (
       <div className="b-top" data-testid="drop-hero" data-phase={phase}>
@@ -161,7 +163,7 @@ export function DropScreen() {
                 aria-pressed="true"
                 onClick={notify}
               >
-                <IconCheck /> On the list
+                <IconCheck /> Interest saved
               </button>
             ) : (
               <button
@@ -183,7 +185,7 @@ export function DropScreen() {
               ? ` The ${app.itemById(drop.drawItemId)?.shortName ?? "draw item"} is a draw.`
               : ""}
           </p>
-          <DemoPhaseSwitch phase={phase} />
+          {__PLATFORM_MODE__ !== "production" ? <DemoPhaseSwitch phase={phase} /> : null}
         </section>
       </div>
     );
@@ -229,7 +231,7 @@ export function DropScreen() {
               </button>
             )}
           </div>
-          <DemoPhaseSwitch phase="over" />
+          {__PLATFORM_MODE__ !== "production" ? <DemoPhaseSwitch phase="over" /> : null}
         </section>
       </div>
     );
@@ -239,7 +241,7 @@ export function DropScreen() {
         <p className="k">Current Guam</p>
         <h1 className="dh">Next drop soon</h1>
         <p className="line">Scan your 12-packs now and you’ll be ready when it lands.</p>
-        <DemoPhaseSwitch phase="over" />
+        {__PLATFORM_MODE__ !== "production" ? <DemoPhaseSwitch phase="over" /> : null}
       </div>
     );
   }

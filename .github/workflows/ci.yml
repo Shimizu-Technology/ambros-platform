@@ -107,6 +107,12 @@ jobs:
       - name: Verify Current Guam has no age gate (spec v9 §4.0b)
         run: pnpm check:age-gate
 
+      - name: Verify Current Guam CSP (named origins, no inline-script keywords)
+        run: pnpm check:current-csp
+
+      - name: Verify a PLATFORM_MODE=production Current Guam build (no sandbox banner or demo controls, CSP present)
+        run: pnpm check:current-production
+
       - name: Verify Ambros CSP (exact inline-script hashes) & no age gate
         run: pnpm check:ambros-csp
 

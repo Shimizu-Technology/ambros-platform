@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
 import { IconCheck } from "../components/Icons";
 import { DobInput } from "../components/DobInput";
@@ -12,6 +12,7 @@ import {
   renderTurnstileWidget,
   resetTurnstileWidget,
 } from "../lib/turnstile";
+import { setPendingScanCode } from "../lib/scanCode";
 import { useAppState } from "../state/AppState";
 import { ItemFlow } from "./ItemFlow";
 
@@ -71,7 +72,10 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
   const [phone, setPhone] = useState("");
   const [dob, setDob] = useState<[string, string, string]>(["", "", ""]);
   const [attested, setAttested] = useState(false);
-  const [smsOptIn, setSmsOptIn] = useState(pending?.type === "notify");
+  // TCPA: the marketing-text opt-in always starts unchecked.
+  const [smsOptIn, setSmsOptIn] = useState(false);
+  /** Where the code step came from, so Change and a Turnstile-gated resend go back there. */
+  const [origin, setOrigin] = useState<"form" | "signin">("form");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [otp, setOtp] = useState("");
@@ -84,7 +88,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       : pending?.type === "item"
         ? "Join to redeem. Your item will be waiting when you’re done."
         : pending?.type === "notify"
-          ? `Join and we’ll let you know when the drop goes live, ${pending.whenLong}.`
+          ? `Join and we’ll save your interest in the drop. It goes live ${pending.whenLong}.`
           : "Scan codes from your 12-packs and trade points for merch and drops.";
 
   const formReady =
@@ -116,6 +120,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       setDob(["", "", ""]); // checked once by the server, never kept
       setSent(res);
       setOtp("");
+      setOrigin("form");
       setStep("otp");
     } catch (err) {
       if (err instanceof RewardsApiError && err.code === "under_21") {
@@ -139,6 +144,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       const res = await rewardsApi.requestCode(phoneForApi(phone), turnstile.token ?? undefined);
       setSent(res);
       setOtp("");
+      setOrigin("signin");
       setStep("otp");
     } catch (err) {
       setError(errorMessage(err));
@@ -148,12 +154,32 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
     }
   }
 
+  function backToPhone(message = "") {
+    setError(message);
+    setOtp("");
+    setStep(origin);
+  }
+
   async function resend() {
+    if (busy) return;
+    // A new code needs a fresh human check when Turnstile is on: go back to the phone step.
+    if (turnstile.required) {
+      backToPhone(
+        origin === "signin"
+          ? "Confirm the check below to get a new code."
+          : "Enter your birth date again and confirm the check below to get a new code.",
+      );
+      return;
+    }
     setError("");
+    setBusy(true);
     try {
       setSent(await rewardsApi.requestCode(phoneForApi(phone)));
+      setOtp("");
     } catch (err) {
       setError(errorMessage(err));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -166,8 +192,9 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       const account = await rewardsApi.verify(phoneForApi(phone), otp);
       setLiveMember(account);
       if (pending?.type === "notify") {
-        setNotified(pending.dropId, true);
-        void clients.promotions.requestDropNotify(pending.dropId, true);
+        const dropId = pending.dropId;
+        setNotified(dropId, true);
+        clients.promotions.requestDropNotify(dropId, true).catch(() => setNotified(dropId, false));
       }
       setStep("done");
     } catch (err) {
@@ -183,8 +210,11 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       return;
     }
     sheet.close();
-    if (pending?.type === "scan")
-      navigate("/scan", { state: { claimCode: pending.code, first: true } });
+    if (pending?.type === "scan") {
+      // The code stays in memory (never in history state or the URL).
+      setPendingScanCode(pending.code);
+      navigate("/scan", { state: { afterJoin: true } });
+    }
   }
 
   if (step === "under") {
@@ -211,7 +241,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       pending?.type === "scan"
         ? "Your first 10 points are going on your account."
         : pending?.type === "notify"
-          ? `You’re on the list for ${pending.whenLong}.`
+          ? `We saved your interest in the drop. It goes live ${pending.whenLong}.`
           : "Scan a code from any Bud Family or Michelob Ultra 12-pack to start earning.";
     return (
       <div data-testid="join-done">
@@ -248,14 +278,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
           <h2 className="p-title">Enter your code</h2>
           <p className="su-lead">
             We sent a 6-digit code to {phone}.{" "}
-            <button
-              type="button"
-              className="linkbtn"
-              onClick={() => {
-                setError("");
-                setStep("form");
-              }}
-            >
+            <button type="button" className="linkbtn" onClick={() => backToPhone()}>
               Change
             </button>
           </p>
@@ -273,7 +296,8 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
             onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
             data-autofocus
           />
-          {sent?.sandbox_otp ? (
+          {/* Preview-only helper; compiled out of production builds. */}
+          {__PLATFORM_MODE__ !== "production" && sent?.sandbox_otp ? (
             <div className="demo-otp" data-testid="sandbox-otp-banner">
               <span>
                 Preview: no text is sent. Your code is <b className="num">{sent.sandbox_otp}</b>.
@@ -290,7 +314,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
           <p className="msg" role="alert">
             {error}
           </p>
-          <button type="button" className="linkbtn" onClick={() => void resend()}>
+          <button type="button" className="linkbtn" onClick={() => void resend()} disabled={busy}>
             Send a new code
           </button>
         </div>
@@ -420,7 +444,17 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
         <button type="submit" className="btn btn-primary btn-block" disabled={!formReady || busy}>
           {busy ? "Sending…" : "Text me a code"}
         </button>
-        <p className="hint">By joining you agree to the Terms and Privacy Policy.</p>
+        <p className="hint">
+          By joining you agree to the{" "}
+          <Link className="linkbtn" to="/terms" onClick={sheet.close}>
+            Terms
+          </Link>{" "}
+          and{" "}
+          <Link className="linkbtn" to="/privacy" onClick={sheet.close}>
+            Privacy Policy
+          </Link>
+          .
+        </p>
       </div>
     </form>
   );

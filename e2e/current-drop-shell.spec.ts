@@ -10,7 +10,18 @@ async function blockMedia(page: Page) {
   await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
 }
 
+/** The sheet has finished sliding in (phone: translateY(0); desktop side sheet: none). */
+async function sheetSettled(page: Page) {
+  const sheet = page.getByTestId("sheet");
+  await expect(sheet).toHaveClass(/open/);
+  await expect
+    .poll(() => sheet.evaluate((el) => getComputedStyle(el).transform))
+    .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
+}
+
+/** Fills Join only once the sheet is still, so no keystroke lands mid-animation. */
 async function fillJoin(page: Page, dob: [string, string, string]) {
+  await sheetSettled(page);
   await page.getByLabel("Mobile number").fill("6710000000");
   await page.getByLabel("Month, 2 digits").fill(dob[0]);
   await page.getByLabel("Day, 2 digits").fill(dob[1]);
@@ -20,10 +31,13 @@ async function fillJoin(page: Page, dob: [string, string, string]) {
 
 test.beforeEach(async ({ page }) => {
   await blockMedia(page);
+  // Catch-all: any API call a test doesn't stub fails fast instead of waiting on DNS. Routes added
+  // later in a test take precedence over this one.
+  await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
 });
 
 test.describe("open browsing, no age gate", () => {
-  for (const path of [...ROUTES, "/s/K7Q2MX4PD"]) {
+  for (const path of ROUTES) {
     test(`${path} shows content with no gate, overlay or inert`, async ({ page }) => {
       await page.goto(path);
       await expect(page.locator("main")).toBeVisible();
@@ -297,5 +311,46 @@ test.describe("drop states and the scan moment", () => {
     await expect(page.getByTestId("scan-say")).toContainText("5 away from the drop");
     await expect(page.getByTestId("scan-bar")).toHaveAttribute("style", /scaleX\(0\.95\)/);
     await context.close();
+  });
+});
+
+test.describe("printed QR landing (PR #54 contract) and CSP", () => {
+  const CODE = "7K2M9QXR4HTW3N8DPZ6V1BC5JE0A";
+
+  test("/scan#code= is stripped from the URL at once and a visitor is asked to join", async ({
+    page,
+  }) => {
+    await page.goto(`/scan#code=${CODE}`);
+    await expect(page.getByTestId("join-form")).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/scan");
+    expect(new URL(page.url()).hash).toBe("");
+    expect(page.url()).not.toContain(CODE);
+    await expect(page.locator('meta[name="referrer"][content="no-referrer"]')).toHaveCount(1);
+  });
+
+  test("an in-app /s/:code lands on /scan with no code in the URL", async ({ page }) => {
+    await page.goto(`/s/${CODE}`);
+    await expect(page.getByTestId("join-form")).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/scan");
+    expect(page.url()).not.toContain(CODE);
+  });
+
+  test("a demo member's typed 28-character code earns points", async ({ page }) => {
+    await page.goto("/scan?as=member");
+    await page.getByRole("button", { name: "Type the code instead" }).click();
+    await sheetSettled(page);
+    await page.getByLabel("12-pack code").fill("7K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A");
+    await page.getByRole("button", { name: "Add my points" }).click();
+    await expect(page.getByTestId("scan-result")).toBeVisible();
+  });
+
+  test("the app is served under a CSP with no inline-script keyword", async ({ page }) => {
+    const response = await page.goto("/");
+    const csp = response?.headers()["content-security-policy"] ?? "";
+    expect(csp).toMatch(/script-src 'self' https:\/\/challenges\.cloudflare\.com/);
+    expect(csp).not.toContain("'unsafe-eval'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    await expect(page.getByTestId("drop-hero")).toBeVisible();
   });
 });

@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useOpenJoin } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import { ItemPhoto } from "../components/Media";
-import { demoClaimCode, normalizeClaimCode } from "../data/clients";
-import type { RewardItem } from "../data/types";
-import { demoControlsEnabled, mediaUrl } from "../lib/config";
+import { demoClaimCode, isClaimCodeShaped, TYPED_CODE_MAX_LENGTH } from "../data/claims";
+import type { ClaimFailure, RewardItem } from "../data/types";
+import { mediaUrl } from "../lib/config";
 import { crossedRung, goalCopy, nextRung, packsTo, progressTo } from "../lib/ladder";
+import { setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
 import { dropWhenLong } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
@@ -22,7 +23,17 @@ type Result =
       crossed: RewardItem | null;
       first: boolean;
     }
-  | { kind: "used"; code: string };
+  | { kind: "replayed" }
+  | { kind: "fail"; reason: Exclude<ClaimFailure, "signed_out"> };
+
+const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out">, [string, string]> = {
+  format: ["Check the code", "It’s the letters and numbers printed on your card, under the QR."],
+  not_found: ["We couldn’t find that code", "Check it and try again."],
+  claimed_by_other: ["Already claimed", "Someone already used this code. Each code counts once."],
+  expired: ["This code has expired", "Codes stop working after their end date."],
+  rate_limited: ["Too many tries", "Wait a few minutes, then try again."],
+  network: ["We couldn’t reach Rewards", "Check your connection and try again."],
+};
 
 const prefersReducedMotion = () =>
   typeof window !== "undefined" &&
@@ -54,8 +65,8 @@ function CodeSheet({ onCode }: { onCode: (code: string) => void }) {
   const [msg, setMsg] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (normalizeClaimCode(value).length !== 9) {
-      setMsg("Check the code: it’s 9 letters and numbers, like K7Q-2MX-4PD.");
+    if (!isClaimCodeShaped(value)) {
+      setMsg("Check the code: it’s the 28 letters and numbers printed on your card.");
       return;
     }
     sheet.close();
@@ -67,19 +78,21 @@ function CodeSheet({ onCode }: { onCode: (code: string) => void }) {
         <p className="k">Scan</p>
         <h2 className="p-title">Type the code</h2>
         <p className="p-text">
-          It’s the 9 letters and numbers under the silver coating, like K7Q-2MX-4PD.
+          It’s printed on your card under the QR, in groups of four like XXXX-XXXX-XXXX. Spaces and
+          dashes are fine.
         </p>
         <label className="vh" htmlFor="codeIn">
           12-pack code
         </label>
-        <input
+        <textarea
           id="codeIn"
           className="codein"
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
-          placeholder="K7Q-2MX-4PD"
-          maxLength={11}
+          rows={2}
+          placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+          maxLength={TYPED_CODE_MAX_LENGTH}
           value={value}
           onChange={(e) => {
             setValue(e.target.value.toUpperCase());
@@ -100,6 +113,17 @@ function CodeSheet({ onCode }: { onCode: (code: string) => void }) {
   );
 }
 
+/** The printed-QR route sends no referrer (PR #54 contract); netlify.toml sets the header too. */
+function useNoReferrer() {
+  useEffect(() => {
+    const meta = document.createElement("meta");
+    meta.name = "referrer";
+    meta.content = "no-referrer";
+    document.head.appendChild(meta);
+    return () => meta.remove();
+  }, []);
+}
+
 export function ScanScreen() {
   const app = useAppState();
   const { rungs, dropLeadId, hero } = useDrop();
@@ -107,9 +131,9 @@ export function ScanScreen() {
   const openJoin = useOpenJoin();
   const navigate = useNavigate();
   const location = useLocation();
-  const params = useParams<{ code?: string }>();
   const [result, setResult] = useState<Result | null>(null);
   const [scans, setScans] = useState(0);
+  const [busy, setBusy] = useState(false);
   const pointsRef = useRef(app.points);
   pointsRef.current = app.points;
   const plusRef = useRef<HTMLSpanElement | null>(null);
@@ -117,54 +141,72 @@ export function ScanScreen() {
   const barRef = useRef<HTMLElement | null>(null);
   const [sayIn, setSayIn] = useState(true);
   const resultActionRef = useRef<HTMLButtonElement | null>(null);
+  useNoReferrer();
 
   async function doScan(code: string, first = false) {
     if (!app.isMember) {
       openJoin({ type: "scan", code });
       return;
     }
-    const res = await app.clients.scan.claim(code);
-    if (!res.ok) {
-      if (res.reason === "used") setResult({ kind: "used", code });
-      return;
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await app.clients.scan.claim(code);
+      if (!res.ok) {
+        if (res.reason === "signed_out") openJoin({ type: "scan", code });
+        else setResult({ kind: "fail", reason: res.reason });
+        return;
+      }
+      if (res.replayed) {
+        setResult({ kind: "replayed" });
+        return;
+      }
+      const before = pointsRef.current;
+      const balance = res.balance ?? before + res.points;
+      app.addPoints(balance - before);
+      // The copy starts hidden so it can react after the count-up (at once under reduced motion).
+      setSayIn(prefersReducedMotion());
+      setResult({
+        kind: "ok",
+        code,
+        points: res.points,
+        before,
+        balance,
+        goal: nextRung(balance, rungs),
+        crossed: crossedRung(before, balance, rungs),
+        first,
+      });
+      setScans((n) => n + 1);
+    } catch {
+      setResult({ kind: "fail", reason: "network" });
+    } finally {
+      setBusy(false);
     }
-    const before = pointsRef.current;
-    const balance = before + res.points;
-    app.addPoints(res.points);
-    // The copy starts hidden so it can react after the count-up (shown at once under reduced motion).
-    setSayIn(prefersReducedMotion());
-    setResult({
-      kind: "ok",
-      code,
-      points: res.points,
-      before,
-      balance,
-      goal: nextRung(balance, rungs),
-      crossed: crossedRung(before, balance, rungs),
-      first,
-    });
-    setScans((n) => n + 1);
   }
 
-  // /s/:code (printed QR) and the post-Join hand-off both claim once on arrival.
-  const handled = useRef<string | null>(null);
+  // A printed-QR code (captured from `#code=` or `/s/:code` before React started) or the code
+  // handed back after Join is claimed once, after the stored session and the data are ready.
+  const pending = useRef<{ code: string; first: boolean } | null>(null);
+  if (pending.current === null) {
+    const captured = takePendingScanCode();
+    const afterJoin = (location.state as { afterJoin?: boolean } | null)?.afterJoin === true;
+    if (captured) pending.current = { code: captured, first: afterJoin };
+  }
   useEffect(() => {
-    const fromJoin = (location.state as { claimCode?: string; first?: boolean } | null)?.claimCode;
-    const code = fromJoin ?? params.code;
-    if (!code || handled.current === location.key) return;
-    handled.current = location.key;
-    void doScan(code, Boolean(fromJoin));
-    // Drop the hand-off from history so Back never claims it twice. (A printed /s/:code claimed
-    // again just reports "Already scanned"; the QR-claim API in p2.05 is idempotent per account.)
-    if (fromJoin) navigate(location.pathname, { replace: true, state: null });
+    const next = pending.current;
+    if (!next || app.restoring || app.data.status !== "ready") return;
+    pending.current = null;
+    if (location.state) navigate("/scan", { replace: true, state: null });
+    void doScan(next.code, next.first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.key, params.code]);
+  }, [app.restoring, app.data.status, location.key]);
 
   // The "+10" moment: count up, then fill the bar and roll the balance, then the copy reacts.
   // Reduced motion shows the settled state at once.
   useLayoutEffect(() => {
-    if (!result || result.kind !== "ok") return;
+    if (!result) return;
     resultActionRef.current?.focus({ preventScroll: true });
+    if (result.kind !== "ok") return;
     if (prefersReducedMotion()) {
       setSayIn(true);
       return;
@@ -198,11 +240,15 @@ export function ScanScreen() {
   const openCode = () => sheet.open(<CodeSheet onCode={(c) => void doScan(c)} />, "Type the code");
 
   let overlay = null;
-  if (result?.kind === "used") {
+  if (result && result.kind !== "ok") {
+    const [title, text] =
+      result.kind === "replayed"
+        ? ["Already scanned", "That code is already on your account. Each code counts once."]
+        : FAILURE_COPY[result.reason];
     overlay = (
-      <div className="sr sr-used" data-testid="scan-used">
-        <p className="sr-h">Already scanned</p>
-        <p>Code {result.code} is already on your account. Each code counts once.</p>
+      <div className="sr sr-used" data-testid="scan-failed">
+        <p className="sr-h">{title}</p>
+        <p>{text}</p>
         <div className="sr-act one">
           <button
             type="button"
@@ -284,7 +330,7 @@ export function ScanScreen() {
             {result.crossed ? "Get it" : "Rewards"}
           </Link>
         </div>
-        {demoControlsEnabled() ? (
+        {__PLATFORM_MODE__ !== "production" ? (
           <button type="button" className="linkbtn" onClick={() => void doScan(result.code)}>
             Demo: scan the same code again
           </button>
@@ -324,13 +370,14 @@ export function ScanScreen() {
           </div>
         </div>
         <div className="scan-ctl">
-          {demoControlsEnabled() ? (
+          {__PLATFORM_MODE__ !== "production" ? (
             <>
               <button
                 type="button"
                 className="shutter"
                 aria-label="Scan a code. Demo: simulates the camera"
                 onClick={() => void doScan(demoClaimCode())}
+                disabled={busy}
                 data-testid="scan-shutter"
               >
                 <span />
@@ -348,4 +395,11 @@ export function ScanScreen() {
       </div>
     </div>
   );
+}
+
+/** In-app `/s/:code`: keep the code in memory, then show `/scan` without it in the URL. */
+export function ShortLinkRedirect() {
+  const { code } = useParams<{ code?: string }>();
+  if (code) setPendingScanCode(code);
+  return <Navigate to="/scan" replace />;
 }

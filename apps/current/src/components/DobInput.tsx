@@ -1,4 +1,10 @@
-import { useRef, type ClipboardEvent, type KeyboardEvent } from "react";
+import {
+  useRef,
+  type ClipboardEvent,
+  type Dispatch,
+  type KeyboardEvent,
+  type SetStateAction,
+} from "react";
 import { cleanDobField, DOB_MAX_LENGTHS, splitPastedDob } from "../lib/dob";
 
 const FIELDS = [
@@ -17,16 +23,19 @@ export function DobInput({
   onChange,
 }: {
   value: [string, string, string];
-  onChange: (next: [string, string, string]) => void;
+  /** A state setter: each edit is applied to the latest value, never a stale render's copy. */
+  onChange: Dispatch<SetStateAction<[string, string, string]>>;
 }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
 
   const set = (index: 0 | 1 | 2, raw: string) => {
-    const next = [...value] as [string, string, string];
-    next[index] = cleanDobField(raw, index);
-    onChange(next);
-    if (next[index].length === DOB_MAX_LENGTHS[index] && index < 2)
-      refs.current[index + 1]?.focus();
+    const clean = cleanDobField(raw, index);
+    onChange((prev) => {
+      const next = [...prev] as [string, string, string];
+      next[index] = clean;
+      return next;
+    });
+    if (clean.length === DOB_MAX_LENGTHS[index] && index < 2) refs.current[index + 1]?.focus();
   };
 
   const onKeyDown = (index: number) => (e: KeyboardEvent<HTMLInputElement>) => {

@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRewardsApi, ERROR_COPY, RewardsApiError, tokenStore } from "./rewardsApi";
+import {
+  createRewardsApi,
+  ERROR_COPY,
+  errorCodeFor,
+  RewardsApiError,
+  tokenStore,
+} from "./rewardsApi";
 
 const BASE = "https://api.current-test.invalid";
 
@@ -159,5 +165,29 @@ describe("Rewards API client", () => {
     expect(JSON.parse(String(init.body))).toEqual({ refresh_token: "cgr_x" });
     expect(tokenStore.access).toBeNull();
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+  });
+});
+
+describe("errorCodeFor", () => {
+  it("keeps a known API code, including the throttle's rate_limited", () => {
+    expect(errorCodeFor(422, "under_21")).toBe("under_21");
+    expect(errorCodeFor(429, "rate_limited")).toBe("rate_limited");
+  });
+
+  it("falls back on the status for unknown or missing codes", () => {
+    expect(errorCodeFor(429, undefined)).toBe("rate_limited");
+    expect(errorCodeFor(429, "something_new")).toBe("rate_limited");
+    for (const status of [502, 503, 504]) {
+      expect(errorCodeFor(status, null)).toBe("service_unavailable");
+    }
+    expect(errorCodeFor(500, null)).toBe("unknown");
+  });
+
+  it("surfaces a bare 503 from a proxy as the calm busy message", async () => {
+    const api = createRewardsApi(BASE, reply(503) as unknown as typeof fetch);
+    await expect(api.signup(signup)).rejects.toMatchObject({
+      code: "service_unavailable",
+      message: ERROR_COPY.service_unavailable,
+    });
   });
 });

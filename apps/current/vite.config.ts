@@ -1,11 +1,73 @@
-import { defineConfig, loadEnv } from "vite";
+import fs from "node:fs";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin.mjs";
+import { createCspPlugin } from "../../scripts/vite-csp-plugin.mjs";
 
 const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PREVIEW_MEDIA_BUCKET_PATTERN = /ambros-media-preview/i;
+const PREVIEW_MEDIA_BASE_URL = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com";
+const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
+
+function originOf(value: string | undefined): string | null {
+  try {
+    const url = new URL((value ?? "").trim());
+    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Current Guam's CSP. No inline script by keyword (script-src is 'self', Turnstile and the exact
+ * hashes of any inline <script>), images only from the media origin, and fetches only to the API
+ * and Turnstile. The Rewards refresh token sits in sessionStorage, so this is the XSS backstop.
+ * `pnpm check:current-csp` asserts the emitted header.
+ */
+export function currentCspSources(env: Record<string, string | undefined>) {
+  const apiOrigin = originOf(env.VITE_API_BASE_URL);
+  const mediaOrigin = originOf(env.VITE_MEDIA_BASE_URL) ?? originOf(PREVIEW_MEDIA_BASE_URL)!;
+  return {
+    baseSources: {
+      "img-src": ["'self'", "data:", mediaOrigin],
+      "connect-src": ["'self'", ...(apiOrigin ? [apiOrigin] : [])],
+    },
+    extraSources: {
+      "script-src": [TURNSTILE_ORIGIN],
+      "frame-src": ["'self'", TURNSTILE_ORIGIN],
+      "connect-src": [TURNSTILE_ORIGIN],
+    },
+  };
+}
+
+/**
+ * `vite preview` (and so the e2e suite) serves the exact CSP the build wrote to dist/_headers,
+ * the same one Netlify serves, so a CSP that breaks the app fails the tests. Read per request:
+ * the preview server outlives a single build.
+ */
+function previewHeadersFromBuild(): Plugin {
+  let outDir = path.join(APP_ROOT, "dist");
+  return {
+    name: "current-preview-built-headers",
+    configResolved(resolved) {
+      outDir = path.resolve(resolved.root, resolved.build.outDir);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((_req, res, next) => {
+        try {
+          const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
+          const csp = headers.match(/^\s*Content-Security-Policy\s*:\s*(.+)$/im)?.[1];
+          if (csp) res.setHeader("Content-Security-Policy", csp.trim());
+        } catch {
+          // No build yet: serve without a CSP.
+        }
+        next();
+      });
+    },
+  };
+}
 
 // Spec v9 §4.0b: Current Guam has no site-wide age gate. Browsing is open on every route and the
 // 21+ check happens once, on the server, at Rewards Join. No gate plugin, no gate scripts.
@@ -17,9 +79,17 @@ export default defineConfig(({ mode }) => {
   const siteUrl = (env.SITE_URL || "https://current.shimizu-technology.com")
     .trim()
     .replace(/\/+$/, "");
-  const platformMode = (env.PLATFORM_MODE || env.VITE_PLATFORM_MODE || "preview")
-    .trim()
-    .toLowerCase();
+
+  // PLATFORM_MODE is the single source of truth, compiled in as __PLATFORM_MODE__. A stray
+  // VITE_PLATFORM_MODE that disagrees fails the build instead of silently winning.
+  const pm = (env.PLATFORM_MODE ?? "").trim().toLowerCase();
+  const vpm = (env.VITE_PLATFORM_MODE ?? "").trim().toLowerCase();
+  if (pm && vpm && pm !== vpm) {
+    throw new Error(
+      `PLATFORM_MODE (${pm}) and VITE_PLATFORM_MODE (${vpm}) disagree. Set PLATFORM_MODE only.`,
+    );
+  }
+  const platformMode = pm || vpm || "preview";
 
   // Production builds must point at the production media CDN, never the preview bucket.
   if (mode !== "test" && platformMode === "production") {
@@ -38,6 +108,8 @@ export default defineConfig(({ mode }) => {
     }
   }
 
+  const csp = currentCspSources(env);
+
   return {
     define: {
       __PLATFORM_MODE__: JSON.stringify(platformMode),
@@ -45,6 +117,9 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       createIndexabilityPlugin({ appName: "apps/current" }),
+      // After the indexability plugin, whose closeBundle writes dist/_headers first.
+      createCspPlugin(csp),
+      previewHeadersFromBuild(),
       {
         // Absolute URLs for the default "21+ · Enjoy responsibly" OG card.
         name: "current-site-url",
