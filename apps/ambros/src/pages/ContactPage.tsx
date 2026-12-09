@@ -595,12 +595,14 @@ export function ContactPage({
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
             {/* Primary Column */}
             <div className="lg:col-span-8">
-              <div className="space-y-3 pb-5">
-                <p className="kicker m-0">Send us a message</p>
-                <h2 className="h3 m-0" id="message-title">
-                  What do you need?
-                </h2>
-                {!confirmation ? (
+              {/* Once the inquiry is sent, the confirmation takes over the section (and its
+                  heading id), so the door picker and its heading step aside. */}
+              {!confirmation ? (
+                <div className="space-y-3 pb-5" data-testid="message-header">
+                  <p className="kicker m-0">Send us a message</p>
+                  <h2 className="h3 m-0" id="message-title">
+                    What do you need?
+                  </h2>
                   <ChipRow
                     label="Inquiry doors"
                     activeKey={activeDoor}
@@ -630,8 +632,8 @@ export function ContactPage({
                       );
                     })}
                   </ChipRow>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
               {confirmation && (
                 <div
                   data-testid="inquiry-confirmation"
@@ -646,7 +648,10 @@ export function ContactPage({
                       <p className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em] text-emerald-800">
                         Inquiry logged &amp; routed
                       </p>
-                      <h2 className="ambros-display m-0 text-[clamp(1.7rem,3.5vw,2.4rem)] font-bold uppercase leading-tight text-ink">
+                      <h2
+                        id="message-title"
+                        className="ambros-display m-0 text-[clamp(1.7rem,3.5vw,2.4rem)] font-bold uppercase leading-tight text-ink"
+                      >
                         Reference {confirmation.public_reference}
                       </h2>
                     </div>

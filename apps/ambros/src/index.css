@@ -1982,12 +1982,17 @@ h3.ambros-display {
   text-decoration: none;
   font-weight: 600;
 }
-/* A link that sits alone in its row: a 44px target without changing the row's text. */
+/* A link that sits alone in its row: a 44px target without changing the row's text. The
+   extra height only grows downward (into the gap below), so the hit box and its focus ring
+   never cover the label above it. */
 .tap-row {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  margin-block: -11px;
+  margin-block: 0 -17px;
+}
+.contact-list dt + dd .tap-row {
+  margin-top: 4px;
 }
 .doors3 {
   display: grid;

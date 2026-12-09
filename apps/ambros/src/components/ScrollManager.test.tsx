@@ -228,6 +228,50 @@ describe("ScrollManager", () => {
     expect(frames.size).toBe(0);
   });
 
+  it("saves whole pixels from a fractional high-DPI scrollY and restores them", () => {
+    renderApp();
+    scrollPageTo(1800.6);
+    fireEvent.click(screen.getByText("open brand"));
+    const saved = JSON.parse(
+      window.sessionStorage.getItem("ambros_scroll_positions_v1")!,
+    ) as Record<string, number>;
+    expect(Object.values(saved)).toContain(1801);
+    expect(Object.values(saved).every(Number.isInteger)).toBe(true);
+    scrollTo.mockClear();
+    fireEvent.click(screen.getByText("back"));
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 1801 }));
+  });
+
+  it("restores at once onto a page that came back 48px shorter, clamped to its bottom", () => {
+    renderApp();
+    scrollPageTo(1800);
+    fireEvent.click(screen.getByText("open brand"));
+    // A dismissed notice: the list is 48px shorter than when the visitor left it.
+    setDocumentHeight(1800 + window.innerHeight - 48);
+    scrollTo.mockClear();
+    fireEvent.click(screen.getByText("back"));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 1752 }));
+  });
+
+  it("goes straight to the top for a saved y of 0, without waiting for the list", () => {
+    renderApp();
+    scrollPageTo(0);
+    fireEvent.click(screen.getByText("open brand"));
+    scrollPageTo(500);
+    // Even a short, still-loading page: there is nothing to wait for.
+    const busy = document.createElement("main");
+    busy.setAttribute("data-test-busy", "");
+    busy.setAttribute("aria-busy", "true");
+    document.body.appendChild(busy);
+    setDocumentHeight(900);
+    scrollTo.mockClear();
+    fireEvent.click(screen.getByText("back"));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 0 }));
+    expect(frames.size).toBe(0);
+  });
+
   it("stops correcting once the settle window has passed", () => {
     renderApp();
     scrollPageTo(1800);

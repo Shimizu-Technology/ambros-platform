@@ -64,6 +64,37 @@ RSpec.describe "Rack::Attack per-IP scoping", type: :request do
     expect(response).to have_http_status(:too_many_requests)
   end
 
+  describe ".positive_int_env" do
+    let(:name) { "SYNTHETIC_RATE_LIMIT_MAX" }
+
+    around do |example|
+      original = ENV.fetch(name, nil)
+      example.run
+    ensure
+      original.nil? ? ENV.delete(name) : ENV[name] = original
+    end
+
+    it "uses the default when the variable is unset or blank" do
+      ENV.delete(name)
+      expect(Rack::Attack.positive_int_env(name, 300)).to eq(300)
+      ENV[name] = "   "
+      expect(Rack::Attack.positive_int_env(name, 300)).to eq(300)
+    end
+
+    it "parses base 10, so a leading zero is not octal" do
+      ENV[name] = " 0300 "
+      expect(Rack::Attack.positive_int_env(name, 1)).to eq(300)
+    end
+
+    it "refuses zero, negative and garbage values instead of throttling everything or nothing" do
+      [ "0", "-1", "abc", "12abc", "1.5" ].each do |raw|
+        ENV[name] = raw
+        expect { Rack::Attack.positive_int_env(name, 300) }
+          .to raise_error(ArgumentError, /#{name} must be a positive integer/)
+      end
+    end
+  end
+
   it "never throttles the health checks" do
     stub_const("Rack::Attack::BASELINE_THROTTLE_LIMIT", 1)
 

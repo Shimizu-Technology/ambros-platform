@@ -19,7 +19,7 @@ const FILTER_CHIPS: ReadonlyArray<{ id: EventsFilter; label: string }> = [
   { id: "all", label: "All" },
   { id: "community", label: "Community" },
   { id: "signature", label: "Signature events" },
-  { id: "21-plus", label: "21+ Events" },
+  { id: "21-plus", label: "21+ events" },
 ];
 
 function parseFilterParam(raw: string | null): EventsFilter {
@@ -273,7 +273,7 @@ export function EventsPage({
                       className="ambros-display m-0 text-[clamp(1.6rem,3vw,2.4rem)] font-bold uppercase leading-none text-ink"
                     >
                       {activeFilter === "21-plus"
-                        ? "21+ Events"
+                        ? "21+ events"
                         : activeFilter === "signature"
                           ? "Open signature events"
                           : "Signature events"}

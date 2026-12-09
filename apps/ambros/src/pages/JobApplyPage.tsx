@@ -1055,7 +1055,7 @@ export function JobApplyPage({
                 >
                   <div className="space-y-1">
                     <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-ink">
-                      Résumé or Supporting Document{" "}
+                      Résumé or supporting document{" "}
                       <span className="font-sans text-[13px] font-normal normal-case tracking-normal text-ink-2">
                         (optional)
                       </span>
@@ -1108,7 +1108,7 @@ export function JobApplyPage({
                         <span>
                           {uploadingDocument
                             ? "Uploading document securely…"
-                            : "Choose File (PDF, DOCX, JPG, PNG, HEIC)"}
+                            : "Choose file (PDF, DOCX, JPG, PNG, HEIC)"}
                         </span>
                         <input
                           ref={fileInputRef}

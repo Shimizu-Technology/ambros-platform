@@ -208,7 +208,8 @@ export function ContactDeskDirectory({
   const defaultOpen = groups.some((g) => g.key === DEFAULT_OPEN_GROUP)
     ? DEFAULT_OPEN_GROUP
     : groups[0]?.key;
-  const isOpen = (key: string) => toggled[key] ?? key === defaultOpen;
+  const openIn = (state: Record<string, boolean>, key: string) => state[key] ?? key === defaultOpen;
+  const isOpen = (key: string) => openIn(toggled, key);
 
   return (
     <section
@@ -230,7 +231,13 @@ export function ContactDeskDirectory({
         </div>
 
         {state.status === "loading" ? (
-          <div role="status" aria-live="polite" className="desk-list" data-testid="desks-loading">
+          <div
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+            className="desk-list"
+            data-testid="desks-loading"
+          >
             {[0, 1, 2].map((i) => (
               <div key={i} className="desk">
                 <span className="block h-5 w-1/3 animate-pulse rounded bg-paper-2" />
@@ -261,7 +268,10 @@ export function ContactDeskDirectory({
                     aria-expanded={open}
                     aria-controls={panelId}
                     data-testid={`desk-group-toggle-${group.key}`}
-                    onClick={() => setToggled((prev) => ({ ...prev, [group.key]: !open }))}
+                    onClick={() =>
+                      // From the latest state, so two quick taps always toggle twice.
+                      setToggled((prev) => ({ ...prev, [group.key]: !openIn(prev, group.key) }))
+                    }
                   >
                     <span className="label">{group.name}</span>{" "}
                     <span className="desk-group-count">

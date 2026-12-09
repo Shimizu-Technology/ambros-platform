@@ -286,7 +286,7 @@ export function OceaniaDirectoryPage({
                         <span>Regional export markets</span>
                       </p>
                       <h2 className="ambros-display m-0 text-[28px] font-bold uppercase leading-[1.02] text-ink">
-                        FSM &amp; Marshall Islands Distribution.
+                        FSM &amp; Marshall Islands distribution.
                       </h2>
                     </div>
                     <Link

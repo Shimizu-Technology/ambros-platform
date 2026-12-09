@@ -733,7 +733,7 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(gatedCard.textContent).not.toContain("Confidential 21+ beverage tasting");
 
     // Filter to 21+ Events uses aria-pressed and hides ungated event and community initiatives
-    const gatedFilterBtn = within(filterGroup).getByRole("button", { name: "21+ Events" });
+    const gatedFilterBtn = within(filterGroup).getByRole("button", { name: "21+ events" });
     expect(gatedFilterBtn.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(gatedFilterBtn);
     expect(gatedFilterBtn.getAttribute("aria-pressed")).toBe("true");

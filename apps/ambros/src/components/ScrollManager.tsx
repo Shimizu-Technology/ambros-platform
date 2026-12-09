@@ -76,12 +76,19 @@ function pageIsLoading(): boolean {
 }
 
 /**
+ * Pixels of slack when deciding the page is tall enough: subpixel scroll on high-DPI screens,
+ * and a page that came back a little shorter (a dismissed island notice is about 48px, an iOS
+ * toolbar change similar). Far less than a footer, so it never lands in one.
+ */
+const TALL_ENOUGH_SLACK_PX = 64;
+
+/**
  * Back/Forward restoration. List pages fetch their content after they mount, so the saved
  * position usually doesn't exist yet on the first frame. Scrolling to a clamped position then
  * would land in the footer, and the browser's scroll anchoring would keep it there as the list
  * grows above it. Instead:
  *  1. wait (without moving) until nothing on the page is `aria-busy` and the document is tall
- *     enough to reach the saved position, then scroll there;
+ *     enough (within the slack above) to reach the saved position, then scroll there;
  *  2. for a short settle window, put the page back on that position whenever late layout
  *     (images, a late banner) moves it;
  *  3. if the page never gets tall enough, go to the top instead of a clamped bottom.
@@ -106,9 +113,11 @@ function restorePosition(y: number): () => void {
     if (done) return;
     const now = Date.now();
     const maxY = document.documentElement.scrollHeight - window.innerHeight;
+    const tallEnough = maxY >= Math.floor(y) - TALL_ENOUGH_SLACK_PX;
+    const target = Math.min(y, Math.max(0, maxY));
     if (!reachedAt) {
-      if (maxY >= y && !pageIsLoading()) {
-        scrollToY(y);
+      if (tallEnough && !pageIsLoading()) {
+        scrollToY(target);
         reachedAt = now;
       } else if (now - started >= BACK_RESTORE_WAIT_MS) {
         // The list never loaded far enough: the top beats a clamped spot in the footer.
@@ -121,7 +130,7 @@ function restorePosition(y: number): () => void {
         stop();
         return;
       }
-      if (Math.abs(window.scrollY - y) > 1 && maxY >= y) scrollToY(y);
+      if (tallEnough && Math.abs(window.scrollY - target) > 1) scrollToY(target);
     }
     frame = requestAnimationFrame(attempt);
   };
@@ -167,7 +176,8 @@ export function ScrollManager() {
       pending = null;
     };
     const onScroll = () => {
-      pending = window.scrollY;
+      // Whole pixels: high-DPI screens report fractional scrollY values.
+      pending = Math.round(window.scrollY);
       if (!frame) frame = requestAnimationFrame(flush);
     };
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -189,7 +199,8 @@ export function ScrollManager() {
 
     if (navigationType === "POP") {
       const y = readPositions()[location.key];
-      if (typeof y !== "number") {
+      // Nothing saved, or the visitor was at the top: go there now, with nothing to wait for.
+      if (typeof y !== "number" || !Number.isFinite(y) || y <= 0) {
         scrollToY(0);
         return;
       }
@@ -201,7 +212,7 @@ export function ScrollManager() {
     // Same page, new query string (filters, search): stay put, and record where this entry
     // sits so Back from a later page returns here even if the visitor never scrolls again.
     if (prev.pathname === location.pathname) {
-      savePosition(location.key, window.scrollY);
+      savePosition(location.key, Math.round(window.scrollY));
       return;
     }
     scrollToY(0);

@@ -1,14 +1,27 @@
 class Rack::Attack
-  INQUIRY_THROTTLE_LIMIT = Integer(ENV.fetch("INQUIRY_RATE_LIMIT_MAX", "10"))
-  INQUIRY_THROTTLE_PERIOD = Integer(ENV.fetch("INQUIRY_RATE_LIMIT_PERIOD_SECONDS", "600")).seconds
+  # A throttle setting from the environment: blank means the default; anything else must be a
+  # positive base-10 integer ("0300" is 300, not octal), or boot fails instead of silently
+  # throttling every request (0) or none.
+  def self.positive_int_env(name, default)
+    raw = ENV.fetch(name, "").to_s.strip
+    return default if raw.empty?
 
-  BASELINE_THROTTLE_LIMIT = Integer(ENV.fetch("BASELINE_RATE_LIMIT_MAX", "300"))
+    value = Integer(raw, 10, exception: false)
+    return value if value&.positive?
+
+    raise ArgumentError, "#{name} must be a positive integer, got #{raw.inspect}"
+  end
+
+  INQUIRY_THROTTLE_LIMIT = positive_int_env("INQUIRY_RATE_LIMIT_MAX", 10)
+  INQUIRY_THROTTLE_PERIOD = positive_int_env("INQUIRY_RATE_LIMIT_PERIOD_SECONDS", 600).seconds
+
+  BASELINE_THROTTLE_LIMIT = positive_int_env("BASELINE_RATE_LIMIT_MAX", 300)
   # One visitor's 5-minute session (home, brands with a typed search, a brand, Back, contact)
   # makes about 40 public GETs. Several visitors behind one office IP (a pitch room, Ambros
   # HQ) would hit the 300 baseline, so public reads get their own, wider per-IP budget
   # (about 35 concurrent heavy sessions). Writes and every non-public path stay on the
   # baseline, with the tight per-endpoint form throttles below on top.
-  PUBLIC_READ_THROTTLE_LIMIT = Integer(ENV.fetch("PUBLIC_READ_RATE_LIMIT_MAX", "1500"))
+  PUBLIC_READ_THROTTLE_LIMIT = positive_int_env("PUBLIC_READ_RATE_LIMIT_MAX", 1500)
   PUBLIC_READ_PATH = %r{\A/api/v1/public/}
   UNTHROTTLED_PATHS = [ "/api/v1/health", "/up" ].freeze
 

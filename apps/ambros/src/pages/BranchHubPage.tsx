@@ -286,7 +286,7 @@ export function BranchHubPage({
 
   if (state.status === "loading") {
     return (
-      <div className="page-top pb-12 sm:pb-16" data-testid="branch-loading-state">
+      <div className="page-top pb-12 sm:pb-16" aria-busy="true" data-testid="branch-loading-state">
         <div className="ambros-wrap max-w-4xl space-y-4">
           <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.16em] text-ink-2">
             Loading island company…
@@ -665,6 +665,7 @@ export function BranchHubPage({
               <div
                 role="status"
                 aria-live="polite"
+                aria-busy="true"
                 className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
               >
                 {[0, 1, 2].map((idx) => (
@@ -789,6 +790,7 @@ export function BranchHubPage({
 
             {jobsState.status === "loading" && (
               <div
+                aria-busy="true"
                 data-testid="branch-jobs-loading"
                 className="grid grid-cols-1 gap-4 md:grid-cols-2"
               >

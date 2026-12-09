@@ -199,6 +199,10 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     });
 
     expect(screen.getByTestId("inquiry-confirmation").textContent).toContain("INQ-20261209-EVT123");
+    // The confirmation takes over the section: the door picker header steps aside and the
+    // section stays labelled by the confirmation's own heading.
+    expect(screen.queryByTestId("message-header")).toBeNull();
+    expect(document.getElementById("message-title")?.textContent).toContain("INQ-20261209-EVT123");
     expect(screen.getByTestId("inquiry-preview-confirmation-notice").textContent).toBe(
       "Preview mode — NOT sent to Ambros HR/Sales.",
     );
