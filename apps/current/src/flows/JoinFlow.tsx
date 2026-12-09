@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
 import { IconCheck } from "../components/Icons";
 import { DobInput } from "../components/DobInput";
@@ -12,12 +12,13 @@ import {
   renderTurnstileWidget,
   resetTurnstileWidget,
 } from "../lib/turnstile";
-import { setPendingScanCode } from "../lib/scanCode";
+import { peekPendingScanCode, setPendingScanCode } from "../lib/scanCode";
 import { useAppState } from "../state/AppState";
 import { ItemFlow } from "./ItemFlow";
 
 export type JoinPending =
-  | { type: "scan"; code: string }
+  /** `sessionEnded`: the member's session ended mid-claim, so start on Sign in. */
+  | { type: "scan"; code: string; sessionEnded?: boolean }
   | { type: "item"; itemId: string }
   | { type: "notify"; dropId: string; whenLong: string }
   | null;
@@ -75,17 +76,19 @@ function useTurnstile(key: "form" | "signin" | null) {
 }
 
 export function JoinFlow({ pending }: { pending: JoinPending }) {
-  const { rewardsApi, setLiveMember, setNotified, clients } = useAppState();
+  const { rewardsApi, setLiveMember, setNotified, clients, claimHeldCode } = useAppState();
   const sheet = useSheet();
   const navigate = useNavigate();
-  const [step, setStep] = useState<Step>("form");
+  const { pathname } = useLocation();
+  const sessionEnded = pending?.type === "scan" && pending.sessionEnded === true;
+  const [step, setStep] = useState<Step>(sessionEnded ? "signin" : "form");
   const [phone, setPhone] = useState("");
   const [dob, setDob] = useState<[string, string, string]>(["", "", ""]);
   const [attested, setAttested] = useState(false);
   // TCPA: the marketing-text opt-in always starts unchecked.
   const [smsOptIn, setSmsOptIn] = useState(false);
   /** Where the code step came from, so Change and a Turnstile-gated resend go back there. */
-  const [origin, setOrigin] = useState<"form" | "signin">("form");
+  const [origin, setOrigin] = useState<"form" | "signin">(sessionEnded ? "signin" : "form");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [otp, setOtp] = useState("");
@@ -94,7 +97,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
 
   const lead =
     pending?.type === "scan"
-      ? "Join to keep the 10 points from that scan. It takes about a minute."
+      ? "Join or sign in to keep the points from that scan. Joining takes about a minute."
       : pending?.type === "item"
         ? "Join to redeem. Your item will be waiting when you’re done."
         : pending?.type === "notify"
@@ -135,6 +138,8 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
     } catch (err) {
       if (err instanceof RewardsApiError && err.code === "under_21") {
         setDob(["", "", ""]);
+        // No account will be made, so a scanned code waiting for this Join is dropped.
+        setPendingScanCode(null);
         setStep("under");
       } else {
         setError(errorMessage(err));
@@ -201,6 +206,17 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
     try {
       const account = await rewardsApi.verify(phoneForApi(phone), otp);
       setLiveMember(account);
+      // A scanned code waiting in memory is claimed straight away on the Scan tab: no extra tap.
+      if (pending?.type === "scan" || (pending === null && peekPendingScanCode())) {
+        if (pending?.type === "scan") setPendingScanCode(pending.code);
+        sheet.close();
+        navigate("/scan", { replace: pathname === "/scan" });
+        return;
+      }
+      // Joined from an item or Notify me with a scanned code still held: claim it now, in the
+      // background, so its points count (maybe toward this item). The item and notify steps
+      // carry on as usual.
+      if (peekPendingScanCode()) void claimHeldCode();
       if (pending?.type === "notify") {
         const dropId = pending.dropId;
         setNotified(dropId, true);
@@ -220,11 +236,6 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       return;
     }
     sheet.close();
-    if (pending?.type === "scan") {
-      // The code stays in memory (never in history state or the URL).
-      setPendingScanCode(pending.code);
-      navigate("/scan", { state: { afterJoin: true } });
-    }
   }
 
   if (step === "under") {
@@ -248,11 +259,9 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
 
   if (step === "done") {
     const msg =
-      pending?.type === "scan"
-        ? "Your first 10 points are going on your account."
-        : pending?.type === "notify"
-          ? `We saved your interest in the drop. It goes live ${pending.whenLong}.`
-          : "Scan a code from any Bud Family or Michelob Ultra 12-pack to start earning.";
+      pending?.type === "notify"
+        ? `We saved your interest in the drop. It goes live ${pending.whenLong}.`
+        : "Scan a code from any Bud Family or Michelob Ultra 12-pack to start earning.";
     return (
       <div data-testid="join-done">
         <div className="done">
@@ -269,11 +278,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
             onClick={continueAfterJoin}
             data-autofocus
           >
-            {pending?.type === "scan"
-              ? "See my points"
-              : pending?.type === "item"
-                ? "Back to the item"
-                : "Done"}
+            {pending?.type === "item" ? "Back to the item" : "Done"}
           </button>
         </div>
       </div>
@@ -367,8 +372,10 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
         <div className="su">
           <p className="k">Current Rewards</p>
           <h2 className="p-title">Sign in</h2>
-          <p className="su-lead">
-            Already a member? We’ll text a code to the number on your account.
+          <p className="su-lead" data-testid="signin-lead">
+            {sessionEnded
+              ? "Your session ended. Sign in again to add the points from that scan."
+              : "Already a member? We’ll text a code to the number on your account."}
           </p>
           {phoneField}
           {turnstile.required ? <div ref={turnstile.ref} className="ts" /> : null}

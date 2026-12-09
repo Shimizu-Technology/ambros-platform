@@ -1,0 +1,323 @@
+import { expect, test, type Page, type Request, type Route } from "@playwright/test";
+
+// p2.05: the Scan tab on the live claims API (PR #54 contract), stubbed. Hermetic: the build's API
+// and media hosts are `.invalid`, and every API call is stubbed here or aborted by the catch-all.
+// The code and the account below are synthetic.
+
+const CODE = "7K2M9QXR4HTW3N8DPZ6V1BC5JE0A";
+const TYPED = "7k2m 9qxr-4htw 3n8d-pz6v 1bc5-je0a";
+
+const SESSION = {
+  token_type: "Bearer",
+  access_token: "synthetic-access-1",
+  access_token_expires_at: "2099-01-01T00:00:00Z",
+  expires_in: 900,
+  refresh_token: "cgr_synthetic",
+  refresh_token_expires_at: "2099-01-01T00:00:00Z",
+};
+
+const CONSUMER = {
+  public_reference: "cg_synthetic",
+  status: "active",
+  phone_masked: "•••-•••-0000",
+  age_verified: true,
+  sms_marketing_opt_in: false,
+};
+
+const claimed = (points: number, balance: number, replayed = false) => ({
+  status: "claimed",
+  replayed,
+  points_earned: points,
+  balance,
+  claimed_at: "2026-12-09T00:00:00Z",
+  brand: { name: "Synthetic Brand", slug: "synthetic-brand" },
+});
+
+function json(route: Route, status: number, body: unknown) {
+  return route.fulfill({
+    status,
+    contentType: "application/json",
+    headers: { "Cache-Control": "no-store" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** The sheet has finished sliding in (phone: translateY(0); desktop side sheet: none). */
+async function sheetSettled(page: Page) {
+  const sheet = page.getByTestId("sheet");
+  await expect(sheet).toHaveClass(/open/);
+  await expect
+    .poll(() => sheet.evaluate((el) => getComputedStyle(el).transform))
+    .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
+}
+
+/** Stands in for the Cloudflare Turnstile script, as in current-drop-shell.spec.ts. */
+async function stubTurnstile(page: Page) {
+  await page.addInitScript(() => {
+    let renders = 0;
+    (window as unknown as { turnstile: unknown }).turnstile = {
+      render(_el: HTMLElement, opts: { callback: (t: string) => void }) {
+        renders += 1;
+        const n = renders;
+        setTimeout(() => opts.callback(`tok-${n}`), 50);
+        return `w${n}`;
+      },
+      reset() {},
+      remove() {},
+    };
+  });
+}
+
+/**
+ * A member signed in earlier in this tab: a refresh token is in sessionStorage. Each refresh
+ * rotates both tokens (access `synthetic-access-N`, refresh `cgr_stub_N`), like the API, and the
+ * refresh tokens the app sends are recorded in order.
+ */
+async function signedIn(page: Page, balance: number) {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("cg_rewards_refresh_v1")) {
+      sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_stub");
+    }
+  });
+  const refreshesSent: unknown[] = [];
+  await page.route("**/api/v1/rewards/token/refresh", (route) => {
+    refreshesSent.push(route.request().postDataJSON()?.refresh_token);
+    const n = refreshesSent.length;
+    return json(route, 200, {
+      session: {
+        ...SESSION,
+        access_token: `synthetic-access-${n}`,
+        refresh_token: `cgr_stub_${n}`,
+      },
+    });
+  });
+  await page.route("**/api/v1/rewards/me", (route) =>
+    json(route, 200, { consumer: CONSUMER, age_verified: true, points_balance: balance }),
+  );
+  return refreshesSent;
+}
+
+/** Stubs the claim endpoint with `replies` in order and records each request. */
+async function stubClaims(page: Page, replies: Array<[number, unknown]>) {
+  const requests: Request[] = [];
+  await page.route("**/api/v1/rewards/claims", (route) => {
+    requests.push(route.request());
+    const [status, body] = replies.shift() ?? [500, { error: "unexpected" }];
+    return json(route, status, body);
+  });
+  return requests;
+}
+
+/**
+ * Every URL the page shows, plus every request URL the page makes and every Referer it sends
+ * (as `referer:<value>`, so a leaked code in a Referer is caught even though the landing URL
+ * itself is allowed).
+ */
+function watchUrls(page: Page) {
+  const seen: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) seen.push(frame.url());
+  });
+  page.on("request", (req) => {
+    seen.push(req.url());
+    const referer = req.headers().referer;
+    if (referer) seen.push(`referer:${referer}`);
+  });
+  return seen;
+}
+
+/**
+ * Nothing after the first load carries the code: no address-bar URL, no request URL, no
+ * Referer header, no storage.
+ * `landing` is the printed link the test opened; its own request and first navigation (two
+ * entries at most) are the only ones allowed to contain the code.
+ */
+async function expectCodeNowhere(page: Page, seen: string[], landing?: string) {
+  let allowance = landing ? 2 : 0;
+  for (const url of seen) {
+    if (allowance > 0 && landing && url.endsWith(landing)) {
+      allowance -= 1;
+      continue;
+    }
+    expect(url, "a URL or Referer carried the code").not.toContain(CODE);
+  }
+  expect(page.url()).not.toContain(CODE);
+  expect(new URL(page.url()).hash).toBe("");
+  const stored = await page.evaluate(
+    () => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }),
+  );
+  expect(stored).not.toContain(CODE);
+}
+
+/** The header's points chip. Phones hide the header on the full-screen Scan tab, so read its text. */
+const headerPoints = (page: Page) => page.getByTestId("site-header").locator(".ptschip b");
+
+test.beforeEach(async ({ page }) => {
+  await stubTurnstile(page);
+  await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
+  // Catch-all: any API call a test doesn't stub fails fast. Later routes take precedence.
+  await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+  await page.setViewportSize({ width: 390, height: 844 });
+});
+
+test.describe("signed-in member", () => {
+  test("a printed-QR scan counts up the real points and sets the new balance", async ({ page }) => {
+    await signedIn(page, 135);
+    const claims = await stubClaims(page, [[200, claimed(25, 160)]]);
+    const seen = watchUrls(page);
+    await page.goto(`/scan#code=${CODE}`);
+
+    await expect(page.getByTestId("scan-result")).toBeVisible();
+    await expect(page.getByTestId("scan-plus")).toHaveText("+25");
+    await expect(page.getByTestId("scan-balance")).toHaveText("160");
+    await expect(page.getByTestId("scan-say")).toHaveClass(/\bin\b/);
+    await expect(page.getByText("Points added")).toBeVisible();
+    await expect(headerPoints(page)).toHaveText("160");
+
+    expect(claims).toHaveLength(1);
+    expect(claims[0]!.url()).toMatch(/\/api\/v1\/rewards\/claims$/);
+    expect(claims[0]!.postDataJSON()).toEqual({ code: CODE });
+    expect(claims[0]!.headers().authorization).toBe(`Bearer ${SESSION.access_token}`);
+    await expectCodeNowhere(page, seen, `/scan#code=${CODE}`);
+
+    // The Rewards ladder reads the same balance.
+    await page.getByRole("link", { name: "Rewards" }).first().click();
+    await expect(page.getByTestId("rewards-points").locator(".slim-n")).toHaveText("160");
+    await expect(page.getByTestId("rewards-to-next")).toBeVisible();
+  });
+
+  test("the same member's retry replays with no new points", async ({ page }) => {
+    await signedIn(page, 160);
+    await stubClaims(page, [[200, claimed(25, 160, true)]]);
+    await page.goto(`/scan#code=${CODE}`);
+    const failed = page.getByTestId("scan-failed");
+    await expect(failed).toContainText("Already scanned");
+    await expect(failed).toContainText("That code is already on your account.");
+    await expect(page.getByTestId("scan-result")).toHaveCount(0);
+    await expect(headerPoints(page)).toHaveText("160");
+  });
+
+  test("409: another member already claimed it", async ({ page }) => {
+    await signedIn(page, 40);
+    await stubClaims(page, [
+      [409, { error: "already_claimed", code: "already_claimed", message: "Already claimed" }],
+    ]);
+    await page.goto(`/scan#code=${CODE}`);
+    await expect(page.getByTestId("scan-failed")).toContainText("Already claimed");
+    await expect(page.getByTestId("scan-failed")).toContainText("Each code counts once.");
+    await expect(headerPoints(page)).toHaveText("40");
+  });
+
+  for (const code of ["qr_code_expired", "qr_code_void"]) {
+    test(`410 ${code}: the code no longer works`, async ({ page }) => {
+      await signedIn(page, 40);
+      await stubClaims(page, [[410, { error: "gone", code, message: "x" }]]);
+      await page.goto(`/scan#code=${CODE}`);
+      await expect(page.getByTestId("scan-failed")).toContainText(
+        code === "qr_code_void" ? "This code is no longer valid" : "This code has expired",
+      );
+      await page.getByRole("button", { name: "Scan another" }).click();
+      await expect(page.getByTestId("scan-failed")).toHaveCount(0);
+    });
+  }
+
+  test("an expired access token is refreshed once and the claim retried", async ({ page }) => {
+    const refreshes = await signedIn(page, 50);
+    const claims = await stubClaims(page, [
+      [401, { error: "unauthorized", code: "invalid_consumer_token" }],
+      [200, claimed(10, 60)],
+    ]);
+    await page.goto(`/scan#code=${CODE}`);
+    await expect(page.getByTestId("scan-balance")).toHaveText("60");
+    expect(claims).toHaveLength(2);
+    expect(claims[1]!.postDataJSON()).toEqual({ code: CODE });
+    // Restore spent the stored token; the 401 refresh sent the rotated one it got back, and the
+    // retry used the new access token.
+    expect(refreshes).toEqual(["cgr_stub", "cgr_stub_1"]);
+    expect(claims[0]!.headers().authorization).toBe("Bearer synthetic-access-1");
+    expect(claims[1]!.headers().authorization).toBe("Bearer synthetic-access-2");
+    expect(await page.evaluate(() => sessionStorage.getItem("cg_rewards_refresh_v1"))).toBe(
+      "cgr_stub_2",
+    );
+
+    // The Drop tab's points strip ("N to next" / "N away") follows the new balance.
+    await page.getByTestId("tab-drop").click();
+    const strip = page.getByTestId("points-strip");
+    await expect(strip.locator(".pr-v b")).toHaveText("60");
+    await expect(strip).toContainText(/\d+ (away from the drop|to the \w)/);
+  });
+
+  test("the typed code posts the same way", async ({ page }) => {
+    await signedIn(page, 0);
+    const claims = await stubClaims(page, [[200, claimed(10, 10)]]);
+    const seen = watchUrls(page);
+    await page.goto("/scan");
+    await expect(headerPoints(page)).toHaveText("0");
+    // A live member gets the camera prompt and the typed fallback, not the demo shutter.
+    await expect(page.getByTestId("scan-shutter")).toHaveCount(0);
+    await page.getByRole("button", { name: "Type the code instead" }).click();
+    await sheetSettled(page);
+    await page.getByLabel("12-pack code").fill(TYPED);
+    await page.getByRole("button", { name: "Add my points" }).click();
+    await expect(page.getByTestId("scan-plus")).toHaveText("+10");
+    await expect(page.getByText("Your first points are in")).toBeVisible();
+    expect(claims[0]!.postDataJSON()).toEqual({ code: CODE });
+    await expectCodeNowhere(page, seen);
+  });
+});
+
+test.describe("signed-out visitor", () => {
+  test("/s/{code} → Join → the code is claimed automatically", async ({ page }) => {
+    await page.route("**/api/v1/rewards/signup", (route) =>
+      json(route, 202, {
+        status: "otp_sent",
+        message: "sent",
+        preview_mode: true,
+        expires_in_seconds: 600,
+        sandbox_otp: "246810",
+      }),
+    );
+    await page.route("**/api/v1/rewards/otp/verify", (route) =>
+      json(route, 200, { session: SESSION, consumer: CONSUMER, age_verified: true }),
+    );
+    await page.route("**/api/v1/rewards/me", (route) =>
+      json(route, 200, { consumer: CONSUMER, age_verified: true, points_balance: 0 }),
+    );
+    const claims = await stubClaims(page, [[200, claimed(10, 10)]]);
+    const seen = watchUrls(page);
+
+    await page.goto(`/s/${CODE}`);
+    await expect(page).toHaveURL(/\/scan$/);
+    const form = page.getByTestId("join-form");
+    await expect(form).toContainText("Join or sign in to keep the points from that scan.");
+    expect(claims).toHaveLength(0);
+
+    // Closing Join doesn't lose the code.
+    await sheetSettled(page);
+    await page.getByTestId("sheet").getByRole("button", { name: "Close" }).click();
+    await page.getByTestId("scan-held").getByRole("button", { name: "Join or sign in" }).click();
+
+    await sheetSettled(page);
+    await page.getByLabel("Mobile number").fill("6710000000");
+    await page.getByLabel("Month, 2 digits").fill("01");
+    await page.getByLabel("Day, 2 digits").fill("15");
+    await page.getByLabel("Year, 4 digits").fill("1990");
+    await page.getByText("I’m 21 or older and live in Guam.").click();
+    await page.getByRole("button", { name: "Text me a code" }).click();
+    await page
+      .getByTestId("sandbox-otp-banner")
+      .getByRole("button", { name: "Fill it in" })
+      .click();
+    await page.getByRole("button", { name: "Verify" }).click();
+
+    // No extra tap: the claim fires as soon as the member is in.
+    await expect(page.getByTestId("scan-plus")).toHaveText("+10");
+    await expect(page.getByTestId("scan-balance")).toHaveText("10");
+    await expect(page.getByText("Your first points are in")).toBeVisible();
+    await expect(headerPoints(page)).toHaveText("10");
+    expect(claims).toHaveLength(1);
+    expect(claims[0]!.postDataJSON()).toEqual({ code: CODE });
+    expect(claims[0]!.headers().authorization).toBe(`Bearer ${SESSION.access_token}`);
+    await expectCodeNowhere(page, seen, `/s/${CODE}`);
+  });
+});
