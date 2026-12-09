@@ -118,6 +118,22 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       expect(reset.metadata_json).to include("permissions_removed" => { "media.assets" => "view" }, "staff_affected" => 2)
     end
 
+    it "refuses with 422 to reset a built-in whose default name a custom role has since taken" do
+      role = StaffRoleDefaults.role!("inquiries-desk")
+      patch "/api/v1/admin/staff_roles/#{role.id}", params: { name: "Front desk" }.to_json, headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:ok)
+      post "/api/v1/admin/staff_roles", params: { name: "Inquiries desk", permissions: { "inquiries" => "view" } }.to_json,
+                                         headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:created)
+
+      post "/api/v1/admin/staff_roles/#{role.id}/reset", headers: owner_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["error"]).to eq("validation_failed")
+      expect(response.parsed_body["message"]).to include("Name")
+      expect(role.reload.name).to eq("Front desk")
+      expect(AuditLog.where(action: "staff_role.reset_to_default")).to be_empty
+    end
+
     it "refuses with 422: editing or resetting Owner, deleting a built-in or in-use role, disallowed or unknown levels" do
       owner_role = StaffRoleDefaults.owner_role
       patch "/api/v1/admin/staff_roles/#{owner_role.id}", params: { name: "Boss" }.to_json, headers: json_headers(owner_headers)

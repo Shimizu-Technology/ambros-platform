@@ -92,6 +92,11 @@ module Api
           end
 
           render json: { staff_role: serialize_role(reload_role(@role)) }
+        rescue ActiveRecord::RecordInvalid => e
+          render_validation_error(e.record)
+        rescue ActiveRecord::RecordNotUnique
+          render json: { error: "validation_failed", code: "duplicate_role_name", message: "A role with that name already exists." },
+                 status: :unprocessable_content
         end
 
         def destroy
