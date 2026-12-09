@@ -63,6 +63,41 @@ class Rack::Attack
     req.ip if req.post? && req.path.match?(%r{\A/api/v1/public/jobs/[^/]+/upload_tokens(?:\.json)?/?\z})
   end
 
+  # Current Guam Rewards (Lane 2). Per-number send and lockout limits live in ConsumerPhoneGuard
+  # (counted under ConsumerAuthLock); these per-IP limits sit in front of them. Settings are parsed
+  # once at boot with positive_int_env (blank = default, zero/garbage = boot failure).
+  #
+  # Paths match ANY format suffix the router accepts (".json", ".xml", ...) and a trailing slash,
+  # so a suffix can't step around a limit. Rewards paths are never public reads, so they also
+  # always count against the baseline above, never the wider public-read budget.
+  REWARDS_PATH_END = '(?:\.[^/]+)?/?\z'.freeze
+  REWARDS_RATE_PERIOD = positive_int_env("REWARDS_RATE_PERIOD_SECONDS", 600).seconds
+  REWARDS_THROTTLES = {
+    "rewards/signup/ip" => [ %r{\A/api/v1/rewards/signup#{REWARDS_PATH_END}}, positive_int_env("REWARDS_SIGNUP_RATE_LIMIT", 5) ],
+    "rewards/otp/ip" => [ %r{\A/api/v1/rewards/otp#{REWARDS_PATH_END}}, positive_int_env("REWARDS_OTP_RATE_LIMIT", 5) ],
+    "rewards/otp_verify/ip" => [ %r{\A/api/v1/rewards/otp/verify#{REWARDS_PATH_END}}, positive_int_env("REWARDS_OTP_VERIFY_RATE_LIMIT", 10) ],
+    "rewards/token_refresh/ip" => [ %r{\A/api/v1/rewards/token/refresh#{REWARDS_PATH_END}}, positive_int_env("REWARDS_TOKEN_REFRESH_RATE_LIMIT", 30) ]
+  }.freeze
+  # Catch-all for every other Rewards write (sign-out, account closure, any future route).
+  REWARDS_WRITE_LIMIT = positive_int_env("REWARDS_WRITE_RATE_LIMIT", 30)
+  REWARDS_PATH = %r{\A/api/v1/rewards(?:[/.]|\z)}
+
+  def self.rewards_write?(req)
+    !(req.get? || req.head? || req.options?) && req.path.match?(REWARDS_PATH)
+  end
+
+  REWARDS_THROTTLES.each do |name, (path_pattern, limit)|
+    throttle(name, limit: limit, period: REWARDS_RATE_PERIOD) do |req|
+      req.ip if req.post? && req.path.match?(path_pattern)
+    end
+  end
+
+  throttle("rewards/writes/ip", limit: REWARDS_WRITE_LIMIT, period: REWARDS_RATE_PERIOD) do |req|
+    # Skip only what an endpoint throttle above already counted: a POST to one of its paths.
+    endpoint_counted = req.post? && REWARDS_THROTTLES.values.any? { |(pattern, _)| req.path.match?(pattern) }
+    req.ip if rewards_write?(req) && !endpoint_counted
+  end
+
   self.throttled_responder = lambda do |request|
     match_data = request.env["rack.attack.match_data"] || {}
     period = match_data[:period].to_i

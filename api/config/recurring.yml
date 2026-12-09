@@ -2,6 +2,8 @@
 # - careers_retention_purge: 12-month applicant retention purge per 29 CFR 1602.14 (skips legal_hold_at rows).
 # - preview_pii_purge: daily 14-day preview PII purge (hard-refuses unless BOTH PLATFORM_MODE=preview
 #   and platform_runtime_markers.platform_environment='preview').
+# - consumer_auth_retention: daily prune of revoked/expired Rewards sessions (+ refresh tokens), old
+#   OTP challenges and idle per-number guards. Production-safe; never touches accounts or live sessions.
 production:
   careers_retention_purge:
     class: CareersRetentionPurgeJob
@@ -20,3 +22,9 @@ production:
     queue: default
     schedule: every day at 4am
   # <% end %>
+  # Scheduled in every mode (outside the preview-only gate above): production-safe retention for
+  # Rewards consumer-auth bookkeeping.
+  consumer_auth_retention:
+    class: ConsumerAuthRetentionJob
+    queue: default
+    schedule: every day at 5am

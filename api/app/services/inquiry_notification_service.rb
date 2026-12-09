@@ -1,13 +1,8 @@
-require "json"
-require "net/http"
-require "uri"
-
 class InquiryNotificationService
   class ConfigurationError < StandardError; end
 
   Result = Data.define(:delivered, :sandbox_rerouted, :to, :from, :subject, :status, :message_id)
 
-  RESEND_ENDPOINT = "https://api.resend.com/emails".freeze
   DEFAULT_SANDBOX_EMAIL = "admin@shimizu-technology.com".freeze
   SANDBOX_ALLOWED_DOMAIN = "shimizu-technology.com".freeze
   DEFAULT_FROM_EMAIL = "noreply@shimizu-technology.com".freeze
@@ -153,72 +148,27 @@ class InquiryNotificationService
     end
 
     def dispatch_via_resend(envelope:, api_key:, reference:)
-      uri = URI.parse(RESEND_ENDPOINT)
-      http = Net::HTTP.new(uri.host, uri.port)
-      http.use_ssl = (uri.scheme == "https")
-      http.open_timeout = 5
-      http.read_timeout = 10
+      response = ResendEmailClient.post(envelope: envelope, api_key: api_key)
 
-      request = Net::HTTP::Post.new(uri.request_uri)
-      request["Authorization"] = "Bearer #{api_key}"
-      request["Content-Type"] = "application/json"
-      request.body = JSON.generate(
-        from: envelope[:from],
-        to: envelope[:to],
-        subject: envelope[:subject],
-        text: envelope[:text]
-      )
-
-      response = http.request(request)
-      parsed = parse_json(response.body)
-
-      if response.is_a?(Net::HTTPSuccess)
-        Result.new(
-          delivered: true,
-          sandbox_rerouted: envelope[:sandbox_rerouted],
-          to: envelope[:to],
-          from: envelope[:from],
-          subject: envelope[:subject],
-          status: "delivered",
-          message_id: parsed["id"]&.to_s.presence
-        )
-      else
+      if response.status == "network_error"
         Rails.logger.warn(
-          "[InquiryNotificationService] Resend rejected alert for reference=#{reference} HTTP #{response.code}"
+          "[InquiryNotificationService] Unable to reach Resend for reference=#{reference}: #{response.error_class}"
         )
-        Result.new(
-          delivered: false,
-          sandbox_rerouted: envelope[:sandbox_rerouted],
-          to: envelope[:to],
-          from: envelope[:from],
-          subject: envelope[:subject],
-          status: "rejected_http_#{response.code}",
-          message_id: nil
+      elsif !response.delivered
+        Rails.logger.warn(
+          "[InquiryNotificationService] Resend rejected alert for reference=#{reference} #{response.status}"
         )
       end
-    rescue SocketError, Timeout::Error, IOError,
-           Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::EHOSTUNREACH, Errno::ENETUNREACH,
-           EOFError, Net::HTTPBadResponse, OpenSSL::SSL::SSLError => e
-      Rails.logger.warn(
-        "[InquiryNotificationService] Unable to reach Resend for reference=#{reference}: #{e.class}"
-      )
+
       Result.new(
-        delivered: false,
+        delivered: response.delivered,
         sandbox_rerouted: envelope[:sandbox_rerouted],
         to: envelope[:to],
         from: envelope[:from],
         subject: envelope[:subject],
-        status: "network_error",
-        message_id: nil
+        status: response.status,
+        message_id: response.message_id
       )
-    end
-
-    def parse_json(body)
-      return {} if body.blank?
-
-      JSON.parse(body)
-    rescue JSON::ParserError
-      {}
     end
   end
 end

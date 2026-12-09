@@ -33,7 +33,12 @@ Rails.application.config.filter_parameters += [
   :phone,
   :address,
   :birth_date,
+  :birth,
+  :bday,
   :dob,
+  # Split date-of-birth fields and bare OTP codes, matched exactly so unrelated keys stay readable.
+  /\A(birth_|dob_)?(month|day|year)\z/i,
+  /\A(otp_)?code\z/i,
   :turnstile_token,
   :cf_turnstile_response,
   :upload_token,

@@ -14,6 +14,8 @@ class PreviewPiiPurgeJob < ApplicationJob
     purged_applications_count = 0
     purged_pending_uploads_count = 0
     purged_inquiries_count = 0
+    purged_consumer_accounts_count = 0
+    purged_consumer_otp_challenges_count = 0
     storage_keys_to_delete = []
 
     ActiveRecord::Base.transaction do
@@ -46,6 +48,25 @@ class PreviewPiiPurgeJob < ApplicationJob
         else
           Inquiry.where("created_at < ?", effective_cutoff).delete_all
         end
+
+      # Rewards consumers, in ConsumerAuthLock order. First claim the account rows (FOR UPDATE, id
+      # order): a request already holding one finishes first, and none can add a challenge to a
+      # claimed account afterwards, so the counts below are exact and an overlapping purge run
+      # waits instead of double-counting. Then per-number guards, then challenges (counted as they
+      # are deleted), then the claimed accounts (sessions and refresh tokens cascade).
+      old_accounts = purge_all_flag ? ConsumerAccount.all : ConsumerAccount.where("created_at < ?", effective_cutoff)
+      claimed_account_ids = old_accounts.order(:id).lock("FOR UPDATE").pluck(:id)
+
+      if purge_all_flag
+        ConsumerPhoneGuard.delete_all
+      else
+        ConsumerPhoneGuard.where("updated_at < ?", effective_cutoff).delete_all
+      end
+
+      old_challenges = purge_all_flag ? ConsumerOtpChallenge.all : ConsumerOtpChallenge.where("created_at < ?", effective_cutoff)
+      purged_consumer_otp_challenges_count =
+        ConsumerOtpChallenge.where(consumer_account_id: claimed_account_ids).delete_all + old_challenges.delete_all
+      purged_consumer_accounts_count = ConsumerAccount.where(id: claimed_account_ids).delete_all
     end
 
     document_purge = CareersDocumentPurger.purge(storage_keys_to_delete)
@@ -57,6 +78,8 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_documents_count: purged_documents_count,
       purged_pending_uploads_count: purged_pending_uploads_count,
       purged_inquiries_count: purged_inquiries_count,
+      purged_consumer_accounts_count: purged_consumer_accounts_count,
+      purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
       purge_all: purge_all_flag,
       cutoff: effective_cutoff.utc.iso8601
     }
@@ -76,6 +99,8 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_documents_count: purged_documents_count,
       purged_pending_uploads_count: purged_pending_uploads_count,
       purged_inquiries_count: purged_inquiries_count,
+      purged_consumer_accounts_count: purged_consumer_accounts_count,
+      purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
       purge_all: purge_all_flag
     }
     result[:failed_document_keys] = failed_document_keys if failed_document_keys.any?

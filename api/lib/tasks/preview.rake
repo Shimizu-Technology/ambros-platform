@@ -10,6 +10,8 @@ namespace :preview do
          "documents=#{result[:purged_documents_count]} " \
          "pending_uploads=#{result[:purged_pending_uploads_count]} " \
          "inquiries=#{result[:purged_inquiries_count]} " \
+         "consumer_accounts=#{result[:purged_consumer_accounts_count]} " \
+         "consumer_otp_challenges=#{result[:purged_consumer_otp_challenges_count]} " \
          "purge_all=#{result[:purge_all]}"
   end
 end

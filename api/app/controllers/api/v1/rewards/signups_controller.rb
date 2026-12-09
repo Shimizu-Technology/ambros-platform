@@ -1,0 +1,22 @@
+module Api
+  module V1
+    module Rewards
+      class SignupsController < BaseController
+        # POST /api/v1/rewards/signup
+        # Every Rewards signup goes through ConsumerSignup, whose first step is the 21+ check.
+        def create
+          outcome = ConsumerSignup.call(params: signup_params, remote_ip: request.remote_ip)
+          render json: otp_sent_payload(outcome.issued), status: :accepted
+        end
+
+        private
+
+        def signup_params
+          source = params[:signup].is_a?(ActionController::Parameters) ? params[:signup] : params
+          source.permit(:birth_date, :phone, :email, :exclusion_attested, :guam_residency_attested,
+                        :sms_marketing_opt_in, :turnstile_token)
+        end
+      end
+    end
+  end
+end
