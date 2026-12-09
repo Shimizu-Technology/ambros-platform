@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import type { AdminBranch, AdminMeResponse } from "../types/admin";
+import type { AdminAnnouncement, AdminBranch, AdminMeResponse } from "../types/admin";
 import { BranchesAnnouncementsView } from "./BranchesAnnouncementsView";
-import { branchScope, fixtureAssignment, permissionMap } from "../test/roleFixtures";
+import { EVERYWHERE, branchScope, fixtureAssignment, permissionMap } from "../test/roleFixtures";
 
 const GUAM_BRANCH: AdminBranch = {
   id: 1,
@@ -115,4 +115,117 @@ describe("BranchesAnnouncementsView announcements permission", () => {
       "You don't have access to announcements.",
     );
   });
+
+  it("shows announcements read-only and the branch editor disabled to someone who can only view", async () => {
+    const api = buildMockApi({
+      listAnnouncements: vi.fn().mockResolvedValue({
+        announcements: [announcement(301, 1)],
+        branches: [branchRef(1)],
+        manageable_branches: [],
+        can_manage_global: false,
+      }),
+    });
+    const viewOnly = {
+      view: EVERYWHERE,
+      manage: { all: false, branch_ids: [], pickup_store_ids: [] },
+    };
+    render(
+      <BranchesAnnouncementsView
+        api={api}
+        me={buildMe({ "ambros.branches": viewOnly, "ambros.announcements": viewOnly })}
+      />,
+    );
+
+    await screen.findByText("Guam closure");
+    expect(screen.queryByRole("button", { name: /Publish Announcement/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+    expect((screen.getByTestId("branch-editor-fields") as HTMLFieldSetElement).disabled).toBe(true);
+  });
+
+  it("writes to the branch the person manages, not the first branch they can see", async () => {
+    const createAnnouncement = vi.fn().mockResolvedValue({ announcement: announcement(400, 2) });
+    const updateAnnouncement = vi.fn().mockResolvedValue({ announcement: announcement(302, 2) });
+    const api = buildMockApi({
+      listBranches: vi.fn().mockResolvedValue({
+        branches: [GUAM_BRANCH, { ...GUAM_BRANCH, id: 2, slug: "saipan", name: "Saipan Branch" }],
+        can_manage_all_branches: false,
+      }),
+      listAnnouncements: vi.fn().mockResolvedValue({
+        announcements: [announcement(301, 1), announcement(302, 2)],
+        branches: [branchRef(1), branchRef(2)],
+        manageable_branches: [branchRef(2)],
+        can_manage_global: false,
+      }),
+      createAnnouncement,
+      updateAnnouncement,
+    } as Partial<AdminApiClient>);
+    render(
+      <BranchesAnnouncementsView
+        api={api}
+        me={buildMe({
+          "ambros.branches": { view: EVERYWHERE, manage: branchScope(2) },
+          "ambros.announcements": { view: EVERYWHERE, manage: branchScope(2) },
+        })}
+      />,
+    );
+
+    await screen.findByTestId("announcement-row-301");
+    expect(
+      within(screen.getByTestId("announcement-row-301")).queryByRole("button", { name: "Edit" }),
+    ).toBeNull();
+    expect(screen.getByTestId("locked-announcement-scope").textContent).toContain("Saipan Branch");
+
+    fireEvent.change(screen.getByLabelText("Announcement Title"), {
+      target: { value: "Saipan update" },
+    });
+    fireEvent.change(screen.getByLabelText("Announcement Message"), {
+      target: { value: "Closing early." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Publish Announcement/ }));
+    await waitFor(() => {
+      expect(createAnnouncement).toHaveBeenCalledWith(expect.objectContaining({ branch_id: 2 }));
+    });
+
+    fireEvent.click(
+      within(screen.getByTestId("announcement-row-302")).getByRole("button", { name: "Edit" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Update Announcement/ }));
+    await waitFor(() => {
+      expect(updateAnnouncement).toHaveBeenCalledWith(
+        302,
+        expect.objectContaining({ branch_id: 2 }),
+      );
+    });
+  });
 });
+
+function branchRef(id: number) {
+  return {
+    id,
+    slug: id === 1 ? "guam-hq" : "saipan",
+    name: id === 1 ? "Guam Headquarters" : "Saipan Branch",
+    territory_code: id === 1 ? "GU" : "MP",
+    timezone: "Pacific/Guam",
+  };
+}
+
+function announcement(id: number, branchId: number): AdminAnnouncement {
+  return {
+    id,
+    title: branchId === 1 ? "Guam closure" : `Saipan notice ${id}`,
+    body: "Synthetic announcement.",
+    cta_label: null,
+    cta_url: null,
+    branch_id: branchId,
+    branch_slug: branchId === 1 ? "guam-hq" : "saipan",
+    branch_name: branchId === 1 ? "Guam Headquarters" : "Saipan Branch",
+    timezone: "Pacific/Guam",
+    starts_at: "2026-12-10T00:00:00Z",
+    ends_at: null,
+    active: true,
+    status: "live",
+    created_at: "2026-12-08T00:00:00Z",
+    updated_at: "2026-12-08T00:00:00Z",
+  };
+}

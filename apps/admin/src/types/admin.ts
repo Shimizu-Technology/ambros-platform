@@ -423,6 +423,8 @@ export interface AdminAnnouncement {
 export interface AdminAnnouncementsResponse {
   announcements: AdminAnnouncement[];
   branches?: BranchRef[];
+  /** Branches the person can write announcements for (the `manage` scope). */
+  manageable_branches?: BranchRef[];
   can_manage_global: boolean;
 }
 
@@ -872,6 +874,8 @@ export interface AdminApplicationFormTemplateInput {
 export interface AdminApplicationFormTemplatesResponse {
   application_form_templates: AdminApplicationFormTemplate[];
   branches: BranchRef[];
+  /** Branches the person can write templates for (the `manage` scope). */
+  manageable_branches?: BranchRef[];
   can_manage_global: boolean;
 }
 
