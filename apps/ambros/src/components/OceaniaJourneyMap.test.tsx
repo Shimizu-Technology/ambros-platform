@@ -130,6 +130,31 @@ describe("Heritage road Oceania journey", () => {
     expect(screen.getByTestId("oceania-journey").hasAttribute("inert")).toBe(true);
   });
 
+  it("lets the 2014 stop show Harmon on the Guam map or SoPac on Tutuila", () => {
+    render(<HeritageRoadTimeline initialMilestones={ROAD} reducedMotionOverride />);
+    // The Harmon pin on the Guam map leads to the Guam view of the 2014 stop.
+    const pins = document.querySelectorAll("[data-testid=guam-village-route-map] g.cursor-pointer");
+    fireEvent.click(pins[pins.length - 1]!);
+    expect(mapState()).toEqual(["guam", "guam", "guam"]);
+    expect(screen.getByRole("tab", { name: /2014/ }).getAttribute("aria-selected")).toBe("true");
+
+    const views = screen.getByRole("group", { name: "Map view for this stop" });
+    fireEvent.click(within(views).getByRole("button", { name: "American Samoa" }));
+    expect(mapState()).toEqual(["samoa", "samoa", "oceania"]);
+    fireEvent.click(within(views).getByRole("button", { name: "Harmon, Guam" }));
+    expect(mapState()).toEqual(["guam", "guam", "guam"]);
+
+    // Arriving by the road arrows shows the island view by default.
+    fireEvent.click(screen.getByRole("button", { name: "Previous milestone" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next milestone" }));
+    expect(mapState()).toEqual(EXPECTED[5]);
+  });
+
+  it("cuts between layers with no fade under reduced motion", () => {
+    render(<HeritageRoadTimeline initialMilestones={ROAD} reducedMotionOverride />);
+    expect(screen.getByTestId("heritage-journey-map").getAttribute("data-reduced")).toBe("true");
+  });
+
   it("shows the small milestone photo and the company facts in the stop panel", () => {
     render(<HeritageRoadTimeline initialMilestones={ROAD} reducedMotionOverride />);
     const photo = screen.getByTestId("heritage-stop-photo").querySelector("img");

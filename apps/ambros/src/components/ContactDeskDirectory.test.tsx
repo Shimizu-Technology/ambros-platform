@@ -3,7 +3,13 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ContactDeskDirectory, DivisionDesks } from "./ContactDeskDirectory";
 import { LeadershipRow } from "./LeadershipRow";
-import { deskChannels, desksForCategory, type PublicContactDesk } from "../lib/contactDesks";
+import {
+  deskChannels,
+  desksForCategory,
+  mailtoHref,
+  telHref,
+  type PublicContactDesk,
+} from "../lib/contactDesks";
 import type { PublicLeadershipProfile } from "../lib/leadership";
 
 // Synthetic desks. Numbers use the never-assigned 000 exchange (not real lines).
@@ -77,6 +83,16 @@ describe("desk channels", () => {
       main_line_phone: "477-1826",
     });
     expect(deskChannels(bad)).toEqual([]);
+  });
+
+  it("links a branch main line stored in the local +1 style, and encodes the mailbox", () => {
+    expect(telHref("(671) 000-1949")).toBe("tel:+16710001949");
+    expect(telHref("1 671 000 1949")).toBe("tel:+16710001949");
+    expect(telHref("+680 000 0108")).toBe("tel:+6800000108");
+    expect(telHref("000-1949")).toBeNull();
+    expect(mailtoHref("desk@example.test")).toBe("mailto:desk@example.test");
+    expect(mailtoHref("sales#orders@example.test")).toBe("mailto:sales%23orders@example.test");
+    expect(mailtoHref("a?b@example.test")).toBe("mailto:a%3Fb@example.test");
   });
 
   it("matches desks to a division", () => {

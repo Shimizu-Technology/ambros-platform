@@ -560,6 +560,9 @@ test.describe("Ambros Q5 Co-Signed 21+ Age Gate Acceptance Suite", () => {
     // connection open on the live preview, so the page never reaches network idle.
     for (const openPath of ["/", "/about", "/careers", "/community", "/contact"]) {
       await page.goto(openPath, { waitUntil: "load" });
+      // The prerendered HTML already has no gate; wait until the app has mounted (and could
+      // have opened one) before asserting it stays closed.
+      await expect(page.locator("html")).toHaveAttribute("data-app-ready", "true");
       await expect(page.locator("#age-gate")).toHaveCount(0);
       await expect(page.locator("#app")).not.toHaveAttribute("inert", "");
       await expect(page.locator("h1").first()).toBeVisible();

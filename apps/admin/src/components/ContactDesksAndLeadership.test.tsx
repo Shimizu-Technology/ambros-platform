@@ -53,7 +53,7 @@ function deskApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
 }
 
 describe("ContactDesksView", () => {
-  it("lists a branch manager's own desks and creates a desk with a slug from its name", async () => {
+  it("lists a branch manager's own desks and creates a desk with a branch-qualified slug", async () => {
     const api = deskApi();
     render(<ContactDesksView api={api} />);
     const row = await screen.findByTestId("admin-desk-synthetic-desk");
@@ -73,7 +73,7 @@ describe("ContactDesksView", () => {
     expect(api.createContactDesk).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "Paper, Cleaning & Hygiene",
-        slug: "paper-cleaning-hygiene",
+        slug: "saipan-marpac-paper-cleaning-hygiene",
         branch_id: 2,
         brand_category_slugs: ["non-alcoholic"],
       }),
@@ -130,6 +130,49 @@ describe("LeadershipView", () => {
     );
     expect(api.createLeadershipProfile).toHaveBeenCalledWith(
       expect.objectContaining({ slug: "synthetic-leader", photo_media_id: null }),
+    );
+  });
+
+  it("gives a second leader with the same name a unique slug, and offers a photo retry", async () => {
+    const existing = {
+      id: 1,
+      slug: "synthetic-leader",
+      name: "Synthetic Leader",
+      title: "General Manager",
+      generation_label: null,
+      photo_media_id: null,
+      photo: null,
+      position: 10,
+      active: true,
+      created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z",
+    };
+    const listMediaAssets = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ media_assets: [] });
+    const api = {
+      listLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: [existing] }),
+      listMediaAssets,
+      createLeadershipProfile: vi.fn().mockResolvedValue({ leadership_profile: existing }),
+    } as unknown as AdminApiClient;
+    render(<LeadershipView api={api} />);
+    await screen.findByTestId("admin-leader-synthetic-leader");
+
+    fireEvent.click(screen.getByRole("button", { name: /Add a leader/ }));
+    const error = await screen.findByTestId("leadership-media-error");
+    fireEvent.click(within(error).getByRole("button", { name: "Retry photos" }));
+    await waitFor(() => expect(screen.queryByTestId("leadership-media-error")).toBeNull());
+
+    const form = screen.getByTestId("leadership-form");
+    const inputs = within(form).getAllByRole("textbox");
+    fireEvent.change(inputs[0]!, { target: { value: "Synthetic Leader" } });
+    fireEvent.change(inputs[1]!, { target: { value: "Branch Manager" } });
+    fireEvent.submit(form);
+    await waitFor(() =>
+      expect(api.createLeadershipProfile).toHaveBeenCalledWith(
+        expect.objectContaining({ slug: "synthetic-leader-2" }),
+      ),
     );
   });
 });

@@ -39,13 +39,23 @@ export interface DeskChannel {
 
 const EMAIL_PATTERN = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[a-z]{2,}$/i;
 
-/** `+1 (671) 477-1826` → `+16714771826`; null when it is not a dialable international number. */
+/**
+ * `+1 (671) 477-1826` → `tel:+16714771826`. Branch phones may also be stored in the North
+ * American local style the branch editor accepts (`(671) 000-1949`, all four branches share
+ * the +1 plan except Palau): ten digits, or eleven starting with 1, become +1 numbers.
+ * Anything else that is not international returns null rather than a guessed link.
+ */
 export function telHref(raw: string | null | undefined): string | null {
   const value = (raw ?? "").trim();
-  if (!value.startsWith("+")) return null;
+  if (!value || /[^0-9+()\s.-]/.test(value)) return null;
   const digits = value.replace(/\D/g, "");
-  if (digits.length < 7 || digits.length > 15) return null;
-  return `tel:+${digits}`;
+  if (value.startsWith("+")) {
+    if (digits.length < 7 || digits.length > 15) return null;
+    return `tel:+${digits}`;
+  }
+  if (digits.length === 10) return `tel:+1${digits}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `tel:+${digits}`;
+  return null;
 }
 
 /** `+16714771826` → `https://wa.me/16714771826`. */
@@ -55,10 +65,14 @@ export function whatsappHref(raw: string | null | undefined): string | null {
   return `https://wa.me/${value.slice(1)}`;
 }
 
+/** Percent-encodes the mailbox so `#` or `?` in it can never become a fragment or query. */
 export function mailtoHref(raw: string | null | undefined): string | null {
   const value = (raw ?? "").trim();
   if (!EMAIL_PATTERN.test(value)) return null;
-  return `mailto:${value}`;
+  const at = value.lastIndexOf("@");
+  const local = encodeURIComponent(value.slice(0, at));
+  const domain = encodeURIComponent(value.slice(at + 1));
+  return `mailto:${local}@${domain}`;
 }
 
 /** Only the channels a desk actually has, each as a working link. Unset channels never render. */

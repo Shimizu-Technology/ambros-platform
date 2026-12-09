@@ -19,10 +19,14 @@ import { applyDocumentOgMeta, resolveNeutral21PlusOgImageUrl } from "../lib/ogMe
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useAgeGate } from "../lib/useAgeGate";
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
-import { DivisionDesks } from "../components/ContactDeskDirectory";
+import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
 
-const BRAND_DETAIL_LOCKOUT_LINKS = [{ label: "Return to Brand Portfolio", href: "/brands" }];
+const BRAND_DETAIL_LOCKOUT_LINKS = [
+  { label: "Return to Brand Portfolio", href: "/brands" },
+  // The text-only desk directory is an open page, so it stays reachable from the gate.
+  { label: "Who to contact", href: "/contact#who-to-contact" },
+];
 
 export interface BrandDetailPageProps {
   siteSettings: PublicSiteSettings;
@@ -42,7 +46,7 @@ export function BrandDetailPage({
   initialContactDesks,
 }: BrandDetailPageProps) {
   // The division's desk stands in for a per-flavor catalog (spec Out of Scope): who to call.
-  const { desks } = useContactDesks({
+  const deskState = useContactDesks({
     apiBaseUrl,
     skipRemoteFetch,
     initialDesks: initialContactDesks,
@@ -248,17 +252,17 @@ export function BrandDetailPage({
               <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                 Distribution Territories
               </h2>
-              <div className="flex flex-wrap gap-2">
+              <ChipRow label="Distribution territories" testId="tobacco-territories">
                 {territories.map((t) => (
                   <Link
                     key={t.slug}
                     to={`/oceania/${t.slug}`}
-                    className="rounded-[10px] border border-line bg-paper-2 px-3 py-1.5 text-[14px] font-semibold text-ink no-underline hover:border-ink"
+                    className="rounded-[10px] border border-line bg-paper-2 px-3 text-[14px] font-semibold text-ink no-underline hover:border-ink"
                   >
                     {t.name}
                   </Link>
                 ))}
-              </div>
+              </ChipRow>
             </div>
           )}
         </div>
@@ -359,12 +363,15 @@ export function BrandDetailPage({
 
           <aside className="space-y-5">
             {brand.category_slug !== "tobacco" ? (
-              <DivisionDesks
-                desks={desks}
-                categorySlugs={[brand.category_slug]}
-                testId="brand-detail-desk"
-                headingLevel="h3"
-              />
+              <>
+                <DeskDirectoryNotice state={deskState} onRetry={deskState.retry} />
+                <DivisionDesks
+                  desks={deskState.desks}
+                  categorySlugs={[brand.category_slug]}
+                  testId="brand-detail-desk"
+                  headingLevel="h3"
+                />
+              </>
             ) : null}
             <div className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-5">
               <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-ink">

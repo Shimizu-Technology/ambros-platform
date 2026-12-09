@@ -544,6 +544,71 @@ RSpec.describe CmsContentPromoter do
     expect(entry["open_page_refusal_reasons"]).to include("cannot show minors")
   end
 
+  describe "p1.14 tables and milestone photos" do
+    let!(:branch) do
+      Branch.create!(slug: "promote-desk-branch", name: "Synthetic Desk Branch", territory_code: "GU",
+                     timezone: "Pacific/Guam")
+    end
+
+    def promote_media(key, **attrs)
+      MediaAsset.create!({
+        object_key: "promote/p114/#{key}.jpg",
+        public_url: "https://media.shimizu-technology.com/promote/p114/#{key}.jpg",
+        alt_text: "Synthetic #{key}",
+        license_status: "licensed",
+        usage_scope: "open_corporate"
+      }.merge(attrs))
+    end
+
+    it "never exports contact desks or leadership profiles" do
+      ContactDesk.create!(slug: "promote-desk", name: "Synthetic Desk", branch: branch, email: "desk@example.test")
+      LeadershipProfile.create!(slug: "promote-leader", name: "Synthetic Leader", title: "Synthetic Title")
+
+      bundle = described_class.export(s3_key: "promotions/test-p114.json", storage_adapter: memory_storage)
+      expect(bundle["data"].keys).not_to include("contact_desks", "leadership_profiles")
+      strings = collect_all_strings(bundle)
+      expect(strings).not_to include("Synthetic Desk", "Synthetic Leader", "desk@example.test")
+    end
+
+    %w[contact_desks leadership_profiles].each do |table|
+      it "refuses to import a bundle that carries #{table}" do
+        bundle = {
+          "schema_version" => described_class::SCHEMA_VERSION,
+          "data" => { table => [ { "slug" => "injected", "name" => "Injected" } ] }
+        }
+        expect do
+          described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+        end.to raise_error(described_class::InvalidBundleError, /non-evergreen table/)
+      end
+    end
+
+    it "exports a milestone photo only when it is production open-safe, nulling and flagging the rest" do
+      safe = promote_media("safe-stop")
+      needs_rights = promote_media("rights-stop", license_status: "needs_rights")
+      flagged_later = promote_media("minors-stop")
+      ok_stop = HistoryMilestone.create!(year_label: "1974", era_slug: "promote-ok-stop", stop_location: "Hub",
+                                         title: "Synthetic", body: "Synthetic.", photo_media: safe, facts: [ "Fact." ])
+      rights_stop = HistoryMilestone.create!(year_label: "1990", era_slug: "promote-rights-stop", stop_location: "Hub",
+                                             title: "Synthetic", body: "Synthetic.", photo_media: needs_rights)
+      minors_stop = HistoryMilestone.create!(year_label: "2014", era_slug: "promote-minors-stop", stop_location: "Hub",
+                                             title: "Synthetic", body: "Synthetic.", photo_media: flagged_later)
+      flagged_later.update!(shows_minors: true)
+
+      bundle = described_class.export(s3_key: "promotions/test-stops.json", storage_adapter: memory_storage)
+      rows = bundle["data"]["history_milestones"].index_by { |m| m["era_slug"] }
+      expect(rows[ok_stop.era_slug]).to include("photo_media_object_key" => safe.object_key, "facts" => [ "Fact." ])
+      expect(rows[rights_stop.era_slug]["photo_media_object_key"]).to be_nil
+      expect(rows[minors_stop.era_slug]["photo_media_object_key"]).to be_nil
+
+      flagged = bundle["flagged_unpromoted_media"].select do |f|
+        f["table"] == "history_milestones" && f["field"] == "photo_media_id"
+      end
+      expect(flagged.map { |f| f["record_key"] }).to contain_exactly(rights_stop.era_slug, minors_stop.era_slug)
+      expect(flagged.find { |f| f["record_key"] == minors_stop.era_slug }["open_page_refusal_reasons"])
+        .to include("cannot show minors")
+    end
+  end
+
   it "refuses importing a bundle that injects non-evergreen tables" do
     bad_bundle = {
       "schema_version" => described_class::SCHEMA_VERSION,

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ChipRow } from "./ChipRow";
 
@@ -20,6 +20,43 @@ describe("ChipRow", () => {
     expect(row.className).toContain("chip-row");
     expect(row.className).toContain("flex-nowrap");
     expect(row.style.getPropertyValue("--chip-row-inset")).toBe("var(--gutter)");
+  });
+
+  it("reveals an active item that arrives after mount, preferring the changed selection", async () => {
+    const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetLeft");
+    Object.defineProperty(HTMLElement.prototype, "offsetLeft", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.dataset.chipActive === "true"
+          ? 600
+          : this.getAttribute("aria-pressed") === "true"
+            ? 10
+            : 0;
+      },
+    });
+    try {
+      const { rerender } = render(
+        <ChipRow testId="row" activeKey="same">
+          <button type="button">All</button>
+        </ChipRow>,
+      );
+      const row = screen.getByTestId("row");
+      Object.defineProperty(row, "clientWidth", { configurable: true, value: 300 });
+      expect(row.scrollLeft).toBe(0);
+      rerender(
+        <ChipRow testId="row" activeKey="same">
+          <button type="button" aria-pressed="true">
+            New arrivals
+          </button>
+          <button type="button" aria-pressed="true" data-chip-active="true">
+            American Samoa
+          </button>
+        </ChipRow>,
+      );
+      await waitFor(() => expect(row.scrollLeft).toBeGreaterThan(300));
+    } finally {
+      if (offset) Object.defineProperty(HTMLElement.prototype, "offsetLeft", offset);
+    }
   });
 
   it("renders as a list with a card inset, and scrolls the active item into the row", () => {

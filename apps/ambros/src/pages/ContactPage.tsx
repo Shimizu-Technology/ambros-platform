@@ -523,7 +523,7 @@ export function ContactPage({
 
           {/* Mobile Horizontal Scroll Chips (UI-01: single row, never flex-wrap) */}
           <div className="lg:hidden">
-            <ChipRow role="tablist" label="Inquiry doors" activeKey={activeDoor}>
+            <ChipRow label="Inquiry doors" activeKey={activeDoor}>
               {INQUIRY_DOORS.map((door) => {
                 const Icon = DOOR_ICONS[door.kind];
                 const isSelected = door.kind === activeDoor;
@@ -531,8 +531,7 @@ export function ContactPage({
                   <button
                     key={door.kind}
                     type="button"
-                    role="tab"
-                    aria-selected={isSelected}
+                    aria-pressed={isSelected}
                     data-testid={`door-chip-${door.kind}`}
                     onClick={() => handleDoorSelect(door.kind)}
                     className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[10px] border px-3.5 py-2 text-[13.5px] font-semibold transition-colors ${

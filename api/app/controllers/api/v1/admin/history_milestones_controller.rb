@@ -4,6 +4,7 @@ module Api
       class HistoryMilestonesController < BaseController
         before_action :require_history_access!
         before_action :set_milestone, only: %i[update destroy]
+        before_action :reject_malformed_facts!, only: %i[create update]
 
         def index
           milestones = HistoryMilestone.admin_ordered
@@ -98,6 +99,24 @@ module Api
 
         private
 
+        # `facts` must be a list of strings when sent. Omitting it means "no change" and an
+        # explicit [] clears it; anything else is a 422, never a silent wipe.
+        def reject_malformed_facts!
+          source = params[:history_milestone].is_a?(ActionController::Parameters) ? params[:history_milestone] : params
+          return unless source.key?(:facts)
+
+          raw = source[:facts]
+          return if raw.nil?
+          return if raw.is_a?(Array) && raw.all? { |fact| fact.is_a?(String) }
+
+          render json: {
+            error: "validation_failed",
+            code: "validation_failed",
+            message: "Facts must be a list of short sentences.",
+            details: { facts: [ "must be a list of short sentences" ] }
+          }, status: :unprocessable_content
+        end
+
         def require_history_access!
           return if current_ability.manage_history_milestones?
 
@@ -110,7 +129,7 @@ module Api
         end
 
         def set_milestone
-          @milestone = HistoryMilestone.includes(:media).find(params[:id])
+          @milestone = HistoryMilestone.includes(:media, :photo_media).find(params[:id])
         rescue ActiveRecord::RecordNotFound
           render json: {
             error: "not_found",

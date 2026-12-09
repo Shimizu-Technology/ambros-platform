@@ -281,15 +281,18 @@ export function AmbrosLayout({
             style={{ paddingBottom: "max(0px, env(safe-area-inset-bottom))" }}
           >
             <span>© {new Date().getFullYear()} Ambros Inc. · Generations serving Micronesia</span>
-            <span className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+            {/* Notice on its own line, then the legal links on one line (never a ragged wrap). */}
+            <span className="foot-legal">
               <span>{siteSettings.responsible_drinking_notice}</span>
-              <Link to="/privacy">Privacy</Link>
-              <Link to="/terms">Terms</Link>
-              {IS_PREVIEW && (
-                <button type="button" data-ag-reset onClick={handlePreviewAgeGateReset}>
-                  {resetFeedback ? "Age gate cleared" : "Reset age gate"}
-                </button>
-              )}
+              <span className="foot-links" data-testid="footer-legal-links">
+                <Link to="/privacy">Privacy</Link>
+                <Link to="/terms">Terms</Link>
+                {IS_PREVIEW && (
+                  <button type="button" data-ag-reset onClick={handlePreviewAgeGateReset}>
+                    {resetFeedback ? "Age gate cleared" : "Reset age gate"}
+                  </button>
+                )}
+              </span>
             </span>
           </div>
         </div>

@@ -2,11 +2,15 @@
 # Names and photos come only from the private seed bundle or admin (never the public repo),
 # and the photo goes through the open-page rule (see OpenPagePhotoSlot).
 class LeadershipProfile < ApplicationRecord
+  include TriggersNetlifyRebuild
   include OpenPagePhotoSlot
 
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
 
   open_page_photo_slot :photo_media, label: "a leadership profile"
+
+  # A person's name is PII, so it is encrypted at rest like every other PII column.
+  encrypts :name
 
   before_validation :normalize_fields
 

@@ -112,6 +112,18 @@ RSpec.describe "Leadership profiles and milestone photos (open-safe rule)", type
       expect(response.parsed_body.dig("leadership_profile", "photo", "open_page_safe")).to be(false)
     end
 
+    it "encrypts the leader's name at rest while reads stay normal" do
+      profile = LeadershipProfile.create!(slug: "encrypted-leader", name: "Synthetic Encrypted Leader", title: "Title")
+      raw = ActiveRecord::Base.connection.select_value(
+        "SELECT name FROM leadership_profiles WHERE id = #{profile.id.to_i}"
+      )
+      expect(raw).not_to include("Synthetic Encrypted Leader")
+      expect(profile.reload.name).to eq("Synthetic Encrypted Leader")
+
+      get "/api/v1/public/leadership_profiles"
+      expect(response.parsed_body["leadership_profiles"].first["name"]).to eq("Synthetic Encrypted Leader")
+    end
+
     it "serves no photo in production while the license still needs rights" do
       LeadershipProfile.create!(slug: "needs-rights", name: "Synthetic", title: "Title",
                                 photo_media: create_media("needs-rights", license_status: "needs_rights"))
@@ -153,6 +165,25 @@ RSpec.describe "Leadership profiles and milestone photos (open-safe rule)", type
         expect(response).to have_http_status(:unprocessable_content), "expected 422 for #{label}"
       end
       expect(milestone.reload.photo_media_id).to be_nil
+    end
+
+    it "returns 422 for malformed facts and keeps the stored facts; [] clears them" do
+      milestone.update!(facts: [ "Kept." ])
+      [ "Typo", { "a" => "b" }, [ 1, 2 ] ].each do |bad|
+        patch "/api/v1/admin/history_milestones/#{milestone.id}", params: { facts: bad },
+                                                                  as: :json, headers: marketing_headers
+        expect(response).to have_http_status(:unprocessable_content), "expected 422 for #{bad.inspect}"
+        expect(milestone.reload.facts).to eq([ "Kept." ])
+      end
+
+      patch "/api/v1/admin/history_milestones/#{milestone.id}", params: { title: "No facts key" },
+                                                                as: :json, headers: marketing_headers
+      expect(milestone.reload.facts).to eq([ "Kept." ])
+
+      patch "/api/v1/admin/history_milestones/#{milestone.id}", params: { facts: [] },
+                                                                as: :json, headers: marketing_headers
+      expect(response).to have_http_status(:ok)
+      expect(milestone.reload.facts).to eq([])
     end
 
     it "returns 422 for more than three facts or an overlong fact" do

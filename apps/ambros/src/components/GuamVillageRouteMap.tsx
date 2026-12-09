@@ -544,7 +544,7 @@ export function OceaniaPillRow({
               if (targetIdx >= 0) onSelectMilestone(targetIdx);
             }}
             aria-pressed={isActive}
-            className={`ambros-display ambros-press flex items-center justify-between gap-3 rounded-full border px-3.5 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors duration-150 ${
+            className={`ambros-display ambros-press flex min-h-11 items-center justify-between gap-3 rounded-[6px] border px-3.5 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors duration-150 ${
               isActive
                 ? "border-red-ink bg-red-ink text-white"
                 : "border-line bg-mat text-ink-2 hover:border-ink hover:text-ink"

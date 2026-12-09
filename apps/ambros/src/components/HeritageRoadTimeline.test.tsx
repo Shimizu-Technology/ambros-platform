@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
 import { COMPANY_LIVERY, companyForMilestone } from "../lib/companies";
 import { HeritageRoadTimeline } from "./HeritageRoadTimeline";
@@ -153,6 +153,34 @@ describe("HeritageRoadTimeline company crest", () => {
     const badge = screen.getByTestId("stop-company-crest");
     expect(badge.getAttribute("data-company")).toBe("marpac");
     expect(badge.querySelector("img")).toBeNull();
+  });
+
+  it("re-selecting the destination stop keeps the first move's arrival timer", () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <HeritageRoadTimeline
+          initialMilestones={STOPS}
+          reducedMotionOverride={false}
+          crestMedia={{}}
+        />,
+      );
+      fireEvent.click(screen.getByRole("tab", { name: /1974/ }));
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      fireEvent.click(screen.getByRole("tab", { name: /1974/ }));
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      // The first move (1000ms minimum) has arrived: the MarPac lettering is showing.
+      const shown = Array.from(document.querySelectorAll<SVGTextElement>("[data-truck-name]"))
+        .filter((t) => t.style.opacity === "1")
+        .map((t) => t.textContent);
+      expect(shown).toEqual(["MARPAC"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps every livery's side lettering AA-legible (4.5:1) on its box colour", () => {

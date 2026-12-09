@@ -440,7 +440,15 @@ export function HeritageRoadTimeline({
   const trailRef = useRef<HTMLSpanElement | null>(null);
   const farRef = useRef<HTMLDivElement | null>(null);
   const geo = useRef({ xs: [] as number[], W: 0, V: 0, truckW: 0 });
-  const motion = useRef({ truckX: 0, travelled: 0, cam: 0, entered: false, moveTimer: 0 });
+  const motion = useRef({
+    truckX: 0,
+    travelled: 0,
+    cam: 0,
+    entered: false,
+    moveTimer: 0,
+    // The stop the truck is driving to (or parked at); -1 before the first drive.
+    dest: -1,
+  });
   const [sceneryCopies, setSceneryCopies] = useState(1);
   const [wheelDeg, setWheelDeg] = useState(0);
   const [wheelTransition, setWheelTransition] = useState("none");
@@ -587,6 +595,7 @@ export function HeritageRoadTimeline({
     const reducedOrNoIo = prefersReduced || typeof IntersectionObserver === "undefined";
     if (reducedOrNoIo || motion.current.entered) {
       motion.current.entered = true;
+      motion.current.dest = safeIndex;
       motion.current.truckX = geo.current.xs[safeIndex] ?? 0;
       place(motion.current.truckX, camFor(safeIndex), 0);
       setTruckCrest(companyForMilestone(milestones[safeIndex] ?? null));
@@ -599,6 +608,11 @@ export function HeritageRoadTimeline({
 
   const driveTo = useCallback(
     (k: number, opts: { instant?: boolean } = {}) => {
+      // Selecting the stop the truck is already driving to (or parked at) keeps the current
+      // move and its arrival timer; restarting it would swap the crest early or leave the
+      // truck marked as moving after the map has settled.
+      if (k === motion.current.dest && motion.current.entered && !opts.instant) return;
+      motion.current.dest = k;
       const x = geo.current.xs[k] ?? 0;
       const dx = x - motion.current.truckX;
       const dist = Math.abs(dx);

@@ -67,28 +67,75 @@ const ROAD = [
   stop(6, "2014-harmon-hq-and-sopac", "2014", "Harmon, Guam & Pago Pago, AS"),
   stop(7, "2023-2024-mawar-and-75th", "2023–2024", "All Four Island Hubs"),
 ];
+const BRAND_DETAIL = {
+  brand: {
+    id: 9,
+    slug: "synthetic-juice",
+    name: "Synthetic Island Juice",
+    category_slug: "non-alcoholic",
+    category_name: "Non-Alcoholic Beverages",
+    summary: "Synthetic summary.",
+    age_gate_21: false,
+    is_tobacco_corporate_only: false,
+    is_new_arrival: true,
+    territory_slugs: ["guam-hq", "saipan-marpac", "palau-shimbros", "american-samoa-sopac"],
+    service_market_ids: [1, 2, 3, 4, 5],
+    featured: false,
+    sort_order: 1,
+  },
+  og: {
+    title: "Synthetic",
+    description: "Synthetic",
+    image_url: null,
+    og_title: "Synthetic",
+    og_description: "Synthetic",
+    og_image: null,
+    age_restricted: false,
+  },
+  territories: [
+    { id: 1, slug: "guam-hq", name: "Ambros Inc. — Guam HQ", territory_code: "GU" },
+    { id: 2, slug: "saipan-marpac", name: "MarPac — Saipan (CNMI)", territory_code: "MP" },
+    { id: 3, slug: "palau-shimbros", name: "Shimbros International — Palau", territory_code: "PW" },
+    {
+      id: 4,
+      slug: "american-samoa-sopac",
+      name: "SoPac Inc. — American Samoa",
+      territory_code: "AS",
+    },
+  ],
+  service_markets: [
+    { id: 1, slug: "fsm-yap", name: "Yap", region_group: "fsm" },
+    { id: 2, slug: "fsm-chuuk", name: "Chuuk", region_group: "fsm" },
+    { id: 3, slug: "fsm-pohnpei", name: "Pohnpei", region_group: "fsm" },
+    { id: 4, slug: "fsm-kosrae", name: "Kosrae", region_group: "fsm" },
+    { id: 5, slug: "rmi-majuro", name: "Majuro / Kwajalein", region_group: "marshall_islands" },
+  ],
+};
+
 const KINDS = ["guam", "saipan", "export", "guam", "palau", "samoa", "today"];
 
 async function installRoutes(page: Page) {
   await page.route("**/api/v1/public/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    const body = path.endsWith("/contact_desks")
-      ? { contact_desks: DESKS }
-      : path.endsWith("/history_milestones")
-        ? { history_milestones: ROAD }
-        : path.endsWith("/leadership_profiles")
-          ? { leadership_profiles: [] }
-          : path.endsWith("/branches")
-            ? { branches: [] }
-            : path.endsWith("/jobs")
-              ? { jobs: [], departments: [], platform_mode: "preview" }
-              : path.endsWith("/community_initiatives")
-                ? { community_initiatives: [] }
-                : path.endsWith("/events")
-                  ? { events: [] }
-                  : path.endsWith("/site_settings")
-                    ? { site_settings: { hero_mosaic: { target: null, tiles: [] } } }
-                    : { announcements: [] };
+    const body = path.endsWith("/brands/synthetic-juice")
+      ? BRAND_DETAIL
+      : path.endsWith("/contact_desks")
+        ? { contact_desks: DESKS }
+        : path.endsWith("/history_milestones")
+          ? { history_milestones: ROAD }
+          : path.endsWith("/leadership_profiles")
+            ? { leadership_profiles: [] }
+            : path.endsWith("/branches")
+              ? { branches: [] }
+              : path.endsWith("/jobs")
+                ? { jobs: [], departments: [], platform_mode: "preview" }
+                : path.endsWith("/community_initiatives")
+                  ? { community_initiatives: [] }
+                  : path.endsWith("/events")
+                    ? { events: [] }
+                    : path.endsWith("/site_settings")
+                      ? { site_settings: { hero_mosaic: { target: null, tiles: [] } } }
+                      : { announcements: [] };
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -161,22 +208,120 @@ async function expectLanded(page: Page, index: number) {
   const state = await mapState(page);
   expect(state.layer).toBe(KINDS[index] === "guam" ? "guam" : "oceania");
   if (state.layer === "oceania") {
-    // Every label and pin sits inside the map stage (none clipped).
-    const clipped = await page.evaluate(() => {
+    const geometry = await page.evaluate(() => {
       const stage = document.querySelector(".oc-stage")!.getBoundingClientRect();
-      return Array.from(document.querySelectorAll(".oc-stage .oc-label, .oc-stage .oc-pin"))
-        .map((el) => el.getBoundingClientRect())
+      const panelEl = document.querySelector<HTMLElement>("[data-testid=heritage-stop-panel]")!;
+      const panel = panelEl.getBoundingClientRect();
+      // What the visitor can actually see: stage ∩ panel ∩ viewport.
+      const visible = {
+        left: Math.max(stage.left, panel.left, 0),
+        right: Math.min(stage.right, panel.right, window.innerWidth),
+        top: Math.max(stage.top, panel.top),
+        bottom: Math.min(stage.bottom, panel.bottom),
+      };
+      const clipped = Array.from(
+        document.querySelectorAll(".oc-stage .oc-label, .oc-stage .oc-pin"),
+      )
+        .map((el) => ({ text: el.textContent ?? "pin", r: el.getBoundingClientRect() }))
         .filter(
-          (r) =>
-            r.left < stage.left - 1 ||
-            r.right > stage.right + 1 ||
-            r.top < stage.top - 1 ||
-            r.bottom > stage.bottom + 1,
-        ).length;
+          ({ r }) =>
+            r.left < visible.left - 1 ||
+            r.right > visible.right + 1 ||
+            r.top < visible.top - 1 ||
+            r.bottom > visible.bottom + 1,
+        )
+        .map(({ text }) => text);
+      return {
+        stageRight: stage.right,
+        panelRight: panel.right,
+        innerWidth: window.innerWidth,
+        panelScroll: panelEl.scrollWidth,
+        panelClient: panelEl.clientWidth,
+        clipped,
+      };
     });
-    expect(clipped, `labels clipped at stop ${index}`).toBe(0);
+    expect(geometry.stageRight, `stage overflows the panel at stop ${index}`).toBeLessThanOrEqual(
+      geometry.panelRight + 1,
+    );
+    expect(
+      geometry.stageRight,
+      `stage overflows the viewport at stop ${index}`,
+    ).toBeLessThanOrEqual(geometry.innerWidth + 1);
+    expect(
+      geometry.panelScroll,
+      `panel content wider than the panel at stop ${index}`,
+    ).toBeLessThanOrEqual(geometry.panelClient + 1);
+    expect(geometry.clipped, `labels clipped at stop ${index}`).toEqual([]);
   }
 }
+
+/**
+ * Generic clip check: no element whose overflow is hidden (or clip) has content wider than
+ * itself, unless it deliberately frames wider content (a ChipRow, the road, the map stage,
+ * the hero frame or the then/now slider), and the page itself never scrolls sideways.
+ */
+async function expectNothingClipped(page: Page, route: string) {
+  const result = await page.evaluate(() => {
+    const offenders: string[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("body *"))) {
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") continue;
+      const clipsX = ["hidden", "clip"].includes(style.overflowX);
+      if (!clipsX) continue;
+      if (
+        el.closest(
+          "[data-chip-row], .road-view, .oc-stage, .hero-frame, .mosaic, .archival, .tn, svg",
+        )
+      )
+        continue;
+      if (el.matches(".sr-only, .hero-cap, .desk-link-value, .truncate")) continue;
+      if (el.scrollWidth > el.clientWidth + 1) {
+        offenders.push(
+          `${el.tagName.toLowerCase()}.${String(el.className).split(" ").slice(0, 3).join(".")} ${el.scrollWidth}>${el.clientWidth}`,
+        );
+      }
+    }
+    return {
+      offenders: offenders.slice(0, 10),
+      pageWide: document.documentElement.scrollWidth > window.innerWidth + 1,
+    };
+  });
+  expect(result.pageWide, `${route} scrolls sideways`).toBe(false);
+  expect(result.offenders, `${route} clips content`).toEqual([]);
+}
+
+test.describe("No clipped content at 390px (p1.14 ChipRow sweep)", () => {
+  test.skip(IS_LIVE_ENV, "Hermetic layout checks run against the local build only.");
+
+  for (const route of [
+    "/",
+    "/contact",
+    "/brands",
+    "/brands/synthetic-juice",
+    "/careers",
+    "/events",
+    "/oceania/not-a-hub",
+  ]) {
+    test(`${route} clips nothing at 390px`, async ({ browser, baseURL }) => {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const page = await context.newPage();
+      await installRoutes(page);
+      await page.goto(`${baseURL}${route}`, { waitUntil: "load" });
+      await page.waitForTimeout(600);
+      if (route === "/") {
+        await page.locator("#road").scrollIntoViewIfNeeded();
+        await page.getByRole("tab", { name: /1974/ }).dispatchEvent("click");
+        await expect(page.getByTestId("heritage-journey-map")).toHaveAttribute(
+          "data-journey-settled",
+          "true",
+          { timeout: 6000 },
+        );
+      }
+      await expectNothingClipped(page, route);
+      await context.close();
+    });
+  }
+});
 
 test.describe("Heritage road Oceania journey (p1.14)", () => {
   test.skip(IS_LIVE_ENV, "Hermetic journey checks run against the local build only.");

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { AmbrosAppRoutes } from "../App";
+import { HomePage } from "./HomePage";
 import { AnnouncementBanner } from "../components/AnnouncementBanner";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
 import { ThenNowSplit } from "../components/ThenNowSplit";
@@ -218,5 +219,46 @@ describe("HomePage open-page media (p1.13 rework)", () => {
     expect(link.closest(".notice-text")).toBeNull();
     expect(link.className).toContain("notice-cta");
     expect(banner.querySelector(".notice-text")?.textContent).toContain("Island notice");
+  });
+});
+
+describe("HomePage leadership and captions (p1.14)", () => {
+  afterEach(() => cleanup());
+
+  it("shows Leadership today inside the founder story, after the generations row", () => {
+    render(
+      <MemoryRouter>
+        <HomePage
+          siteSettings={{
+            ...DEFAULT_SITE_SETTINGS,
+            team_media: media("team"),
+            team_media_caption: "Synthetic team",
+          }}
+          skipRemoteFetch
+          reducedMotionOverride
+          initialLeadership={[
+            {
+              id: 1,
+              slug: "synthetic-leader",
+              name: "Synthetic Leader",
+              title: "General Manager",
+              generation_label: null,
+              position: 1,
+              photo: null,
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    const story = document.getElementById("story")!;
+    const row = within(story).getByTestId("leadership-row");
+    const gens = story.querySelector(".gens")!;
+    expect(gens.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(row).getByText("Synthetic Leader")).toBeTruthy();
+
+    // The team band prints its short caption, never the photo's alt text.
+    const team = document.querySelector(".team")!;
+    expect(team.querySelector("figcaption")?.textContent).toBe("Synthetic team");
+    expect(team.querySelector("img")?.getAttribute("alt")).toBe(media("team").alt_text);
   });
 });

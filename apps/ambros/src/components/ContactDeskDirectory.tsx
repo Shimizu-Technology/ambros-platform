@@ -131,6 +131,32 @@ export function DivisionDesks({
   );
 }
 
+/**
+ * Compact notice for pages that show division desks (`/brands`, brand detail): when the desk
+ * request fails, say so and offer a retry instead of silently showing no desk. Hidden while
+ * loading and when the directory simply has no matching desk.
+ */
+export function DeskDirectoryNotice({
+  state,
+  onRetry,
+}: {
+  state: ContactDesksState;
+  onRetry: () => void;
+}) {
+  if (state.status !== "error") return null;
+  return (
+    <p className="desk-notice" role="alert" data-testid="desk-directory-error">
+      <span>
+        Who to contact: the desk directory did not load. Call the main line at{" "}
+        <a href="tel:+16714771826">(671) 477-1826</a>, or
+      </span>
+      <button type="button" className="btn btn-secondary" onClick={onRetry}>
+        Retry
+      </button>
+    </p>
+  );
+}
+
 interface DeskGroup {
   key: string;
   name: string;

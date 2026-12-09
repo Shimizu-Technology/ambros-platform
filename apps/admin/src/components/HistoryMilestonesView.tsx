@@ -88,6 +88,8 @@ interface MilestoneEditorFormProps {
   attachedMediaFallback?: AdminMilestoneMedia | null;
   photoAssets: AdminMediaAsset[];
   attachedPhoto?: AdminOpenPagePhoto | null;
+  photoLoadError?: string | null;
+  onRetryPhotos?: () => void;
   saving: boolean;
   formError: string | null;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -103,6 +105,8 @@ function MilestoneEditorForm({
   attachedMediaFallback = null,
   photoAssets,
   attachedPhoto = null,
+  photoLoadError = null,
+  onRetryPhotos,
   saving,
   formError,
   onSubmit,
@@ -341,6 +345,23 @@ function MilestoneEditorForm({
               ))}
             </select>
           </label>
+          {photoLoadError ? (
+            <p
+              className="flex flex-wrap items-center gap-2 text-xs text-amber-800"
+              data-testid="milestone-photo-load-error"
+            >
+              <span>Could not load open-safe photos ({photoLoadError}). Your draft is kept.</span>
+              {onRetryPhotos ? (
+                <button
+                  type="button"
+                  onClick={onRetryPhotos}
+                  className="min-h-9 rounded-lg border border-neutral-300 bg-white px-3 font-semibold text-neutral-800"
+                >
+                  Retry photos
+                </button>
+              ) : null}
+            </p>
+          ) : null}
           {attachedPhoto && !attachedPhoto.open_page_safe ? (
             <p className="text-xs text-amber-800" data-testid="milestone-photo-warning">
               The attached photo is hidden on the public site (
@@ -413,6 +434,17 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
   const [mediaAssets, setMediaAssets] = useState<AdminMediaAsset[]>([]);
   const [mediaLoadError, setMediaLoadError] = useState<string | null>(null);
   const [photoAssets, setPhotoAssets] = useState<AdminMediaAsset[]>([]);
+  const [photoLoadError, setPhotoLoadError] = useState<string | null>(null);
+
+  const loadPhotos = useCallback(async () => {
+    try {
+      const res = await api.listMediaAssets({ eligibleFor: "open_page" });
+      setPhotoAssets(res.media_assets);
+      setPhotoLoadError(null);
+    } catch (err) {
+      setPhotoLoadError(err instanceof AdminApiError ? err.message : "Photo library unavailable.");
+    }
+  }, [api]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -437,7 +469,13 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
       api.listMediaAssets({ eligibleFor: "open_corporate" }),
       api.listMediaAssets({ eligibleFor: "open_page" }),
     ]);
-    if (photoResult.status === "fulfilled") setPhotoAssets(photoResult.value.media_assets);
+    if (photoResult.status === "fulfilled") {
+      setPhotoAssets(photoResult.value.media_assets);
+      setPhotoLoadError(null);
+    } else {
+      const err = photoResult.reason;
+      setPhotoLoadError(err instanceof AdminApiError ? err.message : "Photo library unavailable.");
+    }
 
     if (milestonesResult.status === "fulfilled") {
       setMilestones(sortMilestones(milestonesResult.value.history_milestones));
@@ -755,6 +793,8 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
           mediaAssets={mediaAssets}
           mediaLoadError={mediaLoadError}
           photoAssets={photoAssets}
+          photoLoadError={photoLoadError}
+          onRetryPhotos={() => void loadPhotos()}
           saving={saving}
           formError={formError}
           onSubmit={(e) => void handleSubmit(e)}
@@ -955,6 +995,8 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
                       attachedMediaFallback={milestone.media}
                       photoAssets={photoAssets}
                       attachedPhoto={milestone.photo ?? null}
+                      photoLoadError={photoLoadError}
+                      onRetryPhotos={() => void loadPhotos()}
                       saving={saving}
                       formError={formError}
                       onSubmit={(e) => void handleSubmit(e)}

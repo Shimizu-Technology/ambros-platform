@@ -25,6 +25,17 @@ import {
 } from "./GuamVillageRouteMap";
 
 const LAND_GROUPS = Object.keys(OCEANIA_LAND_PATHS) as OceaniaLandGroup[];
+const GUAM_VIEW_LABEL: Record<string, string> = {
+  harmon: "Harmon, Guam",
+  anigua: "Anigua, Guam",
+  tamuning: "Tamuning, Guam",
+};
+const ISLAND_VIEW_LABEL: Partial<Record<JourneyKind, string>> = {
+  samoa: "American Samoa",
+  palau: "Palau",
+  saipan: "Saipan",
+  export: "Micronesia",
+};
 const ISLAND_VIEWS: ReadonlySet<JourneyView> = new Set(["guam", "saipan", "palau", "samoa"]);
 const DEFAULT_SIZE = { w: 480, h: 360 };
 
@@ -54,9 +65,32 @@ export function HeritageJourneyMap({
   prefersReduced,
   moveMs,
 }: HeritageJourneyMapProps) {
-  const kind = journeyKindFor(activeMilestone);
-  const spec = JOURNEY[kind];
   const target = resolveMilestoneMapTarget(activeMilestone);
+  // A stop on both maps (2014: Harmon HQ and SoPac) can show either view. The Guam pin and the
+  // view toggle pick Guam; everything else shows the island view.
+  const mixedStop = target.guamStops.length > 0 && target.oceaniaPills.length > 0;
+  const [preferGuam, setPreferGuam] = useState<string | null>(null);
+  const pendingGuamFor = useRef<string | null>(null);
+  const activeSlug = activeMilestone?.era_slug ?? null;
+  useEffect(() => {
+    setPreferGuam(pendingGuamFor.current === activeSlug ? activeSlug : null);
+    pendingGuamFor.current = null;
+  }, [activeSlug]);
+  const naturalKind = journeyKindFor(activeMilestone);
+  // The pending pick is read during render too, so a Guam-pin selection never starts an
+  // overseas move first.
+  const wantsGuam =
+    activeSlug !== null && (preferGuam === activeSlug || pendingGuamFor.current === activeSlug);
+  const kind: JourneyKind =
+    mixedStop && naturalKind !== "today" && wantsGuam ? "guam" : naturalKind;
+  const spec = JOURNEY[kind];
+
+  // A Guam village pin always leads to the Guam view, even for a stop also mapped overseas.
+  const selectFromGuamMap = (index: number) => {
+    pendingGuamFor.current = milestones[index]?.era_slug ?? null;
+    if (milestones[index]?.era_slug === activeSlug) setPreferGuam(activeSlug);
+    onSelectMilestone(index);
+  };
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const camRef = useRef<SVGGElement | null>(null);
@@ -256,7 +290,8 @@ export function HeritageJourneyMap({
       animations.current.push(
         overlay.animate([{ opacity: 0 }, { opacity: 1 }], {
           duration: 220,
-          delay: Math.round(moveMs * 0.92),
+          // Labels use the destination's coordinates, so they appear only once the camera lands.
+          delay: Math.round(moveMs),
           fill: "backwards",
           easing: "ease-out",
         }),
@@ -297,6 +332,7 @@ export function HeritageJourneyMap({
   return (
     <div
       className="journey"
+      data-reduced={prefersReduced ? "true" : "false"}
       data-testid="heritage-journey-map"
       data-journey-kind={kind}
       data-journey-view={spec.view}
@@ -307,7 +343,7 @@ export function HeritageJourneyMap({
         <GuamVillageRouteMap
           milestones={milestones}
           activeMilestone={activeMilestone}
-          onSelectMilestone={onSelectMilestone}
+          onSelectMilestone={selectFromGuamMap}
           prefersReduced={prefersReduced}
           showOceaniaPills={false}
         />
@@ -405,6 +441,26 @@ export function HeritageJourneyMap({
       </div>
 
       <div className="journey-pills" style={{ gridArea: "2 / 1" }}>
+        {mixedStop && naturalKind !== "today" ? (
+          <div className="journey-views" role="group" aria-label="Map view for this stop">
+            <button
+              type="button"
+              className="btn btn-secondary journey-view-btn"
+              aria-pressed={kind === "guam"}
+              onClick={() => setPreferGuam(activeSlug)}
+            >
+              {GUAM_VIEW_LABEL[target.guamStops[0] ?? ""] ?? "Guam"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary journey-view-btn"
+              aria-pressed={kind !== "guam"}
+              onClick={() => setPreferGuam(null)}
+            >
+              {ISLAND_VIEW_LABEL[naturalKind] ?? "Island"}
+            </button>
+          </div>
+        ) : null}
         <OceaniaPillRow
           milestones={milestones}
           activeTarget={target}

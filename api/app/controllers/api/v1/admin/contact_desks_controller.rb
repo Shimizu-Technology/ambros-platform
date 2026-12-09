@@ -7,7 +7,6 @@ module Api
       class ContactDesksController < BaseController
         before_action :require_contact_desk_access!
         before_action :set_desk, only: %i[update destroy]
-        before_action :require_desk_branch_access!, only: %i[update destroy]
 
         def index
           desks = ContactDesk.includes(:branch).ordered
@@ -40,17 +39,28 @@ module Api
           render_duplicate_slug_error
         end
 
+        # The row is locked before the branch check, so a concurrent move cannot slip a write
+        # past it: the check always runs against the desk's committed branch.
         def update
-          @desk.assign_attributes(desk_params)
-          if @desk.will_save_change_to_branch_id? && !current_ability.manage_contact_desk_branch?(@desk.branch_id)
-            return render_branch_forbidden
-          end
-
+          forbidden = false
           ActiveRecord::Base.transaction do
+            @desk.lock!
+            unless current_ability.manage_contact_desk_branch?(@desk.branch_id)
+              forbidden = true
+              raise ActiveRecord::Rollback
+            end
+
+            @desk.assign_attributes(desk_params)
+            if @desk.will_save_change_to_branch_id? && !current_ability.manage_contact_desk_branch?(@desk.branch_id)
+              forbidden = true
+              raise ActiveRecord::Rollback
+            end
+
             changed_fields = @desk.changed.sort
             @desk.save!
             record_audit!("contact_desk.updated", @desk, updated_fields: changed_fields)
           end
+          return render_branch_forbidden if forbidden
 
           render json: { contact_desk: serialize_desk(@desk) }
         rescue ActiveRecord::RecordInvalid => e
@@ -61,10 +71,18 @@ module Api
 
         def destroy
           deleted_id = @desk.id
+          forbidden = false
           ActiveRecord::Base.transaction do
+            @desk.lock!
+            unless current_ability.manage_contact_desk_branch?(@desk.branch_id)
+              forbidden = true
+              raise ActiveRecord::Rollback
+            end
+
             @desk.destroy!
             record_audit!("contact_desk.deleted", @desk)
           end
+          return render_branch_forbidden if forbidden
 
           render json: { deleted: true, id: deleted_id }
         end
@@ -80,12 +98,6 @@ module Api
             code: "insufficient_role",
             message: "Super Admin, Marketing or Branch Manager access is required to manage contact desks."
           )
-        end
-
-        def require_desk_branch_access!
-          return if current_ability.manage_contact_desk_branch?(@desk.branch_id)
-
-          render_branch_forbidden
         end
 
         def render_branch_forbidden

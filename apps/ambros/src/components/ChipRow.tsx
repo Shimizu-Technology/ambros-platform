@@ -64,12 +64,16 @@ export function ChipRow({
   }, [measure]);
 
   // Bring the selected item into view inside the row (never scrolls the page vertically).
-  useLayoutEffect(() => {
+  // A row with several pressed toggles marks the one that just changed with
+  // `data-chip-active`, which wins over the first pressed item.
+  const revealActive = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    const active = el.querySelector<HTMLElement>(
-      '[aria-pressed="true"], [aria-selected="true"], [aria-current="page"], [aria-current="true"], [data-active="true"]',
-    );
+    const active =
+      el.querySelector<HTMLElement>('[data-chip-active="true"]') ??
+      el.querySelector<HTMLElement>(
+        '[aria-pressed="true"], [aria-selected="true"], [aria-current="page"], [aria-current="true"], [data-active="true"]',
+      );
     if (!active) return;
     const pad = Number.parseFloat(getComputedStyle(el).paddingLeft) || 0;
     const left = active.offsetLeft;
@@ -78,7 +82,23 @@ export function ChipRow({
       el.scrollLeft = Math.max(0, left - pad);
     }
     measure();
-  }, [activeKey, measure]);
+  }, [measure]);
+
+  useLayoutEffect(() => {
+    revealActive();
+  }, [activeKey, revealActive]);
+
+  // Items can arrive after mount (for example divisions loading from the API), so check again
+  // whenever the row's children change.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver((records) => {
+      if (records.some((record) => record.type === "childList")) revealActive();
+    });
+    observer.observe(el, { childList: true });
+    return () => observer.disconnect();
+  }, [revealActive]);
 
   const Tag = as;
   const style = { "--chip-row-inset": inset } as CSSProperties;

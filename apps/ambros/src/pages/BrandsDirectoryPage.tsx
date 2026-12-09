@@ -14,11 +14,13 @@ import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicServiceMarket } from
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useAgeGate } from "../lib/useAgeGate";
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
-import { DivisionDesks } from "../components/ContactDeskDirectory";
+import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
 
 const DIRECTORY_LOCKOUT_LINKS = [
   { label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" },
+  // The text-only desk directory is an open page, so it stays reachable from the gate.
+  { label: "Who to contact", href: "/contact#who-to-contact" },
 ];
 
 const TERRITORY_LABELS: Record<string, string> = {
@@ -49,7 +51,7 @@ export function BrandsDirectoryPage({
 }: BrandsDirectoryPageProps) {
   const navigate = useNavigate();
   // Text-only desks per division (spec §2 item 11a); never gated, never imagery.
-  const { desks } = useContactDesks({
+  const deskState = useContactDesks({
     apiBaseUrl,
     skipRemoteFetch,
     initialDesks: initialContactDesks,
@@ -329,14 +331,8 @@ export function BrandsDirectoryPage({
         <p className="mt-3 mb-0 text-[17px] text-ink-2">
           Verify your date of birth to browse this 21+ division.
         </p>
-        <div className="mx-auto mt-8 max-w-[560px] text-left">
-          <DivisionDesks
-            desks={desks}
-            categorySlugs={activeCategory ? [activeCategory] : []}
-            testId="gated-division-desk"
-            headingLevel="h2"
-          />
-        </div>
+        {/* No desk links here: the gate makes #app inert, so they could not be used. The
+            gate's own links (and the open adult-division doors) lead to the desk directory. */}
       </section>
     );
   }
@@ -370,13 +366,9 @@ export function BrandsDirectoryPage({
               <h3 className="h3">{brand.name}</h3>
               <p className="label m-0">{brand.category_name}</p>
               {brand.territory_slugs.length > 0 && (
-                <div className="logo-tags">
-                  {brand.territory_slugs.map((t) => (
-                    <span key={t} className="chip">
-                      {TERRITORY_LABELS[t] ?? t}
-                    </span>
-                  ))}
-                </div>
+                <p className="logo-territories m-0">
+                  {brand.territory_slugs.map((t) => TERRITORY_LABELS[t] ?? t).join(" · ")}
+                </p>
               )}
             </div>
             <button
@@ -559,6 +551,7 @@ export function BrandsDirectoryPage({
                 type="button"
                 className="tab tab--sm"
                 aria-pressed={activeTerritory === hub.slug}
+                data-chip-active={activeTerritory === hub.slug ? "true" : undefined}
                 onClick={() => updateFilters({ territory: hub.slug })}
               >
                 {hub.label}
@@ -571,6 +564,7 @@ export function BrandsDirectoryPage({
                 type="button"
                 className="tab tab--sm"
                 aria-pressed={activeMarketId === market.id}
+                data-chip-active={activeMarketId === market.id ? "true" : undefined}
                 onClick={() =>
                   updateFilters({
                     market: activeMarketId === market.id ? "" : String(market.id),
@@ -585,6 +579,7 @@ export function BrandsDirectoryPage({
       </div>
 
       <div className="wrap grid gap-16 pt-10 pb-[var(--space)]">
+        <DeskDirectoryNotice state={deskState} onRetry={deskState.retry} />
         {brandsLoading || categoriesLoading ? (
           <div
             role="status"
@@ -640,7 +635,7 @@ export function BrandsDirectoryPage({
                   </div>
                   {cat.description ? <p className="b-note mt-3">{cat.description}</p> : null}
                   <DivisionDesks
-                    desks={desks}
+                    desks={deskState.desks}
                     categorySlugs={[cat.slug]}
                     testId={`division-desk-${cat.slug}`}
                   />
@@ -688,7 +683,7 @@ export function BrandsDirectoryPage({
                   ))}
                 </div>
                 <DivisionDesks
-                  desks={desks}
+                  desks={deskState.desks}
                   categorySlugs={regulatedCategories
                     .map((cat) => cat.slug)
                     .filter((slug) => slug !== "tobacco")}
@@ -709,7 +704,7 @@ export function BrandsDirectoryPage({
             </div>
             {activeCategory && activeCategory !== "tobacco" ? (
               <DivisionDesks
-                desks={desks}
+                desks={deskState.desks}
                 categorySlugs={[activeCategory]}
                 testId={`division-desk-${activeCategory}`}
               />

@@ -164,7 +164,11 @@ export function ContactDesksView({ api }: ContactDesksViewProps) {
     const optional = (value: string) => (value.trim() ? value.trim() : null);
     const payload: AdminContactDeskInput = {
       name: form.name.trim(),
-      slug: (form.slug.trim() || slugify(form.name)).toLowerCase(),
+      // New desks get a branch-qualified slug, so two branches can each have "Sales".
+      // An existing desk keeps its slug.
+      slug: (
+        form.slug.trim() || slugify(`${selectedBranch?.slug ?? ""} ${form.name}`)
+      ).toLowerCase(),
       branch_id: branchId,
       brand_category_slugs: form.brand_category_slugs,
       description: optional(form.description),
@@ -457,7 +461,7 @@ export function ContactDesksView({ api }: ContactDesksViewProps) {
           <button
             type="button"
             onClick={openCreate}
-            disabled={branches.length === 0}
+            disabled={branches.length === 0 || saving}
             className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
             style={{ backgroundColor: "var(--ambros-crimson)" }}
           >
@@ -467,15 +471,18 @@ export function ContactDesksView({ api }: ContactDesksViewProps) {
         </div>
       </header>
 
-      {feedback ? (
-        <p
-          role="status"
-          className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900"
-        >
-          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-          {feedback}
-        </p>
-      ) : null}
+      {/* Reserved height so the list never shifts when a message appears (UI-07). */}
+      <div className="min-h-10" aria-live="polite">
+        {feedback ? (
+          <p
+            role="status"
+            className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900"
+          >
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            {feedback}
+          </p>
+        ) : null}
+      </div>
 
       {editingId === "new" ? formEl : null}
 
@@ -514,7 +521,8 @@ export function ContactDesksView({ api }: ContactDesksViewProps) {
                   <button
                     type="button"
                     onClick={() => openEdit(desk)}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold"
+                    disabled={saving}
+                    className="inline-flex min-h-9 disabled:opacity-50 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold"
                   >
                     <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     Edit

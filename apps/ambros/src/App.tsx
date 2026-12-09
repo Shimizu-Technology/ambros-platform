@@ -155,6 +155,12 @@ export function AmbrosAppRoutes({
 }: AmbrosAppRoutesProps) {
   const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(initialSettings);
 
+  // Signals that React has mounted and run its effects (the age gate opens from an effect),
+  // so tests and audits can tell the hydrated app from the prerendered HTML.
+  useEffect(() => {
+    document.documentElement.dataset.appReady = "true";
+  }, []);
+
   useEffect(() => {
     if (skipRemoteFetch) return;
     const controller = new AbortController();

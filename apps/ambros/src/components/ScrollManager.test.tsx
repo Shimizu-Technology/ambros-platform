@@ -17,6 +17,9 @@ function Nav() {
       <button type="button" onClick={() => navigate("/contact#who-to-contact")}>
         desks
       </button>
+      <button type="button" onClick={() => navigate("/contact#%E0%A4%A")}>
+        bad hash
+      </button>
       <button type="button" onClick={() => navigate(-1)}>
         back
       </button>
@@ -92,6 +95,26 @@ describe("ScrollManager", () => {
     scrollTo.mockClear();
     fireEvent.click(screen.getByText("filter"));
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("returns to a filtered list's position after filter → brand → Back, without another scroll", () => {
+    renderApp();
+    scrollPageTo(900);
+    fireEvent.click(screen.getByText("filter"));
+    fireEvent.click(screen.getByText("open brand"));
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 0 }));
+    fireEvent.click(screen.getByText("back"));
+    expect(screen.getByText("brands")).toBeTruthy();
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 900 }));
+  });
+
+  it("ignores a malformed #hash instead of throwing", () => {
+    // The anchor retry loop runs on animation frames; queue them instead of recursing.
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    renderApp();
+    fireEvent.click(screen.getByText("bad hash"));
+    expect(document.getElementById("who-to-contact")).not.toBeNull();
   });
 
   it("scrolls to the anchor for a #hash link", () => {

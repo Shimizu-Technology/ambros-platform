@@ -33,6 +33,16 @@ function slugify(value: string): string {
     .slice(0, 80);
 }
 
+/** A slug no other profile uses (two leaders may share a published name). */
+function uniqueSlug(base: string, profiles: AdminLeadershipProfile[]): string {
+  const taken = new Set(profiles.map((p) => p.slug));
+  const root = base || "leader";
+  if (!taken.has(root)) return root;
+  let n = 2;
+  while (taken.has(`${root}-${n}`)) n += 1;
+  return `${root}-${n}`;
+}
+
 function emptyForm(position: number): ProfileFormState {
   return {
     name: "",
@@ -66,6 +76,7 @@ function toForm(profile: AdminLeadershipProfile): ProfileFormState {
 export function LeadershipView({ api }: LeadershipViewProps) {
   const [profiles, setProfiles] = useState<AdminLeadershipProfile[]>([]);
   const [media, setMedia] = useState<AdminMediaAsset[]>([]);
+  const [mediaError, setMediaError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
@@ -88,13 +99,30 @@ export function LeadershipView({ api }: LeadershipViewProps) {
       const err = profilesResult.reason;
       setLoadError(err instanceof AdminApiError ? err.message : "Unable to load leadership.");
     }
-    if (mediaResult.status === "fulfilled") setMedia(mediaResult.value.media_assets);
+    if (mediaResult.status === "fulfilled") {
+      setMedia(mediaResult.value.media_assets);
+      setMediaError(null);
+    } else {
+      const err = mediaResult.reason;
+      setMediaError(err instanceof AdminApiError ? err.message : "The photo library did not load.");
+    }
     setLoading(false);
   }, [api]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Retry only the photo library, keeping any open draft.
+  const reloadMedia = async () => {
+    try {
+      const res = await api.listMediaAssets({ eligibleFor: "open_page" });
+      setMedia(res.media_assets);
+      setMediaError(null);
+    } catch (err) {
+      setMediaError(err instanceof AdminApiError ? err.message : "The photo library did not load.");
+    }
+  };
 
   const openCreate = () => {
     const maxPosition = profiles.reduce((max, p) => Math.max(max, p.position), 0);
@@ -115,7 +143,7 @@ export function LeadershipView({ api }: LeadershipViewProps) {
     const photoId = form.photo_media_id ? Number.parseInt(form.photo_media_id, 10) : null;
     const payload: AdminLeadershipProfileInput = {
       name: form.name.trim(),
-      slug: (form.slug.trim() || slugify(form.name)).toLowerCase(),
+      slug: (form.slug.trim() || uniqueSlug(slugify(form.name), profiles)).toLowerCase(),
       title: form.title.trim(),
       generation_label: form.generation_label.trim() || null,
       photo_media_id: photoId,
@@ -238,6 +266,21 @@ export function LeadershipView({ api }: LeadershipViewProps) {
             ))}
           </select>
         </label>
+        {mediaError ? (
+          <p
+            className="flex flex-wrap items-center gap-2 text-xs text-amber-800 sm:col-span-2"
+            data-testid="leadership-media-error"
+          >
+            <span>Could not load the photo library ({mediaError}). Your draft is kept.</span>
+            <button
+              type="button"
+              onClick={() => void reloadMedia()}
+              className="min-h-9 rounded-lg border border-neutral-300 bg-white px-3 font-semibold text-neutral-800"
+            >
+              Retry photos
+            </button>
+          </p>
+        ) : null}
         {attachedPhoto && !attachedPhoto.open_page_safe ? (
           <p
             className="text-xs text-amber-800 sm:col-span-2"
@@ -295,7 +338,8 @@ export function LeadershipView({ api }: LeadershipViewProps) {
         <button
           type="button"
           onClick={openCreate}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white"
+          disabled={saving}
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
           style={{ backgroundColor: "var(--ambros-crimson)" }}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
@@ -303,15 +347,18 @@ export function LeadershipView({ api }: LeadershipViewProps) {
         </button>
       </header>
 
-      {feedback ? (
-        <p
-          role="status"
-          className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900"
-        >
-          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-          {feedback}
-        </p>
-      ) : null}
+      {/* Reserved height so the list never shifts when a message appears (UI-07). */}
+      <div className="min-h-10" aria-live="polite">
+        {feedback ? (
+          <p
+            role="status"
+            className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900"
+          >
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            {feedback}
+          </p>
+        ) : null}
+      </div>
 
       {editingId === "new" ? formEl : null}
 
@@ -363,7 +410,8 @@ export function LeadershipView({ api }: LeadershipViewProps) {
                       setEditingId(profile.id);
                       setFormError(null);
                     }}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold"
+                    disabled={saving}
+                    className="inline-flex min-h-9 disabled:opacity-50 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold"
                   >
                     <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     Edit

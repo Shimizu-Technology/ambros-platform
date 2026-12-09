@@ -32,12 +32,24 @@ function scrollToY(y: number) {
     window.scrollTo({ top: y, left: 0, behavior: "instant" as ScrollBehavior });
   } catch {
     // Older engines without ScrollToOptions.
+    window.scrollTo(0, y);
   }
+}
+
+function savePosition(key: string, y: number) {
+  const positions = readPositions();
+  positions[key] = y;
+  writePositions(positions);
 }
 
 /** Scrolls to an in-page anchor, retrying briefly while the target renders. */
 function scrollToHash(hash: string): () => void {
-  const id = decodeURIComponent(hash.replace(/^#/, ""));
+  let id = hash.replace(/^#/, "");
+  try {
+    id = decodeURIComponent(id);
+  } catch {
+    // A malformed escape (e.g. "#%E0%A4%A") stays as typed; it simply matches no element.
+  }
   const started = Date.now();
   let frame = 0;
   const attempt = () => {
@@ -74,21 +86,28 @@ export function ScrollManager() {
     };
   }, []);
 
-  // Remember the position of the entry being shown, so Back can return to it.
+  // Remember the position of the entry being shown, so Back can return to it. The latest
+  // value is captured synchronously and flushed on cleanup, so a navigation that lands before
+  // the next frame never loses it (and never records the next page's reset to the top).
   useEffect(() => {
+    const key = location.key;
     let frame = 0;
-    const save = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const positions = readPositions();
-        positions[location.key] = window.scrollY;
-        writePositions(positions);
-      });
+    let pending: number | null = null;
+    const flush = () => {
+      frame = 0;
+      if (pending === null) return;
+      savePosition(key, pending);
+      pending = null;
     };
-    window.addEventListener("scroll", save, { passive: true });
+    const onScroll = () => {
+      pending = window.scrollY;
+      if (!frame) frame = requestAnimationFrame(flush);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
+      window.removeEventListener("scroll", onScroll);
       cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", save);
+      flush();
     };
   }, [location.key]);
 
@@ -122,8 +141,12 @@ export function ScrollManager() {
     }
 
     if (location.hash) return scrollToHash(location.hash);
-    // Same page, new query string (filters, search): stay put.
-    if (prev.pathname === location.pathname) return;
+    // Same page, new query string (filters, search): stay put, and record where this entry
+    // sits so Back from a later page returns here even if the visitor never scrolls again.
+    if (prev.pathname === location.pathname) {
+      savePosition(location.key, window.scrollY);
+      return;
+    }
     scrollToY(0);
   }, [location.key, location.pathname, location.hash, navigationType]);
 
