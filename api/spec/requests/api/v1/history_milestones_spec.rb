@@ -28,7 +28,7 @@ RSpec.describe "History Milestones API", type: :request do
       email: "history-super-admin@example.test",
       full_name: "Synthetic Super Admin"
     )
-    user.staff_role_assignments.create!(role: "super_admin")
+    LegacyStaffRoles.assign!(user, "super_admin")
     user
   end
 
@@ -38,7 +38,7 @@ RSpec.describe "History Milestones API", type: :request do
       email: "history-marketing@example.test",
       full_name: "Synthetic Marketing Lead"
     )
-    user.staff_role_assignments.create!(role: "marketing")
+    LegacyStaffRoles.assign!(user, "marketing")
     user
   end
 
@@ -48,7 +48,7 @@ RSpec.describe "History Milestones API", type: :request do
       email: "history-hr@example.test",
       full_name: "Synthetic HR Manager"
     )
-    user.staff_role_assignments.create!(role: "hr_manager", branch: guam)
+    LegacyStaffRoles.assign!(user, "hr_manager", branch: guam)
     user
   end
 
@@ -58,7 +58,7 @@ RSpec.describe "History Milestones API", type: :request do
       email: "history-global-hr@example.test",
       full_name: "Synthetic Global HR Manager"
     )
-    user.staff_role_assignments.create!(role: "hr_manager", branch_id: nil)
+    LegacyStaffRoles.assign!(user, "hr_manager", branch_id: nil)
     user
   end
 
@@ -68,7 +68,7 @@ RSpec.describe "History Milestones API", type: :request do
       email: "history-branch@example.test",
       full_name: "Synthetic Branch Manager"
     )
-    user.staff_role_assignments.create!(role: "branch_manager", branch: saipan)
+    LegacyStaffRoles.assign!(user, "branch_manager", branch: saipan)
     user
   end
 
@@ -78,7 +78,7 @@ RSpec.describe "History Milestones API", type: :request do
       email: "history-rewards@example.test",
       full_name: "Synthetic Pickup Clerk"
     )
-    user.staff_role_assignments.create!(role: "rewards_ops", pickup_store: store)
+    LegacyStaffRoles.assign!(user, "rewards_ops", pickup_store: store)
     user
   end
 
@@ -158,7 +158,7 @@ RSpec.describe "History Milestones API", type: :request do
       [ hr_headers, global_hr_headers, branch_headers, rewards_headers ].each do |headers|
         get "/api/v1/admin/history_milestones", headers: headers
         expect(response).to have_http_status(:forbidden)
-        expect(response.parsed_body["code"]).to eq("insufficient_role")
+        expect(response.parsed_body["code"]).to eq("insufficient_permission")
 
         post "/api/v1/admin/history_milestones",
              params: {
@@ -565,7 +565,7 @@ RSpec.describe "History Milestones API", type: :request do
       [ hr_headers, global_hr_headers, branch_headers, rewards_headers ].each do |headers|
         get "/api/v1/admin/media_assets", params: { eligible_for: "open_corporate" }, headers: headers
         expect(response).to have_http_status(:forbidden)
-        expect(response.parsed_body["code"]).to eq("insufficient_role")
+        expect(response.parsed_body["code"]).to eq("insufficient_permission")
       end
 
       get "/api/v1/admin/media_assets", params: { eligible_for: "open_corporate" }

@@ -15,6 +15,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { canEverywhere, canForBranch } from "../lib/permissions";
 import type {
   AdminAssignableStaffRef,
   AdminInquiriesCounts,
@@ -22,12 +23,13 @@ import type {
   BranchRef,
   InquiryKind,
   InquiryStatus,
-  StaffUser,
+  AdminMeResponse,
 } from "../types/admin";
 
 interface InquiriesViewProps {
   api: AdminApiClient;
-  staffUser?: StaffUser;
+  /** Drives the branch filter from `/admin/me` permissions (never role names). */
+  me?: Pick<AdminMeResponse, "permissions">;
 }
 
 const STATUS_OPTIONS: Array<{ value: InquiryStatus | ""; label: string }> = [
@@ -119,11 +121,9 @@ function syncFiltersToUrl(filters: {
   window.history.replaceState(null, "", nextUrl);
 }
 
-function staffCanViewAllBranches(staffUser?: StaffUser): boolean | null {
-  if (!staffUser) return null;
-  return staffUser.roles.some(
-    (assignment) => assignment.role === "super_admin" || assignment.role === "marketing",
-  );
+function staffCanViewAllBranches(me?: Pick<AdminMeResponse, "permissions">): boolean | null {
+  if (!me?.permissions) return null;
+  return canEverywhere(me, "inquiries", "view");
 }
 
 function formatDetailLabel(key: string): string {
@@ -175,9 +175,9 @@ interface RowDraft {
   internalNotes: string;
 }
 
-export function InquiriesView({ api, staffUser }: InquiriesViewProps) {
+export function InquiriesView({ api, me }: InquiriesViewProps) {
   const initial = readInitialFilters();
-  const derivedCanViewAll = staffCanViewAllBranches(staffUser);
+  const derivedCanViewAll = staffCanViewAllBranches(me);
   const [statusFilter, setStatusFilter] = useState<InquiryStatus | "">(initial.status);
   const [kindFilter, setKindFilter] = useState<InquiryKind | "">(initial.kind);
   const [branchFilter, setBranchFilter] = useState<number | "">(
@@ -703,8 +703,16 @@ export function InquiriesView({ api, staffUser }: InquiriesViewProps) {
                           </div>
                         </div>
 
-                        {/* Triage & Status Update Controls */}
-                        <div className="rounded-lg border border-neutral-200 bg-white p-4 space-y-4">
+                        {/* Triage & Status Update Controls (inquiries manage for this branch;
+                            viewers keep the details above) */}
+                        <fieldset
+                          disabled={
+                            !!me?.permissions &&
+                            !canForBranch(me, "inquiries", "manage", inquiry.branch_id)
+                          }
+                          data-testid={`inquiry-triage-fields-${inquiry.id}`}
+                          className="m-0 min-w-0 rounded-lg border border-neutral-200 bg-white p-4 space-y-4"
+                        >
                           <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
                             Triage &amp; Status Update
                           </h3>
@@ -817,7 +825,7 @@ export function InquiriesView({ api, staffUser }: InquiriesViewProps) {
                               {savingId === inquiry.id ? "Saving…" : "Save Update"}
                             </button>
                           </div>
-                        </div>
+                        </fieldset>
                       </div>
                     </div>
                   )}

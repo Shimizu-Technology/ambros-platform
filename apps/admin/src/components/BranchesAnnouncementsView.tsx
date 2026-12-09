@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Building2, Clock, Megaphone, Plus, Save, Trash2 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { canAny, canEverywhere, canForBranch } from "../lib/permissions";
 import {
   formatIsoForDisplayInTimeZone,
   formatIsoForTimeZoneInput,
@@ -48,7 +49,13 @@ export function BranchesAnnouncementsView({
 }: BranchesAnnouncementsViewProps) {
   const canManageBranches =
     mode !== "announcements_only" && me.permitted_sections.includes("branches");
-  const isSuperAdmin = me.staff_user.roles.some((r) => r.role === "super_admin");
+  // HQ fields (name, timezone) need an all-scope `ambros.branches: manage` assignment.
+  const canEditHqFields = canEverywhere(me, "ambros.branches", "manage");
+  // The announcements panel and its loader need `ambros.announcements: view`; without it (or
+  // if that request fails) the Branches screen still loads.
+  const canViewAnnouncements = canAny(me, "ambros.announcements", "view");
+  // Viewing isn't editing: the form and row actions need `manage` for the branch involved.
+  const canManageAnnouncements = canAny(me, "ambros.announcements", "manage");
 
   const [branches, setBranches] = useState<AdminBranch[]>([]);
   const [branchOptions, setBranchOptions] = useState<BranchRef[]>([]);
@@ -57,6 +64,7 @@ export function BranchesAnnouncementsView({
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [announcementsLoadError, setAnnouncementsLoadError] = useState<string | null>(null);
 
   // Branch editor state
   const [branchName, setBranchName] = useState("");
@@ -117,27 +125,42 @@ export function BranchesAnnouncementsView({
   const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
+    setAnnouncementsLoadError(null);
+    const loadAnnouncements = async () => {
+      if (!canViewAnnouncements) return null;
+      try {
+        return await api.listAnnouncements();
+      } catch (err) {
+        setAnnouncementsLoadError(
+          err instanceof AdminApiError ? err.message : "Unable to load announcements right now.",
+        );
+        return null;
+      }
+    };
     try {
       if (canManageBranches) {
         const [branchesRes, announcementsRes] = await Promise.all([
           api.listBranches(),
-          api.listAnnouncements(),
+          loadAnnouncements(),
         ]);
 
         setBranches(branchesRes.branches);
-        setAnnouncements(announcementsRes.announcements);
-        setCanManageGlobal(announcementsRes.can_manage_global);
+        setAnnouncements(announcementsRes?.announcements ?? []);
+        setCanManageGlobal(announcementsRes?.can_manage_global ?? false);
 
+        const writeBranches = announcementsRes?.manageable_branches ?? announcementsRes?.branches;
         const resolvedOptions: BranchRef[] =
-          announcementsRes.branches && announcementsRes.branches.length > 0
-            ? announcementsRes.branches
-            : branchesRes.branches.map((b) => ({
-                id: b.id,
-                slug: b.slug,
-                name: b.name,
-                territory_code: b.territory_code,
-                timezone: b.timezone,
-              }));
+          writeBranches && writeBranches.length > 0
+            ? writeBranches
+            : branchesRes.branches
+                .filter((b) => canForBranch(me, "ambros.announcements", "manage", b.id))
+                .map((b) => ({
+                  id: b.id,
+                  slug: b.slug,
+                  name: b.name,
+                  territory_code: b.territory_code,
+                  timezone: b.timezone,
+                }));
         setBranchOptions(resolvedOptions);
 
         const initialBranch = branchesRes.branches[0] ?? null;
@@ -149,23 +172,25 @@ export function BranchesAnnouncementsView({
             return target.id;
           });
 
-          if (!announcementsRes.can_manage_global) {
-            setAnnBranchId(String(initialBranch.id));
-            setAnnTimezone(initialBranch.timezone);
+          const defaultWriteBranch = resolvedOptions[0];
+          if (announcementsRes && !announcementsRes.can_manage_global && defaultWriteBranch) {
+            setAnnBranchId(String(defaultWriteBranch.id));
+            setAnnTimezone(defaultWriteBranch.timezone);
             setAnnStartsAt(
-              formatIsoForTimeZoneInput(new Date().toISOString(), initialBranch.timezone),
+              formatIsoForTimeZoneInput(new Date().toISOString(), defaultWriteBranch.timezone),
             );
           }
         }
       } else {
-        const announcementsRes = await api.listAnnouncements();
+        const announcementsRes = await loadAnnouncements();
         setBranches([]);
-        setAnnouncements(announcementsRes.announcements);
-        setCanManageGlobal(announcementsRes.can_manage_global);
-        const resolvedOptions = announcementsRes.branches ?? [];
+        setAnnouncements(announcementsRes?.announcements ?? []);
+        setCanManageGlobal(announcementsRes?.can_manage_global ?? false);
+        const resolvedOptions =
+          announcementsRes?.manageable_branches ?? announcementsRes?.branches ?? [];
         setBranchOptions(resolvedOptions);
 
-        if (!announcementsRes.can_manage_global && resolvedOptions[0]) {
+        if (announcementsRes && !announcementsRes.can_manage_global && resolvedOptions[0]) {
           setAnnBranchId(String(resolvedOptions[0].id));
           setAnnTimezone(resolvedOptions[0].timezone);
           setAnnStartsAt(
@@ -184,7 +209,7 @@ export function BranchesAnnouncementsView({
     } finally {
       setLoading(false);
     }
-  }, [api, canManageBranches, hydrateBranchForm]);
+  }, [api, canManageBranches, canViewAnnouncements, hydrateBranchForm, me]);
 
   useEffect(() => {
     void loadData();
@@ -269,7 +294,7 @@ export function BranchesAnnouncementsView({
         },
       };
 
-      if (isSuperAdmin) {
+      if (canEditHqFields) {
         payload.name = branchName.trim();
         payload.timezone = branchTimezone.trim();
       }
@@ -328,11 +353,12 @@ export function BranchesAnnouncementsView({
     setSavingAnnouncement(true);
     setAnnouncementFeedback(null);
 
-    const assignedBranchId = branchOptions[0]?.id ?? branches[0]?.id ?? null;
-    const resolvedBranchId = isBranchManagerOnly
-      ? assignedBranchId
-      : annBranchId
-        ? Number(annBranchId)
+    // Without global manage there's no Global option: keep the picked (or edited) branch, else
+    // the first branch the person manages.
+    const resolvedBranchId = annBranchId
+      ? Number(annBranchId)
+      : isBranchManagerOnly
+        ? (branchOptions[0]?.id ?? null)
         : null;
 
     const activeTz = annTimezone.trim() || "Pacific/Guam";
@@ -456,7 +482,7 @@ export function BranchesAnnouncementsView({
         )}
       </div>
 
-      {/* Section 1: Branch Profile & Hours Editor (super_admin & branch_manager only) */}
+      {/* Section 1: Branch Profile & Hours Editor (ambros.branches) */}
       {canManageBranches && (
         <section
           data-testid="branch-profile-section"
@@ -502,216 +528,226 @@ export function BranchesAnnouncementsView({
 
           {selectedBranch ? (
             <form onSubmit={(e) => void handleSaveBranch(e)} className="space-y-5">
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="space-y-1.5 text-sm">
-                  <label className="block space-y-1.5">
-                    <span className="font-medium text-neutral-800">Branch Display Name</span>
-                    <input
-                      type="text"
-                      required
-                      disabled={!isSuperAdmin}
-                      value={branchName}
-                      onChange={(e) => setBranchName(e.target.value)}
-                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100 disabled:text-neutral-600"
-                    />
-                  </label>
-                  {!isSuperAdmin && (
-                    <p className="text-xs text-neutral-500">Managed by headquarters.</p>
-                  )}
-                </div>
-
-                <div className="space-y-1.5 text-sm">
-                  <label className="block space-y-1.5">
-                    <span className="font-medium text-neutral-800">Island time zone</span>
-                    <select
-                      disabled={!isSuperAdmin}
-                      value={branchTimezone}
-                      onChange={(e) => setBranchTimezone(e.target.value)}
-                      className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100 disabled:text-neutral-600"
-                    >
-                      {ISLAND_TIMEZONE_OPTIONS.map((tz) => (
-                        <option key={tz} value={tz}>
-                          {tz}
-                        </option>
-                      ))}
-                      {!ISLAND_TIMEZONE_OPTIONS.includes(
-                        branchTimezone as (typeof ISLAND_TIMEZONE_OPTIONS)[number],
-                      ) && <option value={branchTimezone}>{branchTimezone}</option>}
-                    </select>
-                  </label>
-                  {!isSuperAdmin && (
-                    <p className="text-xs text-neutral-500">Managed by headquarters.</p>
-                  )}
-                </div>
-
-                <label className="block space-y-1.5 text-sm">
-                  <span className="font-medium text-neutral-800">Street Address</span>
-                  <input
-                    type="text"
-                    value={branchAddress}
-                    onChange={(e) => setBranchAddress(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                  />
-                </label>
-
-                <label className="block space-y-1.5 text-sm">
-                  <span className="font-medium text-neutral-800">Map Link (HTTPS)</span>
-                  <input
-                    type="url"
-                    placeholder="https://maps.google.com/?q=..."
-                    value={branchMapUrl}
-                    onChange={(e) => setBranchMapUrl(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                  />
-                </label>
-
-                <label className="block space-y-1.5 text-sm">
-                  <span className="font-medium text-neutral-800">Local Desk Phone</span>
-                  <input
-                    type="text"
-                    value={branchPhone}
-                    onChange={(e) => setBranchPhone(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                  />
-                </label>
-
-                <label className="block space-y-1.5 text-sm">
-                  <span className="font-medium text-neutral-800">Local Desk Email</span>
-                  <input
-                    type="email"
-                    value={branchEmail}
-                    onChange={(e) => setBranchEmail(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                  />
-                </label>
-
-                <label className="block space-y-1.5 text-sm">
-                  <span className="font-medium text-neutral-800">
-                    External Consumer URL (HTTPS)
-                  </span>
-                  <input
-                    type="url"
-                    placeholder="https://currentcnmi.com"
-                    value={branchExternalUrl}
-                    onChange={(e) => setBranchExternalUrl(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                  />
-                </label>
-
-                <label className="block space-y-1.5 text-sm">
-                  <span className="font-medium text-neutral-800">
-                    External Consumer Button Label
-                  </span>
-                  <input
-                    type="text"
-                    placeholder="Visit Current CNMI"
-                    value={branchExternalLabel}
-                    onChange={(e) => setBranchExternalLabel(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                  />
-                </label>
-              </div>
-
-              <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-neutral-800">Hub Summary</span>
-                <textarea
-                  rows={2}
-                  value={branchDescription}
-                  onChange={(e) => setBranchDescription(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                />
-              </label>
-
-              {/* Structured Hours Editors */}
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                {(
-                  [
-                    ["warehouse", "Warehouse Hours", warehouseRows],
-                    ["office", "Office & Sales Hours", officeRows],
-                  ] as const
-                ).map(([kind, label, rows]) => (
-                  <div
-                    key={kind}
-                    className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-neutral-800">
-                        <Clock className="h-3.5 w-3.5 text-[#E22526]" aria-hidden="true" />
-                        {label}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => addHoursRow(kind)}
-                        className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-800 hover:bg-neutral-100"
-                      >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        Add Row
-                      </button>
-                    </div>
-
-                    {rows.length === 0 ? (
-                      <p className="text-xs text-neutral-500">No schedule rows configured yet.</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {rows.map((row, index) => (
-                          <div key={`${kind}-${index}`} className="flex items-center gap-2">
-                            <input
-                              type="text"
-                              aria-label={`${label} days row ${index + 1}`}
-                              placeholder="Mon – Fri"
-                              value={row.days}
-                              onChange={(e) => updateHoursRow(kind, index, "days", e.target.value)}
-                              className="w-1/3 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-950"
-                            />
-                            <input
-                              type="text"
-                              aria-label={`${label} hours row ${index + 1}`}
-                              placeholder="7:30 AM – 4:30 PM"
-                              value={row.hours}
-                              onChange={(e) => updateHoursRow(kind, index, "hours", e.target.value)}
-                              className="flex-1 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-950"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => removeHoursRow(kind, index)}
-                              aria-label={`Remove ${label} row ${index + 1}`}
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-neutral-300 bg-white text-neutral-600 hover:bg-red-50 hover:text-red-700"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
+              <fieldset
+                disabled={!canForBranch(me, "ambros.branches", "manage", selectedBranch.id)}
+                data-testid="branch-editor-fields"
+                className="m-0 min-w-0 space-y-5 border-0 p-0"
+              >
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="space-y-1.5 text-sm">
+                    <label className="block space-y-1.5">
+                      <span className="font-medium text-neutral-800">Branch Display Name</span>
+                      <input
+                        type="text"
+                        required
+                        disabled={!canEditHqFields}
+                        value={branchName}
+                        onChange={(e) => setBranchName(e.target.value)}
+                        className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100 disabled:text-neutral-600"
+                      />
+                    </label>
+                    {!canEditHqFields && (
+                      <p className="text-xs text-neutral-500">Managed by headquarters.</p>
                     )}
                   </div>
-                ))}
-              </div>
 
-              {/* Reserved feedback slot so Save button never shifts (UI-07) */}
-              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-neutral-200 pt-4">
-                <div className="min-h-[2.25rem] flex-1" aria-live="polite">
-                  {branchFeedback && (
-                    <p
-                      className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                        branchFeedback.kind === "success"
-                          ? "bg-emerald-50 text-emerald-900"
-                          : "bg-red-50 text-red-900"
-                      }`}
-                    >
-                      {branchFeedback.message}
-                    </p>
-                  )}
+                  <div className="space-y-1.5 text-sm">
+                    <label className="block space-y-1.5">
+                      <span className="font-medium text-neutral-800">Island time zone</span>
+                      <select
+                        disabled={!canEditHqFields}
+                        value={branchTimezone}
+                        onChange={(e) => setBranchTimezone(e.target.value)}
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100 disabled:text-neutral-600"
+                      >
+                        {ISLAND_TIMEZONE_OPTIONS.map((tz) => (
+                          <option key={tz} value={tz}>
+                            {tz}
+                          </option>
+                        ))}
+                        {!ISLAND_TIMEZONE_OPTIONS.includes(
+                          branchTimezone as (typeof ISLAND_TIMEZONE_OPTIONS)[number],
+                        ) && <option value={branchTimezone}>{branchTimezone}</option>}
+                      </select>
+                    </label>
+                    {!canEditHqFields && (
+                      <p className="text-xs text-neutral-500">Managed by headquarters.</p>
+                    )}
+                  </div>
+
+                  <label className="block space-y-1.5 text-sm">
+                    <span className="font-medium text-neutral-800">Street Address</span>
+                    <input
+                      type="text"
+                      value={branchAddress}
+                      onChange={(e) => setBranchAddress(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5 text-sm">
+                    <span className="font-medium text-neutral-800">Map Link (HTTPS)</span>
+                    <input
+                      type="url"
+                      placeholder="https://maps.google.com/?q=..."
+                      value={branchMapUrl}
+                      onChange={(e) => setBranchMapUrl(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5 text-sm">
+                    <span className="font-medium text-neutral-800">Local Desk Phone</span>
+                    <input
+                      type="text"
+                      value={branchPhone}
+                      onChange={(e) => setBranchPhone(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5 text-sm">
+                    <span className="font-medium text-neutral-800">Local Desk Email</span>
+                    <input
+                      type="email"
+                      value={branchEmail}
+                      onChange={(e) => setBranchEmail(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5 text-sm">
+                    <span className="font-medium text-neutral-800">
+                      External Consumer URL (HTTPS)
+                    </span>
+                    <input
+                      type="url"
+                      placeholder="https://currentcnmi.com"
+                      value={branchExternalUrl}
+                      onChange={(e) => setBranchExternalUrl(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5 text-sm">
+                    <span className="font-medium text-neutral-800">
+                      External Consumer Button Label
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="Visit Current CNMI"
+                      value={branchExternalLabel}
+                      onChange={(e) => setBranchExternalLabel(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                    />
+                  </label>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={savingBranch}
-                  className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-[#E22526] px-4 py-2 text-sm font-semibold text-white hover:bg-[#c81e1f] disabled:opacity-60"
-                >
-                  <Save className="h-4 w-4" aria-hidden="true" />
-                  <span>{savingBranch ? "Saving…" : "Save Branch Profile"}</span>
-                </button>
-              </div>
+                <label className="block space-y-1.5 text-sm">
+                  <span className="font-medium text-neutral-800">Hub Summary</span>
+                  <textarea
+                    rows={2}
+                    value={branchDescription}
+                    onChange={(e) => setBranchDescription(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+
+                {/* Structured Hours Editors */}
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  {(
+                    [
+                      ["warehouse", "Warehouse Hours", warehouseRows],
+                      ["office", "Office & Sales Hours", officeRows],
+                    ] as const
+                  ).map(([kind, label, rows]) => (
+                    <div
+                      key={kind}
+                      className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-neutral-800">
+                          <Clock className="h-3.5 w-3.5 text-[#E22526]" aria-hidden="true" />
+                          {label}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => addHoursRow(kind)}
+                          className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-800 hover:bg-neutral-100"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          Add Row
+                        </button>
+                      </div>
+
+                      {rows.length === 0 ? (
+                        <p className="text-xs text-neutral-500">No schedule rows configured yet.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {rows.map((row, index) => (
+                            <div key={`${kind}-${index}`} className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                aria-label={`${label} days row ${index + 1}`}
+                                placeholder="Mon – Fri"
+                                value={row.days}
+                                onChange={(e) =>
+                                  updateHoursRow(kind, index, "days", e.target.value)
+                                }
+                                className="w-1/3 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-950"
+                              />
+                              <input
+                                type="text"
+                                aria-label={`${label} hours row ${index + 1}`}
+                                placeholder="7:30 AM – 4:30 PM"
+                                value={row.hours}
+                                onChange={(e) =>
+                                  updateHoursRow(kind, index, "hours", e.target.value)
+                                }
+                                className="flex-1 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-950"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => removeHoursRow(kind, index)}
+                                aria-label={`Remove ${label} row ${index + 1}`}
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-neutral-300 bg-white text-neutral-600 hover:bg-red-50 hover:text-red-700"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Reserved feedback slot so Save button never shifts (UI-07) */}
+                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-neutral-200 pt-4">
+                  <div className="min-h-[2.25rem] flex-1" aria-live="polite">
+                    {branchFeedback && (
+                      <p
+                        className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                          branchFeedback.kind === "success"
+                            ? "bg-emerald-50 text-emerald-900"
+                            : "bg-red-50 text-red-900"
+                        }`}
+                      >
+                        {branchFeedback.message}
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingBranch}
+                    className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-[#E22526] px-4 py-2 text-sm font-semibold text-white hover:bg-[#c81e1f] disabled:opacity-60"
+                  >
+                    <Save className="h-4 w-4" aria-hidden="true" />
+                    <span>{savingBranch ? "Saving…" : "Save Branch Profile"}</span>
+                  </button>
+                </div>
+              </fieldset>
             </form>
           ) : (
             <p className="text-sm text-neutral-600">
@@ -721,306 +757,329 @@ export function BranchesAnnouncementsView({
         </section>
       )}
 
-      {/* Section 2: Announcements CRUD */}
-      <section
-        data-testid="announcements-manager-section"
-        className="rounded-xl border border-neutral-200 bg-white p-5 sm:p-6 space-y-6"
-      >
-        <div className="flex items-center gap-2 border-b border-neutral-200 pb-4">
-          <Megaphone className="h-5 w-5 text-[#E22526]" aria-hidden="true" />
-          <h3 className="text-base font-bold text-neutral-950">
-            Live &amp; Scheduled Announcements
-          </h3>
-        </div>
-
-        {/* Create / Edit Announcement Form */}
-        <form
-          onSubmit={(e) => void handleSaveAnnouncement(e)}
-          className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 sm:p-5 space-y-4"
+      {/* Section 2: Announcements CRUD (ambros.announcements) */}
+      {canViewAnnouncements && (
+        <section
+          data-testid="announcements-manager-section"
+          className="rounded-xl border border-neutral-200 bg-white p-5 sm:p-6 space-y-6"
         >
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="text-sm font-bold text-neutral-950">
-              {editingAnnouncementId ? "Edit Announcement" : "New Announcement"}
-            </h4>
-            {editingAnnouncementId && (
-              <button
-                type="button"
-                onClick={resetAnnouncementForm}
-                className="text-xs font-semibold text-neutral-600 underline hover:text-neutral-950"
-              >
-                Cancel edit
-              </button>
-            )}
+          <div className="flex items-center gap-2 border-b border-neutral-200 pb-4">
+            <Megaphone className="h-5 w-5 text-[#E22526]" aria-hidden="true" />
+            <h3 className="text-base font-bold text-neutral-950">
+              Live &amp; Scheduled Announcements
+            </h3>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <label className="block space-y-1.5 text-sm">
-              <span className="font-medium text-neutral-800">Announcement Title</span>
-              <input
-                type="text"
-                required
-                placeholder="Holiday Warehouse Hours"
-                value={annTitle}
-                onChange={(e) => setAnnTitle(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              />
-            </label>
-
-            {canManageGlobal ? (
-              <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-neutral-800">Announcement Scope</span>
-                <select
-                  value={annBranchId}
-                  onChange={(e) => handleChangeAnnouncementScope(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-                >
-                  <option value="">Global (all four island companies)</option>
-                  {branchOptions.map((branch) => (
-                    <option key={branch.id} value={String(branch.id)}>
-                      {branch.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <div className="space-y-1.5 text-sm">
-                <span className="block font-medium text-neutral-800">Announcement Scope</span>
-                <p
-                  data-testid="locked-announcement-scope"
-                  className="rounded-lg border border-neutral-300 bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-800"
-                >
-                  Assigned Island Only ·{" "}
-                  {branchOptions[0]?.name ?? branches[0]?.name ?? "Unassigned"}
-                </p>
-              </div>
-            )}
-
-            <label className="block space-y-1.5 text-sm md:col-span-2">
-              <span className="font-medium text-neutral-800">Announcement Message</span>
-              <textarea
-                rows={2}
-                required
-                placeholder="Warehouse will close at 12:00 PM on Friday."
-                value={annBody}
-                onChange={(e) => setAnnBody(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              />
-            </label>
-
-            <label className="block space-y-1.5 text-sm md:col-span-2">
-              <span className="font-medium text-neutral-800">Announcement island time zone</span>
-              <select
-                disabled={isBranchManagerOnly}
-                value={annTimezone}
-                onChange={(e) => handleChangeAnnouncementTimezone(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100 disabled:text-neutral-600"
-              >
-                {ISLAND_TIMEZONE_OPTIONS.map((tz) => (
-                  <option key={tz} value={tz}>
-                    {tz}
-                  </option>
-                ))}
-                {!ISLAND_TIMEZONE_OPTIONS.includes(
-                  annTimezone as (typeof ISLAND_TIMEZONE_OPTIONS)[number],
-                ) && <option value={annTimezone}>{annTimezone}</option>}
-              </select>
-            </label>
-
-            <label className="block space-y-1.5 text-sm">
-              <span className="flex flex-wrap items-center justify-between gap-2 font-medium text-neutral-800">
-                <span>Starts At</span>
-                <span
-                  data-testid="announcement-starts-timezone"
-                  className="rounded bg-neutral-200 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-700"
-                >
-                  {annTimezone}
-                </span>
-              </span>
-              <input
-                type="datetime-local"
-                required
-                value={annStartsAt}
-                onChange={(e) => setAnnStartsAt(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              />
-            </label>
-
-            <label className="block space-y-1.5 text-sm">
-              <span className="flex flex-wrap items-center justify-between gap-2 font-medium text-neutral-800">
-                <span>Ends At (Auto-Expires)</span>
-                <span
-                  data-testid="announcement-ends-timezone"
-                  className="rounded bg-neutral-200 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-700"
-                >
-                  {annTimezone}
-                </span>
-              </span>
-              <input
-                type="datetime-local"
-                value={annEndsAt}
-                onChange={(e) => setAnnEndsAt(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              />
-            </label>
-
-            <label className="block space-y-1.5 text-sm">
-              <span className="font-medium text-neutral-800">Optional CTA Label</span>
-              <input
-                type="text"
-                placeholder="View island hours"
-                value={annCtaLabel}
-                onChange={(e) => setAnnCtaLabel(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              />
-            </label>
-
-            <label className="block space-y-1.5 text-sm">
-              <span className="font-medium text-neutral-800">
-                Optional CTA URL (/path or https://)
-              </span>
-              <input
-                type="text"
-                placeholder="/oceania/guam-hq"
-                value={annCtaUrl}
-                onChange={(e) => setAnnCtaUrl(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              />
-            </label>
-          </div>
-
-          <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
-            <input
-              type="checkbox"
-              checked={annActive}
-              onChange={(e) => setAnnActive(e.target.checked)}
-              className="h-4 w-4 rounded border-neutral-300"
-            />
-            <span>Active (visible on public site while within schedule window)</span>
-          </label>
-
-          {/* Reserved feedback slot (UI-07) */}
-          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-neutral-200 pt-3">
-            <div className="min-h-[2.25rem] flex-1" aria-live="polite">
-              {announcementFeedback && (
-                <p
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                    announcementFeedback.kind === "success"
-                      ? "bg-emerald-50 text-emerald-900"
-                      : "bg-red-50 text-red-900"
-                  }`}
-                >
-                  {announcementFeedback.message}
-                </p>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={savingAnnouncement}
-              className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-60"
+          {announcementsLoadError && (
+            <p
+              data-testid="announcements-load-error"
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-900"
             >
-              <Megaphone className="h-4 w-4" aria-hidden="true" />
-              <span>
-                {savingAnnouncement
-                  ? "Saving…"
-                  : editingAnnouncementId
-                    ? "Update Announcement"
-                    : "Publish Announcement"}
-              </span>
-            </button>
-          </div>
-        </form>
+              {announcementsLoadError}
+            </p>
+          )}
 
-        {/* Announcements List */}
-        <div className="space-y-3">
-          {announcements.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-600">
-              No announcements created yet. Use the form above to publish a holiday or warehouse
-              service notice.
-            </div>
-          ) : (
-            announcements.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-col justify-between gap-3 rounded-lg border border-neutral-200 p-4 sm:flex-row sm:items-start"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${statusBadgeClasses(
-                        item.status,
-                      )}`}
-                    >
-                      {item.status}
-                    </span>
-                    <span className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-800">
-                      {item.branch_name ?? "Global (all four island companies)"}
-                    </span>
-                    <span className="inline-flex items-center rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
-                      {item.timezone}
-                    </span>
-                  </div>
-                  <p className="text-sm font-bold text-neutral-950">{item.title}</p>
-                  <p className="text-sm text-neutral-700">{item.body}</p>
-                  <p className="text-xs text-neutral-500 tabular-nums">
-                    Starts: {formatIsoForDisplayInTimeZone(item.starts_at, item.timezone)}
-                    {item.ends_at
-                      ? ` · Ends: ${formatIsoForDisplayInTimeZone(item.ends_at, item.timezone)}`
-                      : " · No expiry"}
-                  </p>
-                </div>
-
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {/* Create / Edit Announcement Form (needs ambros.announcements: manage) */}
+          {canManageAnnouncements && !announcementsLoadError && (
+            <form
+              onSubmit={(e) => void handleSaveAnnouncement(e)}
+              className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-bold text-neutral-950">
+                  {editingAnnouncementId ? "Edit Announcement" : "New Announcement"}
+                </h4>
+                {editingAnnouncementId && (
                   <button
                     type="button"
-                    onClick={() => handleEditAnnouncement(item)}
-                    className="inline-flex min-h-9 items-center rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                    onClick={resetAnnouncementForm}
+                    className="text-xs font-semibold text-neutral-600 underline hover:text-neutral-950"
                   >
-                    Edit
+                    Cancel edit
                   </button>
+                )}
+              </div>
 
-                  {confirmDeleteId === item.id ? (
-                    <div
-                      role="group"
-                      aria-label={`Confirm delete ${item.title}`}
-                      className="flex flex-wrap items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5"
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <label className="block space-y-1.5 text-sm">
+                  <span className="font-medium text-neutral-800">Announcement Title</span>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Holiday Warehouse Hours"
+                    value={annTitle}
+                    onChange={(e) => setAnnTitle(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+
+                {canManageGlobal || branchOptions.length > 1 ? (
+                  <label className="block space-y-1.5 text-sm">
+                    <span className="font-medium text-neutral-800">Announcement Scope</span>
+                    <select
+                      value={annBranchId}
+                      onChange={(e) => handleChangeAnnouncementScope(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
                     >
-                      <span className="text-xs font-medium text-red-900">
-                        Delete this announcement?
-                      </span>
-                      <button
-                        type="button"
-                        disabled={deletingAnnouncementId === item.id}
-                        onClick={() => void handleConfirmDeleteAnnouncement(item.id)}
-                        className="inline-flex min-h-8 items-center rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-60"
-                      >
-                        {deletingAnnouncementId === item.id ? "Deleting…" : "Confirm"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={deletingAnnouncementId === item.id}
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="inline-flex min-h-8 items-center rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(item.id)}
-                      className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                      {canManageGlobal && (
+                        <option value="">Global (all four island companies)</option>
+                      )}
+                      {branchOptions.map((branch) => (
+                        <option key={branch.id} value={String(branch.id)}>
+                          {branch.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <div className="space-y-1.5 text-sm">
+                    <span className="block font-medium text-neutral-800">Announcement Scope</span>
+                    <p
+                      data-testid="locked-announcement-scope"
+                      className="rounded-lg border border-neutral-300 bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-800"
                     >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Delete</span>
-                    </button>
+                      Assigned Island Only ·{" "}
+                      {branchOptions[0]?.name ?? branches[0]?.name ?? "Unassigned"}
+                    </p>
+                  </div>
+                )}
+
+                <label className="block space-y-1.5 text-sm md:col-span-2">
+                  <span className="font-medium text-neutral-800">Announcement Message</span>
+                  <textarea
+                    rows={2}
+                    required
+                    placeholder="Warehouse will close at 12:00 PM on Friday."
+                    value={annBody}
+                    onChange={(e) => setAnnBody(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+
+                <label className="block space-y-1.5 text-sm md:col-span-2">
+                  <span className="font-medium text-neutral-800">
+                    Announcement island time zone
+                  </span>
+                  <select
+                    disabled={isBranchManagerOnly}
+                    value={annTimezone}
+                    onChange={(e) => handleChangeAnnouncementTimezone(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100 disabled:text-neutral-600"
+                  >
+                    {ISLAND_TIMEZONE_OPTIONS.map((tz) => (
+                      <option key={tz} value={tz}>
+                        {tz}
+                      </option>
+                    ))}
+                    {!ISLAND_TIMEZONE_OPTIONS.includes(
+                      annTimezone as (typeof ISLAND_TIMEZONE_OPTIONS)[number],
+                    ) && <option value={annTimezone}>{annTimezone}</option>}
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5 text-sm">
+                  <span className="flex flex-wrap items-center justify-between gap-2 font-medium text-neutral-800">
+                    <span>Starts At</span>
+                    <span
+                      data-testid="announcement-starts-timezone"
+                      className="rounded bg-neutral-200 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-700"
+                    >
+                      {annTimezone}
+                    </span>
+                  </span>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={annStartsAt}
+                    onChange={(e) => setAnnStartsAt(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+
+                <label className="block space-y-1.5 text-sm">
+                  <span className="flex flex-wrap items-center justify-between gap-2 font-medium text-neutral-800">
+                    <span>Ends At (Auto-Expires)</span>
+                    <span
+                      data-testid="announcement-ends-timezone"
+                      className="rounded bg-neutral-200 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-700"
+                    >
+                      {annTimezone}
+                    </span>
+                  </span>
+                  <input
+                    type="datetime-local"
+                    value={annEndsAt}
+                    onChange={(e) => setAnnEndsAt(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+
+                <label className="block space-y-1.5 text-sm">
+                  <span className="font-medium text-neutral-800">Optional CTA Label</span>
+                  <input
+                    type="text"
+                    placeholder="View island hours"
+                    value={annCtaLabel}
+                    onChange={(e) => setAnnCtaLabel(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+
+                <label className="block space-y-1.5 text-sm">
+                  <span className="font-medium text-neutral-800">
+                    Optional CTA URL (/path or https://)
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="/oceania/guam-hq"
+                    value={annCtaUrl}
+                    onChange={(e) => setAnnCtaUrl(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  />
+                </label>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
+                <input
+                  type="checkbox"
+                  checked={annActive}
+                  onChange={(e) => setAnnActive(e.target.checked)}
+                  className="h-4 w-4 rounded border-neutral-300"
+                />
+                <span>Active (visible on public site while within schedule window)</span>
+              </label>
+
+              {/* Reserved feedback slot (UI-07) */}
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-neutral-200 pt-3">
+                <div className="min-h-[2.25rem] flex-1" aria-live="polite">
+                  {announcementFeedback && (
+                    <p
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                        announcementFeedback.kind === "success"
+                          ? "bg-emerald-50 text-emerald-900"
+                          : "bg-red-50 text-red-900"
+                      }`}
+                    >
+                      {announcementFeedback.message}
+                    </p>
                   )}
                 </div>
+
+                <button
+                  type="submit"
+                  disabled={savingAnnouncement}
+                  className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-60"
+                >
+                  <Megaphone className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    {savingAnnouncement
+                      ? "Saving…"
+                      : editingAnnouncementId
+                        ? "Update Announcement"
+                        : "Publish Announcement"}
+                  </span>
+                </button>
               </div>
-            ))
+            </form>
           )}
-        </div>
-      </section>
+
+          {/* Announcements List */}
+          <div className="space-y-3">
+            {announcements.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-600">
+                No announcements created yet. Use the form above to publish a holiday or warehouse
+                service notice.
+              </div>
+            ) : (
+              announcements.map((item) => (
+                <div
+                  key={item.id}
+                  data-testid={`announcement-row-${item.id}`}
+                  className="flex flex-col justify-between gap-3 rounded-lg border border-neutral-200 p-4 sm:flex-row sm:items-start"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${statusBadgeClasses(
+                          item.status,
+                        )}`}
+                      >
+                        {item.status}
+                      </span>
+                      <span className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-800">
+                        {item.branch_name ?? "Global (all four island companies)"}
+                      </span>
+                      <span className="inline-flex items-center rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
+                        {item.timezone}
+                      </span>
+                    </div>
+                    <p className="text-sm font-bold text-neutral-950">{item.title}</p>
+                    <p className="text-sm text-neutral-700">{item.body}</p>
+                    <p className="text-xs text-neutral-500 tabular-nums">
+                      Starts: {formatIsoForDisplayInTimeZone(item.starts_at, item.timezone)}
+                      {item.ends_at
+                        ? ` · Ends: ${formatIsoForDisplayInTimeZone(item.ends_at, item.timezone)}`
+                        : " · No expiry"}
+                    </p>
+                  </div>
+
+                  {(item.branch_id === null
+                    ? canManageGlobal
+                    : canForBranch(me, "ambros.announcements", "manage", item.branch_id)) && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleEditAnnouncement(item)}
+                        className="inline-flex min-h-9 items-center rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                      >
+                        Edit
+                      </button>
+
+                      {confirmDeleteId === item.id ? (
+                        <div
+                          role="group"
+                          aria-label={`Confirm delete ${item.title}`}
+                          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5"
+                        >
+                          <span className="text-xs font-medium text-red-900">
+                            Delete this announcement?
+                          </span>
+                          <button
+                            type="button"
+                            disabled={deletingAnnouncementId === item.id}
+                            onClick={() => void handleConfirmDeleteAnnouncement(item.id)}
+                            className="inline-flex min-h-8 items-center rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+                          >
+                            {deletingAnnouncementId === item.id ? "Deleting…" : "Confirm"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingAnnouncementId === item.id}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="inline-flex min-h-8 items-center rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Delete</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

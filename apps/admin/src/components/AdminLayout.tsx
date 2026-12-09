@@ -7,7 +7,9 @@ import {
   FileText,
   Gift,
   History,
+  Home,
   Inbox,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Megaphone,
@@ -23,7 +25,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { STAFF_ROLE_LABELS, type AdminMeResponse, type AdminSectionId } from "../types/admin";
+import type { AdminMeResponse, AdminSectionId } from "../types/admin";
+import { assignmentLabel } from "../lib/permissions";
 
 interface NavItem {
   id: AdminSectionId;
@@ -33,7 +36,9 @@ interface NavItem {
 
 const ALL_NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Overview", icon: LayoutDashboard },
-  { id: "staff", label: "Staff & Roles", icon: Users },
+  { id: "staff", label: "Staff", icon: Users },
+  { id: "roles", label: "Roles", icon: KeyRound },
+  { id: "homepage", label: "Homepage", icon: Home },
   { id: "site_settings", label: "Site Settings", icon: Settings },
   { id: "audit_logs", label: "Audit Logs", icon: ScrollText },
   { id: "branches", label: "Branches", icon: Building2 },
@@ -137,12 +142,10 @@ export function AdminLayout({
           <div className="flex flex-wrap gap-1 pt-1">
             {me.staff_user.roles.map((r, idx) => (
               <span
-                key={`${r.role}-${r.branch_id ?? "all"}-${r.pickup_store_id ?? "all"}-${idx}`}
+                key={`${r.role_slug}-${r.branch_id ?? "all"}-${r.pickup_store_id ?? "all"}-${idx}`}
                 className="inline-flex items-center rounded-md bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-800"
               >
-                {STAFF_ROLE_LABELS[r.role]}
-                {r.branch_name ? ` · ${r.branch_name}` : ""}
-                {r.pickup_store_name ? ` · ${r.pickup_store_name}` : ""}
+                {assignmentLabel(r)}
               </span>
             ))}
           </div>

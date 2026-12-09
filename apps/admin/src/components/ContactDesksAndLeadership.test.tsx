@@ -7,6 +7,7 @@ import { ContactDesksView } from "./ContactDesksView";
 import { HistoryMilestonesView } from "./HistoryMilestonesView";
 import { LeadershipView } from "./LeadershipView";
 import { uniqueSlug } from "../lib/slug";
+import { EVERYWHERE, branchScope } from "../test/roleFixtures";
 
 afterEach(cleanup);
 
@@ -248,5 +249,70 @@ describe("LeadershipView", () => {
         expect.objectContaining({ slug: "synthetic-leader-2" }),
       ),
     );
+  });
+});
+
+describe("view-only access to desks and leadership", () => {
+  const none = { all: false, branch_ids: [], pickup_store_ids: [] };
+
+  it("shows desks outside the manage scope as view only, with no New desk", async () => {
+    const api = deskApi();
+    render(
+      <ContactDesksView
+        api={api}
+        me={{
+          permissions: { "ambros.contact_desks": { view: EVERYWHERE, manage: branchScope(9) } },
+        }}
+      />,
+    );
+    expect(await screen.findByTestId("desk-view-only-5")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /New desk/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: `Delete ${DESK.name}` })).toBeNull();
+  });
+
+  it("keeps desk editing for a manager of that branch", async () => {
+    const api = deskApi();
+    render(
+      <ContactDesksView
+        api={api}
+        me={{
+          permissions: { "ambros.contact_desks": { view: branchScope(2), manage: branchScope(2) } },
+        }}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: `Delete ${DESK.name}` })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /New desk/ })).toBeTruthy();
+  });
+
+  it("hides Add, Edit and Remove for leadership viewers", async () => {
+    const api = {
+      listLeadershipProfiles: vi.fn().mockResolvedValue({
+        leadership_profiles: [
+          {
+            id: 1,
+            slug: "synthetic-leader",
+            name: "Synthetic Leader",
+            title: "General Manager",
+            generation_label: null,
+            photo_media_id: null,
+            photo: null,
+            position: 10,
+            active: true,
+            created_at: "2026-12-09T00:00:00Z",
+            updated_at: "2026-12-09T00:00:00Z",
+          },
+        ],
+      }),
+      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
+    } as unknown as AdminApiClient;
+    render(
+      <LeadershipView
+        api={api}
+        me={{ permissions: { "ambros.leadership": { view: EVERYWHERE, manage: none } } }}
+      />,
+    );
+    await screen.findByTestId("admin-leader-synthetic-leader");
+    expect(screen.queryByRole("button", { name: /Add a leader/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove Synthetic Leader" })).toBeNull();
   });
 });

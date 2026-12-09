@@ -25,7 +25,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       email: "inq-super@example.test",
       full_name: "Synthetic Super Admin"
     )
-    user.staff_role_assignments.create!(role: "super_admin")
+    LegacyStaffRoles.assign!(user, "super_admin")
     user
   end
 
@@ -35,7 +35,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       email: "inq-marketing@example.test",
       full_name: "Synthetic Marketing Lead"
     )
-    user.staff_role_assignments.create!(role: "marketing")
+    LegacyStaffRoles.assign!(user, "marketing")
     user
   end
 
@@ -45,7 +45,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       email: "inq-saipan-mgr@example.test",
       full_name: "Synthetic Saipan Manager"
     )
-    user.staff_role_assignments.create!(role: "branch_manager", branch: saipan)
+    LegacyStaffRoles.assign!(user, "branch_manager", branch: saipan)
     user
   end
 
@@ -55,7 +55,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       email: "inq-guam-mgr@example.test",
       full_name: "Synthetic Guam Manager"
     )
-    user.staff_role_assignments.create!(role: "branch_manager", branch: guam)
+    LegacyStaffRoles.assign!(user, "branch_manager", branch: guam)
     user
   end
 
@@ -65,7 +65,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       email: "inq-hr@example.test",
       full_name: "Synthetic HR Manager"
     )
-    user.staff_role_assignments.create!(role: "hr_manager", branch: guam)
+    LegacyStaffRoles.assign!(user, "hr_manager", branch: guam)
     user
   end
 
@@ -79,7 +79,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       email: "inq-rewards-ops@example.test",
       full_name: "Synthetic Pickup Clerk"
     )
-    user.staff_role_assignments.create!(role: "rewards_ops", pickup_store: store)
+    LegacyStaffRoles.assign!(user, "rewards_ops", pickup_store: store)
     user
   end
 

@@ -1,8 +1,8 @@
 module Api
   module V1
     module Admin
-      # "Leadership today" (spec §2 item 4a, §3 `leadership_profiles`): marketing and
-      # super_admin only. Photos must pass MediaAsset#open_page_safe? (422 otherwise).
+      # "Leadership today" (spec §2 item 4a, §3 `leadership_profiles`): `ambros.leadership`.
+      # Photos must pass MediaAsset#open_page_safe? (422 otherwise).
       class LeadershipProfilesController < BaseController
         before_action :require_leadership_access!
         before_action :set_profile, only: %i[update destroy]
@@ -54,13 +54,13 @@ module Api
         private
 
         def require_leadership_access!
-          return if current_ability.manage_leadership_profiles?
+          return if current_ability.can?("ambros.leadership", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
-            message: "Super Admin or Marketing access is required to manage leadership profiles."
+            code: "insufficient_permission",
+            message: "You don't have access to leadership profiles."
           )
         end
 

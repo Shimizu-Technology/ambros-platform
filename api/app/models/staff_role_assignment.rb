@@ -1,30 +1,44 @@
+# One role given to one person with one explicit scope (spec §3a): all (both NULL), branch(B) or
+# store(S). The database CHECK allows at most one of branch_id / pickup_store_id, and a trigger
+# keeps Owner all-scope only.
 class StaffRoleAssignment < ApplicationRecord
-  ROLES = %w[super_admin hr_manager marketing branch_manager rewards_ops].freeze
-  GLOBAL_ONLY_ROLES = %w[super_admin marketing].freeze
-
   belongs_to :staff_user
+  belongs_to :staff_role
   belongs_to :branch, optional: true
   belongs_to :pickup_store, optional: true
 
-  validates :role, presence: true, inclusion: { in: ROLES }
-  validate :validate_role_scope_constraints
+  validate :single_scope
+  validate :owner_is_all_scope
+
+  def scope_kind
+    if branch_id.present?
+      :branch
+    elsif pickup_store_id.present?
+      :store
+    else
+      :all
+    end
+  end
+
+  def all_scope?
+    scope_kind == :all
+  end
+
+  def owner?
+    staff_role&.owner? == true
+  end
 
   private
 
-  def validate_role_scope_constraints
-    return if role.blank?
+  def single_scope
+    return unless branch_id.present? && pickup_store_id.present?
 
-    case role
-    when *GLOBAL_ONLY_ROLES
-      errors.add(:branch_id, "must be blank for #{role}") if branch_id.present?
-      errors.add(:pickup_store_id, "must be blank for #{role}") if pickup_store_id.present?
-    when "branch_manager"
-      errors.add(:branch_id, "is required for branch_manager") if branch_id.blank?
-      errors.add(:pickup_store_id, "must be blank for branch_manager") if pickup_store_id.present?
-    when "hr_manager"
-      errors.add(:pickup_store_id, "must be blank for hr_manager") if pickup_store_id.present?
-    when "rewards_ops"
-      errors.add(:branch_id, "must be blank for rewards_ops") if branch_id.present?
-    end
+    errors.add(:base, "An assignment is limited to one branch or one store, not both")
+  end
+
+  def owner_is_all_scope
+    return unless owner? && !all_scope?
+
+    errors.add(:base, "The Owner role can only be assigned to everything (no branch or store limit)")
   end
 end

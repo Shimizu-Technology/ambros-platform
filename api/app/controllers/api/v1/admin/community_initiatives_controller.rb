@@ -97,13 +97,13 @@ module Api
         private
 
         def require_events_access!
-          return if current_ability.manage_events?
+          return if current_ability.can?("ambros.community", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
-            message: "Super Admin or Marketing access is required to manage community initiatives."
+            code: "insufficient_permission",
+            message: "You don't have access to community initiatives."
           )
         end
 

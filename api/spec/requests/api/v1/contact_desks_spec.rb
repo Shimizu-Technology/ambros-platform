@@ -59,7 +59,7 @@ RSpec.describe "Contact desks API", type: :request do
     sub = "user_desk_#{role}_#{SecureRandom.hex(4)}"
     staff = StaffUser.create!(clerk_user_id: sub, email: "#{sub}@example.test", full_name: "Synthetic #{role}",
                               mfa_verified_at: mfa ? Time.current : nil)
-    staff.staff_role_assignments.create!(role: role, branch: branch)
+    LegacyStaffRoles.assign!(staff, role, branch: branch)
     auth_headers(build_staff_jwt(sub: sub, mfa: mfa))
   end
 

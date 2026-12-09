@@ -28,7 +28,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       email: "settings-super-admin@example.test",
       full_name: "Synthetic Super Admin"
     )
-    user.staff_role_assignments.create!(role: "super_admin")
+    LegacyStaffRoles.assign!(user, "super_admin")
     user
   end
 
@@ -38,7 +38,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       email: "settings-hr@example.test",
       full_name: "Synthetic HR Manager"
     )
-    user.staff_role_assignments.create!(role: "hr_manager", branch: guam)
+    LegacyStaffRoles.assign!(user, "hr_manager", branch: guam)
     user
   end
 
@@ -48,7 +48,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       email: "settings-marketing@example.test",
       full_name: "Synthetic Marketing Lead"
     )
-    user.staff_role_assignments.create!(role: "marketing")
+    LegacyStaffRoles.assign!(user, "marketing")
     user
   end
 
@@ -58,7 +58,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       email: "settings-branch@example.test",
       full_name: "Synthetic Branch Manager"
     )
-    user.staff_role_assignments.create!(role: "branch_manager", branch: saipan)
+    LegacyStaffRoles.assign!(user, "branch_manager", branch: saipan)
     user
   end
 
@@ -68,7 +68,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       email: "settings-rewards@example.test",
       full_name: "Synthetic Pickup Clerk"
     )
-    user.staff_role_assignments.create!(role: "rewards_ops", pickup_store: store)
+    LegacyStaffRoles.assign!(user, "rewards_ops", pickup_store: store)
     user
   end
 
@@ -83,20 +83,18 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
     SiteSetting.ensure_defaults!
   end
 
-  describe "admin site_settings RBAC and auditing" do
-    it "allows super_admin to read and update site_settings and records an audit log" do
+  describe "admin site_settings and homepage RBAC and auditing (spec §3a split)" do
+    it "lets an Owner read and update legal copy on /site_settings and records an audit log" do
       get "/api/v1/admin/site_settings", headers: sa_headers
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body.dig("site_settings", "footer_greeting")).to eq("Håfa Adai!")
+      expect(response.parsed_body["site_settings"].keys).to include("terms_markdown", "age_gate_copy_version")
+      expect(response.parsed_body["site_settings"].keys).not_to include("hero_headline", "footer_greeting")
 
       expect do
         patch "/api/v1/admin/site_settings",
               params: {
                 age_gate_copy_version: 2,
-                hero_headline: "77 years strong. All of Oceania today.",
-                hero_subheadline: "Updated corporate lead copy for Oceania.",
-                responsible_drinking_notice: "21+ · Enjoy responsibly across Oceania",
-                footer_greeting: "Håfa Adai Oceania!"
+                responsible_drinking_notice: "21+ · Enjoy responsibly across Oceania"
               },
               as: :json,
               headers: sa_headers
@@ -105,7 +103,6 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       expect(response).to have_http_status(:ok)
       body = response.parsed_body["site_settings"]
       expect(body["age_gate_copy_version"]).to eq(2)
-      expect(body["hero_headline"]).to eq("77 years strong. All of Oceania today.")
       expect(body["updated_by_staff_user_id"]).to eq(super_admin.id)
 
       audit = AuditLog.order(id: :desc).first
@@ -114,21 +111,63 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       expect(audit.metadata_json["age_gate_copy_version_changed"]).to be(true)
       expect(audit.metadata_json["previous_age_gate_copy_version"]).to eq(1)
       expect(audit.metadata_json["new_age_gate_copy_version"]).to eq(2)
-      expect(audit.metadata_json["updated_fields"]).to include("age_gate_copy_version", "hero_headline")
+      expect(audit.metadata_json["updated_fields"]).to include("age_gate_copy_version", "responsible_drinking_notice")
     end
 
-    it "returns 403 for hr_manager, marketing, branch_manager, and rewards_ops on GET and PATCH" do
+    it "lets an Owner and migrated marketing (Ambros site editor) edit the homepage, audited as homepage.updated" do
+      [ [ sa_headers, "Håfa Adai Oceania!" ], [ marketing_headers, "Håfa adai from marketing" ] ].each do |headers, greeting|
+        get "/api/v1/admin/homepage", headers: headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["homepage"].keys).to include("hero_headline", "footer_greeting", "hero_mosaic_tiles")
+        expect(response.parsed_body["homepage"].keys).not_to include("terms_markdown", "age_gate_copy_version")
+
+        patch "/api/v1/admin/homepage",
+              params: { hero_headline: "77 years strong. All of Oceania today.", footer_greeting: greeting },
+              as: :json,
+              headers: headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.dig("homepage", "footer_greeting")).to eq(greeting)
+        expect(AuditLog.order(id: :desc).first.action).to eq("homepage.updated")
+      end
+    end
+
+    it "returns 403 when a request names a column that belongs to the other endpoint" do
+      patch "/api/v1/admin/site_settings", params: { terms_markdown: "# Terms", hero_headline: "Sneaky" }, as: :json, headers: sa_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("site_settings_column_forbidden")
+
+      patch "/api/v1/admin/homepage", params: { homepage: { hero_headline: "Ok", terms_markdown: "# Sneaky" } }, as: :json, headers: sa_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("site_settings_column_forbidden")
+
+      patch "/api/v1/admin/homepage", params: { age_gate_copy_version: 9 }, as: :json, headers: marketing_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(SiteSetting.current.reload.age_gate_copy_version).to eq(1)
+      expect(SiteSetting.current.hero_headline).not_to eq("Ok")
+    end
+
+    it "returns 403 for hr_manager, marketing, branch_manager, and rewards_ops on /site_settings" do
       [ hr_headers, marketing_headers, branch_headers, rewards_headers ].each do |headers|
         get "/api/v1/admin/site_settings", headers: headers
         expect(response).to have_http_status(:forbidden)
-        expect(response.parsed_body["code"]).to eq("insufficient_role")
+        expect(response.parsed_body["code"]).to eq("insufficient_permission")
 
         patch "/api/v1/admin/site_settings",
-              params: { hero_headline: "Unauthorized change" },
+              params: { terms_markdown: "Unauthorized change" },
               as: :json,
               headers: headers
         expect(response).to have_http_status(:forbidden)
-        expect(response.parsed_body["code"]).to eq("insufficient_role")
+        expect(response.parsed_body["code"]).to eq("insufficient_permission")
+      end
+    end
+
+    it "returns 403 for hr_manager, branch_manager, and rewards_ops on /homepage" do
+      [ hr_headers, branch_headers, rewards_headers ].each do |headers|
+        get "/api/v1/admin/homepage", headers: headers
+        expect(response).to have_http_status(:forbidden)
+
+        patch "/api/v1/admin/homepage", params: { hero_headline: "Unauthorized" }, as: :json, headers: headers
+        expect(response).to have_http_status(:forbidden)
       end
     end
 
@@ -136,16 +175,20 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       get "/api/v1/admin/site_settings"
       expect(response).to have_http_status(:unauthorized)
 
-      patch "/api/v1/admin/site_settings", params: { hero_headline: "Nope" }, as: :json
+      patch "/api/v1/admin/homepage", params: { hero_headline: "Nope" }, as: :json
       expect(response).to have_http_status(:unauthorized)
     end
   end
 
   describe "public GET /api/v1/public/site_settings" do
     it "returns 200 without auth with live updated values and IARD terms" do
+      patch "/api/v1/admin/homepage",
+            params: { hero_headline: "500 cases in 1949. Live updated Oceania." },
+            as: :json,
+            headers: sa_headers
+      expect(response).to have_http_status(:ok)
       patch "/api/v1/admin/site_settings",
             params: {
-              hero_headline: "500 cases in 1949. Live updated Oceania.",
               age_gate_copy_version: 3
             },
             as: :json,
@@ -282,14 +325,14 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
         needs_supplier_clearance: false
       )
 
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { hero_then_media_id: alcohol_asset.id },
             as: :json,
             headers: sa_headers
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["message"]).to include("alcohol or tobacco")
 
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { hero_now_media_id: alcohol_asset.id },
             as: :json,
             headers: sa_headers
@@ -328,7 +371,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       )
 
       # In preview/test mode, attaching placeholder or clearance-pending media succeeds
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { hero_then_media_id: clearance_asset.id, hero_now_media_id: cleared_asset.id },
             as: :json,
             headers: sa_headers
@@ -348,7 +391,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
 
       # Attempting to attach placeholder, needs_rights, or needs_supplier_clearance media in production MUST return 422
       [ placeholder_asset, needs_rights_asset, clearance_asset ].each do |blocked_asset|
-        patch "/api/v1/admin/site_settings",
+        patch "/api/v1/admin/homepage",
               params: { hero_then_media_id: blocked_asset.id },
               as: :json,
               headers: sa_headers
@@ -364,7 +407,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
 
       # Attaching cleared media in production succeeds
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { hero_then_media_id: cleared_asset.id },
             as: :json,
             headers: sa_headers
@@ -431,7 +474,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       )
 
       [ gated_asset, current_guam_asset ].each do |blocked_scope_asset|
-        patch "/api/v1/admin/site_settings",
+        patch "/api/v1/admin/homepage",
               params: { hero_then_media_id: blocked_scope_asset.id },
               as: :json,
               headers: sa_headers
@@ -448,7 +491,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
         needs_supplier_clearance: false
       )
 
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { hero_then_media_id: clean_hero_asset.id },
             as: :json,
             headers: sa_headers
@@ -472,7 +515,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
         needs_supplier_clearance: false
       )
 
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { hero_then_media_id: archival_asset.id },
             as: :json,
             headers: sa_headers

@@ -1,6 +1,9 @@
 module Api
   module V1
     module Admin
+      # Every admin request authenticates the staff lane, then enforces two-step sign-in. Every
+      # authorization decision goes through StaffAbility (spec §3a): reads check `view`, writes
+      # check `manage`, and nothing checks a role name.
       class BaseController < ApplicationController
         before_action :authenticate_staff_user!
         before_action :enforce_staff_mfa!
@@ -38,23 +41,55 @@ module Api
           render_auth_error(:unauthorized, error: "unauthorized", code: "invalid_staff_token", message: e.message)
         end
 
+        # Spec §3a: two-step sign-in for the whole session, on every admin request, whenever the
+        # person's effective access (after scope) includes Owner or any sensitive permission at
+        # view or manage. Computed from the rows loaded for this request and checked against this
+        # request's token only, so a role edited mid-session applies on the next request.
         def enforce_staff_mfa!
-          return unless current_staff_user&.mfa_required?
+          return unless current_staff_user && current_ability.mfa_required?
           return if staff_mfa_verified?
 
           render_auth_error(:forbidden, error: "mfa_required", code: "staff_mfa_required",
-                                        message: "Multi-factor authentication is required for your staff role.")
+                                        message: "Two-step sign-in is required for your staff access.")
         end
 
         def staff_mfa_verified?
           verified_staff_token&.mfa_verified? == true
         end
 
-        def require_super_admin!
-          return if current_ability.super_admin?
+        # Owner-only actions are fixed in code (spec §3a); no permission can grant them.
+        def require_owner!
+          return if current_ability.owner?
 
-          render_auth_error(:forbidden, error: "forbidden", code: "insufficient_role",
-                                        message: "Super Admin access is required for this action.")
+          render_auth_error(:forbidden, error: "forbidden", code: "owner_required",
+                                        message: "Only an Owner can do this.")
+        end
+
+        # Section gate: some single assignment grants the key at this level for at least one
+        # target. Record-level checks still run per record.
+        def require_permission!(key, level, message: nil)
+          return if current_ability.can_any?(key, level)
+
+          render_permission_denied(message)
+        end
+
+        def require_any_permission!(keys, level, message: nil)
+          return if keys.any? { |key| current_ability.can_any?(key, level) }
+
+          render_permission_denied(message)
+        end
+
+        def read_action?
+          %w[index show].include?(action_name)
+        end
+
+        def required_level
+          read_action? ? :view : :manage
+        end
+
+        def render_permission_denied(message = nil)
+          render_auth_error(:forbidden, error: "forbidden", code: "insufficient_permission",
+                                        message: message || "You don't have access to this.")
         end
 
         def extract_bearer_token
@@ -65,9 +100,10 @@ module Api
           token.strip
         end
 
+        # Loads the person with every assignment, role and permission row in a fixed number of
+        # queries, so building the per-request ability never runs N+1 lookups.
         def resolve_staff_user(verified_token)
-          staff = StaffUser.includes(staff_role_assignments: %i[branch pickup_store])
-                           .find_by(clerk_user_id: verified_token.subject)
+          staff = StaffUser.with_access.find_by(clerk_user_id: verified_token.subject)
           if staff
             if staff.active? && verified_token.mfa_verified? && staff.mfa_verified_at.nil?
               staff.update!(mfa_verified_at: Time.current)
@@ -77,8 +113,9 @@ module Api
 
           return nil unless verified_token.email.present? && verified_token.email_verified
 
-          invited = StaffUser.includes(staff_role_assignments: %i[branch pickup_store])
+          invited = StaffUser.with_access
                              .where(clerk_user_id: nil)
+                             .where.not(id: StaffUser.invite_undelivered.select(:id))
                              .find_by(email: verified_token.email)
           return nil unless invited
           return invited if invited.deactivated?
@@ -94,8 +131,8 @@ module Api
           render json: { error: error, code: code, message: message }, status: status
         end
 
-        def serialize_staff_user(staff_user)
-          {
+        def serialize_staff_user(staff_user, include_access: false)
+          payload = {
             id: staff_user.id,
             clerk_user_id: staff_user.clerk_user_id,
             email: staff_user.email,
@@ -107,16 +144,24 @@ module Api
             mfa_required: staff_user.mfa_required?,
             mfa_verified_at: staff_user.mfa_verified_at&.iso8601,
             deactivated_at: staff_user.deactivated_at&.iso8601,
+            is_owner: staff_user.owner_assignment?,
             roles: staff_user.staff_role_assignments.map { |assignment| serialize_role_assignment(assignment) },
             created_at: staff_user.created_at.iso8601,
             updated_at: staff_user.updated_at.iso8601
           }
+          payload[:access_summary] = StaffAccessSummary.for_staff_user(staff_user) if include_access
+          payload
         end
 
         def serialize_role_assignment(assignment)
+          role = assignment.staff_role
           {
             id: assignment.id,
-            role: assignment.role,
+            role_id: role&.id,
+            role_slug: role&.slug,
+            role_name: role&.name,
+            is_owner: role&.owner? == true,
+            scope: assignment.scope_kind.to_s,
             branch_id: assignment.branch_id,
             branch_slug: assignment.branch&.slug,
             branch_name: assignment.branch&.name,
@@ -124,6 +169,13 @@ module Api
             pickup_store_slug: assignment.pickup_store&.slug,
             pickup_store_name: assignment.pickup_store&.name
           }
+        end
+
+        # { key => { view: {all:, branch_ids:, pickup_store_ids:}, manage: {...} } }
+        def serialize_permissions(ability, include_inactive: false)
+          ability.permissions_summary(include_inactive: include_inactive).transform_values do |levels|
+            levels.transform_values(&:as_json)
+          end
         end
       end
     end

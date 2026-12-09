@@ -34,7 +34,7 @@ RSpec.describe StaffAbility do
       full_name: "Synthetic #{role}",
       deactivated_at: deactivated ? Time.current : nil
     )
-    user.staff_role_assignments.create!(role: role, branch: branch, pickup_store: pickup_store)
+    LegacyStaffRoles.assign!(user, role, branch: branch, pickup_store: pickup_store)
     user.reload
   end
 
@@ -158,5 +158,15 @@ RSpec.describe StaffAbility do
     ability = described_class.new(build_user_with_role(role: "super_admin", deactivated: true))
     expect(ability.manage_staff?).to be(false)
     expect(ability.permitted_sections).to eq([])
+  end
+
+  describe "scoped grant targets" do
+    it "matches a branch target only for a plain id, never for a string with trailing junk" do
+      ability = StaffAbility.new(staff_with_roles!([ "island-manager", { branch: guam } ]))
+      expect(ability.can?("ambros.branches", :manage, branch_id: guam.id)).to be(true)
+      expect(ability.can?("ambros.branches", :manage, branch_id: guam.id.to_s)).to be(true)
+      expect(ability.can?("ambros.branches", :manage, branch_id: "#{guam.id}abc")).to be(false)
+      expect(ability.can?("ambros.branches", :manage, branch_id: nil)).to be(false)
+    end
   end
 end

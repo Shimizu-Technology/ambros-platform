@@ -1,12 +1,26 @@
 module Api
   module V1
     module Admin
+      # Curated events are split by site (spec §3a): `ambros.events` covers site_scope ambros,
+      # `current.events` covers current, and a `both` event can be viewed with either but changed
+      # only with manage on both. An update needs manage for the stored scope (read under a row
+      # lock) and for the requested scope, so nobody moves an event onto, or off, a site they
+      # don't manage.
       class CuratedEventsController < BaseController
+        SCOPE_PERMISSIONS = {
+          "ambros" => %w[ambros.events],
+          "current" => %w[current.events],
+          "both" => %w[ambros.events current.events]
+        }.freeze
+
+        class EventScopeForbidden < StandardError; end
+        class InvalidSiteScope < StandardError; end
+
         before_action :require_events_access!
         before_action :set_curated_event, only: %i[update destroy]
 
         def index
-          events = CuratedEvent.includes(:branch, :media).order(:starts_at, :id)
+          events = CuratedEvent.includes(:branch, :media).where(site_scope: viewable_site_scopes).order(:starts_at, :id)
           branches = Branch.where(active: true).order(:id)
           render json: {
             curated_events: events.map { |event| serialize_event(event) },
@@ -23,9 +37,11 @@ module Api
         end
 
         def create
-          event = nil
+          event = CuratedEvent.new(curated_event_params)
+          ensure_scope_manageable!(event.site_scope)
+
           ActiveRecord::Base.transaction do
-            event = CuratedEvent.create!(curated_event_params)
+            event.save!
 
             AuditLog.record!(
               actor: current_staff_user,
@@ -45,6 +61,10 @@ module Api
           end
 
           render json: { curated_event: serialize_event(event) }, status: :created
+        rescue EventScopeForbidden
+          render_event_scope_forbidden
+        rescue InvalidSiteScope
+          render_invalid_site_scope
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -57,7 +77,10 @@ module Api
 
         def update
           ActiveRecord::Base.transaction do
+            @curated_event.lock!
+            ensure_scope_manageable!(@curated_event.site_scope)
             @curated_event.assign_attributes(curated_event_params)
+            ensure_scope_manageable!(@curated_event.site_scope)
             changed_fields = @curated_event.changed.sort
             @curated_event.save!
 
@@ -77,6 +100,12 @@ module Api
           end
 
           render json: { curated_event: serialize_event(@curated_event) }
+        rescue EventScopeForbidden
+          render_event_scope_forbidden
+        rescue InvalidSiteScope
+          render_invalid_site_scope
+        rescue ActiveRecord::RecordNotFound
+          render_event_not_found
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -92,6 +121,8 @@ module Api
           deleted_slug = @curated_event.slug
 
           ActiveRecord::Base.transaction do
+            @curated_event.lock!
+            ensure_scope_manageable!(@curated_event.site_scope)
             @curated_event.destroy!
 
             AuditLog.record!(
@@ -105,29 +136,81 @@ module Api
           end
 
           render json: { deleted: true, id: deleted_id }
+        rescue EventScopeForbidden
+          render_event_scope_forbidden
+        rescue InvalidSiteScope
+          render_invalid_site_scope
+        rescue ActiveRecord::RecordNotFound
+          render_event_not_found
         end
 
         private
 
         def require_events_access!
-          return if current_ability.manage_events?
+          return if SCOPE_PERMISSIONS["both"].any? { |key| current_ability.can?(key, required_level) }
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
-            message: "Super Admin or Marketing access is required to manage curated events."
+            code: "insufficient_permission",
+            message: "You don't have access to curated events."
           )
         end
 
-        def set_curated_event
-          @curated_event = CuratedEvent.find(params[:id])
-        rescue ActiveRecord::RecordNotFound
+        # A `both` event is visible with either event permission.
+        def viewable_site_scopes
+          ambros = current_ability.can?("ambros.events", :view)
+          current = current_ability.can?("current.events", :view)
+          scopes = []
+          scopes << "ambros" if ambros
+          scopes << "current" if current
+          scopes << "both" if ambros || current
+          scopes
+        end
+
+        # The scope is normalized exactly as the model normalizes it before saving, then needs
+        # manage on every permission it covers. Anything outside CuratedEvent::SITE_SCOPES after
+        # normalizing is a 422 here, so the check never falls through.
+        def ensure_scope_manageable!(site_scope)
+          normalized = CuratedEvent.normalize_site_scope(site_scope)
+          raise InvalidSiteScope unless CuratedEvent::SITE_SCOPES.include?(normalized)
+
+          keys = SCOPE_PERMISSIONS.fetch(normalized)
+          return if keys.all? { |key| current_ability.can?(key, :manage) }
+
+          raise EventScopeForbidden
+        end
+
+        def render_event_scope_forbidden
+          render_auth_error(
+            :forbidden,
+            error: "forbidden",
+            code: "event_scope_forbidden",
+            message: "You can only add, change or remove events on a site you manage."
+          )
+        end
+
+        def render_invalid_site_scope
+          render json: {
+            error: "validation_failed",
+            code: "validation_failed",
+            message: "Site scope must be one of: #{CuratedEvent::SITE_SCOPES.join(', ')}.",
+            details: { site_scope: [ "is not included in the list" ] }
+          }, status: :unprocessable_content
+        end
+
+        def render_event_not_found
           render json: {
             error: "not_found",
             code: "curated_event_not_found",
             message: "Curated event not found."
           }, status: :not_found
+        end
+
+        def set_curated_event
+          @curated_event = CuratedEvent.find(params[:id])
+        rescue ActiveRecord::RecordNotFound
+          render_event_not_found
         end
 
         def curated_event_params

@@ -11,6 +11,7 @@ module Api
           render json: {
             application_form_templates: templates.map { |t| serialize_template(t) },
             branches: branches.map { |b| serialize_branch_ref(b) },
+            manageable_branches: manageable_branch_refs.ordered.map { |branch| serialize_branch_ref(branch) },
             can_manage_global: current_ability.manage_global_application_templates?
           }
         end
@@ -69,6 +70,11 @@ module Api
 
           ActiveRecord::Base.transaction do
             template.lock!
+            # The row may have moved to another branch while this request waited on the lock.
+            unless current_ability.manage_application_templates?(branch_id: template.branch_id)
+              render_template_forbidden
+              return
+            end
             template.assign_attributes(attrs)
             changed_fields = template.changed.sort
             template.save!
@@ -102,6 +108,10 @@ module Api
 
           ActiveRecord::Base.transaction do
             template.lock!
+            unless current_ability.manage_application_templates?(branch_id: template.branch_id)
+              render_template_forbidden
+              return
+            end
             if template.active_job_postings_attached?
               render json: {
                 error: "validation_failed",
@@ -138,26 +148,39 @@ module Api
         private
 
         def require_templates_access!
-          return if current_ability.access_templates_admin?
+          return if current_ability.can_any?("careers.templates", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
+            code: "insufficient_permission",
             message: "You do not have permission to manage application form templates."
           )
         end
 
+        # All-scope sees every template, including global ones (branch_id NULL); branch(B) sees
+        # only B's templates.
         def scoped_templates
-          return ApplicationFormTemplate.all if current_ability.manage_global_application_templates?
+          branch_ids = current_ability.branch_ids_for("careers.templates", :view)
+          return ApplicationFormTemplate.all if branch_ids.nil?
 
-          ApplicationFormTemplate.where(branch_id: current_ability.hr_branch_ids)
+          ApplicationFormTemplate.where(branch_id: branch_ids)
         end
 
         def scoped_branch_refs
-          return Branch.all if current_ability.manage_global_application_templates?
+          branch_ids = current_ability.branch_ids_for("careers.templates", :view)
+          return Branch.all if branch_ids.nil?
 
-          Branch.where(id: current_ability.hr_branch_ids)
+          Branch.where(id: branch_ids)
+        end
+
+        # The write picker follows the `manage` scope, so someone who views everywhere but manages
+        # one branch is offered (and defaults to) the branch they can actually write to.
+        def manageable_branch_refs
+          branch_ids = current_ability.branch_ids_for("careers.templates", :manage)
+          return Branch.all if branch_ids.nil?
+
+          Branch.where(id: branch_ids)
         end
 
         def parse_branch_id(raw_value)

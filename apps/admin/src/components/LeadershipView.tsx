@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { canAny } from "../lib/permissions";
 import { slugify, uniqueSlug } from "../lib/slug";
 import type {
   AdminLeadershipProfile,
   AdminLeadershipProfileInput,
   AdminMediaAsset,
+  AdminMeResponse,
 } from "../types/admin";
 
 interface LeadershipViewProps {
   api: AdminApiClient;
+  /** /admin/me permissions; adding, editing and removing need ambros.leadership manage. */
+  me?: Pick<AdminMeResponse, "permissions">;
 }
 
 interface ProfileFormState {
@@ -52,12 +56,13 @@ function toForm(profile: AdminLeadershipProfile): ProfileFormState {
 }
 
 /**
- * "Leadership today" (spec §2 item 4a), marketing and super_admin only. Portraits come only
+ * "Leadership today" (spec §2 item 4a), `ambros.leadership` only. Portraits come only
  * from open-safe media (no alcohol or tobacco, no supplier clearance, no minors); the API
  * refuses anything else with 422 and drops a portrait from the public row once it is flagged.
  * Every name and photo needs Ambros's okay before production.
  */
-export function LeadershipView({ api }: LeadershipViewProps) {
+export function LeadershipView({ api, me }: LeadershipViewProps) {
+  const canManage = !me?.permissions || canAny(me, "ambros.leadership", "manage");
   const [profiles, setProfiles] = useState<AdminLeadershipProfile[]>([]);
   const [media, setMedia] = useState<AdminMediaAsset[]>([]);
   const [mediaError, setMediaError] = useState<string | null>(null);
@@ -319,16 +324,18 @@ export function LeadershipView({ api }: LeadershipViewProps) {
             Ambros's okay on every name and photo before production.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          disabled={saving}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
-          style={{ backgroundColor: "var(--ambros-crimson)" }}
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Add a leader
-        </button>
+        {canManage && (
+          <button
+            type="button"
+            onClick={openCreate}
+            disabled={saving}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+            style={{ backgroundColor: "var(--ambros-crimson)" }}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add a leader
+          </button>
+        )}
       </header>
 
       {/* Reserved height so the list never shifts when a message appears (UI-07). */}
@@ -386,40 +393,42 @@ export function LeadershipView({ api }: LeadershipViewProps) {
                     </p>
                   </div>
                 </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setForm(toForm(profile));
-                      setEditingId(profile.id);
-                      setFormError(null);
-                    }}
-                    disabled={saving}
-                    className="inline-flex min-h-9 disabled:opacity-50 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold"
-                  >
-                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                    Edit
-                  </button>
-                  {confirmDeleteId === profile.id ? (
+                {canManage && (
+                  <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => void handleDelete(profile)}
-                      className="inline-flex min-h-9 items-center rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white"
+                      onClick={() => {
+                        setForm(toForm(profile));
+                        setEditingId(profile.id);
+                        setFormError(null);
+                      }}
+                      disabled={saving}
+                      className="inline-flex min-h-9 disabled:opacity-50 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold"
                     >
-                      Confirm remove
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      Edit
                     </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(profile.id)}
-                      aria-label={`Remove ${profile.name}`}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-red-800"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Remove
-                    </button>
-                  )}
-                </div>
+                    {confirmDeleteId === profile.id ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(profile)}
+                        className="inline-flex min-h-9 items-center rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white"
+                      >
+                        Confirm remove
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(profile.id)}
+                        aria-label={`Remove ${profile.name}`}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-red-800"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
               {editingId === profile.id ? formEl : null}
             </li>

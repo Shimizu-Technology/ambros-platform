@@ -28,14 +28,14 @@ module Api
 
           render json: {
             branches: branches.map { |branch| serialize_admin_branch(branch) },
-            can_manage_all_branches: current_ability.manage_all_branches?
+            can_manage_all_branches: current_ability.scope("ambros.branches", :manage).all
           }
         end
 
         def show
           branch = Branch.includes(:crest_media, :hero_media, :service_markets).find_by(id: params[:id])
           return render_branch_not_found if branch.nil?
-          return render_branch_forbidden unless current_ability.manage_branch?(branch.id)
+          return render_branch_forbidden unless current_ability.can?("ambros.branches", :view, branch_id: branch.id)
 
           render json: { branch: serialize_admin_branch(branch) }
         end
@@ -79,12 +79,12 @@ module Api
         private
 
         def require_branch_access!
-          return if current_ability.manage_branches?
+          return if current_ability.can_any?("ambros.branches", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
+            code: "insufficient_permission",
             message: "You do not have permission to manage Oceania branches."
           )
         end
@@ -107,14 +107,17 @@ module Api
         end
 
         def scoped_branches
-          return Branch.all if current_ability.manage_all_branches?
+          branch_ids = current_ability.branch_ids_for("ambros.branches", :view)
+          return Branch.all if branch_ids.nil?
 
-          Branch.where(id: current_ability.managed_branch_ids)
+          Branch.where(id: branch_ids)
         end
 
         def branch_params
           source = params[:branch].is_a?(ActionController::Parameters) ? params[:branch] : params
-          allowed_fields = if current_ability.super_admin?
+          # The HQ-only fields need an all-scope `ambros.branches: manage` assignment. A
+          # branch-scoped caller keeps today's behavior: they are silently dropped (200).
+          allowed_fields = if current_ability.can?("ambros.branches", :manage, branch_id: nil)
                              OPERATIONAL_BRANCH_FIELDS + HQ_BRANCH_FIELDS
           else
                              OPERATIONAL_BRANCH_FIELDS

@@ -11,7 +11,7 @@ RSpec.describe "Hero mosaic API (open-safe invariant)", type: :request do
       email: "mosaic-super-admin@example.test",
       full_name: "Synthetic Mosaic Admin"
     )
-    user.staff_role_assignments.create!(role: "super_admin")
+    LegacyStaffRoles.assign!(user, "super_admin")
     user
   end
 
@@ -21,7 +21,7 @@ RSpec.describe "Hero mosaic API (open-safe invariant)", type: :request do
       email: "mosaic-marketing@example.test",
       full_name: "Synthetic Mosaic Marketing"
     )
-    user.staff_role_assignments.create!(role: "marketing")
+    LegacyStaffRoles.assign_role!(user, "current-guam-marketing")
     user
   end
 
@@ -60,7 +60,7 @@ RSpec.describe "Hero mosaic API (open-safe invariant)", type: :request do
   end
 
   def patch_mosaic(tiles:, target_id: harmon.id, headers: sa_headers)
-    patch "/api/v1/admin/site_settings",
+    patch "/api/v1/admin/homepage",
           params: { hero_mosaic_target_media_id: target_id, hero_mosaic_tiles: tiles },
           as: :json,
           headers: headers
@@ -82,7 +82,7 @@ RSpec.describe "Hero mosaic API (open-safe invariant)", type: :request do
       end.to change(AuditLog, :count).by(1)
 
       expect(response).to have_http_status(:ok)
-      body = response.parsed_body["site_settings"]
+      body = response.parsed_body["homepage"]
       expect(body["hero_mosaic_target_media_id"]).to eq(harmon.id)
       expect(body["hero_mosaic_tiles"].map { |t| t["media_asset_id"] }).to eq([ warehouse.id, founder.id ])
       expect(body["hero_mosaic_tiles"].first["media_asset"]["mosaic_safe"]).to be(true)
@@ -95,7 +95,7 @@ RSpec.describe "Hero mosaic API (open-safe invariant)", type: :request do
       expect(mosaic["tiles"].first.keys).to contain_exactly("id", "object_key", "url", "alt_text", "focal_point")
     end
 
-    it "refuses roles that cannot edit site settings" do
+    it "refuses staff without ambros.homepage (Current Guam marketing only)" do
       patch_mosaic(tiles: [ { media_asset_id: founder.id } ], headers: marketing_headers)
       expect(response).to have_http_status(:forbidden)
       expect(HeroMosaicTile.count).to eq(0)

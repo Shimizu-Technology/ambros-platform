@@ -1,0 +1,201 @@
+require "rails_helper"
+require Rails.root.join("db/migrate/20261210110000_create_configurable_staff_roles")
+
+# Spec §3a: fail-closed scope matrix, per-assignment (never merged) evaluation, Owner, MFA.
+RSpec.describe StaffAbility, "configurable roles" do
+  let!(:guam) { Branch.create!(slug: "matrix-guam", name: "Matrix Guam", territory_code: "GU", timezone: "Pacific/Guam") }
+  let!(:saipan) { Branch.create!(slug: "matrix-saipan", name: "Matrix Saipan", territory_code: "MP", timezone: "Pacific/Guam") }
+  let!(:store_a) { PickupStore.create!(slug: "matrix-store-a", name: "Matrix Store A", village: "Tamuning") }
+  let!(:store_b) { PickupStore.create!(slug: "matrix-store-b", name: "Matrix Store B", village: "Dededo") }
+
+  # One role holding a global, a branch and a store permission, so a single assignment can be
+  # asked every cell of the matrix.
+  let!(:mixed_role) do
+    custom_role!("Matrix mixed", "media.assets" => "manage", "inquiries" => "manage", "pickup.fulfill" => "manage")
+  end
+
+  def ability_with(scope)
+    ability_for(staff_with_roles!([ mixed_role, scope ]))
+  end
+
+  describe "fail-closed scope matrix (every cell)" do
+    # [scope label, scope, expectations: global, branch=guam, branch=saipan, branch=NULL, store=A, store=B, store=NULL]
+    {
+      "all" => [ {}, [ true, true, true, true, true, true, true ] ],
+      "branch(Guam)" => [ :guam, [ false, true, false, false, false, false, false ] ],
+      "store(A)" => [ :store_a, [ false, false, false, false, true, false, false ] ]
+    }.each do |label, (scope_ref, expected)|
+      it "#{label}: global / branch match / other branch / NULL branch / store match / other store / NULL store" do
+        scope =
+          case scope_ref
+          when :guam then { branch: guam }
+          when :store_a then { store: store_a }
+          else {}
+          end
+        ability = ability_with(scope)
+        actual = [
+          ability.can?("media.assets", :manage),
+          ability.can?("inquiries", :manage, branch_id: guam.id),
+          ability.can?("inquiries", :manage, branch_id: saipan.id),
+          ability.can?("inquiries", :manage, branch_id: nil),
+          ability.can?("pickup.fulfill", :manage, pickup_store_id: store_a.id),
+          ability.can?("pickup.fulfill", :manage, pickup_store_id: store_b.id),
+          ability.can?("pickup.fulfill", :manage, pickup_store_id: nil)
+        ]
+        expect(actual).to eq(expected)
+      end
+    end
+
+    it "a branch scope never grants a store permission even when the record has no store, and vice versa" do
+      branch_scoped = ability_with(branch: guam)
+      expect(branch_scoped.can?("pickup.fulfill", :manage, branch_id: guam.id, pickup_store_id: store_a.id)).to be(false)
+      store_scoped = ability_with(store: store_a)
+      expect(store_scoped.can?("inquiries", :manage, branch_id: guam.id, pickup_store_id: store_a.id)).to be(false)
+    end
+
+    it "reports view and manage scopes separately per key" do
+      ability = ability_with(branch: guam)
+      summary = ability.permissions_summary
+      expect(summary.keys).to contain_exactly("inquiries")
+      expect(summary["inquiries"][:manage].as_json).to eq(all: false, branch_ids: [ guam.id ], pickup_store_ids: [])
+      expect(summary["inquiries"][:view].as_json).to eq(all: false, branch_ids: [ guam.id ], pickup_store_ids: [])
+    end
+  end
+
+  describe "levels" do
+    it "manage implies view within one assignment; view never implies manage" do
+      viewer = ability_for(staff_with_roles!(custom_role!("Viewer", "ambros.brands" => "view")))
+      manager = ability_for(staff_with_roles!(custom_role!("Manager", "ambros.brands" => "manage")))
+      expect(viewer.can?("ambros.brands", :view)).to be(true)
+      expect(viewer.can?("ambros.brands", :manage)).to be(false)
+      expect(manager.can?("ambros.brands", :view)).to be(true)
+      expect(manager.can?("ambros.brands", :manage)).to be(true)
+    end
+
+    it "raises on an unknown permission or level instead of guessing" do
+      ability = ability_for(staff_with_roles!("owner"))
+      expect { ability.can?("nope.unknown", :view) }.to raise_error(StaffPermissionCatalog::UnknownPermission)
+      expect { ability.can?("ambros.brands", :admin) }.to raise_error(ArgumentError)
+    end
+  end
+
+  describe "per-assignment evaluation (never merged)" do
+    it "Read-only (all, with inquiries view added) + Inquiries desk (Saipan): manage Saipan, view only elsewhere" do
+      read_only = StaffRoleDefaults.role!("read-only")
+      read_only.staff_role_permissions.create!(permission_key: "inquiries", level: "view")
+      ability = ability_for(staff_with_roles!("read-only", [ "inquiries-desk", { branch: saipan } ]))
+
+      expect(ability.can?("inquiries", :manage, branch_id: saipan.id)).to be(true)
+      expect(ability.can?("inquiries", :view, branch_id: guam.id)).to be(true)
+      expect(ability.can?("inquiries", :manage, branch_id: guam.id)).to be(false)
+      expect(ability.can?("inquiries", :manage, branch_id: nil)).to be(false)
+      expect(ability.scope("inquiries", :manage).as_json).to eq(all: false, branch_ids: [ saipan.id ], pickup_store_ids: [])
+      expect(ability.scope("inquiries", :view).all).to be(true)
+    end
+
+    it "default Read-only holds no inquiries, so the Saipan desk sees Saipan only" do
+      ability = ability_for(staff_with_roles!("read-only", [ "inquiries-desk", { branch: saipan } ]))
+      expect(ability.can?("inquiries", :manage, branch_id: saipan.id)).to be(true)
+      expect(ability.can?("inquiries", :view, branch_id: guam.id)).to be(false)
+    end
+
+    it "never combines one assignment's level with another assignment's scope" do
+      # manage at Guam only + view everywhere must not become manage everywhere.
+      ability = ability_for(staff_with_roles!([ "island-manager", { branch: guam } ], "read-only"))
+      expect(ability.can?("ambros.branches", :manage, branch_id: guam.id)).to be(true)
+      expect(ability.can?("ambros.branches", :manage, branch_id: saipan.id)).to be(false)
+      expect(ability.can?("ambros.branches", :view, branch_id: saipan.id)).to be(true)
+      expect(ability.can?("ambros.branches", :manage, branch_id: nil)).to be(false)
+    end
+  end
+
+  describe "Owner" do
+    it "holds every permission at every scope and the Owner-only actions" do
+      ability = ability_for(staff_with_roles!("owner"))
+      expect(ability.owner?).to be(true)
+      StaffPermissionCatalog.all.each do |permission|
+        expect(ability.can?(permission.key, :view, branch_id: nil, pickup_store_id: nil)).to be(true)
+        expect(ability.can?(permission.key, :manage, branch_id: saipan.id, pickup_store_id: store_b.id)).to be(true)
+      end
+      expect(ability.permitted_sections).to include("staff", "roles", "homepage", "site_settings", "audit_logs")
+    end
+
+    it "fails closed for an Owner assignment with a scope (rejected by the database; checked in memory too)" do
+      owner = StaffRoleDefaults.owner_role
+      scoped = StaffRoleAssignment.new(staff_role: owner, branch_id: guam.id)
+      ability = described_class.new(nil, assignments: [ scoped ], active: true)
+      expect(ability.owner?).to be(false)
+      expect(ability.can?("ambros.brands", :view)).to be(false)
+      expect(ability.mfa_required?).to be(false)
+    end
+
+    it "gives a deactivated person nothing" do
+      ability = ability_for(staff_with_roles!("owner", deactivated: true))
+      expect(ability.owner?).to be(false)
+      expect(ability.can?("ambros.brands", :view)).to be(false)
+      expect(ability.permitted_sections).to eq([])
+    end
+  end
+
+  describe "MFA trigger (effective access after scope)" do
+    it "is required for Owner and for any sensitive permission at view or manage" do
+      expect(ability_for(staff_with_roles!("owner")).mfa_required?).to be(true)
+      expect(ability_for(staff_with_roles!("hr")).mfa_required?).to be(true)
+      view_only = custom_role!("Applicant viewer", "careers.applications" => "view")
+      expect(ability_for(staff_with_roles!([ view_only, { branch: guam } ])).mfa_required?).to be(true)
+      audit_viewer = custom_role!("Audit viewer", "admin.audit_logs" => "view")
+      expect(ability_for(staff_with_roles!(audit_viewer)).mfa_required?).to be(true)
+    end
+
+    it "is not required when the scope drops every sensitive permission, or nothing is sensitive" do
+      expect(ability_for(staff_with_roles!([ "hr", { store: store_a } ])).mfa_required?).to be(false)
+      expect(ability_for(staff_with_roles!("current-guam-marketing", "read-only")).mfa_required?).to be(false)
+      expect(ability_for(staff_with_roles!([ "island-manager", { branch: guam } ])).mfa_required?).to be(false)
+    end
+  end
+
+  describe "built-in defaults" do
+    let(:roles) { StaffRoleDefaults::BY_SLUG }
+
+    it "match the frozen copy the migration seeded, and the legacy map matches the spec helper" do
+      expect(StaffRoleDefaults::ROLES).to eq(CreateConfigurableStaffRoles::BUILT_IN_ROLES)
+      expect(LegacyStaffRoles::MAP).to eq(CreateConfigurableStaffRoles::LEGACY_ROLE_MAP)
+    end
+
+    it "keeps the spec's role shapes" do
+      expect(roles["owner"][:permissions]).to eq({})
+      expect(roles["ambros-site-editor"][:permissions]).not_to have_key("ambros.branches")
+      expect(roles["ambros-site-editor"][:permissions]).to include("ambros.homepage" => "manage", "media.assets" => "manage")
+      expect(roles["current-guam-marketing"][:permissions].keys)
+        .to contain_exactly(*StaffPermissionCatalog.all.select { |p| p.area == "current" }.map(&:key), "media.assets")
+      expect(roles["hr"][:permissions].keys).to contain_exactly("careers.jobs", "careers.templates", "careers.applications")
+      expect(roles["island-manager"][:permissions]).not_to have_key("careers.applications")
+      expect(roles["inquiries-desk"][:permissions]).to eq("inquiries" => "manage")
+      expect(roles["pickup-staff"][:permissions]).to eq("pickup.fulfill" => "manage")
+
+      read_only = roles["read-only"][:permissions]
+      expect(read_only.values.uniq).to eq([ "view" ])
+      expected_keys = StaffPermissionCatalog.all.reject { |p| p.sensitive || %w[inquiries pickup.fulfill].include?(p.key) }.map(&:key)
+      expect(read_only.keys).to match_array(expected_keys)
+    end
+
+    it "every default level is allowed by the catalog" do
+      StaffRoleDefaults::ROLES.each do |role|
+        role[:permissions].each do |key, level|
+          expect(StaffPermissionCatalog.fetch(key).allows_level?(level)).to be(true), "#{role[:slug]} #{key}=#{level}"
+        end
+      end
+    end
+  end
+
+  describe "primary_role (audit actor_role)" do
+    it "is the role slug with owner first" do
+      user = staff_with_roles!("inquiries-desk", "owner")
+      expect(user.primary_role).to eq("owner")
+      expect(staff_with_roles!("hr", "read-only").primary_role).to eq("hr")
+      expect(staff_with_roles!.primary_role).to eq("unassigned")
+      custom = custom_role!("Slug check", "media.assets" => "view")
+      expect(staff_with_roles!(custom).primary_role).to eq("custom-#{custom.id}")
+    end
+  end
+end

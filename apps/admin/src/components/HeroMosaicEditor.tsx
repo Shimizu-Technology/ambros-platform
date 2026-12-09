@@ -25,6 +25,8 @@ interface HeroMosaicEditorProps {
   eligibleMedia: AdminMediaAsset[];
   mediaStatus: "loading" | "ready" | "error";
   onRetryMedia: () => void;
+  /** False when the editor sits in a disabled (read-only) form; the parent shows the retry. */
+  showMediaRetry?: boolean;
   onTargetChange: (id: number | null) => void;
   onTilesChange: (tiles: MosaicTileDraft[]) => void;
   slots?: OpenPageSlot[];
@@ -85,6 +87,7 @@ export function HeroMosaicEditor({
   eligibleMedia,
   mediaStatus,
   onRetryMedia,
+  showMediaRetry = true,
   onTargetChange,
   onTilesChange,
   slots = [],
@@ -137,7 +140,7 @@ export function HeroMosaicEditor({
         </p>
       </div>
 
-      {mediaStatus === "error" ? (
+      {mediaStatus === "error" && !showMediaRetry ? null : mediaStatus === "error" ? (
         <div role="alert" className="flex flex-wrap items-center gap-3">
           <p className="m-0 text-sm font-medium text-red-700">
             Unable to load open-safe photos. Your other edits are kept.

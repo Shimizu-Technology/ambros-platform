@@ -30,7 +30,7 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       email: "events-super-admin@example.test",
       full_name: "Synthetic Super Admin"
     )
-    user.staff_role_assignments.create!(role: "super_admin")
+    LegacyStaffRoles.assign!(user, "super_admin")
     user
   end
 
@@ -40,7 +40,7 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       email: "events-marketing@example.test",
       full_name: "Synthetic Marketing Lead"
     )
-    user.staff_role_assignments.create!(role: "marketing")
+    LegacyStaffRoles.assign!(user, "marketing")
     user
   end
 
@@ -50,7 +50,7 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       email: "events-hr@example.test",
       full_name: "Synthetic HR Manager"
     )
-    user.staff_role_assignments.create!(role: "hr_manager", branch: guam)
+    LegacyStaffRoles.assign!(user, "hr_manager", branch: guam)
     user
   end
 
@@ -60,7 +60,7 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       email: "events-branch@example.test",
       full_name: "Synthetic Branch Manager"
     )
-    user.staff_role_assignments.create!(role: "branch_manager", branch: saipan)
+    LegacyStaffRoles.assign!(user, "branch_manager", branch: saipan)
     user
   end
 
@@ -70,7 +70,7 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       email: "events-rewards@example.test",
       full_name: "Synthetic Pickup Clerk"
     )
-    user.staff_role_assignments.create!(role: "rewards_ops", pickup_store: store)
+    LegacyStaffRoles.assign!(user, "rewards_ops", pickup_store: store)
     user
   end
 

@@ -1,88 +1,77 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Mail, Pencil, Plus, ShieldCheck, Trash2, UserPlus, UserX, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ChevronRight, Mail, ShieldCheck, UserCheck, UserPlus, UserX, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import {
-  STAFF_ROLE_LABELS,
-  type BranchRef,
-  type PickupStoreRef,
-  type RoleAssignmentInput,
-  type StaffRole,
-  type StaffUser,
+import { assignmentLabel } from "../lib/permissions";
+import type {
+  BranchRef,
+  CatalogPermission,
+  PickupStoreRef,
+  RoleAssignmentInput,
+  StaffRoleOption,
+  StaffUser,
 } from "../types/admin";
-
-const ALL_ROLES: StaffRole[] = [
-  "super_admin",
-  "hr_manager",
-  "marketing",
-  "branch_manager",
-  "rewards_ops",
-];
+import { AccessSummaryList, AssignmentsEditor, OwnerCountWarning } from "./StaffAccessParts";
 
 interface StaffManagementViewProps {
   api: AdminApiClient;
   currentStaffUserId: number;
 }
 
-interface StaffFormState {
-  email: string;
-  fullName: string;
-  assignments: RoleAssignmentInput[];
+function toInputs(user: StaffUser): RoleAssignmentInput[] {
+  return user.roles.map((r) => ({
+    role_id: r.role_id,
+    branch_id: r.branch_id,
+    pickup_store_id: r.pickup_store_id,
+  }));
 }
 
-function defaultAssignmentForRole(role: StaffRole, branches: BranchRef[]): RoleAssignmentInput {
-  if (role === "branch_manager") {
-    return { role, branch_id: branches[0]?.id ?? null, pickup_store_id: null };
-  }
-  return { role, branch_id: null, pickup_store_id: null };
-}
+const PANEL_STYLE = {
+  backgroundColor: "var(--ambros-white)",
+  borderColor: "var(--ambros-hairline)",
+};
 
-function validateAssignments(assignments: RoleAssignmentInput[]): string | null {
-  if (assignments.length === 0) {
-    return "Assign at least one role.";
-  }
-  for (const item of assignments) {
-    if (item.role === "branch_manager" && !item.branch_id) {
-      return "Branch Manager requires a branch assignment.";
-    }
-    if (
-      (item.role === "super_admin" || item.role === "marketing") &&
-      (item.branch_id || item.pickup_store_id)
-    ) {
-      return `${STAFF_ROLE_LABELS[item.role]} must be global with no branch or store scope.`;
-    }
-  }
-  return null;
-}
-
+/**
+ * Owner-only Staff screen (spec §3a): the list, invites, and the Person screen with assignments,
+ * scope-drop warnings and the person's access in plain words. Nobody can change their own roles
+ * or deactivate themselves; the API refuses it too.
+ */
 export function StaffManagementView({ api, currentStaffUserId }: StaffManagementViewProps) {
   const [staffUsers, setStaffUsers] = useState<StaffUser[]>([]);
+  const [roles, setRoles] = useState<StaffRoleOption[]>([]);
+  const [catalog, setCatalog] = useState<CatalogPermission[]>([]);
   const [branches, setBranches] = useState<BranchRef[]>([]);
   const [pickupStores, setPickupStores] = useState<PickupStoreRef[]>([]);
+  const [activeOwnerCount, setActiveOwnerCount] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [modalMode, setModalMode] = useState<"invite" | "edit" | null>(null);
-  const [editingUser, setEditingUser] = useState<StaffUser | null>(null);
-  const [form, setForm] = useState<StaffFormState>({
-    email: "",
-    fullName: "",
-    assignments: [{ role: "marketing", branch_id: null, pickup_store_id: null }],
-  });
-  const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [personId, setPersonId] = useState<number | null>(null);
+  // The person whose editor is open now; a response for someone else never touches this draft.
+  const openPersonIdRef = useRef<number | null>(null);
+  const [personDraft, setPersonDraft] = useState<RoleAssignmentInput[]>([]);
+  const [personBusy, setPersonBusy] = useState(false);
+  const [personError, setPersonError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<"deactivate" | "reactivate" | null>(null);
 
-  const [deactivateTarget, setDeactivateTarget] = useState<StaffUser | null>(null);
-  const [busyUserId, setBusyUserId] = useState<number | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteName, setInviteName] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteAssignments, setInviteAssignments] = useState<RoleAssignmentInput[]>([]);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviting, setInviting] = useState(false);
 
   const loadStaff = useCallback(async () => {
     setLoading(true);
     setErrorMessage(null);
     try {
-      const data = await api.listStaffUsers();
-      setStaffUsers(data.staff_users);
-      setBranches(data.branches);
-      setPickupStores(data.pickup_stores);
+      const response = await api.listStaffUsers();
+      setStaffUsers(response.staff_users);
+      setRoles(response.roles ?? []);
+      setCatalog(response.catalog?.permissions ?? []);
+      setBranches(response.branches);
+      setPickupStores(response.pickup_stores);
+      setActiveOwnerCount(response.active_owner_count);
     } catch (err) {
       setErrorMessage(
         err instanceof AdminApiError ? err.message : "Unable to load staff accounts.",
@@ -96,133 +85,79 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
     void loadStaff();
   }, [loadStaff]);
 
-  function openInviteModal() {
-    setEditingUser(null);
-    setFormError(null);
-    setForm({
-      email: "",
-      fullName: "",
-      assignments: [{ role: "marketing", branch_id: null, pickup_store_id: null }],
-    });
-    setModalMode("invite");
+  const person = staffUsers.find((user) => user.id === personId) ?? null;
+  const isSelf = person?.id === currentStaffUserId;
+  const defaultRole = roles.find((role) => !role.is_owner) ?? roles[0];
+
+  function openPerson(user: StaffUser) {
+    openPersonIdRef.current = user.id;
+    setPersonId(user.id);
+    setPersonDraft(toInputs(user));
+    setPersonError(null);
+    setConfirming(null);
   }
 
-  function openEditModal(user: StaffUser) {
-    setEditingUser(user);
-    setFormError(null);
-    setForm({
-      email: user.email,
-      fullName: user.full_name,
-      assignments:
-        user.roles.length > 0
-          ? user.roles.map((r) => ({
-              role: r.role,
-              branch_id: r.branch_id,
-              pickup_store_id: r.pickup_store_id,
-            }))
-          : [{ role: "marketing", branch_id: null, pickup_store_id: null }],
-    });
-    setModalMode("edit");
+  function replaceUser(updated: StaffUser) {
+    setStaffUsers((prev) => prev.map((user) => (user.id === updated.id ? updated : user)));
+    if (openPersonIdRef.current === updated.id) setPersonDraft(toInputs(updated));
   }
 
-  function updateAssignment(index: number, next: RoleAssignmentInput) {
-    setForm((prev) => ({
-      ...prev,
-      assignments: prev.assignments.map((item, idx) => (idx === index ? next : item)),
-    }));
-  }
-
-  function addAssignmentRow() {
-    setForm((prev) => ({
-      ...prev,
-      assignments: [
-        ...prev.assignments,
-        { role: "marketing", branch_id: null, pickup_store_id: null },
-      ],
-    }));
-  }
-
-  function removeAssignmentRow(index: number) {
-    setForm((prev) => ({
-      ...prev,
-      assignments: prev.assignments.filter((_, idx) => idx !== index),
-    }));
-  }
-
-  async function handleFormSubmit(event: FormEvent) {
-    event.preventDefault();
-    setFormError(null);
-
-    if (!form.fullName.trim()) {
-      setFormError("Full name is required.");
-      return;
-    }
-    if (modalMode === "invite" && !form.email.trim()) {
-      setFormError("Work email is required.");
-      return;
-    }
-
-    const validationError = validateAssignments(form.assignments);
-    if (validationError) {
-      setFormError(validationError);
-      return;
-    }
-
-    setSubmitting(true);
+  async function runPersonAction(action: () => Promise<{ staff_user: StaffUser }>, done: string) {
+    const actedOn = openPersonIdRef.current;
+    setPersonBusy(true);
+    setPersonError(null);
     try {
-      if (modalMode === "invite") {
-        await api.createStaffUser({
-          email: form.email.trim(),
-          full_name: form.fullName.trim(),
-          role_assignments: form.assignments,
-        });
-        setToastMessage(`Invited ${form.fullName.trim()}.`);
-      } else if (modalMode === "edit" && editingUser) {
-        await api.updateStaffUser(editingUser.id, {
-          full_name: form.fullName.trim(),
-          role_assignments: form.assignments,
-        });
-        setToastMessage(`Updated roles for ${form.fullName.trim()}.`);
+      const { staff_user: updated } = await action();
+      replaceUser(updated);
+      setToastMessage(done);
+      if (openPersonIdRef.current === actedOn) setConfirming(null);
+      // Owner counts and summaries can change with any staff change.
+      void loadStaff();
+    } catch (err) {
+      if (openPersonIdRef.current === actedOn) {
+        setPersonError(err instanceof AdminApiError ? err.message : "That didn't save. Try again.");
       }
-      setModalMode(null);
-      await loadStaff();
-    } catch (err) {
-      setFormError(err instanceof AdminApiError ? err.message : "Unable to save staff user.");
     } finally {
-      setSubmitting(false);
+      setPersonBusy(false);
     }
   }
 
-  async function handleResendInvite(user: StaffUser) {
-    setBusyUserId(user.id);
-    setErrorMessage(null);
+  async function handleInvite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!inviteName.trim() || !inviteEmail.trim()) {
+      setInviteError("Full name and work email are required.");
+      return;
+    }
+    if (inviteAssignments.length === 0) {
+      setInviteError("Give them at least one role.");
+      return;
+    }
+    setInviting(true);
+    setInviteError(null);
     try {
-      await api.resendInvite(user.id);
-      setToastMessage(`Invite refreshed for ${user.full_name}.`);
+      await api.createStaffUser({
+        email: inviteEmail.trim(),
+        full_name: inviteName.trim(),
+        role_assignments: inviteAssignments,
+      });
+      setToastMessage(`Invite sent to ${inviteName.trim()}.`);
+      setInviteOpen(false);
       await loadStaff();
     } catch (err) {
-      setErrorMessage(err instanceof AdminApiError ? err.message : "Unable to resend invite.");
+      setInviteError(err instanceof AdminApiError ? err.message : "Unable to send the invite.");
     } finally {
-      setBusyUserId(null);
+      setInviting(false);
     }
   }
 
-  async function handleConfirmDeactivate() {
-    if (!deactivateTarget) return;
-    setBusyUserId(deactivateTarget.id);
-    setErrorMessage(null);
-    try {
-      await api.deactivateStaffUser(deactivateTarget.id);
-      setToastMessage(`Deactivated ${deactivateTarget.full_name}.`);
-      setDeactivateTarget(null);
-      await loadStaff();
-    } catch (err) {
-      setErrorMessage(
-        err instanceof AdminApiError ? err.message : "Unable to deactivate staff user.",
-      );
-    } finally {
-      setBusyUserId(null);
-    }
+  function openInvite() {
+    setInviteName("");
+    setInviteEmail("");
+    setInviteAssignments(
+      defaultRole ? [{ role_id: defaultRole.id, branch_id: null, pickup_store_id: null }] : [],
+    );
+    setInviteError(null);
+    setInviteOpen(true);
   }
 
   return (
@@ -231,14 +166,14 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
         <div>
           <h2 className="text-xl font-bold tracking-tight text-neutral-950">Staff Accounts</h2>
           <p className="mt-1 text-sm text-neutral-600">
-            Invite staff, manage 5-role branch and store scopes, resend invites, or revoke access.
+            Invite staff and give each person roles for everything, one branch or one store.
           </p>
         </div>
-
         <button
           type="button"
-          onClick={openInviteModal}
-          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
+          onClick={openInvite}
+          disabled={roles.length === 0}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
           style={{ backgroundColor: "var(--ambros-crimson)" }}
         >
           <UserPlus className="h-4 w-4" aria-hidden="true" />
@@ -246,23 +181,26 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
         </button>
       </div>
 
-      {/* Reserved toast/status region to avoid layout shift (UI-07) */}
-      {toastMessage && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-        >
-          <span>{toastMessage}</span>
-          <button
-            type="button"
-            onClick={() => setToastMessage(null)}
-            aria-label="Dismiss notification"
-            className="rounded p-1 hover:bg-emerald-100"
+      <OwnerCountWarning count={activeOwnerCount} />
+
+      <div className="min-h-[44px]" aria-live="polite">
+        {toastMessage && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      )}
+            <span>{toastMessage}</span>
+            <button
+              type="button"
+              onClick={() => setToastMessage(null)}
+              aria-label="Dismiss notification"
+              className="inline-flex h-11 w-11 items-center justify-center rounded hover:bg-emerald-100"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
 
       {errorMessage && (
         <div
@@ -273,365 +211,374 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
         </div>
       )}
 
-      <div
-        className="overflow-hidden rounded-xl border"
-        style={{
-          backgroundColor: "var(--ambros-white)",
-          borderColor: "var(--ambros-hairline)",
-        }}
-      >
+      <div className="overflow-hidden rounded-xl border" style={PANEL_STYLE}>
         {loading ? (
           <div className="p-8 text-center text-sm text-neutral-600">Loading staff accounts...</div>
         ) : staffUsers.length === 0 ? (
           <div className="p-8 text-center text-sm text-neutral-600">
-            No staff accounts found. Use Invite Staff to add your first team member.
+            No staff accounts yet. Use Invite Staff to add your first team member.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-neutral-200 text-left text-sm">
-              <thead className="bg-neutral-50 text-xs font-semibold uppercase tracking-wider text-neutral-600">
-                <tr>
-                  <th className="px-4 py-3">Staff Member</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Roles &amp; Scopes</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-200 bg-white">
-                {staffUsers.map((user) => {
-                  const isSelf = user.id === currentStaffUserId;
-                  const isBusy = busyUserId === user.id;
-                  return (
-                    <tr key={user.id} className="align-top">
-                      <td className="px-4 py-4">
-                        <div className="font-semibold text-neutral-950">{user.full_name}</div>
-                        <div className="text-xs text-neutral-600">{user.email}</div>
-                        {user.mfa_required && (
-                          <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-neutral-600">
-                            <ShieldCheck
-                              className="h-3.5 w-3.5 text-emerald-700"
-                              aria-hidden="true"
-                            />
-                            MFA Required
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-4">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                            user.status === "active"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : user.status === "invited"
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-neutral-200 text-neutral-700"
-                          }`}
-                        >
-                          {user.status === "active"
-                            ? "Active"
-                            : user.status === "invited"
-                              ? "Invited"
-                              : "Deactivated"}
+          <ul className="divide-y divide-neutral-200">
+            {staffUsers.map((user) => (
+              <li key={user.id}>
+                <button
+                  type="button"
+                  onClick={() => openPerson(user)}
+                  aria-label={`Open ${user.full_name}`}
+                  className="flex w-full min-h-16 items-center gap-4 px-4 py-3 text-left hover:bg-neutral-50"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-neutral-950">{user.full_name}</span>
+                      <StatusPill status={user.status} />
+                      {user.mfa_required && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-600">
+                          <ShieldCheck
+                            className="h-3.5 w-3.5 text-emerald-700"
+                            aria-hidden="true"
+                          />
+                          Two-step sign-in
                         </span>
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="flex flex-wrap gap-1.5">
-                          {user.roles.map((r, idx) => (
-                            <span
-                              key={`${user.id}-${r.role}-${idx}`}
-                              className="inline-flex items-center rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-xs font-medium text-neutral-800"
-                            >
-                              {STAFF_ROLE_LABELS[r.role]}
-                              {r.branch_name ? ` · ${r.branch_name}` : ""}
-                              {r.pickup_store_name ? ` · ${r.pickup_store_name}` : ""}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="flex flex-wrap justify-end gap-2">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => openEditModal(user)}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
-                          >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                            Edit
-                          </button>
-                          {user.active && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleResendInvite(user)}
-                              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
-                            >
-                              <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                              Resend Invite
-                            </button>
-                          )}
-                          {user.active && !isSelf && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => setDeactivateTarget(user)}
-                              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50"
-                            >
-                              <UserX className="h-3.5 w-3.5" aria-hidden="true" />
-                              Deactivate
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      )}
+                    </div>
+                    <div className="truncate text-xs text-neutral-600">{user.email}</div>
+                    <div className="flex flex-nowrap gap-1.5 overflow-x-auto" data-scroll-row>
+                      {user.roles.map((r, idx) => (
+                        <span
+                          key={`${user.id}-${r.role_slug}-${idx}`}
+                          className="inline-flex shrink-0 items-center rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-xs font-medium text-neutral-800"
+                        >
+                          {assignmentLabel(r)}
+                        </span>
+                      ))}
+                      {user.roles.length === 0 && (
+                        <span className="text-xs text-neutral-500">No roles</span>
+                      )}
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 
-      {/* Invite / Edit Modal */}
-      {modalMode && (
+      {person && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label={modalMode === "invite" ? "Invite Staff Member" : "Edit Staff Member"}
+          aria-label={`Person: ${person.full_name}`}
         >
-          <div className="w-full max-w-xl rounded-xl bg-white p-6 shadow-xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
-              <h3 className="text-lg font-bold text-neutral-950">
-                {modalMode === "invite" ? "Invite Staff Member" : "Edit Staff Member"}
-              </h3>
+          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-xl bg-white p-5 shadow-xl space-y-5 sm:rounded-xl sm:p-6">
+            <div className="flex items-start justify-between gap-3 border-b border-neutral-200 pb-3">
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold text-neutral-950">{person.full_name}</h3>
+                <p className="truncate text-sm text-neutral-600">{person.email}</p>
+                <div className="mt-1">
+                  <StatusPill status={person.status} />
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setModalMode(null)}
-                aria-label="Close dialog"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100"
+                onClick={() => {
+                  openPersonIdRef.current = null;
+                  setPersonId(null);
+                }}
+                aria-label="Close person"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
-            <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-4">
-              {formError && (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900"
-                >
-                  {formError}
-                </div>
+            <section className="space-y-2">
+              {person.status === "deactivated" ? (
+                <>
+                  <h4 className="text-sm font-bold text-neutral-950">What they can do</h4>
+                  <p className="text-sm text-neutral-800" data-testid="deactivated-no-access">
+                    Nothing right now. They can&apos;t sign in while deactivated.
+                  </p>
+                  <h4 className="pt-2 text-sm font-bold text-neutral-950">
+                    If you reactivate them, they could
+                  </h4>
+                </>
+              ) : (
+                <h4 className="text-sm font-bold text-neutral-950">What they can do</h4>
               )}
+              <AccessSummaryList summary={person.access_summary} />
+            </section>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block space-y-1 text-sm">
-                  <span className="font-medium text-neutral-800">Full Name</span>
-                  <input
-                    type="text"
-                    required
-                    value={form.fullName}
-                    onChange={(e) => setForm((prev) => ({ ...prev, fullName: e.target.value }))}
-                    className="w-full min-h-10 rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
-                    placeholder="Jordan Reyes"
-                  />
-                </label>
-
-                <label className="block space-y-1 text-sm">
-                  <span className="font-medium text-neutral-800">Work Email</span>
-                  <input
-                    type="email"
-                    required
-                    disabled={modalMode === "edit"}
-                    value={form.email}
-                    onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
-                    className="w-full min-h-10 rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-100"
-                    placeholder="staff@example.test"
-                  />
-                </label>
-              </div>
-
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-neutral-900">Role Assignments</span>
-                  <button
-                    type="button"
-                    onClick={addAssignmentRow}
-                    className="inline-flex items-center gap-1 rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    Add Role
-                  </button>
-                </div>
-
-                {form.assignments.map((assignment, idx) => (
-                  <div
-                    key={idx}
-                    className="grid gap-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3 sm:grid-cols-12"
-                  >
-                    <label className="block space-y-1 text-xs sm:col-span-5">
-                      <span className="font-medium text-neutral-700">Role</span>
-                      <select
-                        value={assignment.role}
-                        onChange={(e) =>
-                          updateAssignment(
-                            idx,
-                            defaultAssignmentForRole(e.target.value as StaffRole, branches),
-                          )
-                        }
-                        className="w-full min-h-9 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-sm text-neutral-950"
-                      >
-                        {ALL_ROLES.map((role) => (
-                          <option key={role} value={role}>
-                            {STAFF_ROLE_LABELS[role]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <div className="sm:col-span-6">
-                      {(assignment.role === "branch_manager" ||
-                        assignment.role === "hr_manager") && (
-                        <label className="block space-y-1 text-xs">
-                          <span className="font-medium text-neutral-700">
-                            {assignment.role === "branch_manager"
-                              ? "Branch (Required)"
-                              : "Branch Scope"}
-                          </span>
-                          <select
-                            value={assignment.branch_id ?? ""}
-                            onChange={(e) =>
-                              updateAssignment(idx, {
-                                ...assignment,
-                                branch_id: e.target.value ? Number(e.target.value) : null,
-                                pickup_store_id: null,
-                              })
-                            }
-                            className="w-full min-h-9 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-sm text-neutral-950"
-                          >
-                            {assignment.role === "hr_manager" && (
-                              <option value="">All Branches (Global HR)</option>
-                            )}
-                            {branches.map((branch) => (
-                              <option key={branch.id} value={branch.id}>
-                                {branch.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-
-                      {assignment.role === "rewards_ops" && (
-                        <label className="block space-y-1 text-xs">
-                          <span className="font-medium text-neutral-700">Pickup Store Scope</span>
-                          <select
-                            value={assignment.pickup_store_id ?? ""}
-                            onChange={(e) =>
-                              updateAssignment(idx, {
-                                ...assignment,
-                                branch_id: null,
-                                pickup_store_id: e.target.value ? Number(e.target.value) : null,
-                              })
-                            }
-                            className="w-full min-h-9 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-sm text-neutral-950"
-                          >
-                            <option value="">All Pickup Stores (HQ)</option>
-                            {pickupStores.map((store) => (
-                              <option key={store.id} value={store.id}>
-                                {store.name} ({store.village})
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-
-                      {(assignment.role === "super_admin" || assignment.role === "marketing") && (
-                        <div className="space-y-1 text-xs">
-                          <span className="font-medium text-neutral-700">Scope</span>
-                          <p className="min-h-9 flex items-center text-xs text-neutral-600">
-                            Global across all territories
-                          </p>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-end justify-end sm:col-span-1">
-                      {form.assignments.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeAssignmentRow(idx)}
-                          aria-label="Remove role assignment"
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900"
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex justify-end gap-3 border-t border-neutral-200 pt-4">
+            <section className="space-y-3">
+              <h4 className="text-sm font-bold text-neutral-950">Roles</h4>
+              {isSelf && (
+                <p className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-700">
+                  You can&apos;t change your own roles or deactivate yourself. Ask another Owner.
+                </p>
+              )}
+              <AssignmentsEditor
+                idPrefix="person-assignment"
+                assignments={personDraft}
+                roles={roles}
+                catalog={catalog}
+                branches={branches}
+                pickupStores={pickupStores}
+                disabled={isSelf || personBusy}
+                allowEmpty={!person.active}
+                onChange={setPersonDraft}
+              />
+              {!isSelf && (
                 <button
                   type="button"
-                  onClick={() => setModalMode(null)}
-                  className="min-h-10 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="min-h-10 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  disabled={personBusy}
+                  onClick={() =>
+                    void runPersonAction(
+                      () => api.updateStaffUser(person.id, { role_assignments: personDraft }),
+                      `Updated roles for ${person.full_name}.`,
+                    )
+                  }
+                  className="inline-flex min-h-11 items-center justify-center rounded-lg px-5 text-sm font-semibold text-white disabled:opacity-60"
                   style={{ backgroundColor: "var(--ambros-crimson)" }}
                 >
-                  {submitting
-                    ? "Saving..."
-                    : modalMode === "invite"
-                      ? "Send Staff Invite"
-                      : "Save Changes"}
+                  {personBusy ? "Saving..." : "Save roles"}
                 </button>
-              </div>
-            </form>
+              )}
+            </section>
+
+            <div className="min-h-[24px]" aria-live="polite">
+              {personError && (
+                <p role="alert" className="text-sm font-medium text-red-700">
+                  {personError}
+                </p>
+              )}
+            </div>
+
+            {!isSelf && (
+              <section className="space-y-3 border-t border-neutral-200 pt-4">
+                {confirming === "reactivate" ? (
+                  <div className="space-y-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4">
+                    <p className="text-sm text-neutral-800">
+                      These roles come back when you reactivate:
+                    </p>
+                    <ul
+                      className="list-disc pl-5 text-sm text-neutral-800"
+                      data-testid="reactivate-roles"
+                    >
+                      {person.roles.length === 0 ? (
+                        <li>No roles (they&apos;ll have no access until you add one).</li>
+                      ) : (
+                        person.roles.map((r, idx) => <li key={idx}>{assignmentLabel(r)}</li>)
+                      )}
+                    </ul>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={personBusy}
+                        onClick={() =>
+                          void runPersonAction(
+                            () =>
+                              api.reactivateStaffUser(
+                                person.id,
+                                person.roles.map((r) => ({
+                                  role_id: r.role_id,
+                                  branch_id: r.branch_id,
+                                  pickup_store_id: r.pickup_store_id,
+                                })),
+                              ),
+                            `Reactivated ${person.full_name}.`,
+                          )
+                        }
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-950 px-4 text-sm font-semibold text-white disabled:opacity-60"
+                      >
+                        Confirm reactivation
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirming(null)}
+                        className="inline-flex min-h-11 items-center rounded-lg border border-neutral-300 bg-white px-4 text-sm font-semibold"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : confirming === "deactivate" ? (
+                  <div className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-4">
+                    <p className="text-sm text-red-900">
+                      {person.full_name} loses access right away. Their roles stay, so you can
+                      reactivate them later.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={personBusy}
+                        onClick={() =>
+                          void runPersonAction(
+                            () => api.deactivateStaffUser(person.id),
+                            `Deactivated ${person.full_name}.`,
+                          )
+                        }
+                        className="inline-flex min-h-11 items-center rounded-lg bg-red-700 px-4 text-sm font-semibold text-white disabled:opacity-60"
+                      >
+                        Confirm deactivation
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirming(null)}
+                        className="inline-flex min-h-11 items-center rounded-lg border border-neutral-300 bg-white px-4 text-sm font-semibold"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {person.active && person.status === "invited" && (
+                      <button
+                        type="button"
+                        disabled={personBusy}
+                        onClick={() =>
+                          void runPersonAction(
+                            () => api.resendInvite(person.id),
+                            `Invite refreshed for ${person.full_name}.`,
+                          )
+                        }
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
+                      >
+                        <Mail className="h-4 w-4" aria-hidden="true" />
+                        Resend invite
+                      </button>
+                    )}
+                    {person.active ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirming("deactivate")}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 text-sm font-semibold text-red-800 hover:bg-red-100"
+                      >
+                        <UserX className="h-4 w-4" aria-hidden="true" />
+                        Deactivate
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirming("reactivate")}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
+                      >
+                        <UserCheck className="h-4 w-4" aria-hidden="true" />
+                        Reactivate
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         </div>
       )}
 
-      {/* Deactivate Confirmation Modal */}
-      {deactivateTarget && (
+      {inviteOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Confirm staff deactivation"
+          aria-label="Invite Staff Member"
         >
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl space-y-4">
-            <h3 className="text-lg font-bold text-neutral-950">Deactivate Staff Account?</h3>
-            <p className="text-sm text-neutral-600">
-              <strong>{deactivateTarget.full_name}</strong> ({deactivateTarget.email}) will
-              immediately lose access to all Ambros Admin API endpoints.
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
+          <form
+            onSubmit={(e) => void handleInvite(e)}
+            className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-xl bg-white p-5 shadow-xl space-y-4 sm:rounded-xl sm:p-6"
+            noValidate
+          >
+            <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
+              <h3 className="text-lg font-bold text-neutral-950">Invite Staff Member</h3>
               <button
                 type="button"
-                onClick={() => setDeactivateTarget(null)}
-                className="min-h-10 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
+                onClick={() => setInviteOpen(false)}
+                aria-label="Close dialog"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block space-y-1.5" htmlFor="invite-name">
+                <span className="block text-xs font-semibold uppercase tracking-wider text-neutral-700">
+                  Full Name
+                </span>
+                <input
+                  id="invite-name"
+                  type="text"
+                  value={inviteName}
+                  onChange={(e) => setInviteName(e.target.value)}
+                  className="w-full min-h-11 rounded-lg border border-neutral-300 px-3 text-sm"
+                />
+              </label>
+              <label className="block space-y-1.5" htmlFor="invite-email">
+                <span className="block text-xs font-semibold uppercase tracking-wider text-neutral-700">
+                  Work Email
+                </span>
+                <input
+                  id="invite-email"
+                  type="email"
+                  autoComplete="off"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  className="w-full min-h-11 rounded-lg border border-neutral-300 px-3 text-sm"
+                />
+              </label>
+            </div>
+            <AssignmentsEditor
+              idPrefix="invite-assignment"
+              assignments={inviteAssignments}
+              roles={roles}
+              catalog={catalog}
+              branches={branches}
+              pickupStores={pickupStores}
+              disabled={inviting}
+              onChange={setInviteAssignments}
+            />
+            <div className="min-h-[24px]" aria-live="polite">
+              {inviteError && (
+                <p role="alert" className="text-sm font-medium text-red-700">
+                  {inviteError}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={inviting}
+                className="inline-flex min-h-11 items-center rounded-lg px-5 text-sm font-semibold text-white disabled:opacity-60"
+                style={{ backgroundColor: "var(--ambros-crimson)" }}
+              >
+                {inviting ? "Sending..." : "Send Staff Invite"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setInviteOpen(false)}
+                className="inline-flex min-h-11 items-center rounded-lg border border-neutral-300 bg-white px-4 text-sm font-semibold"
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                disabled={busyUserId === deactivateTarget.id}
-                onClick={() => void handleConfirmDeactivate()}
-                className="min-h-10 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                style={{ backgroundColor: "var(--ambros-crimson)" }}
-              >
-                Confirm Deactivate
-              </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </section>
+  );
+}
+
+function StatusPill({ status }: { status: StaffUser["status"] }) {
+  const style =
+    status === "active"
+      ? "bg-emerald-100 text-emerald-800"
+      : status === "invited"
+        ? "bg-amber-100 text-amber-800"
+        : "bg-neutral-200 text-neutral-700";
+  const label = status === "active" ? "Active" : status === "invited" ? "Invited" : "Deactivated";
+  return (
+    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${style}`}>
+      {label}
+    </span>
   );
 }

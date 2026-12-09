@@ -10,7 +10,7 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
       email: "open-page-super-admin@example.test",
       full_name: "Synthetic Open Page Admin"
     )
-    user.staff_role_assignments.create!(role: "super_admin")
+    LegacyStaffRoles.assign!(user, "super_admin")
     user
   end
   let!(:marketing_user) do
@@ -19,7 +19,7 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
       email: "open-page-marketing@example.test",
       full_name: "Synthetic Open Page Marketing"
     )
-    user.staff_role_assignments.create!(role: "marketing")
+    LegacyStaffRoles.assign!(user, "marketing")
     user
   end
 
@@ -65,11 +65,11 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
 
   describe "brands door and team photo slots" do
     it "saves safe photos and serves them publicly" do
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { brands_door_media_id: racks.id, team_media_id: team.id },
             as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
-      body = response.parsed_body["site_settings"]
+      body = response.parsed_body["homepage"]
       expect(body["brands_door_media_id"]).to eq(racks.id)
       expect(body.dig("team_media", "open_page_safe")).to be(true)
 
@@ -82,7 +82,7 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
       it "returns 422 for every unsafe flag on #{slot}" do
         unsafe_variants.each do |label, attrs|
           unsafe = create_media("unsafe-#{slot}-#{label.parameterize}", **attrs)
-          patch "/api/v1/admin/site_settings", params: { slot => unsafe.id }, as: :json, headers: sa_headers
+          patch "/api/v1/admin/homepage", params: { slot => unsafe.id }, as: :json, headers: sa_headers
           expect(response).to have_http_status(:unprocessable_content), "expected 422 for #{slot} #{label}"
           expect(SiteSetting.current.public_send(slot)).to be_nil
         end
@@ -90,7 +90,7 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
     end
 
     it "drops a slot photo at read time once it is flagged, and unrelated saves still succeed" do
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { brands_door_media_id: racks.id, team_media_id: team.id },
             as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
@@ -103,7 +103,7 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
       expect(settings.dig("brands_door_media", "object_key")).to eq(racks.object_key)
 
       # Editing the footer must not fail because an attached photo was flagged later.
-      patch "/api/v1/admin/site_settings", params: { footer_greeting: "Håfa adai, Guam." }, as: :json, headers: sa_headers
+      patch "/api/v1/admin/homepage", params: { footer_greeting: "Håfa adai, Guam." }, as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
       expect(SiteSetting.current.team_media_id).to eq(team.id)
     end
@@ -111,7 +111,7 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
 
   describe "hero target" do
     it "returns target null (never a built-in fallback) when the target is flagged and there are no tiles" do
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { hero_mosaic_target_media_id: racks.id, hero_mosaic_tiles: [] },
             as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
@@ -181,7 +181,7 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
 
   describe "malformed mosaic payloads" do
     before do
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { hero_mosaic_tiles: [ { media_asset_id: founder.id } ] },
             as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
@@ -189,21 +189,21 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
 
     [ false, "founder", [ "founder" ], [ 1 ], { media_asset_id: 1 } ].each do |bad|
       it "returns 422 and keeps the saved tiles for #{bad.inspect}" do
-        patch "/api/v1/admin/site_settings", params: { hero_mosaic_tiles: bad }, as: :json, headers: sa_headers
+        patch "/api/v1/admin/homepage", params: { hero_mosaic_tiles: bad }, as: :json, headers: sa_headers
         expect(response).to have_http_status(:unprocessable_content)
         expect(HeroMosaicTile.pluck(:media_asset_id)).to eq([ founder.id ])
       end
     end
 
     it "clears the list with an explicit empty array" do
-      patch "/api/v1/admin/site_settings", params: { hero_mosaic_tiles: [] }, as: :json, headers: sa_headers
+      patch "/api/v1/admin/homepage", params: { hero_mosaic_tiles: [] }, as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
       expect(HeroMosaicTile.count).to eq(0)
     end
 
     it "locks the singleton row for the whole replacement" do
       expect_any_instance_of(SiteSetting).to receive(:lock!).and_call_original
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { hero_mosaic_tiles: [ { media_asset_id: racks.id } ] },
             as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
@@ -230,7 +230,7 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
 
     it "never enqueues a mosaic rebuild for a save that rolls back" do
       unsafe = create_media("rollback-kids", shows_minors: true)
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { hero_mosaic_tiles: [ { media_asset_id: founder.id }, { media_asset_id: unsafe.id } ] },
             as: :json, headers: sa_headers
       expect(response).to have_http_status(:unprocessable_content)
@@ -242,7 +242,7 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
       RSpec::Mocks.space.proxy_for(NetlifyRebuildHookService).reset
       allow(NetlifyRebuildHookService).to receive(:trigger_debounced)
 
-      patch "/api/v1/admin/site_settings", params: { hero_mosaic_tiles: [] }, as: :json, headers: sa_headers
+      patch "/api/v1/admin/homepage", params: { hero_mosaic_tiles: [] }, as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
       expect(NetlifyRebuildHookService).to have_received(:trigger_debounced).with(reason: "HeroMosaicTile")
     end

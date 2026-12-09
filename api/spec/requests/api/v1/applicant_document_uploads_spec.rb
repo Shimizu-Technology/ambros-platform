@@ -92,7 +92,7 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
       full_name: "Synthetic #{role}",
       mfa_verified_at: mfa_verified ? Time.current : nil
     )
-    user.staff_role_assignments.create!(role: role, branch: branch, pickup_store: nil)
+    LegacyStaffRoles.assign!(user, role, branch: branch, pickup_store: nil)
     user
   end
 

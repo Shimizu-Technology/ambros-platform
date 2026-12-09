@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminShell, App } from "./App";
 import { AdminApiError, type AdminApiClient } from "./lib/api";
+import {
+  OWNER_PERMISSIONS,
+  branchScope,
+  EVERYWHERE,
+  fixtureAssignment,
+  permissionMap,
+} from "./test/roleFixtures";
 import type {
   AdminAnnouncement,
   AdminApplicationFormTemplate,
@@ -38,15 +45,20 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       mfa_required: true,
       mfa_verified_at: "2026-12-08T00:00:00Z",
       deactivated_at: null,
-      roles: [{ id: 1, role: "super_admin", branch_id: null, pickup_store_id: null }],
+      roles: [fixtureAssignment("owner", { id: 1 })],
       created_at: "2026-12-08T00:00:00Z",
       updated_at: "2026-12-08T00:00:00Z",
     },
     mfa_required: true,
     mfa_verified: true,
+    is_owner: true,
+    permissions: OWNER_PERMISSIONS,
+    active_owner_count: 1,
     permitted_sections: [
       "dashboard",
       "staff",
+      "roles",
+      "homepage",
       "site_settings",
       "audit_logs",
       "branches",
@@ -77,19 +89,95 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
         mfa_verified_at: null,
         deactivated_at: null,
         roles: [
-          {
+          fixtureAssignment("island-manager", {
             id: 2,
-            role: "branch_manager",
             branch_id: 2,
             branch_slug: "saipan-marpac",
             branch_name: "Saipan Branch",
-            pickup_store_id: null,
-          },
+          }),
         ],
+        access_summary: {
+          owner: false,
+          sentences: [
+            "Can edit branch profiles and hours and customer inquiries (Saipan Branch only).",
+            "Can't see Current Guam, HR, Rewards pickup, admin settings or staff and roles.",
+          ],
+          can_edit: [],
+          can_view: [],
+          hidden_areas: ["current", "careers", "pickup", "admin"],
+          mfa_required: false,
+        },
         created_at: "2026-12-08T01:00:00Z",
         updated_at: "2026-12-08T01:00:00Z",
       },
     ],
+    roles: [
+      {
+        id: 1,
+        slug: "owner",
+        name: "Owner",
+        description: null,
+        built_in: true,
+        is_owner: true,
+        permissions: {},
+      },
+      {
+        id: 3,
+        slug: "current-guam-marketing",
+        name: "Current Guam marketing",
+        description: null,
+        built_in: true,
+        is_owner: false,
+        permissions: { "current.events": "manage", "media.assets": "manage" },
+      },
+      {
+        id: 5,
+        slug: "island-manager",
+        name: "Island manager",
+        description: null,
+        built_in: true,
+        is_owner: false,
+        permissions: { "ambros.branches": "manage", inquiries: "manage" },
+      },
+    ],
+    catalog: {
+      areas: [],
+      permissions: [
+        {
+          key: "current.events",
+          area: "current",
+          label: "Current Guam events",
+          scope: "global",
+          levels: ["view", "manage"],
+          sensitive: false,
+        },
+        {
+          key: "media.assets",
+          area: "media",
+          label: "Media library",
+          scope: "global",
+          levels: ["view", "manage"],
+          sensitive: false,
+        },
+        {
+          key: "ambros.branches",
+          area: "ambros",
+          label: "Branch profiles and hours",
+          scope: "branch",
+          levels: ["view", "manage"],
+          sensitive: false,
+        },
+        {
+          key: "inquiries",
+          area: "inquiries",
+          label: "Customer inquiries",
+          scope: "branch",
+          levels: ["view", "manage"],
+          sensitive: false,
+        },
+      ],
+    },
+    active_owner_count: 1,
     branches: [
       {
         id: 1,
@@ -318,6 +406,22 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
   return {
     getMe: vi.fn().mockResolvedValue(defaultMe),
     listStaffUsers: vi.fn().mockResolvedValue(defaultStaffList),
+    reactivateStaffUser: vi.fn().mockResolvedValue({ staff_user: defaultStaffList.staff_users[1] }),
+    listStaffRoles: vi.fn().mockResolvedValue({
+      staff_roles: [],
+      catalog: { areas: [], permissions: [] },
+      branches: [],
+      pickup_stores: [],
+    }),
+    createStaffRole: vi.fn(),
+    updateStaffRole: vi.fn(),
+    resetStaffRole: vi.fn(),
+    deleteStaffRole: vi.fn(),
+    previewStaffRole: vi.fn(),
+    getHomepage: vi.fn().mockResolvedValue({ homepage: defaultSiteSettings }),
+    updateHomepage: vi.fn().mockImplementation(async (payload) => ({
+      homepage: { ...defaultSiteSettings, ...payload },
+    })),
     createStaffUser: vi.fn().mockResolvedValue({ staff_user: defaultStaffList.staff_users[1] }),
     updateStaffUser: vi.fn().mockResolvedValue({ staff_user: defaultStaffList.staff_users[1] }),
     resendInvite: vi.fn().mockResolvedValue({ staff_user: defaultStaffList.staff_users[1] }),
@@ -872,6 +976,42 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
+  it("sends the person to the MFA screen when any later request answers staff_mfa_required", async () => {
+    let notify: ((error: AdminApiError) => void) | null = null;
+    const unsubscribe = vi.fn();
+    const api = createMockApi({
+      subscribeMfaRequired: vi.fn((listener: (error: AdminApiError) => void) => {
+        notify = listener;
+        return unsubscribe;
+      }),
+    });
+
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText("Staff Administration Overview")).toBeTruthy();
+    });
+    expect(notify).not.toBeNull();
+
+    // e.g. an Owner added a sensitive permission to this person's role mid-session.
+    act(() => {
+      notify!(
+        new AdminApiError({
+          status: 403,
+          error: "mfa_required",
+          code: "staff_mfa_required",
+          message: "Two-step sign-in is required for your staff access.",
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByText("MFA Required")).toBeTruthy();
+    });
+    expect(screen.queryByText("Staff Administration Overview")).toBeNull();
+
+    cleanup();
+    expect(unsubscribe).toHaveBeenCalled();
+  });
+
   it("renders the MFA Required screen with Set up MFA in Clerk, Re-check MFA status, and Sign out", async () => {
     const onOpenMfaSetup = vi.fn();
     const onSignOut = vi.fn();
@@ -962,7 +1102,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.getByRole("button", { name: /Sign Out/i })).toBeTruthy();
   });
 
-  it("renders authenticated super_admin shell with Staff Management and Audit Logs views", async () => {
+  it("renders the Owner shell with the Staff and Person screens, invites with a role, and opens Audit Logs", async () => {
     const api = createMockApi();
     render(
       <AdminShell
@@ -978,14 +1118,38 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(screen.getByText("Staff Administration Overview")).toBeTruthy();
     });
 
-    // Navigate to Staff & Roles
-    fireEvent.click(screen.getByRole("button", { name: "Staff & Roles" }));
+    fireEvent.click(screen.getByRole("button", { name: "Staff" }));
     await waitFor(() => {
       expect(screen.getByText("Staff Accounts")).toBeTruthy();
       expect(screen.getByText("Synthetic Branch Manager")).toBeTruthy();
     });
+    // Fewer than two active Owners: a warning, not a block.
+    expect(screen.getByTestId("owner-count-warning").textContent).toContain(
+      "only one active Owner",
+    );
+    expect(screen.getByText("Island manager · Saipan Branch")).toBeTruthy();
 
-    // Open Invite Staff modal and submit
+    // Person screen: plain-language access, assignments, scope-drop warning.
+    fireEvent.click(screen.getByRole("button", { name: "Open Synthetic Branch Manager" }));
+    const person = await screen.findByRole("dialog", { name: "Person: Synthetic Branch Manager" });
+    expect(within(person).getByTestId("access-summary").textContent).toContain(
+      "Can edit branch profiles and hours and customer inquiries (Saipan Branch only).",
+    );
+    fireEvent.change(within(person).getByLabelText("Role"), { target: { value: "3" } });
+    expect(within(person).getByTestId("scope-drop-warning").textContent).toContain(
+      "Current Guam events, Media library",
+    );
+    fireEvent.click(within(person).getByRole("radio", { name: "Everything" }));
+    expect(within(person).queryByTestId("scope-drop-warning")).toBeNull();
+    fireEvent.click(within(person).getByRole("button", { name: "Save roles" }));
+    await waitFor(() => {
+      expect(api.updateStaffUser).toHaveBeenCalledWith(2, {
+        role_assignments: [{ role_id: 3, branch_id: null, pickup_store_id: null }],
+      });
+    });
+    fireEvent.click(within(person).getByRole("button", { name: "Close person" }));
+
+    // Invite with the first non-Owner role by default.
     fireEvent.click(screen.getByRole("button", { name: /Invite Staff/i }));
     fireEvent.change(screen.getByLabelText("Full Name"), {
       target: { value: "Synthetic Ops Clerk" },
@@ -999,11 +1163,10 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(api.createStaffUser).toHaveBeenCalledWith({
         email: "ops@example.test",
         full_name: "Synthetic Ops Clerk",
-        role_assignments: [{ role: "marketing", branch_id: null, pickup_store_id: null }],
+        role_assignments: [{ role_id: 3, branch_id: null, pickup_store_id: null }],
       });
     });
 
-    // Navigate to Audit Logs
     fireEvent.click(screen.getByRole("button", { name: "Audit Logs" }));
     await waitFor(() => {
       expect(screen.getByText("staff.invited")).toBeTruthy();
@@ -1011,7 +1174,22 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     });
   });
 
-  it("shows only authorized navigation sections for a branch_manager", async () => {
+  it("refuses editing your own roles on the Person screen", async () => {
+    const api = createMockApi();
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Staff" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Staff" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic Super Admin" }));
+    const person = await screen.findByRole("dialog", { name: "Person: Synthetic Super Admin" });
+    expect(within(person).getByText(/can't change your own roles/)).toBeTruthy();
+    expect((within(person).getByLabelText("Role") as HTMLSelectElement).disabled).toBe(true);
+    expect(within(person).queryByRole("button", { name: "Save roles" })).toBeNull();
+    expect(within(person).queryByRole("button", { name: "Deactivate" })).toBeNull();
+  });
+
+  it("shows only the sections /admin/me permits for an island manager (no role names read)", async () => {
     const api = createMockApi({
       getMe: vi.fn().mockResolvedValue({
         staff_user: {
@@ -1026,20 +1204,24 @@ describe("apps/admin Clerk shell & RBAC views", () => {
           mfa_verified_at: null,
           deactivated_at: null,
           roles: [
-            {
+            fixtureAssignment("island-manager", {
               id: 2,
-              role: "branch_manager",
               branch_id: 2,
               branch_slug: "saipan-marpac",
               branch_name: "Saipan Branch",
-              pickup_store_id: null,
-            },
+            }),
           ],
           created_at: "2026-12-08T01:00:00Z",
           updated_at: "2026-12-08T01:00:00Z",
         },
         mfa_required: false,
         mfa_verified: false,
+        permissions: permissionMap({
+          "ambros.branches": branchScope(2),
+          "ambros.announcements": branchScope(2),
+          "careers.jobs": branchScope(2),
+        }),
+
         permitted_sections: ["dashboard", "branches", "careers"],
       }),
     });
@@ -1050,7 +1232,9 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(screen.getByRole("button", { name: "Branches" })).toBeTruthy();
     });
     expect(screen.getByRole("button", { name: "Careers" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Staff & Roles" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Staff" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Roles" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Homepage" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Site Settings" })).toBeNull();
     expect(screen.queryByRole("button", { name: "History Timeline" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Audit Logs" })).toBeNull();
@@ -1058,7 +1242,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.queryByRole("button", { name: "Applications" })).toBeNull();
   });
 
-  it("allows super_admin to load and save Site Settings and displays saved feedback", async () => {
+  it("saves the homepage and legal copy on separate screens, each sending only its own fields", async () => {
     const api = createMockApi();
     render(
       <AdminShell
@@ -1071,18 +1255,33 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Site Settings" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Homepage" })).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Site Settings" }));
-
+    fireEvent.click(screen.getByRole("button", { name: "Homepage" }));
     await waitFor(() => {
       expect(screen.getByLabelText("Hero Headline")).toBeTruthy();
     });
-
+    expect(screen.queryByLabelText("Current Guam Age Gate Copy Version")).toBeNull();
     fireEvent.change(screen.getByLabelText("Hero Headline"), {
       target: { value: "500 cases in 1949. Updated Oceania." },
     });
+    fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
+    await waitFor(() => {
+      expect(api.updateHomepage).toHaveBeenCalledWith(
+        expect.objectContaining({ hero_headline: "500 cases in 1949. Updated Oceania." }),
+      );
+      expect(screen.getByText("Homepage saved and recorded in the audit log.")).toBeTruthy();
+    });
+    const homepagePayload = (api.updateHomepage as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+    expect(homepagePayload).not.toHaveProperty("age_gate_copy_version");
+    expect(homepagePayload).not.toHaveProperty("terms_markdown");
+
+    fireEvent.click(screen.getByRole("button", { name: "Site Settings" }));
+    await waitFor(() => {
+      expect(screen.getByLabelText("Current Guam Age Gate Copy Version")).toBeTruthy();
+    });
+    expect(screen.queryByLabelText("Hero Headline")).toBeNull();
     fireEvent.change(screen.getByLabelText("Current Guam Age Gate Copy Version"), {
       target: { value: "2" },
     });
@@ -1090,13 +1289,12 @@ describe("apps/admin Clerk shell & RBAC views", () => {
 
     await waitFor(() => {
       expect(api.updateSiteSettings).toHaveBeenCalledWith(
-        expect.objectContaining({
-          hero_headline: "500 cases in 1949. Updated Oceania.",
-          age_gate_copy_version: 2,
-        }),
+        expect.objectContaining({ age_gate_copy_version: 2 }),
       );
       expect(screen.getByText("Site settings saved and recorded in the audit log.")).toBeTruthy();
     });
+    const legalPayload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+    expect(legalPayload).not.toHaveProperty("hero_headline");
   });
 
   it("scopes BranchesAnnouncementsView to the assigned branch for branch_manager and locks announcement scope", async () => {
@@ -1140,20 +1338,23 @@ describe("apps/admin Clerk shell & RBAC views", () => {
           mfa_verified_at: null,
           deactivated_at: null,
           roles: [
-            {
+            fixtureAssignment("island-manager", {
               id: 2,
-              role: "branch_manager",
               branch_id: 2,
               branch_slug: "saipan-marpac",
               branch_name: "MarPac Inc. · Saipan",
-              pickup_store_id: null,
-            },
+            }),
           ],
           created_at: "2026-12-08T01:00:00Z",
           updated_at: "2026-12-08T01:00:00Z",
         },
         mfa_required: false,
         mfa_verified: false,
+        permissions: permissionMap({
+          "ambros.branches": branchScope(2),
+          "ambros.announcements": branchScope(2),
+          "careers.jobs": branchScope(2),
+        }),
         permitted_sections: ["dashboard", "branches", "careers"],
       }),
       listBranches: vi.fn().mockResolvedValue({
@@ -1225,12 +1426,13 @@ describe("apps/admin Clerk shell & RBAC views", () => {
           mfa_required: false,
           mfa_verified_at: null,
           deactivated_at: null,
-          roles: [{ id: 3, role: "marketing", branch_id: null, pickup_store_id: null }],
+          roles: [fixtureAssignment("ambros-site-editor", { id: 3 })],
           created_at: "2026-12-08T01:00:00Z",
           updated_at: "2026-12-08T01:00:00Z",
         },
         mfa_required: false,
         mfa_verified: false,
+        permissions: permissionMap({ "ambros.announcements": EVERYWHERE }),
         permitted_sections: [
           "dashboard",
           "announcements",
@@ -1706,20 +1908,23 @@ describe("apps/admin Clerk shell & RBAC views", () => {
           mfa_verified_at: null,
           deactivated_at: null,
           roles: [
-            {
+            fixtureAssignment("island-manager", {
               id: 2,
-              role: "branch_manager",
               branch_id: 2,
               branch_slug: "saipan-marpac",
               branch_name: "Saipan Branch",
-              pickup_store_id: null,
-            },
+            }),
           ],
           created_at: "2026-12-08T01:00:00Z",
           updated_at: "2026-12-08T01:00:00Z",
         },
         mfa_required: false,
         mfa_verified: false,
+        permissions: permissionMap({
+          "ambros.branches": branchScope(2),
+          "ambros.announcements": branchScope(2),
+          "careers.jobs": branchScope(2),
+        }),
         permitted_sections: ["dashboard", "branches", "careers"],
       }),
     });

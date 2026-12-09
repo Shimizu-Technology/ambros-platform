@@ -14,7 +14,7 @@ module Api
             job_postings: postings.map { |posting| serialize_posting(posting) },
             branches: branches.map { |b| serialize_branch_ref(b) },
             templates: templates.map { |t| serialize_template_ref(t) },
-            can_manage_all_branches: current_ability.accessible_job_branch_ids.nil?
+            can_manage_all_branches: current_ability.scope("careers.jobs", :manage).all
           }
         end
 
@@ -132,12 +132,12 @@ module Api
         private
 
         def require_jobs_access!
-          return if current_ability.access_jobs_admin?
+          return if current_ability.can_any?("careers.jobs", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
+            code: "insufficient_permission",
             message: "You do not have permission to manage job postings."
           )
         end

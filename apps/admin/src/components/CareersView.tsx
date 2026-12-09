@@ -17,6 +17,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { canAny, canForBranch } from "../lib/permissions";
 import type {
   AdminApplicationFormTemplate,
   AdminJobApplication,
@@ -32,6 +33,7 @@ import type {
   JobApplicationStatus,
   JobEmploymentType,
   JobPostingStatus,
+  PermissionKey,
 } from "../types/admin";
 
 type CareersTabId = "postings" | "applications" | "templates";
@@ -69,14 +71,25 @@ function slugify(value: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-function parseTabFromUrl(fallback: CareersTabId, canManageHr: boolean): CareersTabId {
-  if (!canManageHr) return "postings";
-  if (typeof window === "undefined") return fallback;
+/** Each tab, and its loader, needs `view` on its own permission (spec §3a). */
+const CAREERS_TAB_PERMISSIONS: Record<CareersTabId, PermissionKey> = {
+  postings: "careers.jobs",
+  applications: "careers.applications",
+  templates: "careers.templates",
+};
+
+/** The requested tab when it's permitted, otherwise the first permitted tab. */
+function permittedTab(requested: CareersTabId, permitted: CareersTabId[]): CareersTabId {
+  return permitted.includes(requested) ? requested : (permitted[0] ?? "postings");
+}
+
+function parseTabFromUrl(fallback: CareersTabId, permitted: CareersTabId[]): CareersTabId {
+  if (typeof window === "undefined") return permittedTab(fallback, permitted);
   const raw = new URLSearchParams(window.location.search).get("tab");
   if (raw === "postings" || raw === "applications" || raw === "templates") {
-    return raw;
+    return permittedTab(raw, permitted);
   }
-  return fallback;
+  return permittedTab(fallback, permitted);
 }
 
 function persistTabToUrl(tab: CareersTabId) {
@@ -341,9 +354,24 @@ export function CareersView({
   initialTab = "postings",
   resetNonce = 0,
 }: CareersViewProps) {
-  const canManageHr = me.permitted_sections.includes("applications");
+  const canPostings = canAny(me, CAREERS_TAB_PERMISSIONS.postings, "view");
+  const canApplications = canAny(me, CAREERS_TAB_PERMISSIONS.applications, "view");
+  const canTemplates = canAny(me, CAREERS_TAB_PERMISSIONS.templates, "view");
+  const canWriteTemplates = canAny(me, CAREERS_TAB_PERMISSIONS.templates, "manage");
+  // Postings: the list follows view; creating and row actions need careers.jobs manage for the
+  // branch involved.
+  const canManagePosting = (branchId: number | null) =>
+    canForBranch(me, CAREERS_TAB_PERMISSIONS.postings, "manage", branchId);
+  const permittedTabsKey = [
+    canPostings && "postings",
+    canApplications && "applications",
+    canTemplates && "templates",
+  ]
+    .filter(Boolean)
+    .join(",");
+  const permittedTabs = permittedTabsKey ? (permittedTabsKey.split(",") as CareersTabId[]) : [];
   const [activeTab, setActiveTab] = useState<CareersTabId>(() =>
-    parseTabFromUrl(initialTab, canManageHr),
+    parseTabFromUrl(initialTab, permittedTabs),
   );
   const lastResetNonceRef = useRef(resetNonce);
 
@@ -435,24 +463,24 @@ export function CareersView({
   const [confirmDeleteTplId, setConfirmDeleteTplId] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!canManageHr && activeTab !== "postings") {
-      setActiveTab("postings");
-    }
-  }, [canManageHr, activeTab]);
+    const allowed = permittedTabsKey ? (permittedTabsKey.split(",") as CareersTabId[]) : [];
+    const next = permittedTab(activeTab, allowed);
+    if (next !== activeTab) setActiveTab(next);
+  }, [permittedTabsKey, activeTab]);
 
   useEffect(() => {
     if (resetNonce === lastResetNonceRef.current) return;
     lastResetNonceRef.current = resetNonce;
-    const nextTab: CareersTabId = canManageHr ? initialTab : "postings";
-    setActiveTab(nextTab);
+    const allowed = permittedTabsKey ? (permittedTabsKey.split(",") as CareersTabId[]) : [];
+    setActiveTab(permittedTab(initialTab, allowed));
     setApplicationRefFilter("");
     setApplicationPage(1);
     setExpandedAppId(null);
     autoExpandedRefKey.current = "";
-  }, [resetNonce, initialTab, canManageHr]);
+  }, [resetNonce, initialTab, permittedTabsKey]);
 
   function handleSelectTab(next: CareersTabId) {
-    if (!canManageHr && next !== "postings") return;
+    if (!permittedTabs.includes(next)) return;
     setActiveTab(next);
     persistTabToUrl(next);
   }
@@ -469,6 +497,7 @@ export function CareersView({
   }
 
   const loadPostings = useCallback(async () => {
+    if (!canPostings) return;
     setPostingsLoading(true);
     setPostingsError(null);
     try {
@@ -476,8 +505,11 @@ export function CareersView({
       setPostings(res.job_postings);
       setBranches(res.branches);
       setTemplateRefs(res.templates);
-      if (res.branches.length > 0) {
-        setNewBranchId((prev) => prev || String(res.branches[0]!.id));
+      const firstManageable = res.branches.find((b) =>
+        canForBranch(me, CAREERS_TAB_PERMISSIONS.postings, "manage", b.id),
+      );
+      if (firstManageable) {
+        setNewBranchId((prev) => prev || String(firstManageable.id));
       }
     } catch (err) {
       setPostingsError(
@@ -486,10 +518,10 @@ export function CareersView({
     } finally {
       setPostingsLoading(false);
     }
-  }, [api]);
+  }, [api, canPostings, me]);
 
   const loadApplications = useCallback(async () => {
-    if (!canManageHr) return;
+    if (!canApplications) return;
     setApplicationsLoading(true);
     setApplicationsError(null);
     try {
@@ -530,19 +562,21 @@ export function CareersView({
     } finally {
       setApplicationsLoading(false);
     }
-  }, [api, canManageHr, applicationStatusFilter, applicationRefFilter, applicationPage]);
+  }, [api, canApplications, applicationStatusFilter, applicationRefFilter, applicationPage]);
 
   const loadTemplates = useCallback(async () => {
-    if (!canManageHr) return;
+    if (!canTemplates) return;
     setTemplatesLoading(true);
     setTemplatesError(null);
     try {
       const res = await api.listApplicationFormTemplates();
       setTemplates(res.application_form_templates);
-      setTemplateBranches(res.branches);
+      // The create picker offers only branches the person can write to (the manage scope).
+      const writeBranches = res.manageable_branches ?? res.branches;
+      setTemplateBranches(writeBranches);
       setCanManageGlobalTemplates(res.can_manage_global);
-      if (!res.can_manage_global && res.branches.length > 0) {
-        setNewTplBranchId(String(res.branches[0]!.id));
+      if (!res.can_manage_global && writeBranches.length > 0) {
+        setNewTplBranchId(String(writeBranches[0]!.id));
       }
     } catch (err) {
       setTemplatesError(
@@ -553,23 +587,23 @@ export function CareersView({
     } finally {
       setTemplatesLoading(false);
     }
-  }, [api, canManageHr]);
+  }, [api, canTemplates]);
 
   useEffect(() => {
     void loadPostings();
   }, [loadPostings]);
 
   useEffect(() => {
-    if (canManageHr && activeTab === "applications") {
+    if (canApplications && activeTab === "applications") {
       void loadApplications();
     }
-  }, [canManageHr, activeTab, loadApplications]);
+  }, [canApplications, activeTab, loadApplications]);
 
   useEffect(() => {
-    if (canManageHr && activeTab === "templates") {
+    if (canTemplates && activeTab === "templates") {
       void loadTemplates();
     }
-  }, [canManageHr, activeTab, loadTemplates]);
+  }, [canTemplates, activeTab, loadTemplates]);
 
   async function handleCreatePosting(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -724,7 +758,7 @@ export function CareersView({
   }
 
   async function handleDownloadDocument(applicationId: number, doc: AdminJobApplicationDocument) {
-    if (!canManageHr || downloadingDocId !== null) return;
+    if (!canApplications || downloadingDocId !== null) return;
     setDownloadingDocId(doc.id);
     setAppFeedback(null);
     try {
@@ -774,11 +808,11 @@ export function CareersView({
     setSavingNewTpl(true);
     setTemplateFeedback(null);
     try {
-      const targetBranchId = canManageGlobalTemplates
-        ? newTplBranchId
-          ? Number(newTplBranchId)
-          : null
-        : (templateBranches[0]?.id ?? null);
+      const targetBranchId = newTplBranchId
+        ? Number(newTplBranchId)
+        : canManageGlobalTemplates
+          ? null
+          : (templateBranches[0]?.id ?? null);
 
       const res = await api.createApplicationFormTemplate({
         name: newTplName.trim(),
@@ -864,8 +898,8 @@ export function CareersView({
 
   return (
     <section className="space-y-6">
-      {/* Sub-Tabs for Super Admin & HR Manager (UI-01 single horizontal scroll row; hidden for branch_manager) */}
-      {canManageHr ? (
+      {/* Sub-Tabs for the permitted tabs when there's more than one (UI-01 single horizontal scroll row) */}
+      {permittedTabs.length > 1 ? (
         <div
           role="tablist"
           aria-label="Careers workspace sections"
@@ -878,29 +912,31 @@ export function CareersView({
               { id: "applications", label: "Applicant Inbox", icon: FileText },
               { id: "templates", label: "Form Templates", icon: SlidersHorizontal },
             ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const selected = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => handleSelectTab(tab.id)}
-                className={`inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-4 py-2 text-sm font-semibold transition-colors ${
-                  selected
-                    ? "border-neutral-950 bg-neutral-950 text-white"
-                    : "border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-50"
-                }`}
-              >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+          )
+            .filter((tab) => permittedTabs.includes(tab.id))
+            .map((tab) => {
+              const Icon = tab.icon;
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-4 py-2 text-sm font-semibold transition-colors ${
+                    selected
+                      ? "border-neutral-950 bg-neutral-950 text-white"
+                      : "border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-50"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
         </div>
-      ) : (
+      ) : permittedTabs.length === 1 && permittedTabs[0] === "postings" ? (
         <div
           data-testid="branch-manager-careers-scope"
           className="rounded-xl border border-neutral-200 bg-white px-5 py-4 text-sm text-neutral-700"
@@ -909,10 +945,10 @@ export function CareersView({
           can publish and update open roles for your assigned island branch. Applicant records and
           HR form templates are restricted to authorized HR staff.
         </div>
-      )}
+      ) : null}
 
       {/* TAB 1: JOB POSTINGS */}
-      {activeTab === "postings" && (
+      {canPostings && activeTab === "postings" && (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -922,15 +958,17 @@ export function CareersView({
                 questions.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowCreatePosting((prev) => !prev)}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white"
-              style={{ backgroundColor: "var(--ambros-crimson)" }}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>{showCreatePosting ? "Close New Posting Form" : "New Job Posting"}</span>
-            </button>
+            {branches.some((b) => canManagePosting(b.id)) && (
+              <button
+                type="button"
+                onClick={() => setShowCreatePosting((prev) => !prev)}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white"
+                style={{ backgroundColor: "var(--ambros-crimson)" }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>{showCreatePosting ? "Close New Posting Form" : "New Job Posting"}</span>
+              </button>
+            )}
           </div>
 
           {postingFeedback && (
@@ -998,11 +1036,13 @@ export function CareersView({
                     onChange={(e) => setNewBranchId(e.target.value)}
                     className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
                   >
-                    {branches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
+                    {branches
+                      .filter((branch) => canManagePosting(branch.id))
+                      .map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.name}
+                        </option>
+                      ))}
                   </select>
                 </div>
                 <div className="space-y-1">
@@ -1192,47 +1232,56 @@ export function CareersView({
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => startEditPosting(posting)}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50"
-                        >
-                          <span>{isEditing ? "Close Editor" : "Edit"}</span>
-                          {isEditing ? (
-                            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                        </button>
-                        {isConfirmingDelete ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void handleDeletePosting(posting.id)}
-                              className="min-h-9 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
-                            >
-                              Confirm Delete
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeletePostingId(null)}
-                              className="min-h-9 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
+                      {canManagePosting(posting.branch_id) ? (
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setConfirmDeletePostingId(posting.id)}
-                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                            onClick={() => startEditPosting(posting)}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50"
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Delete</span>
+                            <span>{isEditing ? "Close Editor" : "Edit"}</span>
+                            {isEditing ? (
+                              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
                           </button>
-                        )}
-                      </div>
+                          {isConfirmingDelete ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleDeletePosting(posting.id)}
+                                className="min-h-9 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
+                              >
+                                Confirm Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePostingId(null)}
+                                className="min-h-9 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePostingId(posting.id)}
+                              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span
+                          data-testid={`posting-view-only-${posting.id}`}
+                          className="text-xs font-medium text-neutral-500"
+                        >
+                          View only
+                        </span>
+                      )}
                     </div>
 
                     {/* Inline Edit Panel BELOW the row (UI-07) */}
@@ -1363,8 +1412,8 @@ export function CareersView({
         </div>
       )}
 
-      {/* TAB 2: HR APPLICANT INBOX (super_admin & hr_manager ONLY) */}
-      {canManageHr && activeTab === "applications" && (
+      {/* TAB 2: HR APPLICANT INBOX (careers.applications) */}
+      {canApplications && activeTab === "applications" && (
         <div className="space-y-5" data-testid="hr-applicant-inbox">
           <div className="space-y-2">
             <h2 className="text-lg font-bold tracking-tight text-neutral-950">
@@ -1620,84 +1669,94 @@ export function CareersView({
                           )}
                         </div>
 
-                        <div className="grid gap-4 sm:grid-cols-2">
+                        {/* Reviewing needs careers.applications manage for this branch; viewers keep
+                            the details and document downloads above. */}
+                        <fieldset
+                          disabled={
+                            !canForBranch(me, "careers.applications", "manage", app.branch_id)
+                          }
+                          data-testid={`app-review-fields-${app.id}`}
+                          className="m-0 min-w-0 space-y-4 border-0 p-0"
+                        >
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="space-y-1">
+                              <label
+                                htmlFor={`app-status-${app.id}`}
+                                className="block text-xs font-semibold text-neutral-700"
+                              >
+                                Pipeline Status
+                              </label>
+                              <select
+                                id={`app-status-${app.id}`}
+                                value={appStatusDraft}
+                                onChange={(e) =>
+                                  setAppStatusDraft(e.target.value as JobApplicationStatus)
+                                }
+                                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+                              >
+                                {APPLICATION_STATUS_OPTIONS.map((st) => (
+                                  <option key={st} value={st}>
+                                    {st.charAt(0).toUpperCase() + st.slice(1)}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="space-y-2 rounded-lg border border-neutral-200 bg-white p-3">
+                              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-900">
+                                <input
+                                  type="checkbox"
+                                  checked={appLegalHoldDraft}
+                                  onChange={(e) => setAppLegalHoldDraft(e.target.checked)}
+                                  className="h-4 w-4 accent-[#e22526]"
+                                />
+                                <ShieldAlert className="h-4 w-4 text-red-700" aria-hidden="true" />
+                                <span>Place Legal Hold (excludes from 12-month purge)</span>
+                              </label>
+                              {appLegalHoldDraft && (
+                                <input
+                                  type="text"
+                                  aria-label="Legal hold reason"
+                                  value={appLegalHoldReasonDraft}
+                                  onChange={(e) => setAppLegalHoldReasonDraft(e.target.value)}
+                                  placeholder="Reason for legal hold preservation"
+                                  className="w-full rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs"
+                                />
+                              )}
+                            </div>
+                          </div>
+
                           <div className="space-y-1">
                             <label
-                              htmlFor={`app-status-${app.id}`}
+                              htmlFor={`app-notes-${app.id}`}
                               className="block text-xs font-semibold text-neutral-700"
                             >
-                              Pipeline Status
+                              Internal HR Notes (Encrypted)
                             </label>
-                            <select
-                              id={`app-status-${app.id}`}
-                              value={appStatusDraft}
-                              onChange={(e) =>
-                                setAppStatusDraft(e.target.value as JobApplicationStatus)
-                              }
+                            <textarea
+                              id={`app-notes-${app.id}`}
+                              rows={2}
+                              value={appNotesDraft}
+                              onChange={(e) => setAppNotesDraft(e.target.value)}
                               className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+                            />
+                          </div>
+
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={savingAppId === app.id}
+                              onClick={() => void handleSaveApplication(app.id)}
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                              style={{ backgroundColor: "var(--ambros-crimson)" }}
                             >
-                              {APPLICATION_STATUS_OPTIONS.map((st) => (
-                                <option key={st} value={st}>
-                                  {st.charAt(0).toUpperCase() + st.slice(1)}
-                                </option>
-                              ))}
-                            </select>
+                              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>
+                                {savingAppId === app.id ? "Saving…" : "Save Application Review"}
+                              </span>
+                            </button>
                           </div>
-
-                          <div className="space-y-2 rounded-lg border border-neutral-200 bg-white p-3">
-                            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-900">
-                              <input
-                                type="checkbox"
-                                checked={appLegalHoldDraft}
-                                onChange={(e) => setAppLegalHoldDraft(e.target.checked)}
-                                className="h-4 w-4 accent-[#e22526]"
-                              />
-                              <ShieldAlert className="h-4 w-4 text-red-700" aria-hidden="true" />
-                              <span>Place Legal Hold (excludes from 12-month purge)</span>
-                            </label>
-                            {appLegalHoldDraft && (
-                              <input
-                                type="text"
-                                aria-label="Legal hold reason"
-                                value={appLegalHoldReasonDraft}
-                                onChange={(e) => setAppLegalHoldReasonDraft(e.target.value)}
-                                placeholder="Reason for legal hold preservation"
-                                className="w-full rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs"
-                              />
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`app-notes-${app.id}`}
-                            className="block text-xs font-semibold text-neutral-700"
-                          >
-                            Internal HR Notes (Encrypted)
-                          </label>
-                          <textarea
-                            id={`app-notes-${app.id}`}
-                            rows={2}
-                            value={appNotesDraft}
-                            onChange={(e) => setAppNotesDraft(e.target.value)}
-                            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
-                          />
-                        </div>
-
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            disabled={savingAppId === app.id}
-                            onClick={() => void handleSaveApplication(app.id)}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                            style={{ backgroundColor: "var(--ambros-crimson)" }}
-                          >
-                            <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>
-                              {savingAppId === app.id ? "Saving…" : "Save Application Review"}
-                            </span>
-                          </button>
-                        </div>
+                        </fieldset>
                       </div>
                     )}
                   </div>
@@ -1741,8 +1800,8 @@ export function CareersView({
         </div>
       )}
 
-      {/* TAB 3: APPLICATION FORM TEMPLATES (super_admin & hr_manager ONLY) */}
-      {canManageHr && activeTab === "templates" && (
+      {/* TAB 3: APPLICATION FORM TEMPLATES (careers.templates) */}
+      {canTemplates && activeTab === "templates" && (
         <div className="space-y-5" data-testid="hr-form-templates">
           <div className="space-y-1">
             <h2 className="text-lg font-bold tracking-tight text-neutral-950">
@@ -1770,109 +1829,113 @@ export function CareersView({
             </div>
           )}
 
-          <form
-            onSubmit={(e) => void handleCreateTemplate(e)}
-            className="rounded-xl border border-neutral-200 bg-white p-5 space-y-4"
-          >
-            <h3 className="text-base font-bold text-neutral-950">Create Form Template</h3>
-            <div className="grid gap-4 sm:grid-cols-3">
+          {canWriteTemplates && (
+            <form
+              onSubmit={(e) => void handleCreateTemplate(e)}
+              className="rounded-xl border border-neutral-200 bg-white p-5 space-y-4"
+            >
+              <h3 className="text-base font-bold text-neutral-950">Create Form Template</h3>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="new-tpl-name"
+                    className="block text-xs font-semibold text-neutral-700"
+                  >
+                    Template Name
+                  </label>
+                  <input
+                    id="new-tpl-name"
+                    type="text"
+                    required
+                    value={newTplName}
+                    onChange={(e) => setNewTplName(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="new-tpl-slug"
+                    className="block text-xs font-semibold text-neutral-700"
+                  >
+                    Slug (optional)
+                  </label>
+                  <input
+                    id="new-tpl-slug"
+                    type="text"
+                    value={newTplSlug}
+                    onChange={(e) => setNewTplSlug(e.target.value)}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="new-tpl-scope"
+                    className="block text-xs font-semibold text-neutral-700"
+                  >
+                    Template Scope
+                  </label>
+                  {canManageGlobalTemplates || templateBranches.length > 1 ? (
+                    <select
+                      id="new-tpl-scope"
+                      value={newTplBranchId}
+                      onChange={(e) => setNewTplBranchId(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+                    >
+                      {canManageGlobalTemplates && (
+                        <option value="">Global (all four island companies)</option>
+                      )}
+                      {templateBranches.map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p
+                      data-testid="locked-template-branch-scope"
+                      className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm font-medium text-neutral-800"
+                    >
+                      {templateBranches[0]?.name ?? "Assigned Branch"} (Branch-Scoped HR)
+                    </p>
+                  )}
+                </div>
+              </div>
+
               <div className="space-y-1">
                 <label
-                  htmlFor="new-tpl-name"
+                  htmlFor="new-tpl-desc"
                   className="block text-xs font-semibold text-neutral-700"
                 >
-                  Template Name
+                  Description
                 </label>
                 <input
-                  id="new-tpl-name"
+                  id="new-tpl-desc"
                   type="text"
-                  required
-                  value={newTplName}
-                  onChange={(e) => setNewTplName(e.target.value)}
+                  value={newTplDescription}
+                  onChange={(e) => setNewTplDescription(e.target.value)}
                   className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
                 />
               </div>
-              <div className="space-y-1">
-                <label
-                  htmlFor="new-tpl-slug"
-                  className="block text-xs font-semibold text-neutral-700"
-                >
-                  Slug (optional)
-                </label>
-                <input
-                  id="new-tpl-slug"
-                  type="text"
-                  value={newTplSlug}
-                  onChange={(e) => setNewTplSlug(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <label
-                  htmlFor="new-tpl-scope"
-                  className="block text-xs font-semibold text-neutral-700"
-                >
-                  Template Scope
-                </label>
-                {canManageGlobalTemplates ? (
-                  <select
-                    id="new-tpl-scope"
-                    value={newTplBranchId}
-                    onChange={(e) => setNewTplBranchId(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
-                  >
-                    <option value="">Global (all four island companies)</option>
-                    {templateBranches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <p
-                    data-testid="locked-template-branch-scope"
-                    className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm font-medium text-neutral-800"
-                  >
-                    {templateBranches[0]?.name ?? "Assigned Branch"} (Branch-Scoped HR)
-                  </p>
-                )}
-              </div>
-            </div>
 
-            <div className="space-y-1">
-              <label
-                htmlFor="new-tpl-desc"
-                className="block text-xs font-semibold text-neutral-700"
-              >
-                Description
-              </label>
-              <input
-                id="new-tpl-desc"
-                type="text"
-                value={newTplDescription}
-                onChange={(e) => setNewTplDescription(e.target.value)}
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+              <FieldBuilder
+                idPrefix="new-tpl-field"
+                fields={newTplFields}
+                onChange={setNewTplFields}
               />
-            </div>
 
-            <FieldBuilder
-              idPrefix="new-tpl-field"
-              fields={newTplFields}
-              onChange={setNewTplFields}
-            />
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={savingNewTpl}
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-                style={{ backgroundColor: "var(--ambros-crimson)" }}
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>{savingNewTpl ? "Saving…" : "Save Template"}</span>
-              </button>
-            </div>
-          </form>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingNewTpl}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  style={{ backgroundColor: "var(--ambros-crimson)" }}
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>{savingNewTpl ? "Saving…" : "Save Template"}</span>
+                </button>
+              </div>
+            </form>
+          )}
 
           {templatesLoading ? (
             <p className="text-sm text-neutral-600">Loading templates…</p>
@@ -1909,47 +1972,60 @@ export function CareersView({
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => startEditTemplate(tpl)}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50"
-                        >
-                          <span>{isEditing ? "Close Editor" : "Edit"}</span>
-                          {isEditing ? (
-                            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                        </button>
-                        {isConfirmingDelete ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteTemplate(tpl.id)}
-                              className="min-h-9 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
-                            >
-                              Confirm Delete
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteTplId(null)}
-                              className="min-h-9 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
+                      {(
+                        tpl.branch_id === null
+                          ? canManageGlobalTemplates
+                          : canForBranch(me, "careers.templates", "manage", tpl.branch_id)
+                      ) ? (
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteTplId(tpl.id)}
-                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                            onClick={() => startEditTemplate(tpl)}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50"
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Delete</span>
+                            <span>{isEditing ? "Close Editor" : "Edit"}</span>
+                            {isEditing ? (
+                              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
                           </button>
-                        )}
-                      </div>
+                          {isConfirmingDelete ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteTemplate(tpl.id)}
+                                className="min-h-9 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
+                              >
+                                Confirm Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteTplId(null)}
+                                className="min-h-9 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteTplId(tpl.id)}
+                              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span
+                          data-testid={`template-view-only-${tpl.id}`}
+                          className="text-xs font-medium text-neutral-500"
+                        >
+                          View only
+                        </span>
+                      )}
                     </div>
 
                     {isEditing && (

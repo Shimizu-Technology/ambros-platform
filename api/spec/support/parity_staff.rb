@@ -1,0 +1,73 @@
+# Builds staff for the RBAC parity specs. The golden files under spec/fixtures/rbac_parity were
+# recorded before p2.09 with legacy role strings; this version gives each persona the built-in
+# roles its legacy role migrated to (LegacyStaffRoles, the same map as the migration).
+module ParityStaff
+  MIGRATED = true
+
+  # Sections for screens that did not exist before p2.09. Owner (ex super_admin) already had both
+  # capabilities (staff management; the homepage fields on /site_settings).
+  NEW_SECTIONS = %w[roles homepage].freeze
+
+  # The one intended difference (spec §3a): migrated marketing, through Ambros site editor, gains
+  # ambros.homepage on the new /admin/homepage. Legal copy stays Owner-only.
+  INTENDED_DIFFERENCES = {
+    "marketing" => {
+      "homepage.show" => { "status" => 200 },
+      "homepage.update" => { "status" => 200 }
+    }
+  }.freeze
+
+  # Five-role predicates that only named a role. §3a forbids role-name checks, so they are gone;
+  # super_admin? is now owner? (Owner is the fixed, code-defined successor of super_admin).
+  RETIRED_ROLE_PREDICATES = %w[
+    hr_manager? global_hr_manager? marketing? branch_manager? rewards_ops? all_stores_rewards_ops?
+  ].freeze
+  RENAMED = { "super_admin?" => "owner?" }.freeze
+
+  module_function
+
+  def assign!(user, legacy_role, branch: nil, pickup_store: nil)
+    LegacyStaffRoles.assign!(user, legacy_role, branch: branch, pickup_store: pickup_store)
+  end
+
+  def homepage_path
+    "/api/v1/admin/homepage"
+  end
+
+  def homepage_params(attrs)
+    { homepage: attrs }
+  end
+
+  def assignment_params(legacy_role, branch_id: nil, pickup_store_id: nil)
+    LegacyStaffRoles::MAP.fetch(legacy_role).map do |slug|
+      { role_id: LegacyStaffRoles.role(slug).id, branch_id: branch_id, pickup_store_id: pickup_store_id }
+    end
+  end
+
+  def assignment_includes
+    StaffUser::ASSIGNMENT_INCLUDES
+  end
+
+  # Retired predicates answer :retired (and must no longer exist); renamed ones are asked by their
+  # new name.
+  def call(ability, method, *args, **kwargs)
+    name = method.to_s
+    if RETIRED_ROLE_PREDICATES.include?(name)
+      return ability.respond_to?(method) ? :still_defined : :retired
+    end
+
+    ability.public_send(RENAMED.fetch(name, name), *args, **kwargs)
+  end
+
+  def expected_unit_answers(persona, golden)
+    expected = golden.dup
+    RETIRED_ROLE_PREDICATES.each { |name| expected[name] = "retired" }
+    if expected["permitted_sections"].is_a?(Array)
+      sections = expected["permitted_sections"]
+      sections += %w[roles homepage] if %w[super_admin].include?(persona)
+      sections += %w[homepage] if persona == "marketing"
+      expected["permitted_sections"] = sections.sort
+    end
+    expected
+  end
+end

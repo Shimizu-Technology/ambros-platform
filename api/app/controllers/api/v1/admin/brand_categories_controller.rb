@@ -52,13 +52,13 @@ module Api
         private
 
         def require_brands_access!
-          return if current_ability.manage_brands?
+          return if current_ability.can?("ambros.brands", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
-            message: "Super Admin or Marketing access is required to manage brand divisions."
+            code: "insufficient_permission",
+            message: "You don't have access to brand divisions."
           )
         end
 

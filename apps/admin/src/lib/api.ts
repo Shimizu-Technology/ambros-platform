@@ -42,13 +42,24 @@ import type {
   AdminRewardQrBatchCreateResponse,
   AdminRewardQrBatchesResponse,
   AdminRewardQrBatchInput,
-  AdminSiteSettings,
-  AdminSiteSettingsUpdateInput,
+  AdminHomepageSettings,
+  AdminHomepageUpdateInput,
+  AdminLegalSettings,
+  AdminLegalSettingsUpdateInput,
+  AdminStaffRole,
   AuditLogsResponse,
   RoleAssignmentInput,
+  StaffRoleInput,
+  StaffRolePreview,
+  StaffRolesResponse,
   StaffUser,
   StaffUsersListResponse,
 } from "../types/admin";
+
+/** The API's code for "this request needs two-step sign-in" (any admin request, spec §3a). */
+export const STAFF_MFA_REQUIRED_CODE = "staff_mfa_required";
+
+export type MfaRequiredListener = (error: AdminApiError) => void;
 
 export class AdminApiError extends Error {
   readonly status: number;
@@ -81,8 +92,31 @@ export interface AdminDownloadedDocumentBlob {
 export type TokenProvider = () => Promise<string | null>;
 
 export interface AdminApiClient {
+  /**
+   * Calls the listener whenever any request answers 403 `staff_mfa_required`, so the shell can
+   * send the person to the two-step prompt from any screen. Returns an unsubscribe function.
+   */
+  subscribeMfaRequired?: (listener: MfaRequiredListener) => () => void;
   getMe: () => Promise<AdminMeResponse>;
   listStaffUsers: () => Promise<StaffUsersListResponse>;
+  /** `expectedAssignments` are the roles the Owner confirmed; the API refuses if they changed. */
+  reactivateStaffUser: (
+    id: number,
+    expectedAssignments: RoleAssignmentInput[],
+  ) => Promise<{ staff_user: StaffUser }>;
+  listStaffRoles: () => Promise<StaffRolesResponse>;
+  createStaffRole: (payload: StaffRoleInput) => Promise<{ staff_role: AdminStaffRole }>;
+  updateStaffRole: (id: number, payload: StaffRoleInput) => Promise<{ staff_role: AdminStaffRole }>;
+  resetStaffRole: (id: number) => Promise<{ staff_role: AdminStaffRole }>;
+  deleteStaffRole: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  previewStaffRole: (
+    id: number,
+    scope?: { branch_id?: number | null; pickup_store_id?: number | null },
+  ) => Promise<{ preview: StaffRolePreview }>;
+  getHomepage: () => Promise<{ homepage: AdminHomepageSettings }>;
+  updateHomepage: (
+    payload: AdminHomepageUpdateInput,
+  ) => Promise<{ homepage: AdminHomepageSettings }>;
   createStaffUser: (payload: {
     email: string;
     full_name: string;
@@ -98,10 +132,10 @@ export interface AdminApiClient {
   resendInvite: (id: number) => Promise<{ staff_user: StaffUser }>;
   deactivateStaffUser: (id: number) => Promise<{ staff_user: StaffUser }>;
   listAuditLogs: (page?: number, perPage?: number) => Promise<AuditLogsResponse>;
-  getSiteSettings: () => Promise<{ site_settings: AdminSiteSettings }>;
+  getSiteSettings: () => Promise<{ site_settings: AdminLegalSettings }>;
   updateSiteSettings: (
-    payload: AdminSiteSettingsUpdateInput,
-  ) => Promise<{ site_settings: AdminSiteSettings }>;
+    payload: AdminLegalSettingsUpdateInput,
+  ) => Promise<{ site_settings: AdminLegalSettings }>;
   listBranches: () => Promise<AdminBranchesResponse>;
   updateBranch: (id: number, payload: AdminBranchUpdateInput) => Promise<{ branch: AdminBranch }>;
   listAnnouncements: () => Promise<AdminAnnouncementsResponse>;
@@ -252,7 +286,36 @@ export function createAdminApiClient(
   getToken: TokenProvider,
   baseUrl: string = getApiBaseUrl(),
 ): AdminApiClient {
+  const mfaListeners = new Set<MfaRequiredListener>();
+  // Bumped each time /admin/me succeeds. A two-step failure from a request that started before
+  // the latest successful authorization is stale (the person has since completed two-step), so it
+  // must not send them back to the prompt.
+  let authGeneration = 0;
+
+  function failure(
+    status: number,
+    body: Record<string, unknown>,
+    generation: number,
+  ): AdminApiError {
+    const error = new AdminApiError({
+      status,
+      error: typeof body.error === "string" ? body.error : "request_failed",
+      code: typeof body.code === "string" ? body.code : `http_${status}`,
+      message:
+        typeof body.message === "string" ? body.message : `Request failed with status ${status}.`,
+      details:
+        body.details && typeof body.details === "object"
+          ? (body.details as Record<string, string[]>)
+          : undefined,
+    });
+    if (status === 403 && error.code === STAFF_MFA_REQUIRED_CODE && generation === authGeneration) {
+      mfaListeners.forEach((listener) => listener(error));
+    }
+    return error;
+  }
+
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const generation = authGeneration;
     const token = await getToken();
     if (!token) {
       throw new AdminApiError({
@@ -290,19 +353,7 @@ export function createAdminApiClient(
     }
 
     if (!response.ok) {
-      throw new AdminApiError({
-        status: response.status,
-        error: typeof body.error === "string" ? body.error : "request_failed",
-        code: typeof body.code === "string" ? body.code : `http_${response.status}`,
-        message:
-          typeof body.message === "string"
-            ? body.message
-            : `Request failed with status ${response.status}.`,
-        details:
-          body.details && typeof body.details === "object"
-            ? (body.details as Record<string, string[]>)
-            : undefined,
-      });
+      throw failure(response.status, body, generation);
     }
 
     return body as T;
@@ -312,6 +363,7 @@ export function createAdminApiClient(
     path: string,
     fallbackFilename: string,
   ): Promise<AdminDownloadedDocumentBlob> {
+    const generation = authGeneration;
     const token = await getToken();
     if (!token) {
       throw new AdminApiError({
@@ -346,19 +398,7 @@ export function createAdminApiClient(
       } catch {
         body = {};
       }
-      throw new AdminApiError({
-        status: response.status,
-        error: typeof body.error === "string" ? body.error : "request_failed",
-        code: typeof body.code === "string" ? body.code : `http_${response.status}`,
-        message:
-          typeof body.message === "string"
-            ? body.message
-            : `Request failed with status ${response.status}.`,
-        details:
-          body.details && typeof body.details === "object"
-            ? (body.details as Record<string, string[]>)
-            : undefined,
-      });
+      throw failure(response.status, body, generation);
     }
 
     const blob = await response.blob();
@@ -375,8 +415,57 @@ export function createAdminApiClient(
   }
 
   return {
-    getMe: () => request<AdminMeResponse>("/api/v1/admin/me"),
+    subscribeMfaRequired: (listener) => {
+      mfaListeners.add(listener);
+      return () => {
+        mfaListeners.delete(listener);
+      };
+    },
+    getMe: async () => {
+      const me = await request<AdminMeResponse>("/api/v1/admin/me");
+      authGeneration += 1;
+      return me;
+    },
     listStaffUsers: () => request<StaffUsersListResponse>("/api/v1/admin/staff_users"),
+    reactivateStaffUser: (id, expectedAssignments) =>
+      request<{ staff_user: StaffUser }>(`/api/v1/admin/staff_users/${id}/reactivate`, {
+        method: "POST",
+        body: JSON.stringify({ expected_assignments: expectedAssignments }),
+      }),
+    listStaffRoles: () => request<StaffRolesResponse>("/api/v1/admin/staff_roles"),
+    createStaffRole: (payload) =>
+      request<{ staff_role: AdminStaffRole }>("/api/v1/admin/staff_roles", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    updateStaffRole: (id, payload) =>
+      request<{ staff_role: AdminStaffRole }>(`/api/v1/admin/staff_roles/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    resetStaffRole: (id) =>
+      request<{ staff_role: AdminStaffRole }>(`/api/v1/admin/staff_roles/${id}/reset`, {
+        method: "POST",
+      }),
+    deleteStaffRole: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/staff_roles/${id}`, {
+        method: "DELETE",
+      }),
+    previewStaffRole: (id, scope = {}) => {
+      const params = new URLSearchParams();
+      if (scope.branch_id) params.set("branch_id", String(scope.branch_id));
+      if (scope.pickup_store_id) params.set("pickup_store_id", String(scope.pickup_store_id));
+      const query = params.toString();
+      return request<{ preview: StaffRolePreview }>(
+        `/api/v1/admin/staff_roles/${id}/preview${query ? `?${query}` : ""}`,
+      );
+    },
+    getHomepage: () => request<{ homepage: AdminHomepageSettings }>("/api/v1/admin/homepage"),
+    updateHomepage: (payload) =>
+      request<{ homepage: AdminHomepageSettings }>("/api/v1/admin/homepage", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
     createStaffUser: (payload) =>
       request<{ staff_user: StaffUser }>("/api/v1/admin/staff_users", {
         method: "POST",
@@ -398,9 +487,9 @@ export function createAdminApiClient(
     listAuditLogs: (page = 1, perPage = 25) =>
       request<AuditLogsResponse>(`/api/v1/admin/audit_logs?page=${page}&per_page=${perPage}`),
     getSiteSettings: () =>
-      request<{ site_settings: AdminSiteSettings }>("/api/v1/admin/site_settings"),
+      request<{ site_settings: AdminLegalSettings }>("/api/v1/admin/site_settings"),
     updateSiteSettings: (payload) =>
-      request<{ site_settings: AdminSiteSettings }>("/api/v1/admin/site_settings", {
+      request<{ site_settings: AdminLegalSettings }>("/api/v1/admin/site_settings", {
         method: "PATCH",
         body: JSON.stringify(payload),
       }),

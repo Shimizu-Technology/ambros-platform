@@ -99,7 +99,7 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       email: "brands-super-admin@example.test",
       full_name: "Synthetic Super Admin"
     )
-    user.staff_role_assignments.create!(role: "super_admin")
+    LegacyStaffRoles.assign!(user, "super_admin")
     user
   end
 
@@ -109,7 +109,7 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       email: "brands-marketing@example.test",
       full_name: "Synthetic Marketing Lead"
     )
-    user.staff_role_assignments.create!(role: "marketing")
+    LegacyStaffRoles.assign!(user, "marketing")
     user
   end
 
@@ -119,7 +119,7 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       email: "brands-hr-global@example.test",
       full_name: "Synthetic Global HR"
     )
-    user.staff_role_assignments.create!(role: "hr_manager", branch_id: nil)
+    LegacyStaffRoles.assign!(user, "hr_manager", branch_id: nil)
     user
   end
 
@@ -129,7 +129,7 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       email: "brands-hr-branch@example.test",
       full_name: "Synthetic Branch HR"
     )
-    user.staff_role_assignments.create!(role: "hr_manager", branch: guam)
+    LegacyStaffRoles.assign!(user, "hr_manager", branch: guam)
     user
   end
 
@@ -139,7 +139,7 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       email: "brands-branch@example.test",
       full_name: "Synthetic Branch Manager"
     )
-    user.staff_role_assignments.create!(role: "branch_manager", branch: saipan)
+    LegacyStaffRoles.assign!(user, "branch_manager", branch: saipan)
     user
   end
 
@@ -149,7 +149,7 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       email: "brands-rewards@example.test",
       full_name: "Synthetic Pickup Clerk"
     )
-    user.staff_role_assignments.create!(role: "rewards_ops", pickup_store: store)
+    LegacyStaffRoles.assign!(user, "rewards_ops", pickup_store: store)
     user
   end
 

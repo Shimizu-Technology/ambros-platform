@@ -10,7 +10,8 @@ class CmsContentPromoter
 
   # Strict allowlist of evergreen CMS tables eligible for preview -> production promotion.
   # Campaign tables (announcements, curated_events) and ALL PII/staff/transactional/operational tables
-  # (staff_users, staff_role_assignments, job_applications, job_application_documents, pending_uploads,
+  # (staff_users, staff_roles, staff_role_permissions, staff_role_assignments, job_applications,
+  # job_application_documents, pending_uploads,
   # inquiries, audit_logs, platform_runtime_markers) are strictly excluded. contact_desks (POC demo
   # numbers) and leadership_profiles (every name and photo needs Ambros's okay first) are also left
   # out: production gets them from Ambros directly, through admin.

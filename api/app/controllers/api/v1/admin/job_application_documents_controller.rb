@@ -8,7 +8,7 @@ module Api
           application = JobApplication.find_by(id: params[:job_application_id])
           return render_not_found("application_not_found", "Employment application not found.") if application.nil?
 
-          unless current_ability.view_applications?(branch_id: application.branch_id)
+          unless current_ability.can?("careers.applications", :view, branch_id: application.branch_id)
             render_auth_error(
               :forbidden,
               error: "forbidden",
@@ -80,12 +80,12 @@ module Api
         private
 
         def require_applications_access!
-          return if current_ability.access_applications_admin?
+          return if current_ability.can_any?("careers.applications", :view)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
+            code: "insufficient_permission",
             message: "You do not have permission to download applicant documents."
           )
         end

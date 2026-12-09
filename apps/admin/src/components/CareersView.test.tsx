@@ -2,8 +2,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "../lib/api";
-import type { AdminJobApplication, AdminMeResponse } from "../types/admin";
+import type {
+  AdminApplicationFormTemplate,
+  AdminJobApplication,
+  AdminJobPosting,
+  AdminMeResponse,
+} from "../types/admin";
 import { CareersView } from "./CareersView";
+import { EVERYWHERE, branchScope, fixtureAssignment, permissionMap } from "../test/roleFixtures";
 
 const SAMPLE_APPLICATION: AdminJobApplication = {
   id: 501,
@@ -65,12 +71,10 @@ function buildMe(role: "hr_manager" | "branch_manager"): AdminMeResponse {
       mfa_verified_at: "2026-12-09T00:00:00Z",
       deactivated_at: null,
       roles: [
-        {
+        fixtureAssignment(role === "hr_manager" ? "hr" : "island-manager", {
           id: 1,
-          role,
           branch_id: role === "branch_manager" ? 1 : null,
-          pickup_store_id: null,
-        },
+        }),
       ],
       created_at: "2026-12-08T00:00:00Z",
       updated_at: "2026-12-08T00:00:00Z",
@@ -79,6 +83,29 @@ function buildMe(role: "hr_manager" | "branch_manager"): AdminMeResponse {
     mfa_verified: true,
     permitted_sections:
       role === "hr_manager" ? ["dashboard", "careers", "applications"] : ["dashboard", "careers"],
+    permissions:
+      role === "hr_manager"
+        ? permissionMap({
+            "careers.jobs": EVERYWHERE,
+            "careers.templates": EVERYWHERE,
+            "careers.applications": EVERYWHERE,
+          })
+        : permissionMap({ "careers.jobs": branchScope(1) }),
+  };
+}
+
+function withCareersPermissions(
+  keys: Array<"careers.jobs" | "careers.templates" | "careers.applications">,
+): AdminMeResponse {
+  const me = buildMe("hr_manager");
+  return {
+    ...me,
+    permitted_sections: [
+      "dashboard",
+      "careers",
+      ...(keys.includes("careers.applications") ? (["applications"] as const) : []),
+    ],
+    permissions: permissionMap(Object.fromEntries(keys.map((key) => [key, EVERYWHERE]))),
   };
 }
 
@@ -285,5 +312,194 @@ describe("CareersView HR applicant document metadata & audited stream download",
     expect(screen.queryByTestId("download-document-btn-701")).toBeNull();
     expect(api.listJobApplications).not.toHaveBeenCalled();
     expect(api.downloadJobApplicationDocument).not.toHaveBeenCalled();
+  });
+});
+
+describe("CareersView tabs follow each careers permission separately", () => {
+  it("shows only Form Templates, and loads only templates, for someone who holds careers.templates alone", async () => {
+    const api = buildMockApi();
+    render(<CareersView api={api} me={withCareersPermissions(["careers.templates"])} />);
+
+    await waitFor(() => {
+      expect(api.listApplicationFormTemplates).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByTestId("branch-manager-careers-scope")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Job Postings" })).toBeNull();
+    expect(api.listJobPostings).not.toHaveBeenCalled();
+    expect(api.listJobApplications).not.toHaveBeenCalled();
+  });
+
+  it("offers only the permitted tabs and falls back to the first one when the requested tab isn't permitted", async () => {
+    const api = buildMockApi();
+    render(
+      <CareersView
+        api={api}
+        me={withCareersPermissions(["careers.jobs", "careers.applications"])}
+        initialTab="templates"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(api.listJobPostings).toHaveBeenCalled();
+    });
+    const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
+    expect(tabs).toEqual(["Job Postings", "Applicant Inbox"]);
+    expect(screen.getByRole("tab", { name: "Job Postings" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(api.listApplicationFormTemplates).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Applicant Inbox" }));
+    await waitFor(() => {
+      expect(api.listJobApplications).toHaveBeenCalled();
+    });
+  });
+
+  it("opens on the Applicant Inbox for someone who holds careers.applications but not careers.jobs", async () => {
+    const api = buildMockApi();
+    render(<CareersView api={api} me={withCareersPermissions(["careers.applications"])} />);
+
+    await waitFor(() => {
+      expect(api.listJobApplications).toHaveBeenCalled();
+    });
+    expect(api.listJobPostings).not.toHaveBeenCalled();
+    expect(api.listApplicationFormTemplates).not.toHaveBeenCalled();
+  });
+
+  it("shows templates outside the manage scope as view only and offers only manageable branches", async () => {
+    const tpl = (id: number, branchId: number | null): AdminApplicationFormTemplate => ({
+      id,
+      branch_id: branchId,
+      branch_slug: branchId ? `branch-${branchId}` : null,
+      branch_name: branchId === 2 ? "Saipan Branch" : branchId === 1 ? "Guam Headquarters" : null,
+      slug: `tpl-${id}`,
+      name: `Template ${id}`,
+      description: null,
+      fields_json: [],
+      active: true,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    });
+    const ref = (id: number) => ({
+      id,
+      slug: `branch-${id}`,
+      name: id === 2 ? "Saipan Branch" : "Guam Headquarters",
+      territory_code: id === 2 ? "MP" : "GU",
+      timezone: "Pacific/Guam",
+    });
+    const api = buildMockApi({
+      listApplicationFormTemplates: vi.fn().mockResolvedValue({
+        application_form_templates: [tpl(1, null), tpl(2, 1), tpl(3, 2)],
+        branches: [ref(1), ref(2)],
+        manageable_branches: [ref(2)],
+        can_manage_global: false,
+      }),
+    });
+    const me = {
+      ...withCareersPermissions(["careers.templates"]),
+      permissions: {
+        "careers.templates": {
+          view: EVERYWHERE,
+          manage: branchScope(2),
+        },
+      },
+    };
+    render(<CareersView api={api} me={me} />);
+
+    await screen.findByText("Template 3");
+    expect(screen.getByTestId("template-view-only-1")).toBeTruthy();
+    expect(screen.getByTestId("template-view-only-2")).toBeTruthy();
+    expect(screen.queryByTestId("template-view-only-3")).toBeNull();
+    expect(screen.getByTestId("locked-template-branch-scope").textContent).toContain(
+      "Saipan Branch",
+    );
+
+    cleanup();
+    const viewOnly = {
+      view: EVERYWHERE,
+      manage: { all: false, branch_ids: [], pickup_store_ids: [] },
+    };
+    render(
+      <CareersView api={api} me={{ ...me, permissions: { "careers.templates": viewOnly } }} />,
+    );
+    await screen.findByText("Template 3");
+    expect(screen.queryByRole("button", { name: /Save Template/ })).toBeNull();
+    expect(screen.getByTestId("template-view-only-3")).toBeTruthy();
+  });
+
+  it("makes postings and application review read-only where the person can only view", async () => {
+    const posting = (id: number, branchId: number): AdminJobPosting => ({
+      id,
+      branch_id: branchId,
+      branch_slug: `branch-${branchId}`,
+      branch_name: branchId === 1 ? "Guam Headquarters" : "Saipan Branch",
+      application_form_template_id: null,
+      application_form_template_name: null,
+      slug: `posting-${id}`,
+      title: `Posting ${id}`,
+      department: null,
+      employment_type: "full_time",
+      location_label: null,
+      summary: "Synthetic posting.",
+      responsibilities: null,
+      qualifications: null,
+      compensation_note: null,
+      custom_fields_json: [],
+      printable_pdf_url: null,
+      application_pdf_url: "https://example.test/apply.pdf",
+      status: "open",
+      published_at: null,
+      closes_at: null,
+      sort_order: 1,
+      is_sample: false,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    });
+    const none = { all: false, branch_ids: [], pickup_store_ids: [] };
+    const api = buildMockApi({
+      listJobPostings: vi.fn().mockResolvedValue({
+        job_postings: [posting(31, 1), posting(32, 2)],
+        branches: [
+          {
+            id: 1,
+            slug: "guam-hq",
+            name: "Guam Headquarters",
+            territory_code: "GU",
+            timezone: "Pacific/Guam",
+          },
+          {
+            id: 2,
+            slug: "saipan",
+            name: "Saipan Branch",
+            territory_code: "MP",
+            timezone: "Pacific/Guam",
+          },
+        ],
+        templates: [],
+        can_manage_all_branches: false,
+      }),
+    });
+    const me = {
+      ...withCareersPermissions(["careers.jobs", "careers.applications"]),
+      permissions: {
+        "careers.jobs": { view: EVERYWHERE, manage: branchScope(2) },
+        "careers.applications": { view: EVERYWHERE, manage: none },
+      },
+    };
+    render(<CareersView api={api} me={me} />);
+
+    expect(await screen.findByTestId("posting-view-only-31")).toBeTruthy();
+    expect(screen.queryByTestId("posting-view-only-32")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /New Job Posting/ }));
+    const branchSelect = screen.getByLabelText("Island company") as HTMLSelectElement;
+    expect(Array.from(branchSelect.options).map((o) => o.textContent)).toEqual(["Saipan Branch"]);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Applicant Inbox" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Review Application/ }));
+    expect((screen.getByTestId("app-review-fields-501") as HTMLFieldSetElement).disabled).toBe(
+      true,
+    );
+    expect(screen.getByTestId("download-document-btn-701")).toBeTruthy();
   });
 });

@@ -117,13 +117,13 @@ module Api
         end
 
         def require_history_access!
-          return if current_ability.manage_history_milestones?
+          return if current_ability.can?("ambros.history", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
-            message: "Super Admin or Marketing access is required to manage history milestones."
+            code: "insufficient_permission",
+            message: "You don't have access to history milestones."
           )
         end
 
