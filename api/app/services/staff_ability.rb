@@ -1,164 +1,200 @@
+# Staff authorization (spec §3a). Every admin check goes through #can?, which is true only when a
+# single assignment both holds the permission at that level (manage implies view) and satisfies
+# the target's scope. Permissions are never merged across assignments, and every cell the
+# fail-closed matrix doesn't list is denied:
+#
+#                      | global key | branch key, record branch B | branch key, record branch NULL | store key, store S
+#   all                |    yes     |            yes              |              yes               |        yes
+#   branch(B)          |    no      |  only if B matches          |              no                |        no
+#   store(S)           |    no      |            no               |              no                |  only if S matches
+#
+# Owner (an all-scope assignment of the is_owner role) holds everything.
+#
+# The named methods below are thin wrappers kept from the five-role code so callers (and the
+# parity specs) stay readable. None of them checks a role name.
 class StaffAbility
+  LEVEL_RANK = { "view" => 1, "manage" => 2 }.freeze
+
+  Grant = Data.define(:owner, :levels, :scope_kind, :branch_id, :pickup_store_id) do
+    def allows_level?(key, rank)
+      return true if owner
+
+      (LEVEL_RANK[levels[key]] || 0) >= rank
+    end
+
+    # Does this grant's scope cover a permission of this type at all (ignoring the target)?
+    def covers_type?(permission)
+      return true if scope_kind == :all
+      return scope_kind == :branch if permission.branch?
+      return scope_kind == :store if permission.store?
+
+      false
+    end
+
+    def covers_target?(permission, branch_id:, pickup_store_id:)
+      return true if scope_kind == :all
+      return scope_kind == :branch && !branch_id.nil? && self.branch_id == branch_id.to_i if permission.branch?
+      return scope_kind == :store && !pickup_store_id.nil? && self.pickup_store_id == pickup_store_id.to_i if permission.store?
+
+      false
+    end
+  end
+
+  # { all: true/false, branch_ids: [...], pickup_store_ids: [...] }
+  ScopeSet = Data.define(:all, :branch_ids, :pickup_store_ids) do
+    def any?
+      all || branch_ids.any? || pickup_store_ids.any?
+    end
+
+    def as_json(*)
+      { all: all, branch_ids: branch_ids, pickup_store_ids: pickup_store_ids }
+    end
+  end
+
   attr_reader :staff_user
 
-  def initialize(staff_user)
+  # Preview-as-role: an ability built from a role definition and a sample scope, held only in
+  # memory. Nothing is saved and no request's current_ability changes.
+  def self.for_role_preview(role, branch_id: nil, pickup_store_id: nil)
+    assignment = StaffRoleAssignment.new(staff_role: role, branch_id: branch_id, pickup_store_id: pickup_store_id)
+    new(nil, assignments: [ assignment ], active: true)
+  end
+
+  def initialize(staff_user, assignments: nil, active: nil)
     @staff_user = staff_user
-    @assignments = staff_user ? staff_user.staff_role_assignments.to_a : []
+    @active_override = active
+    source = assignments || (staff_user ? staff_user.staff_role_assignments.to_a : [])
+    @grants = source.filter_map { |assignment| build_grant(assignment) }.freeze
   end
 
   def active?
+    return @active_override unless @active_override.nil?
+
     staff_user.present? && staff_user.active?
   end
 
-  def super_admin?
-    active? && role?("super_admin")
+  # ---- core -------------------------------------------------------------------------------------
+
+  def can?(key, level, branch_id: nil, pickup_store_id: nil)
+    return false unless active?
+
+    permission = StaffPermissionCatalog.fetch(key)
+    rank = level_rank(level)
+    @grants.any? do |grant|
+      grant.allows_level?(permission.key, rank) &&
+        grant.covers_target?(permission, branch_id: branch_id, pickup_store_id: pickup_store_id)
+    end
   end
 
-  def hr_manager?
-    active? && role?("hr_manager")
+  # True when any single assignment grants the key at the level for at least one target.
+  def can_any?(key, level)
+    scope(key, level).any?
   end
 
-  def global_hr_manager?
-    active? && @assignments.any? { |a| a.role == "hr_manager" && a.branch_id.nil? }
+  def scope(key, level)
+    return ScopeSet.new(all: false, branch_ids: [], pickup_store_ids: []) unless active?
+
+    raw_scope(StaffPermissionCatalog.fetch(key), level_rank(level))
   end
 
-  def marketing?
-    active? && role?("marketing")
+  # nil = every branch (all-scope); otherwise the branch ids a branch-scoped assignment covers.
+  def branch_ids_for(key, level)
+    set = scope(key, level)
+    set.all ? nil : set.branch_ids
   end
 
-  def branch_manager?
-    active? && role?("branch_manager")
+  def owner?
+    active? && owner_grant?
   end
 
-  def rewards_ops?
-    active? && role?("rewards_ops")
+  # Effective access after scope filtering includes Owner or any sensitive permission (view or
+  # manage). Computed from the rows loaded for this request; deactivation is checked separately.
+  def mfa_required?
+    return true if owner_grant?
+
+    StaffPermissionCatalog.all.select(&:sensitive).any? do |permission|
+      @grants.any? { |grant| grant.allows_level?(permission.key, LEVEL_RANK["view"]) && grant.covers_type?(permission) }
+    end
   end
 
-  def all_stores_rewards_ops?
-    active? && @assignments.any? { |a| a.role == "rewards_ops" && a.pickup_store_id.nil? }
+  # { key => { view: ScopeSet, manage: ScopeSet } } for every key with some access.
+  def permissions_summary(include_inactive: false)
+    return {} unless include_inactive || active?
+
+    StaffPermissionCatalog.all.each_with_object({}) do |permission, out|
+      view = raw_scope(permission, LEVEL_RANK["view"])
+      next unless view.any?
+
+      out[permission.key] = { view: view, manage: raw_scope(permission, LEVEL_RANK["manage"]) }
+    end
   end
 
-  def hr_branch_ids
+  # ---- sections shown in the admin navigation ----------------------------------------------------
+
+  SECTION_RULES = [
+    [ "dashboard", ->(a) { a.active? } ],
+    [ "staff", ->(a) { a.owner? } ],
+    [ "roles", ->(a) { a.owner? } ],
+    [ "homepage", ->(a) { a.can_any?("ambros.homepage", :view) } ],
+    [ "site_settings", ->(a) { a.can_any?("admin.site_settings", :view) } ],
+    [ "audit_logs", ->(a) { a.can_any?("admin.audit_logs", :view) } ],
+    [ "branches", ->(a) { a.can_any?("ambros.branches", :view) } ],
+    [ "announcements", ->(a) { a.can_any?("ambros.announcements", :view) } ],
+    [ "inquiries", ->(a) { a.can_any?("inquiries", :view) } ],
+    [ "brands", ->(a) { a.can_any?("ambros.brands", :view) } ],
+    [ "history", ->(a) { a.can_any?("ambros.history", :view) } ],
+    [ "leadership", ->(a) { a.can_any?("ambros.leadership", :view) } ],
+    [ "contact_desks", ->(a) { a.can_any?("ambros.contact_desks", :view) } ],
+    [ "events", ->(a) { %w[ambros.events current.events ambros.community].any? { |k| a.can_any?(k, :view) } } ],
+    [ "careers", ->(a) { %w[careers.jobs careers.templates careers.applications].any? { |k| a.can_any?(k, :view) } } ],
+    [ "applications", ->(a) { a.can_any?("careers.applications", :view) } ],
+    [ "promotions", ->(a) { a.can_any?("current.promotions", :view) } ],
+    [ "rewards_qr", ->(a) { a.can_any?("current.qr_batches", :view) } ],
+    [ "rewards_pickup", ->(a) { a.can_any?("pickup.fulfill", :manage) } ]
+  ].freeze
+
+  def permitted_sections
     return [] unless active?
 
-    @assignments.select { |a| a.role == "hr_manager" && a.branch_id.present? }.map(&:branch_id).uniq
+    SECTION_RULES.filter_map { |section, rule| section if rule.call(self) }
   end
 
-  def managed_branch_ids
-    return [] unless active?
+  # ---- named wrappers (legacy call sites, unchanged answers for migrated users) -----------------
 
-    @assignments.select { |a| a.role == "branch_manager" && a.branch_id.present? }.map(&:branch_id).uniq
-  end
+  def manage_staff? = owner?
+  def view_audit_logs? = can?("admin.audit_logs", :view)
+  def manage_site_settings? = can?("admin.site_settings", :manage)
+  def manage_media_assets? = can?("media.assets", :manage)
+  def manage_history_milestones? = can?("ambros.history", :manage)
+  def manage_leadership_profiles? = can?("ambros.leadership", :manage)
+  def manage_brands? = can?("ambros.brands", :manage)
+  def manage_promotions? = can?("current.promotions", :manage)
+  def manage_reward_qr_batches? = can?("current.qr_batches", :manage)
+  def manage_events? = can?("ambros.events", :manage) || can?("current.events", :manage)
 
-  def pickup_store_ids
-    return [] unless active?
+  def manage_contact_desks? = can_any?("ambros.contact_desks", :manage)
+  def manage_all_contact_desks? = scope("ambros.contact_desks", :manage).all
+  def manage_contact_desk_branch?(branch_id) = can?("ambros.contact_desks", :manage, branch_id: branch_id)
+  def contact_desk_branch_ids = branch_ids_for("ambros.contact_desks", :manage)
 
-    @assignments.select { |a| a.role == "rewards_ops" && a.pickup_store_id.present? }.map(&:pickup_store_id).uniq
-  end
+  def manage_branches? = can_any?("ambros.branches", :manage)
+  def manage_all_branches? = scope("ambros.branches", :manage).all
+  def manage_branch?(branch_id) = can?("ambros.branches", :manage, branch_id: branch_id)
 
-  def manage_staff?
-    super_admin?
-  end
-
-  def view_audit_logs?
-    super_admin?
-  end
-
-  def manage_site_settings?
-    super_admin?
-  end
-
-  def manage_media_assets?
-    super_admin? || marketing?
-  end
-
-  def manage_history_milestones?
-    super_admin? || marketing?
-  end
-
-  # Spec §3 `contact_desks`: marketing and super_admin manage every desk; a branch_manager
-  # manages only the desks of its own branch(es); every other role gets 403.
-  def manage_contact_desks?
-    super_admin? || marketing? || branch_manager?
-  end
-
-  def manage_all_contact_desks?
-    super_admin? || marketing?
-  end
-
-  def manage_contact_desk_branch?(branch_id)
-    return true if manage_all_contact_desks?
-    return false if branch_id.nil?
-
-    managed_branch_ids.include?(branch_id.to_i)
-  end
-
-  # nil = every branch.
-  def contact_desk_branch_ids
-    return nil if manage_all_contact_desks?
-
-    managed_branch_ids
-  end
-
-  # Spec §3 `leadership_profiles`: marketing and super_admin only.
-  def manage_leadership_profiles?
-    super_admin? || marketing?
-  end
-
-  def manage_brands?
-    super_admin? || marketing?
-  end
-
-  def manage_promotions?
-    super_admin? || marketing?
-  end
-
-  # Spec §3 marketing: "Current Guam promos, rewards catalog, QR batches".
-  def manage_reward_qr_batches?
-    super_admin? || marketing?
-  end
-
-  def manage_events?
-    super_admin? || marketing?
-  end
-
-  def manage_branches?
-    super_admin? || branch_manager?
-  end
-
-  def manage_all_branches?
-    super_admin?
-  end
-
-  def manage_branch?(branch_id)
-    return true if super_admin?
-    return false if branch_id.nil?
-
-    managed_branch_ids.include?(branch_id.to_i)
-  end
-
-  def manage_global_announcements?
-    super_admin? || marketing?
-  end
+  def manage_global_announcements? = can?("ambros.announcements", :manage, branch_id: nil)
 
   def manage_announcements?(branch_id: :any)
-    return true if super_admin? || marketing?
-    return managed_branch_ids.any? if branch_id == :any
-    return false if branch_id.nil?
+    return can_any?("ambros.announcements", :manage) if branch_id == :any
 
-    managed_branch_ids.include?(branch_id.to_i)
+    can?("ambros.announcements", :manage, branch_id: branch_id)
   end
 
-  def manage_all_inquiries?
-    super_admin? || marketing?
-  end
+  def manage_all_inquiries? = scope("inquiries", :manage).all
 
   def manage_inquiries?(branch_id: :any)
-    return true if manage_all_inquiries?
-    return managed_branch_ids.any? if branch_id == :any
-    return false if branch_id.nil?
+    return can_any?("inquiries", :manage) if branch_id == :any
 
-    managed_branch_ids.include?(branch_id.to_i)
+    can?("inquiries", :manage, branch_id: branch_id)
   end
 
   def manage_inquiry?(inquiry)
@@ -167,88 +203,76 @@ class StaffAbility
     manage_inquiries?(branch_id: inquiry.branch_id)
   end
 
-  def access_jobs_admin?
-    super_admin? || hr_manager? || branch_manager?
-  end
+  def access_jobs_admin? = can_any?("careers.jobs", :view)
+  def manage_jobs?(branch_id: nil) = can?("careers.jobs", :manage, branch_id: branch_id)
+  def accessible_job_branch_ids = branch_ids_for("careers.jobs", :view)
 
-  def manage_jobs?(branch_id: nil)
-    return true if super_admin? || global_hr_manager?
-    return false if branch_id.nil?
+  def access_templates_admin? = can_any?("careers.templates", :view)
+  def manage_global_application_templates? = can?("careers.templates", :manage, branch_id: nil)
+  def manage_application_templates?(branch_id: nil) = can?("careers.templates", :manage, branch_id: branch_id)
 
-    hr_branch_ids.include?(branch_id.to_i) || managed_branch_ids.include?(branch_id.to_i)
-  end
+  def access_applications_admin? = can_any?("careers.applications", :view)
+  def view_applications?(branch_id: nil) = can?("careers.applications", :view, branch_id: branch_id)
+  def accessible_hr_branch_ids = branch_ids_for("careers.applications", :view)
 
-  def accessible_job_branch_ids
-    return nil if super_admin? || global_hr_manager?
+  def fulfill_redemptions?(pickup_store_id: nil) = can?("pickup.fulfill", :manage, pickup_store_id: pickup_store_id)
 
-    (hr_branch_ids + managed_branch_ids).uniq
-  end
+  # Branch ids held through branch-scoped assignments only (all-scope access is not listed).
+  def hr_branch_ids = branch_scoped_ids("careers.templates", :manage)
+  def managed_branch_ids = branch_scoped_ids("ambros.branches", :manage)
 
-  def access_templates_admin?
-    super_admin? || hr_manager?
-  end
-
-  def manage_global_application_templates?
-    super_admin? || global_hr_manager?
-  end
-
-  def manage_application_templates?(branch_id: nil)
-    return true if super_admin? || global_hr_manager?
-    return false if branch_id.nil?
-
-    hr_branch_ids.include?(branch_id.to_i)
-  end
-
-  def access_applications_admin?
-    super_admin? || hr_manager?
-  end
-
-  def view_applications?(branch_id: nil)
-    return true if super_admin? || global_hr_manager?
-    return false if branch_id.nil?
-
-    hr_branch_ids.include?(branch_id.to_i)
-  end
-
-  def accessible_hr_branch_ids
-    return nil if super_admin? || global_hr_manager?
-
-    hr_branch_ids
-  end
-
-  def fulfill_redemptions?(pickup_store_id: nil)
-    return true if super_admin? || all_stores_rewards_ops?
-    return false if pickup_store_id.nil?
-
-    pickup_store_ids.include?(pickup_store_id.to_i)
-  end
-
-  def permitted_sections
-    return [] unless active?
-
-    sections = [ "dashboard" ]
-    sections << "staff" if manage_staff?
-    sections << "site_settings" if manage_site_settings?
-    sections << "audit_logs" if view_audit_logs?
-    sections << "branches" if manage_branches?
-    sections << "announcements" if manage_announcements?
-    sections << "inquiries" if manage_inquiries?
-    sections << "brands" if manage_brands?
-    sections << "history" if manage_history_milestones?
-    sections << "leadership" if manage_leadership_profiles?
-    sections << "contact_desks" if manage_contact_desks?
-    sections << "events" if manage_events?
-    sections << "careers" if super_admin? || hr_manager? || branch_manager?
-    sections << "applications" if super_admin? || hr_manager?
-    sections << "promotions" if manage_promotions?
-    sections << "rewards_qr" if manage_reward_qr_batches?
-    sections << "rewards_pickup" if super_admin? || rewards_ops?
-    sections.uniq
+  def pickup_store_ids
+    scope("pickup.fulfill", :manage).pickup_store_ids
   end
 
   private
 
-  def role?(name)
-    @assignments.any? { |a| a.role == name }
+  def owner_grant?
+    @grants.any? { |grant| grant.owner && grant.scope_kind == :all }
+  end
+
+  def branch_scoped_ids(key, level)
+    scope(key, level).branch_ids
+  end
+
+  def level_rank(level)
+    LEVEL_RANK.fetch(level.to_s) { raise ArgumentError, "Unknown permission level #{level.inspect}" }
+  end
+
+  def raw_scope(permission, rank)
+    matching = @grants.select { |grant| grant.allows_level?(permission.key, rank) && grant.covers_type?(permission) }
+    ScopeSet.new(
+      all: matching.any? { |grant| grant.scope_kind == :all },
+      branch_ids: matching.select { |g| g.scope_kind == :branch }.map(&:branch_id).uniq.sort,
+      pickup_store_ids: matching.select { |g| g.scope_kind == :store }.map(&:pickup_store_id).uniq.sort
+    )
+  end
+
+  def build_grant(assignment)
+    role = assignment.staff_role
+    return nil if role.nil?
+
+    owner = role.owner?
+    # Owner counts only with all-scope (DB-enforced too); anything else fails closed.
+    return nil if owner && !(assignment.branch_id.nil? && assignment.pickup_store_id.nil?)
+
+    scope_kind =
+      if assignment.branch_id.present? && assignment.pickup_store_id.present?
+        return nil
+      elsif assignment.branch_id.present?
+        :branch
+      elsif assignment.pickup_store_id.present?
+        :store
+      else
+        :all
+      end
+
+    Grant.new(
+      owner: owner,
+      levels: owner ? {}.freeze : role.permission_levels.freeze,
+      scope_kind: scope_kind,
+      branch_id: assignment.branch_id,
+      pickup_store_id: assignment.pickup_store_id
+    )
   end
 end

@@ -147,8 +147,38 @@ RSpec.describe "Admin RBAC request-matrix parity", type: :request do
     user.reload
   end
 
+  # Counts only this spec's own fixture rows, so seeded data (CI runs db:prepare, which seeds)
+  # never changes a fingerprint.
   def size(body, key)
-    body.is_a?(Hash) && body[key].is_a?(Array) ? body[key].size : nil
+    return nil unless body.is_a?(Hash) && body[key].is_a?(Array)
+
+    ids = fixture_ids.fetch(key)
+    body[key].count { |item| ids.include?(item["id"]) }
+  end
+
+  def fixture_ids
+    templates = [ global_template, guam_template, saipan_template ].map(&:id)
+    brands = [ brand, spare_brand ].map(&:id)
+    {
+      "history_milestones" => [ milestone.id ],
+      "leadership_profiles" => [ leader.id ],
+      "contact_desks" => [ guam_desk, saipan_desk ].map(&:id),
+      "branches" => [ guam, saipan ].map(&:id),
+      "media_assets" => [ media.id ],
+      "community_initiatives" => [ initiative.id ],
+      "curated_events" => [ ambros_event, current_event, both_event ].map(&:id),
+      "announcements" => [ global_announcement, guam_announcement, saipan_announcement ].map(&:id),
+      "brand_categories" => [ category.id ],
+      "brands" => brands,
+      "eligible_brands" => brands,
+      "inquiries" => [ guam_inquiry, saipan_inquiry ].map(&:id),
+      "assignable_staff" => [ @persona_user&.id, target_staff.id ].compact,
+      "application_form_templates" => templates,
+      "templates" => templates,
+      "job_postings" => [ guam_job, saipan_job, guam_spare_job, saipan_spare_job ].map(&:id),
+      "job_applications" => [ guam_application, saipan_application ].map(&:id),
+      "reward_qr_batches" => [ qr_batch.id ]
+    }
   end
 
   # Each row: [key, method, path, params, fingerprint]. Fingerprints only read the response body.
@@ -289,6 +319,7 @@ RSpec.describe "Admin RBAC request-matrix parity", type: :request do
 
   def record_persona(persona)
     user = build_persona(persona)
+    @persona_user = user
     mfa_headers = auth_headers(build_staff_jwt(sub: user.clerk_user_id, mfa: true))
     plain_headers = auth_headers(build_staff_jwt(sub: user.clerk_user_id))
     results = {}

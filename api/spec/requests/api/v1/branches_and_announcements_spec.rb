@@ -163,7 +163,7 @@ RSpec.describe "Branches, Service Markets, and Announcements API", type: :reques
       full_name: "Synthetic #{role}",
       mfa_verified_at: mfa ? Time.current : nil
     )
-    staff.staff_role_assignments.create!(role: role, branch: branch, pickup_store: pickup_store)
+    LegacyStaffRoles.assign!(staff, role, branch: branch, pickup_store: pickup_store)
     token = build_staff_jwt(sub: sub, email: staff.email, email_verified: true, mfa: mfa)
     [ staff, auth_headers(token) ]
   end

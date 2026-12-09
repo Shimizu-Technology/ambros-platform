@@ -189,8 +189,8 @@ RSpec.describe CmsContentPromoter do
       email: "staff-secret-sentinel@example.test",
       full_name: "Staff Sentinel Person"
     )
-    staff.staff_role_assignments.create!(role: "super_admin")
-    staff.staff_role_assignments.create!(role: "rewards_ops", pickup_store: store)
+    LegacyStaffRoles.assign!(staff, "super_admin")
+    LegacyStaffRoles.assign!(staff, "rewards_ops", pickup_store: store)
     settings.update_columns(updated_by_staff_user_id: staff.id)
 
     application = JobApplication.create!(

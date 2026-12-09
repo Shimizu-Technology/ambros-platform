@@ -1,5 +1,5 @@
-# Creates a Rewards QR batch and its printable card PDF in one transaction (admin, super_admin or
-# marketing only; the controller checks the role).
+# Creates a Rewards QR batch and its printable card PDF in one transaction (admin only; the
+# controller checks `current.qr_batches: manage`).
 #
 # Raw tokens live only in this call: each code row stores HMAC(token), the PDF carries the token
 # inside the QR's short link and as the typed code, and the PDF goes back to the admin once. If

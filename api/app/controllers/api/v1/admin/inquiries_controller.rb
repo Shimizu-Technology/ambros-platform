@@ -14,14 +14,14 @@ module Api
           if params[:branch_id].present?
             parsed_branch_id = parse_positive_integer(params[:branch_id])
             return render_invalid_filter(:branch_id, "must be a valid branch ID") if parsed_branch_id.nil?
-            return render_inquiry_forbidden unless current_ability.manage_inquiries?(branch_id: parsed_branch_id)
+            return render_inquiry_forbidden unless current_ability.can?("inquiries", :view, branch_id: parsed_branch_id)
 
             filtered_branch_id = parsed_branch_id
             filtered = base_scope.where(branch_id: parsed_branch_id)
           elsif params[:branch_slug].present?
             branch = Branch.find_by(slug: params[:branch_slug].to_s.strip.downcase)
             return render_invalid_filter(:branch_slug, "must be a valid branch slug") if branch.nil?
-            return render_inquiry_forbidden unless current_ability.manage_inquiries?(branch_id: branch.id)
+            return render_inquiry_forbidden unless current_ability.can?("inquiries", :view, branch_id: branch.id)
 
             filtered_branch_id = branch.id
             filtered = base_scope.where(branch_id: branch.id)
@@ -65,19 +65,15 @@ module Api
                       .offset((page - 1) * per_page)
                       .limit(per_page)
           branches = scoped_branch_refs.ordered
-          staff_branch_ids =
-            if filtered_branch_id.present?
-              [ filtered_branch_id ]
-            elsif !current_ability.manage_all_inquiries?
-              current_ability.managed_branch_ids
-            end
+          viewable_branch_ids = current_ability.branch_ids_for("inquiries", :view)
+          staff_branch_ids = filtered_branch_id.present? ? [ filtered_branch_id ] : viewable_branch_ids
           assignable_staff = scoped_assignable_staff(branch_ids: staff_branch_ids)
 
           render json: {
             inquiries: inquiries.map { |inquiry| serialize_admin_inquiry(inquiry) },
             branches: branches.map { |branch| serialize_branch_ref(branch) },
             assignable_staff: assignable_staff.map { |staff| serialize_staff_ref(staff) },
-            can_view_all_branches: current_ability.manage_all_inquiries?,
+            can_view_all_branches: viewable_branch_ids.nil?,
             meta: {
               page: page,
               per_page: per_page,
@@ -97,7 +93,7 @@ module Api
         def show
           inquiry = Inquiry.includes(:branch, :assigned_to_staff_user).find_by(id: params[:id])
           return render_inquiry_not_found if inquiry.nil?
-          return render_inquiry_forbidden unless current_ability.manage_inquiries?(branch_id: inquiry.branch_id)
+          return render_inquiry_forbidden unless current_ability.can?("inquiries", :view, branch_id: inquiry.branch_id)
 
           render json: { inquiry: serialize_admin_inquiry(inquiry) }
         end
@@ -161,44 +157,51 @@ module Api
         private
 
         def require_inquiry_access!
-          return if current_ability.manage_inquiries?
+          return if current_ability.can_any?("inquiries", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
+            code: "insufficient_permission",
             message: "You do not have permission to access the inquiry queue."
           )
         end
 
         def scoped_inquiries
-          return Inquiry.all if current_ability.manage_all_inquiries?
+          branch_ids = current_ability.branch_ids_for("inquiries", :view)
+          return Inquiry.all if branch_ids.nil?
 
-          Inquiry.where(branch_id: current_ability.managed_branch_ids)
+          Inquiry.where(branch_id: branch_ids)
         end
 
         def scoped_branch_refs
-          return Branch.all if current_ability.manage_all_inquiries?
+          branch_ids = current_ability.branch_ids_for("inquiries", :view)
+          return Branch.all if branch_ids.nil?
 
-          Branch.where(id: current_ability.managed_branch_ids)
+          Branch.where(id: branch_ids)
         end
 
+        # Staff who hold `inquiries: manage` on one single assignment covering the branch(es):
+        # an all-scope Owner assignment, or a role with the inquiries manage row assigned
+        # all-scope or to one of those branches. Store-scoped assignments never grant a
+        # branch permission. Without a branch filter, any branch counts.
         def scoped_assignable_staff(branch_ids: nil)
-          base = StaffUser.active.includes(:staff_role_assignments).joins(:staff_role_assignments)
-          if branch_ids.present?
-            base.where(
-              "staff_role_assignments.role IN (?) OR (staff_role_assignments.role = ? AND staff_role_assignments.branch_id IN (?))",
-              %w[super_admin marketing],
-              "branch_manager",
-              branch_ids
-            ).distinct.order(:id)
-          else
-            base.where(
-              "staff_role_assignments.role IN (?) OR (staff_role_assignments.role = ? AND staff_role_assignments.branch_id IS NOT NULL)",
-              %w[super_admin marketing],
-              "branch_manager"
-            ).distinct.order(:id)
-          end
+          all_scope = "staff_role_assignments.branch_id IS NULL AND staff_role_assignments.pickup_store_id IS NULL"
+          holds_manage = <<~SQL.squish
+            EXISTS (SELECT 1 FROM staff_role_permissions p
+                    WHERE p.staff_role_id = staff_roles.id AND p.permission_key = 'inquiries' AND p.level = 'manage')
+          SQL
+          scope_clause, binds =
+            if branch_ids.present?
+              [ "(#{all_scope}) OR staff_role_assignments.branch_id IN (?)", [ branch_ids ] ]
+            else
+              [ "staff_role_assignments.pickup_store_id IS NULL", [] ]
+            end
+
+          matching_ids = StaffRoleAssignment.joins(:staff_role)
+                                            .where("(staff_roles.is_owner AND #{all_scope}) OR (#{holds_manage} AND (#{scope_clause}))", *binds)
+                                            .select(:staff_user_id)
+          StaffUser.active.with_access.where(id: matching_ids).order(:id)
         end
 
         def inquiry_update_params
@@ -221,7 +224,7 @@ module Api
           parsed = parse_positive_integer(raw_value)
           return [ false, nil ] if parsed.nil?
 
-          target_staff = StaffUser.active.includes(:staff_role_assignments).find_by(id: parsed)
+          target_staff = StaffUser.active.with_access.find_by(id: parsed)
           return [ false, nil ] if target_staff.nil?
           return [ false, nil ] unless StaffAbility.new(target_staff).manage_inquiry?(inquiry)
 
@@ -274,12 +277,12 @@ module Api
         end
 
         def serialize_staff_ref(staff)
-          ability = StaffAbility.new(staff)
+          manage_scope = StaffAbility.new(staff).scope("inquiries", :manage)
           {
             id: staff.id,
             full_name: staff.full_name,
-            can_manage_all_branches: ability.manage_all_inquiries?,
-            branch_ids: ability.managed_branch_ids
+            can_manage_all_branches: manage_scope.all,
+            branch_ids: manage_scope.branch_ids
           }
         end
 

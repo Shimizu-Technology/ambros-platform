@@ -1,57 +1,60 @@
 module Api
   module V1
     module Admin
+      # Staff and assignments: Owner-only, fixed in code (spec §3a). Every change runs through
+      # StaffAccessAdmin.as_owner: advisory lock, actor reloaded and re-checked inside the lock,
+      # self-changes refused (403) before the last-active-Owner invariant (422).
       class StaffUsersController < BaseController
-        class LastSuperAdminError < StandardError; end
+        before_action :require_owner!
+        before_action :set_staff_user, only: %i[update resend_invite deactivate reactivate]
 
-        SUPER_ADMIN_GUARD_LOCK_KEY = 7_102_001
-
-        before_action :require_super_admin!
-        before_action :set_staff_user, only: %i[update resend_invite deactivate]
+        rescue_from StaffAccessAdmin::Forbidden do |e|
+          render_auth_error(:forbidden, error: "forbidden", code: e.code, message: e.message)
+        end
+        rescue_from StaffAccessAdmin::Invalid do |e|
+          render json: { error: "validation_failed", code: e.code, message: e.message }, status: :unprocessable_content
+        end
 
         def index
-          staff_users = StaffUser.includes(staff_role_assignments: %i[branch pickup_store])
+          staff_users = StaffUser.with_access
                                  .order(Arel.sql("deactivated_at IS NOT NULL ASC"), created_at: :desc)
 
           render json: {
-            staff_users: staff_users.map { |user| serialize_staff_user(user) },
+            staff_users: staff_users.map { |user| serialize_staff_user(user, include_access: true) },
+            roles: StaffRole.ordered.includes(:staff_role_permissions).map { |role| serialize_role_option(role) },
+            active_owner_count: StaffUser.active_owners.count,
             branches: Branch.active.order(:name).map { |b| { id: b.id, slug: b.slug, name: b.name, territory_code: b.territory_code, timezone: b.timezone } },
             pickup_stores: PickupStore.active.order(:name).map { |s| { id: s.id, slug: s.slug, name: s.name, village: s.village } }
           }
         end
 
         def create
-          assignments_attrs = extract_role_assignments_param(required: true)
-          return if performed?
-
           staff_user = nil
-          ActiveRecord::Base.transaction do
+          StaffAccessAdmin.as_owner(current_staff_user.id) do |actor|
+            inputs = required_assignment_inputs
             staff_user = StaffUser.create!(
               email: staff_create_params[:email],
               full_name: staff_create_params[:full_name],
-              invited_by: current_staff_user
+              invited_by: actor
             )
-            replace_role_assignments!(staff_user, assignments_attrs)
+            StaffAccessAdmin.replace_assignments!(staff_user, inputs)
             invitation = ClerkInvitationClient.deliver!(staff_user)
-            staff_user.record_invitation!(
-              invited_by: current_staff_user,
-              clerk_invitation_id: invitation.invitation_id
-            )
+            staff_user.record_invitation!(invited_by: actor, clerk_invitation_id: invitation.invitation_id)
 
             AuditLog.record!(
-              actor: current_staff_user,
+              actor: actor,
               action: "staff.invited",
               target_type: "StaffUser",
               target_id: staff_user.id,
-              metadata: assignment_audit_metadata(staff_user).merge(
+              metadata: {
+                assignments: StaffAccessAdmin.assignments_snapshot(staff_user),
                 clerk_invitation_dispatched: invitation.dispatched
-              ),
+              },
               request_id: request.request_id
             )
           end
 
-          staff_user.reload
-          render json: { staff_user: serialize_staff_user(staff_user) }, status: :created
+          render json: { staff_user: serialize_staff_user(reloaded(staff_user), include_access: true) }, status: :created
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -63,35 +66,40 @@ module Api
         end
 
         def update
-          assignments_attrs = params.key?(:role_assignments) ? extract_role_assignments_param(required: true) : nil
-          return if performed?
+          changing_assignments = params.key?(:role_assignments)
 
-          ActiveRecord::Base.transaction do
-            acquire_super_admin_guard_lock!
-            @staff_user.reload
+          StaffAccessAdmin.as_owner(current_staff_user.id) do |actor|
+            target = StaffUser.with_access.lock.find(@staff_user.id)
+            StaffAccessAdmin.refuse_self!(actor, target, "change the roles on") if changing_assignments
+            inputs = changing_assignments ? StaffAccessAdmin.parse_assignments(params[:role_assignments]) : nil
 
-            if removing_last_super_admin?(@staff_user, assignments_attrs)
-              raise LastSuperAdminError, "Cannot remove super_admin from the last active Super Admin."
+            assignments_before = StaffAccessAdmin.assignments_snapshot(target)
+            permissions_before = StaffAccessAdmin.permissions_snapshot(target)
+
+            target.update!(staff_update_params) if staff_update_params.present?
+            StaffAccessAdmin.replace_assignments!(target, inputs) if inputs
+
+            metadata = { updated_fields: updated_field_names(changing_assignments) }
+            if changing_assignments
+              metadata.merge!(
+                assignments_before: assignments_before,
+                assignments_after: StaffAccessAdmin.assignments_snapshot(target),
+                permissions_before: permissions_before,
+                permissions_after: StaffAccessAdmin.permissions_snapshot(target)
+              )
             end
 
-            @staff_user.update!(staff_update_params) if staff_update_params.present?
-            replace_role_assignments!(@staff_user, assignments_attrs) if assignments_attrs
-
             AuditLog.record!(
-              actor: current_staff_user,
+              actor: actor,
               action: "staff.updated",
               target_type: "StaffUser",
-              target_id: @staff_user.id,
-              metadata: assignment_audit_metadata(@staff_user).merge(updated_fields: updated_field_names(assignments_attrs)),
+              target_id: target.id,
+              metadata: metadata,
               request_id: request.request_id
             )
           end
 
-          @staff_user.reload
-          render json: { staff_user: serialize_staff_user(@staff_user) }
-        rescue LastSuperAdminError => e
-          render json: { error: "validation_failed", code: "last_super_admin", message: e.message },
-                 status: :unprocessable_content
+          render json: { staff_user: serialize_staff_user(reloaded(@staff_user), include_access: true) }
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -109,14 +117,11 @@ module Api
             return
           end
 
-          ActiveRecord::Base.transaction do
+          StaffAccessAdmin.as_owner(current_staff_user.id) do |actor|
             invitation = ClerkInvitationClient.deliver!(@staff_user)
-            @staff_user.record_invitation!(
-              invited_by: current_staff_user,
-              clerk_invitation_id: invitation.invitation_id
-            )
+            @staff_user.record_invitation!(invited_by: actor, clerk_invitation_id: invitation.invitation_id)
             AuditLog.record!(
-              actor: current_staff_user,
+              actor: actor,
               action: "staff.invite_resent",
               target_type: "StaffUser",
               target_id: @staff_user.id,
@@ -128,54 +133,63 @@ module Api
             )
           end
 
-          render json: { staff_user: serialize_staff_user(@staff_user) }
+          render json: { staff_user: serialize_staff_user(reloaded(@staff_user), include_access: true) }
         rescue ClerkInvitationClient::DeliveryError => e
           render json: { error: "upstream_error", code: "clerk_invitation_failed", message: e.message },
                  status: :bad_gateway
         end
 
         def deactivate
-          if @staff_user.id == current_staff_user.id
-            render json: {
-              error: "validation_failed",
-              code: "cannot_deactivate_self",
-              message: "You cannot deactivate your own active staff account."
-            }, status: :unprocessable_content
-            return
-          end
+          StaffAccessAdmin.as_owner(current_staff_user.id) do |actor|
+            target = StaffUser.with_access.lock.find(@staff_user.id)
+            StaffAccessAdmin.refuse_self!(actor, target, "deactivate")
+            next if target.deactivated?
 
-          ActiveRecord::Base.transaction do
-            acquire_super_admin_guard_lock!
-            @staff_user.reload
-            break if @staff_user.deactivated?
-
-            if removing_last_super_admin?(@staff_user, [])
-              raise LastSuperAdminError, "Cannot deactivate the last active Super Admin."
-            end
-
-            @staff_user.deactivate!
+            target.deactivate!
             AuditLog.record!(
-              actor: current_staff_user,
+              actor: actor,
               action: "staff.deactivated",
               target_type: "StaffUser",
-              target_id: @staff_user.id,
-              metadata: assignment_audit_metadata(@staff_user),
+              target_id: target.id,
+              metadata: { assignments: StaffAccessAdmin.assignments_snapshot(target) },
               request_id: request.request_id
             )
           end
 
-          render json: { staff_user: serialize_staff_user(@staff_user) }
-        rescue LastSuperAdminError => e
-          render json: { error: "validation_failed", code: "last_super_admin", message: e.message },
-                 status: :unprocessable_content
+          render json: { staff_user: serialize_staff_user(reloaded(@staff_user), include_access: true) }
+        end
+
+        # The admin shows the assignments that will come back before the Owner confirms; the
+        # audit row records exactly which ones were restored.
+        def reactivate
+          StaffAccessAdmin.as_owner(current_staff_user.id) do |actor|
+            target = StaffUser.with_access.lock.find(@staff_user.id)
+            next unless target.deactivated?
+
+            target.update!(deactivated_at: nil)
+            AuditLog.record!(
+              actor: actor,
+              action: "staff.reactivated",
+              target_type: "StaffUser",
+              target_id: target.id,
+              metadata: { assignments_restored: StaffAccessAdmin.assignments_snapshot(target) },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { staff_user: serialize_staff_user(reloaded(@staff_user), include_access: true) }
         end
 
         private
 
         def set_staff_user
-          @staff_user = StaffUser.includes(staff_role_assignments: %i[branch pickup_store]).find(params[:id])
+          @staff_user = StaffUser.with_access.find(params[:id])
         rescue ActiveRecord::RecordNotFound
           render json: { error: "not_found", code: "staff_not_found", message: "Staff user not found." }, status: :not_found
+        end
+
+        def reloaded(staff_user)
+          StaffUser.with_access.find(staff_user.id)
         end
 
         def staff_create_params
@@ -186,69 +200,32 @@ module Api
           params.permit(:full_name)
         end
 
-        def extract_role_assignments_param(required:)
+        def required_assignment_inputs
           raw = params[:role_assignments]
-          if required && (!raw.is_a?(Array) || raw.empty?)
-            render json: {
-              error: "validation_failed",
-              code: "role_assignments_required",
-              message: "At least one role assignment is required."
-            }, status: :unprocessable_content
-            return nil
+          if !raw.is_a?(Array) || raw.empty?
+            raise StaffAccessAdmin::Invalid.new("role_assignments_required", "At least one role assignment is required.")
           end
 
-          raw.map do |entry|
-            permitted = entry.respond_to?(:permit) ? entry.permit(:role, :branch_id, :pickup_store_id).to_h : entry.to_h
-            {
-              role: permitted["role"].to_s.strip,
-              branch_id: permitted["branch_id"].presence&.to_i,
-              pickup_store_id: permitted["pickup_store_id"].presence&.to_i
-            }
-          end
+          StaffAccessAdmin.parse_assignments(raw)
         end
 
-        def replace_role_assignments!(staff_user, assignments_attrs)
-          staff_user.staff_role_assignments.destroy_all
-          assignments_attrs.each do |attrs|
-            staff_user.staff_role_assignments.create!(attrs)
-          end
-          staff_user.staff_role_assignments.reload
-        end
-
-        def acquire_super_admin_guard_lock!
-          ActiveRecord::Base.connection.execute(
-            "SELECT pg_advisory_xact_lock(#{SUPER_ADMIN_GUARD_LOCK_KEY})"
-          )
-        end
-
-        def removing_last_super_admin?(target_user, assignments_attrs)
-          return false if assignments_attrs.nil?
-          return false unless target_user.active? && target_user.has_role?("super_admin")
-          return false if assignments_attrs.any? { |a| a[:role] == "super_admin" }
-
-          active_super_admin_count = StaffUser.active
-                                              .joins(:staff_role_assignments)
-                                              .where(staff_role_assignments: { role: "super_admin" })
-                                              .distinct
-                                              .count
-          active_super_admin_count <= 1
-        end
-
-        def assignment_audit_metadata(staff_user)
-          assignments = staff_user.staff_role_assignments.reload
-          {
-            roles: assignments.map(&:role).uniq.sort,
-            roles_count: assignments.size,
-            branch_ids: assignments.filter_map(&:branch_id).uniq.sort,
-            pickup_store_ids: assignments.filter_map(&:pickup_store_id).uniq.sort
-          }
-        end
-
-        def updated_field_names(assignments_attrs)
+        def updated_field_names(changing_assignments)
           fields = []
           fields << "full_name" if staff_update_params.key?(:full_name)
-          fields << "role_assignments" if assignments_attrs.present?
+          fields << "role_assignments" if changing_assignments
           fields
+        end
+
+        def serialize_role_option(role)
+          {
+            id: role.id,
+            slug: role.slug,
+            name: role.name,
+            description: role.description,
+            built_in: role.built_in,
+            is_owner: role.owner?,
+            permissions: role.permission_levels
+          }
         end
 
         def render_validation_error(record)

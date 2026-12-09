@@ -59,7 +59,7 @@ module Api
           application = JobApplication.includes(:job_posting, :branch, :reviewed_by_staff_user, :job_application_documents)
                                       .find_by(id: params[:id])
           return render_application_not_found if application.nil?
-          return render_application_forbidden unless current_ability.view_applications?(branch_id: application.branch_id)
+          return render_application_forbidden unless current_ability.can?("careers.applications", :manage, branch_id: application.branch_id)
 
           attrs = application_update_params
           updates = {}
@@ -115,12 +115,12 @@ module Api
         private
 
         def require_applications_access!
-          return if current_ability.access_applications_admin?
+          return if current_ability.can_any?("careers.applications", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
+            code: "insufficient_permission",
             message: "You do not have permission to view employment applications."
           )
         end

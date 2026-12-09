@@ -1,11 +1,11 @@
 class StaffUser < ApplicationRecord
-  MFA_REQUIRED_ROLES = %w[super_admin hr_manager].freeze
+  ASSIGNMENT_INCLUDES = { staff_role_assignments: [ :branch, :pickup_store, { staff_role: :staff_role_permissions } ] }.freeze
 
   encrypts :email, deterministic: true, downcase: true
   encrypts :full_name
 
   belongs_to :invited_by, class_name: "StaffUser", foreign_key: :invited_by_staff_user_id, optional: true
-  has_many :staff_role_assignments, dependent: :destroy
+  has_many :staff_role_assignments, -> { order(:id) }, dependent: :destroy, inverse_of: :staff_user
 
   before_validation :normalize_email
 
@@ -18,6 +18,16 @@ class StaffUser < ApplicationRecord
 
   scope :active, -> { where(deactivated_at: nil) }
   scope :deactivated, -> { where.not(deactivated_at: nil) }
+  scope :with_access, -> { includes(ASSIGNMENT_INCLUDES) }
+  # Spec §3a "active Owner": not deactivated, bound to a signed-in Clerk account (not a pending
+  # invite), and holding an all-scope Owner assignment.
+  scope :active_owners, lambda {
+    active.where.not(clerk_user_id: nil).where(
+      id: StaffRoleAssignment.joins(:staff_role)
+                             .where(staff_roles: { is_owner: true }, branch_id: nil, pickup_store_id: nil)
+                             .select(:staff_user_id)
+    )
+  }
 
   def active?
     deactivated_at.nil?
@@ -27,22 +37,29 @@ class StaffUser < ApplicationRecord
     deactivated_at.present?
   end
 
-  def roles
-    staff_role_assignments.map(&:role).uniq
+  def ability
+    StaffAbility.new(self)
   end
 
-  def has_role?(role)
-    staff_role_assignments.any? { |assignment| assignment.role == role.to_s }
+  def owner_assignment?
+    staff_role_assignments.any? { |assignment| assignment.owner? && assignment.all_scope? }
   end
 
+  def active_owner?
+    active? && clerk_user_id.present? && owner_assignment?
+  end
+
+  # Two-step sign-in is required when effective access (after scope) includes Owner or any
+  # sensitive permission (spec §3a). Computed from the loaded rows, never from a stored flag.
   def mfa_required?
-    staff_role_assignments.any? { |assignment| MFA_REQUIRED_ROLES.include?(assignment.role) }
+    StaffAbility.new(self, active: true).mfa_required?
   end
 
+  # The audit actor_role: the role slug, with `owner` first.
   def primary_role
-    return "super_admin" if has_role?("super_admin")
+    return StaffRoleDefaults::OWNER_SLUG if owner_assignment?
 
-    staff_role_assignments.first&.role || "unassigned"
+    staff_role_assignments.min_by(&:id)&.staff_role&.slug || "unassigned"
   end
 
   def record_invitation!(invited_by: nil, clerk_invitation_id: nil)

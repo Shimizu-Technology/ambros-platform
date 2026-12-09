@@ -138,26 +138,30 @@ module Api
         private
 
         def require_templates_access!
-          return if current_ability.access_templates_admin?
+          return if current_ability.can_any?("careers.templates", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
+            code: "insufficient_permission",
             message: "You do not have permission to manage application form templates."
           )
         end
 
+        # All-scope sees every template, including global ones (branch_id NULL); branch(B) sees
+        # only B's templates.
         def scoped_templates
-          return ApplicationFormTemplate.all if current_ability.manage_global_application_templates?
+          branch_ids = current_ability.branch_ids_for("careers.templates", :view)
+          return ApplicationFormTemplate.all if branch_ids.nil?
 
-          ApplicationFormTemplate.where(branch_id: current_ability.hr_branch_ids)
+          ApplicationFormTemplate.where(branch_id: branch_ids)
         end
 
         def scoped_branch_refs
-          return Branch.all if current_ability.manage_global_application_templates?
+          branch_ids = current_ability.branch_ids_for("careers.templates", :view)
+          return Branch.all if branch_ids.nil?
 
-          Branch.where(id: current_ability.hr_branch_ids)
+          Branch.where(id: branch_ids)
         end
 
         def parse_branch_id(raw_value)

@@ -12,7 +12,7 @@ RSpec.describe "Brand page media slots (spec v8 §4.0 split)", type: :request do
       email: "brand-page-super-admin@example.test",
       full_name: "Synthetic Brand Page Admin"
     )
-    user.staff_role_assignments.create!(role: "super_admin")
+    LegacyStaffRoles.assign!(user, "super_admin")
     user
   end
   let(:sa_headers) { auth_headers(build_staff_jwt(sub: super_admin.clerk_user_id, fva: [ 1, 1 ])) }
@@ -105,10 +105,10 @@ RSpec.describe "Brand page media slots (spec v8 §4.0 split)", type: :request do
 
     it "refuses the same alcohol imagery on every homepage-owned slot" do
       %w[brands_door_media_id team_media_id hero_mosaic_target_media_id].each do |slot|
-        patch "/api/v1/admin/site_settings", params: { slot => lager_shot.id }, as: :json, headers: sa_headers
+        patch "/api/v1/admin/homepage", params: { slot => lager_shot.id }, as: :json, headers: sa_headers
         expect(response).to have_http_status(:unprocessable_content), "expected 422 for #{slot}"
       end
-      patch "/api/v1/admin/site_settings",
+      patch "/api/v1/admin/homepage",
             params: { hero_mosaic_tiles: [ { media_asset_id: lager_shot.id } ] }, as: :json, headers: sa_headers
       expect(response).to have_http_status(:unprocessable_content)
       expect(HeroMosaicTile.where(media_asset_id: lager_shot.id)).to be_empty

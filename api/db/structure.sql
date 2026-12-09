@@ -87,6 +87,24 @@ $$;
 
 
 --
+-- Name: enforce_staff_owner_assignment_scope(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.enforce_staff_owner_assignment_scope() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF (NEW.branch_id IS NOT NULL OR NEW.pickup_store_id IS NOT NULL)
+     AND EXISTS (SELECT 1 FROM public.staff_roles r WHERE r.id = NEW.staff_role_id AND r.is_owner) THEN
+    RAISE EXCEPTION 'The Owner role can only be assigned with all-scope' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: prevent_audit_logs_mutation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -196,6 +214,43 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: prevent_staff_owner_role_permissions(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_staff_owner_role_permissions() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.staff_roles r WHERE r.id = NEW.staff_role_id AND r.is_owner) THEN
+    RAISE EXCEPTION 'The Owner role holds no permission rows' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: prevent_staff_role_identity_change(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_staff_role_identity_change() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF NEW.slug IS DISTINCT FROM OLD.slug THEN
+    RAISE EXCEPTION 'staff_roles.slug is immutable' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.built_in IS DISTINCT FROM OLD.built_in OR NEW.is_owner IS DISTINCT FROM OLD.is_owner THEN
+    RAISE EXCEPTION 'staff_roles.built_in and is_owner are immutable' USING ERRCODE = 'check_violation';
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -2040,16 +2095,12 @@ ALTER SEQUENCE public.solid_queue_semaphores_id_seq OWNED BY public.solid_queue_
 CREATE TABLE public.staff_role_assignments (
     id bigint NOT NULL,
     staff_user_id bigint NOT NULL,
-    role character varying NOT NULL,
     branch_id bigint,
     pickup_store_id bigint,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT staff_role_assignments_branch_manager_scope CHECK ((((role)::text <> 'branch_manager'::text) OR ((branch_id IS NOT NULL) AND (pickup_store_id IS NULL)))),
-    CONSTRAINT staff_role_assignments_global_only_roles_scope CHECK ((((role)::text <> ALL (ARRAY[('super_admin'::character varying)::text, ('marketing'::character varying)::text])) OR ((branch_id IS NULL) AND (pickup_store_id IS NULL)))),
-    CONSTRAINT staff_role_assignments_hr_manager_scope CHECK ((((role)::text <> 'hr_manager'::text) OR (pickup_store_id IS NULL))),
-    CONSTRAINT staff_role_assignments_rewards_ops_scope CHECK ((((role)::text <> 'rewards_ops'::text) OR (branch_id IS NULL))),
-    CONSTRAINT staff_role_assignments_valid_role CHECK (((role)::text = ANY (ARRAY[('super_admin'::character varying)::text, ('hr_manager'::character varying)::text, ('marketing'::character varying)::text, ('branch_manager'::character varying)::text, ('rewards_ops'::character varying)::text])))
+    staff_role_id bigint NOT NULL,
+    CONSTRAINT staff_role_assignments_single_scope CHECK (((branch_id IS NULL) OR (pickup_store_id IS NULL)))
 );
 
 
@@ -2070,6 +2121,78 @@ CREATE SEQUENCE public.staff_role_assignments_id_seq
 --
 
 ALTER SEQUENCE public.staff_role_assignments_id_seq OWNED BY public.staff_role_assignments.id;
+
+
+--
+-- Name: staff_role_permissions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.staff_role_permissions (
+    id bigint NOT NULL,
+    staff_role_id bigint NOT NULL,
+    permission_key character varying NOT NULL,
+    level character varying NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT staff_role_permissions_valid_level CHECK (((level)::text = ANY ((ARRAY['view'::character varying, 'manage'::character varying])::text[])))
+);
+
+
+--
+-- Name: staff_role_permissions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.staff_role_permissions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: staff_role_permissions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.staff_role_permissions_id_seq OWNED BY public.staff_role_permissions.id;
+
+
+--
+-- Name: staff_roles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.staff_roles (
+    id bigint NOT NULL,
+    slug character varying NOT NULL,
+    name character varying NOT NULL,
+    description text,
+    built_in boolean DEFAULT false NOT NULL,
+    is_owner boolean DEFAULT false NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT staff_roles_name_length CHECK (((char_length(btrim((name)::text)) >= 1) AND (char_length(btrim((name)::text)) <= 80))),
+    CONSTRAINT staff_roles_owner_is_built_in CHECK (((NOT is_owner) OR built_in)),
+    CONSTRAINT staff_roles_slug_format CHECK (((slug)::text ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text))
+);
+
+
+--
+-- Name: staff_roles_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.staff_roles_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: staff_roles_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.staff_roles_id_seq OWNED BY public.staff_roles.id;
 
 
 --
@@ -2423,6 +2546,20 @@ ALTER TABLE ONLY public.solid_queue_semaphores ALTER COLUMN id SET DEFAULT nextv
 --
 
 ALTER TABLE ONLY public.staff_role_assignments ALTER COLUMN id SET DEFAULT nextval('public.staff_role_assignments_id_seq'::regclass);
+
+
+--
+-- Name: staff_role_permissions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.staff_role_permissions ALTER COLUMN id SET DEFAULT nextval('public.staff_role_permissions_id_seq'::regclass);
+
+
+--
+-- Name: staff_roles id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.staff_roles ALTER COLUMN id SET DEFAULT nextval('public.staff_roles_id_seq'::regclass);
 
 
 --
@@ -2806,6 +2943,22 @@ ALTER TABLE ONLY public.solid_queue_semaphores
 
 ALTER TABLE ONLY public.staff_role_assignments
     ADD CONSTRAINT staff_role_assignments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: staff_role_permissions staff_role_permissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.staff_role_permissions
+    ADD CONSTRAINT staff_role_permissions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: staff_roles staff_roles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.staff_roles
+    ADD CONSTRAINT staff_roles_pkey PRIMARY KEY (id);
 
 
 --
@@ -3825,6 +3978,13 @@ CREATE INDEX index_staff_role_assignments_on_pickup_store_id ON public.staff_rol
 
 
 --
+-- Name: index_staff_role_assignments_on_staff_role_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_staff_role_assignments_on_staff_role_id ON public.staff_role_assignments USING btree (staff_role_id);
+
+
+--
 -- Name: index_staff_role_assignments_on_staff_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3835,7 +3995,35 @@ CREATE INDEX index_staff_role_assignments_on_staff_user_id ON public.staff_role_
 -- Name: index_staff_role_assignments_unique_scope; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX index_staff_role_assignments_unique_scope ON public.staff_role_assignments USING btree (staff_user_id, role, COALESCE(branch_id, (0)::bigint), COALESCE(pickup_store_id, (0)::bigint));
+CREATE UNIQUE INDEX index_staff_role_assignments_unique_scope ON public.staff_role_assignments USING btree (staff_user_id, staff_role_id, COALESCE(branch_id, (0)::bigint), COALESCE(pickup_store_id, (0)::bigint));
+
+
+--
+-- Name: index_staff_role_permissions_unique_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_staff_role_permissions_unique_key ON public.staff_role_permissions USING btree (staff_role_id, permission_key);
+
+
+--
+-- Name: index_staff_roles_on_lower_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_staff_roles_on_lower_name ON public.staff_roles USING btree (lower((name)::text));
+
+
+--
+-- Name: index_staff_roles_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_staff_roles_on_slug ON public.staff_roles USING btree (slug);
+
+
+--
+-- Name: index_staff_roles_single_owner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_staff_roles_single_owner ON public.staff_roles USING btree (is_owner) WHERE is_owner;
 
 
 --
@@ -3948,6 +4136,27 @@ CREATE TRIGGER reward_ledger_entries_append_only BEFORE DELETE OR UPDATE ON publ
 --
 
 CREATE TRIGGER reward_ledger_entries_no_truncate BEFORE TRUNCATE ON public.reward_ledger_entries FOR EACH STATEMENT EXECUTE FUNCTION public.protect_reward_ledger_entries();
+
+
+--
+-- Name: staff_role_assignments staff_role_assignments_owner_scope; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER staff_role_assignments_owner_scope BEFORE INSERT OR UPDATE ON public.staff_role_assignments FOR EACH ROW EXECUTE FUNCTION public.enforce_staff_owner_assignment_scope();
+
+
+--
+-- Name: staff_role_permissions staff_role_permissions_not_on_owner; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER staff_role_permissions_not_on_owner BEFORE INSERT OR UPDATE ON public.staff_role_permissions FOR EACH ROW EXECUTE FUNCTION public.prevent_staff_owner_role_permissions();
+
+
+--
+-- Name: staff_roles staff_roles_identity_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER staff_roles_identity_immutable BEFORE UPDATE ON public.staff_roles FOR EACH ROW EXECUTE FUNCTION public.prevent_staff_role_identity_change();
 
 
 --
@@ -4159,6 +4368,14 @@ ALTER TABLE ONLY public.brands
 
 
 --
+-- Name: staff_role_permissions fk_rails_8f8e5c46a7; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.staff_role_permissions
+    ADD CONSTRAINT fk_rails_8f8e5c46a7 FOREIGN KEY (staff_role_id) REFERENCES public.staff_roles(id) ON DELETE CASCADE;
+
+
+--
 -- Name: staff_users fk_rails_9243c50d3a; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4268,6 +4485,14 @@ ALTER TABLE ONLY public.job_postings
 
 ALTER TABLE ONLY public.announcements
     ADD CONSTRAINT fk_rails_c184487f3f FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE CASCADE;
+
+
+--
+-- Name: staff_role_assignments fk_rails_c19c933113; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.staff_role_assignments
+    ADD CONSTRAINT fk_rails_c19c933113 FOREIGN KEY (staff_role_id) REFERENCES public.staff_roles(id) ON DELETE RESTRICT;
 
 
 --
@@ -4389,6 +4614,8 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261210110001'),
+('20261210110000'),
 ('20261210100000'),
 ('20261210090000'),
 ('20261210080001'),

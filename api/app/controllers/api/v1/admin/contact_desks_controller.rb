@@ -2,15 +2,16 @@ module Api
   module V1
     module Admin
       # "Who to contact for what" desks (spec §2 item 11a, §3 `contact_desks`).
-      # marketing / super_admin: every desk. branch_manager: only its own branch's desks, and it
-      # can never move a desk to (or create one on) another branch. Every other role: 403.
+      # `ambros.contact_desks` is branch-scoped: an all-scope assignment covers every desk; a
+      # branch(B) assignment covers only B's desks and can never move a desk to (or create one on)
+      # another branch. Reads need view, writes need manage; everyone else gets 403.
       class ContactDesksController < BaseController
         before_action :require_contact_desk_access!
         before_action :set_desk, only: %i[update destroy]
 
         def index
           desks = ContactDesk.includes(:branch).ordered
-          branch_ids = current_ability.contact_desk_branch_ids
+          branch_ids = current_ability.branch_ids_for("ambros.contact_desks", :view)
           desks = desks.where(branch_id: branch_ids) unless branch_ids.nil?
 
           render json: {
@@ -95,13 +96,13 @@ module Api
         private
 
         def require_contact_desk_access!
-          return if current_ability.manage_contact_desks?
+          return if current_ability.can_any?("ambros.contact_desks", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
-            message: "Super Admin, Marketing or Branch Manager access is required to manage contact desks."
+            code: "insufficient_permission",
+            message: "You don't have access to contact desks."
           )
         end
 

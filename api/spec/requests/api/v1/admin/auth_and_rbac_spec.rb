@@ -28,7 +28,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       email: "super-admin@example.test",
       full_name: "Synthetic Super Admin"
     )
-    user.staff_role_assignments.create!(role: "super_admin")
+    LegacyStaffRoles.assign!(user, "super_admin")
     user
   end
 
@@ -38,7 +38,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       email: "hr-manager@example.test",
       full_name: "Synthetic HR Manager"
     )
-    user.staff_role_assignments.create!(role: "hr_manager", branch: guam)
+    LegacyStaffRoles.assign!(user, "hr_manager", branch: guam)
     user
   end
 
@@ -48,7 +48,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       email: "marketing@example.test",
       full_name: "Synthetic Marketing Lead"
     )
-    user.staff_role_assignments.create!(role: "marketing")
+    LegacyStaffRoles.assign!(user, "marketing")
     user
   end
 
@@ -58,7 +58,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       email: "branch-manager@example.test",
       full_name: "Synthetic Branch Manager"
     )
-    user.staff_role_assignments.create!(role: "branch_manager", branch: saipan)
+    LegacyStaffRoles.assign!(user, "branch_manager", branch: saipan)
     user
   end
 
@@ -68,7 +68,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       email: "rewards-ops@example.test",
       full_name: "Synthetic Pickup Clerk"
     )
-    user.staff_role_assignments.create!(role: "rewards_ops", pickup_store: store)
+    LegacyStaffRoles.assign!(user, "rewards_ops", pickup_store: store)
     user
   end
 
@@ -170,7 +170,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
 
     it "binds clerk_user_id on first sign-in for an invited staff user with matching verified email" do
       invited = StaffUser.create!(email: "new-hire@example.test", full_name: "Synthetic New Hire")
-      invited.staff_role_assignments.create!(role: "marketing")
+      LegacyStaffRoles.assign!(invited, "marketing")
 
       token = build_staff_jwt(sub: "user_new_hire_clerk", email: "new-hire@example.test", email_verified: true)
       get "/api/v1/admin/me", headers: auth_headers(token)
@@ -181,7 +181,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
 
     it "refuses invite binding with 403 when email_verified is missing or false" do
       invited = StaffUser.create!(email: "unverified-hire@example.test", full_name: "Synthetic Unverified Hire")
-      invited.staff_role_assignments.create!(role: "marketing")
+      LegacyStaffRoles.assign!(invited, "marketing")
 
       missing_claim_token = build_staff_jwt(sub: "user_unverified_1", email: "unverified-hire@example.test")
       get "/api/v1/admin/me", headers: auth_headers(missing_claim_token)
@@ -288,7 +288,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
            params: {
              email: "Invited.Clerk@Example.Test",
              full_name: "Synthetic Invited Clerk",
-             role_assignments: [ { role: "rewards_ops", pickup_store_id: store.id } ]
+             role_assignments: [ { role_slug: "pickup-staff", pickup_store_id: store.id } ]
            },
            as: :json,
            headers: sa_headers
@@ -301,13 +301,13 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       patch "/api/v1/admin/staff_users/#{created_id}",
             params: {
               full_name: "Synthetic Updated Manager",
-              role_assignments: [ { role: "branch_manager", branch_id: guam.id } ]
+              role_assignments: [ { role_slug: "island-manager", branch_id: guam.id } ]
             },
             as: :json,
             headers: sa_headers
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body.dig("staff_user", "roles", 0, "role")).to eq("branch_manager")
+      expect(response.parsed_body.dig("staff_user", "roles", 0, "role_slug")).to eq("island-manager")
       expect(response.parsed_body.dig("staff_user", "roles", 0, "branch_id")).to eq(guam.id)
 
       post "/api/v1/admin/staff_users/#{created_id}/resend_invite", headers: sa_headers
@@ -324,30 +324,34 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       expect(response.parsed_body["audit_logs"].to_json).not_to include("invited.clerk@example.test")
     end
 
-    it "rejects invalid role-scope combinations with 422" do
+    it "rejects an Owner assignment with a branch or store scope with 422" do
       post "/api/v1/admin/staff_users",
            params: {
              email: "bad-scope@example.test",
              full_name: "Bad Scope User",
-             role_assignments: [ { role: "branch_manager", branch_id: nil } ]
+             role_assignments: [ { role_slug: "owner", branch_id: guam.id } ]
            },
            as: :json,
            headers: sa_headers
 
       expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("owner_scope_invalid")
     end
 
-    it "prevents self-deactivation and removing the last active super_admin" do
+    # Spec §3a: self-changes are refused with 403 before the last-Owner invariant (422) is
+    # reached, so a sequential HTTP request can never hit the invariant.
+    it "refuses self-deactivation and changing your own assignments with 403" do
       post "/api/v1/admin/staff_users/#{super_admin.id}/deactivate", headers: sa_headers
-      expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["code"]).to eq("cannot_deactivate_self")
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("cannot_change_own_access")
 
       patch "/api/v1/admin/staff_users/#{super_admin.id}",
-            params: { role_assignments: [ { role: "marketing" } ] },
+            params: { role_assignments: [ { role_slug: "ambros-site-editor" } ] },
             as: :json,
             headers: sa_headers
-      expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["code"]).to eq("last_super_admin")
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("cannot_change_own_access")
+      expect(super_admin.reload.active_owner?).to be(true)
     end
 
     it "dispatches Clerk invitations via ClerkInvitationClient when CLERK_SECRET_KEY is configured and returns 502 on upstream failure" do
@@ -372,7 +376,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
            params: {
              email: "clerk-invited@example.test",
              full_name: "Synthetic Clerk Invited",
-             role_assignments: [ { role: "marketing" } ]
+             role_assignments: [ { role_slug: "ambros-site-editor" } ]
            },
            as: :json,
            headers: sa_headers
@@ -394,7 +398,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
              params: {
                email: "clerk-rejected@example.test",
                full_name: "Synthetic Clerk Rejected",
-               role_assignments: [ { role: "marketing" } ]
+               role_assignments: [ { role_slug: "ambros-site-editor" } ]
              },
              as: :json,
              headers: sa_headers
@@ -418,28 +422,28 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
         headers = auth_headers(build_staff_jwt(sub: user.clerk_user_id, mfa: needs_mfa))
 
         get "/api/v1/admin/staff_users", headers: headers
-        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.roles} on GET staff_users"
+        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.primary_role} on GET staff_users"
 
         post "/api/v1/admin/staff_users",
-             params: { email: "blocked@example.test", full_name: "Blocked", role_assignments: [ { role: "marketing" } ] },
+             params: { email: "blocked@example.test", full_name: "Blocked", role_assignments: [ { role_slug: "ambros-site-editor" } ] },
              as: :json,
              headers: headers
-        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.roles} on POST staff_users"
+        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.primary_role} on POST staff_users"
 
         patch "/api/v1/admin/staff_users/#{marketing_user.id}",
               params: { full_name: "Blocked" },
               as: :json,
               headers: headers
-        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.roles} on PATCH staff_users"
+        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.primary_role} on PATCH staff_users"
 
         post "/api/v1/admin/staff_users/#{marketing_user.id}/resend_invite", headers: headers
-        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.roles} on resend_invite"
+        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.primary_role} on resend_invite"
 
         post "/api/v1/admin/staff_users/#{marketing_user.id}/deactivate", headers: headers
-        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.roles} on deactivate"
+        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.primary_role} on deactivate"
 
         get "/api/v1/admin/audit_logs", headers: headers
-        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.roles} on GET audit_logs"
+        expect(response).to have_http_status(:forbidden), "Expected 403 for #{user.primary_role} on GET audit_logs"
       end
     end
   end

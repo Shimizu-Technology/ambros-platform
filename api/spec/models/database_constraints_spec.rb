@@ -18,64 +18,96 @@ RSpec.describe "PostgreSQL RBAC and immutability constraints", type: :model do
     StaffUser.create!(email: "constraint-test@example.test", full_name: "Constraint Tester")
   end
 
-  def insert_raw_role_assignment!(role:, branch_id: nil, pickup_store_id: nil)
+  def role_id(slug)
+    StaffRoleDefaults.role!(slug).id
+  end
+
+  def insert_raw_role_assignment!(slug:, branch_id: nil, pickup_store_id: nil, staff_role_id: nil)
     ActiveRecord::Base.transaction(requires_new: true) do
       ActiveRecord::Base.connection.execute(
         ActiveRecord::Base.sanitize_sql_array([
-          "INSERT INTO staff_role_assignments (staff_user_id, role, branch_id, pickup_store_id, created_at, updated_at) " \
+          "INSERT INTO staff_role_assignments (staff_user_id, staff_role_id, branch_id, pickup_store_id, created_at, updated_at) " \
           "VALUES (?, ?, ?, ?, NOW(), NOW())",
-          staff_user.id, role, branch_id, pickup_store_id
+          staff_user.id, staff_role_id || role_id(slug), branch_id, pickup_store_id
         ])
       )
     end
   end
 
-  describe "staff_role_assignments CHECK constraints" do
-    it "rejects unknown roles at the database layer" do
-      expect { insert_raw_role_assignment!(role: "owner") }
-        .to raise_error(ActiveRecord::StatementInvalid, /staff_role_assignments_valid_role/)
+  def raw_sql!(sql, *binds)
+    ActiveRecord::Base.transaction(requires_new: true) do
+      ActiveRecord::Base.connection.execute(ActiveRecord::Base.sanitize_sql_array([ sql, *binds ]))
+    end
+  end
+
+  # Spec §3a: assignments carry one explicit scope (all, branch(B) or store(S)); the role FK is
+  # ON DELETE RESTRICT; Owner is all-scope only; roles keep an immutable slug.
+  describe "staff_role_assignments constraints" do
+    it "requires a role and refuses an unknown role id" do
+      expect { insert_raw_role_assignment!(slug: nil, staff_role_id: 0) }
+        .to raise_error(ActiveRecord::InvalidForeignKey)
     end
 
-    it "rejects branch_manager without branch_id" do
-      expect { insert_raw_role_assignment!(role: "branch_manager", branch_id: nil) }
-        .to raise_error(ActiveRecord::StatementInvalid, /staff_role_assignments_branch_manager_scope/)
+    it "allows all, branch and store scopes but never a branch and a store at once" do
+      expect { insert_raw_role_assignment!(slug: "hr") }.not_to raise_error
+      expect { insert_raw_role_assignment!(slug: "hr", branch_id: branch.id) }.not_to raise_error
+      expect { insert_raw_role_assignment!(slug: "pickup-staff", pickup_store_id: pickup_store.id) }.not_to raise_error
+      expect { insert_raw_role_assignment!(slug: "island-manager", branch_id: branch.id, pickup_store_id: pickup_store.id) }
+        .to raise_error(ActiveRecord::StatementInvalid, /staff_role_assignments_single_scope/)
     end
 
-    it "rejects branch_manager with pickup_store_id" do
-      expect { insert_raw_role_assignment!(role: "branch_manager", branch_id: branch.id, pickup_store_id: pickup_store.id) }
-        .to raise_error(ActiveRecord::StatementInvalid, /staff_role_assignments_branch_manager_scope/)
+    it "keeps Owner all-scope only at the database layer" do
+      expect { insert_raw_role_assignment!(slug: "owner", branch_id: branch.id) }
+        .to raise_error(ActiveRecord::StatementInvalid, /Owner role can only be assigned with all-scope/)
+      expect { insert_raw_role_assignment!(slug: "owner", pickup_store_id: pickup_store.id) }
+        .to raise_error(ActiveRecord::StatementInvalid, /Owner role can only be assigned with all-scope/)
+      expect { insert_raw_role_assignment!(slug: "owner") }.not_to raise_error
     end
 
-    it "rejects super_admin with branch_id or pickup_store_id" do
-      expect { insert_raw_role_assignment!(role: "super_admin", branch_id: branch.id) }
-        .to raise_error(ActiveRecord::StatementInvalid, /staff_role_assignments_global_only_roles_scope/)
-
-      expect { insert_raw_role_assignment!(role: "super_admin", pickup_store_id: pickup_store.id) }
-        .to raise_error(ActiveRecord::StatementInvalid, /staff_role_assignments_global_only_roles_scope/)
+    it "refuses the same role and scope twice for one person" do
+      insert_raw_role_assignment!(slug: "hr", branch_id: branch.id)
+      expect { insert_raw_role_assignment!(slug: "hr", branch_id: branch.id) }
+        .to raise_error(ActiveRecord::RecordNotUnique)
     end
 
-    it "rejects marketing with branch_id or pickup_store_id" do
-      expect { insert_raw_role_assignment!(role: "marketing", branch_id: branch.id) }
-        .to raise_error(ActiveRecord::StatementInvalid, /staff_role_assignments_global_only_roles_scope/)
+    it "restricts deleting a role that is still assigned" do
+      custom = StaffRole.create!(name: "Constraint custom role")
+      insert_raw_role_assignment!(slug: nil, staff_role_id: custom.id)
+      expect { raw_sql!("DELETE FROM staff_roles WHERE id = ?", custom.id) }
+        .to raise_error(ActiveRecord::InvalidForeignKey)
+    end
+  end
 
-      expect { insert_raw_role_assignment!(role: "marketing", pickup_store_id: pickup_store.id) }
-        .to raise_error(ActiveRecord::StatementInvalid, /staff_role_assignments_global_only_roles_scope/)
+  describe "staff_roles and staff_role_permissions constraints" do
+    it "allows at most one Owner role, and only a built-in one" do
+      expect { raw_sql!("INSERT INTO staff_roles (slug, name, built_in, is_owner, created_at, updated_at) VALUES ('owner-two', 'Owner two', TRUE, TRUE, NOW(), NOW())") }
+        .to raise_error(ActiveRecord::RecordNotUnique, /index_staff_roles_single_owner/)
+      expect { raw_sql!("INSERT INTO staff_roles (slug, name, built_in, is_owner, created_at, updated_at) VALUES ('fake-owner', 'Fake owner', FALSE, TRUE, NOW(), NOW())") }
+        .to raise_error(ActiveRecord::StatementInvalid, /staff_roles_owner_is_built_in|index_staff_roles_single_owner/)
     end
 
-    it "rejects hr_manager with pickup_store_id but allows global and branch-scoped hr_manager" do
-      expect { insert_raw_role_assignment!(role: "hr_manager", pickup_store_id: pickup_store.id) }
-        .to raise_error(ActiveRecord::StatementInvalid, /staff_role_assignments_hr_manager_scope/)
-
-      expect { insert_raw_role_assignment!(role: "hr_manager", branch_id: nil) }.not_to raise_error
-      expect { insert_raw_role_assignment!(role: "hr_manager", branch_id: branch.id) }.not_to raise_error
+    it "keeps slug, built_in and is_owner immutable" do
+      custom = StaffRole.create!(name: "Immutable slug role")
+      expect(custom.slug).to eq("custom-#{custom.id}")
+      expect { raw_sql!("UPDATE staff_roles SET slug = 'renamed' WHERE id = ?", custom.id) }
+        .to raise_error(ActiveRecord::StatementInvalid, /slug is immutable/)
+      expect { raw_sql!("UPDATE staff_roles SET built_in = TRUE WHERE id = ?", custom.id) }
+        .to raise_error(ActiveRecord::StatementInvalid, /immutable/)
     end
 
-    it "rejects rewards_ops with branch_id but allows all-stores and store-scoped rewards_ops" do
-      expect { insert_raw_role_assignment!(role: "rewards_ops", branch_id: branch.id) }
-        .to raise_error(ActiveRecord::StatementInvalid, /staff_role_assignments_rewards_ops_scope/)
+    it "refuses permission rows on Owner and unknown levels" do
+      expect { raw_sql!("INSERT INTO staff_role_permissions (staff_role_id, permission_key, level, created_at, updated_at) VALUES (?, 'inquiries', 'view', NOW(), NOW())", role_id("owner")) }
+        .to raise_error(ActiveRecord::StatementInvalid, /Owner role holds no permission rows/)
+      expect { raw_sql!("INSERT INTO staff_role_permissions (staff_role_id, permission_key, level, created_at, updated_at) VALUES (?, 'inquiries', 'admin', NOW(), NOW())", role_id("read-only")) }
+        .to raise_error(ActiveRecord::StatementInvalid, /staff_role_permissions_valid_level/)
+    end
 
-      expect { insert_raw_role_assignment!(role: "rewards_ops", pickup_store_id: nil) }.not_to raise_error
-      expect { insert_raw_role_assignment!(role: "rewards_ops", pickup_store_id: pickup_store.id) }.not_to raise_error
+    it "validates permission keys and levels against the code catalog" do
+      role = StaffRole.create!(name: "Catalog check role")
+      expect(role.staff_role_permissions.build(permission_key: "nope.unknown", level: "view")).not_to be_valid
+      expect(role.staff_role_permissions.build(permission_key: "admin.audit_logs", level: "manage")).not_to be_valid
+      expect(role.staff_role_permissions.build(permission_key: "pickup.fulfill", level: "view")).not_to be_valid
+      expect(role.staff_role_permissions.build(permission_key: "pickup.fulfill", level: "manage")).to be_valid
     end
   end
 

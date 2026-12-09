@@ -2,7 +2,7 @@ module Api
   module V1
     module Admin
       class AuditLogsController < BaseController
-        before_action :require_super_admin!
+        before_action -> { require_permission!("admin.audit_logs", :view) }
 
         DEFAULT_PER_PAGE = 25
         MAX_PER_PAGE = 100

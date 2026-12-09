@@ -5,7 +5,7 @@ RSpec.describe "Staff and consumer token lane isolation", type: :request do
   let!(:super_admin) do
     user = StaffUser.create!(clerk_user_id: "user_lane_super_admin", email: "lane-admin@example.test",
                              full_name: "Synthetic Lane Admin")
-    user.staff_role_assignments.create!(role: "super_admin")
+    LegacyStaffRoles.assign!(user, "super_admin")
     user
   end
   let!(:rewards_ops) do
@@ -15,7 +15,7 @@ RSpec.describe "Staff and consumer token lane isolation", type: :request do
     end
     user = StaffUser.create!(clerk_user_id: "user_lane_rewards_ops", email: "lane-ops@example.test",
                              full_name: "Synthetic Lane Clerk")
-    user.staff_role_assignments.create!(role: "rewards_ops", pickup_store: store)
+    LegacyStaffRoles.assign!(user, "rewards_ops", pickup_store: store)
     user
   end
 

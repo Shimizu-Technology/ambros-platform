@@ -34,7 +34,7 @@ RSpec.describe StaffAbility do
       full_name: "Synthetic #{role}",
       deactivated_at: deactivated ? Time.current : nil
     )
-    user.staff_role_assignments.create!(role: role, branch: branch, pickup_store: pickup_store)
+    LegacyStaffRoles.assign!(user, role, branch: branch, pickup_store: pickup_store)
     user.reload
   end
 

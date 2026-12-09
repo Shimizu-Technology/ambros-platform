@@ -141,7 +141,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       clerk_user_id: "user_#{role}_#{SecureRandom.hex(4)}",
       mfa_verified_at: mfa ? Time.current : nil
     )
-    user.staff_role_assignments.create!(role: role, branch: branch)
+    LegacyStaffRoles.assign!(user, role, branch: branch)
     token = build_staff_jwt(sub: user.clerk_user_id, email: user.email, mfa: mfa)
     auth_headers(token)
   end

@@ -172,6 +172,10 @@ SYNTHETIC_HISTORY_MILESTONES.each do |attrs|
   milestone.save!
 end
 
+# The eight built-in staff roles (spec §3a), idempotent by slug: an Owner's edits to a built-in
+# are never overwritten here.
+StaffRoleDefaults.ensure_seeded!
+
 if Rails.env.development? && PlatformMode.current == "development"
   dev_admin = StaffUser.find_or_create_by!(email: "dev-admin@example.test") do |user|
     user.full_name = "Synthetic Dev Admin"
@@ -179,7 +183,7 @@ if Rails.env.development? && PlatformMode.current == "development"
     user.mfa_verified_at = Time.current
   end
 
-  dev_admin.staff_role_assignments.find_or_create_by!(role: "super_admin", branch_id: nil, pickup_store_id: nil)
+  dev_admin.staff_role_assignments.find_or_create_by!(staff_role: StaffRoleDefaults.owner_role, branch_id: nil, pickup_store_id: nil)
 end
 
 guam_hq = Branch.find_by(slug: "guam-hq")

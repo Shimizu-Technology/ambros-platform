@@ -121,12 +121,12 @@ module Api
         private
 
         def require_announcement_access!
-          return if current_ability.manage_announcements?
+          return if current_ability.can_any?("ambros.announcements", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
+            code: "insufficient_permission",
             message: "You do not have permission to manage announcements."
           )
         end
@@ -181,16 +181,20 @@ module Api
           }, status: :unprocessable_content
         end
 
+        # Reads follow the `view` scope: all-scope sees every announcement (including global
+        # ones, branch_id NULL); branch(B) sees only B's.
         def scoped_announcements
-          return Announcement.all if current_ability.manage_global_announcements?
+          branch_ids = current_ability.branch_ids_for("ambros.announcements", :view)
+          return Announcement.all if branch_ids.nil?
 
-          Announcement.where(branch_id: current_ability.managed_branch_ids)
+          Announcement.where(branch_id: branch_ids)
         end
 
         def scoped_branch_refs
-          return Branch.all if current_ability.manage_global_announcements?
+          branch_ids = current_ability.branch_ids_for("ambros.announcements", :view)
+          return Branch.all if branch_ids.nil?
 
-          Branch.where(id: current_ability.managed_branch_ids)
+          Branch.where(id: branch_ids)
         end
 
         def serialize_branch_ref(branch)

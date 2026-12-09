@@ -49,12 +49,11 @@ RSpec.describe "StaffAbility unit parity" do
     StaffAbility.new(StaffUser.includes(ParityStaff.assignment_includes).find(user.id))
   end
 
-  def names(value)
+  # Ids are recorded as slugs so the golden file doesn't depend on sequence values.
+  def names(value, model = Branch)
     return value unless value.is_a?(Array)
 
-    value.map do |id|
-      Branch.find_by(id: id)&.slug || PickupStore.find_by(id: id)&.slug || id
-    end.sort
+    value.map { |id| model.find_by(id: id)&.slug || id }.sort
   end
 
   def branch_variants
@@ -78,7 +77,7 @@ RSpec.describe "StaffAbility unit parity" do
     ].each { |m| out[m.to_s] = ParityStaff.call(ability, m) }
 
     %i[hr_branch_ids managed_branch_ids pickup_store_ids contact_desk_branch_ids accessible_job_branch_ids accessible_hr_branch_ids]
-      .each { |m| out[m.to_s] = names(ParityStaff.call(ability, m)) }
+      .each { |m| out[m.to_s] = names(ParityStaff.call(ability, m), m == :pickup_store_ids ? PickupStore : Branch) }
 
     out["permitted_sections"] = ParityStaff.call(ability, :permitted_sections).then { |s| s.is_a?(Array) ? s.sort : s }
 

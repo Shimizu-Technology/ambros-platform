@@ -43,6 +43,7 @@ Rails.application.routes.draw do
       namespace :admin do
         get :me, to: "me#show"
         resource :site_settings, only: %i[show update]
+        resource :homepage, only: %i[show update], controller: "homepage"
         resources :history_milestones, only: %i[index create update destroy]
         resources :leadership_profiles, only: %i[index create update destroy]
         resources :contact_desks, only: %i[index create update destroy]
@@ -68,6 +69,14 @@ Rails.application.routes.draw do
           member do
             post :resend_invite
             post :deactivate
+            post :reactivate
+          end
+        end
+
+        resources :staff_roles, only: %i[index create update destroy] do
+          member do
+            post :reset
+            get :preview
           end
         end
 

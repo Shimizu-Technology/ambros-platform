@@ -3,8 +3,9 @@ require "base64"
 module Api
   module V1
     module Admin
-      # Current Guam Rewards QR batches (spec §3 reward_qr_batches). super_admin and marketing only;
-      # every other role gets 403.
+      # Current Guam Rewards QR batches (spec §3 reward_qr_batches). Reads need
+      # `current.qr_batches: view`, create and void need `manage`; everyone else gets 403. The
+      # index embeds the non-tobacco brand list the screen needs, so it never needs ambros.brands.
       #
       # create returns the printable card PDF exactly once, in the response body. The raw tokens are
       # never stored, so no later request can return the codes or rebuild the PDF.
@@ -91,13 +92,13 @@ module Api
         private
 
         def require_reward_qr_access!
-          return if current_ability.manage_reward_qr_batches?
+          return if current_ability.can?("current.qr_batches", required_level)
 
           render_auth_error(
             :forbidden,
             error: "forbidden",
-            code: "insufficient_role",
-            message: "Super Admin or Marketing access is required to manage Rewards QR batches."
+            code: "insufficient_permission",
+            message: "You don't have access to Rewards QR batches."
           )
         end
 

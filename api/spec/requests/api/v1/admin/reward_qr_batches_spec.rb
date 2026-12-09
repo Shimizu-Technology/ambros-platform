@@ -19,7 +19,7 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
     handle = "#{role.tr('_', '-')}-#{tag}"
     user = StaffUser.create!(clerk_user_id: "user_qr_#{handle}", email: "#{handle}-qr@example.test",
                              full_name: "Synthetic #{role.titleize}")
-    user.staff_role_assignments.create!(role: role, **scope)
+    LegacyStaffRoles.assign!(user, role, **scope)
     user
   end
 
@@ -65,7 +65,7 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
       users.each do |user|
         create_batch(user)
         expect(response).to have_http_status(:forbidden), "#{user.primary_role} create got #{response.status}"
-        expect(response.parsed_body["code"]).to eq("insufficient_role")
+        expect(response.parsed_body["code"]).to eq("insufficient_permission")
 
         get "/api/v1/admin/reward_qr_batches", headers: as(user)
         expect(response).to have_http_status(:forbidden)
