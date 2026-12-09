@@ -1,0 +1,2442 @@
+{
+  "super_admin": {
+    "me.show_without_mfa": {
+      "status": 403
+    },
+    "me.show": {
+      "status": 200,
+      "fingerprint": {
+        "sections": [
+          "announcements",
+          "applications",
+          "audit_logs",
+          "branches",
+          "brands",
+          "careers",
+          "contact_desks",
+          "dashboard",
+          "events",
+          "history",
+          "inquiries",
+          "leadership",
+          "promotions",
+          "rewards_pickup",
+          "rewards_qr",
+          "site_settings",
+          "staff"
+        ],
+        "mfa_required": true
+      }
+    },
+    "site_settings.show": {
+      "status": 200
+    },
+    "site_settings.update_legal_copy": {
+      "status": 200
+    },
+    "homepage.show": {
+      "status": 200
+    },
+    "homepage.update": {
+      "status": 200
+    },
+    "history_milestones.index": {
+      "status": 200,
+      "fingerprint": 1
+    },
+    "history_milestones.create": {
+      "status": 201
+    },
+    "history_milestones.update": {
+      "status": 200
+    },
+    "history_milestones.destroy": {
+      "status": 200
+    },
+    "leadership_profiles.index": {
+      "status": 200,
+      "fingerprint": 1
+    },
+    "leadership_profiles.create": {
+      "status": 201
+    },
+    "leadership_profiles.update": {
+      "status": 200
+    },
+    "leadership_profiles.destroy": {
+      "status": 200
+    },
+    "contact_desks.index": {
+      "status": 200,
+      "fingerprint": {
+        "desks": 2,
+        "branches": 2,
+        "all": true
+      }
+    },
+    "contact_desks.create_guam": {
+      "status": 201
+    },
+    "contact_desks.create_saipan": {
+      "status": 201
+    },
+    "contact_desks.update_guam": {
+      "status": 200
+    },
+    "contact_desks.update_saipan": {
+      "status": 200
+    },
+    "contact_desks.move_saipan_to_guam": {
+      "status": 200
+    },
+    "contact_desks.destroy_saipan": {
+      "status": 200
+    },
+    "media_assets.index": {
+      "status": 200,
+      "fingerprint": 1
+    },
+    "media_assets.create": {
+      "status": 201
+    },
+    "media_assets.update": {
+      "status": 200
+    },
+    "community_initiatives.index": {
+      "status": 200,
+      "fingerprint": 1
+    },
+    "community_initiatives.create": {
+      "status": 201
+    },
+    "community_initiatives.update": {
+      "status": 200
+    },
+    "community_initiatives.destroy": {
+      "status": 200
+    },
+    "curated_events.index": {
+      "status": 200,
+      "fingerprint": 3
+    },
+    "curated_events.create_ambros": {
+      "status": 201
+    },
+    "curated_events.create_current": {
+      "status": 201
+    },
+    "curated_events.create_both": {
+      "status": 201
+    },
+    "curated_events.update_ambros": {
+      "status": 200
+    },
+    "curated_events.update_current": {
+      "status": 200
+    },
+    "curated_events.update_both": {
+      "status": 200
+    },
+    "curated_events.move_current_to_ambros": {
+      "status": 200
+    },
+    "curated_events.destroy_current": {
+      "status": 200
+    },
+    "branches.index": {
+      "status": 200,
+      "fingerprint": {
+        "branches": 2,
+        "all": true
+      }
+    },
+    "branches.show_guam": {
+      "status": 200
+    },
+    "branches.show_saipan": {
+      "status": 200
+    },
+    "branches.update_guam": {
+      "status": 200
+    },
+    "branches.update_saipan": {
+      "status": 200,
+      "fingerprint": "Edited"
+    },
+    "branches.update_saipan_hq_field": {
+      "status": 200,
+      "fingerprint": "Renamed Saipan"
+    },
+    "announcements.index": {
+      "status": 200,
+      "fingerprint": {
+        "announcements": 3,
+        "branches": 2,
+        "global": true
+      }
+    },
+    "announcements.create_global": {
+      "status": 201
+    },
+    "announcements.create_guam": {
+      "status": 201
+    },
+    "announcements.create_saipan": {
+      "status": 201
+    },
+    "announcements.update_global": {
+      "status": 200
+    },
+    "announcements.update_saipan": {
+      "status": 200
+    },
+    "announcements.move_saipan_to_global": {
+      "status": 200
+    },
+    "announcements.destroy_guam": {
+      "status": 200
+    },
+    "brand_categories.index": {
+      "status": 200,
+      "fingerprint": 1
+    },
+    "brand_categories.update": {
+      "status": 200
+    },
+    "brands.index": {
+      "status": 200,
+      "fingerprint": 2
+    },
+    "brands.show": {
+      "status": 200
+    },
+    "brands.create": {
+      "status": 201
+    },
+    "brands.update": {
+      "status": 200
+    },
+    "brands.destroy": {
+      "status": 200
+    },
+    "inquiries.index": {
+      "status": 200,
+      "fingerprint": {
+        "inquiries": 2,
+        "branches": 2,
+        "assignable": 2,
+        "all": true
+      }
+    },
+    "inquiries.index_guam_filter": {
+      "status": 200,
+      "fingerprint": {
+        "inquiries": 1,
+        "assignable": 2
+      }
+    },
+    "inquiries.show_guam": {
+      "status": 200
+    },
+    "inquiries.show_saipan": {
+      "status": 200
+    },
+    "inquiries.update_guam": {
+      "status": 200
+    },
+    "inquiries.update_saipan": {
+      "status": 200
+    },
+    "application_form_templates.index": {
+      "status": 200,
+      "fingerprint": {
+        "templates": 3,
+        "branches": 2,
+        "global": true
+      }
+    },
+    "application_form_templates.create_global": {
+      "status": 201
+    },
+    "application_form_templates.create_guam": {
+      "status": 201
+    },
+    "application_form_templates.create_saipan": {
+      "status": 201
+    },
+    "application_form_templates.update_global": {
+      "status": 200
+    },
+    "application_form_templates.update_guam": {
+      "status": 200
+    },
+    "application_form_templates.destroy_saipan": {
+      "status": 200
+    },
+    "job_postings.index": {
+      "status": 200,
+      "fingerprint": {
+        "jobs": 4,
+        "branches": 2,
+        "templates": 3,
+        "all": true
+      }
+    },
+    "job_postings.create_guam": {
+      "status": 201
+    },
+    "job_postings.create_saipan": {
+      "status": 201
+    },
+    "job_postings.update_guam": {
+      "status": 200
+    },
+    "job_postings.update_saipan": {
+      "status": 200
+    },
+    "job_postings.destroy_saipan": {
+      "status": 200
+    },
+    "job_applications.index": {
+      "status": 200,
+      "fingerprint": 2
+    },
+    "job_applications.show_guam": {
+      "status": 200
+    },
+    "job_applications.show_saipan": {
+      "status": 200
+    },
+    "job_applications.update_guam": {
+      "status": 200
+    },
+    "job_applications.update_saipan": {
+      "status": 200
+    },
+    "job_application_documents.download_guam": {
+      "status": 200
+    },
+    "staff_users.index": {
+      "status": 200
+    },
+    "staff_users.create": {
+      "status": 201
+    },
+    "staff_users.update": {
+      "status": 200
+    },
+    "staff_users.resend_invite": {
+      "status": 200
+    },
+    "staff_users.deactivate": {
+      "status": 200
+    },
+    "audit_logs.index": {
+      "status": 200
+    },
+    "reward_qr_batches.index": {
+      "status": 200,
+      "fingerprint": {
+        "batches": 1,
+        "brands": 2
+      }
+    },
+    "reward_qr_batches.create": {
+      "status": 201
+    },
+    "reward_qr_batches.void": {
+      "status": 200
+    }
+  },
+  "hr_manager_global": {
+    "me.show_without_mfa": {
+      "status": 403
+    },
+    "me.show": {
+      "status": 200,
+      "fingerprint": {
+        "sections": [
+          "applications",
+          "careers",
+          "dashboard"
+        ],
+        "mfa_required": true
+      }
+    },
+    "site_settings.show": {
+      "status": 403
+    },
+    "site_settings.update_legal_copy": {
+      "status": 403
+    },
+    "homepage.show": {
+      "status": 403
+    },
+    "homepage.update": {
+      "status": 403
+    },
+    "history_milestones.index": {
+      "status": 403
+    },
+    "history_milestones.create": {
+      "status": 403
+    },
+    "history_milestones.update": {
+      "status": 403
+    },
+    "history_milestones.destroy": {
+      "status": 403
+    },
+    "leadership_profiles.index": {
+      "status": 403
+    },
+    "leadership_profiles.create": {
+      "status": 403
+    },
+    "leadership_profiles.update": {
+      "status": 403
+    },
+    "leadership_profiles.destroy": {
+      "status": 403
+    },
+    "contact_desks.index": {
+      "status": 403
+    },
+    "contact_desks.create_guam": {
+      "status": 403
+    },
+    "contact_desks.create_saipan": {
+      "status": 403
+    },
+    "contact_desks.update_guam": {
+      "status": 403
+    },
+    "contact_desks.update_saipan": {
+      "status": 403
+    },
+    "contact_desks.move_saipan_to_guam": {
+      "status": 403
+    },
+    "contact_desks.destroy_saipan": {
+      "status": 403
+    },
+    "media_assets.index": {
+      "status": 403
+    },
+    "media_assets.create": {
+      "status": 403
+    },
+    "media_assets.update": {
+      "status": 403
+    },
+    "community_initiatives.index": {
+      "status": 403
+    },
+    "community_initiatives.create": {
+      "status": 403
+    },
+    "community_initiatives.update": {
+      "status": 403
+    },
+    "community_initiatives.destroy": {
+      "status": 403
+    },
+    "curated_events.index": {
+      "status": 403
+    },
+    "curated_events.create_ambros": {
+      "status": 403
+    },
+    "curated_events.create_current": {
+      "status": 403
+    },
+    "curated_events.create_both": {
+      "status": 403
+    },
+    "curated_events.update_ambros": {
+      "status": 403
+    },
+    "curated_events.update_current": {
+      "status": 403
+    },
+    "curated_events.update_both": {
+      "status": 403
+    },
+    "curated_events.move_current_to_ambros": {
+      "status": 403
+    },
+    "curated_events.destroy_current": {
+      "status": 403
+    },
+    "branches.index": {
+      "status": 403
+    },
+    "branches.show_guam": {
+      "status": 403
+    },
+    "branches.show_saipan": {
+      "status": 403
+    },
+    "branches.update_guam": {
+      "status": 403
+    },
+    "branches.update_saipan": {
+      "status": 403
+    },
+    "branches.update_saipan_hq_field": {
+      "status": 403
+    },
+    "announcements.index": {
+      "status": 403
+    },
+    "announcements.create_global": {
+      "status": 403
+    },
+    "announcements.create_guam": {
+      "status": 403
+    },
+    "announcements.create_saipan": {
+      "status": 403
+    },
+    "announcements.update_global": {
+      "status": 403
+    },
+    "announcements.update_saipan": {
+      "status": 403
+    },
+    "announcements.move_saipan_to_global": {
+      "status": 403
+    },
+    "announcements.destroy_guam": {
+      "status": 403
+    },
+    "brand_categories.index": {
+      "status": 403
+    },
+    "brand_categories.update": {
+      "status": 403
+    },
+    "brands.index": {
+      "status": 403
+    },
+    "brands.show": {
+      "status": 403
+    },
+    "brands.create": {
+      "status": 403
+    },
+    "brands.update": {
+      "status": 403
+    },
+    "brands.destroy": {
+      "status": 403
+    },
+    "inquiries.index": {
+      "status": 403
+    },
+    "inquiries.index_guam_filter": {
+      "status": 403
+    },
+    "inquiries.show_guam": {
+      "status": 403
+    },
+    "inquiries.show_saipan": {
+      "status": 403
+    },
+    "inquiries.update_guam": {
+      "status": 403
+    },
+    "inquiries.update_saipan": {
+      "status": 403
+    },
+    "application_form_templates.index": {
+      "status": 200,
+      "fingerprint": {
+        "templates": 3,
+        "branches": 2,
+        "global": true
+      }
+    },
+    "application_form_templates.create_global": {
+      "status": 201
+    },
+    "application_form_templates.create_guam": {
+      "status": 201
+    },
+    "application_form_templates.create_saipan": {
+      "status": 201
+    },
+    "application_form_templates.update_global": {
+      "status": 200
+    },
+    "application_form_templates.update_guam": {
+      "status": 200
+    },
+    "application_form_templates.destroy_saipan": {
+      "status": 200
+    },
+    "job_postings.index": {
+      "status": 200,
+      "fingerprint": {
+        "jobs": 4,
+        "branches": 2,
+        "templates": 3,
+        "all": true
+      }
+    },
+    "job_postings.create_guam": {
+      "status": 201
+    },
+    "job_postings.create_saipan": {
+      "status": 201
+    },
+    "job_postings.update_guam": {
+      "status": 200
+    },
+    "job_postings.update_saipan": {
+      "status": 200
+    },
+    "job_postings.destroy_saipan": {
+      "status": 200
+    },
+    "job_applications.index": {
+      "status": 200,
+      "fingerprint": 2
+    },
+    "job_applications.show_guam": {
+      "status": 200
+    },
+    "job_applications.show_saipan": {
+      "status": 200
+    },
+    "job_applications.update_guam": {
+      "status": 200
+    },
+    "job_applications.update_saipan": {
+      "status": 200
+    },
+    "job_application_documents.download_guam": {
+      "status": 200
+    },
+    "staff_users.index": {
+      "status": 403
+    },
+    "staff_users.create": {
+      "status": 403
+    },
+    "staff_users.update": {
+      "status": 403
+    },
+    "staff_users.resend_invite": {
+      "status": 403
+    },
+    "staff_users.deactivate": {
+      "status": 403
+    },
+    "audit_logs.index": {
+      "status": 403
+    },
+    "reward_qr_batches.index": {
+      "status": 403
+    },
+    "reward_qr_batches.create": {
+      "status": 403
+    },
+    "reward_qr_batches.void": {
+      "status": 403
+    }
+  },
+  "hr_manager_guam": {
+    "me.show_without_mfa": {
+      "status": 403
+    },
+    "me.show": {
+      "status": 200,
+      "fingerprint": {
+        "sections": [
+          "applications",
+          "careers",
+          "dashboard"
+        ],
+        "mfa_required": true
+      }
+    },
+    "site_settings.show": {
+      "status": 403
+    },
+    "site_settings.update_legal_copy": {
+      "status": 403
+    },
+    "homepage.show": {
+      "status": 403
+    },
+    "homepage.update": {
+      "status": 403
+    },
+    "history_milestones.index": {
+      "status": 403
+    },
+    "history_milestones.create": {
+      "status": 403
+    },
+    "history_milestones.update": {
+      "status": 403
+    },
+    "history_milestones.destroy": {
+      "status": 403
+    },
+    "leadership_profiles.index": {
+      "status": 403
+    },
+    "leadership_profiles.create": {
+      "status": 403
+    },
+    "leadership_profiles.update": {
+      "status": 403
+    },
+    "leadership_profiles.destroy": {
+      "status": 403
+    },
+    "contact_desks.index": {
+      "status": 403
+    },
+    "contact_desks.create_guam": {
+      "status": 403
+    },
+    "contact_desks.create_saipan": {
+      "status": 403
+    },
+    "contact_desks.update_guam": {
+      "status": 403
+    },
+    "contact_desks.update_saipan": {
+      "status": 403
+    },
+    "contact_desks.move_saipan_to_guam": {
+      "status": 403
+    },
+    "contact_desks.destroy_saipan": {
+      "status": 403
+    },
+    "media_assets.index": {
+      "status": 403
+    },
+    "media_assets.create": {
+      "status": 403
+    },
+    "media_assets.update": {
+      "status": 403
+    },
+    "community_initiatives.index": {
+      "status": 403
+    },
+    "community_initiatives.create": {
+      "status": 403
+    },
+    "community_initiatives.update": {
+      "status": 403
+    },
+    "community_initiatives.destroy": {
+      "status": 403
+    },
+    "curated_events.index": {
+      "status": 403
+    },
+    "curated_events.create_ambros": {
+      "status": 403
+    },
+    "curated_events.create_current": {
+      "status": 403
+    },
+    "curated_events.create_both": {
+      "status": 403
+    },
+    "curated_events.update_ambros": {
+      "status": 403
+    },
+    "curated_events.update_current": {
+      "status": 403
+    },
+    "curated_events.update_both": {
+      "status": 403
+    },
+    "curated_events.move_current_to_ambros": {
+      "status": 403
+    },
+    "curated_events.destroy_current": {
+      "status": 403
+    },
+    "branches.index": {
+      "status": 403
+    },
+    "branches.show_guam": {
+      "status": 403
+    },
+    "branches.show_saipan": {
+      "status": 403
+    },
+    "branches.update_guam": {
+      "status": 403
+    },
+    "branches.update_saipan": {
+      "status": 403
+    },
+    "branches.update_saipan_hq_field": {
+      "status": 403
+    },
+    "announcements.index": {
+      "status": 403
+    },
+    "announcements.create_global": {
+      "status": 403
+    },
+    "announcements.create_guam": {
+      "status": 403
+    },
+    "announcements.create_saipan": {
+      "status": 403
+    },
+    "announcements.update_global": {
+      "status": 403
+    },
+    "announcements.update_saipan": {
+      "status": 403
+    },
+    "announcements.move_saipan_to_global": {
+      "status": 403
+    },
+    "announcements.destroy_guam": {
+      "status": 403
+    },
+    "brand_categories.index": {
+      "status": 403
+    },
+    "brand_categories.update": {
+      "status": 403
+    },
+    "brands.index": {
+      "status": 403
+    },
+    "brands.show": {
+      "status": 403
+    },
+    "brands.create": {
+      "status": 403
+    },
+    "brands.update": {
+      "status": 403
+    },
+    "brands.destroy": {
+      "status": 403
+    },
+    "inquiries.index": {
+      "status": 403
+    },
+    "inquiries.index_guam_filter": {
+      "status": 403
+    },
+    "inquiries.show_guam": {
+      "status": 403
+    },
+    "inquiries.show_saipan": {
+      "status": 403
+    },
+    "inquiries.update_guam": {
+      "status": 403
+    },
+    "inquiries.update_saipan": {
+      "status": 403
+    },
+    "application_form_templates.index": {
+      "status": 200,
+      "fingerprint": {
+        "templates": 1,
+        "branches": 1,
+        "global": false
+      }
+    },
+    "application_form_templates.create_global": {
+      "status": 403
+    },
+    "application_form_templates.create_guam": {
+      "status": 201
+    },
+    "application_form_templates.create_saipan": {
+      "status": 403
+    },
+    "application_form_templates.update_global": {
+      "status": 403
+    },
+    "application_form_templates.update_guam": {
+      "status": 200
+    },
+    "application_form_templates.destroy_saipan": {
+      "status": 403
+    },
+    "job_postings.index": {
+      "status": 200,
+      "fingerprint": {
+        "jobs": 2,
+        "branches": 1,
+        "templates": 2,
+        "all": false
+      }
+    },
+    "job_postings.create_guam": {
+      "status": 201
+    },
+    "job_postings.create_saipan": {
+      "status": 403
+    },
+    "job_postings.update_guam": {
+      "status": 200
+    },
+    "job_postings.update_saipan": {
+      "status": 403
+    },
+    "job_postings.destroy_saipan": {
+      "status": 403
+    },
+    "job_applications.index": {
+      "status": 200,
+      "fingerprint": 1
+    },
+    "job_applications.show_guam": {
+      "status": 200
+    },
+    "job_applications.show_saipan": {
+      "status": 403
+    },
+    "job_applications.update_guam": {
+      "status": 200
+    },
+    "job_applications.update_saipan": {
+      "status": 403
+    },
+    "job_application_documents.download_guam": {
+      "status": 200
+    },
+    "staff_users.index": {
+      "status": 403
+    },
+    "staff_users.create": {
+      "status": 403
+    },
+    "staff_users.update": {
+      "status": 403
+    },
+    "staff_users.resend_invite": {
+      "status": 403
+    },
+    "staff_users.deactivate": {
+      "status": 403
+    },
+    "audit_logs.index": {
+      "status": 403
+    },
+    "reward_qr_batches.index": {
+      "status": 403
+    },
+    "reward_qr_batches.create": {
+      "status": 403
+    },
+    "reward_qr_batches.void": {
+      "status": 403
+    }
+  },
+  "marketing": {
+    "me.show_without_mfa": {
+      "status": 200
+    },
+    "me.show": {
+      "status": 200,
+      "fingerprint": {
+        "sections": [
+          "announcements",
+          "brands",
+          "contact_desks",
+          "dashboard",
+          "events",
+          "history",
+          "inquiries",
+          "leadership",
+          "promotions",
+          "rewards_qr"
+        ],
+        "mfa_required": false
+      }
+    },
+    "site_settings.show": {
+      "status": 403
+    },
+    "site_settings.update_legal_copy": {
+      "status": 403
+    },
+    "homepage.show": {
+      "status": 403
+    },
+    "homepage.update": {
+      "status": 403
+    },
+    "history_milestones.index": {
+      "status": 200,
+      "fingerprint": 1
+    },
+    "history_milestones.create": {
+      "status": 201
+    },
+    "history_milestones.update": {
+      "status": 200
+    },
+    "history_milestones.destroy": {
+      "status": 200
+    },
+    "leadership_profiles.index": {
+      "status": 200,
+      "fingerprint": 1
+    },
+    "leadership_profiles.create": {
+      "status": 201
+    },
+    "leadership_profiles.update": {
+      "status": 200
+    },
+    "leadership_profiles.destroy": {
+      "status": 200
+    },
+    "contact_desks.index": {
+      "status": 200,
+      "fingerprint": {
+        "desks": 2,
+        "branches": 2,
+        "all": true
+      }
+    },
+    "contact_desks.create_guam": {
+      "status": 201
+    },
+    "contact_desks.create_saipan": {
+      "status": 201
+    },
+    "contact_desks.update_guam": {
+      "status": 200
+    },
+    "contact_desks.update_saipan": {
+      "status": 200
+    },
+    "contact_desks.move_saipan_to_guam": {
+      "status": 200
+    },
+    "contact_desks.destroy_saipan": {
+      "status": 200
+    },
+    "media_assets.index": {
+      "status": 200,
+      "fingerprint": 1
+    },
+    "media_assets.create": {
+      "status": 201
+    },
+    "media_assets.update": {
+      "status": 200
+    },
+    "community_initiatives.index": {
+      "status": 200,
+      "fingerprint": 1
+    },
+    "community_initiatives.create": {
+      "status": 201
+    },
+    "community_initiatives.update": {
+      "status": 200
+    },
+    "community_initiatives.destroy": {
+      "status": 200
+    },
+    "curated_events.index": {
+      "status": 200,
+      "fingerprint": 3
+    },
+    "curated_events.create_ambros": {
+      "status": 201
+    },
+    "curated_events.create_current": {
+      "status": 201
+    },
+    "curated_events.create_both": {
+      "status": 201
+    },
+    "curated_events.update_ambros": {
+      "status": 200
+    },
+    "curated_events.update_current": {
+      "status": 200
+    },
+    "curated_events.update_both": {
+      "status": 200
+    },
+    "curated_events.move_current_to_ambros": {
+      "status": 200
+    },
+    "curated_events.destroy_current": {
+      "status": 200
+    },
+    "branches.index": {
+      "status": 403
+    },
+    "branches.show_guam": {
+      "status": 403
+    },
+    "branches.show_saipan": {
+      "status": 403
+    },
+    "branches.update_guam": {
+      "status": 403
+    },
+    "branches.update_saipan": {
+      "status": 403
+    },
+    "branches.update_saipan_hq_field": {
+      "status": 403
+    },
+    "announcements.index": {
+      "status": 200,
+      "fingerprint": {
+        "announcements": 3,
+        "branches": 2,
+        "global": true
+      }
+    },
+    "announcements.create_global": {
+      "status": 201
+    },
+    "announcements.create_guam": {
+      "status": 201
+    },
+    "announcements.create_saipan": {
+      "status": 201
+    },
+    "announcements.update_global": {
+      "status": 200
+    },
+    "announcements.update_saipan": {
+      "status": 200
+    },
+    "announcements.move_saipan_to_global": {
+      "status": 200
+    },
+    "announcements.destroy_guam": {
+      "status": 200
+    },
+    "brand_categories.index": {
+      "status": 200,
+      "fingerprint": 1
+    },
+    "brand_categories.update": {
+      "status": 200
+    },
+    "brands.index": {
+      "status": 200,
+      "fingerprint": 2
+    },
+    "brands.show": {
+      "status": 200
+    },
+    "brands.create": {
+      "status": 201
+    },
+    "brands.update": {
+      "status": 200
+    },
+    "brands.destroy": {
+      "status": 200
+    },
+    "inquiries.index": {
+      "status": 200,
+      "fingerprint": {
+        "inquiries": 2,
+        "branches": 2,
+        "assignable": 2,
+        "all": true
+      }
+    },
+    "inquiries.index_guam_filter": {
+      "status": 200,
+      "fingerprint": {
+        "inquiries": 1,
+        "assignable": 2
+      }
+    },
+    "inquiries.show_guam": {
+      "status": 200
+    },
+    "inquiries.show_saipan": {
+      "status": 200
+    },
+    "inquiries.update_guam": {
+      "status": 200
+    },
+    "inquiries.update_saipan": {
+      "status": 200
+    },
+    "application_form_templates.index": {
+      "status": 403
+    },
+    "application_form_templates.create_global": {
+      "status": 403
+    },
+    "application_form_templates.create_guam": {
+      "status": 403
+    },
+    "application_form_templates.create_saipan": {
+      "status": 403
+    },
+    "application_form_templates.update_global": {
+      "status": 403
+    },
+    "application_form_templates.update_guam": {
+      "status": 403
+    },
+    "application_form_templates.destroy_saipan": {
+      "status": 403
+    },
+    "job_postings.index": {
+      "status": 403
+    },
+    "job_postings.create_guam": {
+      "status": 403
+    },
+    "job_postings.create_saipan": {
+      "status": 403
+    },
+    "job_postings.update_guam": {
+      "status": 403
+    },
+    "job_postings.update_saipan": {
+      "status": 403
+    },
+    "job_postings.destroy_saipan": {
+      "status": 403
+    },
+    "job_applications.index": {
+      "status": 403
+    },
+    "job_applications.show_guam": {
+      "status": 403
+    },
+    "job_applications.show_saipan": {
+      "status": 403
+    },
+    "job_applications.update_guam": {
+      "status": 403
+    },
+    "job_applications.update_saipan": {
+      "status": 403
+    },
+    "job_application_documents.download_guam": {
+      "status": 403
+    },
+    "staff_users.index": {
+      "status": 403
+    },
+    "staff_users.create": {
+      "status": 403
+    },
+    "staff_users.update": {
+      "status": 403
+    },
+    "staff_users.resend_invite": {
+      "status": 403
+    },
+    "staff_users.deactivate": {
+      "status": 403
+    },
+    "audit_logs.index": {
+      "status": 403
+    },
+    "reward_qr_batches.index": {
+      "status": 200,
+      "fingerprint": {
+        "batches": 1,
+        "brands": 2
+      }
+    },
+    "reward_qr_batches.create": {
+      "status": 201
+    },
+    "reward_qr_batches.void": {
+      "status": 200
+    }
+  },
+  "branch_manager_saipan": {
+    "me.show_without_mfa": {
+      "status": 200
+    },
+    "me.show": {
+      "status": 200,
+      "fingerprint": {
+        "sections": [
+          "announcements",
+          "branches",
+          "careers",
+          "contact_desks",
+          "dashboard",
+          "inquiries"
+        ],
+        "mfa_required": false
+      }
+    },
+    "site_settings.show": {
+      "status": 403
+    },
+    "site_settings.update_legal_copy": {
+      "status": 403
+    },
+    "homepage.show": {
+      "status": 403
+    },
+    "homepage.update": {
+      "status": 403
+    },
+    "history_milestones.index": {
+      "status": 403
+    },
+    "history_milestones.create": {
+      "status": 403
+    },
+    "history_milestones.update": {
+      "status": 403
+    },
+    "history_milestones.destroy": {
+      "status": 403
+    },
+    "leadership_profiles.index": {
+      "status": 403
+    },
+    "leadership_profiles.create": {
+      "status": 403
+    },
+    "leadership_profiles.update": {
+      "status": 403
+    },
+    "leadership_profiles.destroy": {
+      "status": 403
+    },
+    "contact_desks.index": {
+      "status": 200,
+      "fingerprint": {
+        "desks": 1,
+        "branches": 1,
+        "all": false
+      }
+    },
+    "contact_desks.create_guam": {
+      "status": 403
+    },
+    "contact_desks.create_saipan": {
+      "status": 201
+    },
+    "contact_desks.update_guam": {
+      "status": 403
+    },
+    "contact_desks.update_saipan": {
+      "status": 200
+    },
+    "contact_desks.move_saipan_to_guam": {
+      "status": 403
+    },
+    "contact_desks.destroy_saipan": {
+      "status": 200
+    },
+    "media_assets.index": {
+      "status": 403
+    },
+    "media_assets.create": {
+      "status": 403
+    },
+    "media_assets.update": {
+      "status": 403
+    },
+    "community_initiatives.index": {
+      "status": 403
+    },
+    "community_initiatives.create": {
+      "status": 403
+    },
+    "community_initiatives.update": {
+      "status": 403
+    },
+    "community_initiatives.destroy": {
+      "status": 403
+    },
+    "curated_events.index": {
+      "status": 403
+    },
+    "curated_events.create_ambros": {
+      "status": 403
+    },
+    "curated_events.create_current": {
+      "status": 403
+    },
+    "curated_events.create_both": {
+      "status": 403
+    },
+    "curated_events.update_ambros": {
+      "status": 403
+    },
+    "curated_events.update_current": {
+      "status": 403
+    },
+    "curated_events.update_both": {
+      "status": 403
+    },
+    "curated_events.move_current_to_ambros": {
+      "status": 403
+    },
+    "curated_events.destroy_current": {
+      "status": 403
+    },
+    "branches.index": {
+      "status": 200,
+      "fingerprint": {
+        "branches": 1,
+        "all": false
+      }
+    },
+    "branches.show_guam": {
+      "status": 403
+    },
+    "branches.show_saipan": {
+      "status": 200
+    },
+    "branches.update_guam": {
+      "status": 403
+    },
+    "branches.update_saipan": {
+      "status": 200,
+      "fingerprint": "Edited"
+    },
+    "branches.update_saipan_hq_field": {
+      "status": 200,
+      "fingerprint": "Parity Saipan"
+    },
+    "announcements.index": {
+      "status": 200,
+      "fingerprint": {
+        "announcements": 1,
+        "branches": 1,
+        "global": false
+      }
+    },
+    "announcements.create_global": {
+      "status": 403
+    },
+    "announcements.create_guam": {
+      "status": 403
+    },
+    "announcements.create_saipan": {
+      "status": 201
+    },
+    "announcements.update_global": {
+      "status": 403
+    },
+    "announcements.update_saipan": {
+      "status": 200
+    },
+    "announcements.move_saipan_to_global": {
+      "status": 403
+    },
+    "announcements.destroy_guam": {
+      "status": 403
+    },
+    "brand_categories.index": {
+      "status": 403
+    },
+    "brand_categories.update": {
+      "status": 403
+    },
+    "brands.index": {
+      "status": 403
+    },
+    "brands.show": {
+      "status": 403
+    },
+    "brands.create": {
+      "status": 403
+    },
+    "brands.update": {
+      "status": 403
+    },
+    "brands.destroy": {
+      "status": 403
+    },
+    "inquiries.index": {
+      "status": 200,
+      "fingerprint": {
+        "inquiries": 1,
+        "branches": 1,
+        "assignable": 2,
+        "all": false
+      }
+    },
+    "inquiries.index_guam_filter": {
+      "status": 403
+    },
+    "inquiries.show_guam": {
+      "status": 403
+    },
+    "inquiries.show_saipan": {
+      "status": 200
+    },
+    "inquiries.update_guam": {
+      "status": 403
+    },
+    "inquiries.update_saipan": {
+      "status": 200
+    },
+    "application_form_templates.index": {
+      "status": 403
+    },
+    "application_form_templates.create_global": {
+      "status": 403
+    },
+    "application_form_templates.create_guam": {
+      "status": 403
+    },
+    "application_form_templates.create_saipan": {
+      "status": 403
+    },
+    "application_form_templates.update_global": {
+      "status": 403
+    },
+    "application_form_templates.update_guam": {
+      "status": 403
+    },
+    "application_form_templates.destroy_saipan": {
+      "status": 403
+    },
+    "job_postings.index": {
+      "status": 200,
+      "fingerprint": {
+        "jobs": 2,
+        "branches": 1,
+        "templates": 2,
+        "all": false
+      }
+    },
+    "job_postings.create_guam": {
+      "status": 403
+    },
+    "job_postings.create_saipan": {
+      "status": 201
+    },
+    "job_postings.update_guam": {
+      "status": 403
+    },
+    "job_postings.update_saipan": {
+      "status": 200
+    },
+    "job_postings.destroy_saipan": {
+      "status": 200
+    },
+    "job_applications.index": {
+      "status": 403
+    },
+    "job_applications.show_guam": {
+      "status": 403
+    },
+    "job_applications.show_saipan": {
+      "status": 403
+    },
+    "job_applications.update_guam": {
+      "status": 403
+    },
+    "job_applications.update_saipan": {
+      "status": 403
+    },
+    "job_application_documents.download_guam": {
+      "status": 403
+    },
+    "staff_users.index": {
+      "status": 403
+    },
+    "staff_users.create": {
+      "status": 403
+    },
+    "staff_users.update": {
+      "status": 403
+    },
+    "staff_users.resend_invite": {
+      "status": 403
+    },
+    "staff_users.deactivate": {
+      "status": 403
+    },
+    "audit_logs.index": {
+      "status": 403
+    },
+    "reward_qr_batches.index": {
+      "status": 403
+    },
+    "reward_qr_batches.create": {
+      "status": 403
+    },
+    "reward_qr_batches.void": {
+      "status": 403
+    }
+  },
+  "rewards_ops_all_stores": {
+    "me.show_without_mfa": {
+      "status": 200
+    },
+    "me.show": {
+      "status": 200,
+      "fingerprint": {
+        "sections": [
+          "dashboard",
+          "rewards_pickup"
+        ],
+        "mfa_required": false
+      }
+    },
+    "site_settings.show": {
+      "status": 403
+    },
+    "site_settings.update_legal_copy": {
+      "status": 403
+    },
+    "homepage.show": {
+      "status": 403
+    },
+    "homepage.update": {
+      "status": 403
+    },
+    "history_milestones.index": {
+      "status": 403
+    },
+    "history_milestones.create": {
+      "status": 403
+    },
+    "history_milestones.update": {
+      "status": 403
+    },
+    "history_milestones.destroy": {
+      "status": 403
+    },
+    "leadership_profiles.index": {
+      "status": 403
+    },
+    "leadership_profiles.create": {
+      "status": 403
+    },
+    "leadership_profiles.update": {
+      "status": 403
+    },
+    "leadership_profiles.destroy": {
+      "status": 403
+    },
+    "contact_desks.index": {
+      "status": 403
+    },
+    "contact_desks.create_guam": {
+      "status": 403
+    },
+    "contact_desks.create_saipan": {
+      "status": 403
+    },
+    "contact_desks.update_guam": {
+      "status": 403
+    },
+    "contact_desks.update_saipan": {
+      "status": 403
+    },
+    "contact_desks.move_saipan_to_guam": {
+      "status": 403
+    },
+    "contact_desks.destroy_saipan": {
+      "status": 403
+    },
+    "media_assets.index": {
+      "status": 403
+    },
+    "media_assets.create": {
+      "status": 403
+    },
+    "media_assets.update": {
+      "status": 403
+    },
+    "community_initiatives.index": {
+      "status": 403
+    },
+    "community_initiatives.create": {
+      "status": 403
+    },
+    "community_initiatives.update": {
+      "status": 403
+    },
+    "community_initiatives.destroy": {
+      "status": 403
+    },
+    "curated_events.index": {
+      "status": 403
+    },
+    "curated_events.create_ambros": {
+      "status": 403
+    },
+    "curated_events.create_current": {
+      "status": 403
+    },
+    "curated_events.create_both": {
+      "status": 403
+    },
+    "curated_events.update_ambros": {
+      "status": 403
+    },
+    "curated_events.update_current": {
+      "status": 403
+    },
+    "curated_events.update_both": {
+      "status": 403
+    },
+    "curated_events.move_current_to_ambros": {
+      "status": 403
+    },
+    "curated_events.destroy_current": {
+      "status": 403
+    },
+    "branches.index": {
+      "status": 403
+    },
+    "branches.show_guam": {
+      "status": 403
+    },
+    "branches.show_saipan": {
+      "status": 403
+    },
+    "branches.update_guam": {
+      "status": 403
+    },
+    "branches.update_saipan": {
+      "status": 403
+    },
+    "branches.update_saipan_hq_field": {
+      "status": 403
+    },
+    "announcements.index": {
+      "status": 403
+    },
+    "announcements.create_global": {
+      "status": 403
+    },
+    "announcements.create_guam": {
+      "status": 403
+    },
+    "announcements.create_saipan": {
+      "status": 403
+    },
+    "announcements.update_global": {
+      "status": 403
+    },
+    "announcements.update_saipan": {
+      "status": 403
+    },
+    "announcements.move_saipan_to_global": {
+      "status": 403
+    },
+    "announcements.destroy_guam": {
+      "status": 403
+    },
+    "brand_categories.index": {
+      "status": 403
+    },
+    "brand_categories.update": {
+      "status": 403
+    },
+    "brands.index": {
+      "status": 403
+    },
+    "brands.show": {
+      "status": 403
+    },
+    "brands.create": {
+      "status": 403
+    },
+    "brands.update": {
+      "status": 403
+    },
+    "brands.destroy": {
+      "status": 403
+    },
+    "inquiries.index": {
+      "status": 403
+    },
+    "inquiries.index_guam_filter": {
+      "status": 403
+    },
+    "inquiries.show_guam": {
+      "status": 403
+    },
+    "inquiries.show_saipan": {
+      "status": 403
+    },
+    "inquiries.update_guam": {
+      "status": 403
+    },
+    "inquiries.update_saipan": {
+      "status": 403
+    },
+    "application_form_templates.index": {
+      "status": 403
+    },
+    "application_form_templates.create_global": {
+      "status": 403
+    },
+    "application_form_templates.create_guam": {
+      "status": 403
+    },
+    "application_form_templates.create_saipan": {
+      "status": 403
+    },
+    "application_form_templates.update_global": {
+      "status": 403
+    },
+    "application_form_templates.update_guam": {
+      "status": 403
+    },
+    "application_form_templates.destroy_saipan": {
+      "status": 403
+    },
+    "job_postings.index": {
+      "status": 403
+    },
+    "job_postings.create_guam": {
+      "status": 403
+    },
+    "job_postings.create_saipan": {
+      "status": 403
+    },
+    "job_postings.update_guam": {
+      "status": 403
+    },
+    "job_postings.update_saipan": {
+      "status": 403
+    },
+    "job_postings.destroy_saipan": {
+      "status": 403
+    },
+    "job_applications.index": {
+      "status": 403
+    },
+    "job_applications.show_guam": {
+      "status": 403
+    },
+    "job_applications.show_saipan": {
+      "status": 403
+    },
+    "job_applications.update_guam": {
+      "status": 403
+    },
+    "job_applications.update_saipan": {
+      "status": 403
+    },
+    "job_application_documents.download_guam": {
+      "status": 403
+    },
+    "staff_users.index": {
+      "status": 403
+    },
+    "staff_users.create": {
+      "status": 403
+    },
+    "staff_users.update": {
+      "status": 403
+    },
+    "staff_users.resend_invite": {
+      "status": 403
+    },
+    "staff_users.deactivate": {
+      "status": 403
+    },
+    "audit_logs.index": {
+      "status": 403
+    },
+    "reward_qr_batches.index": {
+      "status": 403
+    },
+    "reward_qr_batches.create": {
+      "status": 403
+    },
+    "reward_qr_batches.void": {
+      "status": 403
+    }
+  },
+  "rewards_ops_store_a": {
+    "me.show_without_mfa": {
+      "status": 200
+    },
+    "me.show": {
+      "status": 200,
+      "fingerprint": {
+        "sections": [
+          "dashboard",
+          "rewards_pickup"
+        ],
+        "mfa_required": false
+      }
+    },
+    "site_settings.show": {
+      "status": 403
+    },
+    "site_settings.update_legal_copy": {
+      "status": 403
+    },
+    "homepage.show": {
+      "status": 403
+    },
+    "homepage.update": {
+      "status": 403
+    },
+    "history_milestones.index": {
+      "status": 403
+    },
+    "history_milestones.create": {
+      "status": 403
+    },
+    "history_milestones.update": {
+      "status": 403
+    },
+    "history_milestones.destroy": {
+      "status": 403
+    },
+    "leadership_profiles.index": {
+      "status": 403
+    },
+    "leadership_profiles.create": {
+      "status": 403
+    },
+    "leadership_profiles.update": {
+      "status": 403
+    },
+    "leadership_profiles.destroy": {
+      "status": 403
+    },
+    "contact_desks.index": {
+      "status": 403
+    },
+    "contact_desks.create_guam": {
+      "status": 403
+    },
+    "contact_desks.create_saipan": {
+      "status": 403
+    },
+    "contact_desks.update_guam": {
+      "status": 403
+    },
+    "contact_desks.update_saipan": {
+      "status": 403
+    },
+    "contact_desks.move_saipan_to_guam": {
+      "status": 403
+    },
+    "contact_desks.destroy_saipan": {
+      "status": 403
+    },
+    "media_assets.index": {
+      "status": 403
+    },
+    "media_assets.create": {
+      "status": 403
+    },
+    "media_assets.update": {
+      "status": 403
+    },
+    "community_initiatives.index": {
+      "status": 403
+    },
+    "community_initiatives.create": {
+      "status": 403
+    },
+    "community_initiatives.update": {
+      "status": 403
+    },
+    "community_initiatives.destroy": {
+      "status": 403
+    },
+    "curated_events.index": {
+      "status": 403
+    },
+    "curated_events.create_ambros": {
+      "status": 403
+    },
+    "curated_events.create_current": {
+      "status": 403
+    },
+    "curated_events.create_both": {
+      "status": 403
+    },
+    "curated_events.update_ambros": {
+      "status": 403
+    },
+    "curated_events.update_current": {
+      "status": 403
+    },
+    "curated_events.update_both": {
+      "status": 403
+    },
+    "curated_events.move_current_to_ambros": {
+      "status": 403
+    },
+    "curated_events.destroy_current": {
+      "status": 403
+    },
+    "branches.index": {
+      "status": 403
+    },
+    "branches.show_guam": {
+      "status": 403
+    },
+    "branches.show_saipan": {
+      "status": 403
+    },
+    "branches.update_guam": {
+      "status": 403
+    },
+    "branches.update_saipan": {
+      "status": 403
+    },
+    "branches.update_saipan_hq_field": {
+      "status": 403
+    },
+    "announcements.index": {
+      "status": 403
+    },
+    "announcements.create_global": {
+      "status": 403
+    },
+    "announcements.create_guam": {
+      "status": 403
+    },
+    "announcements.create_saipan": {
+      "status": 403
+    },
+    "announcements.update_global": {
+      "status": 403
+    },
+    "announcements.update_saipan": {
+      "status": 403
+    },
+    "announcements.move_saipan_to_global": {
+      "status": 403
+    },
+    "announcements.destroy_guam": {
+      "status": 403
+    },
+    "brand_categories.index": {
+      "status": 403
+    },
+    "brand_categories.update": {
+      "status": 403
+    },
+    "brands.index": {
+      "status": 403
+    },
+    "brands.show": {
+      "status": 403
+    },
+    "brands.create": {
+      "status": 403
+    },
+    "brands.update": {
+      "status": 403
+    },
+    "brands.destroy": {
+      "status": 403
+    },
+    "inquiries.index": {
+      "status": 403
+    },
+    "inquiries.index_guam_filter": {
+      "status": 403
+    },
+    "inquiries.show_guam": {
+      "status": 403
+    },
+    "inquiries.show_saipan": {
+      "status": 403
+    },
+    "inquiries.update_guam": {
+      "status": 403
+    },
+    "inquiries.update_saipan": {
+      "status": 403
+    },
+    "application_form_templates.index": {
+      "status": 403
+    },
+    "application_form_templates.create_global": {
+      "status": 403
+    },
+    "application_form_templates.create_guam": {
+      "status": 403
+    },
+    "application_form_templates.create_saipan": {
+      "status": 403
+    },
+    "application_form_templates.update_global": {
+      "status": 403
+    },
+    "application_form_templates.update_guam": {
+      "status": 403
+    },
+    "application_form_templates.destroy_saipan": {
+      "status": 403
+    },
+    "job_postings.index": {
+      "status": 403
+    },
+    "job_postings.create_guam": {
+      "status": 403
+    },
+    "job_postings.create_saipan": {
+      "status": 403
+    },
+    "job_postings.update_guam": {
+      "status": 403
+    },
+    "job_postings.update_saipan": {
+      "status": 403
+    },
+    "job_postings.destroy_saipan": {
+      "status": 403
+    },
+    "job_applications.index": {
+      "status": 403
+    },
+    "job_applications.show_guam": {
+      "status": 403
+    },
+    "job_applications.show_saipan": {
+      "status": 403
+    },
+    "job_applications.update_guam": {
+      "status": 403
+    },
+    "job_applications.update_saipan": {
+      "status": 403
+    },
+    "job_application_documents.download_guam": {
+      "status": 403
+    },
+    "staff_users.index": {
+      "status": 403
+    },
+    "staff_users.create": {
+      "status": 403
+    },
+    "staff_users.update": {
+      "status": 403
+    },
+    "staff_users.resend_invite": {
+      "status": 403
+    },
+    "staff_users.deactivate": {
+      "status": 403
+    },
+    "audit_logs.index": {
+      "status": 403
+    },
+    "reward_qr_batches.index": {
+      "status": 403
+    },
+    "reward_qr_batches.create": {
+      "status": 403
+    },
+    "reward_qr_batches.void": {
+      "status": 403
+    }
+  },
+  "no_role": {
+    "me.show_without_mfa": {
+      "status": 200
+    },
+    "me.show": {
+      "status": 200,
+      "fingerprint": {
+        "sections": [
+          "dashboard"
+        ],
+        "mfa_required": false
+      }
+    },
+    "site_settings.show": {
+      "status": 403
+    },
+    "site_settings.update_legal_copy": {
+      "status": 403
+    },
+    "homepage.show": {
+      "status": 403
+    },
+    "homepage.update": {
+      "status": 403
+    },
+    "history_milestones.index": {
+      "status": 403
+    },
+    "history_milestones.create": {
+      "status": 403
+    },
+    "history_milestones.update": {
+      "status": 403
+    },
+    "history_milestones.destroy": {
+      "status": 403
+    },
+    "leadership_profiles.index": {
+      "status": 403
+    },
+    "leadership_profiles.create": {
+      "status": 403
+    },
+    "leadership_profiles.update": {
+      "status": 403
+    },
+    "leadership_profiles.destroy": {
+      "status": 403
+    },
+    "contact_desks.index": {
+      "status": 403
+    },
+    "contact_desks.create_guam": {
+      "status": 403
+    },
+    "contact_desks.create_saipan": {
+      "status": 403
+    },
+    "contact_desks.update_guam": {
+      "status": 403
+    },
+    "contact_desks.update_saipan": {
+      "status": 403
+    },
+    "contact_desks.move_saipan_to_guam": {
+      "status": 403
+    },
+    "contact_desks.destroy_saipan": {
+      "status": 403
+    },
+    "media_assets.index": {
+      "status": 403
+    },
+    "media_assets.create": {
+      "status": 403
+    },
+    "media_assets.update": {
+      "status": 403
+    },
+    "community_initiatives.index": {
+      "status": 403
+    },
+    "community_initiatives.create": {
+      "status": 403
+    },
+    "community_initiatives.update": {
+      "status": 403
+    },
+    "community_initiatives.destroy": {
+      "status": 403
+    },
+    "curated_events.index": {
+      "status": 403
+    },
+    "curated_events.create_ambros": {
+      "status": 403
+    },
+    "curated_events.create_current": {
+      "status": 403
+    },
+    "curated_events.create_both": {
+      "status": 403
+    },
+    "curated_events.update_ambros": {
+      "status": 403
+    },
+    "curated_events.update_current": {
+      "status": 403
+    },
+    "curated_events.update_both": {
+      "status": 403
+    },
+    "curated_events.move_current_to_ambros": {
+      "status": 403
+    },
+    "curated_events.destroy_current": {
+      "status": 403
+    },
+    "branches.index": {
+      "status": 403
+    },
+    "branches.show_guam": {
+      "status": 403
+    },
+    "branches.show_saipan": {
+      "status": 403
+    },
+    "branches.update_guam": {
+      "status": 403
+    },
+    "branches.update_saipan": {
+      "status": 403
+    },
+    "branches.update_saipan_hq_field": {
+      "status": 403
+    },
+    "announcements.index": {
+      "status": 403
+    },
+    "announcements.create_global": {
+      "status": 403
+    },
+    "announcements.create_guam": {
+      "status": 403
+    },
+    "announcements.create_saipan": {
+      "status": 403
+    },
+    "announcements.update_global": {
+      "status": 403
+    },
+    "announcements.update_saipan": {
+      "status": 403
+    },
+    "announcements.move_saipan_to_global": {
+      "status": 403
+    },
+    "announcements.destroy_guam": {
+      "status": 403
+    },
+    "brand_categories.index": {
+      "status": 403
+    },
+    "brand_categories.update": {
+      "status": 403
+    },
+    "brands.index": {
+      "status": 403
+    },
+    "brands.show": {
+      "status": 403
+    },
+    "brands.create": {
+      "status": 403
+    },
+    "brands.update": {
+      "status": 403
+    },
+    "brands.destroy": {
+      "status": 403
+    },
+    "inquiries.index": {
+      "status": 403
+    },
+    "inquiries.index_guam_filter": {
+      "status": 403
+    },
+    "inquiries.show_guam": {
+      "status": 403
+    },
+    "inquiries.show_saipan": {
+      "status": 403
+    },
+    "inquiries.update_guam": {
+      "status": 403
+    },
+    "inquiries.update_saipan": {
+      "status": 403
+    },
+    "application_form_templates.index": {
+      "status": 403
+    },
+    "application_form_templates.create_global": {
+      "status": 403
+    },
+    "application_form_templates.create_guam": {
+      "status": 403
+    },
+    "application_form_templates.create_saipan": {
+      "status": 403
+    },
+    "application_form_templates.update_global": {
+      "status": 403
+    },
+    "application_form_templates.update_guam": {
+      "status": 403
+    },
+    "application_form_templates.destroy_saipan": {
+      "status": 403
+    },
+    "job_postings.index": {
+      "status": 403
+    },
+    "job_postings.create_guam": {
+      "status": 403
+    },
+    "job_postings.create_saipan": {
+      "status": 403
+    },
+    "job_postings.update_guam": {
+      "status": 403
+    },
+    "job_postings.update_saipan": {
+      "status": 403
+    },
+    "job_postings.destroy_saipan": {
+      "status": 403
+    },
+    "job_applications.index": {
+      "status": 403
+    },
+    "job_applications.show_guam": {
+      "status": 403
+    },
+    "job_applications.show_saipan": {
+      "status": 403
+    },
+    "job_applications.update_guam": {
+      "status": 403
+    },
+    "job_applications.update_saipan": {
+      "status": 403
+    },
+    "job_application_documents.download_guam": {
+      "status": 403
+    },
+    "staff_users.index": {
+      "status": 403
+    },
+    "staff_users.create": {
+      "status": 403
+    },
+    "staff_users.update": {
+      "status": 403
+    },
+    "staff_users.resend_invite": {
+      "status": 403
+    },
+    "staff_users.deactivate": {
+      "status": 403
+    },
+    "audit_logs.index": {
+      "status": 403
+    },
+    "reward_qr_batches.index": {
+      "status": 403
+    },
+    "reward_qr_batches.create": {
+      "status": 403
+    },
+    "reward_qr_batches.void": {
+      "status": 403
+    }
+  }
+}
