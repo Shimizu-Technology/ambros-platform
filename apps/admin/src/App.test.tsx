@@ -816,6 +816,13 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       filename: "sample-resume.pdf",
       contentType: "application/pdf",
     }),
+    listRewardQrBatches: vi.fn().mockResolvedValue({
+      reward_qr_batches: [],
+      eligible_brands: [],
+      limits: { codes_count: { min: 3, max: 5 }, points_value: { min: 1, max: 1000 } },
+    }),
+    createRewardQrBatch: vi.fn(),
+    voidRewardQrBatch: vi.fn(),
     ...overrides,
   };
 }

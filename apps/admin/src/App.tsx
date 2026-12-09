@@ -11,6 +11,7 @@ import { ContactDesksView } from "./components/ContactDesksView";
 import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
 import { InquiriesView } from "./components/InquiriesView";
 import { LeadershipView } from "./components/LeadershipView";
+import { RewardQrBatchesView } from "./components/RewardQrBatchesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
@@ -53,6 +54,7 @@ const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId
   "careers",
   "applications",
   "promotions",
+  "rewards_qr",
   "rewards_pickup",
 ]);
 
@@ -250,6 +252,8 @@ export function AdminShell({
         <AuditLogsView api={api} />
       ) : activeSection === "events" && me.permitted_sections.includes("events") ? (
         <CommunityEventsView api={api} />
+      ) : activeSection === "rewards_qr" && me.permitted_sections.includes("rewards_qr") ? (
+        <RewardQrBatchesView api={api} />
       ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (
         <CareersView api={api} me={me} initialTab="postings" resetNonce={sectionSelectTick} />
       ) : activeSection === "applications" && me.permitted_sections.includes("applications") ? (

@@ -8,7 +8,8 @@ RSpec.describe PlatformMode do
       {
         "ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY" => "spec-primary-key-32-chars-minimum",
         "ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY" => "spec-deterministic-key-32-chars!!",
-        "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT" => "spec-derivation-salt-32-chars-ok!"
+        "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT" => "spec-derivation-salt-32-chars-ok!",
+        "REWARD_QR_HMAC_KEY" => "spec-reward-qr-hmac-key-32-chars-minimum"
       }
     end
 
@@ -36,6 +37,21 @@ RSpec.describe PlatformMode do
             described_class.verify!(env: valid_preview_env.merge(key => ""), db_environment: "preview")
           }.to raise_error(PlatformMode::ConfigurationError, /#{key}/)
         end
+      end
+    end
+
+    context "when the Rewards QR HMAC key is missing or weak" do
+      it "refuses a blank, short, or development-fallback REWARD_QR_HMAC_KEY in preview and production" do
+        [ "", "   ", "too-short-key", RewardQrToken::DEV_TEST_KEY ].each do |value|
+          [ [ valid_preview_env, "preview" ], [ valid_production_env, "production" ] ].each do |env, marker|
+            expect {
+              described_class.verify!(env: env.merge("REWARD_QR_HMAC_KEY" => value), db_environment: marker)
+            }.to raise_error(PlatformMode::ConfigurationError, /REWARD_QR_HMAC_KEY/)
+          end
+        end
+        expect {
+          described_class.verify!(env: valid_preview_env.except("REWARD_QR_HMAC_KEY"), db_environment: "preview")
+        }.to raise_error(PlatformMode::ConfigurationError, /Missing required REWARD_QR_HMAC_KEY/)
       end
     end
 
@@ -259,6 +275,23 @@ RSpec.describe PlatformMode do
 
       expect(status.success?).to be(false)
       expect(combined).to match(/PLATFORM_MODE=production requires OTP_DELIVERY_MODE=sms/)
+    end
+
+    it "aborts startup in preview when REWARD_QR_HMAC_KEY is unset" do
+      stdout, stderr, status = run_rails_boot(
+        "PLATFORM_MODE" => "preview",
+        "OTP_DELIVERY_MODE" => "sandbox",
+        "EMAIL_DELIVERY_MODE" => "sandbox",
+        "EMAIL_SANDBOX_TO" => "admin@shimizu-technology.com",
+        "ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY" => "spec-primary-key-32-chars-minimum",
+        "ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY" => "spec-deterministic-key-32-chars!!",
+        "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT" => "spec-derivation-salt-32-chars-ok!",
+        "REWARD_QR_HMAC_KEY" => nil
+      )
+      combined = "#{stdout}\n#{stderr}"
+
+      expect(status.success?).to be(false)
+      expect(combined).to match(/Missing required REWARD_QR_HMAC_KEY/)
     end
   end
 end

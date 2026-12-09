@@ -1,5 +1,6 @@
 require_relative "boot"
 require_relative "solid_queue_settings"
+require_relative "../lib/middleware/reward_short_link"
 
 require "rails"
 # Pick the frameworks you want:
@@ -27,7 +28,7 @@ module Api
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.
-    config.autoload_lib(ignore: %w[assets tasks])
+    config.autoload_lib(ignore: %w[assets tasks middleware])
 
     # Configuration for the application, engines, and railties goes here.
     #
@@ -41,6 +42,9 @@ module Api
     # Middleware like session, flash, cookies can be added back manually.
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
+    # GET /s/{code} (Rewards QR short link) answers before Rails::Rack::Logger, so the QR token never
+    # appears in the request log. See lib/middleware/reward_short_link.rb.
+    config.middleware.insert_before Rails::Rack::Logger, RewardShortLink
     config.active_record.schema_format = :sql
 
     # Durable Active Job backend: Solid Queue, with its tables in the primary Postgres database and

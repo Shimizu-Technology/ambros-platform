@@ -8,7 +8,8 @@ module Api
         def show
           render json: {
             consumer: serialize_consumer(current_consumer_account),
-            age_verified: current_consumer_account.age_verified?
+            age_verified: current_consumer_account.age_verified?,
+            points_balance: RewardLedgerEntry.balance_for(current_consumer_account.id)
           }
         end
 

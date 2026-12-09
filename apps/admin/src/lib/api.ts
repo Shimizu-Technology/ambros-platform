@@ -38,6 +38,10 @@ import type {
   AdminJobPostingsResponse,
   AdminMediaAssetsResponse,
   AdminMeResponse,
+  AdminRewardQrBatch,
+  AdminRewardQrBatchCreateResponse,
+  AdminRewardQrBatchesResponse,
+  AdminRewardQrBatchInput,
   AdminSiteSettings,
   AdminSiteSettingsUpdateInput,
   AuditLogsResponse,
@@ -207,6 +211,11 @@ export interface AdminApiClient {
     documentId: number,
     fallbackFilename?: string,
   ) => Promise<AdminDownloadedDocumentBlob>;
+  listRewardQrBatches: () => Promise<AdminRewardQrBatchesResponse>;
+  createRewardQrBatch: (
+    payload: AdminRewardQrBatchInput,
+  ) => Promise<AdminRewardQrBatchCreateResponse>;
+  voidRewardQrBatch: (id: number) => Promise<{ reward_qr_batch: AdminRewardQrBatch }>;
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -623,6 +632,18 @@ export function createAdminApiClient(
       requestBlob(
         `/api/v1/admin/job_applications/${applicationId}/documents/${documentId}/download?mode=stream`,
         fallbackFilename,
+      ),
+    listRewardQrBatches: () =>
+      request<AdminRewardQrBatchesResponse>("/api/v1/admin/reward_qr_batches"),
+    createRewardQrBatch: (payload) =>
+      request<AdminRewardQrBatchCreateResponse>("/api/v1/admin/reward_qr_batches", {
+        method: "POST",
+        body: JSON.stringify({ reward_qr_batch: payload }),
+      }),
+    voidRewardQrBatch: (id) =>
+      request<{ reward_qr_batch: AdminRewardQrBatch }>(
+        `/api/v1/admin/reward_qr_batches/${id}/void`,
+        { method: "POST" },
       ),
   };
 }

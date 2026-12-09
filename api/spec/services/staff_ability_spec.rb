@@ -133,6 +133,27 @@ RSpec.describe StaffAbility do
     expect(hq_ops.fulfill_redemptions?(pickup_store_id: store_b.id)).to be(true)
   end
 
+  it "limits Rewards QR batches to super_admin and marketing" do
+    { "super_admin" => true, "marketing" => true }.each do |role, allowed|
+      ability = described_class.new(build_user_with_role(role: role))
+      expect(ability.manage_reward_qr_batches?).to be(allowed)
+      expect(ability.permitted_sections).to include("rewards_qr")
+    end
+
+    [
+      build_user_with_role(role: "hr_manager"),
+      build_user_with_role(role: "hr_manager", branch: guam),
+      build_user_with_role(role: "branch_manager", branch: guam),
+      build_user_with_role(role: "rewards_ops"),
+      build_user_with_role(role: "rewards_ops", pickup_store: store_a),
+      build_user_with_role(role: "marketing", deactivated: true)
+    ].each do |user|
+      ability = described_class.new(user)
+      expect(ability.manage_reward_qr_batches?).to be(false)
+      expect(ability.permitted_sections).not_to include("rewards_qr")
+    end
+  end
+
   it "denies all permissions for deactivated staff" do
     ability = described_class.new(build_user_with_role(role: "super_admin", deactivated: true))
     expect(ability.manage_staff?).to be(false)

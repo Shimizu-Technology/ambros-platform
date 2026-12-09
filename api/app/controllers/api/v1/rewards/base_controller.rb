@@ -10,6 +10,10 @@ module Api
           render json: error.as_json, status: error.status
         end
 
+        rescue_from RewardClaimError do |error|
+          render json: error.as_json, status: error.status
+        end
+
         private
 
         attr_reader :current_consumer_account, :current_consumer_session

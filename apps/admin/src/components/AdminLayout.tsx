@@ -14,6 +14,7 @@ import {
   Menu,
   Package,
   PhoneCall,
+  QrCode,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -46,6 +47,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { id: "careers", label: "Careers", icon: Briefcase },
   { id: "applications", label: "Applications", icon: FileText },
   { id: "promotions", label: "Promotions", icon: Megaphone },
+  { id: "rewards_qr", label: "QR Batches", icon: QrCode },
   { id: "rewards_pickup", label: "Rewards Pickup", icon: Gift },
 ];
 

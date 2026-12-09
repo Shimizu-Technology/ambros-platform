@@ -12,6 +12,8 @@ namespace :preview do
          "inquiries=#{result[:purged_inquiries_count]} " \
          "consumer_accounts=#{result[:purged_consumer_accounts_count]} " \
          "consumer_otp_challenges=#{result[:purged_consumer_otp_challenges_count]} " \
+         "reward_ledger_entries=#{result[:purged_reward_ledger_entries_count]} " \
+         "reward_qr_codes_reset=#{result[:reset_reward_qr_codes_count]} " \
          "purge_all=#{result[:purge_all]}"
   end
 end

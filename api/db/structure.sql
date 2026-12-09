@@ -43,6 +43,50 @@ $$;
 
 
 --
+-- Name: enforce_reward_qr_batch_brand_not_tobacco(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.enforce_reward_qr_batch_brand_not_tobacco() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  category_id bigint;
+  category_slug text;
+  corporate_only boolean;
+BEGIN
+  -- Lock the brand row FOR SHARE and its category row FOR KEY SHARE until this transaction
+  -- ends. A concurrent brand move (row lock on the brand) or a category slug change (a slug
+  -- UPDATE takes FOR UPDATE because slug has a unique index) either waits and then sees this
+  -- batch, or commits first and this read returns its new values. FOR KEY SHARE on the
+  -- category lets ordinary category edits (name, sort order: FOR NO KEY UPDATE) through, so
+  -- a loader that updates brand_categories before brands can't deadlock with this insert.
+  -- The two rows are read separately on purpose: a single locking JOIN re-checked after a
+  -- concurrent brand update can return no row at all (the join no longer matches).
+  -- Every function here pins search_path and names public.<table>, so a session's temp
+  -- table can't shadow the table a guard reads.
+  SELECT brand_category_id, is_tobacco_corporate_only
+    INTO category_id, corporate_only
+    FROM public.brands
+   WHERE id = NEW.brand_id
+     FOR SHARE;
+  IF NOT FOUND THEN
+    RETURN NEW; -- the brand_id foreign key reports a missing brand
+  END IF;
+
+  SELECT slug INTO category_slug FROM public.brand_categories WHERE id = category_id FOR KEY SHARE;
+
+  IF category_slug IS NULL OR category_slug = 'tobacco' OR corporate_only IS NOT FALSE THEN
+    RAISE EXCEPTION 'reward_qr_batches cannot reference a tobacco brand'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: prevent_audit_logs_mutation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -102,6 +146,131 @@ BEGIN
     RAISE EXCEPTION 'platform_runtime_markers cannot be truncated when protected environment marker exists';
   END IF;
   RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: prevent_reward_qr_brand_tobacco_reclassification(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_reward_qr_brand_tobacco_reclassification() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  category_slug text;
+BEGIN
+  -- FOR KEY SHARE on the target category conflicts with a concurrent slug change of that
+  -- category (FOR UPDATE), so this move and a rename to tobacco
+  -- (prevent_reward_qr_category_tobacco_reclassification) are serialized: whichever commits
+  -- second sees the other's change and is refused. Non-slug category edits don't block.
+  SELECT slug INTO category_slug FROM public.brand_categories WHERE id = NEW.brand_category_id FOR KEY SHARE;
+
+  IF (category_slug = 'tobacco' OR NEW.is_tobacco_corporate_only IS TRUE)
+     AND EXISTS (SELECT 1 FROM public.reward_qr_batches WHERE brand_id = NEW.id) THEN
+    RAISE EXCEPTION 'brand % is referenced by reward_qr_batches and cannot be reclassified as tobacco', NEW.id
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: prevent_reward_qr_category_tobacco_reclassification(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_reward_qr_category_tobacco_reclassification() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF NEW.slug = 'tobacco' AND OLD.slug IS DISTINCT FROM 'tobacco' AND EXISTS (
+    SELECT 1 FROM public.reward_qr_batches AS batch
+    JOIN public.brands AS brand ON brand.id = batch.brand_id
+    WHERE brand.brand_category_id = NEW.id
+  ) THEN
+    RAISE EXCEPTION 'brand category % holds brands referenced by reward_qr_batches and cannot become tobacco', NEW.id
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: protect_reward_ledger_entries(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.protect_reward_ledger_entries() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  marker_env text;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    RAISE EXCEPTION 'reward_ledger_entries is append-only; UPDATE operations are forbidden';
+  END IF;
+
+  SELECT platform_environment INTO marker_env FROM public.platform_runtime_markers LIMIT 1;
+
+  IF current_setting('ambros.reward_ledger_purge', true) = 'on'
+     AND marker_env IN ('preview', 'development', 'test') THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NULL;
+  END IF;
+
+  RAISE EXCEPTION 'reward_ledger_entries is append-only; % operations are forbidden (platform_environment=%)',
+    TG_OP, COALESCE(marker_env, 'unset');
+END;
+$$;
+
+
+--
+-- Name: protect_reward_qr_code_claims(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.protect_reward_qr_code_claims() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  marker_env text;
+BEGIN
+  IF NEW.code_hmac_hash IS DISTINCT FROM OLD.code_hmac_hash
+     OR NEW.reward_qr_batch_id IS DISTINCT FROM OLD.reward_qr_batch_id
+     OR NEW.serial IS DISTINCT FROM OLD.serial THEN
+    RAISE EXCEPTION 'reward_qr_codes identity columns are immutable'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF OLD.claimed_at IS NULL
+     OR (NEW.claimed_at IS NOT DISTINCT FROM OLD.claimed_at
+         AND NEW.claimed_by_consumer_id IS NOT DISTINCT FROM OLD.claimed_by_consumer_id) THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.claimed_at IS NULL AND NEW.claimed_by_consumer_id IS NULL THEN
+    SELECT platform_environment INTO marker_env FROM public.platform_runtime_markers LIMIT 1;
+    IF current_setting('ambros.reward_ledger_purge', true) = 'on'
+       AND marker_env IN ('preview', 'development', 'test') THEN
+      RETURN NEW;
+    END IF;
+  ELSIF NEW.claimed_at IS NOT DISTINCT FROM OLD.claimed_at
+        AND NEW.claimed_by_consumer_id IS NULL
+        AND OLD.claimed_by_consumer_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM public.consumer_accounts WHERE id = OLD.claimed_by_consumer_id) THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'a claimed reward_qr_code cannot be unclaimed or reassigned'
+    USING ERRCODE = '23514';
 END;
 $$;
 
@@ -1201,6 +1370,127 @@ ALTER SEQUENCE public.platform_runtime_markers_id_seq OWNED BY public.platform_r
 
 
 --
+-- Name: reward_ledger_entries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reward_ledger_entries (
+    id bigint NOT NULL,
+    consumer_account_id bigint NOT NULL,
+    entry_kind character varying NOT NULL,
+    delta_points integer NOT NULL,
+    idempotency_key character varying NOT NULL,
+    reward_qr_code_id bigint,
+    reason character varying NOT NULL,
+    created_at timestamp(6) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT reward_ledger_entries_nonzero_delta CHECK ((delta_points <> 0)),
+    CONSTRAINT reward_ledger_entries_qr_claim_shape CHECK ((((entry_kind)::text <> 'qr_claim'::text) OR ((reward_qr_code_id IS NOT NULL) AND (delta_points > 0)))),
+    CONSTRAINT reward_ledger_entries_valid_kind CHECK (((entry_kind)::text = 'qr_claim'::text))
+);
+
+
+--
+-- Name: reward_ledger_entries_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.reward_ledger_entries_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: reward_ledger_entries_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.reward_ledger_entries_id_seq OWNED BY public.reward_ledger_entries.id;
+
+
+--
+-- Name: reward_qr_batches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reward_qr_batches (
+    id bigint NOT NULL,
+    public_reference character varying NOT NULL,
+    label character varying NOT NULL,
+    brand_id bigint NOT NULL,
+    points_value integer NOT NULL,
+    codes_count integer NOT NULL,
+    expires_at timestamp(6) without time zone NOT NULL,
+    pdf_generated_at timestamp(6) without time zone NOT NULL,
+    voided_at timestamp(6) without time zone,
+    created_by_staff_user_id bigint,
+    voided_by_staff_user_id bigint,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT reward_qr_batches_codes_count_range CHECK (((codes_count >= 1) AND (codes_count <= 500))),
+    CONSTRAINT reward_qr_batches_expires_after_creation CHECK ((expires_at > created_at)),
+    CONSTRAINT reward_qr_batches_label_length CHECK (((char_length((label)::text) >= 1) AND (char_length((label)::text) <= 120))),
+    CONSTRAINT reward_qr_batches_points_value_range CHECK (((points_value >= 1) AND (points_value <= 1000)))
+);
+
+
+--
+-- Name: reward_qr_batches_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.reward_qr_batches_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: reward_qr_batches_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.reward_qr_batches_id_seq OWNED BY public.reward_qr_batches.id;
+
+
+--
+-- Name: reward_qr_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reward_qr_codes (
+    id bigint NOT NULL,
+    reward_qr_batch_id bigint NOT NULL,
+    serial integer NOT NULL,
+    code_hmac_hash character varying NOT NULL,
+    claimed_by_consumer_id bigint,
+    claimed_at timestamp(6) without time zone,
+    voided_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT reward_qr_codes_claimer_requires_claimed_at CHECK (((claimed_by_consumer_id IS NULL) OR (claimed_at IS NOT NULL))),
+    CONSTRAINT reward_qr_codes_hmac_hash_only CHECK (((code_hmac_hash)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT reward_qr_codes_positive_serial CHECK ((serial >= 1))
+);
+
+
+--
+-- Name: reward_qr_codes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.reward_qr_codes_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: reward_qr_codes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.reward_qr_codes_id_seq OWNED BY public.reward_qr_codes.id;
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2003,6 +2293,27 @@ ALTER TABLE ONLY public.platform_runtime_markers ALTER COLUMN id SET DEFAULT nex
 
 
 --
+-- Name: reward_ledger_entries id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_ledger_entries ALTER COLUMN id SET DEFAULT nextval('public.reward_ledger_entries_id_seq'::regclass);
+
+
+--
+-- Name: reward_qr_batches id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_qr_batches ALTER COLUMN id SET DEFAULT nextval('public.reward_qr_batches_id_seq'::regclass);
+
+
+--
+-- Name: reward_qr_codes id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_qr_codes ALTER COLUMN id SET DEFAULT nextval('public.reward_qr_codes_id_seq'::regclass);
+
+
+--
 -- Name: service_markets id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2335,6 +2646,30 @@ ALTER TABLE ONLY public.pickup_stores
 
 ALTER TABLE ONLY public.platform_runtime_markers
     ADD CONSTRAINT platform_runtime_markers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reward_ledger_entries reward_ledger_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_ledger_entries
+    ADD CONSTRAINT reward_ledger_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reward_qr_batches reward_qr_batches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_qr_batches
+    ADD CONSTRAINT reward_qr_batches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reward_qr_codes reward_qr_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_qr_codes
+    ADD CONSTRAINT reward_qr_codes_pkey PRIMARY KEY (id);
 
 
 --
@@ -3105,6 +3440,83 @@ CREATE UNIQUE INDEX index_platform_runtime_markers_on_singleton_guard ON public.
 
 
 --
+-- Name: index_reward_ledger_entries_on_consumer_account_id_and_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_ledger_entries_on_consumer_account_id_and_id ON public.reward_ledger_entries USING btree (consumer_account_id, id);
+
+
+--
+-- Name: index_reward_ledger_entries_on_idempotency_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_ledger_entries_on_idempotency_key ON public.reward_ledger_entries USING btree (idempotency_key);
+
+
+--
+-- Name: index_reward_ledger_entries_one_per_qr_code; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_ledger_entries_one_per_qr_code ON public.reward_ledger_entries USING btree (reward_qr_code_id) WHERE (reward_qr_code_id IS NOT NULL);
+
+
+--
+-- Name: index_reward_qr_batches_on_brand_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_batches_on_brand_id ON public.reward_qr_batches USING btree (brand_id);
+
+
+--
+-- Name: index_reward_qr_batches_on_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_batches_on_created_at ON public.reward_qr_batches USING btree (created_at);
+
+
+--
+-- Name: index_reward_qr_batches_on_created_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_batches_on_created_by_staff_user_id ON public.reward_qr_batches USING btree (created_by_staff_user_id);
+
+
+--
+-- Name: index_reward_qr_batches_on_public_reference; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_qr_batches_on_public_reference ON public.reward_qr_batches USING btree (public_reference);
+
+
+--
+-- Name: index_reward_qr_batches_on_voided_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_batches_on_voided_by_staff_user_id ON public.reward_qr_batches USING btree (voided_by_staff_user_id);
+
+
+--
+-- Name: index_reward_qr_codes_on_claimed_by_consumer_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_codes_on_claimed_by_consumer_id ON public.reward_qr_codes USING btree (claimed_by_consumer_id);
+
+
+--
+-- Name: index_reward_qr_codes_on_code_hmac_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_qr_codes_on_code_hmac_hash ON public.reward_qr_codes USING btree (code_hmac_hash);
+
+
+--
+-- Name: index_reward_qr_codes_on_reward_qr_batch_id_and_serial; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_qr_codes_on_reward_qr_batch_id_and_serial ON public.reward_qr_codes USING btree (reward_qr_batch_id, serial);
+
+
+--
 -- Name: index_service_markets_on_branch_active_sort; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3476,6 +3888,13 @@ CREATE TRIGGER enforce_brand_category_compliance BEFORE INSERT OR UPDATE ON publ
 
 
 --
+-- Name: reward_qr_batches enforce_reward_qr_batch_brand_not_tobacco; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER enforce_reward_qr_batch_brand_not_tobacco BEFORE INSERT OR UPDATE OF brand_id ON public.reward_qr_batches FOR EACH ROW EXECUTE FUNCTION public.enforce_reward_qr_batch_brand_not_tobacco();
+
+
+--
 -- Name: platform_runtime_markers platform_runtime_markers_immutable_env_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3494,6 +3913,41 @@ CREATE TRIGGER platform_runtime_markers_no_delete_trigger BEFORE DELETE ON publi
 --
 
 CREATE TRIGGER platform_runtime_markers_no_truncate_trigger BEFORE TRUNCATE ON public.platform_runtime_markers FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_protected_platform_marker_truncate();
+
+
+--
+-- Name: brands prevent_reward_qr_brand_tobacco_reclassification; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER prevent_reward_qr_brand_tobacco_reclassification BEFORE UPDATE OF brand_category_id, is_tobacco_corporate_only ON public.brands FOR EACH ROW EXECUTE FUNCTION public.prevent_reward_qr_brand_tobacco_reclassification();
+
+
+--
+-- Name: brand_categories prevent_reward_qr_category_tobacco_reclassification; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER prevent_reward_qr_category_tobacco_reclassification BEFORE UPDATE OF slug ON public.brand_categories FOR EACH ROW EXECUTE FUNCTION public.prevent_reward_qr_category_tobacco_reclassification();
+
+
+--
+-- Name: reward_qr_codes protect_reward_qr_code_claims; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER protect_reward_qr_code_claims BEFORE UPDATE ON public.reward_qr_codes FOR EACH ROW EXECUTE FUNCTION public.protect_reward_qr_code_claims();
+
+
+--
+-- Name: reward_ledger_entries reward_ledger_entries_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reward_ledger_entries_append_only BEFORE DELETE OR UPDATE ON public.reward_ledger_entries FOR EACH ROW EXECUTE FUNCTION public.protect_reward_ledger_entries();
+
+
+--
+-- Name: reward_ledger_entries reward_ledger_entries_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reward_ledger_entries_no_truncate BEFORE TRUNCATE ON public.reward_ledger_entries FOR EACH STATEMENT EXECUTE FUNCTION public.protect_reward_ledger_entries();
 
 
 --
@@ -3521,6 +3975,22 @@ ALTER TABLE ONLY public.consumer_otp_challenges
 
 
 --
+-- Name: reward_qr_codes fk_rails_11d34c8315; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_qr_codes
+    ADD CONSTRAINT fk_rails_11d34c8315 FOREIGN KEY (claimed_by_consumer_id) REFERENCES public.consumer_accounts(id) ON DELETE SET NULL;
+
+
+--
+-- Name: reward_ledger_entries fk_rails_25cfd455d8; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_ledger_entries
+    ADD CONSTRAINT fk_rails_25cfd455d8 FOREIGN KEY (consumer_account_id) REFERENCES public.consumer_accounts(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: pending_uploads fk_rails_2b9e6eedc7; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3542,6 +4012,14 @@ ALTER TABLE ONLY public.curated_events
 
 ALTER TABLE ONLY public.solid_queue_recurring_executions
     ADD CONSTRAINT fk_rails_318a5533ed FOREIGN KEY (job_id) REFERENCES public.solid_queue_jobs(id) ON DELETE CASCADE;
+
+
+--
+-- Name: reward_qr_batches fk_rails_35ad48162e; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_qr_batches
+    ADD CONSTRAINT fk_rails_35ad48162e FOREIGN KEY (voided_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
 
 
 --
@@ -3721,11 +4199,27 @@ ALTER TABLE ONLY public.consumer_refresh_tokens
 
 
 --
+-- Name: reward_ledger_entries fk_rails_a33535550c; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_ledger_entries
+    ADD CONSTRAINT fk_rails_a33535550c FOREIGN KEY (reward_qr_code_id) REFERENCES public.reward_qr_codes(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: history_milestones fk_rails_a3eea501de; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.history_milestones
     ADD CONSTRAINT fk_rails_a3eea501de FOREIGN KEY (photo_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: reward_qr_batches fk_rails_a6705e2cf1; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_qr_batches
+    ADD CONSTRAINT fk_rails_a6705e2cf1 FOREIGN KEY (created_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
 
 
 --
@@ -3785,6 +4279,14 @@ ALTER TABLE ONLY public.solid_queue_scheduled_executions
 
 
 --
+-- Name: reward_qr_codes fk_rails_c6e5b81c0d; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_qr_codes
+    ADD CONSTRAINT fk_rails_c6e5b81c0d FOREIGN KEY (reward_qr_batch_id) REFERENCES public.reward_qr_batches(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: branches fk_rails_c91a95936d; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3830,6 +4332,14 @@ ALTER TABLE ONLY public.brands
 
 ALTER TABLE ONLY public.curated_events
     ADD CONSTRAINT fk_rails_e1a22fd9d3 FOREIGN KEY (media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: reward_qr_batches fk_rails_e8cf9bd8e2; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_qr_batches
+    ADD CONSTRAINT fk_rails_e8cf9bd8e2 FOREIGN KEY (brand_id) REFERENCES public.brands(id) ON DELETE RESTRICT;
 
 
 --
@@ -3879,6 +4389,7 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261210100000'),
 ('20261210090000'),
 ('20261210080001'),
 ('20261210080000'),

@@ -4,6 +4,11 @@ class PreviewPiiPurgeJob < ApplicationJob
   queue_as :default
 
   DEFAULT_RETENTION_WINDOW = 14.days
+  # Fired inside the purge transaction after the ledger delete and before the card reset (the code
+  # rows are already locked). The concurrency spec uses it to race a claim against a full wipe.
+  LEDGER_PURGED_EVENT = "ledger_purged.preview_pii_purge".freeze
+  # Fired right after the code rows are locked, before the ledger delete.
+  CODES_LOCKED_EVENT = "codes_locked.preview_pii_purge".freeze
 
   def perform(cutoff: DEFAULT_RETENTION_WINDOW.ago, purge_all: false, env: ENV)
     verify_preview_only!(env: env)
@@ -16,6 +21,8 @@ class PreviewPiiPurgeJob < ApplicationJob
     purged_inquiries_count = 0
     purged_consumer_accounts_count = 0
     purged_consumer_otp_challenges_count = 0
+    purged_reward_ledger_entries_count = 0
+    reset_reward_qr_codes_count = 0
     storage_keys_to_delete = []
 
     ActiveRecord::Base.transaction do
@@ -66,6 +73,39 @@ class PreviewPiiPurgeJob < ApplicationJob
       old_challenges = purge_all_flag ? ConsumerOtpChallenge.all : ConsumerOtpChallenge.where("created_at < ?", effective_cutoff)
       purged_consumer_otp_challenges_count =
         ConsumerOtpChallenge.where(consumer_account_id: claimed_account_ids).delete_all + old_challenges.delete_all
+
+      # Rewards points. The ledger and code claims are append-only in the database; this
+      # transaction opens their purge window (the triggers also require the preview marker). The
+      # purged accounts' ledger entries go, and their printed demo cards are reset (both
+      # claimed_by_consumer_id and claimed_at cleared) so the same cards can be scanned again at
+      # the next demo. A full wipe resets every claimed card. Batches and codes themselves are
+      # never deleted here: the printed sheets keep working.
+      #
+      # Code rows are locked (FOR UPDATE, id order) BEFORE the ledger delete, the same row lock a
+      # claim takes. On a full wipe that is every code, so a claim by a member who joined after
+      # the account snapshot either finished first (and its ledger row and card are swept below)
+      # or waits and then claims a freshly reset card: a claim can never commit between the ledger
+      # delete and the reset and leave a ledger row for a card that reads unclaimed.
+      #
+      # The ledger delete is scoped to what this run owns: the purged accounts' entries, entries
+      # for the locked (and about to be reset) codes, and, on a full wipe, entries that reference
+      # no code. A card from a batch created after the code snapshot, claimed by a member who
+      # joined after the account snapshot, keeps both its claim and its ledger row.
+      RewardLedgerEntry.allow_purge_in_current_transaction!
+      code_scope = purge_all_flag ? RewardQrCode.all : RewardQrCode.where(claimed_by_consumer_id: claimed_account_ids)
+      locked_code_ids = code_scope.order(:id).lock("FOR UPDATE").pluck(:id)
+      ActiveSupport::Notifications.instrument(CODES_LOCKED_EVENT, locked_reward_qr_code_count: locked_code_ids.size)
+
+      ledger_scope = RewardLedgerEntry.where(consumer_account_id: claimed_account_ids)
+                                      .or(RewardLedgerEntry.where(reward_qr_code_id: locked_code_ids))
+      ledger_scope = ledger_scope.or(RewardLedgerEntry.where(reward_qr_code_id: nil)) if purge_all_flag
+      purged_reward_ledger_entries_count = ledger_scope.delete_all
+      ActiveSupport::Notifications.instrument(LEDGER_PURGED_EVENT, locked_reward_qr_code_count: locked_code_ids.size)
+
+      reset_reward_qr_codes_count =
+        RewardQrCode.where(id: locked_code_ids).where.not(claimed_at: nil)
+                    .update_all(claimed_by_consumer_id: nil, claimed_at: nil, updated_at: Time.current)
+
       purged_consumer_accounts_count = ConsumerAccount.where(id: claimed_account_ids).delete_all
     end
 
@@ -80,6 +120,8 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_inquiries_count: purged_inquiries_count,
       purged_consumer_accounts_count: purged_consumer_accounts_count,
       purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
+      purged_reward_ledger_entries_count: purged_reward_ledger_entries_count,
+      reset_reward_qr_codes_count: reset_reward_qr_codes_count,
       purge_all: purge_all_flag,
       cutoff: effective_cutoff.utc.iso8601
     }
@@ -101,6 +143,8 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_inquiries_count: purged_inquiries_count,
       purged_consumer_accounts_count: purged_consumer_accounts_count,
       purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
+      purged_reward_ledger_entries_count: purged_reward_ledger_entries_count,
+      reset_reward_qr_codes_count: reset_reward_qr_codes_count,
       purge_all: purge_all_flag
     }
     result[:failed_document_keys] = failed_document_keys if failed_document_keys.any?
