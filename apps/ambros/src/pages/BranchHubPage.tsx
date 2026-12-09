@@ -388,12 +388,12 @@ export function BranchHubPage({
                   />
                 )}
                 <span
-                  className="ambros-display rounded-full px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.16em] text-ink"
-                  style={{ backgroundColor: "var(--ambros-crimson)" }}
+                  className="ambros-display rounded-full px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.16em] text-white"
+                  style={{ backgroundColor: "var(--red-ink)" }}
                 >
                   {branch.territory_code}
                 </span>
-                <span className="ambros-display text-[13px] font-semibold uppercase tracking-[0.16em] text-[#b5b1a8]">
+                <span className="ambros-display text-[13px] font-semibold uppercase tracking-[0.16em] text-ink-2">
                   {branch.timezone}
                 </span>
               </div>
@@ -412,7 +412,7 @@ export function BranchHubPage({
               data-testid="branch-live-clock"
               className="shrink-0 rounded-[10px] border border-line bg-mat px-5 py-4 text-left"
             >
-              <p className="ambros-display m-0 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.16em] text-[#b5b1a8]">
+              <p className="ambros-display m-0 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.16em] text-ink-2">
                 <Clock
                   className="h-3.5 w-3.5"
                   style={{ color: "var(--red-ink)" }}
@@ -471,7 +471,7 @@ export function BranchHubPage({
                       />
                       <span>{item.title}</span>
                     </p>
-                    <p className="m-0 text-[15px] leading-[1.55] text-[#2a2927]">{item.body}</p>
+                    <p className="m-0 text-[15px] leading-[1.55] text-ink">{item.body}</p>
                   </div>
                 ))}
               </div>
@@ -488,7 +488,7 @@ export function BranchHubPage({
               <h3 className="ambros-display m-0 text-[15px] font-bold uppercase tracking-[0.12em] text-ink">
                 Location &amp; Local Desk
               </h3>
-              <dl className="m-0 space-y-3 text-[14.5px] text-[#2a2927]">
+              <dl className="m-0 space-y-3 text-[14.5px] text-ink">
                 {branch.address && (
                   <div className="flex items-start gap-2.5">
                     <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-ink-2" aria-hidden="true" />

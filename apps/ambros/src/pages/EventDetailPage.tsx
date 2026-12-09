@@ -180,7 +180,7 @@ export function EventDetailPage({
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             {event.age_gate_21 ? (
-              <span className="ambros-display inline-flex items-center gap-1.5 rounded-[2px] bg-red px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
+              <span className="ambros-display inline-flex items-center gap-1.5 rounded-full bg-red-ink px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{siteSettings.responsible_drinking_notice}</span>
               </span>
@@ -219,7 +219,7 @@ export function EventDetailPage({
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
           <div className="space-y-6">
             {event.media?.url ? (
-              <div className="overflow-hidden rounded-[10px] border border-ink/15 bg-ink">
+              <div className="overflow-hidden rounded-[2px] border border-line bg-paper-2">
                 <img
                   src={event.media.url}
                   alt={event.media.alt_text}

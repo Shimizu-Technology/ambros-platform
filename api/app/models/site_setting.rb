@@ -39,7 +39,18 @@ class SiteSetting < ApplicationRecord
 
   belongs_to :hero_then_media, class_name: "MediaAsset", optional: true
   belongs_to :hero_now_media, class_name: "MediaAsset", optional: true
-  belongs_to :hero_mosaic_target_media, class_name: "MediaAsset", optional: true
+  # Homepage-owned open-page photo slots. Each must pass MediaAsset#open_page_safe? on write
+  # (422 / seed error) and is re-checked on every public read.
+  OPEN_PAGE_MEDIA_SLOTS = {
+    hero_mosaic_target_media: "the homepage hero photo",
+    brands_door_media: "the homepage brands door photo",
+    team_media: "the homepage team photo"
+  }.freeze
+  MEDIA_INCLUDES = [ :hero_then_media, :hero_now_media, *OPEN_PAGE_MEDIA_SLOTS.keys ].freeze
+
+  OPEN_PAGE_MEDIA_SLOTS.each_key do |slot|
+    belongs_to slot, class_name: "MediaAsset", optional: true
+  end
 
   validates :singleton_guard, inclusion: { in: [ true ] }
   validates :age_gate_copy_version,
@@ -59,60 +70,67 @@ class SiteSetting < ApplicationRecord
             presence: true
 
   validate :validate_hero_media_compliance
-  validate :validate_hero_mosaic_target
+  validate :validate_open_page_media_slots
 
   def self.current
-    includes(:hero_then_media, :hero_now_media, :hero_mosaic_target_media).first || ensure_defaults!
+    includes(*MEDIA_INCLUDES).first || ensure_defaults!
   end
 
   def self.ensure_defaults!
-    existing = includes(:hero_then_media, :hero_now_media, :hero_mosaic_target_media).first
+    existing = includes(*MEDIA_INCLUDES).first
     return existing if existing
 
     create!(DEFAULT_ATTRIBUTES)
   rescue ActiveRecord::RecordNotUnique
-    includes(:hero_then_media, :hero_now_media, :hero_mosaic_target_media).first!
+    includes(*MEDIA_INCLUDES).first!
   end
 
   # Public mosaic payload. Every tile and the target photo are re-checked against the
   # MediaAsset mosaic invariant at read time, so a photo flagged after it was added
   # (alcohol/tobacco, supplier clearance, minors, or a non-open scope) drops out immediately.
+  # `target: null` means "no photo": the homepage then renders the empty hero frame. It
+  # never falls back to a built-in photo, so a flagged target cannot come back.
   def public_hero_mosaic(mode: PlatformMode.current)
-    target = hero_mosaic_target_media
-    target_payload =
-      if target&.mosaic_safe?(mode: mode)
-        target.public_payload(mode: mode, for_open_corporate: true)
-      end
-
     tiles = HeroMosaicTile.public_tiles(mode: mode).filter_map do |tile|
-      payload = tile.media_asset.public_payload(mode: mode, for_open_corporate: true)
-      next if payload.nil? || payload[:url].blank?
+      payload = tile.media_asset.open_page_payload(mode: mode)
+      next if payload.nil?
 
       payload.slice(:id, :object_key, :url, :alt_text).merge(focal_point: tile.focal_point)
     end
 
-    { target: target_payload, tiles: tiles }
+    { target: public_open_page_media(:hero_mosaic_target_media, mode: mode), tiles: tiles }
+  end
+
+  def public_open_page_media(slot, mode: PlatformMode.current)
+    raise ArgumentError, "unknown open-page slot #{slot}" unless OPEN_PAGE_MEDIA_SLOTS.key?(slot)
+
+    public_send(slot)&.open_page_payload(mode: mode)
   end
 
   private
 
-  def validate_hero_mosaic_target
-    return if hero_mosaic_target_media_id.nil?
+  def validate_open_page_media_slots
+    OPEN_PAGE_MEDIA_SLOTS.each do |slot, label|
+      next if public_send("#{slot}_id").nil?
 
-    if hero_mosaic_target_media.nil?
-      errors.add(:hero_mosaic_target_media, "must reference an existing media asset")
-      return
-    end
+      asset = public_send(slot)
+      if asset.nil?
+        errors.add(slot, "must reference an existing media asset")
+        next
+      end
+      # Only re-check a slot that is being changed, so an unrelated save never fails because
+      # an already-attached photo was flagged later (the read-time filter hides it instead).
+      next unless new_record? || will_save_change_to_attribute?("#{slot}_id")
 
-    hero_mosaic_target_media.mosaic_refusal_reasons.each do |reason|
-      errors.add(:hero_mosaic_target_media, "#{reason} on the open homepage mosaic")
-    end
-
-    unless hero_mosaic_target_media.serveable_in_current_mode?
-      errors.add(
-        :hero_mosaic_target_media,
-        "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
-      )
+      asset.open_page_refusal_reasons.each do |reason|
+        errors.add(slot, "#{reason} on #{label} (open homepage)")
+      end
+      unless asset.serveable_in_current_mode?
+        errors.add(
+          slot,
+          "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
+        )
+      end
     end
   end
 

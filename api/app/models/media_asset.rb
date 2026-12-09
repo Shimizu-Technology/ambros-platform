@@ -1,6 +1,17 @@
 require "uri"
 
 class MediaAsset < ApplicationRecord
+  # Changing what an open page may show (flags, scope, license, URL) re-runs the static
+  # build, so the prerendered hero never keeps a photo that was flagged after the build.
+  REBUILD_ATTRIBUTES = %w[
+    depicts_alcohol_or_tobacco
+    needs_supplier_clearance
+    shows_minors
+    usage_scope
+    license_status
+    public_url
+    object_key
+  ].freeze
   LICENSE_STATUSES = %w[placeholder needs_rights licensed ambros_official].freeze
   UNSERVEABLE_PRODUCTION_LICENSE_STATUSES = %w[placeholder needs_rights].freeze
   USAGE_SCOPES = %w[open_corporate gated_alcohol archival_corporate current_guam].freeze
@@ -22,6 +33,8 @@ class MediaAsset < ApplicationRecord
   validate :refuse_alcohol_or_tobacco_in_open_corporate
   validate :refuse_invalidating_attached_open_hero_slots, on: :update
 
+  after_commit :trigger_open_page_rebuild, on: %i[create update destroy]
+
   scope :open_corporate_eligible, lambda { |mode: PlatformMode.current|
     relation = where(usage_scope: OPEN_CORPORATE_HERO_SCOPES, depicts_alcohol_or_tobacco: false)
     if mode.to_s == "production"
@@ -32,13 +45,18 @@ class MediaAsset < ApplicationRecord
     relation
   }
 
-  # Open-safe mosaic invariant (p1.13). This is the ONE definition every path uses:
-  # HeroMosaicTile and SiteSetting validations (admin writes + seed loader) and the
-  # public read-time filter. A mosaic photo must be an open/archival corporate scope and
-  # must never depict alcohol or tobacco, need supplier clearance, or show minors.
-  MOSAIC_REFUSAL_FLAGS = %w[depicts_alcohol_or_tobacco needs_supplier_clearance shows_minors].freeze
+  # Open-page safety rule (p1.13). This is the ONE definition every open-page photo slot
+  # the homepage owns uses: the mosaic tiles, the hero target photo, the brands-door and
+  # team photos, and the company crests on the road and companies row. It backs the
+  # HeroMosaicTile / SiteSetting validations (admin writes 422, seed loader errors), the
+  # public read-time filter (`open_page_payload`), the build-time prerender (it only ever
+  # sees what the public endpoint returns) and the production promoter. A photo must be an
+  # open/archival corporate scope and must never depict alcohol or tobacco, need supplier
+  # clearance, or show minors; production additionally needs a cleared license.
+  OPEN_PAGE_REFUSAL_FLAGS = %w[depicts_alcohol_or_tobacco needs_supplier_clearance shows_minors].freeze
+  MOSAIC_REFUSAL_FLAGS = OPEN_PAGE_REFUSAL_FLAGS
 
-  scope :mosaic_safe, lambda { |mode: PlatformMode.current|
+  scope :open_page_safe, lambda { |mode: PlatformMode.current|
     relation = where(
       usage_scope: OPEN_CORPORATE_HERO_SCOPES,
       depicts_alcohol_or_tobacco: false,
@@ -48,8 +66,9 @@ class MediaAsset < ApplicationRecord
     relation = relation.where.not(license_status: UNSERVEABLE_PRODUCTION_LICENSE_STATUSES) if mode.to_s == "production"
     relation
   }
+  scope :mosaic_safe, ->(mode: PlatformMode.current) { open_page_safe(mode: mode) }
 
-  def mosaic_refusal_reasons
+  def open_page_refusal_reasons
     reasons = []
     unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
       reasons << "must use open_corporate or archival_corporate usage_scope"
@@ -60,12 +79,26 @@ class MediaAsset < ApplicationRecord
     reasons
   end
 
-  def mosaic_safe?(mode: PlatformMode.current)
-    mosaic_refusal_reasons.empty? && serveable_in_current_mode?(mode: mode)
+  alias_method :mosaic_refusal_reasons, :open_page_refusal_reasons
+
+  def open_page_safe?(mode: PlatformMode.current)
+    open_page_refusal_reasons.empty? && serveable_in_current_mode?(mode: mode)
+  end
+  alias_method :mosaic_safe?, :open_page_safe?
+
+  # Strict payload for the homepage-owned open slots (see the rule above).
+  def open_page_payload(mode: PlatformMode.current)
+    return nil unless open_page_safe?(mode: mode)
+
+    payload = public_payload(mode: mode, for_open_corporate: true)
+    payload if payload && payload[:url].to_s.start_with?("https://")
   end
 
+  # Every other open-corporate slot (milestones, community, events, open brand logos,
+  # then/now). Minors never show on an open page; supplier-clearance photos stay visible
+  # in preview only, as items on the pre-production sign-off list (spec §2 item 6).
   def open_corporate_hero_eligible?
-    OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope) && !depicts_alcohol_or_tobacco?
+    OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope) && !depicts_alcohol_or_tobacco? && !shows_minors?
   end
 
   def serveable_in_current_mode?(mode: PlatformMode.current)
@@ -102,6 +135,13 @@ class MediaAsset < ApplicationRecord
   end
 
   private
+
+  def trigger_open_page_rebuild
+    changed = saved_changes.keys & REBUILD_ATTRIBUTES
+    return if changed.empty? && !destroyed? && !previously_new_record?
+
+    NetlifyRebuildHookService.trigger_debounced(reason: "MediaAsset")
+  end
 
   def normalize_fields
     self.object_key = object_key.to_s.strip

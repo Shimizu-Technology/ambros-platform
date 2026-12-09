@@ -12,7 +12,7 @@ const PIXEL = Buffer.from(
   "base64",
 );
 
-function siteSettings(tiles: number) {
+function siteSettings(tiles: number, target: "safe" | "none" = "safe") {
   return {
     age_gate_copy_version: 1,
     hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
@@ -23,14 +23,17 @@ function siteSettings(tiles: number) {
     hero_then_media: null,
     hero_now_media: null,
     hero_mosaic: {
-      target: {
-        id: 1,
-        object_key: "poc-v1/ambros-archive/ambros-front.jpg",
-        url: `${MEDIA}/poc-v1/ambros-archive/ambros-front.jpg`,
-        alt_text: "Synthetic Harmon headquarters photo",
-        license_status: "licensed",
-        usage_scope: "open_corporate",
-      },
+      target:
+        target === "none"
+          ? null
+          : {
+              id: 1,
+              object_key: "poc-v1/ambros-archive/ambros-front.jpg",
+              url: `${MEDIA}/poc-v1/ambros-archive/ambros-front.jpg`,
+              alt_text: "Synthetic Harmon headquarters photo",
+              license_status: "licensed",
+              usage_scope: "open_corporate",
+            },
       tiles: Array.from({ length: tiles }, (_, i) => ({
         id: 100 + i,
         object_key: `poc-v1/ambros-mosaic/synthetic-${i}.jpg`,
@@ -48,11 +51,11 @@ function siteSettings(tiles: number) {
   };
 }
 
-async function installRoutes(page: Page, tiles = 6) {
+async function installRoutes(page: Page, tiles = 6, target: "safe" | "none" = "safe") {
   await page.route("**/api/v1/public/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     const body = path.endsWith("/site_settings")
-      ? { site_settings: siteSettings(tiles) }
+      ? { site_settings: siteSettings(tiles, target) }
       : path.endsWith("/branches")
         ? { branches: [] }
         : path.endsWith("/jobs")
@@ -85,7 +88,11 @@ test.describe("Mosaic hero (p1.13)", () => {
   }) => {
     const html = await (await request.get(`${baseURL}/`)).text();
     expect(html).toMatch(/<h1[^>]*>Generations serving Micronesia\.<\/h1>/);
-    expect(html).toMatch(/<img[^>]*class="hero-photo"[^>]*src="https:\/\/[^"]+ambros-front\.jpg"/);
+    // Built from the public site-settings payload (hermetic fixture), never a hardcoded key.
+    expect(html).toContain(
+      '<img class="hero-photo" src="https://media.ambros-e2e.invalid/poc-v1/e2e/harmon.jpg"',
+    );
+    expect(html).not.toContain("ambros-front.jpg");
 
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
@@ -171,5 +178,24 @@ test.describe("Mosaic hero (p1.13)", () => {
     await page.goto("/", { waitUntil: "networkidle" });
     await expect(page.getByTestId("mosaic-hero")).toHaveAttribute("data-hero-state", "settled");
     await expect(page.getByTestId("mosaic-hero-photo")).toBeVisible();
+  });
+
+  test("a flagged target (API returns target null) shows no hero photo, even with tiles", async ({
+    page,
+  }) => {
+    await installRoutes(page, 6, "none");
+    await page.goto("/", { waitUntil: "networkidle" });
+    await expect(page.getByTestId("mosaic-hero")).toHaveAttribute("data-hero-state", "settled");
+    await expect(page.getByTestId("mosaic-hero-photo")).toHaveCount(0);
+  });
+
+  test("inner routes get a neutral app shell, never the homepage hero", async ({
+    request,
+    baseURL,
+  }) => {
+    const shell = await (await request.get(`${baseURL}/app-shell.html`)).text();
+    expect(shell).toContain('<div id="app">');
+    expect(shell).not.toContain("hero-photo");
+    expect(shell).not.toContain("Generations serving Micronesia.");
   });
 });

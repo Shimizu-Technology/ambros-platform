@@ -269,9 +269,12 @@ describe("apps/ambros flagship shell & routes", () => {
       // No mosaic data: the hero settles on the full photo (the real page).
       expect(screen.getByTestId("mosaic-hero").getAttribute("data-hero-state")).toBe("settled");
     });
-    const settledPhoto = screen.getByTestId("mosaic-hero-photo") as HTMLImageElement;
-    expect(settledPhoto.getAttribute("src")).toContain("poc-v1/ambros-archive/ambros-front.jpg");
+    // Fail closed: an unreachable API never brings back a hardcoded photo.
+    expect(screen.queryByTestId("mosaic-hero-photo")).toBeNull();
+    expect(screen.getByTestId("mosaic-hero-frame").className).toContain("hero-frame--empty");
     expect(screen.getByTestId("mosaic-hero").className).toContain("is-settled");
+    // No brands-door or team photo without an API-served (open-page safe) media slot.
+    expect(screen.getByTestId("brands-door").querySelector("img")).toBeNull();
     // Brand logos never appear on the homepage: the only marks are the four company crests.
     await waitFor(() => {
       expect(screen.getByTestId("heritage-error-state")).toBeTruthy();
@@ -1161,7 +1164,11 @@ describe("apps/ambros flagship shell & routes", () => {
     );
 
     const { unmount: unmountLoading } = render(
-      <HeritageRoadTimeline apiBaseUrl="https://api.example.test" reducedMotionOverride={false} />,
+      <HeritageRoadTimeline
+        apiBaseUrl="https://api.example.test"
+        reducedMotionOverride={false}
+        crestMedia={{}}
+      />,
     );
     expect(screen.getByTestId("heritage-loading-state")).toBeTruthy();
     expect(screen.getByText(/Loading Ambros Inc\. heritage timeline/i)).toBeTruthy();
@@ -1191,7 +1198,7 @@ describe("apps/ambros flagship shell & routes", () => {
 
     // 2. Missing API base URL -> plain-English error state (no hardcoded fallback history)
     const { unmount: unmountMissingBase } = render(
-      <HeritageRoadTimeline apiBaseUrl="" reducedMotionOverride={false} />,
+      <HeritageRoadTimeline apiBaseUrl="" reducedMotionOverride={false} crestMedia={{}} />,
     );
     await waitFor(() => {
       expect(screen.getByTestId("heritage-error-state")).toBeTruthy();
@@ -1223,7 +1230,11 @@ describe("apps/ambros flagship shell & routes", () => {
     vi.stubGlobal("fetch", fetchSpy);
 
     const { unmount: unmountRetry } = render(
-      <HeritageRoadTimeline apiBaseUrl="https://api.example.test" reducedMotionOverride={false} />,
+      <HeritageRoadTimeline
+        apiBaseUrl="https://api.example.test"
+        reducedMotionOverride={false}
+        crestMedia={{}}
+      />,
     );
 
     await waitFor(() => {
@@ -1246,7 +1257,11 @@ describe("apps/ambros flagship shell & routes", () => {
     );
 
     render(
-      <HeritageRoadTimeline apiBaseUrl="https://api.example.test" reducedMotionOverride={false} />,
+      <HeritageRoadTimeline
+        apiBaseUrl="https://api.example.test"
+        reducedMotionOverride={false}
+        crestMedia={{}}
+      />,
     );
 
     await waitFor(() => {

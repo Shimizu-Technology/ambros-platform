@@ -400,7 +400,7 @@ RSpec.describe CmsSeedBundleLoader do
       it "errors and rolls back the whole load when a tile is #{label}" do
         expect do
           described_class.load!(bundle_data: mosaic_bundle(mosaic_media("unsafe", **flags)))
-        end.to raise_error(ActiveRecord::RecordInvalid, /open homepage mosaic/)
+        end.to raise_error(ActiveRecord::RecordInvalid, /open homepage/)
 
         expect(HeroMosaicTile.count).to eq(0)
         expect(MediaAsset.where(object_key: "seed/mosaic/unsafe.jpg")).to be_empty
@@ -413,8 +413,68 @@ RSpec.describe CmsSeedBundleLoader do
 
         expect do
           described_class.load!(bundle_data: bundle)
-        end.to raise_error(ActiveRecord::RecordInvalid, /open homepage mosaic/)
+        end.to raise_error(ActiveRecord::RecordInvalid, /open homepage/)
       end
+    end
+  end
+
+  describe "hero mosaic tile ceiling (same as the admin API)" do
+    def ceiling_bundle(count)
+      media = Array.new(count) do |i|
+        {
+          "object_key" => "seed/ceiling/photo-#{i}.jpg",
+          "public_url" => "https://media.shimizu-technology.com/seed/ceiling/photo-#{i}.jpg",
+          "alt_text" => "Synthetic ceiling photo #{i}",
+          "license_status" => "licensed",
+          "usage_scope" => "archival_corporate"
+        }
+      end
+      {
+        "media_assets" => media,
+        "site_settings" => {
+          "hero_mosaic_tiles" => media.map { |m| { "media_object_key" => m["object_key"] } }
+        }
+      }
+    end
+
+    it "loads exactly #{HeroMosaicTile::MAX_TILES} tiles" do
+      result = described_class.load!(bundle_data: ceiling_bundle(HeroMosaicTile::MAX_TILES))
+      expect(result[:counts]["hero_mosaic_tiles"]).to eq(HeroMosaicTile::MAX_TILES)
+    end
+
+    it "refuses #{HeroMosaicTile::MAX_TILES + 1} tiles before deleting the saved list" do
+      described_class.load!(bundle_data: ceiling_bundle(2))
+      expect do
+        described_class.load!(bundle_data: ceiling_bundle(HeroMosaicTile::MAX_TILES + 1))
+      end.to raise_error(described_class::InvalidBundleError, /cannot exceed/)
+      expect(HeroMosaicTile.count).to eq(2)
+    end
+  end
+
+  describe "homepage open-page slots" do
+    it "loads the brands door and team photos and refuses an unsafe one" do
+      safe = {
+        "object_key" => "seed/slots/racks.jpg",
+        "public_url" => "https://media.shimizu-technology.com/seed/slots/racks.jpg",
+        "alt_text" => "Synthetic racks",
+        "license_status" => "licensed",
+        "usage_scope" => "open_corporate"
+      }
+      described_class.load!(bundle_data: {
+        "media_assets" => [ safe ],
+        "site_settings" => { "brands_door_media_object_key" => safe["object_key"], "team_media_object_key" => safe["object_key"] }
+      })
+      expect(SiteSetting.current.brands_door_media.object_key).to eq(safe["object_key"])
+      expect(SiteSetting.current.team_media.object_key).to eq(safe["object_key"])
+
+      unsafe = safe.merge("object_key" => "seed/slots/kids.jpg", "public_url" => "https://media.shimizu-technology.com/seed/slots/kids.jpg", "shows_minors" => true)
+      expect do
+        described_class.load!(bundle_data: {
+          "media_assets" => [ unsafe ],
+          "site_settings" => { "team_media_object_key" => unsafe["object_key"] }
+        })
+      end.to raise_error(ActiveRecord::RecordInvalid, /cannot show minors/)
+      expect(SiteSetting.current.team_media.object_key).to eq(safe["object_key"])
     end
   end
 

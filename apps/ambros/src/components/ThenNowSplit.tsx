@@ -163,9 +163,17 @@ export function ThenNowSplit({
     queue(event.clientX);
   };
 
+  // Drop any queued frame so it cannot overwrite the final position after the pointer ends.
+  const cancelQueued = () => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = 0;
+    pendingX.current = null;
+  };
+
   const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
     if (activePointerId.current !== event.pointerId) return;
     activePointerId.current = null;
+    cancelQueued();
     setIsDragging(false);
     setPercent(computePercentFromClientX(event.clientX));
   };
@@ -173,6 +181,7 @@ export function ThenNowSplit({
   const handlePointerCancel = (event: PointerEvent<HTMLDivElement>) => {
     if (activePointerId.current !== event.pointerId) return;
     activePointerId.current = null;
+    cancelQueued();
     setIsDragging(false);
   };
 

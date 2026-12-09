@@ -326,6 +326,10 @@ export function BrandsDirectoryPage({
   const openCategories = categories.filter((cat) => !cat.regulated_category);
   const regulatedCategories = categories.filter((cat) => cat.regulated_category);
   const regulatedBrandTotal = regulatedCategories.reduce((sum, cat) => sum + cat.brand_count, 0);
+  // Unfiltered browsing with nothing to show falls through to the empty state below.
+  const hasBrowseContent =
+    regulatedCategories.length > 0 ||
+    openCategories.some((cat) => displayedBrands.some((b) => b.category_slug === cat.slug));
 
   const renderBrandCard = (brand: PublicBrandItem) => {
     const isGatedUnverified = brand.age_gate_21 && ageGateState !== "ok";
@@ -602,7 +606,7 @@ export function BrandsDirectoryPage({
               Retry
             </button>
           </div>
-        ) : isBrowseAll ? (
+        ) : isBrowseAll && hasBrowseContent ? (
           <>
             {openCategories.map((cat) => {
               const inDivision = displayedBrands.filter((b) => b.category_slug === cat.slug);

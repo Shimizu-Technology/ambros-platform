@@ -514,7 +514,7 @@ export function GuamVillageRouteMap({
               }}
               className={`ambros-display ambros-press flex items-center justify-between gap-1.5 rounded-full border px-2.5 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors duration-150 ${
                 isActive
-                  ? "border-red bg-red text-white"
+                  ? "border-red-ink bg-red-ink text-white"
                   : "border-line bg-mat text-ink-2 hover:border-ink hover:text-ink"
               } disabled:cursor-default disabled:opacity-60`}
             >

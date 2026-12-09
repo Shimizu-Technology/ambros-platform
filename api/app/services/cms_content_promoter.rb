@@ -80,6 +80,22 @@ class CmsContentPromoter
       nil
     end
 
+    resolve_open_page_media_key = lambda do |asset, record_key:, field:|
+      return nil if asset.nil?
+      return asset.object_key if asset.open_page_safe?(mode: "production") && promoted_media_by_id.key?(asset.id)
+
+      flagged_unpromoted_media << {
+        "table" => "site_settings",
+        "record_key" => record_key,
+        "field" => field,
+        "media_object_key" => asset.object_key,
+        "license_status" => asset.license_status,
+        "needs_supplier_clearance" => asset.needs_supplier_clearance?,
+        "open_page_refusal_reasons" => asset.open_page_refusal_reasons
+      }
+      nil
+    end
+
     data = {}
 
     data["media_assets"] = promoted_media.map do |asset|
@@ -298,22 +314,26 @@ class CmsContentPromoter
           "privacy_markdown" => site_setting.privacy_markdown,
           "applicant_privacy_notice" => site_setting.applicant_privacy_notice,
           "footer_greeting" => site_setting.footer_greeting,
-          "hero_mosaic_target_media_object_key" => resolve_promoted_media_key.call(
-            site_setting.hero_mosaic_target_media_id,
-            table: "site_settings",
-            record_key: "singleton",
-            field: "hero_mosaic_target_media_id"
-          ),
-          # Only promoted (production-serveable) photos that still pass the open-safe mosaic
-          # invariant travel to production; anything else is flagged, never silently promoted.
+          # Homepage-owned open-page slots and mosaic tiles: only photos that pass the
+          # production open-page rule travel; anything else is exported as null / dropped and
+          # recorded in flagged_unpromoted_media, never silently promoted.
+          **SiteSetting::OPEN_PAGE_MEDIA_SLOTS.keys.to_h do |slot|
+            [
+              "#{slot}_object_key",
+              resolve_open_page_media_key.call(
+                site_setting.public_send(slot),
+                record_key: "singleton",
+                field: "#{slot}_id"
+              )
+            ]
+          end,
           "hero_mosaic_tiles" => HeroMosaicTile.ordered.includes(:media_asset).filter_map do |tile|
-            key = resolve_promoted_media_key.call(
-              tile.media_asset_id,
-              table: "site_settings",
+            key = resolve_open_page_media_key.call(
+              tile.media_asset,
               record_key: "hero_mosaic_tiles",
               field: "media_asset_id"
             )
-            next if key.nil? || !tile.media_asset.mosaic_safe?(mode: "production")
+            next if key.nil?
 
             { "media_object_key" => key, "focal_point" => tile.focal_point }
           end

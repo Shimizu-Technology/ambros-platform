@@ -114,6 +114,10 @@ export interface AdminSiteSettings {
   hero_mosaic_target_media_id?: number | null;
   hero_mosaic_target_media?: AdminMosaicMediaRef | null;
   hero_mosaic_tiles?: AdminHeroMosaicTile[];
+  brands_door_media_id?: number | null;
+  brands_door_media?: AdminMosaicMediaRef | null;
+  team_media_id?: number | null;
+  team_media?: AdminMosaicMediaRef | null;
   responsible_drinking_notice: string;
   current_guam_bridge_copy: string;
   terms_markdown: string;
@@ -137,6 +141,7 @@ export interface AdminMosaicMediaRef {
   shows_minors?: boolean;
   serveable_in_current_mode: boolean;
   mosaic_safe?: boolean;
+  open_page_safe?: boolean;
 }
 
 export interface AdminHeroMosaicTile {
@@ -155,6 +160,8 @@ export interface AdminHeroMosaicTileInput {
 export interface AdminSiteSettingsUpdateInput {
   hero_mosaic_target_media_id?: number | null;
   hero_mosaic_tiles?: AdminHeroMosaicTileInput[];
+  brands_door_media_id?: number | null;
+  team_media_id?: number | null;
   age_gate_copy_version?: number;
   hero_eyebrow?: string;
   hero_headline?: string;

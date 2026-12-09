@@ -469,7 +469,7 @@ CREATE TABLE public.hero_mosaic_tiles (
     focal_point character varying,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT hero_mosaic_tiles_focal_point_format CHECK (((focal_point IS NULL) OR ((focal_point)::text ~ '^[0-9]{1,3}% [0-9]{1,3}%$'::text)))
+    CONSTRAINT hero_mosaic_tiles_focal_point_format CHECK (((focal_point IS NULL) OR ((focal_point)::text ~ '^(100|[1-9]?[0-9])% (100|[1-9]?[0-9])%$'::text)))
 );
 
 
@@ -949,6 +949,8 @@ CREATE TABLE public.site_settings (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     hero_mosaic_target_media_id bigint,
+    brands_door_media_id bigint,
+    team_media_id bigint,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
     CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
 );
@@ -1880,6 +1882,13 @@ CREATE UNIQUE INDEX index_service_markets_on_slug ON public.service_markets USIN
 
 
 --
+-- Name: index_site_settings_on_brands_door_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_site_settings_on_brands_door_media_id ON public.site_settings USING btree (brands_door_media_id);
+
+
+--
 -- Name: index_site_settings_on_hero_mosaic_target_media_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1905,6 +1914,13 @@ CREATE INDEX index_site_settings_on_hero_then_media_id ON public.site_settings U
 --
 
 CREATE UNIQUE INDEX index_site_settings_on_singleton_guard ON public.site_settings USING btree (singleton_guard);
+
+
+--
+-- Name: index_site_settings_on_team_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_site_settings_on_team_media_id ON public.site_settings USING btree (team_media_id);
 
 
 --
@@ -2198,11 +2214,27 @@ ALTER TABLE ONLY public.branches
 
 
 --
+-- Name: site_settings fk_rails_d532767f17; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site_settings
+    ADD CONSTRAINT fk_rails_d532767f17 FOREIGN KEY (team_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
 -- Name: service_markets fk_rails_d57d9f4bd2; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.service_markets
     ADD CONSTRAINT fk_rails_d57d9f4bd2 FOREIGN KEY (serving_branch_id) REFERENCES public.branches(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: site_settings fk_rails_d6f3ed241a; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site_settings
+    ADD CONSTRAINT fk_rails_d6f3ed241a FOREIGN KEY (brands_door_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
 
 
 --

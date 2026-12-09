@@ -462,6 +462,87 @@ h3.ambros-display {
   }
 }
 
+/* ---------- Island notice (announcement banner) ---------- */
+.notice {
+  background: var(--grain), var(--paper-2);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+}
+.notice-in {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-block: 8px;
+}
+.notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+@media (min-width: 900px) {
+  .notice-in {
+    align-items: center;
+  }
+  .notice-text {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+}
+.notice-kicker {
+  font-family: var(--label);
+  font-weight: 500;
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--red-ink);
+}
+.notice-text strong {
+  font-weight: 600;
+}
+.notice-body {
+  color: var(--ink-2);
+}
+.notice-link {
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--kraft);
+}
+.notice-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -2px -6px -2px 0;
+  border: 0;
+  border-radius: var(--r-btn);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+  position: relative;
+}
+/* 44px hit area without making the band taller. */
+.notice-close::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .notice-close:hover {
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+}
+
 /* ---------- Header ---------- */
 .hdr {
   position: sticky;
@@ -735,6 +816,10 @@ h3.ambros-display {
   }
 }
 .hero-cap {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   margin: 0;
   font-family: var(--label);
   font-weight: 500;
@@ -820,13 +905,10 @@ h3.ambros-display {
     0 0 0 1px rgba(28, 25, 22, 0.16);
   filter: sepia(0.12);
 }
-/* The settled photo stays hidden only while the mosaic can actually run. `js` is set by a
-   tiny inline script in index.html, so the no-JS prerender always shows the settled photo. */
-.js .hero--mosaic:not(.is-settled) .hero-photo {
-  opacity: 0;
-}
+/* The photo is visible by default (prerender, no-JS, while the API loads: LCP stays intact).
+   Only once tiles are mounted does the mosaic take over its opacity (inline, per frame). */
 .hero--mosaic.is-settled .hero-photo {
-  opacity: 1;
+  opacity: 1 !important;
 }
 .hero--mosaic.is-settled .mosaic {
   display: none;
@@ -1652,12 +1734,33 @@ h3.ambros-display {
 .give-item .num {
   font-size: clamp(2.2rem, 1.8rem + 1.4vw, 3rem);
   color: var(--red-ink);
-  margin-top: 6px;
 }
 .give-item p {
   margin: 0;
   color: var(--ink-2);
   font-size: 16.5px;
+}
+.give-mark {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  padding: 14%;
+  background: var(--paper);
+}
+.give-item .print-mat .give-mark img {
+  aspect-ratio: auto;
+  width: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.give-metric {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+.give-metric .num {
+  margin-top: 0;
 }
 .give-item .print-cap {
   margin-top: 10px;
@@ -1710,6 +1813,25 @@ h3.ambros-display {
 }
 .door .actions {
   margin-top: 8px;
+}
+/* No served photo: a quiet paper band instead of a dark empty block. */
+.door--plain {
+  min-height: 0;
+  color: var(--ink);
+  background: var(--grain), var(--paper-2);
+  border-block: 1px solid var(--line);
+}
+.door--plain::before {
+  display: none;
+}
+.door--plain .kicker {
+  color: var(--red-ink);
+}
+.door--plain .h2 {
+  color: var(--ink);
+}
+.door--plain p {
+  color: var(--ink-2);
 }
 
 /* Team band */
@@ -2323,8 +2445,8 @@ h3.ambros-display {
 
 /* ---------- Reduced motion: every moment shows its settled state ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .js .hero--mosaic .hero-photo {
-    opacity: 1;
+  .hero--mosaic .hero-photo {
+    opacity: 1 !important;
   }
   .mosaic {
     display: none;

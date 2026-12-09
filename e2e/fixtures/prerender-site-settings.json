@@ -1,0 +1,18 @@
+{
+  "site_settings": {
+    "hero_eyebrow": "Ambros Inc. · Family-owned since 1949",
+    "hero_headline": "Generations serving Micronesia.",
+    "hero_subheadline": "Synthetic support line for the prerender E2E fixture.",
+    "hero_mosaic": {
+      "target": {
+        "id": 1,
+        "object_key": "poc-v1/e2e/harmon.jpg",
+        "url": "https://media.ambros-e2e.invalid/poc-v1/e2e/harmon.jpg",
+        "alt_text": "Synthetic Harmon headquarters photo",
+        "license_status": "licensed",
+        "usage_scope": "open_corporate"
+      },
+      "tiles": []
+    }
+  }
+}

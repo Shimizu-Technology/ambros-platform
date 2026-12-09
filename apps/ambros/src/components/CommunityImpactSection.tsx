@@ -201,6 +201,19 @@ export function CommunityImpactSection({
                                 : undefined
                             }
                           />
+                        ) : initiative.media?.url ? (
+                          // Logos and marks (e.g. the i*recycle logo) sit centered on the mat.
+                          <div
+                            className="give-mark"
+                            data-media-presentation={framing?.presentation ?? "mark_light"}
+                          >
+                            <img
+                              src={initiative.media.url}
+                              alt={initiative.media.alt_text}
+                              loading="lazy"
+                              decoding="async"
+                            />
+                          </div>
                         ) : (
                           <div className="aspect-[4/3]">
                             <div className="plate" data-testid="impact-plate">
@@ -213,15 +226,15 @@ export function CommunityImpactSection({
                       </div>
                     </figure>
                     {initiative.metric_highlight ? (
-                      <span className="num">{plate.metric}</span>
+                      <p className="give-metric">
+                        <span className="num">{plate.metric}</span>
+                        {plate.label !== initiative.title ? (
+                          <span className="label">{plate.label}</span>
+                        ) : null}
+                      </p>
                     ) : null}
                     <h3 className="h3">{initiative.title}</h3>
-                    <p>
-                      {initiative.metric_highlight && plate.label !== initiative.title ? (
-                        <span className="sr-only">{plate.label}. </span>
-                      ) : null}
-                      {initiative.body}
-                    </p>
+                    <p>{initiative.body}</p>
                   </article>
                 </Reveal>
               );

@@ -1,7 +1,7 @@
 class HeroMosaicTile < ApplicationRecord
   include TriggersNetlifyRebuild
 
-  FOCAL_POINT_FORMAT = /\A\d{1,3}% \d{1,3}%\z/
+  FOCAL_POINT_FORMAT = /\A(100|[1-9]?\d)% (100|[1-9]?\d)%\z/
   MAX_TILES = 60
 
   belongs_to :media_asset
@@ -20,9 +20,20 @@ class HeroMosaicTile < ApplicationRecord
   def self.public_tiles(mode: PlatformMode.current)
     ordered
       .joins(:media_asset)
-      .merge(MediaAsset.mosaic_safe(mode: mode))
+      .merge(MediaAsset.open_page_safe(mode: mode))
       .includes(:media_asset)
-      .select { |tile| tile.media_asset.mosaic_safe?(mode: mode) }
+      .select { |tile| tile.media_asset.open_page_safe?(mode: mode) }
+  end
+
+  # Replaces the ordered list in one go. `delete_all` skips callbacks, so the static rebuild
+  # is triggered explicitly (also when the list is emptied). Every row is saved through the
+  # open-page validation, so one unsafe photo raises RecordInvalid and rolls back the caller.
+  def self.replace_all!(rows)
+    delete_all
+    rows.each_with_index do |row, index|
+      create!(media_asset: row.fetch(:media_asset), focal_point: row[:focal_point], sort_order: index)
+    end
+    NetlifyRebuildHookService.trigger_debounced(reason: "HeroMosaicTile")
   end
 
   private

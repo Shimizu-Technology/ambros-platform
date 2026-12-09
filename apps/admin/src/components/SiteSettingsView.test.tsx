@@ -70,9 +70,9 @@ describe("SiteSettingsView homepage mosaic", () => {
     render(<SiteSettingsView api={api} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Homepage Mosaic" })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: /Homepage Mosaic/ })).toBeTruthy();
     });
-    expect(api.listMediaAssets).toHaveBeenCalledWith({ eligibleFor: "mosaic" });
+    expect(api.listMediaAssets).toHaveBeenCalledWith({ eligibleFor: "open_page" });
 
     // A photo flagged after it was added is called out as hidden from the public mosaic.
     expect(
@@ -107,6 +107,64 @@ describe("SiteSettingsView homepage mosaic", () => {
     });
   });
 
+  it("does not resend unchanged mosaic tiles when only other settings change", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} />);
+    await waitFor(() => {
+      expect(screen.getByLabelText("Footer Greeting")).toBeTruthy();
+    });
+    fireEvent.change(screen.getByLabelText("Footer Greeting"), { target: { value: "Håfa adai!" } });
+    fireEvent.change(screen.getByLabelText("Brands Door Photo"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save Site Settings/i }));
+    await waitFor(() => {
+      expect(api.updateSiteSettings).toHaveBeenCalled();
+    });
+    const payload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+    expect(payload.footer_greeting).toBe("Håfa adai!");
+    expect(payload.brands_door_media_id).toBe(2);
+    expect(payload).not.toHaveProperty("hero_mosaic_tiles");
+  });
+
+  it("re-checks a pending add after Reset so the same photo is never added twice", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy();
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Synthetic photo 2 from the mosaic" }),
+    );
+    await waitFor(() => {
+      expect(
+        within(screen.getByLabelText("Add an Open-Safe Photo")).getByText("Synthetic photo 2"),
+      ).toBeTruthy();
+    });
+    fireEvent.change(screen.getByLabelText("Add an Open-Safe Photo"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: /Reset Changes/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Add to Mosaic/i }));
+    expect(screen.getAllByTestId("mosaic-tile-2")).toHaveLength(1);
+  });
+
+  it("keeps a neutral label and offers Retry when the photo list fails to load", async () => {
+    const api = mockApi();
+    (api.listMediaAssets as ReturnType<typeof vi.fn>)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ media_assets: [media(1), media(2), media(4)] });
+    render(<SiteSettingsView api={api} />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Retry photos/i })).toBeTruthy();
+    });
+    const target = screen.getByLabelText(/Hero Photo/) as HTMLSelectElement;
+    expect(target.selectedOptions[0]?.textContent).not.toMatch(/no longer open-safe/);
+
+    fireEvent.change(screen.getByLabelText("Footer Greeting"), { target: { value: "Kept edit" } });
+    fireEvent.click(screen.getByRole("button", { name: /Retry photos/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /Retry photos/i })).toBeNull();
+    });
+    expect((screen.getByLabelText("Footer Greeting") as HTMLInputElement).value).toBe("Kept edit");
+  });
+
   it("refuses to save a malformed focal point", async () => {
     const api = mockApi();
     render(<SiteSettingsView api={api} />);
@@ -114,7 +172,7 @@ describe("SiteSettingsView homepage mosaic", () => {
       expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy();
     });
     fireEvent.change(screen.getByLabelText("Focal point for Synthetic photo 2"), {
-      target: { value: "top left" },
+      target: { value: "120% 40%" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Save Site Settings/i }));
     await waitFor(() => {

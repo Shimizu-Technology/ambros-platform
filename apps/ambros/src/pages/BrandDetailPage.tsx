@@ -227,7 +227,7 @@ export function BrandDetailPage({
               style={{ color: "var(--red-ink)" }}
               aria-hidden="true"
             />
-            <p className="m-0 text-[15px] leading-[1.55] text-[#2a2927]">
+            <p className="m-0 text-[15px] leading-[1.55] text-ink">
               {brand.statutory_notice || TOBACCO_STATUTORY_NOTICE}
             </p>
           </div>
@@ -277,7 +277,7 @@ export function BrandDetailPage({
               {brand.category_name}
             </Link>
             {brand.age_gate_21 ? (
-              <span className="ambros-display inline-flex items-center gap-1.5 rounded-[2px] bg-red px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
+              <span className="ambros-display inline-flex items-center gap-1.5 rounded-full bg-red-ink px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>21+ · Enjoy Responsibly</span>
               </span>
@@ -308,7 +308,7 @@ export function BrandDetailPage({
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
           <div className="space-y-6">
             {brand.hero_media?.url && (
-              <div className="overflow-hidden rounded-[10px] border border-ink/15 bg-ink">
+              <div className="overflow-hidden rounded-[2px] border border-line bg-paper-2">
                 <img
                   src={brand.hero_media.url}
                   alt={brand.hero_media.alt_text}
@@ -332,7 +332,7 @@ export function BrandDetailPage({
                 <h2 className="ambros-display m-0 text-[1.5rem] font-bold uppercase text-ink">
                   Overview
                 </h2>
-                <p className="m-0 text-[16.5px] leading-[1.65] text-[#2a2927]">{brand.summary}</p>
+                <p className="m-0 text-[16.5px] leading-[1.65] text-ink">{brand.summary}</p>
               </div>
             )}
 
@@ -341,9 +341,7 @@ export function BrandDetailPage({
                 <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-ink">
                   Profile &amp; Notes
                 </h2>
-                <p className="m-0 text-[15.5px] leading-[1.6] text-[#2a2927]">
-                  {brand.tasting_notes}
-                </p>
+                <p className="m-0 text-[15.5px] leading-[1.6] text-ink">{brand.tasting_notes}</p>
               </div>
             )}
           </div>
@@ -388,7 +386,7 @@ export function BrandDetailPage({
                     {serviceMarkets.map((m) => (
                       <span
                         key={m.id}
-                        className="rounded-[10px] border border-line bg-mat px-2.5 py-1 text-[13px] font-medium text-[#2a2927]"
+                        className="rounded-[10px] border border-line bg-mat px-2.5 py-1 text-[13px] font-medium text-ink"
                       >
                         {m.name}
                       </span>

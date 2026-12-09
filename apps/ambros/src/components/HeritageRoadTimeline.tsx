@@ -13,12 +13,14 @@ import {
   type PublicHistoryMilestone,
 } from "../lib/historyMilestones";
 import {
-  COMPANY_CRESTS,
   COMPANY_KEYS,
+  COMPANY_NAMES,
   companyForMilestone,
-  crestUrl,
+  crestMapFromBranches,
+  type CompanyCrestMap,
   type CompanyKey,
 } from "../lib/companies";
+import { fetchPublicBranches } from "../lib/oceania";
 import { AmbrosCrestMark } from "./BrandMarks";
 import { GuamVillageRouteMap } from "./GuamVillageRouteMap";
 
@@ -32,6 +34,11 @@ interface HeritageRoadTimelineProps {
   eyebrow?: string;
   heading?: string;
   lede?: string;
+  /**
+   * Company crests from `/api/v1/public/branches` (open-page rule on the server). When
+   * omitted, the road fetches the branches itself.
+   */
+  crestMedia?: CompanyCrestMap;
 }
 
 function detectReducedMotion(): boolean {
@@ -66,13 +73,17 @@ export function AmbrosDeliveryTruckSvg({
   wheelTransition,
   prefersReduced = false,
   crest = "ambros",
+  crestMedia = {},
 }: {
   className?: string;
   wheelRotationDeg?: number;
   wheelTransition?: string;
   prefersReduced?: boolean;
   crest?: CompanyKey;
+  crestMedia?: CompanyCrestMap;
 }) {
+  // A company without a served crest keeps the Ambros emblem (the truck is Ambros livery).
+  const shownCrest: CompanyKey = crest !== "ambros" && crestMedia[crest]?.url ? crest : "ambros";
   const crestTransition = prefersReduced ? "none" : "opacity 240ms ease-out";
   const wheelStyle = {
     transform: `rotate(${prefersReduced ? 0 : wheelRotationDeg}deg)`,
@@ -117,7 +128,7 @@ export function AmbrosDeliveryTruckSvg({
           American Samoa, crossfading (opacity only) when the truck arrives. */}
       <g
         data-truck-crest="ambros"
-        style={{ opacity: crest === "ambros" ? 1 : 0, transition: crestTransition }}
+        style={{ opacity: shownCrest === "ambros" ? 1 : 0, transition: crestTransition }}
       >
         <g transform="translate(34 32)">
           <path d="M0-14L13 0 0 14-13 0Z" fill={AMBROS_PALETTE.black} />
@@ -135,21 +146,19 @@ export function AmbrosDeliveryTruckSvg({
         </g>
       </g>
       {COMPANY_KEYS.filter((key) => key !== "ambros").map((key) => {
-        const href = crestUrl(key);
+        const href = crestMedia[key]?.url;
         if (!href) return null;
-        const meta = COMPANY_CRESTS[key];
-        const h = 30 * (meta.crestHeight / meta.crestWidth);
         return (
           <image
             key={key}
             data-truck-crest={key}
             href={href}
             x={19}
-            y={32 - h / 2}
+            y={17}
             width={30}
-            height={h}
+            height={30}
             preserveAspectRatio="xMidYMid meet"
-            style={{ opacity: crest === key ? 1 : 0, transition: crestTransition }}
+            style={{ opacity: shownCrest === key ? 1 : 0, transition: crestTransition }}
           />
         );
       })}
@@ -269,25 +278,26 @@ function plateFor(milestone: PublicHistoryMilestone): {
   };
 }
 
-function CompanyCrestBadge({ company }: { company: CompanyKey }) {
-  const meta = COMPANY_CRESTS[company];
-  const url = crestUrl(company);
+function CompanyCrestBadge({
+  company,
+  crestMedia,
+}: {
+  company: CompanyKey;
+  crestMedia: CompanyCrestMap;
+}) {
+  const crest = crestMedia[company];
   return (
     <span className="stop-crest" data-testid="stop-company-crest" data-company={company}>
-      <span className="stop-crest-mark">
-        {url ? (
-          <img
-            src={url}
-            alt=""
-            width={meta.crestWidth}
-            height={meta.crestHeight}
-            decoding="async"
-          />
-        ) : (
+      {company === "ambros" ? (
+        <span className="stop-crest-mark">
           <AmbrosCrestMark className="h-full w-full" />
-        )}
-      </span>
-      <span className="label">{meta.name}</span>
+        </span>
+      ) : crest?.url ? (
+        <span className="stop-crest-mark">
+          <img src={crest.url} alt="" decoding="async" />
+        </span>
+      ) : null}
+      <span className="label">{COMPANY_NAMES[company]}</span>
     </span>
   );
 }
@@ -356,7 +366,18 @@ export function HeritageRoadTimeline({
   eyebrow = "The road · 1949 to today",
   heading = "From a tin shack to four island companies.",
   lede = "Tap a stop or use the arrows, and the truck drives you there.",
+  crestMedia,
 }: HeritageRoadTimelineProps) {
+  const [fetchedCrests, setFetchedCrests] = useState<CompanyCrestMap>({});
+  useEffect(() => {
+    if (crestMedia !== undefined || skipRemoteFetch) return;
+    const controller = new AbortController();
+    void fetchPublicBranches(apiBaseUrl, controller.signal).then((result) => {
+      if (result.status === "ok") setFetchedCrests(crestMapFromBranches(result.branches));
+    });
+    return () => controller.abort();
+  }, [apiBaseUrl, crestMedia, skipRemoteFetch]);
+  const crests = crestMedia ?? fetchedCrests;
   const [milestones, setMilestones] = useState<PublicHistoryMilestone[]>(() =>
     initialMilestones !== undefined ? initialMilestones : [],
   );
@@ -564,17 +585,26 @@ export function HeritageRoadTimeline({
     if (motion.current.entered) return;
     const view = viewRef.current;
     if (!view) return;
+    let entryFrame = 0;
     const io = new IntersectionObserver(
       (entries) => {
         if (!entries[0]?.isIntersecting) return;
         io.disconnect();
         if (motion.current.entered) return;
-        requestAnimationFrame(() => driveTo(0));
+        entryFrame = requestAnimationFrame(() => {
+          entryFrame = 0;
+          // The visitor may have picked a stop in the meantime; never override that.
+          if (motion.current.entered) return;
+          driveTo(0);
+        });
       },
       { threshold: 0.45 },
     );
     io.observe(view);
-    return () => io.disconnect();
+    return () => {
+      io.disconnect();
+      if (entryFrame) cancelAnimationFrame(entryFrame);
+    };
   }, [status, count, prefersReduced, driveTo]);
 
   // Re-layout on resize without animating.
@@ -790,6 +820,7 @@ export function HeritageRoadTimeline({
                   wheelTransition={wheelTransition}
                   prefersReduced={prefersReduced}
                   crest={truckCrest}
+                  crestMedia={crests}
                 />
               </div>
             </div>
@@ -856,7 +887,7 @@ export function HeritageRoadTimeline({
                   data-testid="heritage-active-card"
                   aria-live="polite"
                 >
-                  <CompanyCrestBadge company={activeCompany} />
+                  <CompanyCrestBadge company={activeCompany} crestMedia={crests} />
                   <div className="card-meta">
                     {activePlate.big !== activeMilestone.year_label ? (
                       <span className="yr">{activeMilestone.year_label}</span>

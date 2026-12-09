@@ -5,7 +5,8 @@ import type { PublicEventItem } from "../lib/communityEvents";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
 import { fetchPublicBranches, type PublicBranch } from "../lib/oceania";
 import { fetchPublicJobs, type PublicJobSummary } from "../lib/careers";
-import { BRANDS_DOOR_PHOTO, HERO_PHOTO, TEAM_PHOTO, mediaUrl } from "../lib/media";
+import { crestMapFromBranches } from "../lib/companies";
+import type { PrerenderHeroPhoto } from "../lib/heroPrerender";
 import { AmbrosCrestMark } from "../components/BrandMarks";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
 import { FounderStorySection } from "../components/FounderStorySection";
@@ -24,6 +25,8 @@ interface HomePageProps {
   initialJobs?: PublicJobSummary[];
   currentGuamUrlOverride?: string | null;
   reducedMotionOverride?: boolean;
+  /** The photo the build prerendered (already open-page safe); used only while the API loads. */
+  initialHeroPhoto?: PrerenderHeroPhoto | null;
 }
 
 const COMPANIES = [
@@ -103,6 +106,7 @@ export function HomePage({
   initialBranches,
   initialJobs,
   reducedMotionOverride,
+  initialHeroPhoto = null,
 }: HomePageProps) {
   const [founderMedia, setFounderMedia] = useState<PublicMediaAsset | null>(() =>
     findFounderMedia(initialMilestones),
@@ -137,6 +141,8 @@ export function HomePage({
     return () => controller.abort();
   }, [apiBaseUrl, skipRemoteFetch, initialJobs]);
 
+  // Company crests: only what /api/v1/public/branches serves (open-page rule on the server).
+  const crests = useMemo(() => crestMapFromBranches(branches), [branches]);
   const crestBySlug = useMemo(() => {
     const map = new Map<string, PublicMediaAsset>();
     for (const branch of branches) {
@@ -145,29 +151,18 @@ export function HomePage({
     return map;
   }, [branches]);
 
-  // The settled hero photo: the admin-chosen mosaic target, else the built-in Harmon photo.
+  // The settled hero photo is whatever the API says the target is. `target: null` means no
+  // photo (empty frame), whatever the tile count. While the API is still loading, the photo
+  // the build prerendered stays up; there is never a hardcoded fallback.
   const mosaic = skipRemoteFetch ? (siteSettings.hero_mosaic ?? null) : siteSettings.hero_mosaic;
   const target = mosaic?.target ?? null;
   const heroPhoto: MosaicHeroPhoto | null = useMemo(() => {
-    if (target?.url) {
-      const isBuiltIn = target.object_key === HERO_PHOTO.objectKey;
-      return {
-        url: target.url,
-        alt: target.alt_text || HERO_PHOTO.alt,
-        width: isBuiltIn ? HERO_PHOTO.width : 0,
-        height: isBuiltIn ? HERO_PHOTO.height : 0,
-      };
-    }
-    // An API that answered with no open-safe target photo keeps the frame empty instead of
-    // falling back to a photo it may have just filtered out.
-    if (mosaic && mosaic.target === null && mosaic.tiles.length > 0) return null;
-    return {
-      url: mediaUrl(HERO_PHOTO.objectKey),
-      alt: HERO_PHOTO.alt,
-      width: HERO_PHOTO.width,
-      height: HERO_PHOTO.height,
-    };
-  }, [mosaic, target]);
+    if (mosaic === undefined) return initialHeroPhoto;
+    if (!target?.url) return null;
+    return { url: target.url, alt: target.alt_text };
+  }, [mosaic, target, initialHeroPhoto]);
+  const doorPhoto = siteSettings.brands_door_media ?? null;
+  const teamPhoto = siteSettings.team_media ?? null;
 
   const openJobs = jobs.slice(0, 4);
 
@@ -233,6 +228,7 @@ export function HomePage({
           onMilestonesLoaded={handleMilestonesLoaded}
           reducedMotionOverride={reducedMotionOverride}
           headingLevel="h2"
+          crestMedia={crests}
         />
       </section>
 
@@ -284,15 +280,12 @@ export function HomePage({
       />
 
       {/* 7. One brands door (no logos) */}
-      <section className="door" aria-labelledby="door-title">
-        <img
-          src={mediaUrl(BRANDS_DOOR_PHOTO.objectKey)}
-          alt={BRANDS_DOOR_PHOTO.alt}
-          width={BRANDS_DOOR_PHOTO.width}
-          height={BRANDS_DOOR_PHOTO.height}
-          loading="lazy"
-          decoding="async"
-        />
+      <section
+        className={`door${doorPhoto?.url ? "" : " door--plain"}`}
+        aria-labelledby="door-title"
+        data-testid="brands-door"
+      >
+        {doorPhoto?.url ? <img src={doorPhoto.url} alt="" loading="lazy" decoding="async" /> : null}
         <Reveal className="wrap door-in">
           <p className="kicker">Our brands</p>
           <h2 className="h2" id="door-title">
@@ -313,21 +306,14 @@ export function HomePage({
         </Reveal>
       </section>
 
-      <Reveal as="figure" className="team">
-        <img
-          src={mediaUrl(TEAM_PHOTO.objectKey)}
-          alt={TEAM_PHOTO.alt}
-          width={TEAM_PHOTO.width}
-          height={TEAM_PHOTO.height}
-          loading="lazy"
-          decoding="async"
-        />
-        <figcaption className="wrap">
-          <span className="label">
-            Ambros managers and family at the Harmon headquarters · 2019
-          </span>
-        </figcaption>
-      </Reveal>
+      {teamPhoto?.url ? (
+        <Reveal as="figure" className="team">
+          <img src={teamPhoto.url} alt={teamPhoto.alt_text} loading="lazy" decoding="async" />
+          <figcaption className="wrap">
+            <span className="label">{teamPhoto.alt_text}</span>
+          </figcaption>
+        </Reveal>
+      ) : null}
 
       {/* 8. Careers and contact, with the three doors */}
       <section className="section" aria-label="Careers and contact">

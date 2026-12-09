@@ -32,6 +32,9 @@ export interface PublicSiteSettings {
   hero_now_media: PublicMediaAsset | null;
   /** undefined while loading; null when the API is unreachable or has no mosaic. */
   hero_mosaic?: PublicHeroMosaic | null;
+  /** Homepage-owned open-page photos; null when unset or filtered out by the API. */
+  brands_door_media?: PublicMediaAsset | null;
+  team_media?: PublicMediaAsset | null;
   responsible_drinking_notice: string;
   current_guam_bridge_copy: string;
   terms_markdown: string;
@@ -169,31 +172,37 @@ export async function fetchPublicSiteSettings(
       ...DEFAULT_SITE_SETTINGS,
       ...payload.site_settings,
       hero_mosaic: normalizeHeroMosaic(payload.site_settings.hero_mosaic),
+      brands_door_media: normalizeOpenPageMedia(payload.site_settings.brands_door_media),
+      team_media: normalizeOpenPageMedia(payload.site_settings.team_media),
     };
   } catch {
     return UNAVAILABLE_SITE_SETTINGS;
   }
 }
 
-const FOCAL_POINT_PATTERN = /^\d{1,3}% \d{1,3}%$/;
+/** "x% y%" with each value 0–100. */
+export const FOCAL_POINT_PATTERN = /^(100|[1-9]?\d)% (100|[1-9]?\d)%$/;
 
-function normalizeHeroMosaic(value: unknown): PublicHeroMosaic | null {
+function isHttpsUrl(value: unknown): value is string {
+  return typeof value === "string" && /^https:\/\//i.test(value);
+}
+
+/** Accepts only an object with an https url; anything else is treated as "no photo". */
+export function normalizeOpenPageMedia(value: unknown): PublicMediaAsset | null {
+  if (!value || typeof value !== "object") return null;
+  const media = value as PublicMediaAsset;
+  return isHttpsUrl(media.url) ? media : null;
+}
+
+export function normalizeHeroMosaic(value: unknown): PublicHeroMosaic | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as { target?: unknown; tiles?: unknown };
-  const target =
-    raw.target &&
-    typeof raw.target === "object" &&
-    typeof (raw.target as PublicMediaAsset).url === "string"
-      ? (raw.target as PublicMediaAsset)
-      : null;
+  const target = normalizeOpenPageMedia(raw.target);
   const tiles = Array.isArray(raw.tiles)
     ? raw.tiles
         .filter(
           (tile): tile is PublicMosaicTile =>
-            Boolean(tile) &&
-            typeof tile === "object" &&
-            typeof (tile as PublicMosaicTile).url === "string" &&
-            /^https:\/\//i.test((tile as PublicMosaicTile).url),
+            Boolean(tile) && typeof tile === "object" && isHttpsUrl((tile as PublicMosaicTile).url),
         )
         .map((tile) => ({
           ...tile,

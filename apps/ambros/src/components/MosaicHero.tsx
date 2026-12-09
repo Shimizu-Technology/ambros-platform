@@ -46,8 +46,9 @@ function prefersReducedMotion(): boolean {
 export interface MosaicHeroPhoto {
   url: string;
   alt: string;
-  width: number;
-  height: number;
+  /** Known pixel size; when absent the mosaic waits for the image to load. */
+  width?: number;
+  height?: number;
 }
 
 export interface MosaicHeroProps {
@@ -95,22 +96,26 @@ export function MosaicHero({
 
   const tiles = mosaic?.tiles ?? [];
   const reduced = reducedMotionOverride ?? prefersReducedMotion();
+  // A target photo that fails to load settles to the empty frame (never stuck "running").
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const photoFailed = Boolean(photo && failedUrl === photo.url);
   // `running` = the mosaic owns the frame. Anything else is the settled photo.
   const [mode, setMode] = useState<"waiting" | "running" | "settled">(() => {
-    if (reduced || !photo) return "settled";
-    if (mosaic === null) return "settled";
-    if (mosaic && mosaic.tiles.length === 0) return "settled";
-    return mosaic ? "running" : "waiting";
+    if (reduced || mosaic === null) return "settled";
+    // Still loading: wait (the photo, if any, stays visible meanwhile).
+    if (mosaic === undefined) return "waiting";
+    if (!photo || mosaic.tiles.length === 0) return "settled";
+    return "running";
   });
 
   // Settle if the data never arrives, or arrives without usable tiles.
   useEffect(() => {
     if (mode !== "waiting") return;
-    if (reduced || !photo || mosaic === null || (mosaic && tiles.length === 0)) {
+    if (reduced || mosaic === null || (mosaic && (!photo || tiles.length === 0))) {
       setMode("settled");
       return;
     }
-    if (mosaic) {
+    if (mosaic && photo) {
       setMode("running");
       return;
     }
@@ -121,10 +126,38 @@ export function MosaicHero({
   // Short screens and reduced motion get the settled hero, which is the real page.
   useEffect(() => {
     if (mode !== "running") return;
-    if (reduced || window.innerHeight < 600 || typeof window.matchMedia !== "function") {
+    if (
+      reduced ||
+      photoFailed ||
+      tiles.length === 0 ||
+      window.innerHeight < 600 ||
+      typeof window.matchMedia !== "function"
+    ) {
       setMode("settled");
     }
-  }, [mode, reduced]);
+  }, [mode, reduced, photoFailed, tiles.length]);
+
+  // Turning on reduced motion settles the hero in every mode (waiting or running).
+  useEffect(() => {
+    if (typeof reducedMotionOverride === "boolean") return;
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => {
+      if (query.matches) setMode("settled");
+    };
+    query.addEventListener?.("change", onChange);
+    return () => query.removeEventListener?.("change", onChange);
+  }, [reducedMotionOverride]);
+
+  // Landscape phones and other short screens settle whenever the window gets that short.
+  useEffect(() => {
+    if (mode === "settled" || typeof window === "undefined") return;
+    const onResize = () => {
+      if (window.innerHeight < 600) setMode("settled");
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [mode]);
 
   const [photoReady, setPhotoReady] = useState(0);
   const tileKey = tiles.map((t) => `${t.url}|${t.focal_point ?? ""}`).join(",");
@@ -132,17 +165,28 @@ export function MosaicHero({
   useEffect(() => {
     if (mode !== "running") return;
     if (reduced || window.innerHeight < 600 || typeof window.matchMedia !== "function") return;
+    if (tiles.length === 0 || photoFailed) return;
     const root = rootRef.current;
     const stage = stageRef.current;
     const frame = frameRef.current;
     const photoEl = photoRef.current;
     const layer = layerRef.current;
     if (!root || !stage || !frame || !photoEl || !layer || !photo) return;
-    // An admin-chosen photo without known dimensions waits for its pixels before slicing.
+    // A photo without known dimensions waits for its pixels before slicing; a broken one
+    // settles the hero instead of leaving it pinned with nothing to show.
     if (!photo.width && !(photoEl.complete && photoEl.naturalWidth > 0)) {
+      if (photoEl.complete && photoEl.currentSrc) {
+        setFailedUrl(photo.url);
+        return;
+      }
       const retry = () => setPhotoReady((n) => n + 1);
+      const fail = () => setFailedUrl(photo.url);
       photoEl.addEventListener("load", retry, { once: true });
-      return () => photoEl.removeEventListener("load", retry);
+      photoEl.addEventListener("error", fail, { once: true });
+      return () => {
+        photoEl.removeEventListener("load", retry);
+        photoEl.removeEventListener("error", fail);
+      };
     }
 
     const photos = tiles.map((t) => ({ url: t.url, position: t.focal_point }));
@@ -323,6 +367,10 @@ export function MosaicHero({
     };
     let size = `${frame.clientWidth}x${frame.clientHeight}`;
     const onResize = () => {
+      if (window.innerHeight < 600) {
+        setMode("settled");
+        return;
+      }
       measure();
       const now = `${frame.clientWidth}x${frame.clientHeight}`;
       if (now !== size) {
@@ -379,6 +427,7 @@ export function MosaicHero({
   }, [mode, tileKey, photo?.url, photoReady]);
 
   const settled = mode === "settled";
+  const showPhoto = Boolean(photo) && !photoFailed;
   const pinStyle = { "--pin": "130svh" } as CSSProperties;
 
   return (
@@ -413,11 +462,11 @@ export function MosaicHero({
           </div>
         </div>
         <figure
-          className={`hero-frame${photo ? "" : " hero-frame--empty"}`}
+          className={`hero-frame${showPhoto ? "" : " hero-frame--empty"}`}
           ref={frameRef}
           data-testid="mosaic-hero-frame"
         >
-          {photo ? (
+          {showPhoto && photo ? (
             <img
               ref={photoRef}
               className="hero-photo"
@@ -427,15 +476,14 @@ export function MosaicHero({
               height={photo.height}
               fetchPriority="high"
               decoding="async"
+              onError={() => setFailedUrl(photo.url)}
               data-testid="mosaic-hero-photo"
             />
           ) : null}
           <div className="mosaic" ref={layerRef} aria-hidden="true" />
         </figure>
         <div className="wrap hero-strip">
-          <p className="hero-cap">
-            Ambros headquarters<span className="hide-sm"> · Harmon, Guam</span>
-          </p>
+          <p className="hero-cap">{showPhoto && photo?.alt ? photo.alt : ""}</p>
           <button
             ref={playRef}
             className="play"

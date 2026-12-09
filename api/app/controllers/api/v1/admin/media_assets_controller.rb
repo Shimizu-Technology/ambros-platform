@@ -8,7 +8,7 @@ module Api
         def index
           assets = MediaAsset.order(created_at: :desc, id: :desc)
           assets = assets.open_corporate_eligible if params[:eligible_for].to_s == "open_corporate"
-          assets = assets.mosaic_safe if params[:eligible_for].to_s == "mosaic"
+          assets = assets.open_page_safe if %w[mosaic open_page].include?(params[:eligible_for].to_s)
           render json: {
             media_assets: assets.map { |asset| serialize_media_asset(asset) }
           }
@@ -131,7 +131,8 @@ module Api
             shows_minors: asset.shows_minors,
             usage_scope: asset.usage_scope,
             serveable_in_current_mode: asset.serveable_in_current_mode?,
-            mosaic_safe: asset.mosaic_safe?,
+            mosaic_safe: asset.open_page_safe?,
+            open_page_safe: asset.open_page_safe?,
             created_at: asset.created_at.iso8601,
             updated_at: asset.updated_at.iso8601
           }

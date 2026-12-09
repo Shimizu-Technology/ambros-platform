@@ -35,7 +35,8 @@ bundle exec rubocop
 pnpm lint
 pnpm typecheck
 pnpm test
-SITE_INDEXABLE=false PLATFORM_MODE=production pnpm build
+# Production builds refuse to run without a non-preview media CDN (the prerendered hero only trusts this host):
+SITE_INDEXABLE=false PLATFORM_MODE=production VITE_MEDIA_BASE_URL=https://media.ambrosguam.com pnpm build
 pnpm check:indexability
 PLATFORM_MODE=production pnpm check:age-gate
 pnpm check:hygiene

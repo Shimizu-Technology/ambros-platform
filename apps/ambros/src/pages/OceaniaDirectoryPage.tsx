@@ -201,7 +201,7 @@ export function OceaniaDirectoryPage({
                           )}
                         </div>
 
-                        <dl className="m-0 space-y-2 pt-1 text-[14.5px] text-[#2a2927]">
+                        <dl className="m-0 space-y-2 pt-1 text-[14.5px] text-ink">
                           {branch.address && (
                             <div className="flex items-start gap-2">
                               <MapPin

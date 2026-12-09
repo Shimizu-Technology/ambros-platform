@@ -66,8 +66,21 @@ describe("HeritageRoadTimeline company crest", () => {
   });
 
   it("shows the stop's company crest in the combined panel and on the truck (instant under reduced motion)", () => {
+    const crest = (key: string) => ({
+      id: 1,
+      object_key: `poc-v1/ambros-archive/${key}-logo.png`,
+      url: `https://media.example.test/poc-v1/ambros-archive/${key}-logo.png`,
+      alt_text: `${key} crest`,
+      license_status: "licensed" as const,
+      usage_scope: "open_corporate" as const,
+    });
     render(
-      <HeritageRoadTimeline initialMilestones={STOPS} reducedMotionOverride headingLevel="h2" />,
+      <HeritageRoadTimeline
+        initialMilestones={STOPS}
+        reducedMotionOverride
+        headingLevel="h2"
+        crestMedia={{ marpac: crest("marpac"), shimbros: crest("shimbros"), sopac: crest("sopac") }}
+      />,
     );
 
     const panel = screen.getByTestId("heritage-stop-panel");
@@ -84,14 +97,32 @@ describe("HeritageRoadTimeline company crest", () => {
     expect(truckCrestOpacity("marpac")).toBe("1");
     expect(truckCrestOpacity("ambros")).toBe("0");
     // Reduced motion: no crossfade transition
-    const crest = document.querySelector<SVGElement>('[data-truck-crest="marpac"]');
-    expect(crest?.style.transition).toBe("none");
+    const marpacCrest = document.querySelector<SVGElement>('[data-truck-crest="marpac"]');
+    expect(marpacCrest?.style.transition).toBe("none");
 
     fireEvent.click(screen.getByRole("tab", { name: /2014/ }));
     expect(truckCrestOpacity("sopac")).toBe("1");
 
+    // Crest images come only from the API-served crest media.
+    const marpacImage = document.querySelector('[data-truck-crest="marpac"]');
+    expect(marpacImage?.getAttribute("href")).toBe(
+      "https://media.example.test/poc-v1/ambros-archive/marpac-logo.png",
+    );
+
     // The truck stays strictly company livery: the AMBROS wordmark and crests only.
     const truck = screen.getByTestId("ambros-delivery-truck-svg");
     expect(truck.textContent).toBe("AMBROS");
+  });
+
+  it("keeps the Ambros emblem when a company crest is not served (filtered or missing)", () => {
+    render(
+      <HeritageRoadTimeline initialMilestones={STOPS} reducedMotionOverride crestMedia={{}} />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /1974/ }));
+    expect(document.querySelector('[data-truck-crest="marpac"]')).toBeNull();
+    expect(truckCrestOpacity("ambros")).toBe("1");
+    const badge = screen.getByTestId("stop-company-crest");
+    expect(badge.getAttribute("data-company")).toBe("marpac");
+    expect(badge.querySelector("img")).toBeNull();
   });
 });

@@ -57,7 +57,7 @@ function SubpageShell({ eyebrow, title, summary, children }: SubpageShellProps) 
             >
               <span
                 className="inline-block h-[2px] w-4 shrink-0"
-                style={{ backgroundColor: "var(--ambros-crimson)" }}
+                style={{ backgroundColor: "var(--red-ink)" }}
                 aria-hidden="true"
               />
               <span>{eyebrow}</span>
@@ -115,7 +115,7 @@ export function AboutStubPage({
           <p className="ambros-display m-0 mb-3 flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em] text-kraft-ink">
             <span
               className="inline-block h-[2px] w-4 shrink-0"
-              style={{ backgroundColor: "var(--ambros-crimson)" }}
+              style={{ backgroundColor: "var(--red-ink)" }}
               aria-hidden="true"
             />
             <span>Our Story · Est. 1949</span>
@@ -172,7 +172,7 @@ export function AboutStubPage({
             >
               <span
                 className="inline-block h-[2px] w-4 shrink-0"
-                style={{ backgroundColor: "var(--ambros-crimson)" }}
+                style={{ backgroundColor: "var(--red-ink)" }}
                 aria-hidden="true"
               />
               <span>Recognition</span>
@@ -208,7 +208,7 @@ export function TermsPage({ siteSettings }: { siteSettings: PublicSiteSettings }
       title="Terms of Use"
       summary={siteSettings.responsible_drinking_notice}
     >
-      <div className="whitespace-pre-line rounded-[10px] border border-line bg-mat p-6 text-[15.5px] leading-[1.65] text-[#2a2927]">
+      <div className="whitespace-pre-line rounded-[10px] border border-line bg-mat p-6 text-[15.5px] leading-[1.65] text-ink">
         {siteSettings.terms_markdown}
       </div>
     </SubpageShell>

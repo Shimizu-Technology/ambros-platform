@@ -219,7 +219,7 @@ export function CareersPage({
                 onClick={() => handleSelectDepartment("")}
                 className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[10px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
                   activeDepartment === ""
-                    ? "border-red bg-red text-white"
+                    ? "border-red-ink bg-red-ink text-white"
                     : "border-ink/15 bg-mat text-ink-2 hover:border-ink"
                 }`}
               >
@@ -235,7 +235,7 @@ export function CareersPage({
                     onClick={() => handleSelectDepartment(department)}
                     className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[10px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
                       selected
-                        ? "border-red bg-red text-white"
+                        ? "border-red-ink bg-red-ink text-white"
                         : "border-ink/15 bg-mat text-ink-2 hover:border-ink"
                     }`}
                   >
@@ -355,7 +355,7 @@ export function CareersPage({
                       <div className="flex flex-wrap items-center gap-2">
                         <span
                           className="ambros-display rounded-full px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-white"
-                          style={{ backgroundColor: "var(--ambros-crimson)" }}
+                          style={{ backgroundColor: "var(--red-ink)" }}
                         >
                           {job.branch.name}
                         </span>
@@ -381,7 +381,7 @@ export function CareersPage({
                         </p>
                       )}
 
-                      <p className="m-0 text-[15px] leading-[1.6] text-[#2a2927]">{job.summary}</p>
+                      <p className="m-0 text-[15px] leading-[1.6] text-ink">{job.summary}</p>
 
                       {job.compensation_note && (
                         <p className="m-0 text-[13.5px] font-semibold text-ink-2">

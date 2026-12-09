@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicHeroMosaic } from "../lib/siteSettings";
@@ -32,17 +32,25 @@ const MOSAIC: PublicHeroMosaic = {
   ],
 };
 
+const mediaListeners: Array<() => void> = [];
+const mediaState = { reduced: false, phone: false };
+
 function stubMatchMedia({ reduced = false, phone = false } = {}) {
+  mediaState.reduced = reduced;
+  mediaState.phone = phone;
+  mediaListeners.length = 0;
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
-      matches: query.includes("prefers-reduced-motion")
-        ? reduced
-        : query.includes("max-width")
-          ? phone
-          : false,
+      get matches() {
+        return query.includes("prefers-reduced-motion")
+          ? mediaState.reduced
+          : query.includes("max-width")
+            ? mediaState.phone
+            : false;
+      },
       media: query,
-      addEventListener: vi.fn(),
+      addEventListener: vi.fn((_: string, cb: () => void) => mediaListeners.push(cb)),
       removeEventListener: vi.fn(),
     })),
   );
@@ -133,5 +141,73 @@ describe("MosaicHero settled state", () => {
     const phoneTiles = screen.getByTestId("mosaic-hero").querySelectorAll(".tile").length;
     expect(phoneTiles).toBe(MOSAIC_GRID.phone.cols * MOSAIC_GRID.phone.rows);
     expect(phoneTiles).toBeLessThan(desktopTiles);
+  });
+
+  it("settles to the empty frame when the target photo fails to load (never stuck running)", () => {
+    stubMatchMedia();
+    renderHero({ reducedMotionOverride: false, photo: { url: PHOTO.url, alt: PHOTO.alt } });
+    const hero = screen.getByTestId("mosaic-hero");
+    fireEvent.error(screen.getByTestId("mosaic-hero-photo"));
+    expect(hero.getAttribute("data-hero-state")).toBe("settled");
+    expect(screen.queryByTestId("mosaic-hero-photo")).toBeNull();
+    expect(screen.getByTestId("mosaic-hero-frame").className).toContain("hero-frame--empty");
+    expect(screen.queryByRole("button", { name: /Play/i })).toBeNull();
+  });
+
+  it("settles when the window becomes shorter than 600px (landscape phone)", () => {
+    stubMatchMedia();
+    renderHero({ reducedMotionOverride: false });
+    const hero = screen.getByTestId("mosaic-hero");
+    expect(hero.getAttribute("data-hero-state")).toBe("running");
+    const original = window.innerHeight;
+    try {
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 390 });
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(hero.getAttribute("data-hero-state")).toBe("settled");
+    } finally {
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: original });
+    }
+  });
+
+  it("settles when reduced motion is switched on, even while waiting for data", () => {
+    stubMatchMedia();
+    renderHero({ mosaic: undefined });
+    const hero = screen.getByTestId("mosaic-hero");
+    expect(hero.getAttribute("data-hero-state")).toBe("waiting");
+    // The photo stays visible while waiting (LCP intact): nothing hides it before tiles mount.
+    expect(screen.getByTestId("mosaic-hero-photo").style.opacity).toBe("");
+    mediaState.reduced = true;
+    act(() => {
+      mediaListeners.forEach((cb) => cb());
+    });
+    expect(hero.getAttribute("data-hero-state")).toBe("settled");
+  });
+
+  it("renders no photo at all when there is no target", () => {
+    stubMatchMedia();
+    renderHero({ photo: null, reducedMotionOverride: false });
+    expect(screen.queryByTestId("mosaic-hero-photo")).toBeNull();
+    expect(screen.getByTestId("mosaic-hero").getAttribute("data-hero-state")).toBe("settled");
+  });
+
+  it("starts the mosaic when the API answers after a prerender with no photo", () => {
+    stubMatchMedia();
+    const view = renderHero({ photo: null, mosaic: undefined, reducedMotionOverride: false });
+    expect(screen.getByTestId("mosaic-hero").getAttribute("data-hero-state")).toBe("waiting");
+    view.rerender(
+      <MemoryRouter>
+        <MosaicHero
+          eyebrow="Ambros Inc. · Family-owned since 1949"
+          headline="Generations serving Micronesia."
+          lede="Synthetic support line."
+          photo={PHOTO}
+          mosaic={MOSAIC}
+          reducedMotionOverride={false}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("mosaic-hero").getAttribute("data-hero-state")).toBe("running");
   });
 });

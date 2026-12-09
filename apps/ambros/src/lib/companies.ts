@@ -1,53 +1,42 @@
 import type { PublicHistoryMilestone } from "./historyMilestones";
-import { mediaUrl } from "./media";
+import type { PublicBranch } from "./oceania";
+import type { PublicMediaAsset } from "./siteSettings";
 
 export type CompanyKey = "ambros" | "marpac" | "shimbros" | "sopac";
 
-export interface CompanyCrest {
-  key: CompanyKey;
-  name: string;
-  /** Crest image in the public media bucket; Ambros uses the inline SVG crest instead. */
-  crestObjectKey: string | null;
-  crestWidth: number;
-  crestHeight: number;
-}
-
-export const COMPANY_CRESTS: Record<CompanyKey, CompanyCrest> = {
-  ambros: {
-    key: "ambros",
-    name: "Ambros Inc.",
-    crestObjectKey: null,
-    crestWidth: 88,
-    crestHeight: 80,
-  },
-  marpac: {
-    key: "marpac",
-    name: "MarPac",
-    crestObjectKey: "poc-v1/ambros-archive/marpac-logo.png",
-    crestWidth: 80,
-    crestHeight: 80,
-  },
-  shimbros: {
-    key: "shimbros",
-    name: "Shimbros International",
-    crestObjectKey: "poc-v1/ambros-archive/shimbros-logo.png",
-    crestWidth: 80,
-    crestHeight: 80,
-  },
-  sopac: {
-    key: "sopac",
-    name: "SoPac",
-    crestObjectKey: "poc-v1/ambros-archive/sopac-logo.png",
-    crestWidth: 80,
-    crestHeight: 44,
-  },
+export const COMPANY_NAMES: Record<CompanyKey, string> = {
+  ambros: "Ambros Inc.",
+  marpac: "MarPac",
+  shimbros: "Shimbros International",
+  sopac: "SoPac",
 };
 
 export const COMPANY_KEYS: CompanyKey[] = ["ambros", "marpac", "shimbros", "sopac"];
 
-export function crestUrl(company: CompanyKey): string | null {
-  const key = COMPANY_CRESTS[company].crestObjectKey;
-  return key ? mediaUrl(key) : null;
+/** Branch hub that owns each company's crest (`branches.crest_media_id`). */
+export const COMPANY_BRANCH_SLUGS: Record<CompanyKey, string> = {
+  ambros: "guam-hq",
+  marpac: "saipan-marpac",
+  shimbros: "palau-shimbros",
+  sopac: "american-samoa-sopac",
+};
+
+/**
+ * Crest photos come only from `/api/v1/public/branches` (`crest_media`), which the API serves
+ * through the open-page rule. Ambros itself uses the inline vector crest, so it is never a
+ * media slot here.
+ */
+export type CompanyCrestMap = Partial<Record<CompanyKey, PublicMediaAsset>>;
+
+export function crestMapFromBranches(branches: PublicBranch[]): CompanyCrestMap {
+  const map: CompanyCrestMap = {};
+  for (const key of COMPANY_KEYS) {
+    if (key === "ambros") continue;
+    const branch = branches.find((b) => b.slug === COMPANY_BRANCH_SLUGS[key]);
+    const crest = branch?.crest_media;
+    if (crest?.url && /^https:\/\//i.test(crest.url)) map[key] = crest;
+  }
+  return map;
 }
 
 /**

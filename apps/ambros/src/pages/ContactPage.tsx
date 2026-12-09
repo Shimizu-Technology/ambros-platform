@@ -532,7 +532,7 @@ export function ContactPage({
                     onClick={() => handleDoorSelect(door.kind)}
                     className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[10px] border px-3.5 py-2 text-[13.5px] font-semibold transition-colors ${
                       isSelected
-                        ? "border-red bg-red text-white"
+                        ? "border-red-ink bg-red-ink text-white"
                         : "border-line bg-mat text-ink hover:border-ink"
                     }`}
                   >
@@ -575,7 +575,7 @@ export function ContactPage({
                       0{idx + 1}
                     </span>
                     <Icon
-                      className={`h-4 w-4 ${isSelected ? "text-red-ink" : "text-[#d5d2cc]"}`}
+                      className={`h-4 w-4 ${isSelected ? "text-red-ink" : "text-kraft-ink"}`}
                       aria-hidden="true"
                     />
                   </div>
@@ -583,7 +583,7 @@ export function ContactPage({
                     {door.title}
                   </span>
                   <span
-                    className={`text-[12.5px] leading-snug ${isSelected ? "text-ink-2" : "text-[#b5b1a8]"}`}
+                    className={`text-[12.5px] leading-snug ${isSelected ? "text-ink-2" : "text-ink-2"}`}
                   >
                     {door.teamLabel}
                   </span>
@@ -630,7 +630,7 @@ export function ContactPage({
                   )}
 
                   {!confirmation.preview_mode && (
-                    <p className="m-0 text-[15.5px] leading-[1.6] text-[#2a2927]">
+                    <p className="m-0 text-[15.5px] leading-[1.6] text-ink">
                       {confirmation.confirmation_message}
                     </p>
                   )}
@@ -715,7 +715,7 @@ export function ContactPage({
                 {isPreviewBannerVisible && (
                   <div
                     data-testid="contact-preview-banner"
-                    className="flex items-start gap-2.5 rounded-[10px] border border-line bg-paper-2 px-4 py-3 text-[13.5px] text-[#2a2927]"
+                    className="flex items-start gap-2.5 rounded-[10px] border border-line bg-paper-2 px-4 py-3 text-[13.5px] text-ink"
                   >
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
                     <p className="m-0">
@@ -739,7 +739,7 @@ export function ContactPage({
                     name="branch_slug"
                     value={selectedBranchSlug}
                     onChange={(e) => handleBranchSelect(e.target.value)}
-                    className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3.5 py-2.5 text-[16px] text-ink focus:border-ink focus:outline-none"
+                    className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink focus:border-ink focus:outline-none"
                   >
                     {branchOptions.map((branch) => (
                       <option key={branch.slug} value={branch.slug}>
@@ -778,7 +778,7 @@ export function ContactPage({
                           value="league_or_major_event"
                           checked={draft.sponsorshipScope === "league_or_major_event"}
                           onChange={() => updateField("sponsorshipScope", "league_or_major_event")}
-                          className="mt-1 h-4 w-4 accent-[#e22526]"
+                          className="mt-1 h-4 w-4 accent-red-ink"
                         />
                         <span className="space-y-0.5 text-[14px]">
                           <span className="block font-semibold text-ink">
@@ -803,7 +803,7 @@ export function ContactPage({
                           value="individual_team"
                           checked={draft.sponsorshipScope === "individual_team"}
                           onChange={() => updateField("sponsorshipScope", "individual_team")}
-                          className="mt-1 h-4 w-4 accent-[#e22526]"
+                          className="mt-1 h-4 w-4 accent-red-ink"
                         />
                         <span className="space-y-0.5 text-[14px]">
                           <span className="block font-semibold text-ink">
@@ -831,7 +831,7 @@ export function ContactPage({
                           value={draft.eventName}
                           onChange={(e) => updateField("eventName", e.target.value)}
                           placeholder="e.g., Island Summer Softball League"
-                          className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3.5 py-2 text-[16px] text-ink"
+                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2 text-[16px] text-ink"
                         />
                       </div>
                       <div className="space-y-1">
@@ -846,7 +846,7 @@ export function ContactPage({
                           type="date"
                           value={draft.eventDate}
                           onChange={(e) => updateField("eventDate", e.target.value)}
-                          className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3.5 py-2 text-[16px] text-ink"
+                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2 text-[16px] text-ink"
                         />
                       </div>
                     </div>
@@ -878,12 +878,12 @@ export function ContactPage({
                           value={draft.eventDate}
                           onChange={(e) => updateField("eventDate", e.target.value)}
                           aria-invalid={Boolean(fieldErrors.eventDate)}
-                          className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3 py-2 text-[16px] text-ink"
+                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.eventDate && (
                           <p
                             data-testid="bulk-event-date-error"
-                            className="m-0 text-[13px] font-medium text-[#c31e1f]"
+                            className="m-0 text-[13px] font-medium text-red-ink"
                           >
                             {fieldErrors.eventDate}
                           </p>
@@ -905,12 +905,12 @@ export function ContactPage({
                           onChange={(e) => updateField("estimatedHeadcount", e.target.value)}
                           placeholder="e.g., 150"
                           aria-invalid={Boolean(fieldErrors.estimatedHeadcount)}
-                          className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3 py-2 text-[16px] text-ink"
+                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.estimatedHeadcount && (
                           <p
                             data-testid="bulk-event-headcount-error"
-                            className="m-0 text-[13px] font-medium text-[#c31e1f]"
+                            className="m-0 text-[13px] font-medium text-red-ink"
                           >
                             {fieldErrors.estimatedHeadcount}
                           </p>
@@ -931,10 +931,10 @@ export function ContactPage({
                           onChange={(e) => updateField("estimatedCases", e.target.value)}
                           placeholder="e.g., 25"
                           aria-invalid={Boolean(fieldErrors.estimatedCases)}
-                          className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3 py-2 text-[16px] text-ink"
+                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.estimatedCases && (
-                          <p className="m-0 text-[13px] font-medium text-[#c31e1f]">
+                          <p className="m-0 text-[13px] font-medium text-red-ink">
                             {fieldErrors.estimatedCases}
                           </p>
                         )}
@@ -958,7 +958,7 @@ export function ContactPage({
                             });
                           }}
                           aria-invalid={Boolean(fieldErrors.attested_21_plus)}
-                          className="mt-0.5 h-5 w-5 shrink-0 accent-[#e22526]"
+                          className="mt-0.5 h-5 w-5 shrink-0 accent-red-ink"
                         />
                         <span>
                           <strong>21+ Age Attestation (Required):</strong> I confirm that I am 21
@@ -970,7 +970,7 @@ export function ContactPage({
                         <p
                           role="alert"
                           data-testid="bulk-event-21-plus-error"
-                          className="m-0 pl-8 text-[13px] font-semibold text-[#c31e1f]"
+                          className="m-0 pl-8 text-[13px] font-semibold text-red-ink"
                         >
                           {fieldErrors.attested_21_plus}
                         </p>
@@ -994,7 +994,7 @@ export function ContactPage({
                       value={draft.businessType}
                       onChange={(e) => updateField("businessType", e.target.value)}
                       placeholder="e.g., Restaurant, Retail Store, Hotel, Bar, Grocery"
-                      className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                   </div>
                 )}
@@ -1015,7 +1015,7 @@ export function ContactPage({
                         value={draft.brandPortfolio}
                         onChange={(e) => updateField("brandPortfolio", e.target.value)}
                         placeholder="e.g., Non-Alcoholic Beverages, Spirits, Household"
-                        className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                        className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -1031,7 +1031,7 @@ export function ContactPage({
                         value={draft.territoryInterest}
                         onChange={(e) => updateField("territoryInterest", e.target.value)}
                         placeholder="e.g., Guam, CNMI, Palau, American Samoa, FSM"
-                        className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                        className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                       />
                     </div>
                   </div>
@@ -1055,10 +1055,10 @@ export function ContactPage({
                       value={draft.contactName}
                       onChange={(e) => updateField("contactName", e.target.value)}
                       aria-invalid={Boolean(fieldErrors.contactName)}
-                      className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                     {fieldErrors.contactName && (
-                      <p className="m-0 text-[13px] font-medium text-[#c31e1f]">
+                      <p className="m-0 text-[13px] font-medium text-red-ink">
                         {fieldErrors.contactName}
                       </p>
                     )}
@@ -1080,10 +1080,10 @@ export function ContactPage({
                       value={draft.contactEmail}
                       onChange={(e) => updateField("contactEmail", e.target.value)}
                       aria-invalid={Boolean(fieldErrors.contactEmail)}
-                      className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                     {fieldErrors.contactEmail && (
-                      <p className="m-0 text-[13px] font-medium text-[#c31e1f]">
+                      <p className="m-0 text-[13px] font-medium text-red-ink">
                         {fieldErrors.contactEmail}
                       </p>
                     )}
@@ -1103,7 +1103,7 @@ export function ContactPage({
                       autoComplete="tel"
                       value={draft.contactPhone}
                       onChange={(e) => updateField("contactPhone", e.target.value)}
-                      className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                   </div>
 
@@ -1121,7 +1121,7 @@ export function ContactPage({
                       autoComplete="organization"
                       value={draft.organizationName}
                       onChange={(e) => updateField("organizationName", e.target.value)}
-                      className="block w-full min-h-11 rounded-[10px] border border-[#cfccc6] bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                   </div>
                 </div>
@@ -1143,10 +1143,10 @@ export function ContactPage({
                     onChange={(e) => updateField("message", e.target.value)}
                     placeholder={activeDoorMeta.messagePlaceholder}
                     aria-invalid={Boolean(fieldErrors.message)}
-                    className="block w-full rounded-[10px] border border-[#cfccc6] bg-mat px-3.5 py-2.5 text-[16px] leading-[1.55] text-ink"
+                    className="block w-full rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] leading-[1.55] text-ink"
                   />
                   {fieldErrors.message && (
-                    <p className="m-0 text-[13px] font-medium text-[#c31e1f]">
+                    <p className="m-0 text-[13px] font-medium text-red-ink">
                       {fieldErrors.message}
                     </p>
                   )}
@@ -1194,7 +1194,7 @@ export function ContactPage({
                     <div
                       role="alert"
                       data-testid="inquiry-form-error"
-                      className="flex items-start gap-2 rounded-[10px] border border-red/40 bg-[#fdf2f2] px-3.5 py-2.5 text-[14px] font-medium text-[#991b1b]"
+                      className="flex items-start gap-2 rounded-[10px] border border-red/40 bg-red/10 px-3.5 py-2.5 text-[14px] font-medium text-red-ink"
                     >
                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>{formBannerError}</span>

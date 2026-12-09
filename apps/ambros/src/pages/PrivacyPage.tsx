@@ -39,7 +39,7 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
                 />
                 <span>Applicant Privacy &amp; Retention Notice</span>
               </h2>
-              <p className="m-0 text-[15.5px] leading-[1.65] text-[#2a2927]">
+              <p className="m-0 text-[15.5px] leading-[1.65] text-ink">
                 {siteSettings.applicant_privacy_notice}
               </p>
             </div>
@@ -87,7 +87,7 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
             </div>
           </section>
 
-          <div className="whitespace-pre-line rounded-[10px] border border-line bg-mat p-6 text-[15.5px] leading-[1.65] text-[#2a2927]">
+          <div className="whitespace-pre-line rounded-[10px] border border-line bg-mat p-6 text-[15.5px] leading-[1.65] text-ink">
             {siteSettings.privacy_markdown}
           </div>
 

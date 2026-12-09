@@ -27,6 +27,13 @@ interface FormState {
   applicant_privacy_notice: string;
   hero_mosaic_target_media_id: number | null;
   hero_mosaic_tiles: MosaicTileDraft[];
+  brands_door_media_id: number | null;
+  team_media_id: number | null;
+}
+
+/** Stable key for "did the ordered mosaic list change?" (ids, order and focal points). */
+function tilesSignature(tiles: MosaicTileDraft[]): string {
+  return JSON.stringify(tiles.map((t) => [t.media_asset_id, t.focal_point.trim()]));
 }
 
 function toFormState(settings: AdminSiteSettings): FormState {
@@ -49,6 +56,8 @@ function toFormState(settings: AdminSiteSettings): FormState {
       focal_point: tile.focal_point ?? "",
       media: tile.media_asset,
     })),
+    brands_door_media_id: settings.brands_door_media_id ?? null,
+    team_media_id: settings.team_media_id ?? null,
   };
 }
 
@@ -64,20 +73,28 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
   });
 
   const [mosaicMedia, setMosaicMedia] = useState<AdminMediaAsset[]>([]);
-  const [mosaicMediaError, setMosaicMediaError] = useState<string | null>(null);
+  const [mosaicMediaStatus, setMosaicMediaStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
+
+  // Loads only the open-safe photo list, so a retry keeps any unsaved settings edits.
+  const loadMosaicMedia = useCallback(() => {
+    setMosaicMediaStatus("loading");
+    void api
+      .listMediaAssets({ eligibleFor: "open_page" })
+      .then((result) => {
+        setMosaicMedia(result.media_assets ?? []);
+        setMosaicMediaStatus("ready");
+      })
+      .catch(() => {
+        setMosaicMediaStatus("error");
+      });
+  }, [api]);
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
-    void api
-      .listMediaAssets({ eligibleFor: "mosaic" })
-      .then((result) => {
-        setMosaicMedia(result.media_assets ?? []);
-        setMosaicMediaError(null);
-      })
-      .catch(() => {
-        setMosaicMediaError("Unable to load open-safe photos for the mosaic. Retry to edit it.");
-      });
+    loadMosaicMedia();
     try {
       const response = await api.getSiteSettings();
       setSavedRecord(response.site_settings);
@@ -91,7 +108,7 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, loadMosaicMedia]);
 
   useEffect(() => {
     void loadSettings();
@@ -144,11 +161,18 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
       privacy_markdown: form.privacy_markdown.trim(),
       applicant_privacy_notice: form.applicant_privacy_notice.trim(),
       hero_mosaic_target_media_id: form.hero_mosaic_target_media_id,
-      hero_mosaic_tiles: form.hero_mosaic_tiles.map((tile) => ({
+      brands_door_media_id: form.brands_door_media_id,
+      team_media_id: form.team_media_id,
+    };
+    // Only resend the mosaic when it changed, so editing other settings never fails because a
+    // saved photo was flagged later (the public site already hides it at read time).
+    const savedTiles = savedRecord ? toFormState(savedRecord).hero_mosaic_tiles : [];
+    if (tilesSignature(form.hero_mosaic_tiles) !== tilesSignature(savedTiles)) {
+      payload.hero_mosaic_tiles = form.hero_mosaic_tiles.map((tile) => ({
         media_asset_id: tile.media_asset_id,
         focal_point: tile.focal_point.trim() || null,
-      })),
-    };
+      }));
+    }
 
     try {
       const response = await api.updateSiteSettings(payload);
@@ -334,11 +358,28 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
 
       <HeroMosaicEditor
         targetMediaId={form.hero_mosaic_target_media_id}
+        targetMedia={savedRecord?.hero_mosaic_target_media ?? null}
         tiles={form.hero_mosaic_tiles}
         eligibleMedia={mosaicMedia}
-        mediaLoadError={mosaicMediaError}
+        mediaStatus={mosaicMediaStatus}
+        onRetryMedia={loadMosaicMedia}
         onTargetChange={(id) => updateField("hero_mosaic_target_media_id", id)}
         onTilesChange={(tiles) => updateField("hero_mosaic_tiles", tiles)}
+        slots={[
+          {
+            key: "brands_door_media_id",
+            label: "Brands Door Photo",
+            value: form.brands_door_media_id,
+            saved: savedRecord?.brands_door_media ?? null,
+          },
+          {
+            key: "team_media_id",
+            label: "Team Band Photo",
+            value: form.team_media_id,
+            saved: savedRecord?.team_media ?? null,
+          },
+        ]}
+        onSlotChange={(key, id) => updateField(key, id)}
       />
 
       {/* Compliance & Age Gate Settings */}

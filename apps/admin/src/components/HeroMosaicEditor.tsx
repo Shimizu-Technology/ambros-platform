@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ImagePlus, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ImagePlus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { AdminMediaAsset, AdminMosaicMediaRef } from "../types/admin";
 
@@ -8,16 +8,41 @@ export interface MosaicTileDraft {
   media: AdminMosaicMediaRef | AdminMediaAsset | null;
 }
 
-interface HeroMosaicEditorProps {
-  targetMediaId: number | null;
-  tiles: MosaicTileDraft[];
-  eligibleMedia: AdminMediaAsset[];
-  mediaLoadError: string | null;
-  onTargetChange: (id: number | null) => void;
-  onTilesChange: (tiles: MosaicTileDraft[]) => void;
+export type OpenPageSlotKey = "brands_door_media_id" | "team_media_id";
+
+export interface OpenPageSlot {
+  key: OpenPageSlotKey;
+  label: string;
+  value: number | null;
+  /** The saved media ref (with the server's safety verdict), if any. */
+  saved: AdminMosaicMediaRef | null;
 }
 
-const FOCAL_POINT_PATTERN = /^\d{1,3}% \d{1,3}%$/;
+interface HeroMosaicEditorProps {
+  targetMediaId: number | null;
+  targetMedia?: AdminMosaicMediaRef | null;
+  tiles: MosaicTileDraft[];
+  eligibleMedia: AdminMediaAsset[];
+  mediaStatus: "loading" | "ready" | "error";
+  onRetryMedia: () => void;
+  onTargetChange: (id: number | null) => void;
+  onTilesChange: (tiles: MosaicTileDraft[]) => void;
+  slots?: OpenPageSlot[];
+  onSlotChange?: (key: OpenPageSlotKey, id: number | null) => void;
+}
+
+/** "x% y%", each value 0–100 (left, then top). */
+const FOCAL_POINT_PATTERN = /^(100|[1-9]?\d)% (100|[1-9]?\d)%$/;
+
+/**
+ * Label for a saved photo that is not in the picker list. Only the server's verdict on the
+ * saved ref says "unsafe"; a pending or failed picker request never does.
+ */
+function currentPhotoLabel(saved: AdminMosaicMediaRef | null | undefined) {
+  const name = saved ? saved.alt_text || saved.object_key : "Current photo";
+  if (saved && saved.open_page_safe === false) return `${name} (hidden: no longer open-safe)`;
+  return saved ? `${name} (current)` : "Current photo";
+}
 
 export function isValidFocalPoint(value: string): boolean {
   const trimmed = value.trim();
@@ -50,11 +75,15 @@ function labelFor(media: AdminMosaicMediaRef | AdminMediaAsset | null, fallbackI
  */
 export function HeroMosaicEditor({
   targetMediaId,
+  targetMedia = null,
   tiles,
   eligibleMedia,
-  mediaLoadError,
+  mediaStatus,
+  onRetryMedia,
   onTargetChange,
   onTilesChange,
+  slots = [],
+  onSlotChange,
 }: HeroMosaicEditorProps) {
   const [pendingAddId, setPendingAddId] = useState("");
   const usedIds = new Set(tiles.map((tile) => tile.media_asset_id));
@@ -71,8 +100,12 @@ export function HeroMosaicEditor({
 
   const addTile = () => {
     const id = Number.parseInt(pendingAddId, 10);
-    const media = eligibleMedia.find((m) => m.id === id);
-    if (!media) return;
+    // Resolve against what is addable *now* (Reset may have restored this photo meanwhile).
+    const media = addable.find((m) => m.id === id);
+    if (!media) {
+      setPendingAddId("");
+      return;
+    }
     onTilesChange([...tiles, { media_asset_id: media.id, focal_point: "", media }]);
     setPendingAddId("");
   };
@@ -88,7 +121,7 @@ export function HeroMosaicEditor({
     >
       <div className="space-y-1">
         <h2 id="ss-mosaic-heading" className="text-lg font-bold tracking-tight text-neutral-950">
-          Homepage Mosaic
+          Homepage Mosaic &amp; Photos
         </h2>
         <p className="text-sm text-neutral-600">
           People and history photos fly together and become the hero photo. Only open corporate
@@ -97,9 +130,23 @@ export function HeroMosaicEditor({
         </p>
       </div>
 
-      {mediaLoadError ? (
-        <p role="alert" className="m-0 text-sm font-medium text-red-700">
-          {mediaLoadError}
+      {mediaStatus === "error" ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3">
+          <p className="m-0 text-sm font-medium text-red-700">
+            Unable to load open-safe photos. Your other edits are kept.
+          </p>
+          <button
+            type="button"
+            onClick={onRetryMedia}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 text-sm font-semibold text-neutral-900 hover:bg-neutral-50"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Retry photos
+          </button>
+        </div>
+      ) : mediaStatus === "loading" ? (
+        <p className="m-0 text-sm text-neutral-600" role="status">
+          Loading open-safe photos…
         </p>
       ) : null}
 
@@ -116,9 +163,11 @@ export function HeroMosaicEditor({
           onChange={(e) => onTargetChange(e.target.value ? Number(e.target.value) : null)}
           className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
         >
-          <option value="">No hero photo (site uses its built-in photo)</option>
+          <option value="">No hero photo (headline on paper)</option>
           {targetMediaId !== null && !targetInList ? (
-            <option value={targetMediaId}>Current photo (no longer open-safe)</option>
+            <option value={targetMediaId}>
+              {currentPhotoLabel(targetMedia?.id === targetMediaId ? targetMedia : null)}
+            </option>
           ) : null}
           {eligibleMedia.map((media) => (
             <option key={media.id} value={media.id}>
@@ -127,6 +176,44 @@ export function HeroMosaicEditor({
           ))}
         </select>
       </div>
+
+      {slots.length > 0 ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {slots.map((slot) => {
+            const inList = eligibleMedia.some((media) => media.id === slot.value);
+            return (
+              <div key={slot.key} className="space-y-1.5">
+                <label
+                  htmlFor={`ss-slot-${slot.key}`}
+                  className="block text-xs font-semibold uppercase tracking-wider text-neutral-700"
+                >
+                  {slot.label}
+                </label>
+                <select
+                  id={`ss-slot-${slot.key}`}
+                  value={slot.value ?? ""}
+                  onChange={(e) =>
+                    onSlotChange?.(slot.key, e.target.value ? Number(e.target.value) : null)
+                  }
+                  className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
+                >
+                  <option value="">No photo</option>
+                  {slot.value !== null && !inList ? (
+                    <option value={slot.value}>
+                      {currentPhotoLabel(slot.saved?.id === slot.value ? slot.saved : null)}
+                    </option>
+                  ) : null}
+                  {eligibleMedia.map((media) => (
+                    <option key={media.id} value={media.id}>
+                      {media.alt_text || media.object_key}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -183,7 +270,8 @@ export function HeroMosaicEditor({
                     <input
                       id={`ss-mosaic-focal-${tile.media_asset_id}`}
                       type="text"
-                      inputMode="numeric"
+                      autoComplete="off"
+                      spellCheck={false}
                       placeholder="50% 40%"
                       value={tile.focal_point}
                       aria-invalid={focalInvalid}

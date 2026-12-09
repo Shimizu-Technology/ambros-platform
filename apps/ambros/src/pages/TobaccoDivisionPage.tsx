@@ -142,7 +142,7 @@ export function TobaccoDivisionPage({
             <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
               Statutory 21+ Compliance Notice
             </p>
-            <p className="m-0 text-[15px] leading-[1.55] text-[#2a2927]">{notice}</p>
+            <p className="m-0 text-[15px] leading-[1.55] text-ink">{notice}</p>
           </div>
         </div>
 

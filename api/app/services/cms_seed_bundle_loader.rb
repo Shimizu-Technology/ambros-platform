@@ -28,6 +28,8 @@ class CmsSeedBundleLoader
     hero_then_media_object_key
     hero_now_media_object_key
     hero_mosaic_target_media_object_key
+    brands_door_media_object_key
+    team_media_object_key
     crest_media_object_key
     hero_media_object_key
     logo_media_object_key
@@ -612,8 +614,9 @@ class CmsSeedBundleLoader
     if attrs.key?("hero_now_media_object_key")
       assignable["hero_now_media"] = resolve_media(attrs["hero_now_media_object_key"], media_by_key)
     end
-    if attrs.key?("hero_mosaic_target_media_object_key")
-      assignable["hero_mosaic_target_media"] = resolve_media(attrs["hero_mosaic_target_media_object_key"], media_by_key)
+    SiteSetting::OPEN_PAGE_MEDIA_SLOTS.each_key do |slot|
+      key = "#{slot}_object_key"
+      assignable[slot.to_s] = resolve_media(attrs[key], media_by_key) if attrs.key?(key)
     end
 
     record.assign_attributes(assignable)
@@ -628,19 +631,22 @@ class CmsSeedBundleLoader
   def upsert_hero_mosaic_tiles!(rows, media_by_key, counts)
     raise InvalidBundleError, "site_settings.hero_mosaic_tiles must be a JSON array." unless rows.nil? || rows.is_a?(Array)
 
-    HeroMosaicTile.delete_all
-    counts["hero_mosaic_tiles"] = 0
-
-    Array(rows).each_with_index do |row, index|
-      raise InvalidBundleError, "Each hero_mosaic_tiles entry must be a JSON object." unless row.is_a?(Hash)
-
-      HeroMosaicTile.create!(
-        media_asset: resolve_media(row.fetch("media_object_key"), media_by_key),
-        focal_point: row["focal_point"],
-        sort_order: index
-      )
-      counts["hero_mosaic_tiles"] += 1
+    rows = Array(rows)
+    # Same ceiling as the admin API, checked before anything is deleted, so a seed load can
+    # never create a mosaic the admin editor would then refuse to save.
+    if rows.size > HeroMosaicTile::MAX_TILES
+      raise InvalidBundleError,
+            "site_settings.hero_mosaic_tiles cannot exceed #{HeroMosaicTile::MAX_TILES} photos (got #{rows.size})."
     end
+    unless rows.all? { |row| row.is_a?(Hash) }
+      raise InvalidBundleError, "Each hero_mosaic_tiles entry must be a JSON object."
+    end
+
+    resolved = rows.map do |row|
+      { media_asset: resolve_media(row.fetch("media_object_key"), media_by_key), focal_point: row["focal_point"] }
+    end
+    HeroMosaicTile.replace_all!(resolved)
+    counts["hero_mosaic_tiles"] = resolved.size
   end
 
   def resolve_media(object_key, media_by_key)

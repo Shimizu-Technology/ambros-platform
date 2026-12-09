@@ -86,6 +86,19 @@ export function AmbrosLayout({
     };
   }, [menuOpen]);
 
+  // Crossing into the desktop layout (>= 900px) hides the menu, so close it there too; that
+  // also releases the scroll lock above.
+  useEffect(() => {
+    if (!menuOpen || typeof window.matchMedia !== "function") return;
+    const desktop = window.matchMedia("(min-width: 900px)");
+    const onChange = () => {
+      if (desktop.matches) setMenuOpen(false);
+    };
+    onChange();
+    desktop.addEventListener?.("change", onChange);
+    return () => desktop.removeEventListener?.("change", onChange);
+  }, [menuOpen]);
+
   // Hairline under the sticky header once the page scrolls.
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 4);

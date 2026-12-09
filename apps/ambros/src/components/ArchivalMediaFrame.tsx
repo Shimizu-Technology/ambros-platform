@@ -35,7 +35,7 @@ export function inferMediaFraming(objectKeyOrUrl: string | null | undefined): Me
       caption: "Guam Chamber of Commerce Business Hall of Fame · 1998",
     };
   }
-  if (key.includes("irecycle")) {
+  if (key.includes("irecycle-logo")) {
     return {
       presentation: "mark_light",
       maxWidthPx: 163,
