@@ -213,6 +213,8 @@ export function ContactPage({
   });
 
   const activeDoor = normalizeInquiryDoor(searchParams.get("door"));
+  // The directory renders nothing once it loads empty (loading and error states still show).
+  const hasDeskDirectory = !(contactDesks.status === "ok" && contactDesks.desks.length === 0);
   // The path links keep the chosen door and island in the URL while jumping to a section.
   const currentSearch = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const activeDoorMeta = getInquiryDoorMeta(activeDoor);
@@ -558,14 +560,17 @@ export function ContactPage({
               pair of actions: one line where it fits, stacked full-width on phones, never
               half-hidden off the edge of a scrolling row. */}
           <nav aria-label="Ways to reach us" className="contact-paths" data-testid="contact-paths">
-            <Link
-              to={{ search: currentSearch, hash: "#who-to-contact" }}
-              data-testid="contact-path-desks"
-            >
-              <PhoneCall className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
-              <span>Call or message a desk</span>
-              <ArrowDown className="contact-path-arrow" aria-hidden="true" />
-            </Link>
+            {/* No desks published: the directory renders nothing, so there is nowhere to go. */}
+            {hasDeskDirectory ? (
+              <Link
+                to={{ search: currentSearch, hash: "#who-to-contact" }}
+                data-testid="contact-path-desks"
+              >
+                <PhoneCall className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
+                <span>Call or message a desk</span>
+                <ArrowDown className="contact-path-arrow" aria-hidden="true" />
+              </Link>
+            ) : null}
             <Link
               to={{ search: currentSearch, hash: "#inquiry-form" }}
               data-testid="contact-path-message"

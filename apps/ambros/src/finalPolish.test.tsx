@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { AmbrosAppRoutes } from "./App";
 import { FormErrorSummary } from "./components/FormErrorSummary";
 import { LeadershipRow } from "./components/LeadershipRow";
+import { ContactPage } from "./pages/ContactPage";
+import type { PublicContactDesk } from "./lib/contactDesks";
 import type { PublicAnnouncement } from "./lib/oceania";
 
 // p1.16: final Phase 1 polish from the live re-audit (issue #44).
@@ -126,6 +128,28 @@ describe("Island notice dismissal", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Ambros Inc. home");
   });
 
+  it("keeps focus on the close button while another notice remains", () => {
+    const second = { ...notice, id: 2, title: "Synthetic second notice" };
+    render(
+      <MemoryRouter initialEntries={["/careers"]}>
+        <AmbrosAppRoutes skipRemoteFetch initialAnnouncements={[notice, second]} />
+      </MemoryRouter>,
+    );
+    const close = within(screen.getByTestId("live-announcement-banner")).getByRole("button", {
+      name: "Dismiss announcement",
+    });
+    close.focus();
+    fireEvent.click(close);
+    const banner = screen.getByTestId("live-announcement-banner");
+    expect(banner.textContent).toContain("Synthetic second notice");
+    const nextClose = within(banner).getByRole("button", { name: "Dismiss announcement" });
+    expect(document.activeElement).toBe(nextClose);
+
+    fireEvent.click(nextClose);
+    expect(screen.queryByTestId("live-announcement-banner")).toBeNull();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Ambros Inc. home");
+  });
+
   it("keeps focus inside the open menu", () => {
     render(
       <MemoryRouter initialEntries={["/careers"]}>
@@ -136,5 +160,55 @@ describe("Island notice dismissal", () => {
     const menu = screen.getByTestId("mobile-menu");
     fireEvent.click(screen.getByRole("button", { name: "Dismiss announcement" }));
     expect(menu.contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe("Contact page paths", () => {
+  const DESK: PublicContactDesk = {
+    id: 1,
+    slug: "synthetic-accounts",
+    name: "New accounts",
+    description: "Synthetic desk.",
+    hours_text: null,
+    branch: { slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU" },
+    brand_category_slugs: [],
+    age_restricted: false,
+    phone: "+1 671 000 0102",
+    whatsapp_e164: null,
+    email: null,
+    main_line_phone: null,
+    display_contact_name: null,
+    is_demo_placeholder: true,
+    position: 1,
+  };
+
+  function renderContact(desks: PublicContactDesk[]) {
+    return render(
+      <MemoryRouter initialEntries={["/contact"]}>
+        <ContactPage skipRemoteFetch initialContactDesks={desks} />
+      </MemoryRouter>,
+    );
+  }
+
+  it("offers both paths when the directory has desks, and the doors sit above the form", () => {
+    renderContact([DESK]);
+    expect(screen.getByTestId("contact-path-desks").getAttribute("href")).toBe(
+      "/contact#who-to-contact",
+    );
+    expect(screen.getByTestId("contact-path-message").getAttribute("href")).toBe(
+      "/contact#inquiry-form",
+    );
+    expect(document.getElementById("who-to-contact")).not.toBeNull();
+    const section = screen.getByTestId("contact-message-section");
+    const doors = within(section).getByTestId("door-chips");
+    const form = within(section).getByTestId("inquiry-form");
+    expect(doors.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("hides the desk path when no desks are published, so it never points at nothing", () => {
+    renderContact([]);
+    expect(screen.queryByTestId("contact-path-desks")).toBeNull();
+    expect(document.getElementById("who-to-contact")).toBeNull();
+    expect(screen.getByTestId("contact-path-message")).toBeTruthy();
   });
 });

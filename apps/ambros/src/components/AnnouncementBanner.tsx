@@ -107,7 +107,9 @@ export function AnnouncementBanner({
           type="button"
           onClick={() => {
             setDismissedIds((prev) => [...prev, primary.id]);
-            onDismissed?.();
+            // Another notice takes this one's place, and focus stays on its close button. Only
+            // when the last notice goes does focus need somewhere else to land.
+            if (visibleAnnouncements.length <= 1) onDismissed?.();
           }}
           aria-label="Dismiss announcement"
           className="notice-close"

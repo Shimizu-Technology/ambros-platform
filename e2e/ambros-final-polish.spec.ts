@@ -107,8 +107,8 @@ const NOTICE = {
 };
 
 interface RouteOptions {
-  /** Delay for every /brands list response after the first (the list a visitor returns to). */
-  brandsDelayAfterFirstMs?: number;
+  /** Holds every /brands list response after the first (the list a visitor returns to). */
+  holdBrandsAfterFirst?: Promise<void>;
   announcements?: unknown[];
 }
 
@@ -121,18 +121,21 @@ async function installRoutes(page: Page, options: RouteOptions = {}) {
     if (request.method() !== "GET") {
       return route.fulfill({ status: 500, body: "{}" });
     }
+    // no-store, like the live API: Chromium's memory cache must not answer a repeat GET
+    // (the list a visitor returns to has to come back through this handler).
     const json = (payload: unknown) =>
       route.fulfill({
         status: 200,
         contentType: "application/json",
+        headers: { "cache-control": "no-store" },
         body: JSON.stringify(payload),
       });
 
     if (path.endsWith("/brand_categories")) return json({ brand_categories: CATEGORIES });
     if (path.endsWith("/brands")) {
       brandListCalls += 1;
-      if (brandListCalls > 1 && options.brandsDelayAfterFirstMs) {
-        await new Promise((resolve) => setTimeout(resolve, options.brandsDelayAfterFirstMs));
+      if (brandListCalls > 1 && options.holdBrandsAfterFirst) {
+        await options.holdBrandsAfterFirst;
       }
       const category = url.searchParams.get("category") ?? "";
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
@@ -186,7 +189,11 @@ test.describe("p1.16 final Phase 1 polish", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await installRoutes(page, { brandsDelayAfterFirstMs: 1500 });
+    let releaseBrands: () => void = () => {};
+    const holdBrandsAfterFirst = new Promise<void>((resolve) => {
+      releaseBrands = resolve;
+    });
+    await installRoutes(page, { holdBrandsAfterFirst });
 
     await page.goto("/brands");
     await expect(page.locator('main a[href="/brands/synthetic-sweets-snacks-217"]')).toBeVisible();
@@ -209,19 +216,30 @@ test.describe("p1.16 final Phase 1 polish", () => {
       .locator(`main a[href="${href}"]`)
       .evaluate((el) => Math.round(el.getBoundingClientRect().top));
 
+    // Wait for the detail page to really mount (its own request), so Back remounts the list.
+    const detailLoaded = page.waitForResponse((res) => res.url().endsWith(`/api/v1/public${href}`));
     await page.locator(`main a[href="${href}"]`).click();
     await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await detailLoaded;
+    await expect(page.locator("main h1")).toBeVisible();
 
     await page.goBack();
     await expect(page).toHaveURL(/\/brands$/);
 
-    // While the list is still loading the page must not jump to a clamped spot (the footer).
+    // While the list is still loading (its response is held), the page must not move at all:
+    // no clamped jump to the footer, not even a transient one.
+    await expect(page.getByTestId("brands-loading-skeleton")).toBeVisible();
     const whileLoading: number[] = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 10; i++) {
       whileLoading.push(await page.evaluate(() => Math.round(window.scrollY)));
       await page.waitForTimeout(120);
     }
-    expect(Math.max(...whileLoading)).toBeLessThanOrEqual(1600);
+    await expect(page.getByTestId("brands-loading-skeleton")).toBeVisible();
+    expect(new Set(whileLoading).size, `scroll moved while loading: ${whileLoading}`).toBe(1);
+    expect(whileLoading[0]).toBeLessThan(1600);
+
+    // Release the list, then the saved position comes back.
+    releaseBrands();
 
     await expect
       .poll(() => page.evaluate(() => Math.round(window.scrollY)), { timeout: 6000 })
