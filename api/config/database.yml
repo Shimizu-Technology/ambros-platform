@@ -1,7 +1,11 @@
+# Connection pool: Puma request threads plus Solid Queue, which runs inside the Puma process
+# (config/puma.rb) and shares this pool. SOLID_QUEUE_DB_CONNECTIONS covers the job worker threads
+# (config/queue.yml), the worker's polling thread, and the dispatcher, scheduler and supervisor
+# heartbeats; it defaults to JOB_THREADS + 5. Connections open lazily, so an idle pool costs nothing.
 default: &default
   adapter: postgresql
   encoding: unicode
-  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS", 5) %>
+  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS", 5).to_i + ENV.fetch("SOLID_QUEUE_DB_CONNECTIONS") { ENV.fetch("JOB_THREADS", 2).to_i + 5 }.to_i %>
   host: <%= ENV.fetch("PGHOST", "localhost") %>
   port: <%= ENV.fetch("PGPORT", 5432) %>
   <% if !ENV["PGUSER"].to_s.empty? %>
@@ -19,6 +23,21 @@ test:
   <<: *default
   database: <%= ENV.fetch("AMBROS_TEST_DATABASE", "ambros_platform_test") %>
 
+# Preview and production both run RAILS_ENV=production against Neon through its PgBouncer pooler
+# (transaction mode). Two session-level features don't survive that pooler, so both default off here:
+# - prepared_statements: PgBouncer shares each server connection's prepared statements across
+#   clients by query text, so after a migration a stale plan can keep raising
+#   "cached plan must not change result type" until the server connection recycles. Unnamed
+#   statements have no cached plan. Set DATABASE_PREPARED_STATEMENTS=true only on a direct
+#   (non-pooler) DATABASE_URL.
+# - advisory_locks: db:migrate takes a session-level advisory lock and releases it in a later
+#   statement, which the pooler can route to a different server connection ("Failed to release
+#   advisory lock"). Render runs one preDeploy migration at a time, so the lock isn't needed. Set
+#   DATABASE_ADVISORY_LOCKS=true only on a direct DATABASE_URL.
+# Solid Queue itself needs neither: it claims jobs with FOR UPDATE SKIP LOCKED inside transactions
+# and dedupes recurring runs with a unique index, all of which work in transaction mode.
 production:
   <<: *default
   url: <%= ENV["DATABASE_URL"] %>
+  prepared_statements: <%= ENV.fetch("DATABASE_PREPARED_STATEMENTS", "false") == "true" %>
+  advisory_locks: <%= ENV.fetch("DATABASE_ADVISORY_LOCKS", "false") == "true" %>

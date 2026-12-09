@@ -49,10 +49,7 @@ RSpec.describe NetlifyRebuildHookService do
     expect(calls).to be_empty
   end
 
-  it "uses async trailing debounce via Rails.cache: never posts synchronously, coalesces rapid edits, and fires only the latest job" do
-    memory_cache = ActiveSupport::Cache::MemoryStore.new
-    allow(Rails).to receive(:cache).and_return(memory_cache)
-
+  it "uses async trailing debounce via the stored token: never posts synchronously, coalesces rapid edits, and fires only the latest job" do
     calls = []
     described_class.http_poster = ->(uri:, reason:) { calls << { uri: uri.to_s, reason: reason } }
 
