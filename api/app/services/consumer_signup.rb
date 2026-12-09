@@ -16,10 +16,13 @@ class ConsumerSignup
     new(...).call
   end
 
-  def initialize(params:, remote_ip:, now: Time.current)
+  # `now` pins the clock (specs); otherwise the age check uses the arrival time and the locked
+  # section reads its own time after the lock is held.
+  def initialize(params:, remote_ip:, now: nil)
     @params = params
     @remote_ip = remote_ip
-    @now = now
+    @pinned_now = now
+    @now = now || Time.current
   end
 
   def call
@@ -39,9 +42,10 @@ class ConsumerSignup
 
     ConsumerOtpDelivery.ensure_configured!
 
-    pending = ConsumerAuthLock.for_phone(phone) do |account|
+    # `at` is read after the lock is held (the age check above already used the arrival time).
+    pending = ConsumerAuthLock.for_phone(phone, now: pinned_now) do |account, at|
       # Counted under the lock, so simultaneous requests cannot exceed the per-number limit.
-      ConsumerPhoneGuard.for_phone!(phone).register_otp_request!(now: now)
+      ConsumerPhoneGuard.for_phone!(phone).register_otp_request!(now: at)
       purpose = "signup"
 
       if account&.active?
@@ -53,18 +57,18 @@ class ConsumerSignup
         account.assign_attributes(
           status: "pending_verification",
           email: email,
-          age_verified_at: now,
+          age_verified_at: at,
           age_verification_method: "self_attested_dob",
-          exclusion_attested_at: now,
-          residency_attested_at: now,
+          exclusion_attested_at: at,
+          residency_attested_at: at,
           sms_marketing_opt_in: sms_opt_in,
-          sms_consent_at: sms_opt_in ? now : nil
+          sms_consent_at: sms_opt_in ? at : nil
         )
         account.save!
       end
 
       ConsumerOtpIssuer.create_challenge!(account: account, phone_e164: phone, purpose: purpose,
-                                          remote_ip: remote_ip, now: now)
+                                          remote_ip: remote_ip, now: at)
     end
 
     Outcome.new(issued: ConsumerOtpIssuer.dispatch(pending))
@@ -80,7 +84,7 @@ class ConsumerSignup
 
   private
 
-  attr_reader :params, :remote_ip, :now
+  attr_reader :params, :remote_ip, :now, :pinned_now
 
   def verify_turnstile!
     result = TurnstileVerifier.verify(token: params[:turnstile_token], remote_ip: remote_ip)

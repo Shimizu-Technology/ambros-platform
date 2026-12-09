@@ -388,6 +388,62 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
           post_json "#{path}/", {}
           expect(response).to have_http_status(:too_many_requests)
         end
+
+        it "counts every format suffix the router accepts against the #{path} limit" do
+          suffixes = [ "", ".xml", ".json", ".html", ".xml/" ]
+          limit.times { |i| post_json "#{path}#{suffixes[i % suffixes.size]}", {} }
+          expect(response).not_to have_http_status(:too_many_requests)
+
+          post_json "#{path}.xml", {}
+          expect(response).to have_http_status(:too_many_requests)
+        end
+      end
+
+      it "routes .xml to the same action, so the suffix really is a way in (and is throttled)" do
+        post_json "/api/v1/rewards/signup.xml", signup_payload(birth_date: "2012-01-01")
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["code"]).to eq("under_21")
+      end
+
+      it "throttles every other Rewards write (sign-out, closure) with the catch-all, any suffix" do
+        limit = Rack::Attack::REWARDS_WRITE_LIMIT
+        limit.times { |i| delete(i.even? ? "/api/v1/rewards/session" : "/api/v1/rewards/me.xml") }
+        expect(response).not_to have_http_status(:too_many_requests)
+
+        delete "/api/v1/rewards/session.json"
+        expect(response).to have_http_status(:too_many_requests)
+      end
+
+      it "never puts a Rewards path in the wider public-read bucket" do
+        stub_const("Rack::Attack::BASELINE_THROTTLE_LIMIT", 2)
+        2.times { get "/api/v1/rewards/me" }
+        expect(response).to have_http_status(:unauthorized)
+
+        get "/api/v1/rewards/me.json"
+        expect(response).to have_http_status(:too_many_requests)
+      end
+    end
+
+    describe "throttle settings" do
+      it "parses every Rewards limit once at boot with positive_int_env" do
+        expect(Rack::Attack::REWARDS_THROTTLES.transform_values(&:last)).to eq(
+          "rewards/signup/ip" => 5, "rewards/otp/ip" => 5, "rewards/otp_verify/ip" => 10, "rewards/token_refresh/ip" => 30
+        )
+        expect(Rack::Attack::REWARDS_WRITE_LIMIT).to eq(30)
+        expect(Rack::Attack::REWARDS_RATE_PERIOD).to eq(600.seconds)
+        Rack::Attack::REWARDS_THROTTLES.each_key do |name|
+          expect(Rack::Attack.throttles.fetch(name).limit).to eq(Rack::Attack::REWARDS_THROTTLES[name].last)
+        end
+      end
+
+      it "keeps the default for a blank value and refuses zero or garbage instead of throttling everything" do
+        stub_env("REWARDS_OTP_RATE_LIMIT" => " ")
+        expect(Rack::Attack.positive_int_env("REWARDS_OTP_RATE_LIMIT", 5)).to eq(5)
+
+        [ "0", "-3", "five", "1.5" ].each do |bad|
+          stub_env("REWARDS_OTP_RATE_LIMIT" => bad)
+          expect { Rack::Attack.positive_int_env("REWARDS_OTP_RATE_LIMIT", 5) }.to raise_error(ArgumentError, /REWARDS_OTP_RATE_LIMIT/)
+        end
       end
     end
   end
@@ -767,6 +823,153 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
 
       expect(response).to have_http_status(:conflict)
       expect(response.parsed_body["code"]).to eq("signup_conflict")
+    end
+  end
+
+  # Simulates waiting on the advisory lock itself: the clock moves on while pg_advisory_xact_lock
+  # blocks, i.e. after the caller entered ConsumerAuthLock and before the locked block runs.
+  def wait_for_lock(by:)
+    allow(ConsumerAuthLock).to receive(:acquire!).and_wrap_original do |original, *args|
+      travel by
+      original.call(*args)
+    end
+  end
+
+  describe "time is read after the lock is held" do
+    it "refuses a code that expired while the verify waited for the phone lock" do
+      t0 = Time.utc(2026, 12, 10, 0, 0, 0)
+      code = travel_to(t0) do
+        post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob)
+        response.parsed_body["sandbox_otp"]
+      end
+
+      travel_to(t0 + ConsumerOtpChallenge::TTL - 1.second)
+      wait_for_lock(by: 2.seconds)
+      verify(code)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("otp_invalid")
+      expect(ConsumerSession.count).to eq(0)
+    end
+
+    it "refuses a refresh whose window ended while it waited for the account lock" do
+      t0 = Time.utc(2026, 12, 10, 0, 0, 0)
+      token = travel_to(t0) { sign_up_and_verify!(phone: phone)["session"]["refresh_token"] }
+
+      travel_to(t0 + ConsumerTokens::REFRESH_TTL - 1.second)
+      wait_for_lock(by: 2.seconds)
+      post_json "/api/v1/rewards/token/refresh", { refresh_token: token }
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(ConsumerRefreshToken.current.count).to eq(1)
+      expect(ConsumerSession.sole.refresh_expires_at).to eq(t0 + ConsumerTokens::REFRESH_TTL)
+    end
+  end
+
+  describe "the 90-day deadline on bearer requests" do
+    it "accepts GET /me one second before the stored deadline and refuses it one second after, despite JWT leeway" do
+      t0 = Time.utc(2026, 12, 10, 0, 0, 0)
+      session = travel_to(t0) { sign_up_and_verify!(phone: phone)["session"] }
+      deadline = ConsumerSession.sole.absolute_expires_at
+      expect(deadline).to eq(t0 + 90.days)
+
+      [ 25, 50, 75 ].each do |day|
+        session = travel_to(t0 + day.days) do
+          post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
+          response.parsed_body["session"]
+        end
+      end
+      access = travel_to(deadline - 5.minutes) do
+        post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
+        response.parsed_body.dig("session", "access_token")
+      end
+
+      travel_to(deadline - 1.second) do
+        get "/api/v1/rewards/me", headers: bearer(access)
+        expect(response).to have_http_status(:ok)
+      end
+      travel_to(deadline + 1.second) do
+        get "/api/v1/rewards/me", headers: bearer(access)
+        expect(response).to have_http_status(:unauthorized)
+      end
+    end
+  end
+
+  describe "refresh-token lookup" do
+    it "loads token, session and account in one joined query" do
+      session = sign_up_and_verify!(phone: phone)["session"]
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("consumer_refresh_tokens") }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
+      end
+
+      expect(response).to have_http_status(:ok)
+      lookup = queries.find { |sql| sql.include?("token_digest") }
+      expect(lookup).to include("INNER JOIN \"consumer_sessions\"").and include("INNER JOIN \"consumer_accounts\"")
+    end
+
+    it "treats a token whose session is gone as unknown on refresh and on sign-out (no 500)" do
+      session = sign_up_and_verify!(phone: phone)["session"]
+      ConsumerSession.delete_all
+
+      post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
+      expect(response).to have_http_status(:unauthorized)
+
+      delete "/api/v1/rewards/session", params: { refresh_token: session["refresh_token"] }.to_json, headers: json_headers
+      expect(response).to have_http_status(:no_content)
+    end
+  end
+
+  describe "a delivery job that cannot be enqueued" do
+    [ :returns_false, :raises ].each do |failure|
+      it "makes the code unusable and keeps the unknown-number response shape when enqueue #{failure.to_s.tr('_', ' ')}" do
+        sign_up_and_verify!(phone: phone)
+        unknown_keys = begin
+          request_code(demo_phone(3))
+          response.parsed_body.keys.sort
+        end
+
+        if failure == :raises
+          allow(ConsumerOtpDeliveryJob).to receive(:perform_later).and_raise(ActiveJob::EnqueueError, "queue down")
+        else
+          allow(ConsumerOtpDeliveryJob).to receive(:perform_later).and_return(false)
+        end
+
+        request_code
+        expect(response).to have_http_status(:accepted)
+        expect(response.parsed_body.keys.sort).to eq(unknown_keys)
+        expect(response.parsed_body).not_to have_key("sandbox_otp")
+        challenge = ConsumerOtpChallenge.order(:id).last
+        expect(challenge.delivery_failed_at).to be_present
+        expect(challenge).not_to be_usable
+      end
+    end
+  end
+
+  describe "sliding per-number windows" do
+    let(:t0) { Time.utc(2026, 12, 10, 0, 0, 0) }
+    let(:unknown) { demo_phone(3) }
+
+    it "allows at most 3 code requests in ANY 15-minute span (requests at 0, 898, 899, 900, 901 s)" do
+      statuses = [ 0, 898, 899, 900, 901 ].map do |second|
+        travel_to(t0 + second.seconds) { request_code(unknown) }
+        response.status
+      end
+
+      expect(statuses).to eq([ 202, 202, 202, 202, 429 ])
+    end
+
+    it "keeps recent misses when an older one ages out (misses at 0, 898 x3, 900, 901 s)" do
+      travel_to(t0) { verify("000000", unknown) }
+      travel_to(t0 + 898.seconds) { 3.times { verify("000000", unknown) } }
+
+      travel_to(t0 + 900.seconds) { verify("000000", unknown) }
+      expect(response).to have_http_status(:unprocessable_content)
+
+      travel_to(t0 + 901.seconds) { verify("000000", unknown) }
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.parsed_body["code"]).to eq("otp_locked")
     end
   end
 end

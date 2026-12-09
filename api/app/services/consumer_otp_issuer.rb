@@ -29,10 +29,25 @@ class ConsumerOtpIssuer
       Pending.new(challenge_id: challenge.id, code: code)
     end
 
+    # If the job can't be enqueued (Solid Queue reports EnqueueError by returning false; anything
+    # else raises), the code is made unusable and the caller still gets the normal 202 shape, with
+    # no inline code, exactly like an unknown number. The member requests a new code.
     def dispatch(pending)
       return Issued.new(inline_code: nil) if pending.nil?
 
-      ConsumerOtpDeliveryJob.perform_later(pending.challenge_id, ConsumerOtpDeliveryJob.seal(pending.code))
+      enqueued =
+        begin
+          ConsumerOtpDeliveryJob.perform_later(pending.challenge_id, ConsumerOtpDeliveryJob.seal(pending.code))
+        rescue StandardError => e
+          Rails.logger.warn("[ConsumerOtpIssuer] Delivery enqueue failed: #{e.class}")
+          false
+        end
+
+      unless enqueued
+        ConsumerOtpChallenge.mark_delivery_failed!(pending.challenge_id)
+        return Issued.new(inline_code: nil)
+      end
+
       Issued.new(inline_code: ConsumerOtpDelivery.inline_code_allowed? ? pending.code : nil)
     end
   end

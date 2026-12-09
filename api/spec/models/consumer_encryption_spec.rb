@@ -20,7 +20,7 @@ RSpec.describe "Consumer PII encryption at rest and row invariants" do
   end
 
   it "has no date-of-birth, birth-year or age column anywhere in the consumer tables" do
-    %w[consumer_accounts consumer_otp_challenges consumer_sessions].each do |table|
+    %w[consumer_accounts consumer_otp_challenges consumer_phone_guards consumer_sessions consumer_refresh_tokens].each do |table|
       columns = ApplicationRecord.connection.columns(table).map(&:name)
       expect(columns.grep(/birth|dob|year|\Aage\z/)).to be_empty
     end

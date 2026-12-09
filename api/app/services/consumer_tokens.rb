@@ -52,11 +52,13 @@ class ConsumerTokens
       build_pair(account: account, session: session, raw_refresh: raw_refresh, now: now)
     end
 
-    def refresh!(raw_refresh, now: Time.current)
+    # Expiry is checked against the time read after the locks are held, so a refresh that waited
+    # past refresh_expires_at is refused rather than extended.
+    def refresh!(raw_refresh, now: nil)
       token = find_refresh_token(raw_refresh)
       raise ConsumerAuthError.new(:invalid_refresh_token) if token.nil?
 
-      pair = ConsumerAuthLock.for_account(token.consumer_session.consumer_account) do |account|
+      pair = ConsumerAuthLock.for_account(token.consumer_session.consumer_account, now: now) do |account, at|
         session = ConsumerSession.lock.find_by(id: token.consumer_session_id)
         presented = session && session.consumer_refresh_tokens.lock.find_by(id: token.id)
         next nil if presented.nil?
@@ -64,31 +66,31 @@ class ConsumerTokens
         unless presented.current?
           # A superseded generation came back: the token chain leaked. End the session (committed
           # before the refusal is raised).
-          session.revoke!(reason: "refresh_token_reuse", at: now)
+          session.revoke!(reason: "refresh_token_reuse", at: at)
           next nil
         end
-        next nil if session.revoked? || session.refresh_expired?(now: now) || account.nil? || !account.active?
+        next nil if session.revoked? || session.refresh_expired?(now: at) || account.nil? || !account.active?
 
         new_raw = generate_refresh_token
-        presented.update!(superseded_at: now)
+        presented.update!(superseded_at: at)
         session.consumer_refresh_tokens.create!(token_digest: digest(new_raw), generation: presented.generation + 1)
         # Sliding expiry, capped at the session's absolute lifetime.
-        session.update!(refresh_expires_at: [ now + REFRESH_TTL, session.absolute_expires_at ].min, last_refreshed_at: now)
-        build_pair(account: account, session: session, raw_refresh: new_raw, now: now)
+        session.update!(refresh_expires_at: [ at + REFRESH_TTL, session.absolute_expires_at ].min, last_refreshed_at: at)
+        build_pair(account: account, session: session, raw_refresh: new_raw, now: at)
       end
 
       pair || raise(ConsumerAuthError.new(:invalid_refresh_token))
     end
 
     # Sign-out by refresh token (any generation). Unknown tokens are a no-op.
-    def revoke_by_refresh_token!(raw_refresh, now: Time.current)
+    def revoke_by_refresh_token!(raw_refresh, now: nil)
       token = find_refresh_token(raw_refresh)
       revoke_session!(token.consumer_session, reason: "signed_out", now: now) if token
     end
 
-    def revoke_session!(session, reason:, now: Time.current)
-      ConsumerAuthLock.for_account(session.consumer_account) do
-        ConsumerSession.lock.find_by(id: session.id)&.revoke!(reason: reason, at: now)
+    def revoke_session!(session, reason:, now: nil)
+      ConsumerAuthLock.for_account(session.consumer_account, now: now) do |_account, at|
+        ConsumerSession.lock.find_by(id: session.id)&.revoke!(reason: reason, at: at)
       end
     end
 
@@ -110,8 +112,10 @@ class ConsumerTokens
 
       session = ConsumerSession.includes(:consumer_account).find_by(public_id: payload["sid"].to_s)
       account = session&.consumer_account
-      if session.nil? || session.revoked? || account.nil? || !account.active? ||
-         account.public_reference != payload["sub"].to_s
+      # The JWT leeway covers clock skew on ordinary expiry, but never stretches the session's
+      # absolute 90-day deadline: that is checked here with no leeway.
+      if session.nil? || session.revoked? || session.absolute_expires_at <= Time.current ||
+         account.nil? || !account.active? || account.public_reference != payload["sub"].to_s
         raise ConsumerAuthError.new(:invalid_consumer_token)
       end
 
@@ -125,7 +129,11 @@ class ConsumerTokens
     def find_refresh_token(raw_refresh)
       return nil unless raw_refresh.is_a?(String) && raw_refresh.start_with?(REFRESH_PREFIX)
 
-      ConsumerRefreshToken.includes(consumer_session: :consumer_account).find_by(token_digest: digest(raw_refresh))
+      # One joined query, so a session or account removed concurrently (retention, purge) makes the
+      # token unknown instead of leaving a dangling association. Writes still re-read under the lock.
+      ConsumerRefreshToken.joins(consumer_session: :consumer_account)
+                          .includes(consumer_session: :consumer_account)
+                          .find_by(token_digest: digest(raw_refresh))
     end
 
     def build_pair(account:, session:, raw_refresh:, now:)

@@ -39,19 +39,34 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
         ActiveRecord::Base.connection_pool.with_connection do |connection|
           connection.select_value("SELECT 1")
           ready << true
-          gate.pop
+          next :aborted if gate.pop == :abort
+
           block.call
         rescue StandardError => e
           e
         end
       end
     end
-    blocks.size.times { ready.pop(timeout: 30) || raise("racer never became ready") }
-    blocks.size.times { gate << :go }
-    threads.map do |thread|
-      raise "racer did not finish within 30s (possible deadlock)" if thread.join(30).nil?
+    opened = false
+    begin
+      blocks.size.times { ready.pop(timeout: 30) || raise("racer never became ready") }
+      blocks.size.times { gate << :go }
+      opened = true
+      threads.map do |thread|
+        raise "racer did not finish within 30s (possible deadlock)" if thread.join(30).nil?
 
-      thread.value
+        thread.value
+      end
+    ensure
+      # On any failure: release racers still waiting at the gate, then stop anything still running,
+      # so no thread keeps a pooled connection (or its row locks) into the next example.
+      blocks.size.times { gate << :abort } unless opened
+      threads.each do |thread|
+        next if thread.join(5)
+
+        thread.kill
+        thread.join(5)
+      end
     end
   end
 
@@ -155,7 +170,7 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
     guard = ConsumerPhoneGuard.find_by!(phone_digest: ConsumerPhone.digest(phone))
     # Pre-seed so the (count - 1)th racing miss is the MAX_FAILED_ATTEMPTS-th miss.
     preseed = ConsumerPhoneGuard::MAX_FAILED_ATTEMPTS - (count - 1)
-    guard.update!(failed_attempts: preseed, failed_attempts_started_at: Time.current)
+    guard.update!(failed_attempt_times: Array.new(preseed) { Time.current })
     sessions_before = ConsumerSession.count
 
     results = race(*Array.new(count) { -> { ConsumerOtpVerification.call(params: { phone: phone, code: wrong }) } })
@@ -224,6 +239,59 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
       release << true
       holder.join(10)
       runner&.join(10)
+    end
+  end
+
+  it "preview purge waits for an in-flight /otp on a claimed account and counts every challenge it deletes" do
+    account = create_member!
+    challenges_before = ConsumerOtpChallenge.where(consumer_account_id: account.id).count
+    # The purge requires a "preview" DB marker. A committed preview marker can never be deleted again
+    # (database trigger), so the marker read is stubbed instead of written.
+    allow(PlatformRuntimeMarker).to receive(:first).and_return(PlatformRuntimeMarker.new(platform_environment: "preview"))
+    # Likewise, its append-only "preview.pii_purged" audit row would outlive this example and break
+    # other specs that count those rows; the counts are asserted from the job's return value instead.
+    allow(AuditLog).to receive(:record!)
+
+    holding = Queue.new
+    release = Queue.new
+    # Connection B: an /otp mid-flight, holding ConsumerAuthLock (and the account row) after
+    # writing a new challenge, not yet committed.
+    otp = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do
+        ConsumerAuthLock.for_phone(phone) do |locked, at|
+          ConsumerOtpIssuer.create_challenge!(account: locked, phone_e164: phone, purpose: "sign_in",
+                                              remote_ip: "203.0.113.10", now: at)
+          holding << true
+          release.pop
+        end
+      end
+    end
+
+    begin
+      expect(holding.pop(timeout: 10)).to be(true)
+      purge = Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          PreviewPiiPurgeJob.perform_now(cutoff: 1.minute.from_now, env: { "PLATFORM_MODE" => "preview" })
+        end
+      end
+      # Let the purge reach the account row lock and wait on it, then let the /otp commit.
+      deadline = Time.now + 10
+      sleep 0.05 until Time.now > deadline ||
+                       ActiveRecord::Base.connection.select_value(
+                         "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                       ).to_i.positive?
+      release << true
+      expect(purge.join(15)).not_to be_nil
+      result = purge.value
+
+      expect(ConsumerAccount.exists?(account.id)).to be(false)
+      expect(ConsumerOtpChallenge.where(consumer_account_id: account.id).count).to eq(0)
+      expect(result[:purged_consumer_accounts_count]).to eq(1)
+      expect(result[:purged_consumer_otp_challenges_count]).to eq(challenges_before + 1)
+    ensure
+      release << true
+      otp.join(10)
+      purge&.join(10)
     end
   end
 end

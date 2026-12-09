@@ -49,11 +49,13 @@ class PreviewPiiPurgeJob < ApplicationJob
           Inquiry.where("created_at < ?", effective_cutoff).delete_all
         end
 
-      # Rewards consumers, in ConsumerAuthLock order: accounts (their sessions, refresh tokens and
-      # challenges cascade), then per-number guards, then any remaining old challenges.
+      # Rewards consumers, in ConsumerAuthLock order. First claim the account rows (FOR UPDATE, id
+      # order): a request already holding one finishes first, and none can add a challenge to a
+      # claimed account afterwards, so the counts below are exact and an overlapping purge run
+      # waits instead of double-counting. Then per-number guards, then challenges (counted as they
+      # are deleted), then the claimed accounts (sessions and refresh tokens cascade).
       old_accounts = purge_all_flag ? ConsumerAccount.all : ConsumerAccount.where("created_at < ?", effective_cutoff)
-      cascaded_challenges = ConsumerOtpChallenge.where(consumer_account_id: old_accounts.select(:id)).count
-      purged_consumer_accounts_count = old_accounts.delete_all
+      claimed_account_ids = old_accounts.order(:id).lock("FOR UPDATE").pluck(:id)
 
       if purge_all_flag
         ConsumerPhoneGuard.delete_all
@@ -61,8 +63,10 @@ class PreviewPiiPurgeJob < ApplicationJob
         ConsumerPhoneGuard.where("updated_at < ?", effective_cutoff).delete_all
       end
 
-      remaining_challenges = purge_all_flag ? ConsumerOtpChallenge.all : ConsumerOtpChallenge.where("created_at < ?", effective_cutoff)
-      purged_consumer_otp_challenges_count = cascaded_challenges + remaining_challenges.delete_all
+      old_challenges = purge_all_flag ? ConsumerOtpChallenge.all : ConsumerOtpChallenge.where("created_at < ?", effective_cutoff)
+      purged_consumer_otp_challenges_count =
+        ConsumerOtpChallenge.where(consumer_account_id: claimed_account_ids).delete_all + old_challenges.delete_all
+      purged_consumer_accounts_count = ConsumerAccount.where(id: claimed_account_ids).delete_all
     end
 
     document_purge = CareersDocumentPurger.purge(storage_keys_to_delete)

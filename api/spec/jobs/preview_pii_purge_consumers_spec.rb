@@ -19,6 +19,12 @@ RSpec.describe PreviewPiiPurgeJob, "Rewards consumer rows" do
 
   let!(:old_account) { create_account(phone: demo_phone(1), created_at: 20.days.ago) }
   let!(:recent_account) { create_account(phone: demo_phone(2), created_at: 2.days.ago) }
+  let!(:old_guard) do
+    ConsumerPhoneGuard.create!(phone_digest: ConsumerPhone.digest(demo_phone(1))).tap { |g| g.update_columns(updated_at: 20.days.ago) }
+  end
+  let!(:recent_guard) do
+    ConsumerPhoneGuard.create!(phone_digest: ConsumerPhone.digest(demo_phone(2))).tap { |g| g.update_columns(updated_at: 2.days.ago) }
+  end
 
   it "purges >14d consumer accounts with their challenges and sessions and keeps recent ones" do
     PlatformRuntimeMarker.delete_all
@@ -27,6 +33,8 @@ RSpec.describe PreviewPiiPurgeJob, "Rewards consumer rows" do
     result = described_class.perform_now(cutoff: 14.days.ago, env: { "PLATFORM_MODE" => "preview" })
 
     expect(result).to include(purged_consumer_accounts_count: 1, purged_consumer_otp_challenges_count: 1)
+    expect(ConsumerPhoneGuard.exists?(old_guard.id)).to be(false)
+    expect(ConsumerPhoneGuard.exists?(recent_guard.id)).to be(true)
     expect(ConsumerAccount.exists?(old_account.id)).to be(false)
     expect(ConsumerSession.where(consumer_account_id: old_account.id)).to be_empty
     expect(ConsumerAccount.exists?(recent_account.id)).to be(true)

@@ -96,10 +96,9 @@ class CreateConsumerRewardsAuth < ActiveRecord::Migration[8.1]
     # exists so known and unknown numbers are throttled and locked identically.
     create_table :consumer_phone_guards do |t|
       t.string :phone_digest, null: false
-      t.datetime :otp_window_started_at
-      t.integer :otp_requests_in_window, null: false, default: 0
-      t.integer :failed_attempts, null: false, default: 0
-      t.datetime :failed_attempts_started_at
+      # Sliding windows: the accepted code requests and the wrong codes that still count, newest last.
+      t.datetime :otp_request_times, array: true, null: false, default: []
+      t.datetime :failed_attempt_times, array: true, null: false, default: []
       t.datetime :locked_until
       t.datetime :last_verified_at
 
@@ -109,8 +108,8 @@ class CreateConsumerRewardsAuth < ActiveRecord::Migration[8.1]
     add_index :consumer_phone_guards, :phone_digest, unique: true
     add_index :consumer_phone_guards, :updated_at
     add_check_constraint :consumer_phone_guards,
-                         "otp_requests_in_window >= 0 AND failed_attempts >= 0",
-                         name: "consumer_phone_guards_non_negative_counters"
+                         "cardinality(otp_request_times) <= 3 AND cardinality(failed_attempt_times) <= 5",
+                         name: "consumer_phone_guards_window_sizes"
 
     create_table :consumer_sessions do |t|
       t.references :consumer_account, null: false, foreign_key: { on_delete: :cascade }

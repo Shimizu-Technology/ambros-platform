@@ -511,15 +511,13 @@ ALTER SEQUENCE public.consumer_otp_challenges_id_seq OWNED BY public.consumer_ot
 CREATE TABLE public.consumer_phone_guards (
     id bigint NOT NULL,
     phone_digest character varying NOT NULL,
-    otp_window_started_at timestamp(6) without time zone,
-    otp_requests_in_window integer DEFAULT 0 NOT NULL,
-    failed_attempts integer DEFAULT 0 NOT NULL,
-    failed_attempts_started_at timestamp(6) without time zone,
+    otp_request_times timestamp(6) without time zone[] DEFAULT '{}'::timestamp without time zone[] NOT NULL,
+    failed_attempt_times timestamp(6) without time zone[] DEFAULT '{}'::timestamp without time zone[] NOT NULL,
     locked_until timestamp(6) without time zone,
     last_verified_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT consumer_phone_guards_non_negative_counters CHECK (((otp_requests_in_window >= 0) AND (failed_attempts >= 0)))
+    CONSTRAINT consumer_phone_guards_window_sizes CHECK (((cardinality(otp_request_times) <= 3) AND (cardinality(failed_attempt_times) <= 5)))
 );
 
 

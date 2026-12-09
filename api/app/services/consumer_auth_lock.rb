@@ -14,26 +14,32 @@ require "openssl"
 module ConsumerAuthLock
   module_function
 
-  # Yields the open account for this phone (locked), or nil when the number has none.
-  def for_phone(phone_e164)
+  # Both helpers also yield the time to validate against, read AFTER the locks are held (unless a
+  # caller pins `now`, as specs do). A request that waited on the lock past an expiry therefore sees
+  # the expiry, never the earlier time it arrived at.
+
+  # Yields the open account for this phone (locked) or nil when the number has none, and the time.
+  def for_phone(phone_e164, now: nil)
     raise ArgumentError, "phone_e164 is required" if phone_e164.blank?
 
     ActiveRecord::Base.transaction do
       acquire!("phone", phone_e164)
-      yield ConsumerAccount.lock.find_by(phone_e164: phone_e164)
+      account = ConsumerAccount.lock.find_by(phone_e164: phone_e164)
+      yield account, now || Time.current
     end
   end
 
-  # Yields the freshly locked account row (nil if it was deleted). Keyed on the phone while the
-  # account still has one, so it contends with for_phone on the same number.
-  def for_account(account)
+  # Yields the freshly locked account row (nil if it was deleted) and the time. Keyed on the phone
+  # while the account still has one, so it contends with for_phone on the same number.
+  def for_account(account, now: nil)
     ActiveRecord::Base.transaction do
       if account.phone_e164.present?
         acquire!("phone", account.phone_e164)
       else
         acquire!("account", account.id)
       end
-      yield ConsumerAccount.lock.find_by(id: account.id)
+      locked = ConsumerAccount.lock.find_by(id: account.id)
+      yield locked, now || Time.current
     end
   end
 
