@@ -3203,6 +3203,9 @@ a[href^="tel:"] {
   color: var(--red-ink);
 }
 .form-summary button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   border: 0;
   padding: 0;
   background: none;

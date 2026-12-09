@@ -125,8 +125,11 @@ export { upsertMetaTag } from "./ogMeta";
  * Neither says anything about the brand, so pages hide them until real copy exists.
  */
 const PLACEHOLDER_BRAND_SUMMARY_PATTERNS = [
-  /^distributed across ambros inc\.?[’']s pacific network\b/i,
-  /^.{1,120}\bdistributed by ambros inc\.? (across|in) guam\b/i,
+  // The whole seed sentence (optionally with its stock second sentence), nothing more.
+  /^distributed across ambros inc\.?[’']s pacific network(?: by (?:[^.]|\.(?=\S)){1,80})?\.(?: contact our island sales desk for trade availability and case pack options\.)?$/i,
+  // The API fallback: "<Brand> distributed by Ambros Inc. across Guam and Oceania." (or the
+  // newer "in Guam, Saipan, Palau and American Samoa.") with nothing after it.
+  /^[^.]{1,120} distributed by ambros inc\. (?:across guam and oceania|in guam, saipan, palau and american samoa)\.$/i,
 ];
 
 export function isPlaceholderBrandSummary(summary: string | null | undefined): boolean {

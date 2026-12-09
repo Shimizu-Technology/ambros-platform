@@ -2,9 +2,21 @@ namespace :cms do
   # Rake tasks run as one-off jobs, so the debounced ActiveJob rebuild queued by model
   # callbacks dies with the process. Rebuild the prerendered site synchronously instead,
   # only when the build hook is configured.
+  # A failed rebuild never fails the load (the data is already committed): the task still
+  # exits 0, but warns with the status, error class and HTTP status so the operator can
+  # trigger the build by hand.
   rebuild_prerendered_site = lambda do |reason|
     rebuild = NetlifyRebuildHookService.execute_now(reason: reason)
-    puts "Netlify prerender rebuild: #{rebuild[:status]}"
+    case rebuild[:status]
+    when :ok, :unconfigured
+      puts "Netlify prerender rebuild: #{rebuild[:status]}"
+    else
+      details = { status: rebuild[:status], error_class: rebuild[:error_class],
+                  http_status: rebuild[:http_status] }.compact
+      warn "WARNING: Netlify prerender rebuild did not run " \
+           "(#{details.map { |k, v| "#{k}=#{v}" }.join(' ')}). " \
+           "Trigger the Ambros build hook by hand so the prerendered pages pick up this change."
+    end
   end
 
   desc "Idempotently load a private CMS seed bundle from S3 (CMS_SEED_BUNDLE_KEY) or local CMS_SEED_BUNDLE_PATH"

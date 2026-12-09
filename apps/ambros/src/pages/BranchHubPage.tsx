@@ -279,7 +279,7 @@ export function BranchHubPage({
       ? state.branch.name
       : state.status === "not_found"
         ? "Island company not found"
-        : null,
+        : "Island company",
   );
 
   if (state.status === "loading") {

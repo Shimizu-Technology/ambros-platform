@@ -137,7 +137,7 @@ export function formatEventSchedule(
     if (startDate === endDate) {
       return `${startDate} · ${startTime} – ${endTime} ${zone}`;
     }
-    return `${startDate} – ${endDate}`;
+    return `${startDate} – ${endDate} ${zone}`;
   } catch {
     return start.toISOString().slice(0, 10);
   }

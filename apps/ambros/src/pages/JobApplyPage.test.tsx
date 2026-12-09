@@ -296,6 +296,13 @@ describe("JobApplyPage incomplete application feedback (p1.15)", () => {
     }
     expect(screen.getByLabelText(/^Yes$/i).getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByText("Choose Yes or No.")).toBeTruthy();
+
+    // The yes/no question names its radio group (no orphaned <label for>), and the group
+    // points at its error.
+    const group = screen.getByRole("radiogroup", { name: /valid driver's license/i });
+    const groupError = document.getElementById(group.getAttribute("aria-describedby")!);
+    expect(groupError?.textContent).toBe("Choose Yes or No.");
+    expect(document.querySelector('label[for="career-field-valid_drivers_license"]')).toBeNull();
     expect(screen.getByText(/full phone number/i)).toBeTruthy();
 
     await waitFor(() => expect(document.activeElement).toBe(name));

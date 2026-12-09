@@ -64,6 +64,30 @@ RSpec.describe "cms rake tasks rebuild the prerendered site" do
     expect(posts).to be_empty
   end
 
+  it "finishes the load but warns with the HTTP status when the hook answers non-2xx" do
+    ENV["NETLIFY_AMBROS_BUILD_HOOK_URL"] = hook_url
+    NetlifyRebuildHookService.http_poster = ->(**) { 502 }
+
+    task = Rake::Task["cms:load_seed_bundle"]
+    task.reenable
+    expect { task.invoke }
+      .to output(/CMS seed bundle loaded/).to_stdout
+      .and output(/WARNING: Netlify prerender rebuild did not run \(status=http_error http_status=502\)/).to_stderr
+  end
+
+  it "finishes the import but warns with the error class when the hook cannot be reached" do
+    ENV["NETLIFY_AMBROS_BUILD_HOOK_URL"] = hook_url
+    ENV["MODE"] = "import"
+    ENV["CMS_PROMOTE_PATH"] = "/tmp/synthetic-promote-bundle.json"
+    NetlifyRebuildHookService.http_poster = ->(**) { raise Net::OpenTimeout }
+
+    task = Rake::Task["cms:promote_content"]
+    task.reenable
+    expect { task.invoke }
+      .to output(/CMS evergreen import complete/).to_stdout
+      .and output(/status=error error_class=Net::OpenTimeout/).to_stderr
+  end
+
   it "never rebuilds when the seed load fails" do
     ENV["NETLIFY_AMBROS_BUILD_HOOK_URL"] = hook_url
     allow(CmsSeedBundleLoader).to receive(:load!).and_raise(ArgumentError, "bad bundle")

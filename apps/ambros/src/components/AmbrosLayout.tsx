@@ -56,6 +56,7 @@ export function AmbrosLayout({
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const firstMenuLinkRef = useRef<HTMLAnchorElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
+  const noticeSlotRef = useRef<HTMLDivElement | null>(null);
   // The drawer opens at the header's real bottom edge. While the island notice shows above
   // the sticky header that edge sits lower than --hdr, and a fixed `top: var(--hdr)` put the
   // first menu item under the header where it could not be tapped.
@@ -79,9 +80,16 @@ export function AmbrosLayout({
     measure();
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, { passive: true });
+    // The island notice is fetched after mount and can be dismissed while the menu is open;
+    // either one moves the header, so watch the notice slot and the header themselves.
+    const observer =
+      typeof ResizeObserver === "function" ? new ResizeObserver(() => measure()) : null;
+    if (noticeSlotRef.current) observer?.observe(noticeSlotRef.current);
+    if (headerRef.current) observer?.observe(headerRef.current);
     return () => {
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure);
+      observer?.disconnect();
     };
   }, [menuOpen]);
 
@@ -147,12 +155,14 @@ export function AmbrosLayout({
       </a>
 
       {/* Live auto-expiring top announcement banner (zero layout shift when empty/error) */}
-      <AnnouncementBanner
-        apiBaseUrl={apiBaseUrl}
-        branchSlug={activeBranchSlug}
-        skipRemoteFetch={skipRemoteFetch}
-        initialAnnouncements={initialAnnouncements}
-      />
+      <div ref={noticeSlotRef} data-notice-slot>
+        <AnnouncementBanner
+          apiBaseUrl={apiBaseUrl}
+          branchSlug={activeBranchSlug}
+          skipRemoteFetch={skipRemoteFetch}
+          initialAnnouncements={initialAnnouncements}
+        />
+      </div>
 
       <header
         ref={headerRef}

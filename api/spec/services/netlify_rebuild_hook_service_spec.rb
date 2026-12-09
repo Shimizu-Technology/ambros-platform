@@ -190,5 +190,51 @@ RSpec.describe NetlifyRebuildHookService do
       result = described_class.execute_now(env: { "NETLIFY_AMBROS_BUILD_HOOK_URL" => valid_hook_url })
       expect(result).to eq({ triggered: false, status: :error, error_class: "Net::ReadTimeout" })
     end
+
+    it "reports a non-2xx hook response as :http_error and keeps the pending debounce token" do
+      described_class.http_poster = ->(**) { 503 }
+      env = { "NETLIFY_AMBROS_BUILD_HOOK_URL" => valid_hook_url }
+      pending = described_class.trigger_debounced(reason: "MediaAsset", env: env)
+
+      result = described_class.execute_now(reason: "cms:load_seed_bundle", env: env)
+      expect(result).to eq({ triggered: false, status: :http_error, http_status: 503 })
+
+      # The failed rebuild leaves the queued debounced job able to fire.
+      described_class.http_poster = ->(**) { 200 }
+      retry_result = described_class.execute_debounced(
+        trigger_token: pending[:trigger_token], reason: "MediaAsset", env: env
+      )
+      expect(retry_result).to eq({ triggered: true, status: :ok })
+    end
+
+    it "keeps a debounce token queued during the POST, clearing only the snapshot it started with" do
+      env = { "NETLIFY_AMBROS_BUILD_HOOK_URL" => valid_hook_url }
+      first = described_class.trigger_debounced(reason: "Brand", env: env)
+      newer = nil
+      described_class.http_poster = lambda do |**|
+        # A newer edit lands while the synchronous rebuild is in flight.
+        newer ||= described_class.trigger_debounced(reason: "Announcement", env: env)
+        200
+      end
+
+      expect(described_class.execute_now(reason: "cms:promote_content import", env: env))
+        .to eq({ triggered: true, status: :ok })
+
+      expect(
+        described_class.execute_debounced(trigger_token: first[:trigger_token], env: env)
+      ).to eq({ triggered: false, status: :superseded })
+      expect(
+        described_class.execute_debounced(trigger_token: newer[:trigger_token], env: env)
+      ).to eq({ triggered: true, status: :ok })
+    end
+
+    it "treats a non-2xx response from the debounced job as :http_error too" do
+      described_class.http_poster = ->(**) { 500 }
+      env = { "NETLIFY_AMBROS_BUILD_HOOK_URL" => valid_hook_url }
+      pending = described_class.trigger_debounced(reason: "Brand", env: env)
+      expect(
+        described_class.execute_debounced(trigger_token: pending[:trigger_token], env: env)
+      ).to eq({ triggered: false, status: :http_error, http_status: 500 })
+    end
   end
 end

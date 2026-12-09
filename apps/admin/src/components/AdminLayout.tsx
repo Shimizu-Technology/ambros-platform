@@ -166,7 +166,7 @@ export function AdminLayout({
 
   return (
     <div
-      className="min-h-screen lg:flex"
+      className="min-h-svh lg:flex"
       style={{ backgroundColor: "var(--ambros-stone)", color: "var(--ambros-black)" }}
     >
       {/* Desktop Sidebar */}

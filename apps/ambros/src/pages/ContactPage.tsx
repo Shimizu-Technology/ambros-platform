@@ -2,7 +2,6 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getPlatformMode } from "../lib/siteSettings";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Building2,
@@ -35,6 +34,7 @@ import {
 } from "../lib/turnstile";
 import { ChipRow } from "../components/ChipRow";
 import { usePageTitle } from "../lib/pageTitle";
+import { FormErrorSummary } from "../components/FormErrorSummary";
 
 export const CONTACT_DRAFT_STORAGE_KEY = "ambros_contact_draft_v1";
 
@@ -1241,36 +1241,11 @@ export function ContactPage({
                 {/* Summary next to the submit button, with its space reserved from the start so
                     the button never moves (UI-07). It names the fields above that need a fix;
                     each name moves focus to its field. */}
-                <div aria-live="polite" className="form-summary">
-                  {formBannerError || invalidFields.length > 0 ? (
-                    <p
-                      role="alert"
-                      data-testid="inquiry-form-error"
-                      className="m-0 flex items-start gap-2"
-                    >
-                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>
-                        {formBannerError ? `${formBannerError} ` : null}
-                        {invalidFields.length > 0 ? (
-                          <>
-                            {invalidFields.length === 1
-                              ? "Check this field above: "
-                              : `Check these ${invalidFields.length} fields above: `}
-                            {invalidFields.map((field, index) => (
-                              <span key={field.key}>
-                                {index > 0 ? ", " : null}
-                                <button type="button" onClick={() => focusField(field.id)}>
-                                  {field.label}
-                                </button>
-                              </span>
-                            ))}
-                            .
-                          </>
-                        ) : null}
-                      </span>
-                    </p>
-                  ) : null}
-                </div>
+                <FormErrorSummary
+                  message={formBannerError}
+                  fields={invalidFields}
+                  testId="inquiry-form-error"
+                />
               </form>
             </div>
 

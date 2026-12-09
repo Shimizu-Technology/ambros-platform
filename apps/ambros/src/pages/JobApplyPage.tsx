@@ -30,6 +30,7 @@ import {
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { loadTurnstileScript, removeTurnstileWidget, resetTurnstileWidget } from "../lib/turnstile";
 import { usePageTitle } from "../lib/pageTitle";
+import { FormErrorSummary, type FormErrorField } from "../components/FormErrorSummary";
 
 const DEFAULT_TURNSTILE_SITE_KEY = (
   (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) ?? ""
@@ -119,11 +120,7 @@ function groupFieldsBySection(fields: CareerFieldDefinition[]): FieldSectionGrou
   return groups;
 }
 
-interface ErrorField {
-  key: string;
-  id: string;
-  label: string;
-}
+type ErrorField = FormErrorField;
 
 /** The element that takes focus for a screening question (the first radio for yes/no). */
 function dynamicFieldFocusId(field: CareerFieldDefinition): string {
@@ -519,7 +516,18 @@ export function JobApplyPage({
 
     return (
       <div key={field.key} className="space-y-1.5">
-        {field.field_type !== "checkbox" && (
+        {field.field_type === "yes_no" ? (
+          // A radio group has no single control to point a <label> at, so the question is a
+          // plain text element the group names itself by (aria-labelledby).
+          <span id={`${inputId}-label`} className="block text-[14.5px] font-semibold text-ink">
+            {field.label}
+            {field.required && (
+              <span className="ml-1 text-red-ink" aria-hidden="true">
+                *
+              </span>
+            )}
+          </span>
+        ) : field.field_type !== "checkbox" ? (
           <label htmlFor={inputId} className="block text-[14.5px] font-semibold text-ink">
             {field.label}
             {field.required && (
@@ -528,14 +536,16 @@ export function JobApplyPage({
               </span>
             )}
           </label>
-        )}
+        ) : null}
 
         {field.help_text && <p className="m-0 text-[13px] text-ink-2">{field.help_text}</p>}
 
         {field.field_type === "yes_no" && (
           <div
             role="radiogroup"
-            aria-label={field.label}
+            aria-labelledby={`${inputId}-label`}
+            aria-describedby={invalid ? errorId : undefined}
+            aria-required={field.required || undefined}
             aria-invalid={invalid || undefined}
             className="flex flex-wrap items-center gap-4 pt-1"
           >
@@ -1080,7 +1090,7 @@ export function JobApplyPage({
                         type="button"
                         onClick={handleRemoveDocument}
                         disabled={submitting}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-[10px] border border-ink/20 bg-mat px-3 py-1 text-[13px] font-semibold text-ink hover:bg-paper-2 disabled:opacity-50"
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-[10px] border border-ink/20 bg-mat px-3 py-1 text-[13px] font-semibold text-ink hover:bg-paper-2 disabled:opacity-50"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Remove</span>
@@ -1203,39 +1213,11 @@ export function JobApplyPage({
                 {/* Summary next to the submit button, its space reserved so the button never
                     moves (UI-07). It names each field above that needs a fix; each name moves
                     focus to that field. */}
-                <div aria-live="polite" className="form-summary">
-                  {submitError || invalidFields.length > 0 ? (
-                    <p
-                      role="alert"
-                      data-testid="application-submit-error"
-                      className="m-0 flex items-start gap-2"
-                    >
-                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>
-                        {submitError ? `${submitError} ` : null}
-                        {invalidFields.length > 0 ? (
-                          <>
-                            {invalidFields.length === 1
-                              ? "Check this field above: "
-                              : `Check these ${invalidFields.length} fields above: `}
-                            {invalidFields.map((field, index) => (
-                              <span key={field.key}>
-                                {index > 0 ? ", " : null}
-                                <button
-                                  type="button"
-                                  onClick={() => document.getElementById(field.id)?.focus()}
-                                >
-                                  {field.label}
-                                </button>
-                              </span>
-                            ))}
-                            .
-                          </>
-                        ) : null}
-                      </span>
-                    </p>
-                  ) : null}
-                </div>
+                <FormErrorSummary
+                  message={submitError}
+                  fields={invalidFields}
+                  testId="application-submit-error"
+                />
               </div>
             </form>
           </div>

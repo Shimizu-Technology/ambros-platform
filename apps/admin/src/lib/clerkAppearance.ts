@@ -52,7 +52,22 @@ export const STAFF_SIGN_IN_APPEARANCE = {
       background: "transparent",
       padding: "0",
     } satisfies CSSProperties,
-    header: { display: "none" } satisfies CSSProperties,
+    // Clerk's header carries each step's title and instructions (MFA, one-time code, backup
+    // code, password reset), so it stays visible, styled in v4 type. The staff card above it
+    // keeps only a kicker, so the step title is never shown twice.
+    headerTitle: {
+      fontFamily: '"Fraunces", Georgia, "Times New Roman", serif',
+      fontWeight: 500,
+      fontSize: "22px",
+      lineHeight: 1.2,
+      letterSpacing: "-0.01em",
+      color: V4.ink,
+    } satisfies CSSProperties,
+    headerSubtitle: {
+      fontSize: "15px",
+      lineHeight: 1.5,
+      color: V4.ink2,
+    } satisfies CSSProperties,
     footer: { background: "transparent", boxShadow: "none" } satisfies CSSProperties,
     formFieldInput: {
       ...control,
@@ -80,6 +95,16 @@ export const STAFF_SIGN_IN_APPEARANCE = {
     } satisfies CSSProperties,
     formFieldAction: { minHeight: "44px", display: "inline-flex", alignItems: "center" },
     identityPreviewEditButton: { minHeight: "44px", minWidth: "44px" },
+    formFieldInputShowPasswordButton: {
+      minHeight: "44px",
+      minWidth: "44px",
+      borderRadius: "6px",
+    } satisfies CSSProperties,
+    alternativeMethodsBlockButton: {
+      ...control,
+      border: `1px solid ${V4.ink}`,
+      boxShadow: "none",
+    } satisfies CSSProperties,
     otpCodeFieldInput: { ...control, minWidth: "40px" } satisfies CSSProperties,
   },
 };

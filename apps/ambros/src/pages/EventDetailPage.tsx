@@ -9,6 +9,7 @@ import {
 import { applyDocumentOgMeta, resolveNeutral21PlusOgImageUrl } from "../lib/ogMeta";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useAgeGate } from "../lib/useAgeGate";
+import { usePageTitle } from "../lib/pageTitle";
 
 const EVENT_LOCKOUT_LINKS = [{ label: "Return to Ambros Events", href: "/events" }];
 
@@ -100,12 +101,14 @@ export function EventDetailPage({
 
   // While gated (either loading before API confirms age_gate_21:false, or confirmed 21+ before pass),
   // render ZERO event details and ZERO alcohol imagery.
+  usePageTitle(notFound ? "Event not found" : null);
+
   if (isBlockedByGate) {
     return (
       <section
         data-testid="event-detail-gated-placeholder"
         aria-label="Age verification required"
-        className="ambros-wrap py-20 text-center"
+        className="ambros-wrap page-top pb-20 text-center"
       >
         <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-ink-2">
           {siteSettings.responsible_drinking_notice}

@@ -91,6 +91,13 @@ describe("Plain-language labels", () => {
     const text = formatEventSchedule("2027-01-23T20:00:00Z", null, "Pacific/Guam");
     expect(text).toMatch(/ChST$/);
     expect(text).not.toMatch(/Pacific/);
+    // Multi-day ranges keep the zone too.
+    const range = formatEventSchedule(
+      "2027-01-23T20:00:00Z",
+      "2027-01-25T20:00:00Z",
+      "Pacific/Pago_Pago",
+    );
+    expect(range).toMatch(/ – .* SST$/);
   });
 
   it("drops the routed-desk jargon and the Oceania label on /contact", () => {
@@ -117,15 +124,38 @@ describe("Placeholder brand copy", () => {
   it("recognizes the seed bundle's stand-in summaries", () => {
     expect(
       isPlaceholderBrandSummary(
-        "Distributed across Ambros Inc.'s Pacific network by The Wonderful Company. Contact our island sales desk.",
+        "Distributed across Ambros Inc.'s Pacific network by The Wonderful Company. Contact our island sales desk for trade availability and case pack options.",
+      ),
+    ).toBe(true);
+    expect(
+      isPlaceholderBrandSummary(
+        "Distributed across Ambros Inc.'s Pacific network by Synthetic Co.",
       ),
     ).toBe(true);
     expect(
       isPlaceholderBrandSummary("Huggies distributed by Ambros Inc. across Guam and Oceania."),
     ).toBe(true);
+    expect(
+      isPlaceholderBrandSummary(
+        "Huggies distributed by Ambros Inc. in Guam, Saipan, Palau and American Samoa.",
+      ),
+    ).toBe(true);
     expect(isPlaceholderBrandSummary("Pure artesian water bottled at the source in Fiji.")).toBe(
       false,
     );
+  });
+
+  it("keeps real copy that only mentions the distribution phrase", () => {
+    expect(
+      isPlaceholderBrandSummary(
+        "Premium artesian water distributed by Ambros Inc. in Guam. Bottled at source in Fiji.",
+      ),
+    ).toBe(false);
+    expect(
+      isPlaceholderBrandSummary(
+        "Distributed across Ambros Inc.'s Pacific network by Synthetic Co. Cold-brewed in small batches.",
+      ),
+    ).toBe(false);
   });
 });
 
@@ -170,6 +200,10 @@ describe("Contact form errors", () => {
     const summary = screen.getByTestId("inquiry-form-error");
     expect(summary.textContent).toMatch(/Check these 3 fields above/);
     expect(summary.textContent).not.toMatch(/below/);
+    // One live region: the alert itself, never nested inside an aria-live wrapper.
+    expect(summary.getAttribute("role")).toBe("alert");
+    expect(summary.closest("[aria-live]")).toBeNull();
+    expect(summary.querySelector("[aria-live], [role='alert']")).toBeNull();
     const name = screen.getByLabelText(/Your Name/i);
     expect(name.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(name.getAttribute("aria-describedby")!)).not.toBeNull();

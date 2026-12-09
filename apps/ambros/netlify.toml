@@ -30,7 +30,8 @@
 # Un-prerendered inner routes get a neutral shell (no homepage hero) until React renders.
 # "/" still serves the prerendered index.html (a real file wins over these rewrites).
 # Known app routes answer 200; anything else gets the same shell with a 404 status, and
-# the app renders its Not Found page. Add a rule here when a new top-level route ships.
+# the app renders its Not Found page. Detail routes match exactly one segment, so a
+# malformed path such as /brands/a/b is a 404 too. Add a rule here when a route ships.
 [[redirects]]
   from = "/about"
   to = "/app-shell.html"
@@ -42,7 +43,7 @@
   status = 200
 
 [[redirects]]
-  from = "/brands/*"
+  from = "/brands/:slug"
   to = "/app-shell.html"
   status = 200
 
@@ -52,7 +53,7 @@
   status = 200
 
 [[redirects]]
-  from = "/oceania/*"
+  from = "/oceania/:slug"
   to = "/app-shell.html"
   status = 200
 
@@ -62,7 +63,7 @@
   status = 200
 
 [[redirects]]
-  from = "/careers/*"
+  from = "/careers/:slug/apply"
   to = "/app-shell.html"
   status = 200
 
@@ -77,7 +78,7 @@
   status = 200
 
 [[redirects]]
-  from = "/events/*"
+  from = "/events/:slug"
   to = "/app-shell.html"
   status = 200
 

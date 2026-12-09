@@ -52,7 +52,11 @@ const JOB = {
   ],
 };
 
-async function installRoutes(page: Page, posted: string[]) {
+async function installRoutes(
+  page: Page,
+  posted: string[],
+  { announcementsReady }: { announcementsReady?: Promise<void> } = {},
+) {
   await page.route("**/api/v1/public/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -60,6 +64,8 @@ async function installRoutes(page: Page, posted: string[]) {
       posted.push(path);
       return route.fulfill({ status: 500, body: "{}" });
     }
+    // Hold the island notice back until the test releases it (it arrives after mount).
+    if (path.endsWith("/announcements") && announcementsReady) await announcementsReady;
     const body = path.endsWith(`/jobs/${JOB.slug}`)
       ? { job: JOB, applicant_privacy_notice: "Synthetic notice.", platform_mode: "preview" }
       : path.endsWith("/announcements")
@@ -87,6 +93,36 @@ async function installRoutes(page: Page, posted: string[]) {
   });
 }
 
+/** The drawer starts at the header's real bottom edge and its first item takes the tap. */
+async function expectMenuBelowHeader(page: Page) {
+  const menu = page.getByTestId("mobile-menu");
+  await expect(menu).toBeVisible();
+  // Let the 200ms slide-in finish before measuring.
+  await menu.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const header = document.querySelector("header[data-header]")!.getBoundingClientRect();
+        const drawer = document
+          .querySelector('[data-testid="mobile-menu"]')!
+          .getBoundingClientRect();
+        return Math.abs(drawer.top - header.bottom);
+      }),
+    )
+    .toBeLessThanOrEqual(1);
+  const first = menu.getByRole("link", { name: /Our story/ });
+  const hit = await first.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return { covered: !(top && el.contains(top)), height: box.height };
+  });
+  expect(hit.covered).toBe(false);
+  expect(hit.height).toBeGreaterThanOrEqual(44);
+  return first;
+}
+
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+
 test.describe("Phase 1 live-audit blockers (p1.15)", () => {
   test.skip(IS_LIVE_ENV, "Hermetic blocker checks run against the local build only.");
 
@@ -94,11 +130,7 @@ test.describe("Phase 1 live-audit blockers (p1.15)", () => {
     browser,
     baseURL,
   }) => {
-    const context = await browser.newContext({
-      viewport: { width: 390, height: 844 },
-      hasTouch: true,
-      isMobile: true,
-    });
+    const context = await browser.newContext(PHONE);
     const page = await context.newPage();
     await installRoutes(page, []);
     await page.goto(`${baseURL}/careers`, { waitUntil: "load" });
@@ -107,33 +139,76 @@ test.describe("Phase 1 live-audit blockers (p1.15)", () => {
     await expect(notice).toBeVisible();
 
     await page.getByRole("button", { name: "Open navigation menu" }).tap();
-    const menu = page.getByTestId("mobile-menu");
-    await expect(menu).toBeVisible();
-    // Let the 200ms slide-in finish before measuring.
-    await menu.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-
-    // The drawer starts at the header's real bottom edge, below the notice.
-    const headerBottom = await page
-      .locator("header[data-header]")
-      .evaluate((el) => el.getBoundingClientRect().bottom);
-    const menuTop = await menu.evaluate((el) => el.getBoundingClientRect().top);
-    expect(Math.abs(menuTop - headerBottom)).toBeLessThanOrEqual(1);
-
-    // The first item is the topmost element at its own center, so a finger lands on it.
-    const first = menu.getByRole("link", { name: /Our story/ });
-    const hit = await first.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      return { covered: !(top && el.contains(top)), height: box.height };
-    });
-    expect(hit.covered).toBe(false);
-    expect(hit.height).toBeGreaterThanOrEqual(44);
+    const first = await expectMenuBelowHeader(page);
 
     await first.tap();
     await expect(page).toHaveURL(/\/about$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "Generations serving Micronesia.",
     );
+    await context.close();
+  });
+
+  test("the menu follows the header when the island notice arrives after it opened", async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext(PHONE);
+    const page = await context.newPage();
+    let release: () => void = () => {};
+    const announcementsReady = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await installRoutes(page, [], { announcementsReady });
+    await page.goto(`${baseURL}/careers`, { waitUntil: "load" });
+    await expect(page.getByTestId("live-announcement-banner")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Open navigation menu" }).tap();
+    await expectMenuBelowHeader(page);
+    const before = await page
+      .getByTestId("mobile-menu")
+      .evaluate((el) => el.getBoundingClientRect().top);
+
+    release();
+    await expect(page.getByTestId("live-announcement-banner")).toBeVisible();
+    const first = await expectMenuBelowHeader(page);
+    const after = await page
+      .getByTestId("mobile-menu")
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(after).toBeGreaterThan(before);
+
+    await first.tap();
+    await expect(page).toHaveURL(/\/about$/);
+    await context.close();
+  });
+
+  test("the menu follows the header when the island notice is dismissed while it is open", async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext(PHONE);
+    const page = await context.newPage();
+    await installRoutes(page, []);
+    await page.goto(`${baseURL}/careers`, { waitUntil: "load" });
+    await expect(page.getByTestId("live-announcement-banner")).toBeVisible();
+
+    await page.getByRole("button", { name: "Open navigation menu" }).tap();
+    await expectMenuBelowHeader(page);
+    const before = await page
+      .getByTestId("mobile-menu")
+      .evaluate((el) => el.getBoundingClientRect().top);
+
+    await page.getByRole("button", { name: "Dismiss announcement" }).tap();
+    await expect(page.getByTestId("live-announcement-banner")).toHaveCount(0);
+    await expect(page.getByTestId("mobile-menu")).toBeVisible();
+    const first = await expectMenuBelowHeader(page);
+    const after = await page
+      .getByTestId("mobile-menu")
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(after).toBeLessThan(before);
+
+    await first.tap();
+    await expect(page).toHaveURL(/\/about$/);
     await context.close();
   });
 

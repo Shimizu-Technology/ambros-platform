@@ -19,6 +19,7 @@ import {
 import { applyDocumentOgMeta, resolveNeutral21PlusOgImageUrl } from "../lib/ogMeta";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useAgeGate } from "../lib/useAgeGate";
+import { usePageTitle } from "../lib/pageTitle";
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
@@ -128,6 +129,8 @@ export function BrandDetailPage({
 
     return applyDocumentOgMeta({ title, description, ogImage });
   }, [detail]);
+
+  usePageTitle(notFound ? "Brand not found" : null);
 
   if (isBlockedByGate) {
     return (

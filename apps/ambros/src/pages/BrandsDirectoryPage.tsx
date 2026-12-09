@@ -332,7 +332,7 @@ export function BrandsDirectoryPage({
     ? (categories.find((cat) => cat.slug === fixedCategory) ?? null)
     : null;
   usePageTitle(
-    fixedCategory ? (fixedCategoryMeta?.name ?? null) : (activeCategoryMeta?.name ?? "Brands"),
+    fixedCategory ? (fixedCategoryMeta?.name ?? "Brands") : (activeCategoryMeta?.name ?? "Brands"),
   );
   const hasAnyFilter =
     Boolean(urlQuery.trim()) ||
