@@ -77,6 +77,25 @@ RSpec.describe ConsumerAuthRetentionJob do
   # The SKIP LOCKED behavior is proven with two real connections in
   # spec/concurrency/consumer_auth_races_spec.rb ("retention skips a row another connection has locked").
 
+  it "is scheduled by Solid Queue in both preview and production (outside the preview-only gate)" do
+    with_solid_queue_adapter do
+      %w[preview production].each do |mode|
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("PLATFORM_MODE").and_return(mode)
+        allow(Rails).to receive(:env).and_return(ActiveSupport::EnvironmentInquirer.new("production"))
+        config = SolidQueue::Configuration.new(mode: :async, standalone: false)
+        scheduler = config.configured_processes.find { |process| process.kind == :scheduler }
+        tasks = scheduler.attributes[:recurring_tasks].index_by(&:key)
+
+        expect(tasks).to have_key("consumer_auth_retention")
+        expect(tasks["consumer_auth_retention"].class_name).to eq("ConsumerAuthRetentionJob")
+        expect(tasks.key?("preview_pii_purge")).to eq(mode == "preview")
+      ensure
+        allow(Rails).to receive(:env).and_call_original
+      end
+    end
+  end
+
   it "is scheduled daily in config/recurring.yml and has a rake entry point" do
     schedule = YAML.safe_load(Rails.root.join("config/recurring.yml").read, aliases: true)
     expect(schedule.dig("production", "consumer_auth_retention")).to include(

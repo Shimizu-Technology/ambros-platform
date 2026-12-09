@@ -2,12 +2,18 @@
 # Any failure makes the code unusable (ConsumerOtpChallenge.mark_delivery_failed!) so no working
 # code is left behind that the member never received; the member just requests a new one.
 #
-# Never retried: SMS providers have no idempotency key here, so a retry after an ambiguous failure
-# could text the same person twice. Every error is caught below, so nothing reaches ActiveJob's
-# retry machinery, and discard_on is a backstop for anything raised outside #perform's body.
+# Never retried on error: SMS providers have no idempotency key here, so a retry after an ambiguous
+# failure could text the same person twice. Every error is caught below, so nothing reaches
+# ActiveJob's retry machinery, and discard_on is a backstop for anything raised outside #perform.
 #
-# The production adapter is the in-memory :async adapter, so a restart drops pending jobs. That
-# code is then never sent and simply expires after ConsumerOtpChallenge::TTL.
+# The adapter is Solid Queue (same Postgres database), so jobs persist in solid_queue_jobs:
+# - A restart does not drop a pending code. The job runs when a worker is back; if that is after
+#   ConsumerOtpChallenge::TTL the seal has expired and the code is marked failed instead of sent.
+# - A worker stopped mid-job releases it back to the queue (SolidQueueSettings shutdown timeout), so
+#   a send interrupted at exactly that moment can run a second time. That is the only repeat path.
+# - The arguments (challenge id + sealed code, encrypted and expiring with the challenge, never the
+#   plaintext code or the number) stay in solid_queue_jobs until the hourly
+#   clear_solid_queue_finished_jobs task removes finished jobs older than a day.
 class ConsumerOtpDeliveryJob < ApplicationJob
   queue_as :default
   # Arguments hold a sealed code; keep them out of the job log regardless.
