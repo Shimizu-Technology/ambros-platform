@@ -1,10 +1,12 @@
 import { Link } from "react-router-dom";
 import { ArrowLeft, Clock, Lock, ShieldCheck } from "lucide-react";
 import type { PublicSiteSettings } from "../lib/siteSettings";
+import { usePageTitle } from "../lib/pageTitle";
 
 export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings }) {
+  usePageTitle("Privacy Policy");
   return (
-    <div className="py-10 sm:py-16">
+    <div className="page-top pb-10 sm:pb-16">
       <div className="ambros-wrap">
         <div className="max-w-4xl space-y-8">
           <div className="space-y-3 border-b border-line pb-8">

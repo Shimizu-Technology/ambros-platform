@@ -86,7 +86,7 @@ export function TobaccoDivisionPage({
       <section
         data-testid="tobacco-gated-placeholder"
         aria-label="Age verification required"
-        className="ambros-wrap py-20 text-center"
+        className="ambros-wrap page-top pb-20 text-center"
       >
         <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-ink-2">
           21+ Age Verification Required
@@ -100,14 +100,11 @@ export function TobaccoDivisionPage({
 
   return (
     <div data-testid="tobacco-corporate-page">
-      <section className="py-12 text-ink border-b border-line sm:py-16">
+      <section className="page-band text-ink">
         <div className="ambros-wrap space-y-4">
-          <Link
-            to="/brands"
-            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
-          >
+          <Link to="/brands" className="back-link">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to Brand Portfolio</span>
+            <span>All brands</span>
           </Link>
 
           <p
@@ -131,7 +128,7 @@ export function TobaccoDivisionPage({
         <div
           data-testid="tobacco-statutory-notice"
           role="note"
-          className="flex items-start gap-3 rounded-[10px] border-l-4 border-red bg-paper-2 p-5"
+          className="flex items-start gap-3 border-l-4 border-red py-1 pl-4"
         >
           <ShieldAlert
             className="mt-0.5 h-5 w-5 shrink-0"

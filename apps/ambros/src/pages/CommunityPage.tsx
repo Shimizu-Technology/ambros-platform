@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
-import { ArrowUpRight, HeartHandshake } from "lucide-react";
+import { ArrowRight, HeartHandshake } from "lucide-react";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
 import type { PublicCommunityInitiative } from "../lib/communityEvents";
+import { usePageTitle } from "../lib/pageTitle";
 
 export interface CommunityPageProps {
   apiBaseUrl?: string;
@@ -14,12 +15,10 @@ export function CommunityPage({
   skipRemoteFetch = false,
   initialInitiatives,
 }: CommunityPageProps) {
+  usePageTitle("Community");
   return (
     <div>
-      <section
-        aria-labelledby="community-page-heading"
-        className="text-ink border-b border-line py-14 sm:py-20"
-      >
+      <section aria-labelledby="community-page-heading" className="page-band text-ink">
         <div className="ambros-wrap">
           <p
             className="ambros-display m-0 mb-3 inline-flex items-center gap-2 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
@@ -40,8 +39,8 @@ export function CommunityPage({
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
             <Link to="/events" className="ambros-btn ambros-btn--red">
-              <span>Explore Signature Events</span>
-              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+              <span>Explore signature events</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
             <Link to="/contact?door=sponsorship" className="ambros-btn ambros-btn--line">
               Request Sponsorship Info

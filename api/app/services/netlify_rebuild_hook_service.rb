@@ -73,8 +73,38 @@ class NetlifyRebuildHookService
         return { triggered: false, status: :superseded }
       end
 
-      post_hook!(uri, reason: reason)
+      http_status = post_hook!(uri, reason: reason)
+      return http_error_result(http_status) unless success_status?(http_status)
+
       clear_latest_trigger_token_if_matches!(trigger_token.to_s)
+      { triggered: true, status: :ok }
+    rescue StandardError => e
+      Rails.logger.error("[NetlifyRebuildHookService] Rebuild hook failed: #{e.class}")
+      { triggered: false, status: :error, error_class: e.class.name }
+    end
+
+    # Synchronous, undebounced rebuild for one-off processes (rake tasks run as Render jobs).
+    # A one-off job exits before the in-process `:async` ActiveJob adapter would run the
+    # debounced `NetlifyRebuildHookJob`, so seed loads and content imports call this at the
+    # end instead. It also supersedes any debounced trigger still pending, so a queue that
+    # does survive the process does not fire a second, redundant build.
+    def execute_now(reason: nil, env: ENV)
+      raw_url = env["NETLIFY_AMBROS_BUILD_HOOK_URL"].to_s.strip
+      return { triggered: false, status: :unconfigured } if raw_url.empty?
+
+      uri = parse_and_validate_url(raw_url)
+      if uri.nil?
+        Rails.logger.warn("[NetlifyRebuildHookService] Ignored invalid build hook URL host/scheme")
+        return { triggered: false, status: :invalid_url }
+      end
+
+      # Snapshot the pending debounced token first: it is cleared only when the build hook
+      # accepted this rebuild and no newer edit has queued another one in the meantime.
+      pending_token = read_latest_trigger_token
+      http_status = post_hook!(uri, reason: reason)
+      return http_error_result(http_status) unless success_status?(http_status)
+
+      clear_latest_trigger_token_if_matches!(pending_token.to_s) if pending_token.present?
       { triggered: true, status: :ok }
     rescue StandardError => e
       Rails.logger.error("[NetlifyRebuildHookService] Rebuild hook failed: #{e.class}")
@@ -145,10 +175,20 @@ class NetlifyRebuildHookService
       end
     end
 
+    def success_status?(http_status)
+      http_status.is_a?(Integer) && http_status.between?(200, 299)
+    end
+
+    def http_error_result(http_status)
+      Rails.logger.warn("[NetlifyRebuildHookService] Non-2xx hook response: #{http_status}")
+      { triggered: false, status: :http_error, http_status: http_status }
+    end
+
+    # Returns the HTTP status code. A test poster that returns no Integer counts as a 200.
     def post_hook!(uri, reason:)
       if http_poster
-        http_poster.call(uri: uri, reason: reason)
-        return
+        result = http_poster.call(uri: uri, reason: reason)
+        return result.is_a?(Integer) ? result : 200
       end
 
       http = Net::HTTP.new(uri.host, uri.port)
@@ -160,10 +200,7 @@ class NetlifyRebuildHookService
       request["Content-Type"] = "application/json"
       request.body = "{}"
 
-      response = http.request(request)
-      return if response.is_a?(Net::HTTPSuccess)
-
-      Rails.logger.warn("[NetlifyRebuildHookService] Non-2xx hook response: #{response.code}")
+      http.request(request).code.to_i
     end
   end
 end

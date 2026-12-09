@@ -465,9 +465,9 @@ describe("apps/ambros flagship shell & routes", () => {
 
     // Verify route stubs resolve cleanly
     for (const [path, heading] of [
-      ["/about", /Generations Serving Oceania/i],
+      ["/about", /^Generations serving Micronesia\.$/],
       ["/brands", /Brand Portfolio/i],
-      ["/oceania", /Four Island Hubs/i],
+      ["/oceania", /Four island companies/i],
       ["/careers", /Join the Ambros Family/i],
       ["/contact?door=brand_partner", /Contact Ambros Inc/i],
       ["/privacy", /Privacy Policy/i],
@@ -590,8 +590,11 @@ describe("apps/ambros flagship shell & routes", () => {
     cleanup();
     renderAtRoute("/oceania/american-samoa-sopac", { initialBranch: FIXTURE_BRANCHES[3] });
     const samoaClock = screen.getByTestId("branch-live-clock");
-    expect(samoaClock.textContent).toContain("Pacific/Pago_Pago");
-    expect(samoaClock.textContent).toMatch(/GMT-11|UTC-11|SST/i);
+    // Friendly zone names only: no IANA ID and no repeated GMT offset.
+    expect(samoaClock.textContent).not.toContain("Pacific/Pago_Pago");
+    expect(samoaClock.textContent).not.toMatch(/GMT/);
+    expect(samoaClock.textContent).toContain("Samoa Standard Time");
+    expect(samoaClock.textContent).toMatch(/\d (AM|PM) SST/);
 
     // Saipan neutral external consumer card link to currentcnmi.com
     cleanup();
@@ -1572,7 +1575,8 @@ describe("apps/ambros flagship shell & routes", () => {
       target: { value: "Synthetic Applicant" },
     });
     fireEvent.change(screen.getByLabelText(/Email Address/i), {
-      target: { value: "bad-email" },
+      // Valid on the client; the (mocked) API still rejects it with a 422.
+      target: { value: "applicant@example.test" },
     });
     fireEvent.change(screen.getByLabelText(/Phone Number/i), {
       target: { value: "+1 (671) 000-0255" },

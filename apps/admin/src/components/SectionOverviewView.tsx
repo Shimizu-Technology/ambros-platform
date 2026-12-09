@@ -26,7 +26,7 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
     summary: "Review append-only security and compliance activity.",
   },
   branches: {
-    title: "Oceania Branches",
+    title: "Island Companies",
     summary: "Manage island hub profiles, operating hours, and territory announcements.",
   },
   announcements: {
@@ -36,7 +36,7 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
   inquiries: {
     title: "Routed Inquiries",
     summary:
-      "Review and update 5-door wholesale, bulk event, sponsorship, brand partner, and island desk inquiries.",
+      "Review and update wholesale, bulk event, sponsorship, brand partner, and island desk inquiries.",
   },
   brands: {
     title: "Brand Portfolio",
@@ -45,7 +45,7 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
   history: {
     title: "History Timeline",
     summary:
-      "Manage the Guam and Oceania Heritage Road Timeline stops displayed on the Ambros Inc. flagship site.",
+      "Manage the Heritage Road Timeline stops for Guam, Saipan, Palau and American Samoa shown on the Ambros Inc. flagship site.",
   },
   leadership: {
     title: "Leadership Today",
@@ -62,7 +62,7 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
   careers: {
     title: "Careers & Job Postings",
     summary:
-      "Manage open Oceania roles, configurable screening templates, and downloadable PDF applications.",
+      "Manage open roles at all four island companies, configurable screening templates, and downloadable PDF applications.",
   },
   applications: {
     title: "Applicant Inbox",

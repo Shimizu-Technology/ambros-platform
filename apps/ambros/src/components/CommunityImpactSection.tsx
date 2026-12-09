@@ -41,7 +41,7 @@ function getImpactPlateCopy(initiative: PublicCommunityInitiative): {
   if (slug.includes("veteran") || slug.includes("youth")) {
     return {
       metric: cmsMetric || "75+",
-      label: cmsLabel || "Years of island community giving across Oceania",
+      label: cmsLabel || "Years of community giving across our four island companies",
       eyebrow: "Island Heritage & Veterans",
     };
   }
@@ -144,7 +144,7 @@ export function CommunityImpactSection({
             </h2>
           </Reveal>
           {compact ? (
-            <Link to="/community" className="text-link inline-flex items-center gap-1.5">
+            <Link to="/community" className="text-link text-link--cta">
               <span>All community work</span>
               <span aria-hidden="true">→</span>
             </Link>
@@ -246,7 +246,7 @@ export function CommunityImpactSection({
           <div className="mt-16 border-t border-line pt-10">
             <div className="mb-6 flex flex-wrap items-baseline justify-between gap-4">
               <h3 className="h3">Upcoming community events</h3>
-              <Link to="/events" className="text-link inline-flex items-center gap-1.5">
+              <Link to="/events" className="text-link text-link--cta">
                 <span>All events</span>
                 <span aria-hidden="true">→</span>
               </Link>
@@ -281,7 +281,10 @@ export function CommunityImpactSection({
                         <p className="m-0 text-[15px] leading-[1.5] text-ink-2">{event.summary}</p>
                       ) : null}
                       <div className="mt-auto pt-2">
-                        <Link to={`/events/${event.slug}`} className="text-link text-[15px]">
+                        <Link
+                          to={`/events/${event.slug}`}
+                          className="text-link text-link--cta text-[15px]"
+                        >
                           Event details
                         </Link>
                       </div>

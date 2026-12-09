@@ -990,7 +990,7 @@ export function CareersView({
                     htmlFor="new-job-branch"
                     className="block text-xs font-semibold text-neutral-700"
                   >
-                    Oceania Branch
+                    Island company
                   </label>
                   <select
                     id="new-job-branch"
@@ -1821,7 +1821,7 @@ export function CareersView({
                     onChange={(e) => setNewTplBranchId(e.target.value)}
                     className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
                   >
-                    <option value="">Global (All Oceania Branches)</option>
+                    <option value="">Global (all four island companies)</option>
                     {templateBranches.map((branch) => (
                       <option key={branch.id} value={branch.id}>
                         {branch.name}

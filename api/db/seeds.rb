@@ -301,7 +301,7 @@ SYNTHETIC_BRAND_CATEGORIES = [
   {
     slug: "sweets-snacks",
     name: "Sweets & Snacks",
-    description: "Confectionery, packaged snacks, and pantry staples for Oceania retailers.",
+    description: "Confectionery, packaged snacks, and pantry staples for island retailers.",
     regulated_category: false,
     sort_order: 50
   },
@@ -321,6 +321,13 @@ SYNTHETIC_BRAND_CATEGORIES = [
   }
 ].freeze
 
+# Earlier seed wording ("Oceania" as a visible label), replaced by the copy decision on #42.
+RETIRED_CATEGORY_DESCRIPTIONS = {
+  "sweets-snacks" => "Confectionery, packaged snacks, and pantry staples for Oceania retailers."
+}.freeze
+RETIRED_TEMPLATE_DESCRIPTION =
+  "Default screening questions for open positions across Oceania branches.".freeze
+
 brand_categories_by_slug = {}
 SYNTHETIC_BRAND_CATEGORIES.each do |attrs|
   category = BrandCategory.find_or_create_by!(slug: attrs[:slug]) do |record|
@@ -329,6 +336,11 @@ SYNTHETIC_BRAND_CATEGORIES.each do |attrs|
     record.regulated_category = attrs[:regulated_category]
     record.sort_order = attrs[:sort_order]
     record.active = true
+  end
+  # Refresh copy that still reads like an older seed default; an edited description stays.
+  retired_description = RETIRED_CATEGORY_DESCRIPTIONS[category.slug]
+  if retired_description && category.description == retired_description
+    category.update!(description: attrs[:description])
   end
   brand_categories_by_slug[category.slug] = category
 end
@@ -449,7 +461,7 @@ end
 default_application_template = ApplicationFormTemplate.find_or_create_by!(slug: "default-standard-application") do |template|
   template.branch = nil
   template.name = "Standard Employment Application"
-  template.description = "Default screening questions for open positions across Oceania branches."
+  template.description = "Default screening questions for open positions at all four island companies."
   template.active = true
   template.fields_json = [
     {
@@ -483,6 +495,11 @@ default_application_template = ApplicationFormTemplate.find_or_create_by!(slug: 
       "section" => "Background"
     }
   ]
+end
+if default_application_template.description == RETIRED_TEMPLATE_DESCRIPTION
+  default_application_template.update!(
+    description: "Default screening questions for open positions at all four island companies."
+  )
 end
 
 unless PlatformMode.current == "production"

@@ -15,6 +15,7 @@ import { SectionOverviewView } from "./components/SectionOverviewView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "./lib/api";
+import { STAFF_SIGN_IN_APPEARANCE } from "./lib/clerkAppearance";
 import type { AdminMeResponse, AdminSectionId } from "./types/admin";
 
 export interface AdminShellSessionProps {
@@ -275,17 +276,7 @@ function ClerkAuthenticatedAdmin() {
       api={api}
       onOpenMfaSetup={() => openUserProfile()}
       onSignOut={() => void signOut()}
-      signInSlot={
-        <SignIn
-          routing="hash"
-          appearance={{
-            variables: {
-              colorPrimary: "#E22526",
-              colorText: "#121212",
-            },
-          }}
-        />
-      }
+      signInSlot={<SignIn routing="hash" appearance={STAFF_SIGN_IN_APPEARANCE} />}
     />
   );
 }

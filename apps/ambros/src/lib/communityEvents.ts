@@ -1,3 +1,4 @@
+import { friendlyTimeZoneName } from "./oceania";
 import { getPublicApiBaseUrl, type PublicMediaAsset } from "./siteSettings";
 
 export interface PublicCommunityInitiative {
@@ -78,7 +79,7 @@ export const DEFAULT_COMMUNITY_INITIATIVES: PublicCommunityInitiative[] = [
     slug: "typhoon-emergency-relief",
     title: "Typhoon Emergency Water Relief",
     metric_highlight: "100,000+ Water Cans Distributed",
-    body: "Rapid-response potable water coordination with partner suppliers and village mayors following major Pacific typhoons across Guam and Oceania.",
+    body: "Rapid-response potable water coordination with partner suppliers and village mayors following major Pacific typhoons across Guam and our neighboring islands.",
     sort_order: 20,
     media: null,
   },
@@ -104,6 +105,7 @@ export function formatEventSchedule(
   }
 
   const safeTz = timezone || "Pacific/Guam";
+  const zone = friendlyTimeZoneName(safeTz, start).short;
   try {
     const dateFormatter = new Intl.DateTimeFormat("en-US", {
       timeZone: safeTz,
@@ -121,21 +123,21 @@ export function formatEventSchedule(
     const startTime = timeFormatter.format(start);
 
     if (!endsAt) {
-      return `${startDate} · ${startTime} (${safeTz.replace("_", " ")})`;
+      return `${startDate} · ${startTime} ${zone}`;
     }
 
     const end = new Date(endsAt);
     if (Number.isNaN(end.getTime())) {
-      return `${startDate} · ${startTime} (${safeTz.replace("_", " ")})`;
+      return `${startDate} · ${startTime} ${zone}`;
     }
 
     const endDate = dateFormatter.format(end);
     const endTime = timeFormatter.format(end);
 
     if (startDate === endDate) {
-      return `${startDate} · ${startTime} – ${endTime} (${safeTz.replace("_", " ")})`;
+      return `${startDate} · ${startTime} – ${endTime} ${zone}`;
     }
-    return `${startDate} – ${endDate} (${safeTz.replace("_", " ")})`;
+    return `${startDate} – ${endDate} ${zone}`;
   } catch {
     return start.toISOString().slice(0, 10);
   }

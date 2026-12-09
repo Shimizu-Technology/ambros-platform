@@ -178,7 +178,7 @@ export function BranchesAnnouncementsView({
         err instanceof AdminApiError
           ? err.message
           : canManageBranches
-            ? "Unable to load Oceania branches and announcements right now."
+            ? "Unable to load island companies and announcements right now."
             : "Unable to load announcements right now.",
       );
     } finally {
@@ -410,7 +410,7 @@ export function BranchesAnnouncementsView({
     return (
       <div className="rounded-xl border border-neutral-200 bg-white p-6 text-sm text-neutral-600">
         {canManageBranches
-          ? "Loading Oceania branches and announcements…"
+          ? "Loading island companies and announcements…"
           : "Loading announcements…"}
       </div>
     );
@@ -441,7 +441,7 @@ export function BranchesAnnouncementsView({
           </h2>
           <p className="text-sm text-neutral-600">
             {canManageBranches
-              ? "Update Oceania island hub profiles, warehouse/office schedules, and live auto-expiring service banners."
+              ? "Update island company profiles, warehouse/office schedules, and live auto-expiring service banners."
               : "Publish and schedule live auto-expiring global or island-specific service banners."}
           </p>
         </div>
@@ -474,7 +474,7 @@ export function BranchesAnnouncementsView({
               <div
                 data-scroll-row
                 role="tablist"
-                aria-label="Select Oceania branch"
+                aria-label="Select island company"
                 className="flex max-w-full items-center gap-2 overflow-x-auto whitespace-nowrap pb-1"
               >
                 {branches.map((branch) => {
@@ -715,7 +715,7 @@ export function BranchesAnnouncementsView({
             </form>
           ) : (
             <p className="text-sm text-neutral-600">
-              No Oceania branches are assigned to your staff profile ({me.staff_user.email}).
+              No island companies are assigned to your staff profile ({me.staff_user.email}).
             </p>
           )}
         </section>
@@ -774,7 +774,7 @@ export function BranchesAnnouncementsView({
                   onChange={(e) => handleChangeAnnouncementScope(e.target.value)}
                   className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
                 >
-                  <option value="">Global (All Oceania)</option>
+                  <option value="">Global (all four island companies)</option>
                   {branchOptions.map((branch) => (
                     <option key={branch.id} value={String(branch.id)}>
                       {branch.name}
@@ -954,7 +954,7 @@ export function BranchesAnnouncementsView({
                       {item.status}
                     </span>
                     <span className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-800">
-                      {item.branch_name ?? "Global (All Oceania)"}
+                      {item.branch_name ?? "Global (all four island companies)"}
                     </span>
                     <span className="inline-flex items-center rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
                       {item.timezone}

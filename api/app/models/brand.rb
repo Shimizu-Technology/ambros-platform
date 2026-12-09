@@ -114,7 +114,7 @@ class Brand < ApplicationRecord
       }
     else
       title = "#{name} · Ambros Inc."
-      description = (summary.presence || "#{name} distributed by Ambros Inc. across Guam and Oceania.").truncate(160)
+      description = (summary.presence || "#{name} distributed by Ambros Inc. in Guam, Saipan, Palau and American Samoa.").truncate(160)
       image_url =
         hero_media_asset&.public_payload(mode: mode, for_open_corporate: true)&.dig(:url) ||
         logo_media_asset&.public_payload(mode: mode, for_open_corporate: true)&.dig(:url)

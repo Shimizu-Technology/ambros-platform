@@ -6,6 +6,7 @@ import {
   fetchPublicBrandCategories,
   fetchPublicBrands,
   isBrandDivisionSlug,
+  isPlaceholderBrandSummary,
   type BrandDivisionSlug,
   type PublicBrandCategory,
   type PublicBrandItem,
@@ -16,12 +17,8 @@ import { useAgeGate } from "../lib/useAgeGate";
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
-
-const DIRECTORY_LOCKOUT_LINKS = [
-  { label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" },
-  // The text-only desk directory is an open page, so it stays reachable from the gate.
-  { label: "Who to contact", href: "/contact#who-to-contact" },
-];
+import { usePageTitle } from "../lib/pageTitle";
+import { DIVISION_LOCKOUT_LINKS as DIRECTORY_LOCKOUT_LINKS } from "../lib/ageGateLinks";
 
 const TERRITORY_LABELS: Record<string, string> = {
   "guam-hq": "Guam",
@@ -331,6 +328,12 @@ export function BrandsDirectoryPage({
   }, [brands, urlQuery, activeCategory, activeTerritory, activeMarketId, onlyNewArrivals]);
 
   const activeCategoryMeta = categories.find((cat) => cat.slug === activeCategory) ?? null;
+  const fixedCategoryMeta = fixedCategory
+    ? (categories.find((cat) => cat.slug === fixedCategory) ?? null)
+    : null;
+  usePageTitle(
+    fixedCategory ? (fixedCategoryMeta?.name ?? "Brands") : (activeCategoryMeta?.name ?? "Brands"),
+  );
   const hasAnyFilter =
     Boolean(urlQuery.trim()) ||
     Boolean(activeCategory) ||
@@ -416,7 +419,7 @@ export function BrandsDirectoryPage({
         </span>
         <span className="logo-name">
           <span>{brand.name}</span>
-          {brand.summary ? (
+          {brand.summary && !isPlaceholderBrandSummary(brand.summary) ? (
             <span className="line-clamp-2 text-[13.5px] font-normal text-ink-2">
               {brand.summary}
             </span>
@@ -453,15 +456,18 @@ export function BrandsDirectoryPage({
 
   return (
     <div data-testid="brands-directory-page">
+      {/* The intro only changes with the page itself (/brands/<division>), never with a chip
+          tap, so the chip row below never moves when a visitor picks a division (UI-07). The
+          picked division's name and note show under the chips instead. */}
       <div className="wrap page-intro">
         <p className="kicker">
-          {activeCategoryMeta ? `Our brands · ${activeCategoryMeta.name}` : "Our brands"}
+          {fixedCategoryMeta ? `Our brands · ${fixedCategoryMeta.name}` : "Our brands"}
         </p>
         <h1 id="brands-page-heading" className="h1 h1--page">
-          {activeCategoryMeta ? activeCategoryMeta.name : "Brand Portfolio"}
+          {fixedCategoryMeta ? fixedCategoryMeta.name : "Brand portfolio"}
         </h1>
         <p className="lede">
-          {activeCategoryMeta?.description ||
+          {fixedCategoryMeta?.description ||
             "97 brands across seven divisions: the household names Ambros carries for Guam and the islands. Beer, wine, liquor and tobacco brands stay text-only until you confirm you are 21 or over."}
         </p>
       </div>
@@ -550,7 +556,7 @@ export function BrandsDirectoryPage({
               }}
             >
               <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />
-              <span>New Arrivals</span>
+              <span>New arrivals</span>
             </button>
             <span className="tab-sep" aria-hidden="true" />
             <button
@@ -563,7 +569,7 @@ export function BrandsDirectoryPage({
                 updateFilters({ territory: "", market: "" });
               }}
             >
-              All Islands
+              All islands
             </button>
             {OCEANIA_HUB_LINKS.map((hub) => (
               <button
@@ -726,6 +732,11 @@ export function BrandsDirectoryPage({
                 {displayedBrands.length} {displayedBrands.length === 1 ? "brand" : "brands"}
               </span>
             </div>
+            {!fixedCategory && activeCategoryMeta?.description && !urlQuery.trim() ? (
+              <p className="b-note mt-3" data-testid="brands-division-note">
+                {activeCategoryMeta.description}
+              </p>
+            ) : null}
             {activeCategory && activeCategory !== "tobacco" ? (
               <DivisionDesks
                 desks={deskState.desks}

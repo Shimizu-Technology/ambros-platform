@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { JobApplyPage } from "./JobApplyPage";
+import { validateApplication } from "../lib/careers";
 import { DEFAULT_SITE_SETTINGS, type PublicSiteSettings } from "../lib/siteSettings";
 import type { PublicJobDetail } from "../lib/careers";
 
@@ -271,5 +272,70 @@ describe("JobApplyPage private applicant document upload", () => {
     expect(labels[0]?.className).toContain("focus-within:ring-2");
     expect(labels[0]?.className).toContain("focus-within:ring-red");
     expect(labels[0]?.querySelector('input[id="applicant-document-upload"]')).not.toBeNull();
+  });
+});
+
+describe("JobApplyPage incomplete application feedback (p1.15)", () => {
+  it("marks every missing required field inline, focuses the first one and never calls the API", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    renderJobApplyPage();
+
+    fireEvent.change(screen.getByLabelText(/Phone Number/i), { target: { value: "+1 671" } });
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+
+    const name = screen.getByLabelText(/Full Name/i);
+    const email = screen.getByLabelText(/Email Address/i);
+    const phone = screen.getByLabelText(/Phone Number/i);
+    const consent = screen.getByRole("checkbox", { name: /Applicant Privacy Notice/i });
+    for (const field of [name, email, phone, consent]) {
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+      const describedBy = field.getAttribute("aria-describedby");
+      expect(describedBy).toBeTruthy();
+      expect(document.getElementById(describedBy!)?.textContent).toMatch(/\w/);
+    }
+    expect(screen.getByLabelText(/^Yes$/i).getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Choose Yes or No.")).toBeTruthy();
+
+    // The yes/no question names its radio group (no orphaned <label for>), and the group
+    // points at its error.
+    const group = screen.getByRole("radiogroup", { name: /valid driver's license/i });
+    const groupError = document.getElementById(group.getAttribute("aria-describedby")!);
+    expect(groupError?.textContent).toBe("Choose Yes or No.");
+    expect(document.querySelector('label[for="career-field-valid_drivers_license"]')).toBeNull();
+    expect(screen.getByText(/full phone number/i)).toBeTruthy();
+
+    await waitFor(() => expect(document.activeElement).toBe(name));
+
+    // The summary sits right after the submit button and names the fields above.
+    const submit = screen.getByRole("button", { name: /Submit Application/i });
+    const summary = screen.getByTestId("application-submit-error");
+    expect(submit.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(summary.textContent).toMatch(/Check these 5 fields above/);
+    fireEvent.click(within(summary).getByRole("button", { name: "Email address" }));
+    expect(document.activeElement).toBe(email);
+
+    // Fixing a field clears its error.
+    fireEvent.change(name, { target: { value: "Synthetic Candidate" } });
+    expect(name.getAttribute("aria-invalid")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("validateApplication only accepts complete, well-formed answers", () => {
+    const base = {
+      fullName: "Synthetic Candidate",
+      email: "candidate@example.test",
+      phone: "+1 (671) 000-0123",
+      answers: { valid_drivers_license: "no" },
+      consentAttested: true,
+      fields: SAMPLE_JOB.effective_fields,
+    };
+    expect(validateApplication(base)).toEqual({});
+    expect(Object.keys(validateApplication({ ...base, email: "not-an-email" }))).toEqual([
+      "applicant_email",
+    ]);
+    expect(Object.keys(validateApplication({ ...base, answers: {} }))).toEqual([
+      "answers.valid_drivers_license",
+    ]);
   });
 });

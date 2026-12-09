@@ -285,7 +285,7 @@ describe("Admin InquiriesView & Role Gating", () => {
         "Saipan Branch",
       );
     });
-    expect(screen.queryByLabelText(/Oceania Branch/i)).toBeNull();
+    expect(screen.queryByLabelText(/^Island company$/i)).toBeNull();
     expect(listInquiriesSpy).toHaveBeenCalledTimes(1);
     expect(listInquiriesSpy).toHaveBeenCalledWith({
       status: "",

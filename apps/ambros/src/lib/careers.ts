@@ -555,3 +555,66 @@ export async function uploadFileToPresignedPost(
     };
   }
 }
+
+const APPLICANT_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Client-side check of every required field; keys match the API's error `details`. */
+export function validateApplication({
+  fullName,
+  email,
+  phone,
+  answers,
+  consentAttested,
+  fields,
+}: {
+  fullName: string;
+  email: string;
+  phone: string;
+  answers: Record<string, string | boolean>;
+  consentAttested: boolean;
+  fields: CareerFieldDefinition[];
+}): Record<string, string[]> {
+  const errors: Record<string, string[]> = {};
+
+  if (!fullName.trim()) errors.applicant_full_name = ["Enter your full name."];
+
+  const trimmedEmail = email.trim();
+  if (!trimmedEmail) {
+    errors.applicant_email = ["Enter your email address so HR can reply."];
+  } else if (!APPLICANT_EMAIL_PATTERN.test(trimmedEmail)) {
+    errors.applicant_email = ["Enter a valid email address, for example name@example.com."];
+  }
+
+  const phoneDigits = phone.replace(/\D/g, "");
+  if (!phone.trim()) {
+    errors.applicant_phone = ["Enter a phone number HR can call."];
+  } else if (phoneDigits.length < 7) {
+    errors.applicant_phone = ["Enter a full phone number, including the area code."];
+  }
+
+  for (const field of fields) {
+    if (!field.required) continue;
+    const value = answers[field.key];
+    let missing: boolean;
+    if (field.field_type === "checkbox") missing = value !== true;
+    else if (field.field_type === "yes_no") missing = value !== "yes" && value !== "no";
+    else missing = typeof value !== "string" || value.trim().length === 0;
+    if (missing) {
+      errors[`answers.${field.key}`] = [
+        field.field_type === "yes_no"
+          ? "Choose Yes or No."
+          : field.field_type === "checkbox"
+            ? "Check this box to continue."
+            : field.field_type === "select"
+              ? "Choose an option."
+              : "Answer this question.",
+      ];
+    }
+  }
+
+  if (!consentAttested) {
+    errors.consent_attested = ["Confirm you have read the Applicant Privacy Notice."];
+  }
+
+  return errors;
+}

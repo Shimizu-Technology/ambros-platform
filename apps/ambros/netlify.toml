@@ -28,11 +28,79 @@
   force = true
 
 # Un-prerendered inner routes get a neutral shell (no homepage hero) until React renders.
-# "/" still serves the prerendered index.html (a real file wins over this rewrite).
+# "/" still serves the prerendered index.html (a real file wins over these rewrites).
+# Known app routes answer 200; anything else gets the same shell with a 404 status, and
+# the app renders its Not Found page. Detail routes match exactly one segment, so a
+# malformed path such as /brands/a/b is a 404 too. Add a rule here when a route ships.
+[[redirects]]
+  from = "/about"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/brands"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/brands/:slug"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/oceania"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/oceania/:slug"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/careers"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/careers/:slug/apply"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/community"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/events"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/events/:slug"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/contact"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/privacy"
+  to = "/app-shell.html"
+  status = 200
+
+[[redirects]]
+  from = "/terms"
+  to = "/app-shell.html"
+  status = 200
+
 [[redirects]]
   from = "/*"
   to = "/app-shell.html"
-  status = 200
+  status = 404
 
 [[headers]]
   # Content-Security-Policy (including https://challenges.cloudflare.com in script-src,

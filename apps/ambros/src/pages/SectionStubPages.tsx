@@ -4,6 +4,7 @@ import { FounderStorySection } from "../components/FounderStorySection";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
 import type { PublicMediaAsset, PublicSiteSettings } from "../lib/siteSettings";
+import { usePageTitle } from "../lib/pageTitle";
 
 interface SubpageShellProps {
   eyebrow: string;
@@ -46,8 +47,9 @@ const HERITAGE_HONORS = [
 ] as const;
 
 function SubpageShell({ eyebrow, title, summary, children }: SubpageShellProps) {
+  usePageTitle(title);
   return (
-    <div className="py-10 sm:py-16">
+    <div className="page-top pb-10 sm:pb-16">
       <div className="ambros-wrap">
         <div className="flex max-w-4xl flex-col gap-6">
           <div className="flex flex-col gap-3 border-b border-line pb-8">
@@ -104,33 +106,41 @@ export function AboutStubPage({
     setFounderMedia(founderMilestone?.media ?? null);
   }, []);
 
+  usePageTitle("Our story");
+
   return (
     <div>
-      {/* Obsidian Heritage Header Band (unified with /oceania and /community) */}
-      <section
-        aria-labelledby="about-heritage-heading"
-        className="text-ink border-b border-line py-12 sm:py-20"
-      >
-        <div className="ambros-wrap">
-          <p className="ambros-display m-0 mb-3 flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em] text-kraft-ink">
-            <span
-              className="inline-block h-[2px] w-4 shrink-0"
-              style={{ backgroundColor: "var(--red-ink)" }}
-              aria-hidden="true"
-            />
-            <span>Our Story · Est. 1949</span>
-          </p>
-          <h1
-            id="about-heritage-heading"
-            className="ambros-display m-0 max-w-[16ch] text-[clamp(2.5rem,6.5vw,5rem)] font-bold uppercase leading-[0.92] text-ink"
-          >
-            Generations serving Oceania.
-          </h1>
-          <p className="mt-5 max-w-[58ch] text-[17px] leading-[1.6] text-ink-2">
-            From a tin shack in East Hagåtña in August 1949 to our Harmon headquarters and four
-            Pacific island companies today — the story of Ambrosio T. Shimizu and four generations
-            of family stewardship.
-          </p>
+      {/* About hero: the brand line on the left; on desktop the story summary and the network
+          fill the right half instead of leaving it empty. */}
+      <section aria-labelledby="about-heritage-heading" className="page-band text-ink">
+        <div className="ambros-wrap grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-end lg:gap-14">
+          <div>
+            <p className="ambros-display m-0 mb-3 flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em] text-kraft-ink">
+              <span
+                className="inline-block h-[2px] w-4 shrink-0"
+                style={{ backgroundColor: "var(--red-ink)" }}
+                aria-hidden="true"
+              />
+              <span>About Ambros Inc.</span>
+            </p>
+            <h1
+              id="about-heritage-heading"
+              className="ambros-display m-0 max-w-[16ch] text-[clamp(2.5rem,6.5vw,5rem)] font-bold uppercase leading-[0.92] text-ink"
+            >
+              Generations serving Micronesia.
+            </h1>
+          </div>
+          <div className="grid gap-4 lg:border-l lg:border-line lg:pl-10">
+            <p className="m-0 max-w-[58ch] text-[17px] leading-[1.6] text-ink-2">
+              From a tin shack in East Hagåtña in August 1949 to our headquarters in Harmon
+              Industrial Park, the story of Ambrosio T. Shimizu and four generations of family
+              stewardship.
+            </p>
+            <p className="m-0 max-w-[58ch] text-[15.5px] leading-[1.6] text-ink-2">
+              Today we are four island companies across the Pacific: Guam, Saipan, Palau and
+              American Samoa.
+            </p>
+          </div>
         </div>
       </section>
 

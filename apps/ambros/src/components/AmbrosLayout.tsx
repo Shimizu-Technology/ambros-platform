@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { AMBROS_AGE_GATE_CONFIG, clearAgeGateCookie } from "@ambros/age-gate";
 import { resolveCurrentGuamTarget, type PublicSiteSettings } from "../lib/siteSettings";
@@ -17,7 +17,7 @@ const PRIMARY_NAV = [
 ] as const;
 
 const SISTER_COMPANIES = [
-  { to: "/oceania/guam-hq", name: "Ambros Inc.", place: "Harmon, Guam · headquarters" },
+  { to: "/oceania/guam-hq", name: "Ambros Inc.", place: "Tamuning, Guam · headquarters" },
   { to: "/oceania/saipan-marpac", name: "MarPac", place: "Saipan, CNMI" },
   { to: "/oceania/palau-shimbros", name: "Shimbros International", place: "Koror, Palau" },
   { to: "/oceania/american-samoa-sopac", name: "SoPac", place: "Pago Pago, American Samoa" },
@@ -55,6 +55,12 @@ export function AmbrosLayout({
   const location = useLocation();
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const firstMenuLinkRef = useRef<HTMLAnchorElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const noticeSlotRef = useRef<HTMLDivElement | null>(null);
+  // The drawer opens at the header's real bottom edge. While the island notice shows above
+  // the sticky header that edge sits lower than --hdr, and a fixed `top: var(--hdr)` put the
+  // first menu item under the header where it could not be tapped.
+  const [menuTop, setMenuTop] = useState<number | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const currentGuam = resolveCurrentGuamTarget(currentGuamUrlOverride);
   const oceaniaSlugMatch = location.pathname.match(/^\/oceania\/([^/]+)\/?$/i);
@@ -64,6 +70,28 @@ export function AmbrosLayout({
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname, location.search]);
+
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    const measure = () => {
+      const bottom = headerRef.current?.getBoundingClientRect().bottom;
+      setMenuTop(typeof bottom === "number" && bottom > 0 ? Math.round(bottom) : null);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, { passive: true });
+    // The island notice is fetched after mount and can be dismissed while the menu is open;
+    // either one moves the header, so watch the notice slot and the header themselves.
+    const observer =
+      typeof ResizeObserver === "function" ? new ResizeObserver(() => measure()) : null;
+    if (noticeSlotRef.current) observer?.observe(noticeSlotRef.current);
+    if (headerRef.current) observer?.observe(headerRef.current);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure);
+      observer?.disconnect();
+    };
+  }, [menuOpen]);
 
   // Escape closes mobile drawer + lock body scroll while open
   useEffect(() => {
@@ -121,20 +149,26 @@ export function AmbrosLayout({
   };
 
   return (
-    <div className="flex min-h-screen flex-col text-ink">
+    <div className="app-frame flex flex-col text-ink">
       <a className="skip" href="#main-content">
         Skip to content
       </a>
 
       {/* Live auto-expiring top announcement banner (zero layout shift when empty/error) */}
-      <AnnouncementBanner
-        apiBaseUrl={apiBaseUrl}
-        branchSlug={activeBranchSlug}
-        skipRemoteFetch={skipRemoteFetch}
-        initialAnnouncements={initialAnnouncements}
-      />
+      <div ref={noticeSlotRef} data-notice-slot>
+        <AnnouncementBanner
+          apiBaseUrl={apiBaseUrl}
+          branchSlug={activeBranchSlug}
+          skipRemoteFetch={skipRemoteFetch}
+          initialAnnouncements={initialAnnouncements}
+        />
+      </div>
 
-      <header className={`hdr${scrolled || menuOpen ? " is-scrolled" : ""}`} data-header>
+      <header
+        ref={headerRef}
+        className={`hdr${scrolled || menuOpen ? " is-scrolled" : ""}`}
+        data-header
+      >
         <div className="wrap hdr-in">
           <Link to="/" className="brand" aria-label="Ambros Inc. home">
             <AmbrosCrestMark className="h-[34px] w-[37px] shrink-0" />
@@ -184,6 +218,12 @@ export function AmbrosLayout({
           aria-modal="true"
           aria-label="Mobile navigation"
           className="menu"
+          data-testid="mobile-menu"
+          style={
+            menuTop === null
+              ? undefined
+              : { top: `${menuTop}px`, maxHeight: `calc(100dvh - ${menuTop}px)` }
+          }
         >
           <nav aria-label="Mobile navigation links">
             {PRIMARY_NAV.map((item, idx) => (
@@ -234,12 +274,16 @@ export function AmbrosLayout({
             <div>
               <h2>Headquarters</h2>
               <p>
+                Harmon Industrial Park
+                <br />
                 124 Chalan Achote Drive
                 <br />
                 Tamuning, Guam 96913
               </p>
               <p className="mt-2.5">
-                <a href="tel:+16714771826">(671) 477-1826</a>
+                <a href="tel:+16714771826" className="foot-tel">
+                  (671) 477-1826
+                </a>
               </p>
             </div>
             <div>
@@ -280,7 +324,7 @@ export function AmbrosLayout({
             className="foot-base"
             style={{ paddingBottom: "max(0px, env(safe-area-inset-bottom))" }}
           >
-            <span>© {new Date().getFullYear()} Ambros Inc. · Generations serving Micronesia</span>
+            <span>© {new Date().getFullYear()} Ambros Inc. · Generations serving Micronesia.</span>
             {/* Notice on its own line, then the legal links on one line (never a ragged wrap). */}
             <span className="foot-legal">
               <span>{siteSettings.responsible_drinking_notice}</span>

@@ -108,8 +108,8 @@ module Api
               return [
                 nil,
                 {
-                  message: "Branch must be a valid Oceania branch.",
-                  details: { branch_id: [ "must be a valid Oceania branch" ] }
+                  message: "Choose one of our four island companies.",
+                  details: { branch_id: [ "must be one of our four island companies" ] }
                 }
               ]
             end
@@ -119,8 +119,8 @@ module Api
               return [
                 nil,
                 {
-                  message: "Selected Oceania branch could not be found.",
-                  details: { branch_id: [ "does not match an active Oceania branch" ] }
+                  message: "We could not find that island company. Choose another.",
+                  details: { branch_id: [ "does not match one of our island companies" ] }
                 }
               ]
             end
@@ -135,8 +135,8 @@ module Api
               return [
                 nil,
                 {
-                  message: "Selected Oceania branch could not be found.",
-                  details: { branch_slug: [ "does not match an active Oceania branch" ] }
+                  message: "We could not find that island company. Choose another.",
+                  details: { branch_slug: [ "does not match one of our island companies" ] }
                 }
               ]
             end
@@ -147,7 +147,7 @@ module Api
           [
             nil,
             {
-              message: "Please select an Oceania branch.",
+              message: "Choose the island company for your inquiry.",
               details: { branch_id: [ "must be selected" ] }
             }
           ]

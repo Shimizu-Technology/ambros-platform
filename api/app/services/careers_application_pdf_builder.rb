@@ -28,7 +28,7 @@ class CareersApplicationPdfBuilder
     branch = @job_posting.branch
 
     items << { font: :bold, size: 16, text: "AMBROS INC. - EMPLOYMENT APPLICATION", gap: 22 }
-    items << { font: :regular, size: 10, text: "Generations Serving Oceania | Printable Walk-In / Drop-Off Form", gap: 18 }
+    items << { font: :regular, size: 10, text: "Generations serving Micronesia. | Printable Walk-In / Drop-Off Form", gap: 18 }
     items << { font: :bold, size: 12, text: "Position: #{@job_posting.title}", gap: 16 }
     items << {
       font: :regular,

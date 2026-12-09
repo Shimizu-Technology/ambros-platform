@@ -67,7 +67,7 @@ export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
     "",
     "## Responsible Beverage Marketing (21+)",
     "",
-    "Beverage alcohol content is intended strictly for adults aged 21 and older in Guam and applicable Oceania territories. Ambros Inc. follows the DISCUS Digital Code, the Beer Institute Advertising & Marketing Code, and International Alliance for Responsible Drinking (IARD) digital guiding principles.",
+    "Beverage alcohol content is intended strictly for adults aged 21 and older in Guam, Saipan, Palau and American Samoa. Ambros Inc. follows the DISCUS Digital Code, the Beer Institute Advertising & Marketing Code, and International Alliance for Responsible Drinking (IARD) digital guiding principles.",
     "",
     "## Tobacco Corporate Information",
     "",

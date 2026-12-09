@@ -2207,7 +2207,7 @@ h3.ambros-display {
     transform 140ms var(--ease-out);
 }
 .tab--sm {
-  min-height: 40px;
+  min-height: 44px;
   font-size: 14px;
   padding: 0 12px;
 }
@@ -3084,4 +3084,187 @@ h3.ambros-display {
 .journey-view-btn[aria-pressed="true"] {
   background: var(--ink);
   color: var(--mat);
+}
+
+/* ---------- p1.15 live-audit polish ---------- */
+
+/* UI-08: one gap between the header and the first element on every inner route. */
+:root {
+  --page-top: 40px;
+}
+@media (min-width: 900px) {
+  :root {
+    --page-top: 56px;
+  }
+}
+.page-top {
+  padding-top: var(--page-top);
+}
+.page-band {
+  padding-top: var(--page-top);
+  padding-bottom: clamp(28px, 3vw, 44px);
+  border-bottom: 1px solid var(--line);
+}
+.page-intro {
+  padding-top: var(--page-top);
+}
+.app-frame {
+  min-height: 100svh;
+}
+
+/* Phone numbers never break mid-number. */
+a[href^="tel:"] {
+  white-space: nowrap;
+}
+.foot-tel {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* Island notice: a 44px link and close target without a taller band; title only on phones. */
+.notice-cta {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -6px;
+}
+.notice-close {
+  width: 44px;
+  height: 44px;
+  margin: -6px -10px -6px 0;
+}
+.notice-close::after {
+  content: none;
+}
+@media (max-width: 699px) {
+  .notice-body {
+    display: none;
+  }
+}
+
+/* Standalone "Visit X →" and "All events →" links: 44px tall, one continuous underline under
+   the text and its arrow, never split across lines. */
+.text-link--cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  white-space: nowrap;
+  text-decoration: none;
+  background: linear-gradient(var(--kraft), var(--kraft)) 0 calc(50% + 0.78em) / 100% 1px no-repeat;
+}
+
+/* Back links: small uppercase labels above page titles, with a 44px target. */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-block: -10px;
+  font-family: var(--label);
+  font-weight: 500;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .back-link:hover {
+    color: var(--red-ink);
+  }
+}
+
+/* Hairline sections in place of boxes nested in boxes (forms, hubs, detail pages). */
+.hair-section {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.field-error {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--red-ink);
+}
+.form-input[aria-invalid="true"],
+[aria-invalid="true"] > .choice {
+  border-color: var(--red-ink);
+  box-shadow: 0 0 0 1px var(--red-ink);
+}
+/* UI-07: the submit summary always has its space, so it never pushes the button. */
+.form-summary {
+  min-height: 48px;
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: var(--red-ink);
+}
+.form-summary button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Cloudflare Turnstile: the 300px widget always has room and is never clipped. */
+.turnstile-slot {
+  min-height: 65px;
+  max-width: 100%;
+  overflow: visible;
+}
+
+/* Hub crest tile: square and large enough to read. */
+.crest-tile {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  flex: none;
+  padding: 8px;
+  border-radius: var(--r-card);
+  background: var(--mat);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.crest-tile img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+/* Not Found page. */
+.nf-links {
+  display: grid;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.nf-links a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+/* Focus never vanishes on focusable elements that have no box of their own. */
+[tabindex="0"]:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--red-ink);
+  outline-offset: 3px;
 }

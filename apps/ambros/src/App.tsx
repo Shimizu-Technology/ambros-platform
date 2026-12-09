@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ScrollManager } from "./components/ScrollManager";
-import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useParams } from "react-router-dom";
 import { AmbrosLayout } from "./components/AmbrosLayout";
 import {
   isBrandDivisionSlug,
@@ -27,11 +27,13 @@ import { EventDetailPage } from "./pages/EventDetailPage";
 import { EventsPage } from "./pages/EventsPage";
 import { HomePage } from "./pages/HomePage";
 import { JobApplyPage } from "./pages/JobApplyPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
 import { OceaniaDirectoryPage } from "./pages/OceaniaDirectoryPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { TobaccoDivisionPage } from "./pages/TobaccoDivisionPage";
 import { AboutStubPage, TermsPage } from "./pages/SectionStubPages";
 import type { PrerenderHeroPhoto } from "./lib/heroPrerender";
+import { usePageTitle } from "./lib/pageTitle";
 
 export interface AmbrosAppRoutesProps {
   initialSettings?: PublicSiteSettings;
@@ -110,6 +112,7 @@ function BrandSlugOrDivisionRoute({
 
 function CurrentGuamExternalRedirect({ overrideUrl }: { overrideUrl?: string | null }) {
   const target = resolveCurrentGuamTarget(overrideUrl);
+  usePageTitle("Current Guam (21+)");
 
   useEffect(() => {
     if (typeof window !== "undefined" && typeof window.location?.replace === "function") {
@@ -336,7 +339,7 @@ export function AmbrosAppRoutes({
         />
         <Route path="/privacy" element={<PrivacyPage siteSettings={siteSettings} />} />
         <Route path="/terms" element={<TermsPage siteSettings={siteSettings} />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </AmbrosLayout>
   );

@@ -2,7 +2,6 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getPlatformMode } from "../lib/siteSettings";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Building2,
@@ -34,6 +33,8 @@ import {
   resetTurnstileWidget,
 } from "../lib/turnstile";
 import { ChipRow } from "../components/ChipRow";
+import { usePageTitle } from "../lib/pageTitle";
+import { FormErrorSummary } from "../components/FormErrorSummary";
 
 export const CONTACT_DRAFT_STORAGE_KEY = "ambros_contact_draft_v1";
 
@@ -191,6 +192,7 @@ export function ContactPage({
   initialContactDesks,
 }: ContactPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
+  usePageTitle("Contact");
   const contactDesks = useContactDesks({
     apiBaseUrl,
     skipRemoteFetch,
@@ -391,6 +393,31 @@ export function ContactPage({
     return errors;
   }
 
+  // Every field that can carry an error, in the order it appears on the page.
+  const errorFieldOrder: Array<{ key: keyof FieldErrors; id: string; label: string }> = [
+    { key: "sponsorship_scope", id: `${formIdPrefix}-scope-league`, label: "Sponsorship scope" },
+    { key: "eventDate", id: `${formIdPrefix}-event-date`, label: "Event date" },
+    { key: "estimatedHeadcount", id: `${formIdPrefix}-headcount`, label: "Estimated headcount" },
+    { key: "estimatedCases", id: `${formIdPrefix}-cases`, label: "Estimated cases" },
+    { key: "attested_21_plus", id: `${formIdPrefix}-attest`, label: "21+ confirmation" },
+    { key: "contactName", id: `${formIdPrefix}-name`, label: "Your name" },
+    { key: "contactEmail", id: `${formIdPrefix}-email`, label: "Email address" },
+    { key: "message", id: `${formIdPrefix}-message`, label: "Your message" },
+  ];
+  const invalidFields = errorFieldOrder.filter((field) => Boolean(fieldErrors[field.key]));
+
+  function focusField(id: string) {
+    document.getElementById(id)?.focus();
+  }
+
+  // Focus moves to the first field that needs attention (after the errors render), so the
+  // page only moves because focus did, never on its own.
+  function focusFirstInvalid(errors: FieldErrors) {
+    const first = errorFieldOrder.find((field) => Boolean(errors[field.key]));
+    if (!first) return;
+    window.requestAnimationFrame(() => focusField(first.id));
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormBannerError(null);
@@ -398,7 +425,8 @@ export function ContactPage({
     const localErrors = validateLocally();
     if (Object.keys(localErrors).length > 0) {
       setFieldErrors(localErrors);
-      setFormBannerError("Please fix the highlighted fields below and submit again.");
+      setFormBannerError(null);
+      focusFirstInvalid(localErrors);
       return;
     }
 
@@ -479,6 +507,7 @@ export function ContactPage({
       }
       setFieldErrors(mappedErrors);
       setFormBannerError(result.message);
+      focusFirstInvalid(mappedErrors);
       return;
     }
 
@@ -502,22 +531,21 @@ export function ContactPage({
 
   return (
     <div data-testid="contact-page">
-      {/* Direction B Header Band */}
-      <section className="py-10 text-ink border-b border-line sm:py-14">
+      <section className="page-band text-ink">
         <div className="ambros-wrap space-y-5">
           <div className="max-w-3xl space-y-3">
             <p
               className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
               style={{ color: "var(--red-ink)" }}
             >
-              Contact · 5-Door Routed Inquiry Desk
+              Contact
             </p>
             <h1 className="ambros-display m-0 text-[clamp(2.25rem,5.2vw,4rem)] font-bold uppercase leading-[0.94] text-ink">
               Contact Ambros Inc.
             </h1>
             <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-ink-2">
-              Choose the right inquiry door and Oceania branch below so your request routes directly
-              to the team covering your island.
+              Tell us what you need and which island you&rsquo;re on, and your message goes straight
+              to the team that can help.
             </p>
           </div>
 
@@ -626,7 +654,7 @@ export function ContactPage({
                   {confirmation.preview_mode && (
                     <div
                       data-testid="inquiry-preview-confirmation-notice"
-                      className="rounded-[10px] border-l-4 border-red bg-paper-2 p-4 text-[14.5px] leading-[1.55] text-ink"
+                      className="border-l-4 border-red pl-4 text-[14.5px] leading-[1.55] text-ink"
                     >
                       <p className="m-0 font-semibold">{confirmation.confirmation_message}</p>
                     </div>
@@ -638,7 +666,7 @@ export function ContactPage({
                     </p>
                   )}
 
-                  <dl className="m-0 grid grid-cols-1 gap-4 rounded-[10px] border border-line bg-paper-2 p-5 sm:grid-cols-3">
+                  <dl className="m-0 grid grid-cols-1 gap-4 border-y border-line py-5 sm:grid-cols-3">
                     <div>
                       <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                         Reference ID
@@ -657,7 +685,7 @@ export function ContactPage({
                     </div>
                     <div>
                       <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-2">
-                        Oceania Branch
+                        Island company
                       </dt>
                       <dd className="m-0 mt-1 text-[14.5px] font-semibold text-ink">
                         {confirmation.branch_name ?? selectedBranch.name}
@@ -688,11 +716,7 @@ export function ContactPage({
                 noValidate
                 hidden={Boolean(confirmation)}
                 data-testid="inquiry-form"
-                className={
-                  confirmation
-                    ? "hidden"
-                    : "rounded-[10px] border border-line bg-mat p-6 sm:p-8 space-y-6"
-                }
+                className={confirmation ? "hidden" : "space-y-6"}
               >
                 {/* Active Door Summary */}
                 <div className="space-y-1.5 border-b border-line pb-5">
@@ -701,9 +725,9 @@ export function ContactPage({
                       className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
                       style={{ color: "var(--red-ink)" }}
                     >
-                      Routed To: {activeDoorMeta.teamLabel}
+                      Goes to: {activeDoorMeta.teamLabel}
                     </p>
-                    <span className="rounded-full bg-paper-2 px-2.5 py-1 text-[12px] font-semibold text-ink-2">
+                    <span className="text-[13px] font-semibold text-ink-2">
                       {selectedBranch.name}
                     </span>
                   </div>
@@ -718,7 +742,7 @@ export function ContactPage({
                 {isPreviewBannerVisible && (
                   <div
                     data-testid="contact-preview-banner"
-                    className="flex items-start gap-2.5 rounded-[10px] border border-line bg-paper-2 px-4 py-3 text-[13.5px] text-ink"
+                    className="flex items-start gap-2.5 border-l-2 border-red pl-3 text-[13.5px] text-ink"
                   >
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
                     <p className="m-0">
@@ -735,7 +759,7 @@ export function ContactPage({
                     htmlFor={`${formIdPrefix}-branch`}
                     className="block text-[14px] font-semibold text-ink"
                   >
-                    Oceania Branch / Island Desk <span className="text-red-ink">*</span>
+                    Island company <span className="text-red-ink">*</span>
                   </label>
                   <select
                     id={`${formIdPrefix}-branch`}
@@ -746,7 +770,7 @@ export function ContactPage({
                   >
                     {branchOptions.map((branch) => (
                       <option key={branch.slug} value={branch.slug}>
-                        {branch.name} ({branch.territoryCode})
+                        {branch.name}
                       </option>
                     ))}
                   </select>
@@ -756,7 +780,7 @@ export function ContactPage({
                 {activeDoor === "sponsorship" && (
                   <fieldset
                     data-testid="sponsorship-scope-fieldset"
-                    className="space-y-3 rounded-[10px] border border-line bg-paper-2 p-4 sm:p-5"
+                    className="hair-section m-0 min-w-0 space-y-3 border-x-0 border-b-0 p-0 pt-5"
                   >
                     <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
                       Sponsorship Scope <span className="text-red-ink">*</span>
@@ -776,6 +800,7 @@ export function ContactPage({
                         }`}
                       >
                         <input
+                          id={`${formIdPrefix}-scope-league`}
                           type="radio"
                           name="sponsorship_scope"
                           value="league_or_major_event"
@@ -833,7 +858,7 @@ export function ContactPage({
                           type="text"
                           value={draft.eventName}
                           onChange={(e) => updateField("eventName", e.target.value)}
-                          placeholder="e.g., Island Summer Softball League"
+                          placeholder="e.g., Summer softball league"
                           className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2 text-[16px] text-ink"
                         />
                       </div>
@@ -858,10 +883,7 @@ export function ContactPage({
 
                 {/* Door-Specific Fields: Bulk / Event Beverage Order */}
                 {activeDoor === "bulk_event" && (
-                  <div
-                    data-testid="bulk-event-details-panel"
-                    className="space-y-4 rounded-[10px] border border-line bg-paper-2 p-4 sm:p-5"
-                  >
+                  <div data-testid="bulk-event-details-panel" className="hair-section space-y-4">
                     <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
                       Event &amp; Order Details
                     </p>
@@ -881,12 +903,16 @@ export function ContactPage({
                           value={draft.eventDate}
                           onChange={(e) => updateField("eventDate", e.target.value)}
                           aria-invalid={Boolean(fieldErrors.eventDate)}
-                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
+                          aria-describedby={
+                            fieldErrors.eventDate ? `${formIdPrefix}-event-date-error` : undefined
+                          }
+                          className="form-input block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.eventDate && (
                           <p
+                            id={`${formIdPrefix}-event-date-error`}
                             data-testid="bulk-event-date-error"
-                            className="m-0 text-[13px] font-medium text-red-ink"
+                            className="field-error"
                           >
                             {fieldErrors.eventDate}
                           </p>
@@ -908,12 +934,18 @@ export function ContactPage({
                           onChange={(e) => updateField("estimatedHeadcount", e.target.value)}
                           placeholder="e.g., 150"
                           aria-invalid={Boolean(fieldErrors.estimatedHeadcount)}
-                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
+                          aria-describedby={
+                            fieldErrors.estimatedHeadcount
+                              ? `${formIdPrefix}-headcount-error`
+                              : undefined
+                          }
+                          className="form-input block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.estimatedHeadcount && (
                           <p
+                            id={`${formIdPrefix}-headcount-error`}
                             data-testid="bulk-event-headcount-error"
-                            className="m-0 text-[13px] font-medium text-red-ink"
+                            className="field-error"
                           >
                             {fieldErrors.estimatedHeadcount}
                           </p>
@@ -934,10 +966,13 @@ export function ContactPage({
                           onChange={(e) => updateField("estimatedCases", e.target.value)}
                           placeholder="e.g., 25"
                           aria-invalid={Boolean(fieldErrors.estimatedCases)}
-                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
+                          aria-describedby={
+                            fieldErrors.estimatedCases ? `${formIdPrefix}-cases-error` : undefined
+                          }
+                          className="form-input block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.estimatedCases && (
-                          <p className="m-0 text-[13px] font-medium text-red-ink">
+                          <p id={`${formIdPrefix}-cases-error`} className="field-error">
                             {fieldErrors.estimatedCases}
                           </p>
                         )}
@@ -945,9 +980,15 @@ export function ContactPage({
                     </div>
 
                     {/* Required 21+ Attestation Checkbox */}
-                    <div className="space-y-1.5 rounded-[10px] border border-ink/20 bg-mat p-3.5">
-                      <label className="flex cursor-pointer items-start gap-3 text-[14px] leading-snug text-ink">
+                    <div className="space-y-1.5">
+                      <label className="flex min-h-11 cursor-pointer items-start gap-3 text-[14px] leading-snug text-ink">
                         <input
+                          id={`${formIdPrefix}-attest`}
+                          aria-describedby={
+                            fieldErrors.attested_21_plus
+                              ? `${formIdPrefix}-attest-error`
+                              : undefined
+                          }
                           type="checkbox"
                           name="attested_21_plus"
                           data-testid="bulk-event-21-plus-checkbox"
@@ -971,9 +1012,9 @@ export function ContactPage({
                       </label>
                       {fieldErrors.attested_21_plus && (
                         <p
-                          role="alert"
+                          id={`${formIdPrefix}-attest-error`}
                           data-testid="bulk-event-21-plus-error"
-                          className="m-0 pl-8 text-[13px] font-semibold text-red-ink"
+                          className="field-error pl-8"
                         >
                           {fieldErrors.attested_21_plus}
                         </p>
@@ -996,7 +1037,7 @@ export function ContactPage({
                       type="text"
                       value={draft.businessType}
                       onChange={(e) => updateField("businessType", e.target.value)}
-                      placeholder="e.g., Restaurant, Retail Store, Hotel, Bar, Grocery"
+                      placeholder="e.g., Restaurant, store or hotel"
                       className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                   </div>
@@ -1017,7 +1058,7 @@ export function ContactPage({
                         type="text"
                         value={draft.brandPortfolio}
                         onChange={(e) => updateField("brandPortfolio", e.target.value)}
-                        placeholder="e.g., Non-Alcoholic Beverages, Spirits, Household"
+                        placeholder="e.g., Beverages or household"
                         className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                       />
                     </div>
@@ -1033,7 +1074,7 @@ export function ContactPage({
                         type="text"
                         value={draft.territoryInterest}
                         onChange={(e) => updateField("territoryInterest", e.target.value)}
-                        placeholder="e.g., Guam, CNMI, Palau, American Samoa, FSM"
+                        placeholder="e.g., Guam and Saipan"
                         className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                       />
                     </div>
@@ -1058,10 +1099,13 @@ export function ContactPage({
                       value={draft.contactName}
                       onChange={(e) => updateField("contactName", e.target.value)}
                       aria-invalid={Boolean(fieldErrors.contactName)}
-                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      aria-describedby={
+                        fieldErrors.contactName ? `${formIdPrefix}-name-error` : undefined
+                      }
+                      className="form-input block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                     {fieldErrors.contactName && (
-                      <p className="m-0 text-[13px] font-medium text-red-ink">
+                      <p id={`${formIdPrefix}-name-error`} className="field-error">
                         {fieldErrors.contactName}
                       </p>
                     )}
@@ -1083,10 +1127,13 @@ export function ContactPage({
                       value={draft.contactEmail}
                       onChange={(e) => updateField("contactEmail", e.target.value)}
                       aria-invalid={Boolean(fieldErrors.contactEmail)}
-                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      aria-describedby={
+                        fieldErrors.contactEmail ? `${formIdPrefix}-email-error` : undefined
+                      }
+                      className="form-input block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                     {fieldErrors.contactEmail && (
-                      <p className="m-0 text-[13px] font-medium text-red-ink">
+                      <p id={`${formIdPrefix}-email-error`} className="field-error">
                         {fieldErrors.contactEmail}
                       </p>
                     )}
@@ -1135,7 +1182,7 @@ export function ContactPage({
                     htmlFor={`${formIdPrefix}-message`}
                     className="block text-[14px] font-semibold text-ink"
                   >
-                    How Can We Help? <span className="text-red-ink">*</span>
+                    How can we help? <span className="text-red-ink">*</span>
                   </label>
                   <textarea
                     id={`${formIdPrefix}-message`}
@@ -1146,28 +1193,28 @@ export function ContactPage({
                     onChange={(e) => updateField("message", e.target.value)}
                     placeholder={activeDoorMeta.messagePlaceholder}
                     aria-invalid={Boolean(fieldErrors.message)}
-                    className="block w-full rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] leading-[1.55] text-ink"
+                    aria-describedby={
+                      fieldErrors.message ? `${formIdPrefix}-message-error` : undefined
+                    }
+                    className="form-input block w-full rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] leading-[1.55] text-ink"
                   />
                   {fieldErrors.message && (
-                    <p className="m-0 text-[13px] font-medium text-red-ink">
+                    <p id={`${formIdPrefix}-message-error`} className="field-error">
                       {fieldErrors.message}
                     </p>
                   )}
                 </div>
 
                 {/* Turnstile Container */}
-                <div
-                  data-testid="turnstile-container"
-                  className="rounded-[10px] border border-line bg-paper-2 px-4 py-3"
-                >
+                <div data-testid="turnstile-container" className="hair-section">
                   {turnstileSiteKey ? (
-                    <div ref={turnstileRef} />
+                    <div ref={turnstileRef} className="turnstile-slot" />
                   ) : (
                     <p className="m-0 flex items-center gap-2 text-[13px] text-ink-2">
                       <ShieldCheck className="h-4 w-4 shrink-0 text-ink" aria-hidden="true" />
                       <span>
-                        Protected inquiry desk. Contact details are encrypted at rest and routed
-                        only to authorized staff for {selectedBranch.name}.
+                        Your details are encrypted and go only to the staff who handle messages for{" "}
+                        {selectedBranch.name}.
                       </span>
                     </p>
                   )}
@@ -1185,25 +1232,20 @@ export function ContactPage({
                   </button>
                   <Link
                     to="/privacy"
-                    className="text-[13.5px] font-medium text-ink-2 underline underline-offset-2 hover:text-ink"
+                    className="inline-flex min-h-11 items-center text-[13.5px] font-medium text-ink-2 underline underline-offset-2 hover:text-ink"
                   >
                     Privacy Policy
                   </Link>
                 </div>
 
-                {/* Reserved error banner below submit button (UI-07: prevents submit button shift) */}
-                <div aria-live="polite" className="min-h-[56px]">
-                  {formBannerError && (
-                    <div
-                      role="alert"
-                      data-testid="inquiry-form-error"
-                      className="flex items-start gap-2 rounded-[10px] border border-red/40 bg-red/10 px-3.5 py-2.5 text-[14px] font-medium text-red-ink"
-                    >
-                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>{formBannerError}</span>
-                    </div>
-                  )}
-                </div>
+                {/* Summary next to the submit button, with its space reserved from the start so
+                    the button never moves (UI-07). It names the fields above that need a fix;
+                    each name moves focus to its field. */}
+                <FormErrorSummary
+                  message={formBannerError}
+                  fields={invalidFields}
+                  testId="inquiry-form-error"
+                />
               </form>
             </div>
 
@@ -1215,18 +1257,13 @@ export function ContactPage({
                   style={{ color: "var(--red-ink)" }}
                 >
                   <Globe className="h-4 w-4" aria-hidden="true" />
-                  <span>Oceania Island Hubs</span>
+                  <span>Island companies</span>
                 </p>
                 <p className="m-0 text-[14.5px] leading-[1.55] text-ink-2">
                   Need local warehouse hours, delivery cutoffs, or holiday alerts before sending a
-                  message? Visit your island hub directly.
+                  message? Visit your island company page.
                 </p>
-                <ChipRow
-                  as="ul"
-                  label="Oceania island hubs"
-                  inset="24px"
-                  testId="contact-hub-links"
-                >
+                <ChipRow as="ul" label="Island companies" inset="24px" testId="contact-hub-links">
                   {OCEANIA_HUB_LINKS.map((hub) => (
                     <li key={hub.slug}>
                       <Link

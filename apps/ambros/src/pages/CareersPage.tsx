@@ -11,6 +11,7 @@ import {
 import { OCEANIA_HUB_LINKS } from "../lib/oceania";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { ChipRow } from "../components/ChipRow";
+import { usePageTitle } from "../lib/pageTitle";
 
 const BRANCH_FILTER_CHIPS = [
   { slug: "", label: "All Islands" },
@@ -58,6 +59,7 @@ export function CareersPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const activeBranch = (searchParams.get("branch") ?? "").trim().toLowerCase();
   const activeDepartment = (searchParams.get("department") ?? "").trim();
+  usePageTitle("Careers");
 
   const [state, setState] = useState<JobsLoadState>(() => {
     if (initialJobs) {
@@ -154,22 +156,19 @@ export function CareersPage({
   return (
     <div>
       {/* High-Contrast Header Band */}
-      <section
-        aria-labelledby="careers-page-heading"
-        className="py-12 sm:py-16 text-ink border-b border-line"
-      >
+      <section aria-labelledby="careers-page-heading" className="page-band text-ink">
         <div className="ambros-wrap space-y-4">
           <p
             className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
             style={{ color: "var(--red-ink)" }}
           >
-            Careers · Ambros Inc. &amp; Oceania Hubs
+            Careers · Guam, Saipan, Palau &amp; American Samoa
           </p>
           <h1
             id="careers-page-heading"
             className="ambros-display m-0 text-[clamp(2.4rem,6vw,4.6rem)] font-bold uppercase leading-[0.92] text-ink"
           >
-            Join the Ambros Family.
+            Join the Ambros family.
           </h1>
           <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-ink-2">
             Apply online from your phone in minutes without creating an account, or download the
@@ -190,7 +189,7 @@ export function CareersPage({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => handleSelectBranch(chip.slug)}
-                  className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[10px] border px-4 py-2 text-[14px] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                  className={`ambros-display ambros-press inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-[10px] border px-4 py-2 text-[14px] font-semibold uppercase tracking-[0.1em] transition-colors ${
                     selected
                       ? "border-ink bg-ink text-white"
                       : "border-ink/20 bg-paper-2 text-ink hover:border-ink"
@@ -208,7 +207,7 @@ export function CareersPage({
                 type="button"
                 aria-pressed={activeDepartment === ""}
                 onClick={() => handleSelectDepartment("")}
-                className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[10px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                className={`ambros-display ambros-press inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-[10px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
                   activeDepartment === ""
                     ? "border-red-ink bg-red-ink text-white"
                     : "border-ink/15 bg-mat text-ink-2 hover:border-ink"
@@ -224,7 +223,7 @@ export function CareersPage({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => handleSelectDepartment(department)}
-                    className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[10px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                    className={`ambros-display ambros-press inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-[10px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
                       selected
                         ? "border-red-ink bg-red-ink text-white"
                         : "border-ink/15 bg-mat text-ink-2 hover:border-ink"
@@ -296,8 +295,8 @@ export function CareersPage({
             </h2>
             <p className="mx-auto m-0 max-w-[54ch] text-[15.5px] leading-[1.6] text-ink-2">
               {activeBranch || activeDepartment
-                ? "There are no open postings matching your selected island or division filter today. Reset filters to view all Oceania locations or reach out with a general inquiry."
-                : "There are no open positions posted today. Check back soon as new warehouse, delivery, sales, and office roles open across Oceania."}
+                ? "There are no open postings matching your selected island or division filter today. Reset filters to see openings at all four island companies or reach out with a general inquiry."
+                : "There are no open positions posted today. Check back soon as new warehouse, delivery, sales, and office roles open in Guam, Saipan, Palau and American Samoa."}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               {activeBranch || activeDepartment ? (

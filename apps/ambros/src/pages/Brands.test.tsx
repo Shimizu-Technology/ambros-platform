@@ -231,7 +231,7 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
     expect(screen.queryByText("Synthetic Tobacco Manufacturer Group")).toBeNull();
 
     // Toggle New Arrivals + Territory filter persists in URL (UX-05)
-    fireEvent.click(screen.getByRole("button", { name: "New Arrivals" }));
+    fireEvent.click(screen.getByRole("button", { name: "New arrivals" }));
     fireEvent.click(screen.getByRole("button", { name: "Saipan" }));
     expect(screen.getByTestId("location-probe").textContent).toContain("new=1");
     expect(screen.getByTestId("location-probe").textContent).toContain("territory=saipan-marpac");
@@ -242,7 +242,7 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
     expect(gatedCard.textContent).toContain("21+ — Verify age to view");
 
     // Clear territory to inspect open brand card too
-    fireEvent.click(screen.getByRole("button", { name: "All Islands" }));
+    fireEvent.click(screen.getByRole("button", { name: "All islands" }));
     const openCard = screen.getByTestId("brand-card-synthetic-na-open-01");
     expect(openCard.querySelectorAll("img").length).toBe(1);
     expect(openCard.textContent).toContain("Open refreshment tea for all ages.");

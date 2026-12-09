@@ -370,8 +370,8 @@ export function InquiriesView({ api, staffUser }: InquiriesViewProps) {
               Routed Inquiry Queue
             </h2>
             <p className="text-sm text-neutral-600">
-              Encrypted 5-door inquiries routed by department and Oceania branch. All status and
-              assignment updates write non-PII entries to the audit log.
+              Encrypted inquiries, sorted by reason and island company. All status and assignment
+              updates write non-PII entries to the audit log.
             </p>
           </div>
           <button
@@ -462,7 +462,7 @@ export function InquiriesView({ api, staffUser }: InquiriesViewProps) {
               htmlFor="admin-inq-branch-filter"
               className="block text-xs font-semibold uppercase tracking-wider text-neutral-500"
             >
-              Oceania Branch
+              Island company
             </label>
             {canViewAllBranches ? (
               <select
@@ -474,7 +474,7 @@ export function InquiriesView({ api, staffUser }: InquiriesViewProps) {
                 }}
                 className="block w-full min-h-10 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900"
               >
-                <option value="">All Oceania Branches</option>
+                <option value="">All island companies</option>
                 {branches.map((branch) => (
                   <option key={branch.id} value={branch.id}>
                     {branch.name} ({branch.territory_code})

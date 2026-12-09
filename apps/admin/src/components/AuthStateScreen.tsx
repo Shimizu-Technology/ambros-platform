@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, Lock, LogOut, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { STAFF_AUTH_COLORS } from "../lib/clerkAppearance";
 
 export type AuthScreenKind =
   | "unconfigured"
@@ -34,14 +35,14 @@ export function AuthStateScreen({
   if (kind === "loading") {
     return (
       <main
-        className="min-h-screen flex items-center justify-center px-4 py-12"
-        style={{ backgroundColor: "var(--ambros-stone)", color: "var(--ambros-black)" }}
+        className="min-h-svh flex items-center justify-center px-4 py-12"
+        style={{ backgroundColor: STAFF_AUTH_COLORS.paper, color: STAFF_AUTH_COLORS.ink }}
       >
         <div
-          className="w-full max-w-md rounded-xl border p-8 text-center space-y-4"
+          className="w-full max-w-md rounded-[10px] border p-8 text-center space-y-4"
           style={{
-            backgroundColor: "var(--ambros-white)",
-            borderColor: "var(--ambros-hairline)",
+            backgroundColor: STAFF_AUTH_COLORS.mat,
+            borderColor: STAFF_AUTH_COLORS.line,
           }}
         >
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-neutral-100">
@@ -70,14 +71,14 @@ export function AuthStateScreen({
 
   return (
     <main
-      className="min-h-screen flex items-center justify-center px-4 py-12"
-      style={{ backgroundColor: "var(--ambros-stone)", color: "var(--ambros-black)" }}
+      className="min-h-svh flex items-center justify-center px-4 py-12"
+      style={{ backgroundColor: STAFF_AUTH_COLORS.paper, color: STAFF_AUTH_COLORS.ink }}
     >
       <div
-        className="w-full max-w-lg rounded-xl border p-6 sm:p-8 space-y-6 shadow-xs"
+        className="w-full max-w-lg rounded-[10px] border p-6 sm:p-8 space-y-6"
         style={{
-          backgroundColor: "var(--ambros-white)",
-          borderColor: "var(--ambros-hairline)",
+          backgroundColor: STAFF_AUTH_COLORS.mat,
+          borderColor: STAFF_AUTH_COLORS.line,
         }}
       >
         <header
@@ -120,7 +121,9 @@ export function AuthStateScreen({
                 aria-hidden="true"
               />
               <div className="space-y-1">
-                <h1 className="text-xl font-bold tracking-tight">Staff Sign In</h1>
+                {/* Not a heading: the Clerk step below carries the page title (Sign in, Verify,
+                    Reset password), so the title is never shown twice. */}
+                <p className="m-0 text-base font-semibold">Staff Sign In</p>
                 <p className="text-sm text-neutral-600">
                   Invite-only portal for authorized Ambros Inc. and Current Guam staff.
                 </p>
@@ -200,7 +203,7 @@ export function AuthStateScreen({
         </header>
 
         {kind === "signed_out" && (
-          <div className="flex justify-center">
+          <div className="w-full" data-testid="staff-sign-in-slot">
             {signInSlot ?? (
               <p className="text-sm text-neutral-600">
                 Sign in with your invited staff account to continue.

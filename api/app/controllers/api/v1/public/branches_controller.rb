@@ -25,7 +25,7 @@ module Api
             render json: {
               error: "not_found",
               code: "branch_not_found",
-              message: "We could not find that Oceania branch hub."
+              message: "We could not find that island company."
             }, status: :not_found
             return
           end
