@@ -1,9 +1,18 @@
 namespace :cms do
+  # Rake tasks run as one-off jobs, so the debounced ActiveJob rebuild queued by model
+  # callbacks dies with the process. Rebuild the prerendered site synchronously instead,
+  # only when the build hook is configured.
+  rebuild_prerendered_site = lambda do |reason|
+    rebuild = NetlifyRebuildHookService.execute_now(reason: reason)
+    puts "Netlify prerender rebuild: #{rebuild[:status]}"
+  end
+
   desc "Idempotently load a private CMS seed bundle from S3 (CMS_SEED_BUNDLE_KEY) or local CMS_SEED_BUNDLE_PATH"
   task load_seed_bundle: :environment do
     result = CmsSeedBundleLoader.load!
     summary = result[:counts].map { |table, count| "#{table}=#{count}" }.join(" ")
     puts "CMS seed bundle loaded (#{result[:source]}): #{summary}"
+    rebuild_prerendered_site.call("cms:load_seed_bundle")
   end
 
   desc "Upload a local directory of media files to AWS_S3_MEDIA_BUCKET under CMS_SEED_MEDIA_PREFIX"
@@ -45,6 +54,7 @@ namespace :cms do
       summary = result[:counts].map { |table, count| "#{table}=#{count}" }.join(" ")
       puts "CMS evergreen import complete (#{result[:source]}): #{summary} " \
            "flagged_unpromoted_media=#{result[:flagged_unpromoted_media_count]}"
+      rebuild_prerendered_site.call("cms:promote_content import")
     else
       abort("MODE must be 'export' or 'import' (got #{mode.inspect}).")
     end

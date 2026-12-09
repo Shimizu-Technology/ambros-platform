@@ -12,6 +12,7 @@ import {
 import {
   TOBACCO_STATUTORY_NOTICE,
   fetchPublicBrandDetail,
+  isPlaceholderBrandSummary,
   isSafeExternalHttpsUrl,
   type PublicBrandDetailResponse,
 } from "../lib/brands";
@@ -133,7 +134,7 @@ export function BrandDetailPage({
       <section
         data-testid="brand-detail-gated-placeholder"
         aria-label="Age verification required"
-        className="ambros-wrap py-20 text-center"
+        className="ambros-wrap page-top pb-20 text-center"
       >
         <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-ink-2">
           {siteSettings.responsible_drinking_notice}
@@ -149,7 +150,7 @@ export function BrandDetailPage({
     return (
       <section
         data-testid="brand-detail-loading"
-        className="ambros-wrap py-16 space-y-4"
+        className="ambros-wrap page-top pb-16 space-y-4"
         role="status"
         aria-live="polite"
       >
@@ -162,10 +163,10 @@ export function BrandDetailPage({
 
   if (notFound) {
     return (
-      <section className="ambros-wrap py-16" data-testid="brand-detail-not-found">
-        <div className="max-w-xl rounded-[10px] border border-line bg-paper-2 p-8 space-y-4">
+      <section className="ambros-wrap page-top pb-16" data-testid="brand-detail-not-found">
+        <div className="max-w-xl space-y-4">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
-            Brand Not Found.
+            Brand not found.
           </h1>
           <p className="m-0 text-[15.5px] text-ink-2">
             We could not find that brand in the Ambros Inc. portfolio. Browse all seven divisions
@@ -182,11 +183,8 @@ export function BrandDetailPage({
 
   if (error || !detail) {
     return (
-      <section className="ambros-wrap py-16" data-testid="brand-detail-error">
-        <div
-          role="alert"
-          className="max-w-xl rounded-[10px] border border-red/30 bg-paper-2 p-8 space-y-4"
-        >
+      <section className="ambros-wrap page-top pb-16" data-testid="brand-detail-error">
+        <div role="alert" className="max-w-xl space-y-4">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Unable to Load Brand
           </h1>
@@ -217,12 +215,9 @@ export function BrandDetailPage({
   if (brand.is_tobacco_corporate_only) {
     return (
       <article data-testid="brand-detail-tobacco-corporate">
-        <section className="py-12 text-ink border-b border-line sm:py-16">
+        <section className="page-band text-ink">
           <div className="ambros-wrap space-y-4">
-            <Link
-              to="/brands/tobacco"
-              className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
-            >
+            <Link to="/brands/tobacco" className="back-link">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Tobacco Division (Corporate 21+)</span>
             </Link>
@@ -233,10 +228,7 @@ export function BrandDetailPage({
         </section>
 
         <div className="ambros-wrap py-10 sm:py-14 space-y-6">
-          <div
-            role="note"
-            className="flex items-start gap-3 rounded-[10px] border-l-4 border-red bg-paper-2 p-5"
-          >
+          <div role="note" className="flex items-start gap-3 border-l-4 border-red py-1 pl-4">
             <ShieldAlert
               className="mt-0.5 h-5 w-5 shrink-0"
               style={{ color: "var(--red-ink)" }}
@@ -257,7 +249,7 @@ export function BrandDetailPage({
                   <Link
                     key={t.slug}
                     to={`/oceania/${t.slug}`}
-                    className="rounded-[10px] border border-line bg-paper-2 px-3 text-[14px] font-semibold text-ink no-underline hover:border-ink"
+                    className="inline-flex min-h-11 items-center rounded-[10px] border border-line bg-paper-2 px-3 text-[14px] font-semibold text-ink no-underline hover:border-ink"
                   >
                     {t.name}
                   </Link>
@@ -274,20 +266,17 @@ export function BrandDetailPage({
 
   return (
     <article data-testid="brand-detail-content">
-      <section className="py-12 text-ink border-b border-line sm:py-16">
+      <section className="page-band text-ink">
         <div className="ambros-wrap space-y-5">
-          <Link
-            to="/brands"
-            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
-          >
+          <Link to="/brands" className="back-link">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>All Brand Divisions</span>
+            <span>All brands</span>
           </Link>
 
           <ChipRow label="About this brand" inset="var(--gutter)" className="chip-row--tags">
             <Link
               to={`/brands/${brand.category_slug}`}
-              className="ambros-display rounded-[2px] bg-mat px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink no-underline hover:bg-paper-2"
+              className="ambros-display inline-flex min-h-11 items-center rounded-full bg-mat px-3 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink no-underline shadow-[0_0_0_1px_var(--line)] hover:bg-paper-2"
             >
               {brand.category_name}
             </Link>
@@ -297,8 +286,8 @@ export function BrandDetailPage({
                 <span>21+ · Enjoy Responsibly</span>
               </span>
             ) : (
-              <span className="ambros-display rounded-[2px] bg-mat px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink-2">
-                Open Portfolio
+              <span className="ambros-display rounded-full bg-mat px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink-2">
+                All ages
               </span>
             )}
             {brand.is_new_arrival && (
@@ -323,7 +312,7 @@ export function BrandDetailPage({
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
           <div className="space-y-6">
             {brand.hero_media?.url && (
-              <div className="overflow-hidden rounded-[2px] border border-line bg-paper-2">
+              <div className="overflow-hidden rounded-[2px]">
                 <img
                   src={brand.hero_media.url}
                   alt={brand.hero_media.alt_text}
@@ -333,7 +322,7 @@ export function BrandDetailPage({
             )}
 
             {brand.logo_media?.url && (
-              <div className="inline-flex items-center rounded-[10px] border border-line bg-paper-2 p-4">
+              <div className="inline-flex items-center rounded-[10px] bg-mat p-4 shadow-[0_0_0_1px_var(--line)]">
                 <img
                   src={brand.logo_media.url}
                   alt={brand.logo_media.alt_text}
@@ -342,7 +331,7 @@ export function BrandDetailPage({
               </div>
             )}
 
-            {brand.summary && (
+            {brand.summary && !isPlaceholderBrandSummary(brand.summary) && (
               <div className="space-y-2">
                 <h2 className="ambros-display m-0 text-[1.5rem] font-bold uppercase text-ink">
                   Overview
@@ -352,9 +341,9 @@ export function BrandDetailPage({
             )}
 
             {brand.tasting_notes && (
-              <div className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-2">
+              <div className="hair-section space-y-2">
                 <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-ink">
-                  Profile &amp; Notes
+                  Profile &amp; notes
                 </h2>
                 <p className="m-0 text-[15.5px] leading-[1.6] text-ink">{brand.tasting_notes}</p>
               </div>
@@ -373,23 +362,23 @@ export function BrandDetailPage({
                 />
               </>
             ) : null}
-            <div className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-5">
+            <div className="hair-section space-y-5">
               <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-ink">
-                Oceania Availability
+                Island availability
               </h2>
 
               {territories.length > 0 ? (
                 <div className="space-y-2">
                   <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Island Hubs</span>
+                    <span>Island companies</span>
                   </p>
-                  <ChipRow label="Island hubs" inset="24px" testId="brand-availability-hubs">
+                  <ChipRow label="Island companies" testId="brand-availability-hubs">
                     {territories.map((t) => (
                       <Link
                         key={t.slug}
                         to={`/oceania/${t.slug}`}
-                        className="rounded-[10px] border border-ink/20 bg-mat px-3 py-1.5 text-[13.5px] font-semibold text-ink no-underline hover:border-ink"
+                        className="inline-flex min-h-11 items-center rounded-[10px] border border-ink/20 bg-mat px-3 text-[13.5px] font-semibold text-ink no-underline hover:border-ink"
                       >
                         {t.name}
                       </Link>
@@ -398,7 +387,7 @@ export function BrandDetailPage({
                 </div>
               ) : (
                 <p className="m-0 text-[14.5px] text-ink-2">
-                  Contact our Harmon HQ wholesale desk for island territory availability.
+                  Call our Guam headquarters wholesale desk to ask which islands carry this brand.
                 </p>
               )}
 
@@ -406,9 +395,9 @@ export function BrandDetailPage({
                 <div className="space-y-2">
                   <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                     <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Export Markets</span>
+                    <span>Export markets</span>
                   </p>
-                  <ChipRow label="Export markets" inset="24px" testId="brand-availability-markets">
+                  <ChipRow label="Export markets" testId="brand-availability-markets">
                     {serviceMarkets.map((m) => (
                       <span
                         key={m.id}
@@ -423,7 +412,7 @@ export function BrandDetailPage({
 
               <div className="flex flex-col gap-3 pt-2">
                 <Link to="/contact?door=new_account" className="ambros-btn ambros-btn--red w-full">
-                  <span>Inquire About Wholesale Supply</span>
+                  <span>Ask about wholesale supply</span>
                 </Link>
                 {safeExternalUrl && (
                   <a
@@ -432,7 +421,7 @@ export function BrandDetailPage({
                     rel="noopener noreferrer"
                     className="ambros-btn ambros-btn--line w-full"
                   >
-                    <span>Official Brand Website</span>
+                    <span>Official brand website</span>
                     <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                   </a>
                 )}

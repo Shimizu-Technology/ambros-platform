@@ -119,8 +119,8 @@ export function EventDetailPage({
 
   if (notFound) {
     return (
-      <section className="ambros-wrap py-16">
-        <div className="max-w-xl rounded-[10px] border border-line bg-paper-2 p-8">
+      <section className="ambros-wrap page-top pb-16">
+        <div className="max-w-xl">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Event not found
           </h1>
@@ -138,8 +138,8 @@ export function EventDetailPage({
 
   if (error || !detail) {
     return (
-      <section className="ambros-wrap py-16">
-        <div role="alert" className="max-w-xl rounded-[10px] border border-red/30 bg-paper-2 p-8">
+      <section className="ambros-wrap page-top pb-16">
+        <div role="alert" className="max-w-xl">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Unable to load event
           </h1>
@@ -168,14 +168,11 @@ export function EventDetailPage({
 
   return (
     <article data-testid="event-detail-content">
-      <section className="py-12 sm:py-16 text-ink border-b border-line">
+      <section className="page-band text-ink">
         <div className="ambros-wrap">
-          <Link
-            to="/events"
-            className="ambros-display inline-flex items-center gap-2 text-[13.5px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
-          >
+          <Link to="/events" className="back-link">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>All Community &amp; Events</span>
+            <span>All events</span>
           </Link>
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -185,8 +182,8 @@ export function EventDetailPage({
                 <span>{siteSettings.responsible_drinking_notice}</span>
               </span>
             ) : (
-              <span className="ambros-display inline-flex items-center rounded-[2px] bg-mat px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink">
-                Open Community Event
+              <span className="ambros-display inline-flex items-center rounded-full bg-mat px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink">
+                All ages
               </span>
             )}
             {event.branch ? (
@@ -219,7 +216,7 @@ export function EventDetailPage({
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
           <div className="space-y-6">
             {event.media?.url ? (
-              <div className="overflow-hidden rounded-[2px] border border-line bg-paper-2">
+              <div className="overflow-hidden rounded-[2px]">
                 <img
                   src={event.media.url}
                   alt={event.media.alt_text}
@@ -230,16 +227,16 @@ export function EventDetailPage({
 
             <div className="space-y-4">
               <h2 className="ambros-display m-0 text-[1.6rem] font-bold uppercase text-ink">
-                About This Event
+                About this event
               </h2>
               <p className="m-0 text-[16.5px] leading-[1.65] text-ink/85">{event.summary}</p>
             </div>
           </div>
 
           <aside className="space-y-5">
-            <div className="rounded-[10px] border border-ink/15 bg-paper-2 p-6 space-y-4">
+            <div className="hair-section space-y-4">
               <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-ink">
-                Event Information
+                Event information
               </h2>
 
               <dl className="m-0 space-y-3 text-[14.5px]">

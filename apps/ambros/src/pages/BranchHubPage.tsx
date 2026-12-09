@@ -15,7 +15,7 @@ import {
   Phone,
   ShieldCheck,
 } from "lucide-react";
-import { fetchPublicBrands, type PublicBrandItem } from "../lib/brands";
+import { fetchPublicBrands, isPlaceholderBrandSummary, type PublicBrandItem } from "../lib/brands";
 import { INQUIRY_DOORS } from "../lib/inquiries";
 import {
   EMPLOYMENT_TYPE_LABELS,
@@ -34,13 +34,22 @@ import {
   type PublicBranch,
 } from "../lib/oceania";
 import { DEFAULT_SITE_SETTINGS, type PublicSiteSettings } from "../lib/siteSettings";
-import { ArchivalMediaFrame } from "../components/ArchivalMediaFrame";
+import { ArchivalMediaFrame, inferMediaFraming } from "../components/ArchivalMediaFrame";
+import { usePageTitle } from "../lib/pageTitle";
 import { useAgeGate } from "../lib/useAgeGate";
 import { ChipRow } from "../components/ChipRow";
 
 const BRANCH_HUB_LOCKOUT_LINKS = [
   { label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" },
 ];
+
+/** Plain place names for the hub kicker (never an IANA time zone ID). */
+const HUB_PLACE_LABELS: Record<string, string> = {
+  "guam-hq": "Tamuning, Guam · Headquarters",
+  "saipan-marpac": "Saipan, CNMI",
+  "palau-shimbros": "Koror, Palau",
+  "american-samoa-sopac": "Pago Pago, American Samoa",
+};
 
 interface BranchHubPageProps {
   siteSettings?: PublicSiteSettings;
@@ -265,12 +274,20 @@ export function BranchHubPage({
     jobsRetryCount,
   ]);
 
+  usePageTitle(
+    state.status === "ready"
+      ? state.branch.name
+      : state.status === "not_found"
+        ? "Island company not found"
+        : null,
+  );
+
   if (state.status === "loading") {
     return (
-      <div className="py-12 sm:py-16" data-testid="branch-loading-state">
+      <div className="page-top pb-12 sm:pb-16" data-testid="branch-loading-state">
         <div className="ambros-wrap max-w-4xl space-y-4">
           <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.16em] text-ink-2">
-            Loading Island Hub…
+            Loading island company…
           </p>
           <div className="h-10 w-2/3 animate-pulse rounded-[2px] bg-paper-2" />
           <div className="h-32 w-full animate-pulse rounded-[2px] bg-paper-2" />
@@ -281,14 +298,14 @@ export function BranchHubPage({
 
   if (state.status === "error") {
     return (
-      <div className="py-12 sm:py-16" data-testid="branch-error-state">
+      <div className="page-top pb-12 sm:pb-16" data-testid="branch-error-state">
         <div className="ambros-wrap max-w-2xl space-y-5">
-          <div className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 space-y-4">
+          <div className="space-y-4">
             <h1 className="ambros-display m-0 text-[clamp(1.8rem,4vw,2.6rem)] font-bold uppercase leading-[0.98] text-ink">
               {state.message}
             </h1>
             <p className="m-0 text-[15.5px] leading-[1.6] text-ink-2">
-              We could not load this island hub&apos;s live profile and operating hours right now.
+              We could not load this island company&apos;s profile and hours right now.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
@@ -298,9 +315,9 @@ export function BranchHubPage({
               >
                 Retry
               </button>
-              <Link to="/oceania" className="ambros-btn ambros-btn--line h-[42px] px-4 text-[14px]">
+              <Link to="/oceania" className="ambros-btn ambros-btn--line h-[44px] px-4 text-[14px]">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span>All Oceania Hubs</span>
+                <span>All island companies</span>
               </Link>
             </div>
           </div>
@@ -311,25 +328,25 @@ export function BranchHubPage({
 
   if (state.status === "not_found") {
     return (
-      <div className="py-12 sm:py-16" data-testid="branch-not-found-state">
+      <div className="page-top pb-12 sm:pb-16" data-testid="branch-not-found-state">
         <div className="ambros-wrap max-w-3xl space-y-6">
           <div className="space-y-3 border-b border-line pb-6">
             <p
               className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
               style={{ color: "var(--red-ink)" }}
             >
-              Oceania Network
+              Island companies
             </p>
             <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,3.6rem)] font-bold uppercase leading-[0.95] text-ink">
-              Island Hub Not Found.
+              Island company not found.
             </h1>
             <p className="m-0 text-[16.5px] leading-[1.6] text-ink-2">
-              We could not find an Oceania branch matching that link. Choose one of our four active
-              island hubs below.
+              That link doesn&rsquo;t match one of our island companies. We are four island
+              companies across the Pacific: Guam, Saipan, Palau and American Samoa.
             </p>
           </div>
 
-          <ChipRow label="Oceania island hubs" testId="not-found-hub-links">
+          <ChipRow label="Island companies" testId="not-found-hub-links">
             {OCEANIA_HUB_LINKS.map((hub) => (
               <Link
                 key={hub.slug}
@@ -344,7 +361,7 @@ export function BranchHubPage({
 
           <Link to="/oceania" className="ambros-btn ambros-btn--red">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>View All Oceania Hubs</span>
+            <span>See all island companies</span>
           </Link>
         </div>
       </div>
@@ -363,39 +380,45 @@ export function BranchHubPage({
     branch.external_consumer_url && isSafeAnnouncementHttpsUrl(branch.external_consumer_url)
       ? branch.external_consumer_url
       : null;
+  const heroFraming = branch.hero_media?.url
+    ? inferMediaFraming(branch.hero_media.object_key ?? branch.hero_media.url)
+    : null;
+  const heroIsPhoto = heroFraming?.presentation === "photo";
+  // The crest tile falls back to the hero logo when a hub has no separate crest.
+  const crestUrl =
+    branch.crest_media?.url ??
+    (!heroIsPhoto && branch.hero_media?.url ? branch.hero_media.url : null);
+  const crestAlt =
+    (branch.crest_media?.url ? branch.crest_media.alt_text : branch.hero_media?.alt_text) ||
+    `${branch.name} crest`;
+  const hubPlace = HUB_PLACE_LABELS[branch.slug] ?? branch.territory_code;
 
   return (
     <div data-testid={`branch-hub-${branch.slug}`}>
       {/* Header Band */}
-      <section className="py-10 text-ink border-b border-line sm:py-14">
+      <section className="page-band text-ink">
         <div className="ambros-wrap space-y-6">
-          <Link
-            to="/oceania"
-            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
-          >
+          <Link to="/oceania" className="back-link">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>All Oceania Hubs</span>
+            <span>All island companies</span>
           </Link>
 
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-3xl space-y-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                {branch.crest_media?.url && (
-                  <img
-                    src={branch.crest_media.url}
-                    alt={branch.crest_media.alt_text || `${branch.name} crest`}
-                    data-testid="branch-crest-media"
-                    className="h-10 w-10 rounded-[2px] bg-mat object-contain p-1"
-                  />
+              <div className="flex flex-wrap items-center gap-3">
+                {crestUrl && (
+                  <span className="crest-tile">
+                    <img
+                      src={crestUrl}
+                      alt={crestAlt}
+                      data-testid="branch-crest-media"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </span>
                 )}
-                <span
-                  className="ambros-display rounded-full px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.16em] text-white"
-                  style={{ backgroundColor: "var(--red-ink)" }}
-                >
-                  {branch.territory_code}
-                </span>
                 <span className="ambros-display text-[13px] font-semibold uppercase tracking-[0.16em] text-ink-2">
-                  {branch.timezone}
+                  {hubPlace}
                 </span>
               </div>
               <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,3.9rem)] font-bold uppercase leading-[0.95] text-ink">
@@ -408,10 +431,10 @@ export function BranchHubPage({
               )}
             </div>
 
-            {/* Live Island Clock Card */}
+            {/* Live island time: one friendly zone name, no IANA ID or repeated offset. */}
             <div
               data-testid="branch-live-clock"
-              className="shrink-0 rounded-[10px] border border-line bg-mat px-5 py-4 text-left"
+              className="shrink-0 border-t border-line pt-4 text-left lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6"
             >
               <p className="ambros-display m-0 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.16em] text-ink-2">
                 <Clock
@@ -419,27 +442,27 @@ export function BranchHubPage({
                   style={{ color: "var(--red-ink)" }}
                   aria-hidden="true"
                 />
-                <span>Live Island Time</span>
+                <span>Local time</span>
               </p>
               <p className="m-0 mt-1 text-[26px] font-bold tabular-nums leading-tight text-ink">
                 {clock.timeText}
               </p>
               <p className="m-0 mt-0.5 text-[13.5px] text-ink-2">
-                {clock.dateText} · {clock.utcOffsetText} · {branch.timezone}
+                {clock.dateText} · {clock.zoneLong}
               </p>
             </div>
           </div>
 
-          {branch.hero_media?.url && (
-            <div className="overflow-hidden rounded-[10px] border border-line bg-paper-2">
-              <ArchivalMediaFrame
-                url={branch.hero_media.url}
-                alt={branch.hero_media.alt_text || `${branch.name} facility`}
-                objectKey={branch.hero_media.object_key}
-                imgTestId="branch-hero-media"
-                aspectClassName="aspect-[16/10] sm:aspect-[16/9]"
-              />
-            </div>
+          {/* Only a real photograph gets a hero slot; a logo is already the crest tile above, so
+              there is no empty paper box around it. */}
+          {heroIsPhoto && branch.hero_media?.url && (
+            <ArchivalMediaFrame
+              url={branch.hero_media.url}
+              alt={branch.hero_media.alt_text || `${branch.name} facility`}
+              objectKey={branch.hero_media.object_key}
+              imgTestId="branch-hero-media"
+              aspectClassName="aspect-[16/10] sm:aspect-[16/9]"
+            />
           )}
         </div>
       </section>
@@ -533,23 +556,20 @@ export function BranchHubPage({
           </div>
 
           {/* Routed 5-Door Inquiry Entry pre-selected for this island desk */}
-          <div
-            data-testid="branch-contact-desk-section"
-            className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 space-y-5"
-          >
+          <div data-testid="branch-contact-desk-section" className="hair-section space-y-5">
             <div className="space-y-1.5">
               <p
                 className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
                 style={{ color: "var(--red-ink)" }}
               >
-                5-Door Routed Desk · {branch.name}
+                Contact {branch.name}
               </p>
               <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
-                Contact This Island Desk
+                What can we help with?
               </h2>
               <p className="m-0 max-w-[60ch] text-[14.5px] leading-[1.55] text-ink-2">
-                Start an inquiry pre-routed to {branch.name}. Choose the path that fits your request
-                below.
+                Pick the reason you&rsquo;re writing and your message goes straight to the{" "}
+                {branch.name} team.
               </p>
             </div>
 
@@ -663,7 +683,7 @@ export function BranchHubPage({
                 className="rounded-[10px] border border-line bg-paper-2 px-5 py-5 text-[14.5px] text-ink-2"
               >
                 No island-tagged brands are listed yet for this hub. Contact the local desk or
-                explore the full Oceania brand directory.
+                explore the full brand directory.
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -718,7 +738,7 @@ export function BranchHubPage({
                         <p className="ambros-display m-0 text-[18px] font-bold uppercase text-ink">
                           {brand.name}
                         </p>
-                        {brand.summary && (
+                        {brand.summary && !isPlaceholderBrandSummary(brand.summary) && (
                           <p className="m-0 line-clamp-2 text-[13.5px] text-ink-2">
                             {brand.summary}
                           </p>
@@ -750,11 +770,8 @@ export function BranchHubPage({
                   Open Roles at {branch.name}
                 </h2>
               </div>
-              <Link
-                to={`/careers?branch=${encodeURIComponent(branch.slug)}`}
-                className="ambros-display inline-flex items-center gap-1 text-[13px] font-semibold uppercase tracking-[0.12em] text-ink no-underline hover:text-red-ink"
-              >
-                <span>All Careers</span>
+              <Link to={`/careers?branch=${encodeURIComponent(branch.slug)}`} className="back-link">
+                <span>All careers</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>
@@ -792,14 +809,14 @@ export function BranchHubPage({
                 className="flex flex-col items-start justify-between gap-3 rounded-[10px] border border-line bg-paper-2 p-5 sm:flex-row sm:items-center"
               >
                 <p className="m-0 text-[15px] text-ink-2">
-                  No open positions are posted for this island hub right now. Check all Oceania
-                  careers or reach out to our local desk.
+                  No open positions are posted here right now. See openings at all four island
+                  companies or call the local desk.
                 </p>
                 <Link
                   to="/careers"
                   className="ambros-btn ambros-btn--line h-[40px] shrink-0 px-4 text-[13.5px]"
                 >
-                  <span>Browse All Oceania Roles</span>
+                  <span>See all openings</span>
                 </Link>
               </div>
             )}

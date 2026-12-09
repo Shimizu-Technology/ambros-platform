@@ -119,6 +119,22 @@ export interface FetchBrandsFilters {
 
 export { upsertMetaTag } from "./ogMeta";
 
+/**
+ * The seed bundle gave every brand the same stand-in summary ("Distributed across Ambros
+ * Inc.'s Pacific network by …"), and the API falls back to "… distributed by Ambros Inc. …".
+ * Neither says anything about the brand, so pages hide them until real copy exists.
+ */
+const PLACEHOLDER_BRAND_SUMMARY_PATTERNS = [
+  /^distributed across ambros inc\.?[’']s pacific network\b/i,
+  /^.{1,120}\bdistributed by ambros inc\.? (across|in) guam\b/i,
+];
+
+export function isPlaceholderBrandSummary(summary: string | null | undefined): boolean {
+  const text = (summary ?? "").trim();
+  if (!text) return true;
+  return PLACEHOLDER_BRAND_SUMMARY_PATTERNS.some((pattern) => pattern.test(text));
+}
+
 export function isSafeExternalHttpsUrl(url: string | null | undefined): boolean {
   if (!url) return false;
   try {

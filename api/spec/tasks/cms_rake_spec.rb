@@ -1,0 +1,76 @@
+require "rails_helper"
+require "rake"
+
+RSpec.describe "cms rake tasks rebuild the prerendered site" do
+  let(:hook_url) { "https://api.netlify.com/build_hooks/synthetic123456" }
+  let(:posts) { [] }
+
+  before(:all) do
+    Rake.application = Rake::Application.new
+    Rake.application.rake_require("tasks/cms", [ Rails.root.join("lib").to_s ])
+    Rake::Task.define_task(:environment)
+  end
+
+  around do |example|
+    original_hook = ENV["NETLIFY_AMBROS_BUILD_HOOK_URL"]
+    original_mode = ENV["MODE"]
+    original_path = ENV["CMS_PROMOTE_PATH"]
+    example.run
+  ensure
+    ENV["NETLIFY_AMBROS_BUILD_HOOK_URL"] = original_hook
+    ENV["MODE"] = original_mode
+    ENV["CMS_PROMOTE_PATH"] = original_path
+    NetlifyRebuildHookService.http_poster = nil
+    NetlifyRebuildHookService.reset_debounce_state!
+  end
+
+  before do
+    NetlifyRebuildHookService.http_poster = ->(uri:, reason:) { posts << { uri: uri.to_s, reason: reason } }
+    allow(CmsSeedBundleLoader).to receive(:load!).and_return({ source: "local", counts: { brands: 1 } })
+    allow(CmsContentPromoter).to receive(:import!).and_return(
+      { source: "local", counts: { brands: 1 }, flagged_unpromoted_media_count: 0 }
+    )
+  end
+
+  def run_task(name)
+    task = Rake::Task[name]
+    task.reenable
+    expect { task.invoke }.to output.to_stdout
+  end
+
+  it "posts the build hook synchronously, with no debounce, after a successful seed load" do
+    ENV["NETLIFY_AMBROS_BUILD_HOOK_URL"] = hook_url
+
+    run_task("cms:load_seed_bundle")
+
+    expect(posts).to eq([ { uri: hook_url, reason: "cms:load_seed_bundle" } ])
+  end
+
+  it "posts the build hook synchronously after a successful content import" do
+    ENV["NETLIFY_AMBROS_BUILD_HOOK_URL"] = hook_url
+    ENV["MODE"] = "import"
+    ENV["CMS_PROMOTE_PATH"] = "/tmp/synthetic-promote-bundle.json"
+
+    run_task("cms:promote_content")
+
+    expect(posts).to eq([ { uri: hook_url, reason: "cms:promote_content import" } ])
+  end
+
+  it "skips the rebuild when the build hook URL is not configured" do
+    ENV["NETLIFY_AMBROS_BUILD_HOOK_URL"] = ""
+
+    run_task("cms:load_seed_bundle")
+
+    expect(posts).to be_empty
+  end
+
+  it "never rebuilds when the seed load fails" do
+    ENV["NETLIFY_AMBROS_BUILD_HOOK_URL"] = hook_url
+    allow(CmsSeedBundleLoader).to receive(:load!).and_raise(ArgumentError, "bad bundle")
+
+    task = Rake::Task["cms:load_seed_bundle"]
+    task.reenable
+    expect { task.invoke }.to raise_error(ArgumentError)
+    expect(posts).to be_empty
+  end
+end

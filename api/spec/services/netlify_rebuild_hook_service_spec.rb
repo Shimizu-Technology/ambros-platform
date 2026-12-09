@@ -153,4 +153,42 @@ RSpec.describe NetlifyRebuildHookService do
     # Confirm ZERO synchronous HTTP POST happened during model save
     expect(http_calls).to be_empty
   end
+  describe ".execute_now" do
+    it "posts synchronously with no debounce and supersedes any pending debounced trigger" do
+      calls = []
+      described_class.http_poster = ->(uri:, reason:) { calls << { uri: uri.to_s, reason: reason } }
+      env = { "NETLIFY_AMBROS_BUILD_HOOK_URL" => valid_hook_url }
+
+      pending = described_class.trigger_debounced(reason: "MediaAsset", env: env)
+      expect(calls).to be_empty
+
+      result = described_class.execute_now(reason: "cms:load_seed_bundle", env: env)
+      expect(result).to eq({ triggered: true, status: :ok })
+      expect(calls).to eq([ { uri: valid_hook_url, reason: "cms:load_seed_bundle" } ])
+
+      # A debounced job that survives the one-off process is now a no-op, not a second build.
+      superseded = described_class.execute_debounced(
+        trigger_token: pending[:trigger_token], reason: "MediaAsset", env: env
+      )
+      expect(superseded).to eq({ triggered: false, status: :superseded })
+      expect(calls.size).to eq(1)
+    end
+
+    it "no-ops when unconfigured and refuses hosts other than api.netlify.com" do
+      calls = []
+      described_class.http_poster = ->(**kwargs) { calls << kwargs }
+
+      expect(described_class.execute_now(env: { "NETLIFY_AMBROS_BUILD_HOOK_URL" => " " }))
+        .to eq({ triggered: false, status: :unconfigured })
+      expect(described_class.execute_now(env: { "NETLIFY_AMBROS_BUILD_HOOK_URL" => "https://evil.example.com/build_hooks/x" }))
+        .to eq({ triggered: false, status: :invalid_url })
+      expect(calls).to be_empty
+    end
+
+    it "rescues network errors and reports the error class only" do
+      described_class.http_poster = ->(**) { raise Net::ReadTimeout }
+      result = described_class.execute_now(env: { "NETLIFY_AMBROS_BUILD_HOOK_URL" => valid_hook_url })
+      expect(result).to eq({ triggered: false, status: :error, error_class: "Net::ReadTimeout" })
+    end
+  end
 end

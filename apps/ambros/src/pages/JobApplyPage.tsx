@@ -22,12 +22,14 @@ import {
   submitJobApplication,
   uploadFileToPresignedPost,
   validateApplicantDocumentFile,
+  validateApplication,
   type CareerFieldDefinition,
   type PublicJobDetail,
   type SubmittedJobApplicationReceipt,
 } from "../lib/careers";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { loadTurnstileScript, removeTurnstileWidget, resetTurnstileWidget } from "../lib/turnstile";
+import { usePageTitle } from "../lib/pageTitle";
 
 const DEFAULT_TURNSTILE_SITE_KEY = (
   (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) ?? ""
@@ -115,6 +117,18 @@ function groupFieldsBySection(fields: CareerFieldDefinition[]): FieldSectionGrou
   }
 
   return groups;
+}
+
+interface ErrorField {
+  key: string;
+  id: string;
+  label: string;
+}
+
+/** The element that takes focus for a screening question (the first radio for yes/no). */
+function dynamicFieldFocusId(field: CareerFieldDefinition): string {
+  const inputId = `career-field-${field.key}`;
+  return field.field_type === "yes_no" ? `${inputId}-yes` : inputId;
 }
 
 type LoadState =
@@ -320,8 +334,18 @@ export function JobApplyPage({
     };
   }, [effectiveSiteKey, state.status, receipt]);
 
+  function clearFieldError(key: string) {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }
+
   function setAnswer(key: string, value: string | boolean) {
     setAnswers((prev) => ({ ...prev, [key]: value }));
+    clearFieldError(`answers.${key}`);
   }
 
   function resetFileInput() {
@@ -391,6 +415,31 @@ export function JobApplyPage({
     resetFileInput();
   }
 
+  // Every field that can carry an error, in page order, with the element that takes focus.
+  function errorFieldOrder(fields: CareerFieldDefinition[]): ErrorField[] {
+    return [
+      { key: "applicant_full_name", id: "applicant-full-name", label: "Full name" },
+      { key: "applicant_email", id: "applicant-email", label: "Email address" },
+      { key: "applicant_phone", id: "applicant-phone", label: "Phone number" },
+      ...groupFieldsBySection(fields).flatMap((group) =>
+        group.fields.map((field) => ({
+          key: `answers.${field.key}`,
+          id: dynamicFieldFocusId(field),
+          label: field.label,
+        })),
+      ),
+      { key: "upload_token", id: "applicant-document-upload", label: "Résumé or document" },
+      { key: "consent_attested", id: "applicant-consent", label: "Privacy notice consent" },
+    ];
+  }
+
+  // Focus moves to the first field that needs attention once its error has rendered.
+  function focusFirstInvalid(errors: Record<string, string[]>, fields: CareerFieldDefinition[]) {
+    const first = errorFieldOrder(fields).find((field) => (errors[field.key] ?? []).length > 0);
+    if (!first) return;
+    window.requestAnimationFrame(() => document.getElementById(first.id)?.focus());
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (state.status !== "ready" || submitting || uploadingDocument) return;
@@ -398,11 +447,19 @@ export function JobApplyPage({
     setSubmitError(null);
     setFieldErrors({});
 
-    if (!consentAttested) {
-      setSubmitError(
-        "Please confirm that you have read the Applicant Privacy Notice before submitting.",
-      );
-      setFieldErrors({ consent_attested: ["must be accepted to submit your application"] });
+    // Check every required field on the client first, so an incomplete application is
+    // marked field by field instead of failing on consent alone.
+    const localErrors = validateApplication({
+      fullName,
+      email,
+      phone,
+      answers,
+      consentAttested,
+      fields: state.job.effective_fields,
+    });
+    if (Object.keys(localErrors).length > 0) {
+      setFieldErrors(localErrors);
+      focusFirstInvalid(localErrors, state.job.effective_fields);
       return;
     }
 
@@ -442,6 +499,7 @@ export function JobApplyPage({
       }
       setSubmitError(result.message);
       setFieldErrors(result.details);
+      focusFirstInvalid(result.details, state.job.effective_fields);
       return;
     }
 
@@ -452,6 +510,12 @@ export function JobApplyPage({
     const inputId = `career-field-${field.key}`;
     const errorList = fieldErrors[`answers.${field.key}`] ?? [];
     const currentValue = answers[field.key];
+    const invalid = errorList.length > 0;
+    const errorId = `${inputId}-error`;
+    const a11y = {
+      "aria-invalid": invalid ? (true as const) : undefined,
+      "aria-describedby": invalid ? errorId : undefined,
+    };
 
     return (
       <div key={field.key} className="space-y-1.5">
@@ -472,20 +536,23 @@ export function JobApplyPage({
           <div
             role="radiogroup"
             aria-label={field.label}
+            aria-invalid={invalid || undefined}
             className="flex flex-wrap items-center gap-4 pt-1"
           >
             {(["yes", "no"] as const).map((option) => (
               <label
                 key={option}
-                className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[10px] border border-ink/20 bg-mat px-4 py-2 text-[14.5px] font-medium text-ink"
+                className="choice inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[10px] border border-ink/20 bg-mat px-4 py-2 text-[14.5px] font-medium text-ink"
               >
                 <input
+                  id={`${inputId}-${option}`}
                   type="radio"
                   name={inputId}
                   value={option}
                   checked={currentValue === option}
                   required={field.required}
                   onChange={() => setAnswer(field.key, option)}
+                  {...a11y}
                   className="h-4 w-4 accent-red-ink"
                 />
                 <span>{option === "yes" ? "Yes" : "No"}</span>
@@ -495,9 +562,10 @@ export function JobApplyPage({
         )}
 
         {field.field_type === "checkbox" && (
-          <label className="flex cursor-pointer items-start gap-2.5 text-[14.5px] text-ink">
+          <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5 text-[14.5px] text-ink">
             <input
               id={inputId}
+              {...a11y}
               type="checkbox"
               checked={currentValue === true}
               required={field.required}
@@ -518,10 +586,11 @@ export function JobApplyPage({
         {field.field_type === "select" && (
           <select
             id={inputId}
+            {...a11y}
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
           >
             <option value="">Select an option</option>
             {(field.options ?? []).map((opt) => (
@@ -535,61 +604,73 @@ export function JobApplyPage({
         {field.field_type === "textarea" && (
           <textarea
             id={inputId}
+            {...a11y}
             rows={4}
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="w-full rounded-[10px] border border-ink/25 bg-mat px-3 py-2.5 text-[16px] text-ink"
+            className="form-input w-full rounded-[10px] border border-ink/25 bg-mat px-3 py-2.5 text-[16px] text-ink"
           />
         )}
 
         {field.field_type === "number" && (
           <input
             id={inputId}
+            {...a11y}
             type="number"
             inputMode="numeric"
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
         {field.field_type === "date_month_year" && (
           <input
             id={inputId}
+            {...a11y}
             type="month"
             placeholder="YYYY-MM"
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
         {field.field_type === "text" && (
           <input
             id={inputId}
+            {...a11y}
             type="text"
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
         {errorList.length > 0 && (
-          <p role="alert" className="m-0 text-[13.5px] font-medium text-red-ink">
-            {errorList.join(". ")}
+          <p id={errorId} className="field-error">
+            {errorList.join(" ")}
           </p>
         )}
       </div>
     );
   }
 
+  usePageTitle(
+    state.status === "ready"
+      ? `Apply: ${state.job.title}`
+      : state.status === "not_found"
+        ? "Position closed"
+        : null,
+  );
+
   if (state.status === "loading") {
     return (
-      <div className="py-12 sm:py-16" data-testid="job-apply-loading-state">
+      <div className="page-top pb-12 sm:pb-16" data-testid="job-apply-loading-state">
         <div className="ambros-wrap max-w-3xl space-y-4">
           <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.16em] text-ink-2">
             Loading Application Form…
@@ -603,9 +684,9 @@ export function JobApplyPage({
 
   if (state.status === "not_found") {
     return (
-      <div className="py-12 sm:py-16" data-testid="job-apply-not-found">
+      <div className="page-top pb-12 sm:pb-16" data-testid="job-apply-not-found">
         <div className="ambros-wrap max-w-2xl space-y-5">
-          <div className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 space-y-4">
+          <div className="space-y-4">
             <h1 className="ambros-display m-0 text-[clamp(1.9rem,4vw,2.8rem)] font-bold uppercase leading-[0.98] text-ink">
               Position Closed or Not Found.
             </h1>
@@ -625,9 +706,9 @@ export function JobApplyPage({
 
   if (state.status === "error") {
     return (
-      <div className="py-12 sm:py-16" data-testid="job-apply-error-state">
+      <div className="page-top pb-12 sm:pb-16" data-testid="job-apply-error-state">
         <div className="ambros-wrap max-w-2xl space-y-5">
-          <div className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 space-y-4">
+          <div className="space-y-4">
             <h1 className="ambros-display m-0 text-[clamp(1.8rem,4vw,2.6rem)] font-bold uppercase leading-[0.98] text-ink">
               {state.message}
             </h1>
@@ -651,19 +732,19 @@ export function JobApplyPage({
   }
 
   const { job, applicantPrivacyNotice, platformMode } = state;
+  const invalidFields = errorFieldOrder(job.effective_fields).filter(
+    (field) => (fieldErrors[field.key] ?? []).length > 0,
+  );
   const pdfHref = resolveJobPdfHref(job, apiBaseUrl);
 
   return (
     <div>
       {/* Job Header Band */}
-      <section className="py-10 text-ink border-b border-line sm:py-12">
+      <section className="page-band text-ink">
         <div className="ambros-wrap max-w-4xl space-y-5">
-          <Link
-            to="/careers"
-            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
-          >
+          <Link to="/careers" className="back-link">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>All Open Positions</span>
+            <span>All open positions</span>
           </Link>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -673,7 +754,7 @@ export function JobApplyPage({
             >
               {job.branch.name}
             </span>
-            <span className="ambros-display rounded-[10px] border border-line px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink">
+            <span className="ambros-display rounded-full bg-paper-2 px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink">
               {EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type}
             </span>
             {job.department && <span className="text-[13.5px] text-ink-2">{job.department}</span>}
@@ -707,7 +788,7 @@ export function JobApplyPage({
         {platformMode === "preview" && (
           <div
             data-testid="careers-preview-notice"
-            className="rounded-[10px] border-l-4 border-red bg-paper-2 px-5 py-4 text-[14.5px] text-ink"
+            className="border-l-4 border-red pl-4 text-[14.5px] text-ink"
           >
             {PREVIEW_MODE_LOCKED_NOTICE}
           </div>
@@ -773,7 +854,7 @@ export function JobApplyPage({
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             {/* Role Details Sidebar */}
             <aside className="space-y-6">
-              <div className="rounded-[10px] border border-line bg-paper-2 p-5 space-y-4">
+              <div className="hair-section space-y-4">
                 <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                   About This Role
                 </h2>
@@ -810,21 +891,13 @@ export function JobApplyPage({
 
             {/* Online Application Form */}
             <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-6">
-              <div className="rounded-[10px] border border-line bg-mat p-6 space-y-5">
+              <div className="hair-section space-y-5">
                 <h2 className="ambros-display m-0 text-[20px] font-bold uppercase text-ink">
-                  Online Employment Application
+                  Online employment application
                 </h2>
-
-                {submitError && (
-                  <div
-                    role="alert"
-                    data-testid="application-submit-error"
-                    className="flex items-start gap-2.5 rounded-[10px] border border-red/40 bg-red/10 p-4 text-[14.5px] text-red-ink"
-                  >
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{submitError}</span>
-                  </div>
-                )}
+                <p className="m-0 text-[14px] text-ink-2">
+                  Fields marked <span className="text-red-ink">*</span> are required.
+                </p>
 
                 <div className="space-y-4">
                   <div className="space-y-1.5">
@@ -840,12 +913,19 @@ export function JobApplyPage({
                       required
                       autoComplete="name"
                       value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        clearFieldError("applicant_full_name");
+                      }}
+                      aria-invalid={fieldErrors.applicant_full_name ? true : undefined}
+                      aria-describedby={
+                        fieldErrors.applicant_full_name ? "applicant-full-name-error" : undefined
+                      }
+                      className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
                     />
                     {fieldErrors.applicant_full_name && (
-                      <p className="m-0 text-[13px] font-medium text-red-ink">
-                        {fieldErrors.applicant_full_name.join(". ")}
+                      <p id="applicant-full-name-error" className="field-error">
+                        {fieldErrors.applicant_full_name.join(" ")}
                       </p>
                     )}
                   </div>
@@ -864,12 +944,19 @@ export function JobApplyPage({
                         required
                         autoComplete="email"
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+                        onChange={(e) => {
+                          setEmail(e.target.value);
+                          clearFieldError("applicant_email");
+                        }}
+                        aria-invalid={fieldErrors.applicant_email ? true : undefined}
+                        aria-describedby={
+                          fieldErrors.applicant_email ? "applicant-email-error" : undefined
+                        }
+                        className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
                       />
                       {fieldErrors.applicant_email && (
-                        <p className="m-0 text-[13px] font-medium text-red-ink">
-                          {fieldErrors.applicant_email.join(". ")}
+                        <p id="applicant-email-error" className="field-error">
+                          {fieldErrors.applicant_email.join(" ")}
                         </p>
                       )}
                     </div>
@@ -887,12 +974,19 @@ export function JobApplyPage({
                         required
                         autoComplete="tel"
                         value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+                        onChange={(e) => {
+                          setPhone(e.target.value);
+                          clearFieldError("applicant_phone");
+                        }}
+                        aria-invalid={fieldErrors.applicant_phone ? true : undefined}
+                        aria-describedby={
+                          fieldErrors.applicant_phone ? "applicant-phone-error" : undefined
+                        }
+                        className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
                       />
                       {fieldErrors.applicant_phone && (
-                        <p className="m-0 text-[13px] font-medium text-red-ink">
-                          {fieldErrors.applicant_phone.join(". ")}
+                        <p id="applicant-phone-error" className="field-error">
+                          {fieldErrors.applicant_phone.join(" ")}
                         </p>
                       )}
                     </div>
@@ -928,9 +1022,9 @@ export function JobApplyPage({
                         <fieldset
                           key={`${group.section}-${idx}`}
                           data-testid={`career-section-${group.section.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-                          className="m-0 space-y-4 rounded-[10px] border border-line bg-mat p-4"
+                          className="m-0 min-w-0 space-y-4 border-0 border-t border-line p-0 pt-4"
                         >
-                          <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-ink-2">
+                          <legend className="ambros-display float-left mb-3 w-full p-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink-2">
                             {group.section}
                           </legend>
                           {group.fields.map((field) => renderDynamicField(field))}
@@ -1024,7 +1118,7 @@ export function JobApplyPage({
                     <div
                       role="alert"
                       data-testid="applicant-document-error"
-                      className="flex items-start gap-2 rounded-[10px] border border-red/40 bg-red/10 px-3.5 py-2.5 text-[13.5px] font-medium text-red-ink"
+                      className="field-error flex items-start gap-2"
                     >
                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>{documentError}</span>
@@ -1034,7 +1128,7 @@ export function JobApplyPage({
 
                 {/* Inline Applicant Privacy Notice + Required Consent */}
                 <div className="space-y-3 border-t border-line pt-5">
-                  <div className="rounded-[10px] border border-line bg-paper-2 p-4 space-y-1.5">
+                  <div className="space-y-1.5">
                     <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12.5px] font-bold uppercase tracking-[0.12em] text-ink">
                       <ShieldCheck
                         className="h-4 w-4"
@@ -1055,13 +1149,20 @@ export function JobApplyPage({
                     </p>
                   </div>
 
-                  <label className="flex cursor-pointer items-start gap-2.5 text-[14.5px] text-ink">
+                  <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5 text-[14.5px] text-ink">
                     <input
                       id="applicant-consent"
                       type="checkbox"
                       checked={consentAttested}
                       required
-                      onChange={(e) => setConsentAttested(e.target.checked)}
+                      aria-invalid={fieldErrors.consent_attested ? true : undefined}
+                      aria-describedby={
+                        fieldErrors.consent_attested ? "applicant-consent-error" : undefined
+                      }
+                      onChange={(e) => {
+                        setConsentAttested(e.target.checked);
+                        clearFieldError("consent_attested");
+                      }}
                       className="mt-1 h-4 w-4 shrink-0 accent-red-ink"
                     />
                     <span>
@@ -1073,10 +1174,19 @@ export function JobApplyPage({
                       review. <span className="text-red-ink">*</span>
                     </span>
                   </label>
+                  {fieldErrors.consent_attested && (
+                    <p id="applicant-consent-error" className="field-error pl-[26px]">
+                      {fieldErrors.consent_attested.join(" ")}
+                    </p>
+                  )}
                 </div>
 
                 {/* Turnstile Container */}
-                <div data-testid="turnstile-container" ref={turnstileRef} />
+                <div
+                  data-testid="turnstile-container"
+                  ref={turnstileRef}
+                  className={effectiveSiteKey ? "turnstile-slot" : undefined}
+                />
 
                 <button
                   type="submit"
@@ -1089,6 +1199,43 @@ export function JobApplyPage({
                       ? "Submitting Application…"
                       : "Submit Application"}
                 </button>
+
+                {/* Summary next to the submit button, its space reserved so the button never
+                    moves (UI-07). It names each field above that needs a fix; each name moves
+                    focus to that field. */}
+                <div aria-live="polite" className="form-summary">
+                  {submitError || invalidFields.length > 0 ? (
+                    <p
+                      role="alert"
+                      data-testid="application-submit-error"
+                      className="m-0 flex items-start gap-2"
+                    >
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        {submitError ? `${submitError} ` : null}
+                        {invalidFields.length > 0 ? (
+                          <>
+                            {invalidFields.length === 1
+                              ? "Check this field above: "
+                              : `Check these ${invalidFields.length} fields above: `}
+                            {invalidFields.map((field, index) => (
+                              <span key={field.key}>
+                                {index > 0 ? ", " : null}
+                                <button
+                                  type="button"
+                                  onClick={() => document.getElementById(field.id)?.focus()}
+                                >
+                                  {field.label}
+                                </button>
+                              </span>
+                            ))}
+                            .
+                          </>
+                        ) : null}
+                      </span>
+                    </p>
+                  ) : null}
+                </div>
               </div>
             </form>
           </div>

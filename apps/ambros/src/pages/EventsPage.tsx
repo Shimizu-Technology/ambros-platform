@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowUpRight, Calendar, HeartHandshake, MapPin, ShieldCheck } from "lucide-react";
+import { ArrowRight, Calendar, HeartHandshake, MapPin, ShieldCheck } from "lucide-react";
 import {
   DEFAULT_COMMUNITY_INITIATIVES,
   fetchPublicCommunityInitiatives,
@@ -9,8 +9,9 @@ import {
   type PublicCommunityInitiative,
   type PublicEventItem,
 } from "../lib/communityEvents";
-import { ArchivalMediaFrame, ImpactPlate } from "../components/ArchivalMediaFrame";
+import { ArchivalMediaFrame } from "../components/ArchivalMediaFrame";
 import { ChipRow } from "../components/ChipRow";
+import { usePageTitle } from "../lib/pageTitle";
 
 export type EventsFilter = "all" | "community" | "signature" | "21-plus";
 
@@ -43,6 +44,7 @@ export function EventsPage({
 }: EventsPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeFilter = parseFilterParam(searchParams.get("filter"));
+  usePageTitle("Events");
 
   const [initiatives, setInitiatives] = useState<PublicCommunityInitiative[]>(
     initialInitiatives ?? (skipRemoteFetch ? DEFAULT_COMMUNITY_INITIATIVES : []),
@@ -150,22 +152,19 @@ export function EventsPage({
   return (
     <div>
       {/* Dark Flagship Header Band */}
-      <section
-        aria-labelledby="events-page-heading"
-        className="py-12 sm:py-16 text-ink border-b border-line"
-      >
+      <section aria-labelledby="events-page-heading" className="page-band text-ink">
         <div className="ambros-wrap">
           <p
             className="ambros-display m-0 mb-3 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
             style={{ color: "var(--red-ink)" }}
           >
-            Community &amp; Signature Events
+            Community &amp; signature events
           </p>
           <h1
             id="events-page-heading"
             className="ambros-display m-0 text-[clamp(2.4rem,6vw,4.8rem)] font-bold uppercase leading-[0.9] text-ink"
           >
-            Across Guam &amp; Oceania.
+            Events across our islands.
           </h1>
           <p className="mt-4 max-w-[58ch] text-[16.5px] leading-[1.55] text-ink-2">
             Community impact programs, island tournaments, and signature gatherings. Events marked
@@ -186,7 +185,7 @@ export function EventsPage({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => handleSelectFilter(chip.id)}
-                  className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[10px] border px-4 py-2 text-[14px] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                  className={`ambros-display ambros-press inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-[10px] border px-4 py-2 text-[14px] font-semibold uppercase tracking-[0.1em] transition-colors ${
                     selected
                       ? "border-ink bg-ink text-white"
                       : "border-ink/20 bg-paper-2 text-ink hover:border-ink"
@@ -286,32 +285,13 @@ export function EventsPage({
 
                   <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
                     {visibleEvents.map((event) => (
+                      // One card layout for every event: date, tag, title and details as text.
+                      // Photos live on the event page, and 21+ cards never carry any imagery.
                       <article
                         key={event.slug}
                         data-testid={`event-card-${event.slug}`}
-                        className="flex flex-col overflow-hidden rounded-[10px] border border-ink/15 bg-mat"
+                        className="card flex flex-col"
                       >
-                        {/* Strictly ZERO imagery for 21+ events on open listing */}
-                        {!event.age_gate_21 ? (
-                          <div className="border-b border-line">
-                            {event.media?.url ? (
-                              <ArchivalMediaFrame
-                                url={event.media.url}
-                                alt={event.media.alt_text}
-                                objectKey={event.media.object_key}
-                                aspectClassName="aspect-[16/10]"
-                              />
-                            ) : (
-                              <ImpactPlate
-                                metric={event.title.includes("Fishing") ? "ANNUAL" : "ISLAND"}
-                                label={event.venue ?? "Guam Community Event"}
-                                eyebrow="Signature Event · All Ages"
-                                aspectClassName="aspect-[16/10]"
-                              />
-                            )}
-                          </div>
-                        ) : null}
-
                         <div className="flex flex-1 flex-col gap-3 p-6">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="ambros-display inline-flex items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] text-ink-2">
@@ -334,14 +314,12 @@ export function EventsPage({
                               </span>
                             ) : (
                               <span className="ambros-display inline-flex items-center rounded-full bg-paper-2 px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.1em] text-ink">
-                                All Ages
+                                All ages
                               </span>
                             )}
                           </div>
 
-                          <h3 className="ambros-display m-0 text-[clamp(1.45rem,2.4vw,1.9rem)] font-bold uppercase leading-[1.02] text-ink">
-                            {event.title}
-                          </h3>
+                          <h3 className="h3">{event.title}</h3>
 
                           {/* For 21+ events on open pages, render ONLY title, date/time, and 21+ badge */}
                           {!event.age_gate_21 && event.venue ? (
@@ -364,10 +342,10 @@ export function EventsPage({
                             >
                               <span>
                                 {event.age_gate_21
-                                  ? "Verify 21+ to View Details"
-                                  : "View Event Details"}
+                                  ? "Verify 21+ to view details"
+                                  : "View event details"}
                               </span>
-                              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                              <ArrowRight className="h-4 w-4" aria-hidden="true" />
                             </Link>
                           </div>
                         </div>
@@ -449,28 +427,21 @@ export function EventsPage({
                       <article
                         key={initiative.slug}
                         data-testid={`events-community-card-${initiative.slug}`}
-                        className="flex flex-col overflow-hidden rounded-[10px] border border-ink/15 bg-paper-2"
+                        className="card flex flex-col"
                       >
-                        <div className="border-b border-line">
-                          {initiative.media?.url ? (
+                        {/* The photo sits inside the card's padding so it keeps square corners
+                            (photos 0–2px); without a photo the card is text only, never a
+                            placeholder plate built from the first word of the metric. */}
+                        {initiative.media?.url ? (
+                          <div className="px-3 pt-3">
                             <ArchivalMediaFrame
                               url={initiative.media.url}
                               alt={initiative.media.alt_text}
                               objectKey={initiative.media.object_key}
                               aspectClassName="aspect-[16/10]"
                             />
-                          ) : (
-                            <ImpactPlate
-                              metric={initiative.metric_highlight?.split(/\s+/)[0] || "EST. 1949"}
-                              label={
-                                initiative.metric_highlight?.split(/\s+/).slice(1).join(" ") ||
-                                initiative.title
-                              }
-                              eyebrow="Island Stewardship"
-                              aspectClassName="aspect-[16/10]"
-                            />
-                          )}
-                        </div>
+                          </div>
+                        ) : null}
 
                         <div className="flex flex-1 flex-col gap-3 p-6">
                           {initiative.metric_highlight ? (

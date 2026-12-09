@@ -90,9 +90,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: /Brand Partner \/ Supplier/i }),
     ).toBeTruthy();
-    const branchSelect = screen.getByLabelText(
-      /Oceania Branch \/ Island Desk/i,
-    ) as HTMLSelectElement;
+    const branchSelect = screen.getByLabelText(/^Island company/i) as HTMLSelectElement;
     expect(branchSelect.value).toBe("saipan-marpac");
 
     // Mobile horizontal scroll row (UI-01)

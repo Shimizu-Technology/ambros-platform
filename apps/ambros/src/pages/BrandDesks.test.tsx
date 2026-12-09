@@ -162,10 +162,10 @@ describe("Division desks on brand pages when the desk request fails", () => {
       Array.from(row.querySelectorAll('[data-chip-active="true"]')).map((el) => el.textContent);
     fireEvent.click(within(row).getByRole("button", { name: "American Samoa" }));
     expect(active()).toEqual(["American Samoa"]);
-    fireEvent.click(within(row).getByRole("button", { name: "New Arrivals" }));
-    expect(active()).toEqual(["New Arrivals"]);
-    fireEvent.click(within(row).getByRole("button", { name: "All Islands" }));
-    expect(active()).toEqual(["All Islands"]);
+    fireEvent.click(within(row).getByRole("button", { name: "New arrivals" }));
+    expect(active()).toEqual(["New arrivals"]);
+    fireEvent.click(within(row).getByRole("button", { name: "All islands" }));
+    expect(active()).toEqual(["All islands"]);
   });
 
   it("card badges and territories are one line of middle-dot text, not wrapping chips", () => {

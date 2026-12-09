@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { usePageTitle } from "../lib/pageTitle";
 import { ArrowRight, ArrowUpRight, Clock, Globe, MapPin, Megaphone, Phone } from "lucide-react";
 import {
   BRANCH_HOURS_UNAVAILABLE_MESSAGE,
@@ -37,6 +38,7 @@ export function OceaniaDirectoryPage({
   });
   const [retryCount, setRetryCount] = useState(0);
   const [now, setNow] = useState<Date>(() => new Date());
+  usePageTitle("Island companies");
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 30_000);
@@ -90,36 +92,35 @@ export function OceaniaDirectoryPage({
 
   return (
     <div>
-      {/* Direction B High-Contrast Header Band */}
-      <section className="py-12 text-ink border-b border-line sm:py-16">
+      <section className="page-band text-ink">
         <div className="ambros-wrap">
           <div className="max-w-3xl space-y-4">
             <p
               className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
               style={{ color: "var(--red-ink)" }}
             >
-              Oceania Network · Guam · Saipan · Palau · American Samoa
+              Island companies · Guam · Saipan · Palau · American Samoa
             </p>
             <h1 className="ambros-display m-0 text-[clamp(2.4rem,5.5vw,4.4rem)] font-bold uppercase leading-[0.94] text-ink">
-              Four Island Hubs.
+              Four island companies.
             </h1>
             <p className="m-0 max-w-[60ch] text-[17px] leading-[1.6] text-ink-2">
-              Local warehouses, island delivery fleets, and export consolidation across Guam, the
-              Northern Mariana Islands, Palau, American Samoa, the Federated States of Micronesia,
-              and the Marshall Islands.
+              Four island companies across the Pacific: Guam, Saipan, Palau and American Samoa. Each
+              runs its own warehouse and delivery team, and Guam also ships to the Federated States
+              of Micronesia and the Marshall Islands.
             </p>
           </div>
         </div>
       </section>
 
-      {/* Island Hub Directory Content */}
+      {/* Island company directory */}
       <section className="py-12 sm:py-16">
         <div className="ambros-wrap space-y-12">
           {state.status === "loading" && (
             <div
               data-testid="oceania-loading-state"
               className="grid grid-cols-1 gap-6 md:grid-cols-2"
-              aria-label="Loading Oceania branch hubs"
+              aria-label="Loading island companies"
             >
               {[1, 2, 3, 4].map((slot) => (
                 <div key={slot} className="rounded-[10px] border border-line bg-mat p-6 space-y-4">
@@ -186,7 +187,6 @@ export function OceaniaDirectoryPage({
                               aria-hidden="true"
                             />
                             <span>{clock.timeText}</span>
-                            <span className="text-ink-2">({clock.utcOffsetText})</span>
                           </div>
                         </div>
 
@@ -232,7 +232,7 @@ export function OceaniaDirectoryPage({
                         </dl>
 
                         {Array.isArray(branch.announcements) && branch.announcements.length > 0 && (
-                          <div className="rounded-[10px] border border-line bg-paper-2 px-3.5 py-2.5 text-[13.5px] text-ink">
+                          <div className="border-l-2 border-red pl-3 text-[13.5px] text-ink">
                             <p className="m-0 flex items-center gap-1.5 font-semibold">
                               <Megaphone
                                 className="h-3.5 w-3.5 shrink-0"
@@ -250,7 +250,7 @@ export function OceaniaDirectoryPage({
                           to={`/oceania/${branch.slug}`}
                           className="ambros-btn ambros-btn--red h-[42px] px-4 text-[14px]"
                         >
-                          <span>Open Island Hub</span>
+                          <span>Visit {branch.name}</span>
                           <ArrowRight className="h-4 w-4" aria-hidden="true" />
                         </Link>
 
@@ -274,7 +274,7 @@ export function OceaniaDirectoryPage({
               {/* FSM & Marshall Islands Export Service Markets */}
               {(serviceMarketsByGroup.fsm.length > 0 ||
                 serviceMarketsByGroup.marshall_islands.length > 0) && (
-                <div className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 space-y-6">
+                <div className="hair-section space-y-6">
                   <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
                     <div className="space-y-1.5">
                       <p

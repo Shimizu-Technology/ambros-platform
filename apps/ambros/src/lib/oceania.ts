@@ -133,17 +133,55 @@ export function isAnnouncementCurrentlyLive(
   return true;
 }
 
+/**
+ * Plain-language names for the island time zones, so visitors read "ChST" or "Palau Time"
+ * instead of an IANA ID such as "Pacific/Saipan" or a bare "GMT+10".
+ */
+const FRIENDLY_TIME_ZONES: Record<string, { short: string; long: string }> = {
+  "pacific/guam": { short: "ChST", long: "Chamorro Standard Time" },
+  "pacific/saipan": { short: "ChST", long: "Chamorro Standard Time" },
+  "pacific/palau": { short: "Palau Time", long: "Palau Time" },
+  "pacific/pago_pago": { short: "SST", long: "Samoa Standard Time" },
+  "pacific/samoa": { short: "SST", long: "Samoa Standard Time" },
+  "pacific/chuuk": { short: "Chuuk Time", long: "Chuuk Time" },
+  "pacific/pohnpei": { short: "Pohnpei Time", long: "Pohnpei Time" },
+  "pacific/kosrae": { short: "Kosrae Time", long: "Kosrae Time" },
+  "pacific/majuro": { short: "Marshall Islands Time", long: "Marshall Islands Time" },
+};
+
+/** "ChST" / "Chamorro Standard Time" for a known island zone, else the platform's short name. */
+export function friendlyTimeZoneName(
+  timezone: string,
+  now: Date = new Date(),
+): { short: string; long: string } {
+  const known = FRIENDLY_TIME_ZONES[(timezone || "").trim().toLowerCase()];
+  if (known) return known;
+  try {
+    const short =
+      new Intl.DateTimeFormat("en-US", { timeZone: timezone, timeZoneName: "short" })
+        .formatToParts(now)
+        .find((part) => part.type === "timeZoneName")?.value ?? "";
+    const long =
+      new Intl.DateTimeFormat("en-US", { timeZone: timezone, timeZoneName: "long" })
+        .formatToParts(now)
+        .find((part) => part.type === "timeZoneName")?.value ?? short;
+    return { short: short || "local time", long: long || "local time" };
+  } catch {
+    return { short: "local time", long: "local time" };
+  }
+}
+
 export function formatBranchLocalClock(
   timezone: string,
   now: Date = new Date(),
-): { timeText: string; dateText: string; utcOffsetText: string } {
+): { timeText: string; dateText: string; zoneShort: string; zoneLong: string } {
+  const zone = friendlyTimeZoneName(timezone, now);
   try {
-    const timeText = new Intl.DateTimeFormat("en-US", {
+    const time = new Intl.DateTimeFormat("en-US", {
       timeZone: timezone,
       hour: "numeric",
       minute: "2-digit",
       hour12: true,
-      timeZoneName: "short",
     }).format(now);
 
     const dateText = new Intl.DateTimeFormat("en-US", {
@@ -153,19 +191,18 @@ export function formatBranchLocalClock(
       day: "numeric",
     }).format(now);
 
-    const offsetParts = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone,
-      timeZoneName: "shortOffset",
-    }).formatToParts(now);
-    const utcOffsetText =
-      offsetParts.find((part) => part.type === "timeZoneName")?.value ?? timezone;
-
-    return { timeText, dateText, utcOffsetText };
+    return {
+      timeText: `${time} ${zone.short}`,
+      dateText,
+      zoneShort: zone.short,
+      zoneLong: zone.long,
+    };
   } catch {
     return {
       timeText: now.toUTCString(),
-      dateText: timezone,
-      utcOffsetText: timezone,
+      dateText: "",
+      zoneShort: zone.short,
+      zoneLong: zone.long,
     };
   }
 }

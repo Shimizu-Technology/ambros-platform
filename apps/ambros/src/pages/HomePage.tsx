@@ -15,6 +15,7 @@ import { LeadershipRow } from "../components/LeadershipRow";
 import type { PublicLeadershipProfile } from "../lib/leadership";
 import { MosaicHero, type MosaicHeroPhoto } from "../components/MosaicHero";
 import { Reveal } from "../components/Reveal";
+import { usePageTitle } from "../lib/pageTitle";
 import { ThenNowSplit } from "../components/ThenNowSplit";
 
 interface HomePageProps {
@@ -37,7 +38,7 @@ const COMPANIES = [
     slug: "guam-hq",
     key: "ambros",
     name: "Ambros Inc.",
-    detail: "Guam headquarters, Harmon",
+    detail: "Headquarters, Harmon Industrial Park",
     label: "Guam · since 1949",
   },
   {
@@ -124,6 +125,7 @@ export function HomePage({
   );
   const [branches, setBranches] = useState<PublicBranch[]>(initialBranches ?? []);
   const [jobs, setJobs] = useState<PublicJobSummary[]>(initialJobs ?? []);
+  usePageTitle(undefined);
 
   // Founder portrait and the 1986 family print come from the road's single milestones fetch.
   const handleMilestonesLoaded = useCallback((loaded: PublicHistoryMilestone[]) => {
@@ -265,7 +267,10 @@ export function HomePage({
                   <h3 className="h3">{company.name}</h3>
                   <p>{company.detail}</p>
                   <p className="label">{company.label}</p>
-                  <Link to={`/oceania/${company.slug}`} className="text-link co-link">
+                  <Link
+                    to={`/oceania/${company.slug}`}
+                    className="text-link text-link--cta co-link"
+                  >
                     Visit {company.name} <span aria-hidden="true">→</span>
                   </Link>
                 </li>
@@ -399,7 +404,7 @@ export function HomePage({
                 <h3 className="h3">{door.title}</h3>
                 <p>{door.description}</p>
                 <span className="arr" aria-hidden="true">
-                  ↗
+                  →
                 </span>
               </Link>
             ))}

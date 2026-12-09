@@ -276,7 +276,7 @@ export function GuamVillageRouteMap({
     >
       {/* Header metadata bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-kraft-ink ambros-display">
-        <span>Guam Villages &amp; Oceania Route</span>
+        <span>Guam villages &amp; island route</span>
         <span className="text-ink tabular-nums">
           {activeMilestone
             ? `${activeMilestone.year_label} · ${activeMilestone.stop_location}`

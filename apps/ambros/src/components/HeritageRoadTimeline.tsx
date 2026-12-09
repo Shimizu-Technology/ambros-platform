@@ -803,7 +803,7 @@ export function HeritageRoadTimeline({
             <p className="h3 m-0">Heritage timeline updates in progress</p>
             <p className="m-0 max-w-[44ch] text-[16px] text-ink-2">
               No heritage milestones are published yet. Check back soon to follow Ambros Inc.&apos;s
-              route across Guam and Oceania.
+              route across Guam, Saipan, Palau and American Samoa.
             </p>
           </div>
         </div>

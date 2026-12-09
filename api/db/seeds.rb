@@ -301,7 +301,7 @@ SYNTHETIC_BRAND_CATEGORIES = [
   {
     slug: "sweets-snacks",
     name: "Sweets & Snacks",
-    description: "Confectionery, packaged snacks, and pantry staples for Oceania retailers.",
+    description: "Confectionery, packaged snacks, and pantry staples for island retailers.",
     regulated_category: false,
     sort_order: 50
   },
@@ -449,7 +449,7 @@ end
 default_application_template = ApplicationFormTemplate.find_or_create_by!(slug: "default-standard-application") do |template|
   template.branch = nil
   template.name = "Standard Employment Application"
-  template.description = "Default screening questions for open positions across Oceania branches."
+  template.description = "Default screening questions for open positions at all four island companies."
   template.active = true
   template.fields_json = [
     {

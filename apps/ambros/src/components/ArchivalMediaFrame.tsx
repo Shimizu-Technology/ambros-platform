@@ -201,7 +201,7 @@ export function ImpactPlate({
   return (
     <div data-testid="impact-plate" className={`w-full overflow-hidden ${aspectClassName}`}>
       <div className="plate">
-        <span className="label">{eyebrow ?? "Ambros Inc. · Oceania"}</span>
+        <span className="label">{eyebrow ?? "Ambros Inc."}</span>
         <strong className="plate-big">{metric}</strong>
         <span className="plate-small">{label}</span>
       </div>

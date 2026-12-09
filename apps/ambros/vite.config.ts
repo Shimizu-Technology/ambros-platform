@@ -13,6 +13,7 @@ import {
   resolvePrerenderHeroCopy,
   resolvePrerenderHeroPhoto,
 } from "./src/lib/heroPrerender";
+import { DIVISION_LOCKOUT_LINKS } from "./src/lib/ageGateLinks";
 
 const PREVIEW_MEDIA_BUCKET_PATTERN = /ambros-media-preview/i;
 const PRERENDER_HERO_MARKER = "<!--AMBROS_PRERENDER_HERO-->";
@@ -130,8 +131,9 @@ export default defineConfig(({ mode }) => {
             path: "brands/beer",
             title: "Beer & Malt Beverages · Ambros Inc.",
             heading: "Beer & Malt Beverages",
-            body: "Ambros Inc. regulated 21+ domestic, imported, and craft malt beverage portfolio across Guam and Oceania.",
+            body: "Ambros Inc. regulated 21+ domestic, imported, and craft malt beverage portfolio in Guam, Saipan, Palau and American Samoa.",
             subtitle: "You must be 21 or older to view regulated alcohol brands.",
+            lockoutLinks: DIVISION_LOCKOUT_LINKS,
             ogTitle: "Ambros Inc. · 21+ · Enjoy Responsibly",
             ogDescription:
               "21+ · Enjoy responsibly. Portfolio details intended for adults 21+ only.",
@@ -141,8 +143,9 @@ export default defineConfig(({ mode }) => {
             path: "brands/wine",
             title: "Wine & Champagne · Ambros Inc.",
             heading: "Wine & Champagne",
-            body: "Ambros Inc. regulated 21+ table, sparkling, and estate wine portfolio across Guam and Oceania.",
+            body: "Ambros Inc. regulated 21+ table, sparkling, and estate wine portfolio in Guam, Saipan, Palau and American Samoa.",
             subtitle: "You must be 21 or older to view regulated alcohol brands.",
+            lockoutLinks: DIVISION_LOCKOUT_LINKS,
             ogTitle: "Ambros Inc. · 21+ · Enjoy Responsibly",
             ogDescription:
               "21+ · Enjoy responsibly. Portfolio details intended for adults 21+ only.",
@@ -152,8 +155,9 @@ export default defineConfig(({ mode }) => {
             path: "brands/liquor",
             title: "Spirits & Liquor · Ambros Inc.",
             heading: "Spirits & Liquor",
-            body: "Ambros Inc. regulated 21+ distilled spirits and liqueurs portfolio across Guam and Oceania.",
+            body: "Ambros Inc. regulated 21+ distilled spirits and liqueurs portfolio in Guam, Saipan, Palau and American Samoa.",
             subtitle: "You must be 21 or older to view regulated alcohol brands.",
+            lockoutLinks: DIVISION_LOCKOUT_LINKS,
             ogTitle: "Ambros Inc. · 21+ · Enjoy Responsibly",
             ogDescription:
               "21+ · Enjoy responsibly. Portfolio details intended for adults 21+ only.",

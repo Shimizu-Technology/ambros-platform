@@ -51,7 +51,7 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     title: "Brand Partner / Supplier",
     teamLabel: "Brand Partnerships",
     summary:
-      "Connect with our distribution leadership regarding supplier portfolios, regional launches, and Oceania coverage.",
+      "Connect with our distribution leadership regarding supplier portfolios, regional launches, and coverage across Guam, Saipan, Palau and American Samoa.",
     messagePlaceholder:
       "Outline your brand portfolio, target Pacific territories, and distribution goals.",
   },
@@ -61,7 +61,7 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     title: "General Island Inquiry",
     teamLabel: "Island Desk",
     summary:
-      "Reach your local Oceania desk for general questions, warehouse directions, or routing assistance.",
+      "Reach your local island desk for general questions, warehouse directions, or routing assistance.",
     messagePlaceholder: "How can our local island desk help you today?",
   },
 ] as const;
