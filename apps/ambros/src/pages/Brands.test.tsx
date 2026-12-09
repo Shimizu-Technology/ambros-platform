@@ -255,6 +255,17 @@ describe("Ambros Brand Portfolio, 21+ Gating, Tobacco Compliance & Territory Bra
     });
   });
 
+  it("shows the empty state when unfiltered browsing has no divisions or brands", () => {
+    const appRoot = document.getElementById("app") as HTMLDivElement;
+    render(
+      <MemoryRouter initialEntries={["/brands"]}>
+        <AmbrosAppRoutes skipRemoteFetch initialBrandCategories={[]} initialBrands={[]} />
+      </MemoryRouter>,
+      { container: appRoot },
+    );
+    expect(screen.getByTestId("brands-empty-state")).toBeTruthy();
+  });
+
   it("shows calm error state + Retry when API fails (zero hardcoded fallback arrays)", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network offline"));
 

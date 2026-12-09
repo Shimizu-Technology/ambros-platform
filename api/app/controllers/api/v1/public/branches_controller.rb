@@ -59,7 +59,9 @@ module Api
             hours_json: branch.hours_json || {},
             external_consumer_url: branch.external_consumer_url,
             external_consumer_label: branch.external_consumer_label,
-            crest_media: branch.crest_media&.public_payload(for_open_corporate: true),
+            # Crests show on the homepage companies row and follow the heritage road, so they
+            # use the strict open-page rule (MediaAsset#open_page_safe?).
+            crest_media: branch.crest_media&.open_page_payload,
             hero_media: branch.hero_media&.public_payload(for_open_corporate: true),
             description: branch.description,
             sort_order: branch.sort_order,

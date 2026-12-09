@@ -111,6 +111,13 @@ export interface AdminSiteSettings {
   hero_now_label: string;
   hero_then_media_id: number | null;
   hero_now_media_id: number | null;
+  hero_mosaic_target_media_id?: number | null;
+  hero_mosaic_target_media?: AdminMosaicMediaRef | null;
+  hero_mosaic_tiles?: AdminHeroMosaicTile[];
+  brands_door_media_id?: number | null;
+  brands_door_media?: AdminMosaicMediaRef | null;
+  team_media_id?: number | null;
+  team_media?: AdminMosaicMediaRef | null;
   responsible_drinking_notice: string;
   current_guam_bridge_copy: string;
   terms_markdown: string;
@@ -122,7 +129,39 @@ export interface AdminSiteSettings {
   updated_at: string;
 }
 
+export interface AdminMosaicMediaRef {
+  id: number;
+  object_key: string;
+  url: string | null;
+  alt_text: string;
+  license_status: MediaLicenseStatus;
+  usage_scope: MediaUsageScope;
+  depicts_alcohol_or_tobacco: boolean;
+  needs_supplier_clearance: boolean;
+  shows_minors?: boolean;
+  serveable_in_current_mode: boolean;
+  mosaic_safe?: boolean;
+  open_page_safe?: boolean;
+}
+
+export interface AdminHeroMosaicTile {
+  id: number;
+  media_asset_id: number;
+  focal_point: string | null;
+  sort_order: number;
+  media_asset: AdminMosaicMediaRef;
+}
+
+export interface AdminHeroMosaicTileInput {
+  media_asset_id: number;
+  focal_point: string | null;
+}
+
 export interface AdminSiteSettingsUpdateInput {
+  hero_mosaic_target_media_id?: number | null;
+  hero_mosaic_tiles?: AdminHeroMosaicTileInput[];
+  brands_door_media_id?: number | null;
+  team_media_id?: number | null;
   age_gate_copy_version?: number;
   hero_eyebrow?: string;
   hero_headline?: string;
@@ -247,8 +286,10 @@ export interface AdminMediaAsset {
   license_status: MediaLicenseStatus;
   depicts_alcohol_or_tobacco: boolean;
   needs_supplier_clearance: boolean;
+  shows_minors?: boolean;
   usage_scope: MediaUsageScope;
   serveable_in_current_mode: boolean;
+  mosaic_safe?: boolean;
   created_at: string;
   updated_at: string;
 }

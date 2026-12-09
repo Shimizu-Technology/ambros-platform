@@ -491,21 +491,21 @@ export function ContactPage({
   }
 
   return (
-    <div className="bg-white" data-testid="contact-page">
+    <div data-testid="contact-page">
       {/* Direction B Header Band */}
-      <section className="bg-[#121212] py-10 text-white sm:py-14">
+      <section className="py-10 text-ink border-b border-line sm:py-14">
         <div className="ambros-wrap space-y-5">
           <div className="max-w-3xl space-y-3">
             <p
               className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
-              style={{ color: "var(--ambros-crimson)" }}
+              style={{ color: "var(--red-ink)" }}
             >
               Contact · 5-Door Routed Inquiry Desk
             </p>
-            <h1 className="ambros-display m-0 text-[clamp(2.25rem,5.2vw,4rem)] font-bold uppercase leading-[0.94] text-white">
-              Contact Ambros Inc<span style={{ color: "var(--ambros-crimson)" }}>.</span>
+            <h1 className="ambros-display m-0 text-[clamp(2.25rem,5.2vw,4rem)] font-bold uppercase leading-[0.94] text-ink">
+              Contact Ambros Inc.
             </h1>
-            <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-[#d5d2cc]">
+            <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-ink-2">
               Choose the right inquiry door and Oceania branch below so your request routes directly
               to the team covering your island.
             </p>
@@ -530,10 +530,10 @@ export function ContactPage({
                     aria-selected={isSelected}
                     data-testid={`door-chip-${door.kind}`}
                     onClick={() => handleDoorSelect(door.kind)}
-                    className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[2px] border px-3.5 py-2 text-[13.5px] font-semibold transition-colors ${
+                    className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[10px] border px-3.5 py-2 text-[13.5px] font-semibold transition-colors ${
                       isSelected
-                        ? "border-[#e22526] bg-[#e22526] text-white"
-                        : "border-white/25 bg-white/5 text-[#e6e4df] hover:border-white/50"
+                        ? "border-red-ink bg-red-ink text-white"
+                        : "border-line bg-mat text-ink hover:border-ink"
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -561,32 +561,28 @@ export function ContactPage({
                   aria-selected={isSelected}
                   data-testid={`door-card-${door.kind}`}
                   onClick={() => handleDoorSelect(door.kind)}
-                  className={`ambros-press flex flex-col items-start gap-2 rounded-[2px] border p-4 text-left transition-colors ${
+                  className={`ambros-press flex flex-col items-start gap-2 rounded-[10px] border p-4 text-left transition-colors ${
                     isSelected
-                      ? "border-[#e22526] bg-white text-[#121212]"
-                      : "border-white/15 bg-white/5 text-white hover:border-white/40"
+                      ? "border-red bg-mat text-ink"
+                      : "border-line bg-mat text-ink hover:border-ink"
                   }`}
                 >
                   <div className="flex w-full items-center justify-between">
                     <span
                       className="ambros-display text-[12px] font-semibold uppercase tracking-[0.16em]"
-                      style={{ color: "var(--ambros-crimson)" }}
+                      style={{ color: "var(--red-ink)" }}
                     >
                       0{idx + 1}
                     </span>
                     <Icon
-                      className={`h-4 w-4 ${isSelected ? "text-[#e22526]" : "text-[#d5d2cc]"}`}
+                      className={`h-4 w-4 ${isSelected ? "text-red-ink" : "text-kraft-ink"}`}
                       aria-hidden="true"
                     />
                   </div>
                   <span className="ambros-display text-[15px] font-bold uppercase leading-tight tracking-[0.04em]">
                     {door.title}
                   </span>
-                  <span
-                    className={`text-[12.5px] leading-snug ${isSelected ? "text-[#5f5c57]" : "text-[#b5b1a8]"}`}
-                  >
-                    {door.teamLabel}
-                  </span>
+                  <span className="text-[12.5px] leading-snug text-ink-2">{door.teamLabel}</span>
                 </button>
               );
             })}
@@ -603,7 +599,7 @@ export function ContactPage({
               {confirmation && (
                 <div
                   data-testid="inquiry-confirmation"
-                  className="rounded-[2px] border-2 border-[#121212] bg-white p-6 sm:p-8 space-y-6"
+                  className="rounded-[10px] border-2 border-ink bg-mat p-6 sm:p-8 space-y-6"
                 >
                   <div className="flex items-start gap-3">
                     <CheckCircle2
@@ -614,7 +610,7 @@ export function ContactPage({
                       <p className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em] text-emerald-800">
                         Inquiry Logged &amp; Routed
                       </p>
-                      <h2 className="ambros-display m-0 text-[clamp(1.7rem,3.5vw,2.4rem)] font-bold uppercase leading-tight text-[#121212]">
+                      <h2 className="ambros-display m-0 text-[clamp(1.7rem,3.5vw,2.4rem)] font-bold uppercase leading-tight text-ink">
                         Reference {confirmation.public_reference}
                       </h2>
                     </div>
@@ -623,40 +619,40 @@ export function ContactPage({
                   {confirmation.preview_mode && (
                     <div
                       data-testid="inquiry-preview-confirmation-notice"
-                      className="rounded-[2px] border-l-4 border-[#e22526] bg-[#f6f5f2] p-4 text-[14.5px] leading-[1.55] text-[#121212]"
+                      className="rounded-[10px] border-l-4 border-red bg-paper-2 p-4 text-[14.5px] leading-[1.55] text-ink"
                     >
                       <p className="m-0 font-semibold">{confirmation.confirmation_message}</p>
                     </div>
                   )}
 
                   {!confirmation.preview_mode && (
-                    <p className="m-0 text-[15.5px] leading-[1.6] text-[#2a2927]">
+                    <p className="m-0 text-[15.5px] leading-[1.6] text-ink">
                       {confirmation.confirmation_message}
                     </p>
                   )}
 
-                  <dl className="m-0 grid grid-cols-1 gap-4 rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-5 sm:grid-cols-3">
+                  <dl className="m-0 grid grid-cols-1 gap-4 rounded-[10px] border border-line bg-paper-2 p-5 sm:grid-cols-3">
                     <div>
-                      <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57]">
+                      <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                         Reference ID
                       </dt>
-                      <dd className="m-0 mt-1 font-mono text-[14px] font-bold text-[#121212]">
+                      <dd className="m-0 mt-1 font-mono text-[14px] font-bold text-ink">
                         {confirmation.public_reference}
                       </dd>
                     </div>
                     <div>
-                      <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57]">
+                      <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                         Routed Team
                       </dt>
-                      <dd className="m-0 mt-1 text-[14.5px] font-semibold text-[#121212]">
+                      <dd className="m-0 mt-1 text-[14.5px] font-semibold text-ink">
                         {confirmation.assigned_team_label ?? activeDoorMeta.teamLabel}
                       </dd>
                     </div>
                     <div>
-                      <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57]">
+                      <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                         Oceania Branch
                       </dt>
-                      <dd className="m-0 mt-1 text-[14.5px] font-semibold text-[#121212]">
+                      <dd className="m-0 mt-1 text-[14.5px] font-semibold text-ink">
                         {confirmation.branch_name ?? selectedBranch.name}
                       </dd>
                     </div>
@@ -688,26 +684,26 @@ export function ContactPage({
                 className={
                   confirmation
                     ? "hidden"
-                    : "rounded-[2px] border border-[#e4e2dd] bg-white p-6 sm:p-8 space-y-6"
+                    : "rounded-[10px] border border-line bg-mat p-6 sm:p-8 space-y-6"
                 }
               >
                 {/* Active Door Summary */}
-                <div className="space-y-1.5 border-b border-[#e4e2dd] pb-5">
+                <div className="space-y-1.5 border-b border-line pb-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p
                       className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
-                      style={{ color: "var(--ambros-crimson)" }}
+                      style={{ color: "var(--red-ink)" }}
                     >
                       Routed To: {activeDoorMeta.teamLabel}
                     </p>
-                    <span className="rounded-[2px] bg-[#f6f5f2] px-2.5 py-1 text-[12px] font-semibold text-[#45433f]">
+                    <span className="rounded-full bg-paper-2 px-2.5 py-1 text-[12px] font-semibold text-ink-2">
                       {selectedBranch.name}
                     </span>
                   </div>
-                  <h2 className="ambros-display m-0 text-[clamp(1.6rem,3vw,2.1rem)] font-bold uppercase leading-tight text-[#121212]">
+                  <h2 className="ambros-display m-0 text-[clamp(1.6rem,3vw,2.1rem)] font-bold uppercase leading-tight text-ink">
                     {activeDoorMeta.title}
                   </h2>
-                  <p className="m-0 text-[15px] leading-[1.55] text-[#5f5c57]">
+                  <p className="m-0 text-[15px] leading-[1.55] text-ink-2">
                     {activeDoorMeta.summary}
                   </p>
                 </div>
@@ -715,9 +711,9 @@ export function ContactPage({
                 {isPreviewBannerVisible && (
                   <div
                     data-testid="contact-preview-banner"
-                    className="flex items-start gap-2.5 rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] px-4 py-3 text-[13.5px] text-[#2a2927]"
+                    className="flex items-start gap-2.5 rounded-[10px] border border-line bg-paper-2 px-4 py-3 text-[13.5px] text-ink"
                   >
-                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#e22526]" aria-hidden="true" />
+                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
                     <p className="m-0">
                       <strong>Preview — Demo Mode:</strong> Test inquiries are stored encrypted and
                       routed to our preview sandbox inbox (not sent to Ambros Inc. Sales or
@@ -730,16 +726,16 @@ export function ContactPage({
                 <div className="space-y-1.5">
                   <label
                     htmlFor={`${formIdPrefix}-branch`}
-                    className="block text-[14px] font-semibold text-[#121212]"
+                    className="block text-[14px] font-semibold text-ink"
                   >
-                    Oceania Branch / Island Desk <span className="text-[#e22526]">*</span>
+                    Oceania Branch / Island Desk <span className="text-red-ink">*</span>
                   </label>
                   <select
                     id={`${formIdPrefix}-branch`}
                     name="branch_slug"
                     value={selectedBranchSlug}
                     onChange={(e) => handleBranchSelect(e.target.value)}
-                    className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3.5 py-2.5 text-[16px] text-[#121212] focus:border-[#121212] focus:outline-none"
+                    className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink focus:border-ink focus:outline-none"
                   >
                     {branchOptions.map((branch) => (
                       <option key={branch.slug} value={branch.slug}>
@@ -753,12 +749,12 @@ export function ContactPage({
                 {activeDoor === "sponsorship" && (
                   <fieldset
                     data-testid="sponsorship-scope-fieldset"
-                    className="space-y-3 rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-4 sm:p-5"
+                    className="space-y-3 rounded-[10px] border border-line bg-paper-2 p-4 sm:p-5"
                   >
-                    <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-[#121212]">
-                      Sponsorship Scope <span className="text-[#e22526]">*</span>
+                    <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
+                      Sponsorship Scope <span className="text-red-ink">*</span>
                     </legend>
-                    <p className="m-0 text-[13.5px] leading-[1.55] text-[#45433f]">
+                    <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
                       Ambros Inc. and our supplier partners focus community sponsorships on
                       island-wide leagues and major community events. Individual team requests are
                       still received and flagged for review by our Marketing &amp; Community desk.
@@ -766,10 +762,10 @@ export function ContactPage({
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label
-                        className={`flex cursor-pointer items-start gap-3 rounded-[2px] border p-3.5 transition-colors ${
+                        className={`flex cursor-pointer items-start gap-3 rounded-[10px] border p-3.5 transition-colors ${
                           draft.sponsorshipScope === "league_or_major_event"
-                            ? "border-[#121212] bg-white"
-                            : "border-[#dfdcd6] bg-white/70"
+                            ? "border-ink bg-mat"
+                            : "border-line bg-mat"
                         }`}
                       >
                         <input
@@ -778,23 +774,23 @@ export function ContactPage({
                           value="league_or_major_event"
                           checked={draft.sponsorshipScope === "league_or_major_event"}
                           onChange={() => updateField("sponsorshipScope", "league_or_major_event")}
-                          className="mt-1 h-4 w-4 accent-[#e22526]"
+                          className="mt-1 h-4 w-4 accent-red-ink"
                         />
                         <span className="space-y-0.5 text-[14px]">
-                          <span className="block font-semibold text-[#121212]">
+                          <span className="block font-semibold text-ink">
                             League or Major Community Event
                           </span>
-                          <span className="block text-[12.5px] text-[#5f5c57]">
+                          <span className="block text-[12.5px] text-ink-2">
                             Island-wide leagues, tournaments, charity drives, or public festivals.
                           </span>
                         </span>
                       </label>
 
                       <label
-                        className={`flex cursor-pointer items-start gap-3 rounded-[2px] border p-3.5 transition-colors ${
+                        className={`flex cursor-pointer items-start gap-3 rounded-[10px] border p-3.5 transition-colors ${
                           draft.sponsorshipScope === "individual_team"
-                            ? "border-[#e22526] bg-white"
-                            : "border-[#dfdcd6] bg-white/70"
+                            ? "border-red bg-mat"
+                            : "border-line bg-mat"
                         }`}
                       >
                         <input
@@ -803,13 +799,13 @@ export function ContactPage({
                           value="individual_team"
                           checked={draft.sponsorshipScope === "individual_team"}
                           onChange={() => updateField("sponsorshipScope", "individual_team")}
-                          className="mt-1 h-4 w-4 accent-[#e22526]"
+                          className="mt-1 h-4 w-4 accent-red-ink"
                         />
                         <span className="space-y-0.5 text-[14px]">
-                          <span className="block font-semibold text-[#121212]">
+                          <span className="block font-semibold text-ink">
                             Individual Team Request
                           </span>
-                          <span className="block text-[12.5px] text-[#5f5c57]">
+                          <span className="block text-[12.5px] text-ink-2">
                             Single-team uniforms, travel, or roster sponsorship (flagged for
                             guideline review).
                           </span>
@@ -821,7 +817,7 @@ export function ContactPage({
                       <div className="space-y-1">
                         <label
                           htmlFor={`${formIdPrefix}-sponsorship-event-name`}
-                          className="block text-[13.5px] font-semibold text-[#121212]"
+                          className="block text-[13.5px] font-semibold text-ink"
                         >
                           Event or League Name (Optional)
                         </label>
@@ -831,13 +827,13 @@ export function ContactPage({
                           value={draft.eventName}
                           onChange={(e) => updateField("eventName", e.target.value)}
                           placeholder="e.g., Island Summer Softball League"
-                          className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3.5 py-2 text-[16px] text-[#121212]"
+                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2 text-[16px] text-ink"
                         />
                       </div>
                       <div className="space-y-1">
                         <label
                           htmlFor={`${formIdPrefix}-sponsorship-event-date`}
-                          className="block text-[13.5px] font-semibold text-[#121212]"
+                          className="block text-[13.5px] font-semibold text-ink"
                         >
                           Target Event Date (Optional)
                         </label>
@@ -846,7 +842,7 @@ export function ContactPage({
                           type="date"
                           value={draft.eventDate}
                           onChange={(e) => updateField("eventDate", e.target.value)}
-                          className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3.5 py-2 text-[16px] text-[#121212]"
+                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2 text-[16px] text-ink"
                         />
                       </div>
                     </div>
@@ -857,9 +853,9 @@ export function ContactPage({
                 {activeDoor === "bulk_event" && (
                   <div
                     data-testid="bulk-event-details-panel"
-                    className="space-y-4 rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-4 sm:p-5"
+                    className="space-y-4 rounded-[10px] border border-line bg-paper-2 p-4 sm:p-5"
                   >
-                    <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-[#121212]">
+                    <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
                       Event &amp; Order Details
                     </p>
 
@@ -867,9 +863,9 @@ export function ContactPage({
                       <div className="space-y-1">
                         <label
                           htmlFor={`${formIdPrefix}-event-date`}
-                          className="block text-[13.5px] font-semibold text-[#121212]"
+                          className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Event Date <span className="text-[#e22526]">*</span>
+                          Event Date <span className="text-red-ink">*</span>
                         </label>
                         <input
                           id={`${formIdPrefix}-event-date`}
@@ -878,12 +874,12 @@ export function ContactPage({
                           value={draft.eventDate}
                           onChange={(e) => updateField("eventDate", e.target.value)}
                           aria-invalid={Boolean(fieldErrors.eventDate)}
-                          className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3 py-2 text-[16px] text-[#121212]"
+                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.eventDate && (
                           <p
                             data-testid="bulk-event-date-error"
-                            className="m-0 text-[13px] font-medium text-[#c31e1f]"
+                            className="m-0 text-[13px] font-medium text-red-ink"
                           >
                             {fieldErrors.eventDate}
                           </p>
@@ -892,9 +888,9 @@ export function ContactPage({
                       <div className="space-y-1">
                         <label
                           htmlFor={`${formIdPrefix}-headcount`}
-                          className="block text-[13.5px] font-semibold text-[#121212]"
+                          className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Estimated Headcount <span className="text-[#e22526]">*</span>
+                          Estimated Headcount <span className="text-red-ink">*</span>
                         </label>
                         <input
                           id={`${formIdPrefix}-headcount`}
@@ -905,12 +901,12 @@ export function ContactPage({
                           onChange={(e) => updateField("estimatedHeadcount", e.target.value)}
                           placeholder="e.g., 150"
                           aria-invalid={Boolean(fieldErrors.estimatedHeadcount)}
-                          className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3 py-2 text-[16px] text-[#121212]"
+                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.estimatedHeadcount && (
                           <p
                             data-testid="bulk-event-headcount-error"
-                            className="m-0 text-[13px] font-medium text-[#c31e1f]"
+                            className="m-0 text-[13px] font-medium text-red-ink"
                           >
                             {fieldErrors.estimatedHeadcount}
                           </p>
@@ -919,7 +915,7 @@ export function ContactPage({
                       <div className="space-y-1">
                         <label
                           htmlFor={`${formIdPrefix}-cases`}
-                          className="block text-[13.5px] font-semibold text-[#121212]"
+                          className="block text-[13.5px] font-semibold text-ink"
                         >
                           Estimated Cases
                         </label>
@@ -931,10 +927,10 @@ export function ContactPage({
                           onChange={(e) => updateField("estimatedCases", e.target.value)}
                           placeholder="e.g., 25"
                           aria-invalid={Boolean(fieldErrors.estimatedCases)}
-                          className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3 py-2 text-[16px] text-[#121212]"
+                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.estimatedCases && (
-                          <p className="m-0 text-[13px] font-medium text-[#c31e1f]">
+                          <p className="m-0 text-[13px] font-medium text-red-ink">
                             {fieldErrors.estimatedCases}
                           </p>
                         )}
@@ -942,8 +938,8 @@ export function ContactPage({
                     </div>
 
                     {/* Required 21+ Attestation Checkbox */}
-                    <div className="space-y-1.5 rounded-[2px] border border-[#121212]/20 bg-white p-3.5">
-                      <label className="flex cursor-pointer items-start gap-3 text-[14px] leading-snug text-[#121212]">
+                    <div className="space-y-1.5 rounded-[10px] border border-ink/20 bg-mat p-3.5">
+                      <label className="flex cursor-pointer items-start gap-3 text-[14px] leading-snug text-ink">
                         <input
                           type="checkbox"
                           name="attested_21_plus"
@@ -958,7 +954,7 @@ export function ContactPage({
                             });
                           }}
                           aria-invalid={Boolean(fieldErrors.attested_21_plus)}
-                          className="mt-0.5 h-5 w-5 shrink-0 accent-[#e22526]"
+                          className="mt-0.5 h-5 w-5 shrink-0 accent-red-ink"
                         />
                         <span>
                           <strong>21+ Age Attestation (Required):</strong> I confirm that I am 21
@@ -970,7 +966,7 @@ export function ContactPage({
                         <p
                           role="alert"
                           data-testid="bulk-event-21-plus-error"
-                          className="m-0 pl-8 text-[13px] font-semibold text-[#c31e1f]"
+                          className="m-0 pl-8 text-[13px] font-semibold text-red-ink"
                         >
                           {fieldErrors.attested_21_plus}
                         </p>
@@ -984,7 +980,7 @@ export function ContactPage({
                   <div className="space-y-1.5">
                     <label
                       htmlFor={`${formIdPrefix}-business-type`}
-                      className="block text-[14px] font-semibold text-[#121212]"
+                      className="block text-[14px] font-semibold text-ink"
                     >
                       Business Type (Optional)
                     </label>
@@ -994,7 +990,7 @@ export function ContactPage({
                       value={draft.businessType}
                       onChange={(e) => updateField("businessType", e.target.value)}
                       placeholder="e.g., Restaurant, Retail Store, Hotel, Bar, Grocery"
-                      className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3.5 py-2.5 text-[16px] text-[#121212]"
+                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                   </div>
                 )}
@@ -1005,7 +1001,7 @@ export function ContactPage({
                     <div className="space-y-1.5">
                       <label
                         htmlFor={`${formIdPrefix}-brand-portfolio`}
-                        className="block text-[14px] font-semibold text-[#121212]"
+                        className="block text-[14px] font-semibold text-ink"
                       >
                         Brand / Product Portfolio (Optional)
                       </label>
@@ -1015,13 +1011,13 @@ export function ContactPage({
                         value={draft.brandPortfolio}
                         onChange={(e) => updateField("brandPortfolio", e.target.value)}
                         placeholder="e.g., Non-Alcoholic Beverages, Spirits, Household"
-                        className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3.5 py-2.5 text-[16px] text-[#121212]"
+                        className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                       />
                     </div>
                     <div className="space-y-1.5">
                       <label
                         htmlFor={`${formIdPrefix}-territory-interest`}
-                        className="block text-[14px] font-semibold text-[#121212]"
+                        className="block text-[14px] font-semibold text-ink"
                       >
                         Target Territories (Optional)
                       </label>
@@ -1031,7 +1027,7 @@ export function ContactPage({
                         value={draft.territoryInterest}
                         onChange={(e) => updateField("territoryInterest", e.target.value)}
                         placeholder="e.g., Guam, CNMI, Palau, American Samoa, FSM"
-                        className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3.5 py-2.5 text-[16px] text-[#121212]"
+                        className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                       />
                     </div>
                   </div>
@@ -1042,9 +1038,9 @@ export function ContactPage({
                   <div className="space-y-1.5">
                     <label
                       htmlFor={`${formIdPrefix}-name`}
-                      className="block text-[14px] font-semibold text-[#121212]"
+                      className="block text-[14px] font-semibold text-ink"
                     >
-                      Your Name <span className="text-[#e22526]">*</span>
+                      Your Name <span className="text-red-ink">*</span>
                     </label>
                     <input
                       id={`${formIdPrefix}-name`}
@@ -1055,10 +1051,10 @@ export function ContactPage({
                       value={draft.contactName}
                       onChange={(e) => updateField("contactName", e.target.value)}
                       aria-invalid={Boolean(fieldErrors.contactName)}
-                      className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3.5 py-2.5 text-[16px] text-[#121212]"
+                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                     {fieldErrors.contactName && (
-                      <p className="m-0 text-[13px] font-medium text-[#c31e1f]">
+                      <p className="m-0 text-[13px] font-medium text-red-ink">
                         {fieldErrors.contactName}
                       </p>
                     )}
@@ -1067,9 +1063,9 @@ export function ContactPage({
                   <div className="space-y-1.5">
                     <label
                       htmlFor={`${formIdPrefix}-email`}
-                      className="block text-[14px] font-semibold text-[#121212]"
+                      className="block text-[14px] font-semibold text-ink"
                     >
-                      Email Address <span className="text-[#e22526]">*</span>
+                      Email Address <span className="text-red-ink">*</span>
                     </label>
                     <input
                       id={`${formIdPrefix}-email`}
@@ -1080,10 +1076,10 @@ export function ContactPage({
                       value={draft.contactEmail}
                       onChange={(e) => updateField("contactEmail", e.target.value)}
                       aria-invalid={Boolean(fieldErrors.contactEmail)}
-                      className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3.5 py-2.5 text-[16px] text-[#121212]"
+                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                     {fieldErrors.contactEmail && (
-                      <p className="m-0 text-[13px] font-medium text-[#c31e1f]">
+                      <p className="m-0 text-[13px] font-medium text-red-ink">
                         {fieldErrors.contactEmail}
                       </p>
                     )}
@@ -1092,7 +1088,7 @@ export function ContactPage({
                   <div className="space-y-1.5">
                     <label
                       htmlFor={`${formIdPrefix}-phone`}
-                      className="block text-[14px] font-semibold text-[#121212]"
+                      className="block text-[14px] font-semibold text-ink"
                     >
                       Phone Number (Optional)
                     </label>
@@ -1103,14 +1099,14 @@ export function ContactPage({
                       autoComplete="tel"
                       value={draft.contactPhone}
                       onChange={(e) => updateField("contactPhone", e.target.value)}
-                      className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3.5 py-2.5 text-[16px] text-[#121212]"
+                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                   </div>
 
                   <div className="space-y-1.5">
                     <label
                       htmlFor={`${formIdPrefix}-org`}
-                      className="block text-[14px] font-semibold text-[#121212]"
+                      className="block text-[14px] font-semibold text-ink"
                     >
                       Business or Organization (Optional)
                     </label>
@@ -1121,7 +1117,7 @@ export function ContactPage({
                       autoComplete="organization"
                       value={draft.organizationName}
                       onChange={(e) => updateField("organizationName", e.target.value)}
-                      className="block w-full min-h-11 rounded-[2px] border border-[#cfccc6] bg-white px-3.5 py-2.5 text-[16px] text-[#121212]"
+                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                   </div>
                 </div>
@@ -1130,9 +1126,9 @@ export function ContactPage({
                 <div className="space-y-1.5">
                   <label
                     htmlFor={`${formIdPrefix}-message`}
-                    className="block text-[14px] font-semibold text-[#121212]"
+                    className="block text-[14px] font-semibold text-ink"
                   >
-                    How Can We Help? <span className="text-[#e22526]">*</span>
+                    How Can We Help? <span className="text-red-ink">*</span>
                   </label>
                   <textarea
                     id={`${formIdPrefix}-message`}
@@ -1143,10 +1139,10 @@ export function ContactPage({
                     onChange={(e) => updateField("message", e.target.value)}
                     placeholder={activeDoorMeta.messagePlaceholder}
                     aria-invalid={Boolean(fieldErrors.message)}
-                    className="block w-full rounded-[2px] border border-[#cfccc6] bg-white px-3.5 py-2.5 text-[16px] leading-[1.55] text-[#121212]"
+                    className="block w-full rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] leading-[1.55] text-ink"
                   />
                   {fieldErrors.message && (
-                    <p className="m-0 text-[13px] font-medium text-[#c31e1f]">
+                    <p className="m-0 text-[13px] font-medium text-red-ink">
                       {fieldErrors.message}
                     </p>
                   )}
@@ -1155,13 +1151,13 @@ export function ContactPage({
                 {/* Turnstile Container */}
                 <div
                   data-testid="turnstile-container"
-                  className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] px-4 py-3"
+                  className="rounded-[10px] border border-line bg-paper-2 px-4 py-3"
                 >
                   {turnstileSiteKey ? (
                     <div ref={turnstileRef} />
                   ) : (
-                    <p className="m-0 flex items-center gap-2 text-[13px] text-[#5f5c57]">
-                      <ShieldCheck className="h-4 w-4 shrink-0 text-[#121212]" aria-hidden="true" />
+                    <p className="m-0 flex items-center gap-2 text-[13px] text-ink-2">
+                      <ShieldCheck className="h-4 w-4 shrink-0 text-ink" aria-hidden="true" />
                       <span>
                         Protected inquiry desk. Contact details are encrypted at rest and routed
                         only to authorized staff for {selectedBranch.name}.
@@ -1182,7 +1178,7 @@ export function ContactPage({
                   </button>
                   <Link
                     to="/privacy"
-                    className="text-[13.5px] font-medium text-[#5f5c57] underline underline-offset-2 hover:text-[#121212]"
+                    className="text-[13.5px] font-medium text-ink-2 underline underline-offset-2 hover:text-ink"
                   >
                     Privacy Policy
                   </Link>
@@ -1194,7 +1190,7 @@ export function ContactPage({
                     <div
                       role="alert"
                       data-testid="inquiry-form-error"
-                      className="flex items-start gap-2 rounded-[2px] border border-[#e22526]/40 bg-[#fdf2f2] px-3.5 py-2.5 text-[14px] font-medium text-[#991b1b]"
+                      className="flex items-start gap-2 rounded-[10px] border border-red/40 bg-red/10 px-3.5 py-2.5 text-[14px] font-medium text-red-ink"
                     >
                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>{formBannerError}</span>
@@ -1206,15 +1202,15 @@ export function ContactPage({
 
             {/* Sidebar: Island Desk Directory & Routing Guide */}
             <aside className="lg:col-span-4 space-y-6">
-              <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 space-y-4">
+              <div className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-4">
                 <p
                   className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
-                  style={{ color: "var(--ambros-crimson)" }}
+                  style={{ color: "var(--red-ink)" }}
                 >
                   <Globe className="h-4 w-4" aria-hidden="true" />
                   <span>Oceania Island Hubs</span>
                 </p>
-                <p className="m-0 text-[14.5px] leading-[1.55] text-[#45433f]">
+                <p className="m-0 text-[14.5px] leading-[1.55] text-ink-2">
                   Need local warehouse hours, delivery cutoffs, or holiday alerts before sending a
                   message? Visit your island hub directly.
                 </p>
@@ -1223,21 +1219,21 @@ export function ContactPage({
                     <li key={hub.slug}>
                       <Link
                         to={`/oceania/${hub.slug}`}
-                        className="flex items-center justify-between rounded-[2px] border border-[#e4e2dd] bg-white px-3.5 py-2.5 text-[14.5px] font-semibold text-[#121212] no-underline hover:border-[#121212]"
+                        className="flex items-center justify-between rounded-[10px] border border-line bg-mat px-3.5 py-2.5 text-[14.5px] font-semibold text-ink no-underline hover:border-ink"
                       >
                         <span>{hub.label}</span>
-                        <ArrowRight className="h-4 w-4 text-[#e22526]" aria-hidden="true" />
+                        <ArrowRight className="h-4 w-4 text-red-ink" aria-hidden="true" />
                       </Link>
                     </li>
                   ))}
                 </ul>
               </div>
 
-              <div className="rounded-[2px] border border-[#e4e2dd] bg-white p-6 space-y-3">
-                <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-[#121212]">
+              <div className="rounded-[10px] border border-line bg-mat p-6 space-y-3">
+                <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
                   Looking for Careers?
                 </p>
-                <p className="m-0 text-[14px] leading-[1.55] text-[#5f5c57]">
+                <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
                   Employment applications are handled separately through our private HR Careers
                   portal so applicant details stay protected.
                 </p>

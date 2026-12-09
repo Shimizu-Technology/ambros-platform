@@ -4,9 +4,9 @@ class SiteSetting < ApplicationRecord
   DEFAULT_ATTRIBUTES = {
     singleton_guard: true,
     age_gate_copy_version: 1,
-    hero_eyebrow: "Est. 1949 · Guam · Saipan · Palau · American Samoa",
-    hero_headline: "500 cases in 1949. All of Oceania today.",
-    hero_subheadline: "Ambros Inc. is Guam's family-owned, veteran-owned wholesale distributor: 97 beverage, household and industrial brands, delivered across four island markets.",
+    hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
+    hero_headline: "Generations serving Micronesia.",
+    hero_subheadline: "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949.",
     hero_then_label: "Tamuning · 1960s",
     hero_now_label: "Harmon · Today",
     responsible_drinking_notice: "21+ · Enjoy responsibly",
@@ -39,6 +39,18 @@ class SiteSetting < ApplicationRecord
 
   belongs_to :hero_then_media, class_name: "MediaAsset", optional: true
   belongs_to :hero_now_media, class_name: "MediaAsset", optional: true
+  # Homepage-owned open-page photo slots. Each must pass MediaAsset#open_page_safe? on write
+  # (422 / seed error) and is re-checked on every public read.
+  OPEN_PAGE_MEDIA_SLOTS = {
+    hero_mosaic_target_media: "the homepage hero photo",
+    brands_door_media: "the homepage brands door photo",
+    team_media: "the homepage team photo"
+  }.freeze
+  MEDIA_INCLUDES = [ :hero_then_media, :hero_now_media, *OPEN_PAGE_MEDIA_SLOTS.keys ].freeze
+
+  OPEN_PAGE_MEDIA_SLOTS.each_key do |slot|
+    belongs_to slot, class_name: "MediaAsset", optional: true
+  end
 
   validates :singleton_guard, inclusion: { in: [ true ] }
   validates :age_gate_copy_version,
@@ -58,21 +70,69 @@ class SiteSetting < ApplicationRecord
             presence: true
 
   validate :validate_hero_media_compliance
+  validate :validate_open_page_media_slots
 
   def self.current
-    includes(:hero_then_media, :hero_now_media).first || ensure_defaults!
+    includes(*MEDIA_INCLUDES).first || ensure_defaults!
   end
 
   def self.ensure_defaults!
-    existing = includes(:hero_then_media, :hero_now_media).first
+    existing = includes(*MEDIA_INCLUDES).first
     return existing if existing
 
     create!(DEFAULT_ATTRIBUTES)
   rescue ActiveRecord::RecordNotUnique
-    includes(:hero_then_media, :hero_now_media).first!
+    includes(*MEDIA_INCLUDES).first!
+  end
+
+  # Public mosaic payload. Every tile and the target photo are re-checked against the
+  # MediaAsset mosaic invariant at read time, so a photo flagged after it was added
+  # (alcohol/tobacco, supplier clearance, minors, or a non-open scope) drops out immediately.
+  # `target: null` means "no photo": the homepage then renders the empty hero frame. It
+  # never falls back to a built-in photo, so a flagged target cannot come back.
+  def public_hero_mosaic(mode: PlatformMode.current)
+    tiles = HeroMosaicTile.public_tiles(mode: mode).filter_map do |tile|
+      payload = tile.media_asset.open_page_payload(mode: mode)
+      next if payload.nil?
+
+      payload.slice(:id, :object_key, :url, :alt_text).merge(focal_point: tile.focal_point)
+    end
+
+    { target: public_open_page_media(:hero_mosaic_target_media, mode: mode), tiles: tiles }
+  end
+
+  def public_open_page_media(slot, mode: PlatformMode.current)
+    raise ArgumentError, "unknown open-page slot #{slot}" unless OPEN_PAGE_MEDIA_SLOTS.key?(slot)
+
+    public_send(slot)&.open_page_payload(mode: mode)
   end
 
   private
+
+  def validate_open_page_media_slots
+    OPEN_PAGE_MEDIA_SLOTS.each do |slot, label|
+      next if public_send("#{slot}_id").nil?
+
+      asset = public_send(slot)
+      if asset.nil?
+        errors.add(slot, "must reference an existing media asset")
+        next
+      end
+      # Only re-check a slot that is being changed, so an unrelated save never fails because
+      # an already-attached photo was flagged later (the read-time filter hides it instead).
+      next unless new_record? || will_save_change_to_attribute?("#{slot}_id")
+
+      asset.open_page_refusal_reasons.each do |reason|
+        errors.add(slot, "#{reason} on #{label} (open homepage)")
+      end
+      unless asset.serveable_in_current_mode?
+        errors.add(
+          slot,
+          "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
+        )
+      end
+    end
+  end
 
   def validate_hero_media_compliance
     validate_open_hero_slot(:hero_then_media, hero_then_media_id, hero_then_media)

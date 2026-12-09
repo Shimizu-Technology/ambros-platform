@@ -355,6 +355,156 @@ RSpec.describe CmsSeedBundleLoader do
     expect(clearance_asset.depicts_alcohol_or_tobacco).to be(true)
   end
 
+  describe "hero mosaic (open-safe invariant)" do
+    def mosaic_media(key, **flags)
+      {
+        "object_key" => "seed/mosaic/#{key}.jpg",
+        "public_url" => "https://media.shimizu-technology.com/seed/mosaic/#{key}.jpg",
+        "alt_text" => "Synthetic #{key}",
+        "license_status" => "licensed",
+        "usage_scope" => "archival_corporate"
+      }.merge(flags.transform_keys(&:to_s))
+    end
+
+    def mosaic_bundle(extra_media)
+      {
+        "media_assets" => [ mosaic_media("harmon", usage_scope: "open_corporate"), mosaic_media("founder"), extra_media ].compact,
+        "site_settings" => {
+          "hero_mosaic_target_media_object_key" => "seed/mosaic/harmon.jpg",
+          "hero_mosaic_tiles" => [
+            { "media_object_key" => "seed/mosaic/founder.jpg", "focal_point" => "50% 30%" },
+            *(extra_media ? [ { "media_object_key" => extra_media["object_key"] } ] : [])
+          ]
+        }
+      }
+    end
+
+    it "loads an ordered mosaic, the target photo and shows_minors" do
+      result = described_class.load!(bundle_data: mosaic_bundle(mosaic_media("racks", shows_minors: false)))
+
+      expect(result[:counts]["hero_mosaic_tiles"]).to eq(2)
+      expect(HeroMosaicTile.ordered.map { |t| t.media_asset.object_key }).to eq(
+        [ "seed/mosaic/founder.jpg", "seed/mosaic/racks.jpg" ]
+      )
+      expect(HeroMosaicTile.ordered.first.focal_point).to eq("50% 30%")
+      expect(SiteSetting.current.hero_mosaic_target_media.object_key).to eq("seed/mosaic/harmon.jpg")
+    end
+
+    {
+      "depicts_alcohol_or_tobacco" => { depicts_alcohol_or_tobacco: true },
+      "needs_supplier_clearance" => { needs_supplier_clearance: true },
+      "shows_minors" => { shows_minors: true },
+      "usage_scope gated_alcohol" => { usage_scope: "gated_alcohol" },
+      "usage_scope current_guam" => { usage_scope: "current_guam" }
+    }.each do |label, flags|
+      it "errors and rolls back the whole load when a tile is #{label}" do
+        expect do
+          described_class.load!(bundle_data: mosaic_bundle(mosaic_media("unsafe", **flags)))
+        end.to raise_error(ActiveRecord::RecordInvalid, /open homepage/)
+
+        expect(HeroMosaicTile.count).to eq(0)
+        expect(MediaAsset.where(object_key: "seed/mosaic/unsafe.jpg")).to be_empty
+      end
+
+      it "errors when the target photo is #{label}" do
+        bundle = mosaic_bundle(nil)
+        bundle["media_assets"] << mosaic_media("unsafe-target", **flags)
+        bundle["site_settings"]["hero_mosaic_target_media_object_key"] = "seed/mosaic/unsafe-target.jpg"
+
+        expect do
+          described_class.load!(bundle_data: bundle)
+        end.to raise_error(ActiveRecord::RecordInvalid, /open homepage/)
+      end
+    end
+  end
+
+  describe "hero mosaic tile ceiling (same as the admin API)" do
+    def ceiling_bundle(count)
+      media = Array.new(count) do |i|
+        {
+          "object_key" => "seed/ceiling/photo-#{i}.jpg",
+          "public_url" => "https://media.shimizu-technology.com/seed/ceiling/photo-#{i}.jpg",
+          "alt_text" => "Synthetic ceiling photo #{i}",
+          "license_status" => "licensed",
+          "usage_scope" => "archival_corporate"
+        }
+      end
+      {
+        "media_assets" => media,
+        "site_settings" => {
+          "hero_mosaic_tiles" => media.map { |m| { "media_object_key" => m["object_key"] } }
+        }
+      }
+    end
+
+    it "loads exactly #{HeroMosaicTile::MAX_TILES} tiles" do
+      result = described_class.load!(bundle_data: ceiling_bundle(HeroMosaicTile::MAX_TILES))
+      expect(result[:counts]["hero_mosaic_tiles"]).to eq(HeroMosaicTile::MAX_TILES)
+    end
+
+    it "refuses #{HeroMosaicTile::MAX_TILES + 1} tiles before deleting the saved list" do
+      described_class.load!(bundle_data: ceiling_bundle(2))
+      expect do
+        described_class.load!(bundle_data: ceiling_bundle(HeroMosaicTile::MAX_TILES + 1))
+      end.to raise_error(described_class::InvalidBundleError, /cannot exceed/)
+      expect(HeroMosaicTile.count).to eq(2)
+    end
+  end
+
+  describe "homepage open-page slots" do
+    it "loads the brands door and team photos and refuses an unsafe one" do
+      safe = {
+        "object_key" => "seed/slots/racks.jpg",
+        "public_url" => "https://media.shimizu-technology.com/seed/slots/racks.jpg",
+        "alt_text" => "Synthetic racks",
+        "license_status" => "licensed",
+        "usage_scope" => "open_corporate"
+      }
+      described_class.load!(bundle_data: {
+        "media_assets" => [ safe ],
+        "site_settings" => { "brands_door_media_object_key" => safe["object_key"], "team_media_object_key" => safe["object_key"] }
+      })
+      expect(SiteSetting.current.brands_door_media.object_key).to eq(safe["object_key"])
+      expect(SiteSetting.current.team_media.object_key).to eq(safe["object_key"])
+
+      unsafe = safe.merge("object_key" => "seed/slots/kids.jpg", "public_url" => "https://media.shimizu-technology.com/seed/slots/kids.jpg", "shows_minors" => true)
+      expect do
+        described_class.load!(bundle_data: {
+          "media_assets" => [ unsafe ],
+          "site_settings" => { "team_media_object_key" => unsafe["object_key"] }
+        })
+      end.to raise_error(ActiveRecord::RecordInvalid, /cannot show minors/)
+      expect(SiteSetting.current.team_media.object_key).to eq(safe["object_key"])
+    end
+  end
+
+  describe "company crests" do
+    it "refuses a crest that breaks the open-page rule" do
+      crest = {
+        "object_key" => "seed/crests/kids-crest.png",
+        "public_url" => "https://media.shimizu-technology.com/seed/crests/kids-crest.png",
+        "alt_text" => "Synthetic crest",
+        "license_status" => "licensed",
+        "usage_scope" => "open_corporate",
+        "needs_supplier_clearance" => true
+      }
+      expect do
+        described_class.load!(bundle_data: {
+          "media_assets" => [ crest ],
+          "branches" => [
+            {
+              "slug" => "american-samoa-sopac",
+              "name" => "SoPac Inc. · American Samoa",
+              "territory_code" => "AS",
+              "timezone" => "Pacific/Pago_Pago",
+              "crest_media_object_key" => crest["object_key"]
+            }
+          ]
+        })
+      end.to raise_error(ActiveRecord::RecordInvalid, /company crest/)
+    end
+  end
+
   describe "production safety guard" do
     it "hard-refuses is_sample=true items when PLATFORM_MODE=production" do
       sample_bundle = valid_bundle.deep_dup

@@ -8,6 +8,7 @@ module Api
         def index
           assets = MediaAsset.order(created_at: :desc, id: :desc)
           assets = assets.open_corporate_eligible if params[:eligible_for].to_s == "open_corporate"
+          assets = assets.open_page_safe if %w[mosaic open_page].include?(params[:eligible_for].to_s)
           render json: {
             media_assets: assets.map { |asset| serialize_media_asset(asset) }
           }
@@ -28,7 +29,8 @@ module Api
                 license_status: asset.license_status,
                 usage_scope: asset.usage_scope,
                 depicts_alcohol_or_tobacco: asset.depicts_alcohol_or_tobacco,
-                needs_supplier_clearance: asset.needs_supplier_clearance
+                needs_supplier_clearance: asset.needs_supplier_clearance,
+                shows_minors: asset.shows_minors
               },
               request_id: request.request_id
             )
@@ -61,7 +63,8 @@ module Api
                 license_status: @media_asset.license_status,
                 usage_scope: @media_asset.usage_scope,
                 depicts_alcohol_or_tobacco: @media_asset.depicts_alcohol_or_tobacco,
-                needs_supplier_clearance: @media_asset.needs_supplier_clearance
+                needs_supplier_clearance: @media_asset.needs_supplier_clearance,
+                shows_minors: @media_asset.shows_minors
               },
               request_id: request.request_id
             )
@@ -110,6 +113,7 @@ module Api
             :license_status,
             :depicts_alcohol_or_tobacco,
             :needs_supplier_clearance,
+            :shows_minors,
             :usage_scope
           )
         end
@@ -124,8 +128,11 @@ module Api
             license_status: asset.license_status,
             depicts_alcohol_or_tobacco: asset.depicts_alcohol_or_tobacco,
             needs_supplier_clearance: asset.needs_supplier_clearance,
+            shows_minors: asset.shows_minors,
             usage_scope: asset.usage_scope,
             serveable_in_current_mode: asset.serveable_in_current_mode?,
+            mosaic_safe: asset.open_page_safe?,
+            open_page_safe: asset.open_page_safe?,
             created_at: asset.created_at.iso8601,
             updated_at: asset.updated_at.iso8601
           }

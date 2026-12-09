@@ -1,11 +1,27 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronLeft, ChevronRight, MapPin, RefreshCw } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import { RefreshCw } from "lucide-react";
 import { AMBROS_PALETTE } from "@ambros/ui-tokens";
 import {
   fetchPublicHistoryMilestones,
   type PublicHistoryMilestone,
 } from "../lib/historyMilestones";
-import { ArchivalMediaFrame, AwardPlaque, ImpactPlate } from "./ArchivalMediaFrame";
+import {
+  COMPANY_KEYS,
+  COMPANY_NAMES,
+  companyForMilestone,
+  crestMapFromBranches,
+  type CompanyCrestMap,
+  type CompanyKey,
+} from "../lib/companies";
+import { fetchPublicBranches } from "../lib/oceania";
+import { AmbrosCrestMark } from "./BrandMarks";
 import { GuamVillageRouteMap } from "./GuamVillageRouteMap";
 
 interface HeritageRoadTimelineProps {
@@ -17,6 +33,12 @@ interface HeritageRoadTimelineProps {
   headingLevel?: "h2" | "h3";
   eyebrow?: string;
   heading?: string;
+  lede?: string;
+  /**
+   * Company crests from `/api/v1/public/branches` (open-page rule on the server). When
+   * omitted, the road fetches the branches itself.
+   */
+  crestMedia?: CompanyCrestMap;
 }
 
 function detectReducedMotion(): boolean {
@@ -28,14 +50,17 @@ function detectReducedMotion(): boolean {
 
 function shortenStopLabel(stopLocation: string): string {
   return stopLocation
-    .replace("Harmon, Guam & Pago Pago, AS", "Harmon & Pago Pago")
-    .replace("Ypao Road, Tamuning", "Ypao Rd · Tamuning")
-    .replace("Malakal, Koror, Palau", "Koror, Palau")
-    .replace("Guam Schools & Villages", "Guam Schools")
+    .replace("Harmon, Guam & Pago Pago, AS", "Harmon · Am. Samoa")
+    .replace("Ypao Road, Tamuning", "Tamuning")
+    .replace("Malakal, Koror, Palau", "Palau")
+    .replace("Guam Schools & Villages", "Guam schools")
     .replace("Guam & Chuuk (FSM)", "Guam & Micronesia")
-    .replace("All Four Island Hubs", "All Four Hubs")
+    .replace("All Four Island Hubs", "Four companies")
     .replace(", Guam", "");
 }
+
+const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+const ROAD_EASE = "cubic-bezier(0.65, 0, 0.35, 1)";
 
 /**
  * Custom illustrated Ambros Inc. cab-over-engine (COE) commercial box truck SVG.
@@ -45,15 +70,26 @@ function shortenStopLabel(stopLocation: string): string {
 export function AmbrosDeliveryTruckSvg({
   className = "h-[48px] w-[120px] sm:h-[67px] sm:w-[168px]",
   wheelRotationDeg = 0,
+  wheelTransition,
   prefersReduced = false,
+  crest = "ambros",
+  crestMedia = {},
 }: {
   className?: string;
   wheelRotationDeg?: number;
+  wheelTransition?: string;
   prefersReduced?: boolean;
+  crest?: CompanyKey;
+  crestMedia?: CompanyCrestMap;
 }) {
+  // A company without a served crest keeps the Ambros emblem (the truck is Ambros livery).
+  const shownCrest: CompanyKey = crest !== "ambros" && crestMedia[crest]?.url ? crest : "ambros";
+  const crestTransition = prefersReduced ? "none" : "opacity 240ms ease-out";
   const wheelStyle = {
     transform: `rotate(${prefersReduced ? 0 : wheelRotationDeg}deg)`,
-    transition: prefersReduced ? "none" : "transform 480ms cubic-bezier(0.65, 0, 0.35, 1)",
+    transition: prefersReduced
+      ? "none"
+      : (wheelTransition ?? "transform 480ms cubic-bezier(0.65, 0, 0.35, 1)"),
   };
 
   return (
@@ -87,21 +123,45 @@ export function AmbrosDeliveryTruckSvg({
       <rect x="12" y="13" width="4" height="2" rx="0.5" fill="#F5A524" />
       <rect x="154" y="13" width="4" height="2" rx="0.5" fill="#F5A524" />
 
-      {/* Geometric Ambros Slingstone Crest & Wordmark (Strictly Corporate, Zero Alcohol Marks) */}
-      <g transform="translate(34 32)">
-        <path d="M0-14L13 0 0 14-13 0Z" fill={AMBROS_PALETTE.black} />
-        <path d="M0-14L13 0 0 14Z" fill={AMBROS_PALETTE.crimson} />
-        <rect
-          x="-15"
-          y="-3.6"
-          width="30"
-          height="7.2"
-          rx="1"
-          fill={AMBROS_PALETTE.white}
-          stroke={AMBROS_PALETTE.black}
-          strokeWidth="1.2"
-        />
+      {/* Company crest on the side panel (strictly company livery, zero beverage marks).
+          It follows the road: Ambros on Guam, MarPac in Saipan, Shimbros in Palau, SoPac in
+          American Samoa, crossfading (opacity only) when the truck arrives. */}
+      <g
+        data-truck-crest="ambros"
+        style={{ opacity: shownCrest === "ambros" ? 1 : 0, transition: crestTransition }}
+      >
+        <g transform="translate(34 32)">
+          <path d="M0-14L13 0 0 14-13 0Z" fill={AMBROS_PALETTE.black} />
+          <path d="M0-14L13 0 0 14Z" fill={AMBROS_PALETTE.crimson} />
+          <rect
+            x="-15"
+            y="-3.6"
+            width="30"
+            height="7.2"
+            rx="1"
+            fill={AMBROS_PALETTE.white}
+            stroke={AMBROS_PALETTE.black}
+            strokeWidth="1.2"
+          />
+        </g>
       </g>
+      {COMPANY_KEYS.filter((key) => key !== "ambros").map((key) => {
+        const href = crestMedia[key]?.url;
+        if (!href) return null;
+        return (
+          <image
+            key={key}
+            data-truck-crest={key}
+            href={href}
+            x={19}
+            y={17}
+            width={30}
+            height={30}
+            preserveAspectRatio="xMidYMid meet"
+            style={{ opacity: shownCrest === key ? 1 : 0, transition: crestTransition }}
+          />
+        );
+      })}
       <text
         x="54"
         y="39"
@@ -184,59 +244,118 @@ export function AmbrosDeliveryTruckSvg({
   );
 }
 
-function renderMilestoneMedia(milestone: PublicHistoryMilestone) {
+/** Big-number plates for stops without a photo (ported from the v4 mockup card plates). */
+function plateFor(milestone: PublicHistoryMilestone): {
+  kicker: string;
+  big: string;
+  small: string;
+} {
   const key = `${milestone.era_slug} ${milestone.media?.object_key ?? ""}`.toLowerCase();
-
-  // 1949 founding stop renders a crisp typographic plate so Ambrosio's portrait isn't duplicated right below Founder section
-  if (key.includes("1949-guam-founding")) {
-    return (
-      <ImpactPlate
-        metric="500 CASES"
-        label="First shipment · East Hagåtña tin shack"
-        eyebrow="August 30, 1949 · Founding Milestone"
-        aspectClassName="aspect-[16/10]"
-      />
-    );
+  if (key.includes("1949")) {
+    return {
+      kicker: "August 30, 1949",
+      big: "500",
+      small: "cases in the first shipment, sold out in two days",
+    };
   }
-
-  // Render crisp typographic AwardPlaque for the 1984 Export Wholesaler award instead of cropped PNG
   if (key.includes("1984-export") || key.includes("award-1984")) {
-    return (
-      <AwardPlaque
-        year="1984"
-        organization="Anheuser-Busch International"
-        title="Export Wholesaler of the Year"
-        compact
-      />
-    );
+    return { kicker: "1984 · Anigua", big: "1984", small: "Export Wholesaler of the Year" };
   }
-
-  // Render crisp typographic AwardPlaque for the 1998 Guam Business Hall of Fame (replaces source cert typo)
   if (key.includes("1998-hall-of-fame") || key.includes("gcoc-cert")) {
-    return (
-      <AwardPlaque
-        year="1998"
-        organization="Guam Chamber of Commerce · May 9, 1998"
-        title="Business Hall of Fame Laureate · Ambrosio T. Shimizu"
-        compact
-      />
-    );
+    return { kicker: "May 9, 1998", big: "1998", small: "Guam Business Hall of Fame" };
   }
-
-  if (milestone.media?.url) {
-    return (
-      <ArchivalMediaFrame
-        url={milestone.media.url}
-        alt={milestone.media.alt_text}
-        objectKey={milestone.media.object_key}
-        aspectClassName="aspect-[16/10]"
-      />
-    );
+  if (key.includes("mawar") || key.includes("2023")) {
+    return {
+      kicker: "2023 · Guam",
+      big: "100,000+",
+      small: "cans of drinking water delivered after Typhoon Mawar",
+    };
   }
-
-  return null;
+  return {
+    kicker: milestone.stop_location,
+    big: milestone.year_label,
+    small: milestone.title,
+  };
 }
 
+function CompanyCrestBadge({
+  company,
+  crestMedia,
+}: {
+  company: CompanyKey;
+  crestMedia: CompanyCrestMap;
+}) {
+  const crest = crestMedia[company];
+  return (
+    <span className="stop-crest" data-testid="stop-company-crest" data-company={company}>
+      {company === "ambros" ? (
+        <span className="stop-crest-mark">
+          <AmbrosCrestMark className="h-full w-full" />
+        </span>
+      ) : crest?.url ? (
+        <span className="stop-crest-mark">
+          <img src={crest.url} alt="" decoding="async" />
+        </span>
+      ) : null}
+      <span className="label">{COMPANY_NAMES[company]}</span>
+    </span>
+  );
+}
+
+function RoadScenery() {
+  // Hills and palms, repeated at natural size across the road instead of stretched.
+  const palms = [
+    [60, 1, 56],
+    [82, -1, 44],
+    [300, 1, 62],
+    [520, -1, 48],
+    [700, 1, 60],
+    [724, -1, 46],
+    [940, 1, 54],
+    [1160, -1, 64],
+    [1180, 1, 48],
+    [1400, 1, 58],
+    [1560, -1, 50],
+  ] as const;
+  return (
+    <svg
+      className="scenery-svg"
+      viewBox="0 0 1600 120"
+      preserveAspectRatio="xMidYMax slice"
+      aria-hidden="true"
+    >
+      <path
+        className="hill-far"
+        d="M0 120V70Q120 40 260 62T520 52T800 66T1080 48T1340 62T1600 54V120Z"
+      />
+      <path
+        className="hill-near"
+        d="M0 120V96Q70 82 150 92T320 88T500 96T680 86T860 94T1040 84T1220 94T1400 86T1600 92V120Z"
+      />
+      {palms.map(([x, dir, h]) => (
+        <g key={`${x}-${dir}`} transform={`translate(${x} 120) scale(${dir} 1)`} className="palm">
+          <path
+            d={`M0 0C2-${(h * 0.4).toFixed(1)} 6-${(h * 0.75).toFixed(1)} 4-${h}`}
+            fill="none"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <path
+            className="frond"
+            d={`M4-${h}c-10-6-22-4-30 4c10-3 20-3 30-4zM4-${h}c8-9 22-10 30-4c-11-1-21 1-30 4zM4-${h}c-4-10-14-15-24-14c9 3 17 8 24 14zM4-${h}c4-10 13-15 24-15c-9 4-17 9-24 15zM4-${h}c-12 1-20 8-22 17c6-7 14-12 22-17z`}
+          />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/**
+ * Heritage road (ported from mockups-v4 site.js `road()`): stops are spaced wider than the
+ * screen so you can watch the truck drive between them, the camera follows the truck, and
+ * you move by tapping a stop, the arrows, keyboard arrows/Home/End, or swiping the road.
+ * Under reduced motion the truck jumps straight to the chosen stop (static route).
+ */
 export function HeritageRoadTimeline({
   apiBaseUrl,
   skipRemoteFetch = false,
@@ -244,9 +363,21 @@ export function HeritageRoadTimeline({
   onMilestonesLoaded,
   reducedMotionOverride,
   headingLevel = "h2",
-  eyebrow = "Our route · 1949 → today",
-  heading = "Five homes on Guam. Four island companies",
+  eyebrow = "The road · 1949 to today",
+  heading = "From a tin shack to four island companies.",
+  lede = "Tap a stop or use the arrows, and the truck drives you there.",
+  crestMedia,
 }: HeritageRoadTimelineProps) {
+  const [fetchedCrests, setFetchedCrests] = useState<CompanyCrestMap>({});
+  useEffect(() => {
+    if (crestMedia !== undefined || skipRemoteFetch) return;
+    const controller = new AbortController();
+    void fetchPublicBranches(apiBaseUrl, controller.signal).then((result) => {
+      if (result.status === "ok") setFetchedCrests(crestMapFromBranches(result.branches));
+    });
+    return () => controller.abort();
+  }, [apiBaseUrl, crestMedia, skipRemoteFetch]);
+  const crests = crestMedia ?? fetchedCrests;
   const [milestones, setMilestones] = useState<PublicHistoryMilestone[]>(() =>
     initialMilestones !== undefined ? initialMilestones : [],
   );
@@ -262,6 +393,19 @@ export function HeritageRoadTimeline({
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const onMilestonesLoadedRef = useRef(onMilestonesLoaded);
   onMilestonesLoadedRef.current = onMilestonesLoaded;
+
+  const viewRef = useRef<HTMLDivElement | null>(null);
+  const worldRef = useRef<HTMLDivElement | null>(null);
+  const truckRef = useRef<HTMLDivElement | null>(null);
+  const trailRef = useRef<HTMLSpanElement | null>(null);
+  const farRef = useRef<HTMLDivElement | null>(null);
+  const geo = useRef({ xs: [] as number[], W: 0, V: 0, truckW: 0 });
+  const motion = useRef({ truckX: 0, travelled: 0, cam: 0, entered: false, moveTimer: 0 });
+  const [sceneryCopies, setSceneryCopies] = useState(1);
+  const [wheelDeg, setWheelDeg] = useState(0);
+  const [wheelTransition, setWheelTransition] = useState("none");
+  const [moving, setMoving] = useState(false);
+  const [truckCrest, setTruckCrest] = useState<CompanyKey>("ambros");
 
   useEffect(() => {
     if (typeof reducedMotionOverride === "boolean") {
@@ -326,340 +470,451 @@ export function HeritageRoadTimeline({
     };
   }, [apiBaseUrl, initialMilestones, skipRemoteFetch, reloadCount]);
 
-  const safeIndex = milestones.length > 0 ? Math.min(activeIndex, milestones.length - 1) : 0;
+  const count = milestones.length;
+  const safeIndex = count > 0 ? Math.min(activeIndex, count - 1) : 0;
   const activeMilestone = milestones[safeIndex] ?? null;
-  const progressPercent = milestones.length > 1 ? (safeIndex / (milestones.length - 1)) * 100 : 0;
-  const wheelRotationDeg = Math.round(progressPercent * 5.4);
+  const activeCompany = companyForMilestone(activeMilestone);
+  const activePlate = activeMilestone ? plateFor(activeMilestone) : null;
 
-  const scrollTabIntoView = (index: number) => {
-    const tabEl = tabRefs.current[index];
-    if (tabEl && typeof tabEl.scrollIntoView === "function") {
-      tabEl.scrollIntoView({
-        behavior: prefersReduced ? "auto" : "smooth",
-        block: "nearest",
-        inline: "center",
-      });
+  // ----- Road geometry (layout) -----
+  const camFor = useCallback((k: number) => {
+    const { xs, V, W } = geo.current;
+    return clamp((xs[k] ?? 0) - V * 0.4, 0, Math.max(0, W - V));
+  }, []);
+
+  const place = useCallback((x: number, camX: number, dur: number) => {
+    const truck = truckRef.current;
+    const world = worldRef.current;
+    const trail = trailRef.current;
+    const { truckW, W } = geo.current;
+    const tr = dur ? `transform ${dur}ms ${ROAD_EASE}` : "none";
+    if (truck) {
+      truck.style.transition = tr;
+      truck.style.transform = `translate3d(${(x - truckW / 2).toFixed(1)}px,0,0)`;
     }
-  };
+    if (world) {
+      world.style.transition = dur ? `transform ${dur}ms ${ROAD_EASE} 90ms` : "none";
+      world.style.transform = `translate3d(${(-camX).toFixed(1)}px,0,0)`;
+    }
+    if (trail && W > 0) {
+      trail.style.transition = tr;
+      trail.style.transform = `scaleX(${(Math.max(0, x) / W).toFixed(4)})`;
+    }
+    motion.current.cam = camX;
+  }, []);
 
-  const selectIndex = (next: number, options: { focusTab?: boolean; scrollTab?: boolean } = {}) => {
-    if (milestones.length === 0) return;
-    const clamped = Math.max(0, Math.min(milestones.length - 1, next));
+  const wheelDegFor = useCallback(() => {
+    const wheelPx = (25 / 244) * (geo.current.truckW || 160);
+    return (motion.current.travelled / (Math.PI * wheelPx)) * 360;
+  }, []);
+
+  const layout = useCallback(() => {
+    const view = viewRef.current;
+    const world = worldRef.current;
+    const truck = truckRef.current;
+    if (!view || !world || !truck || count === 0) return;
+    const V = view.clientWidth;
+    const truckW = truck.offsetWidth;
+    const m = Math.max(truckW * 0.7, 72);
+    const gap =
+      count <= 1
+        ? 0
+        : V >= 900
+          ? Math.max((V - 2 * m) / (count - 1), Math.min(V * 0.34, 460))
+          : Math.max(V * 0.62, 200);
+    const W = Math.max(V, 2 * m + gap * (count - 1));
+    geo.current = { xs: milestones.map((_, k) => m + gap * k), W, V, truckW };
+    world.style.width = `${W}px`;
+    setSceneryCopies(Math.max(1, Math.ceil(W / 1600)));
+    tabRefs.current.forEach((el, k) => {
+      if (el) el.style.left = `${geo.current.xs[k] ?? 0}px`;
+    });
+  }, [count, milestones]);
+
+  // Initial layout: the truck waits just off the left edge until the road is in view.
+  useLayoutEffect(() => {
+    if (status !== "loaded" || count === 0) return;
+    layout();
+    const reducedOrNoIo = prefersReduced || typeof IntersectionObserver === "undefined";
+    if (reducedOrNoIo || motion.current.entered) {
+      motion.current.entered = true;
+      motion.current.truckX = geo.current.xs[safeIndex] ?? 0;
+      place(motion.current.truckX, camFor(safeIndex), 0);
+      setTruckCrest(companyForMilestone(milestones[safeIndex] ?? null));
+      return;
+    }
+    motion.current.truckX = -geo.current.truckW * 0.7;
+    place(motion.current.truckX, 0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, count, layout]);
+
+  const driveTo = useCallback(
+    (k: number, opts: { instant?: boolean } = {}) => {
+      const x = geo.current.xs[k] ?? 0;
+      const dx = x - motion.current.truckX;
+      const dist = Math.abs(dx);
+      const dur =
+        prefersReduced || opts.instant ? 0 : Math.round(clamp(700 + dist * 1.2, 1000, 2600));
+      motion.current.travelled += dx;
+      motion.current.truckX = x;
+      motion.current.entered = true;
+      place(x, camFor(k), dur);
+      setWheelTransition(dur ? `transform ${dur}ms ${ROAD_EASE}` : "none");
+      setWheelDeg(wheelDegFor());
+      window.clearTimeout(motion.current.moveTimer);
+      // The truck's crest changes to the stop's company when it arrives, not when it leaves.
+      const arrivingCompany = companyForMilestone(milestones[k] ?? null);
+      if (dur) {
+        setMoving(true);
+        motion.current.moveTimer = window.setTimeout(() => {
+          setMoving(false);
+          setTruckCrest(arrivingCompany);
+        }, dur);
+      } else {
+        setMoving(false);
+        setTruckCrest(arrivingCompany);
+      }
+    },
+    [camFor, place, prefersReduced, wheelDegFor, milestones],
+  );
+
+  // Drive in once the road scrolls into view.
+  useEffect(() => {
+    if (status !== "loaded" || count === 0) return;
+    if (prefersReduced || typeof IntersectionObserver === "undefined") return;
+    if (motion.current.entered) return;
+    const view = viewRef.current;
+    if (!view) return;
+    let entryFrame = 0;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting) return;
+        io.disconnect();
+        if (motion.current.entered) return;
+        entryFrame = requestAnimationFrame(() => {
+          entryFrame = 0;
+          // The visitor may have picked a stop in the meantime; never override that.
+          if (motion.current.entered) return;
+          driveTo(0);
+        });
+      },
+      { threshold: 0.45 },
+    );
+    io.observe(view);
+    return () => {
+      io.disconnect();
+      if (entryFrame) cancelAnimationFrame(entryFrame);
+    };
+  }, [status, count, prefersReduced, driveTo]);
+
+  // Re-layout on resize without animating.
+  useEffect(() => {
+    if (status !== "loaded" || count === 0) return;
+    let timer = 0;
+    const onResize = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        layout();
+        const entered = motion.current.entered;
+        motion.current.truckX = entered
+          ? (geo.current.xs[safeIndex] ?? 0)
+          : -geo.current.truckW * 0.7;
+        place(motion.current.truckX, entered ? camFor(safeIndex) : 0, 0);
+      }, 120);
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [status, count, layout, place, camFor, safeIndex]);
+
+  useEffect(() => () => window.clearTimeout(motion.current.moveTimer), []);
+
+  // Switching to reduced motion mid-drive snaps the truck to its stop (static route).
+  useEffect(() => {
+    if (!prefersReduced || status !== "loaded" || count === 0) return;
+    window.clearTimeout(motion.current.moveTimer);
+    motion.current.entered = true;
+    motion.current.truckX = geo.current.xs[safeIndex] ?? 0;
+    place(motion.current.truckX, camFor(safeIndex), 0);
+    setMoving(false);
+    setWheelTransition("none");
+    setTruckCrest(companyForMilestone(milestones[safeIndex] ?? null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefersReduced]);
+
+  const selectIndex = (next: number, options: { focusTab?: boolean } = {}) => {
+    if (count === 0) return;
+    const clamped = Math.max(0, Math.min(count - 1, next));
     setActiveIndex(clamped);
+    driveTo(clamped);
     if (options.focusTab) {
-      tabRefs.current[clamped]?.focus();
-    }
-    if (options.scrollTab) {
-      scrollTabIntoView(clamped);
+      tabRefs.current[clamped]?.focus({ preventScroll: true });
     }
   };
 
   const handleStopKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === "ArrowRight") {
-      event.preventDefault();
-      selectIndex(safeIndex + 1, { focusTab: true, scrollTab: true });
-    } else if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      selectIndex(safeIndex - 1, { focusTab: true, scrollTab: true });
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      selectIndex(0, { focusTab: true, scrollTab: true });
-    } else if (event.key === "End") {
-      event.preventDefault();
-      selectIndex(milestones.length - 1, { focusTab: true, scrollTab: true });
+    let next: number | null = null;
+    if (event.key === "ArrowRight") next = safeIndex + 1;
+    else if (event.key === "ArrowLeft") next = safeIndex - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = count - 1;
+    if (next === null) return;
+    event.preventDefault();
+    selectIndex(next, { focusTab: true });
+  };
+
+  // A stop reached by keyboard while off screen pans the camera to it.
+  const handleStopFocus = (k: number) => {
+    const x = (geo.current.xs[k] ?? 0) - motion.current.cam;
+    if (x < 60 || x > geo.current.V - 60) {
+      place(motion.current.truckX, camFor(k), prefersReduced ? 0 : 600);
     }
   };
 
+  // Swipe the road sideways to drive to the next or previous stop.
+  const swipe = useRef<{ x: number; id: number } | null>(null);
+
   const HeadingTag = headingLevel;
   const CardHeadingTag = headingLevel === "h3" ? "h4" : "h3";
-  const milestoneVisual = activeMilestone ? renderMilestoneMedia(activeMilestone) : null;
 
   return (
     <div
       data-testid="heritage-road-timeline"
       data-timeline-mode={prefersReduced ? "static" : "interactive"}
-      className="flex flex-col gap-6 sm:gap-8"
     >
-      {/* Single Clean Header (no nested outer stone cards, no stranded top arrows) */}
-      <div className="flex flex-col gap-2.5">
-        <p
-          className="ambros-display flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em]"
-          style={{ color: "var(--ambros-crimson)" }}
-        >
-          <span
-            className="inline-block h-[2px] w-4 shrink-0"
-            style={{ backgroundColor: "var(--ambros-crimson)" }}
-            aria-hidden="true"
-          />
-          <span>{eyebrow}</span>
-        </p>
-        <HeadingTag
-          id="heritage-road-heading"
-          className="ambros-display text-[clamp(2rem,4.8vw,3.8rem)] font-bold uppercase leading-[0.94] text-[#121212]"
-        >
-          {heading}
-          <span style={{ color: "var(--ambros-crimson)" }}>.</span>
-        </HeadingTag>
+      <div className="wrap">
+        <div className="sec-head">
+          <p className="kicker">{eyebrow}</p>
+          <HeadingTag id="heritage-road-heading" className="h2">
+            {heading}
+          </HeadingTag>
+          {status === "loaded" && count > 0 ? <p className="lede">{lede}</p> : null}
+        </div>
       </div>
 
-      {/* Loading State */}
       {status === "loading" ? (
-        <div
-          data-testid="heritage-loading-state"
-          aria-live="polite"
-          className="flex min-h-[280px] items-center justify-center rounded-[2px] border border-[#e4e2dd] bg-white p-8 text-center"
-        >
-          <p className="m-0 text-[15px] font-medium text-[#5f5c57]">
-            Loading Ambros Inc. heritage timeline…
-          </p>
+        <div className="wrap">
+          <div
+            data-testid="heritage-loading-state"
+            aria-live="polite"
+            className="card mt-10 flex min-h-[240px] items-center justify-center p-8 text-center"
+          >
+            <p className="m-0 text-[16px] text-ink-2">Loading Ambros Inc. heritage timeline…</p>
+          </div>
         </div>
       ) : status === "error" ? (
-        /* Error State (UX-02 plain English + Retry) */
-        <div
-          data-testid="heritage-error-state"
-          role="alert"
-          className="flex min-h-[240px] flex-col items-center justify-center gap-4 rounded-[2px] border border-[#e4e2dd] bg-white p-8 text-center"
-        >
-          <AmbrosDeliveryTruckSvg className="h-12 w-[120px] opacity-80" prefersReduced />
-          <div className="space-y-1.5">
-            <p className="ambros-display m-0 text-[18px] font-bold uppercase tracking-[0.06em] text-[#121212]">
-              Heritage timeline temporarily unavailable
-            </p>
-            <p className="m-0 max-w-[46ch] text-[15px] text-[#5f5c57]">
-              {errorMessage ??
-                "Unable to load the heritage timeline right now. Please try again in a moment."}
+        <div className="wrap">
+          <div
+            data-testid="heritage-error-state"
+            role="alert"
+            className="card mt-10 flex min-h-[240px] flex-col items-center justify-center gap-4 p-8 text-center"
+          >
+            <AmbrosDeliveryTruckSvg className="h-12 w-[120px] opacity-80" prefersReduced />
+            <div className="space-y-1.5">
+              <p className="h3 m-0">Heritage timeline temporarily unavailable</p>
+              <p className="m-0 max-w-[46ch] text-[16px] text-ink-2">
+                {errorMessage ??
+                  "Unable to load the heritage timeline right now. Please try again in a moment."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReloadCount((prev) => prev + 1)}
+              className="btn btn-secondary"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span>Retry</span>
+            </button>
+          </div>
+        </div>
+      ) : count === 0 ? (
+        <div className="wrap">
+          <div
+            data-testid="heritage-empty-state"
+            className="card mt-10 flex min-h-[240px] flex-col items-center justify-center gap-3 p-8 text-center"
+          >
+            <AmbrosDeliveryTruckSvg className="h-12 w-[120px] opacity-80" prefersReduced />
+            <p className="h3 m-0">Heritage timeline updates in progress</p>
+            <p className="m-0 max-w-[44ch] text-[16px] text-ink-2">
+              No heritage milestones are published yet. Check back soon to follow Ambros Inc.&apos;s
+              route across Guam and Oceania.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setReloadCount((prev) => prev + 1)}
-            className="ambros-btn"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            <span>Retry</span>
-          </button>
-        </div>
-      ) : milestones.length === 0 ? (
-        /* Empty State (UX-02 plain English) */
-        <div
-          data-testid="heritage-empty-state"
-          className="flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[2px] border border-[#e4e2dd] bg-white p-8 text-center"
-        >
-          <AmbrosDeliveryTruckSvg className="h-12 w-[120px] opacity-80" prefersReduced />
-          <p className="ambros-display m-0 text-[18px] font-bold uppercase tracking-[0.06em] text-[#121212]">
-            Heritage timeline updates in progress
-          </p>
-          <p className="m-0 max-w-[44ch] text-[15px] text-[#5f5c57]">
-            No heritage milestones are published yet. Check back soon to follow Ambros Inc.&apos;s
-            route across Guam and Oceania.
-          </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start lg:gap-7">
-          {/* Single semantic tablist: desktop spans top full-width (order-1); mobile sits cleanly between Map card & Story panel (order-2) */}
+        <>
           <div
-            role="tablist"
-            aria-label="Heritage timeline stops"
-            data-scroll-row="true"
-            className="ambros-no-scrollbar ambros-era-rail min-w-0 w-full order-2 lg:order-1 lg:col-span-2 flex flex-nowrap gap-2 overflow-x-auto snap-x snap-mandatory pb-1"
-          >
-            {milestones.map((milestone, idx) => {
-              const isSelected = idx === safeIndex;
-              return (
-                <button
-                  key={milestone.era_slug}
-                  ref={(el) => {
-                    tabRefs.current[idx] = el;
-                  }}
-                  type="button"
-                  role="tab"
-                  tabIndex={isSelected ? 0 : -1}
-                  id={`heritage-tab-${milestone.era_slug}`}
-                  aria-selected={isSelected}
-                  aria-controls={`heritage-panel-${milestone.era_slug}`}
-                  onClick={() => selectIndex(idx)}
-                  onKeyDown={handleStopKeyDown}
-                  className={`ambros-press shrink-0 snap-start whitespace-nowrap rounded-[2px] border px-3.5 py-2 sm:px-4 sm:py-2.5 text-left transition-colors duration-150 ${
-                    isSelected
-                      ? "border-[#e22526] bg-[#121212] text-white"
-                      : "border-[#d8d5cf] bg-white text-[#121212] hover:border-[#121212]"
-                  }`}
-                >
-                  <span
-                    className={`ambros-display block text-[13.5px] sm:text-[14px] font-bold uppercase tracking-[0.12em] tabular-nums ${
-                      isSelected ? "text-[#e22526]" : "text-[#121212]"
-                    }`}
-                  >
-                    {milestone.year_label}
-                  </span>
-                  <span
-                    className={`block text-[11.5px] sm:text-[12px] font-medium ${
-                      isSelected ? "text-[#d8d5cf]" : "text-[#5f5c57]"
-                    }`}
-                  >
-                    {shortenStopLabel(milestone.stop_location)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Dark Stage Card: Guam Village Map + Grounded Delivery Road Band */}
-          <div
+            ref={viewRef}
+            className="road-view"
             data-testid={prefersReduced ? "heritage-static-track" : "heritage-road-stage"}
-            className="order-1 lg:order-2 min-w-0 overflow-hidden rounded-[2px] border border-[#121212] bg-[#121212] p-4 sm:p-6 text-white lg:sticky lg:top-24"
+            onScroll={(e) => {
+              // Focus can scroll an overflow container; the camera owns that position.
+              if (e.currentTarget.scrollLeft) e.currentTarget.scrollLeft = 0;
+            }}
+            onPointerDown={(e) => {
+              if (e.pointerType === "mouse") return;
+              swipe.current = { x: e.clientX, id: e.pointerId };
+            }}
+            onPointerUp={(e) => {
+              const start = swipe.current;
+              swipe.current = null;
+              if (!start || start.id !== e.pointerId) return;
+              const dx = e.clientX - start.x;
+              if (Math.abs(dx) > 44) selectIndex(safeIndex + (dx < 0 ? 1 : -1));
+            }}
+            onPointerCancel={() => {
+              swipe.current = null;
+            }}
           >
-            <GuamVillageRouteMap
-              milestones={milestones}
-              activeMilestone={activeMilestone}
-              onSelectMilestone={(idx) => selectIndex(idx, { scrollTab: true })}
-              prefersReduced={prefersReduced}
-            />
-
-            {/* Grounded Road Band: full-width asphalt roadbed so truck never hangs off start/end */}
-            <div aria-hidden="true" className="ambros-road-band mt-5 border-t border-white/10 pt-4">
-              {/* Moving Delivery Truck Lane inset by half the truck width (--ambros-truck-lane) */}
-              <div style={{ marginInline: "var(--ambros-truck-lane)" }}>
-                <div className="relative h-[46px] sm:h-[64px] w-full">
-                  <div
-                    data-testid="heritage-truck-track"
-                    className="pointer-events-none absolute inset-y-0 left-0 w-full"
-                    style={{
-                      transform: `translateX(${progressPercent}%)`,
-                      transition: prefersReduced
-                        ? "none"
-                        : "transform 480ms cubic-bezier(0.65, 0, 0.35, 1)",
-                    }}
-                  >
-                    <div className="-ml-[60px] w-[120px] sm:-ml-[84px] sm:w-[168px]">
-                      <AmbrosDeliveryTruckSvg
-                        className="block h-[48px] w-[120px] sm:h-[67px] sm:w-[168px]"
-                        wheelRotationDeg={wheelRotationDeg}
-                        prefersReduced={prefersReduced}
-                      />
-                    </div>
-                  </div>
-                </div>
+            <div className="road-world" ref={worldRef}>
+              <div className="road-far" ref={farRef} aria-hidden="true">
+                {Array.from({ length: sceneryCopies }, (_, i) => (
+                  <RoadScenery key={i} />
+                ))}
               </div>
-
-              {/* Full-width Asphalt Road Surface directly flush beneath tire bottoms */}
-              <div className="relative -mt-[2px] h-3 w-full rounded-[2px] bg-[#2a2927]">
-                <div
-                  className="absolute inset-y-0 left-0 rounded-l-[2px] bg-[#e22526]/40"
-                  style={{
-                    width: `calc(var(--ambros-truck-lane) + (100% - 2 * var(--ambros-truck-lane)) * ${progressPercent / 100})`,
-                    transition: prefersReduced
-                      ? "none"
-                      : "width 480ms cubic-bezier(0.65, 0, 0.35, 1)",
-                  }}
+              <div className="asphalt" aria-hidden="true">
+                <span className="trail" ref={trailRef} />
+              </div>
+              <div className="stops" role="tablist" aria-label="Heritage timeline stops">
+                {milestones.map((milestone, idx) => {
+                  const isSelected = idx === safeIndex;
+                  return (
+                    <button
+                      key={milestone.era_slug}
+                      ref={(el) => {
+                        tabRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      role="tab"
+                      tabIndex={isSelected ? 0 : -1}
+                      id={`heritage-tab-${milestone.era_slug}`}
+                      aria-selected={isSelected}
+                      aria-controls={`heritage-panel-${milestone.era_slug}`}
+                      aria-label={`Drive to ${milestone.year_label}, ${milestone.stop_location}`}
+                      onClick={() => selectIndex(idx)}
+                      onKeyDown={handleStopKeyDown}
+                      onFocus={() => handleStopFocus(idx)}
+                      className={`stop${isSelected ? " is-active" : ""}${idx < safeIndex ? " is-passed" : ""}`}
+                    >
+                      <span className="stop-pin" aria-hidden="true" />
+                      <span className="stop-year">{milestone.year_label}</span>
+                      <span className="stop-place">
+                        {shortenStopLabel(milestone.stop_location)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div
+                ref={truckRef}
+                className={`truck${moving ? " moving" : ""}`}
+                data-testid="heritage-truck-track"
+                data-active-index={safeIndex}
+                aria-hidden="true"
+              >
+                <AmbrosDeliveryTruckSvg
+                  className="truck-svg"
+                  wheelRotationDeg={wheelDeg}
+                  wheelTransition={wheelTransition}
+                  prefersReduced={prefersReduced}
+                  crest={truckCrest}
+                  crestMedia={crests}
                 />
-                <div className="absolute inset-x-0 top-1/2 -mt-px border-t border-dashed border-[#f6f5f2]/40" />
-              </div>
-
-              {/* Exact percentage-positioned milestone ticks aligned with truck centers */}
-              <div style={{ marginInline: "var(--ambros-truck-lane)" }}>
-                <div className="relative mt-2 h-2.5 w-full">
-                  {milestones.map((milestone, idx) => {
-                    const pct = milestones.length > 1 ? (idx / (milestones.length - 1)) * 100 : 0;
-                    const isActive = idx === safeIndex;
-                    const isPassed = idx <= safeIndex;
-                    return (
-                      <span
-                        key={milestone.era_slug}
-                        className={`absolute top-0 -translate-x-1/2 block rounded-[1px] ${
-                          isActive
-                            ? "h-2.5 w-[3px] bg-[#e22526]"
-                            : isPassed
-                              ? "h-2 w-[2px] bg-white"
-                              : "h-2 w-[2px] bg-[#5f5c57]"
-                        }`}
-                        style={{ left: `${pct}%` }}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Single clean 1949 / Today bookends */}
-              <div className="mt-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c8880] ambros-display tabular-nums">
-                <span>{milestones[0]?.year_label ?? "1949"}</span>
-                <span>Today</span>
               </div>
             </div>
           </div>
 
-          {/* Active Archival Milestone Panel (Reserved min-height prevents layout jump — UI-07) */}
-          {activeMilestone && (
-            <article
-              role="tabpanel"
-              id={`heritage-panel-${activeMilestone.era_slug}`}
-              aria-labelledby={`heritage-tab-${activeMilestone.era_slug}`}
-              data-testid="heritage-active-card"
-              className="order-3 min-w-0 flex min-h-[360px] lg:min-h-[420px] flex-col overflow-hidden rounded-[2px] border border-[#e4e2dd] bg-white"
-            >
-              {milestoneVisual ? (
-                <div className="border-b border-[#e4e2dd]">{milestoneVisual}</div>
-              ) : null}
-
-              <div className="flex flex-1 flex-col justify-between gap-5 p-5 sm:p-7">
-                <div className="flex flex-col gap-3">
-                  <div className="flex flex-wrap items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57] ambros-display">
-                    <span
-                      className="rounded-[2px] px-2.5 py-0.5 text-white tabular-nums"
-                      style={{ backgroundColor: "var(--ambros-crimson)" }}
-                    >
-                      {activeMilestone.year_label}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[#121212]">
-                      <MapPin className="h-3.5 w-3.5 text-[#e22526]" aria-hidden="true" />
-                      {activeMilestone.stop_location}
-                    </span>
-                  </div>
-
-                  <CardHeadingTag className="ambros-display text-[clamp(1.55rem,2.6vw,2.1rem)] font-bold uppercase leading-[1.0] text-[#121212]">
-                    {activeMilestone.title}
-                  </CardHeadingTag>
-
-                  <p className="text-[15.5px] leading-[1.6] text-[#45433f]">
-                    {activeMilestone.body}
-                  </p>
-                </div>
-
-                {/* Clean right-aligned step controls inside panel footer (44x44px touch targets) */}
-                <div className="flex items-center justify-between border-t border-[#e4e2dd] pt-4">
-                  <span className="ambros-display text-[13px] font-semibold uppercase tracking-[0.12em] tabular-nums text-[#5f5c57]">
-                    Stop{" "}
-                    <strong className="text-[#121212]">
-                      {String(safeIndex + 1).padStart(2, "0")}
-                    </strong>{" "}
-                    / {String(milestones.length).padStart(2, "0")}
-                  </span>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => selectIndex(safeIndex - 1, { scrollTab: true })}
-                      disabled={milestones.length <= 1 || safeIndex === 0}
-                      aria-label="Previous milestone"
-                      className="ambros-press inline-flex h-11 w-11 items-center justify-center rounded-[2px] border border-[#121212]/25 bg-white text-[#121212] hover:border-[#121212] disabled:cursor-not-allowed disabled:opacity-35"
-                    >
-                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectIndex(safeIndex + 1, { scrollTab: true })}
-                      disabled={milestones.length <= 1 || safeIndex >= milestones.length - 1}
-                      aria-label="Next milestone"
-                      className="ambros-press inline-flex h-11 w-11 items-center justify-center rounded-[2px] border border-[#121212] bg-[#121212] text-white disabled:cursor-not-allowed disabled:opacity-35"
-                    >
-                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
+          <div className="wrap">
+            <div className="road-ui">
+              <p className="road-hint">Use the arrows, tap a stop, or swipe the road.</p>
+              <div className="step-btns">
+                <button
+                  type="button"
+                  className="step"
+                  onClick={() => selectIndex(safeIndex - 1)}
+                  disabled={safeIndex === 0}
+                  aria-label="Previous milestone"
+                >
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12.5 4 6.5 10l6 6" />
+                  </svg>
+                </button>
+                <span className="count" aria-live="polite">
+                  {String(safeIndex + 1).padStart(2, "0")} / {String(count).padStart(2, "0")}
+                </span>
+                <button
+                  type="button"
+                  className="step next"
+                  onClick={() => selectIndex(safeIndex + 1)}
+                  disabled={safeIndex === count - 1}
+                  aria-label="Next milestone"
+                >
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M7.5 4l6 6-6 6" />
+                  </svg>
+                </button>
               </div>
-            </article>
-          )}
-        </div>
+            </div>
+
+            {/* One combined panel per stop: the facts on the left, the Guam/Oceania map on the
+                right (stacked facts-first on phones). */}
+            <div className="card stop-panel" data-testid="heritage-stop-panel">
+              {activeMilestone && activePlate ? (
+                <article
+                  key={activeMilestone.era_slug}
+                  className="stop-facts stop-card-in"
+                  role="tabpanel"
+                  id={`heritage-panel-${activeMilestone.era_slug}`}
+                  aria-labelledby={`heritage-tab-${activeMilestone.era_slug}`}
+                  data-testid="heritage-active-card"
+                  aria-live="polite"
+                >
+                  <CompanyCrestBadge company={activeCompany} crestMedia={crests} />
+                  <div className="card-meta">
+                    {activePlate.big !== activeMilestone.year_label ? (
+                      <span className="yr">{activeMilestone.year_label}</span>
+                    ) : null}
+                    <span>{activeMilestone.stop_location}</span>
+                  </div>
+                  <p className="stop-big">
+                    <strong className="plate-big">{activePlate.big}</strong>
+                    {activePlate.small !== activeMilestone.title ? (
+                      <span className="plate-small">{activePlate.small}</span>
+                    ) : null}
+                  </p>
+                  <CardHeadingTag className="h3">{activeMilestone.title}</CardHeadingTag>
+                  <p className="stop-body">{activeMilestone.body}</p>
+                </article>
+              ) : null}
+              <div className="stop-map">
+                <GuamVillageRouteMap
+                  milestones={milestones}
+                  activeMilestone={activeMilestone}
+                  onSelectMilestone={(idx) => selectIndex(idx)}
+                  prefersReduced={prefersReduced}
+                />
+              </div>
+            </div>
+          </div>
+        </>
       )}
     </div>
   );

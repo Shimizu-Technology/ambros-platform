@@ -41,6 +41,31 @@ html[data-age="ok"] #age-gate {
   }
 }
 
+/* Ambros v4 Heritage Mosaic: warm paper, warm ink, AA crimson (darker crest red) actions. */
+#age-gate[data-age-theme="ambros"] {
+  --ag-bg: #f4efe6;
+  --ag-card-bg: #fbf8f2;
+  --ag-card-border: rgba(28, 25, 22, 0.14);
+  --ag-text: #1c1916;
+  --ag-muted: #4a433c;
+  --ag-accent: #b71d20;
+  --ag-btn-bg: #b71d20;
+  --ag-btn-text: #ffffff;
+  --ag-input-bg: #ffffff;
+  --ag-input-border: #7d746a;
+  --ag-focus: #1c1916;
+  --ag-error: #b71d20;
+}
+
+#age-gate[data-age-theme="ambros"] .ag-card {
+  border-radius: 10px;
+}
+
+#age-gate[data-age-theme="ambros"] .ag-input,
+#age-gate[data-age-theme="ambros"] .ag-submit {
+  border-radius: 6px;
+}
+
 #age-gate[data-age-theme="current"] {
   --ag-bg: #f7f8f8;
   --ag-card-bg: #ffffff;

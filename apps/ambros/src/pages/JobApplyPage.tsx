@@ -456,17 +456,17 @@ export function JobApplyPage({
     return (
       <div key={field.key} className="space-y-1.5">
         {field.field_type !== "checkbox" && (
-          <label htmlFor={inputId} className="block text-[14.5px] font-semibold text-[#121212]">
+          <label htmlFor={inputId} className="block text-[14.5px] font-semibold text-ink">
             {field.label}
             {field.required && (
-              <span className="ml-1 text-[#e22526]" aria-hidden="true">
+              <span className="ml-1 text-red-ink" aria-hidden="true">
                 *
               </span>
             )}
           </label>
         )}
 
-        {field.help_text && <p className="m-0 text-[13px] text-[#5f5c57]">{field.help_text}</p>}
+        {field.help_text && <p className="m-0 text-[13px] text-ink-2">{field.help_text}</p>}
 
         {field.field_type === "yes_no" && (
           <div
@@ -477,7 +477,7 @@ export function JobApplyPage({
             {(["yes", "no"] as const).map((option) => (
               <label
                 key={option}
-                className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[2px] border border-[#121212]/20 bg-white px-4 py-2 text-[14.5px] font-medium text-[#121212]"
+                className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[10px] border border-ink/20 bg-mat px-4 py-2 text-[14.5px] font-medium text-ink"
               >
                 <input
                   type="radio"
@@ -486,7 +486,7 @@ export function JobApplyPage({
                   checked={currentValue === option}
                   required={field.required}
                   onChange={() => setAnswer(field.key, option)}
-                  className="h-4 w-4 accent-[#e22526]"
+                  className="h-4 w-4 accent-red-ink"
                 />
                 <span>{option === "yes" ? "Yes" : "No"}</span>
               </label>
@@ -495,19 +495,19 @@ export function JobApplyPage({
         )}
 
         {field.field_type === "checkbox" && (
-          <label className="flex cursor-pointer items-start gap-2.5 text-[14.5px] text-[#121212]">
+          <label className="flex cursor-pointer items-start gap-2.5 text-[14.5px] text-ink">
             <input
               id={inputId}
               type="checkbox"
               checked={currentValue === true}
               required={field.required}
               onChange={(e) => setAnswer(field.key, e.target.checked)}
-              className="mt-1 h-4 w-4 shrink-0 accent-[#e22526]"
+              className="mt-1 h-4 w-4 shrink-0 accent-red-ink"
             />
             <span>
               <span className="font-semibold">{field.label}</span>
               {field.required && (
-                <span className="ml-1 text-[#e22526]" aria-hidden="true">
+                <span className="ml-1 text-red-ink" aria-hidden="true">
                   *
                 </span>
               )}
@@ -521,7 +521,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="w-full min-h-[44px] rounded-[2px] border border-[#121212]/25 bg-white px-3 py-2 text-[16px] text-[#121212]"
+            className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
           >
             <option value="">Select an option</option>
             {(field.options ?? []).map((opt) => (
@@ -539,7 +539,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="w-full rounded-[2px] border border-[#121212]/25 bg-white px-3 py-2.5 text-[16px] text-[#121212]"
+            className="w-full rounded-[10px] border border-ink/25 bg-mat px-3 py-2.5 text-[16px] text-ink"
           />
         )}
 
@@ -551,7 +551,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="w-full min-h-[44px] rounded-[2px] border border-[#121212]/25 bg-white px-3 py-2 text-[16px] text-[#121212]"
+            className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
@@ -563,7 +563,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="w-full min-h-[44px] rounded-[2px] border border-[#121212]/25 bg-white px-3 py-2 text-[16px] text-[#121212]"
+            className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
@@ -574,12 +574,12 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="w-full min-h-[44px] rounded-[2px] border border-[#121212]/25 bg-white px-3 py-2 text-[16px] text-[#121212]"
+            className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
         {errorList.length > 0 && (
-          <p role="alert" className="m-0 text-[13.5px] font-medium text-[#b91c1c]">
+          <p role="alert" className="m-0 text-[13.5px] font-medium text-red-ink">
             {errorList.join(". ")}
           </p>
         )}
@@ -589,13 +589,13 @@ export function JobApplyPage({
 
   if (state.status === "loading") {
     return (
-      <div className="bg-white py-12 sm:py-16" data-testid="job-apply-loading-state">
+      <div className="py-12 sm:py-16" data-testid="job-apply-loading-state">
         <div className="ambros-wrap max-w-3xl space-y-4">
-          <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.16em] text-[#5f5c57]">
+          <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.16em] text-ink-2">
             Loading Application Form…
           </p>
-          <div className="h-10 w-2/3 animate-pulse rounded-[2px] bg-[#f6f5f2]" />
-          <div className="h-64 w-full animate-pulse rounded-[2px] bg-[#f6f5f2]" />
+          <div className="h-10 w-2/3 animate-pulse rounded-[2px] bg-paper-2" />
+          <div className="h-64 w-full animate-pulse rounded-[2px] bg-paper-2" />
         </div>
       </div>
     );
@@ -603,13 +603,13 @@ export function JobApplyPage({
 
   if (state.status === "not_found") {
     return (
-      <div className="bg-white py-12 sm:py-16" data-testid="job-apply-not-found">
+      <div className="py-12 sm:py-16" data-testid="job-apply-not-found">
         <div className="ambros-wrap max-w-2xl space-y-5">
-          <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 sm:p-8 space-y-4">
-            <h1 className="ambros-display m-0 text-[clamp(1.9rem,4vw,2.8rem)] font-bold uppercase leading-[0.98] text-[#121212]">
-              Position Closed or Not Found<span style={{ color: "var(--ambros-crimson)" }}>.</span>
+          <div className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 space-y-4">
+            <h1 className="ambros-display m-0 text-[clamp(1.9rem,4vw,2.8rem)] font-bold uppercase leading-[0.98] text-ink">
+              Position Closed or Not Found.
             </h1>
-            <p className="m-0 text-[15.5px] leading-[1.6] text-[#45433f]">
+            <p className="m-0 text-[15.5px] leading-[1.6] text-ink-2">
               This role is no longer accepting online applications. Browse current openings across
               Guam, Saipan, Palau, and American Samoa below.
             </p>
@@ -625,10 +625,10 @@ export function JobApplyPage({
 
   if (state.status === "error") {
     return (
-      <div className="bg-white py-12 sm:py-16" data-testid="job-apply-error-state">
+      <div className="py-12 sm:py-16" data-testid="job-apply-error-state">
         <div className="ambros-wrap max-w-2xl space-y-5">
-          <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 sm:p-8 space-y-4">
-            <h1 className="ambros-display m-0 text-[clamp(1.8rem,4vw,2.6rem)] font-bold uppercase leading-[0.98] text-[#121212]">
+          <div className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 space-y-4">
+            <h1 className="ambros-display m-0 text-[clamp(1.8rem,4vw,2.6rem)] font-bold uppercase leading-[0.98] text-ink">
               {state.message}
             </h1>
             <div className="flex flex-wrap gap-3">
@@ -654,13 +654,13 @@ export function JobApplyPage({
   const pdfHref = resolveJobPdfHref(job, apiBaseUrl);
 
   return (
-    <div className="bg-white">
+    <div>
       {/* Job Header Band */}
-      <section className="bg-[#121212] py-10 text-white sm:py-12">
+      <section className="py-10 text-ink border-b border-line sm:py-12">
         <div className="ambros-wrap max-w-4xl space-y-5">
           <Link
             to="/careers"
-            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-[#d5d2cc] no-underline hover:text-white"
+            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>All Open Positions</span>
@@ -668,26 +668,23 @@ export function JobApplyPage({
 
           <div className="flex flex-wrap items-center gap-2.5">
             <span
-              className="ambros-display rounded-[2px] px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.14em] text-white"
-              style={{ backgroundColor: "var(--ambros-crimson)" }}
+              className="ambros-display rounded-full px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.14em] text-white"
+              style={{ backgroundColor: "var(--red-ink)" }}
             >
               {job.branch.name}
             </span>
-            <span className="ambros-display rounded-[2px] border border-white/25 px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
+            <span className="ambros-display rounded-[10px] border border-line px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink">
               {EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type}
             </span>
-            {job.department && (
-              <span className="text-[13.5px] text-[#d5d2cc]">{job.department}</span>
-            )}
+            {job.department && <span className="text-[13.5px] text-ink-2">{job.department}</span>}
           </div>
 
-          <h1 className="ambros-display m-0 text-[clamp(2rem,5vw,3.4rem)] font-bold uppercase leading-[0.95] text-white">
-            {job.title}
-            <span style={{ color: "var(--ambros-crimson)" }}>.</span>
+          <h1 className="ambros-display m-0 text-[clamp(2rem,5vw,3.4rem)] font-bold uppercase leading-[0.95] text-ink">
+            {job.title}.
           </h1>
 
           {job.location_label && (
-            <p className="m-0 inline-flex items-center gap-1.5 text-[15px] text-[#d5d2cc]">
+            <p className="m-0 inline-flex items-center gap-1.5 text-[15px] text-ink-2">
               <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{job.location_label}</span>
             </p>
@@ -697,7 +694,7 @@ export function JobApplyPage({
             <a
               href={pdfHref}
               download={`ambros-application-${job.slug}.pdf`}
-              className="ambros-btn ambros-btn--line-white h-[42px] px-4 text-[13.5px]"
+              className="ambros-btn ambros-btn--line h-[42px] px-4 text-[13.5px]"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               <span>Prefer Paper? Download PDF Application</span>
@@ -710,7 +707,7 @@ export function JobApplyPage({
         {platformMode === "preview" && (
           <div
             data-testid="careers-preview-notice"
-            className="rounded-[2px] border-l-4 border-[#e22526] bg-[#f6f5f2] px-5 py-4 text-[14.5px] text-[#2a2927]"
+            className="rounded-[10px] border-l-4 border-red bg-paper-2 px-5 py-4 text-[14.5px] text-ink"
           >
             {PREVIEW_MODE_LOCKED_NOTICE}
           </div>
@@ -720,7 +717,7 @@ export function JobApplyPage({
           <section
             aria-labelledby="application-confirmed-heading"
             data-testid="application-confirmation"
-            className="rounded-[2px] border border-emerald-200 bg-emerald-50 p-6 sm:p-8 space-y-4"
+            className="rounded-[10px] border border-emerald-200 bg-emerald-50 p-6 sm:p-8 space-y-4"
           >
             <div className="flex items-start gap-3">
               <CheckCircle2
@@ -730,19 +727,19 @@ export function JobApplyPage({
               <div className="space-y-2">
                 <h2
                   id="application-confirmed-heading"
-                  className="ambros-display m-0 text-[26px] font-bold uppercase text-[#121212]"
+                  className="ambros-display m-0 text-[26px] font-bold uppercase text-ink"
                 >
                   Application Received
                 </h2>
-                <p className="m-0 text-[15.5px] text-[#2a2927]">
+                <p className="m-0 text-[15.5px] text-ink">
                   Thank you for applying for <strong>{receipt.job_title}</strong> (
                   {receipt.branch_name}).
                 </p>
-                <p className="m-0 text-[15px] font-semibold text-[#121212]">
+                <p className="m-0 text-[15px] font-semibold text-ink">
                   Reference Number:{" "}
                   <span
                     data-testid="application-public-reference"
-                    className="rounded bg-white px-2 py-0.5 font-mono text-[14.5px]"
+                    className="rounded bg-mat px-2 py-0.5 font-mono text-[14.5px]"
                   >
                     {receipt.public_reference}
                   </span>
@@ -750,7 +747,7 @@ export function JobApplyPage({
                 {receipt.documents && receipt.documents.length > 0 && (
                   <p
                     data-testid="application-attached-document-receipt"
-                    className="m-0 text-[14px] text-[#2a2927]"
+                    className="m-0 text-[14px] text-ink"
                   >
                     Attached Document:{" "}
                     <strong>{receipt.documents.map((doc) => doc.filename).join(", ")}</strong>
@@ -758,7 +755,7 @@ export function JobApplyPage({
                 )}
                 <p
                   data-testid="application-confirmation-notice"
-                  className="m-0 rounded-[2px] border border-emerald-200 bg-white px-4 py-3 text-[14.5px] text-[#2a2927]"
+                  className="m-0 rounded-[10px] border border-emerald-200 bg-mat px-4 py-3 text-[14.5px] text-ink"
                 >
                   {receipt.confirmation_notice}
                 </p>
@@ -776,34 +773,34 @@ export function JobApplyPage({
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             {/* Role Details Sidebar */}
             <aside className="space-y-6">
-              <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-5 space-y-4">
-                <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-[#121212]">
+              <div className="rounded-[10px] border border-line bg-paper-2 p-5 space-y-4">
+                <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                   About This Role
                 </h2>
-                <p className="m-0 text-[14.5px] leading-[1.6] text-[#2a2927]">{job.summary}</p>
+                <p className="m-0 text-[14.5px] leading-[1.6] text-ink">{job.summary}</p>
                 {job.responsibilities && (
                   <div className="space-y-1">
-                    <h3 className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.12em] text-[#5f5c57]">
+                    <h3 className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.12em] text-ink-2">
                       Responsibilities
                     </h3>
-                    <p className="m-0 whitespace-pre-line text-[14px] leading-[1.55] text-[#2a2927]">
+                    <p className="m-0 whitespace-pre-line text-[14px] leading-[1.55] text-ink">
                       {job.responsibilities}
                     </p>
                   </div>
                 )}
                 {job.qualifications && (
                   <div className="space-y-1">
-                    <h3 className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.12em] text-[#5f5c57]">
+                    <h3 className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.12em] text-ink-2">
                       Qualifications
                     </h3>
-                    <p className="m-0 whitespace-pre-line text-[14px] leading-[1.55] text-[#2a2927]">
+                    <p className="m-0 whitespace-pre-line text-[14px] leading-[1.55] text-ink">
                       {job.qualifications}
                     </p>
                   </div>
                 )}
                 {job.compensation_note && (
-                  <div className="border-t border-[#e4e2dd] pt-3">
-                    <p className="m-0 text-[13.5px] font-semibold text-[#121212]">
+                  <div className="border-t border-line pt-3">
+                    <p className="m-0 text-[13.5px] font-semibold text-ink">
                       {job.compensation_note}
                     </p>
                   </div>
@@ -813,8 +810,8 @@ export function JobApplyPage({
 
             {/* Online Application Form */}
             <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-6">
-              <div className="rounded-[2px] border border-[#e4e2dd] bg-white p-6 space-y-5">
-                <h2 className="ambros-display m-0 text-[20px] font-bold uppercase text-[#121212]">
+              <div className="rounded-[10px] border border-line bg-mat p-6 space-y-5">
+                <h2 className="ambros-display m-0 text-[20px] font-bold uppercase text-ink">
                   Online Employment Application
                 </h2>
 
@@ -822,7 +819,7 @@ export function JobApplyPage({
                   <div
                     role="alert"
                     data-testid="application-submit-error"
-                    className="flex items-start gap-2.5 rounded-[2px] border border-[#e22526]/40 bg-[#fef2f2] p-4 text-[14.5px] text-[#991b1b]"
+                    className="flex items-start gap-2.5 rounded-[10px] border border-red/40 bg-red/10 p-4 text-[14.5px] text-red-ink"
                   >
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{submitError}</span>
@@ -833,9 +830,9 @@ export function JobApplyPage({
                   <div className="space-y-1.5">
                     <label
                       htmlFor="applicant-full-name"
-                      className="block text-[14.5px] font-semibold text-[#121212]"
+                      className="block text-[14.5px] font-semibold text-ink"
                     >
-                      Full Name <span className="text-[#e22526]">*</span>
+                      Full Name <span className="text-red-ink">*</span>
                     </label>
                     <input
                       id="applicant-full-name"
@@ -844,10 +841,10 @@ export function JobApplyPage({
                       autoComplete="name"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      className="w-full min-h-[44px] rounded-[2px] border border-[#121212]/25 bg-white px-3 py-2 text-[16px] text-[#121212]"
+                      className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
                     />
                     {fieldErrors.applicant_full_name && (
-                      <p className="m-0 text-[13px] font-medium text-[#b91c1c]">
+                      <p className="m-0 text-[13px] font-medium text-red-ink">
                         {fieldErrors.applicant_full_name.join(". ")}
                       </p>
                     )}
@@ -857,9 +854,9 @@ export function JobApplyPage({
                     <div className="space-y-1.5">
                       <label
                         htmlFor="applicant-email"
-                        className="block text-[14.5px] font-semibold text-[#121212]"
+                        className="block text-[14.5px] font-semibold text-ink"
                       >
-                        Email Address <span className="text-[#e22526]">*</span>
+                        Email Address <span className="text-red-ink">*</span>
                       </label>
                       <input
                         id="applicant-email"
@@ -868,10 +865,10 @@ export function JobApplyPage({
                         autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full min-h-[44px] rounded-[2px] border border-[#121212]/25 bg-white px-3 py-2 text-[16px] text-[#121212]"
+                        className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
                       />
                       {fieldErrors.applicant_email && (
-                        <p className="m-0 text-[13px] font-medium text-[#b91c1c]">
+                        <p className="m-0 text-[13px] font-medium text-red-ink">
                           {fieldErrors.applicant_email.join(". ")}
                         </p>
                       )}
@@ -880,9 +877,9 @@ export function JobApplyPage({
                     <div className="space-y-1.5">
                       <label
                         htmlFor="applicant-phone"
-                        className="block text-[14.5px] font-semibold text-[#121212]"
+                        className="block text-[14.5px] font-semibold text-ink"
                       >
-                        Phone Number <span className="text-[#e22526]">*</span>
+                        Phone Number <span className="text-red-ink">*</span>
                       </label>
                       <input
                         id="applicant-phone"
@@ -891,10 +888,10 @@ export function JobApplyPage({
                         autoComplete="tel"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        className="w-full min-h-[44px] rounded-[2px] border border-[#121212]/25 bg-white px-3 py-2 text-[16px] text-[#121212]"
+                        className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
                       />
                       {fieldErrors.applicant_phone && (
-                        <p className="m-0 text-[13px] font-medium text-[#b91c1c]">
+                        <p className="m-0 text-[13px] font-medium text-red-ink">
                           {fieldErrors.applicant_phone.join(". ")}
                         </p>
                       )}
@@ -904,10 +901,10 @@ export function JobApplyPage({
                   <div className="space-y-1.5">
                     <label
                       htmlFor="applicant-address"
-                      className="block text-[14.5px] font-semibold text-[#121212]"
+                      className="block text-[14.5px] font-semibold text-ink"
                     >
                       Mailing Address{" "}
-                      <span className="text-[13px] font-normal text-[#5f5c57]">(Optional)</span>
+                      <span className="text-[13px] font-normal text-ink-2">(Optional)</span>
                     </label>
                     <input
                       id="applicant-address"
@@ -915,15 +912,15 @@ export function JobApplyPage({
                       autoComplete="street-address"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      className="w-full min-h-[44px] rounded-[2px] border border-[#121212]/25 bg-white px-3 py-2 text-[16px] text-[#121212]"
+                      className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
                     />
                   </div>
                 </div>
 
                 {/* Dynamic Configured Screening Questions (grouped visually by section when configured) */}
                 {job.effective_fields.length > 0 && (
-                  <div className="space-y-4 border-t border-[#e4e2dd] pt-5">
-                    <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-[#121212]">
+                  <div className="space-y-4 border-t border-line pt-5">
+                    <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-ink">
                       Position Questions
                     </h3>
                     {groupFieldsBySection(job.effective_fields).map((group, idx) =>
@@ -931,9 +928,9 @@ export function JobApplyPage({
                         <fieldset
                           key={`${group.section}-${idx}`}
                           data-testid={`career-section-${group.section.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-                          className="m-0 space-y-4 rounded-[2px] border border-[#e4e2dd] bg-[#faf9f7] p-4"
+                          className="m-0 space-y-4 rounded-[10px] border border-line bg-mat p-4"
                         >
-                          <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-[#45433f]">
+                          <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-ink-2">
                             {group.section}
                           </legend>
                           {group.fields.map((field) => renderDynamicField(field))}
@@ -950,16 +947,16 @@ export function JobApplyPage({
                 {/* Optional Private Résumé / Document Upload */}
                 <div
                   data-testid="applicant-document-upload-section"
-                  className="space-y-3 border-t border-[#e4e2dd] pt-5"
+                  className="space-y-3 border-t border-line pt-5"
                 >
                   <div className="space-y-1">
-                    <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-[#121212]">
+                    <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-ink">
                       Résumé or Supporting Document{" "}
-                      <span className="font-sans text-[13px] font-normal normal-case tracking-normal text-[#5f5c57]">
+                      <span className="font-sans text-[13px] font-normal normal-case tracking-normal text-ink-2">
                         (Optional)
                       </span>
                     </h3>
-                    <p className="m-0 text-[13.5px] leading-[1.5] text-[#5f5c57]">
+                    <p className="m-0 text-[13.5px] leading-[1.5] text-ink-2">
                       Attach a résumé or a clear phone photo of your completed paper application.
                       Accepted formats: PDF, DOCX, JPG, PNG, or HEIC (up to 10 MB). Legacy .doc
                       files are not accepted.
@@ -969,7 +966,7 @@ export function JobApplyPage({
                   {attachedDocument ? (
                     <div
                       data-testid="attached-document-card"
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-[2px] border border-emerald-200 bg-emerald-50 px-4 py-3"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-3"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <FileText
@@ -977,10 +974,10 @@ export function JobApplyPage({
                           aria-hidden="true"
                         />
                         <div className="min-w-0">
-                          <p className="m-0 truncate text-[14px] font-semibold text-[#121212]">
+                          <p className="m-0 truncate text-[14px] font-semibold text-ink">
                             {attachedDocument.filename}
                           </p>
-                          <p className="m-0 text-[12.5px] text-[#45433f]">
+                          <p className="m-0 text-[12.5px] text-ink-2">
                             {formatDocumentByteSize(attachedDocument.byteSize)} · Uploaded securely
                           </p>
                         </div>
@@ -989,7 +986,7 @@ export function JobApplyPage({
                         type="button"
                         onClick={handleRemoveDocument}
                         disabled={submitting}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-[2px] border border-[#121212]/20 bg-white px-3 py-1 text-[13px] font-semibold text-[#121212] hover:bg-[#f6f5f2] disabled:opacity-50"
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-[10px] border border-ink/20 bg-mat px-3 py-1 text-[13px] font-semibold text-ink hover:bg-paper-2 disabled:opacity-50"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Remove</span>
@@ -999,7 +996,7 @@ export function JobApplyPage({
                     <div className="space-y-2">
                       <label
                         htmlFor="applicant-document-upload"
-                        className={`flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-[2px] border border-dashed border-[#121212]/30 bg-[#faf9f7] px-4 py-3 text-[14px] font-semibold text-[#121212] hover:border-[#121212]/60 focus-within:ring-2 focus-within:ring-[#E22526] focus-within:ring-offset-2 ${
+                        className={`flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-dashed border-ink/30 bg-mat px-4 py-3 text-[14px] font-semibold text-ink hover:border-ink/60 focus-within:ring-2 focus-within:ring-red focus-within:ring-offset-2 ${
                           uploadingDocument || submitting ? "pointer-events-none opacity-60" : ""
                         }`}
                       >
@@ -1027,7 +1024,7 @@ export function JobApplyPage({
                     <div
                       role="alert"
                       data-testid="applicant-document-error"
-                      className="flex items-start gap-2 rounded-[2px] border border-[#e22526]/40 bg-[#fef2f2] px-3.5 py-2.5 text-[13.5px] font-medium text-[#991b1b]"
+                      className="flex items-start gap-2 rounded-[10px] border border-red/40 bg-red/10 px-3.5 py-2.5 text-[13.5px] font-medium text-red-ink"
                     >
                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>{documentError}</span>
@@ -1036,36 +1033,36 @@ export function JobApplyPage({
                 </div>
 
                 {/* Inline Applicant Privacy Notice + Required Consent */}
-                <div className="space-y-3 border-t border-[#e4e2dd] pt-5">
-                  <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-4 space-y-1.5">
-                    <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12.5px] font-bold uppercase tracking-[0.12em] text-[#121212]">
+                <div className="space-y-3 border-t border-line pt-5">
+                  <div className="rounded-[10px] border border-line bg-paper-2 p-4 space-y-1.5">
+                    <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12.5px] font-bold uppercase tracking-[0.12em] text-ink">
                       <ShieldCheck
                         className="h-4 w-4"
-                        style={{ color: "var(--ambros-crimson)" }}
+                        style={{ color: "var(--red-ink)" }}
                         aria-hidden="true"
                       />
                       <span>Applicant Privacy Notice</span>
                     </p>
-                    <p className="m-0 text-[13.5px] leading-[1.55] text-[#45433f]">
+                    <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
                       {applicantPrivacyNotice} Applications are retained for 12 months unless a
                       legal hold applies.{" "}
                       <Link
                         to="/privacy"
-                        className="font-semibold text-[#121212] underline underline-offset-4"
+                        className="font-semibold text-ink underline underline-offset-4"
                       >
                         Full Privacy Policy
                       </Link>
                     </p>
                   </div>
 
-                  <label className="flex cursor-pointer items-start gap-2.5 text-[14.5px] text-[#121212]">
+                  <label className="flex cursor-pointer items-start gap-2.5 text-[14.5px] text-ink">
                     <input
                       id="applicant-consent"
                       type="checkbox"
                       checked={consentAttested}
                       required
                       onChange={(e) => setConsentAttested(e.target.checked)}
-                      className="mt-1 h-4 w-4 shrink-0 accent-[#e22526]"
+                      className="mt-1 h-4 w-4 shrink-0 accent-red-ink"
                     />
                     <span>
                       I have read the{" "}
@@ -1073,7 +1070,7 @@ export function JobApplyPage({
                         Applicant Privacy Notice
                       </Link>{" "}
                       and consent to Ambros Inc. securely processing my application for hiring
-                      review. <span className="text-[#e22526]">*</span>
+                      review. <span className="text-red-ink">*</span>
                     </span>
                   </label>
                 </div>

@@ -80,6 +80,22 @@ class CmsContentPromoter
       nil
     end
 
+    resolve_open_page_media_key = lambda do |asset, record_key:, field:, table: "site_settings"|
+      return nil if asset.nil?
+      return asset.object_key if asset.open_page_safe?(mode: "production") && promoted_media_by_id.key?(asset.id)
+
+      flagged_unpromoted_media << {
+        "table" => table,
+        "record_key" => record_key,
+        "field" => field,
+        "media_object_key" => asset.object_key,
+        "license_status" => asset.license_status,
+        "needs_supplier_clearance" => asset.needs_supplier_clearance?,
+        "open_page_refusal_reasons" => asset.open_page_refusal_reasons
+      }
+      nil
+    end
+
     data = {}
 
     data["media_assets"] = promoted_media.map do |asset|
@@ -91,7 +107,8 @@ class CmsContentPromoter
         "license_status" => asset.license_status,
         "usage_scope" => asset.usage_scope,
         "depicts_alcohol_or_tobacco" => asset.depicts_alcohol_or_tobacco?,
-        "needs_supplier_clearance" => asset.needs_supplier_clearance?
+        "needs_supplier_clearance" => asset.needs_supplier_clearance?,
+        "shows_minors" => asset.shows_minors?
       }
     end
 
@@ -108,11 +125,12 @@ class CmsContentPromoter
         "hours_json" => branch.hours_json,
         "external_consumer_url" => branch.external_consumer_url,
         "external_consumer_label" => branch.external_consumer_label,
-        "crest_media_object_key" => resolve_promoted_media_key.call(
-          branch.crest_media_id,
-          table: "branches",
+        # Crests are homepage-owned: same production open-page rule as the site_settings slots.
+        "crest_media_object_key" => resolve_open_page_media_key.call(
+          branch.crest_media,
           record_key: branch.slug,
-          field: "crest_media_id"
+          field: "crest_media_id",
+          table: "branches"
         ),
         "hero_media_object_key" => resolve_promoted_media_key.call(
           branch.hero_media_id,
@@ -296,7 +314,30 @@ class CmsContentPromoter
           "terms_markdown" => site_setting.terms_markdown,
           "privacy_markdown" => site_setting.privacy_markdown,
           "applicant_privacy_notice" => site_setting.applicant_privacy_notice,
-          "footer_greeting" => site_setting.footer_greeting
+          "footer_greeting" => site_setting.footer_greeting,
+          # Homepage-owned open-page slots and mosaic tiles: only photos that pass the
+          # production open-page rule travel; anything else is exported as null / dropped and
+          # recorded in flagged_unpromoted_media, never silently promoted.
+          **SiteSetting::OPEN_PAGE_MEDIA_SLOTS.keys.to_h do |slot|
+            [
+              "#{slot}_object_key",
+              resolve_open_page_media_key.call(
+                site_setting.public_send(slot),
+                record_key: "singleton",
+                field: "#{slot}_id"
+              )
+            ]
+          end,
+          "hero_mosaic_tiles" => HeroMosaicTile.ordered.includes(:media_asset).filter_map do |tile|
+            key = resolve_open_page_media_key.call(
+              tile.media_asset,
+              record_key: "hero_mosaic_tiles",
+              field: "media_asset_id"
+            )
+            next if key.nil?
+
+            { "media_object_key" => key, "focal_point" => tile.focal_point }
+          end
         }
       end
 

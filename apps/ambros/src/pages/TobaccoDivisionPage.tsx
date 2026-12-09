@@ -88,10 +88,10 @@ export function TobaccoDivisionPage({
         aria-label="Age verification required"
         className="ambros-wrap py-20 text-center"
       >
-        <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-[#5f5c57]">
+        <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-ink-2">
           21+ Age Verification Required
         </p>
-        <p className="mt-3 mb-0 text-[16px] text-[#5f5c57]">
+        <p className="mt-3 mb-0 text-[16px] text-ink-2">
           Verify your date of birth to view corporate tobacco manufacturer information.
         </p>
       </section>
@@ -99,12 +99,12 @@ export function TobaccoDivisionPage({
   }
 
   return (
-    <div className="bg-white" data-testid="tobacco-corporate-page">
-      <section className="bg-[#121212] py-12 text-white sm:py-16">
+    <div data-testid="tobacco-corporate-page">
+      <section className="py-12 text-ink border-b border-line sm:py-16">
         <div className="ambros-wrap space-y-4">
           <Link
             to="/brands"
-            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-[#d5d2cc] no-underline hover:text-white"
+            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Back to Brand Portfolio</span>
@@ -112,14 +112,14 @@ export function TobaccoDivisionPage({
 
           <p
             className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.18em]"
-            style={{ color: "var(--ambros-crimson)" }}
+            style={{ color: "var(--red-ink)" }}
           >
             Corporate Distribution Directory · 21+ Only
           </p>
-          <h1 className="ambros-display m-0 text-[clamp(2.2rem,5.2vw,4.1rem)] font-bold uppercase leading-[0.94] text-white">
-            Tobacco Division<span style={{ color: "var(--ambros-crimson)" }}>.</span>
+          <h1 className="ambros-display m-0 text-[clamp(2.2rem,5.2vw,4.1rem)] font-bold uppercase leading-[0.94] text-ink">
+            Tobacco Division.
           </h1>
-          <p className="m-0 max-w-[62ch] text-[16px] leading-[1.6] text-[#d5d2cc]">
+          <p className="m-0 max-w-[62ch] text-[16px] leading-[1.6] text-ink-2">
             Plain-text corporate manufacturer directory for wholesale trade reference only. No
             product imagery, logos, or promotional copy are displayed.
           </p>
@@ -131,18 +131,18 @@ export function TobaccoDivisionPage({
         <div
           data-testid="tobacco-statutory-notice"
           role="note"
-          className="flex items-start gap-3 rounded-[2px] border-l-4 border-[#e22526] bg-[#f6f5f2] p-5"
+          className="flex items-start gap-3 rounded-[10px] border-l-4 border-red bg-paper-2 p-5"
         >
           <ShieldAlert
             className="mt-0.5 h-5 w-5 shrink-0"
-            style={{ color: "var(--ambros-crimson)" }}
+            style={{ color: "var(--red-ink)" }}
             aria-hidden="true"
           />
           <div className="space-y-1">
-            <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-[#121212]">
+            <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
               Statutory 21+ Compliance Notice
             </p>
-            <p className="m-0 text-[15px] leading-[1.55] text-[#2a2927]">{notice}</p>
+            <p className="m-0 text-[15px] leading-[1.55] text-ink">{notice}</p>
           </div>
         </div>
 
@@ -152,7 +152,7 @@ export function TobaccoDivisionPage({
             {[0, 1, 2].map((idx) => (
               <div
                 key={idx}
-                className="h-14 w-full animate-pulse rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2]"
+                className="h-14 w-full animate-pulse rounded-[10px] border border-line bg-paper-2"
               />
             ))}
           </div>
@@ -160,9 +160,9 @@ export function TobaccoDivisionPage({
           <div
             role="alert"
             data-testid="tobacco-error"
-            className="flex flex-wrap items-center justify-between gap-4 rounded-[2px] border border-[#e22526]/30 bg-[#f6f5f2] p-6"
+            className="flex flex-wrap items-center justify-between gap-4 rounded-[10px] border border-red/30 bg-paper-2 p-6"
           >
-            <p className="m-0 font-semibold text-[#121212]">{error}</p>
+            <p className="m-0 font-semibold text-ink">{error}</p>
             <button
               type="button"
               onClick={() => setRetryCount((c) => c + 1)}
@@ -174,12 +174,12 @@ export function TobaccoDivisionPage({
         ) : manufacturers.length === 0 ? (
           <div
             data-testid="tobacco-empty"
-            className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-8 text-center"
+            className="rounded-[10px] border border-line bg-paper-2 p-8 text-center"
           >
-            <p className="ambros-display m-0 text-[20px] font-bold uppercase text-[#121212]">
+            <p className="ambros-display m-0 text-[20px] font-bold uppercase text-ink">
               No corporate tobacco listings published
             </p>
-            <p className="mt-2 mb-0 text-[15px] text-[#5f5c57]">
+            <p className="mt-2 mb-0 text-[15px] text-ink-2">
               Licensed trade accounts may contact Ambros Inc. directly for wholesale inquiries.
             </p>
           </div>
@@ -187,23 +187,23 @@ export function TobaccoDivisionPage({
           <section aria-labelledby="tobacco-mfr-heading" className="space-y-4">
             <h2
               id="tobacco-mfr-heading"
-              className="ambros-display m-0 text-[22px] font-bold uppercase text-[#121212]"
+              className="ambros-display m-0 text-[22px] font-bold uppercase text-ink"
             >
               Represented Corporate Manufacturers
             </h2>
             <ul
               data-testid="tobacco-manufacturers-list"
-              className="m-0 divide-y divide-[#e4e2dd] rounded-[2px] border border-[#e4e2dd] bg-white p-0 list-none"
+              className="m-0 divide-y divide-line rounded-[10px] border border-line bg-mat p-0 list-none"
             >
               {manufacturers.map((item) => (
                 <li
                   key={item.id}
                   className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
                 >
-                  <span className="text-[16px] font-semibold text-[#121212]">
+                  <span className="text-[16px] font-semibold text-ink">
                     {item.corporate_name || item.supplier_name || item.name}
                   </span>
-                  <span className="ambros-display rounded-[2px] bg-[#121212] px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-white">
+                  <span className="ambros-display rounded-full bg-ink px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-white">
                     Corporate Only · 21+
                   </span>
                 </li>

@@ -63,23 +63,23 @@ type BranchState =
 
 function ScheduleCard({ title, rows }: { title: string; rows: HoursRow[] }) {
   return (
-    <div className="rounded-[2px] border border-[#e4e2dd] bg-white p-5 space-y-3">
-      <h3 className="ambros-display m-0 text-[15px] font-bold uppercase tracking-[0.12em] text-[#121212]">
+    <div className="rounded-[10px] border border-line bg-mat p-5 space-y-3">
+      <h3 className="ambros-display m-0 text-[15px] font-bold uppercase tracking-[0.12em] text-ink">
         {title}
       </h3>
       {rows.length === 0 ? (
-        <p className="m-0 text-[14.5px] text-[#5f5c57]">
+        <p className="m-0 text-[14.5px] text-ink-2">
           Call this island desk for current operating hours.
         </p>
       ) : (
-        <dl className="m-0 divide-y divide-[#e4e2dd] text-[14.5px]">
+        <dl className="m-0 divide-y divide-line text-[14.5px]">
           {rows.map((row, index) => (
             <div
               key={`${row.days}-${index}`}
               className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
             >
-              <dt className="font-semibold text-[#121212]">{row.days}</dt>
-              <dd className="m-0 tabular-nums text-[#45433f]">{row.hours}</dd>
+              <dt className="font-semibold text-ink">{row.days}</dt>
+              <dd className="m-0 tabular-nums text-ink-2">{row.hours}</dd>
             </div>
           ))}
         </dl>
@@ -266,13 +266,13 @@ export function BranchHubPage({
 
   if (state.status === "loading") {
     return (
-      <div className="bg-white py-12 sm:py-16" data-testid="branch-loading-state">
+      <div className="py-12 sm:py-16" data-testid="branch-loading-state">
         <div className="ambros-wrap max-w-4xl space-y-4">
-          <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.16em] text-[#5f5c57]">
+          <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.16em] text-ink-2">
             Loading Island Hub…
           </p>
-          <div className="h-10 w-2/3 animate-pulse rounded-[2px] bg-[#f6f5f2]" />
-          <div className="h-32 w-full animate-pulse rounded-[2px] bg-[#f6f5f2]" />
+          <div className="h-10 w-2/3 animate-pulse rounded-[2px] bg-paper-2" />
+          <div className="h-32 w-full animate-pulse rounded-[2px] bg-paper-2" />
         </div>
       </div>
     );
@@ -280,13 +280,13 @@ export function BranchHubPage({
 
   if (state.status === "error") {
     return (
-      <div className="bg-white py-12 sm:py-16" data-testid="branch-error-state">
+      <div className="py-12 sm:py-16" data-testid="branch-error-state">
         <div className="ambros-wrap max-w-2xl space-y-5">
-          <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 sm:p-8 space-y-4">
-            <h1 className="ambros-display m-0 text-[clamp(1.8rem,4vw,2.6rem)] font-bold uppercase leading-[0.98] text-[#121212]">
+          <div className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 space-y-4">
+            <h1 className="ambros-display m-0 text-[clamp(1.8rem,4vw,2.6rem)] font-bold uppercase leading-[0.98] text-ink">
               {state.message}
             </h1>
-            <p className="m-0 text-[15.5px] leading-[1.6] text-[#45433f]">
+            <p className="m-0 text-[15.5px] leading-[1.6] text-ink-2">
               We could not load this island hub&apos;s live profile and operating hours right now.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -310,19 +310,19 @@ export function BranchHubPage({
 
   if (state.status === "not_found") {
     return (
-      <div className="bg-white py-12 sm:py-16" data-testid="branch-not-found-state">
+      <div className="py-12 sm:py-16" data-testid="branch-not-found-state">
         <div className="ambros-wrap max-w-3xl space-y-6">
-          <div className="space-y-3 border-b border-[#e4e2dd] pb-6">
+          <div className="space-y-3 border-b border-line pb-6">
             <p
               className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
-              style={{ color: "var(--ambros-crimson)" }}
+              style={{ color: "var(--red-ink)" }}
             >
               Oceania Network
             </p>
-            <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,3.6rem)] font-bold uppercase leading-[0.95] text-[#121212]">
-              Island Hub Not Found<span style={{ color: "var(--ambros-crimson)" }}>.</span>
+            <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,3.6rem)] font-bold uppercase leading-[0.95] text-ink">
+              Island Hub Not Found.
             </h1>
-            <p className="m-0 text-[16.5px] leading-[1.6] text-[#5f5c57]">
+            <p className="m-0 text-[16.5px] leading-[1.6] text-ink-2">
               We could not find an Oceania branch matching that link. Choose one of our four active
               island hubs below.
             </p>
@@ -333,10 +333,10 @@ export function BranchHubPage({
               <Link
                 key={hub.slug}
                 to={`/oceania/${hub.slug}`}
-                className="flex items-center justify-between rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] px-4 py-3 text-[15px] font-semibold text-[#121212] no-underline hover:border-[#121212]"
+                className="flex items-center justify-between rounded-[10px] border border-line bg-paper-2 px-4 py-3 text-[15px] font-semibold text-ink no-underline hover:border-ink"
               >
                 <span>{hub.label}</span>
-                <ArrowRight className="h-4 w-4 text-[#e22526]" aria-hidden="true" />
+                <ArrowRight className="h-4 w-4 text-red-ink" aria-hidden="true" />
               </Link>
             ))}
           </div>
@@ -364,13 +364,13 @@ export function BranchHubPage({
       : null;
 
   return (
-    <div className="bg-white" data-testid={`branch-hub-${branch.slug}`}>
+    <div data-testid={`branch-hub-${branch.slug}`}>
       {/* Header Band */}
-      <section className="bg-[#121212] py-10 text-white sm:py-14">
+      <section className="py-10 text-ink border-b border-line sm:py-14">
         <div className="ambros-wrap space-y-6">
           <Link
             to="/oceania"
-            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-[#d5d2cc] no-underline hover:text-white"
+            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>All Oceania Hubs</span>
@@ -384,25 +384,24 @@ export function BranchHubPage({
                     src={branch.crest_media.url}
                     alt={branch.crest_media.alt_text || `${branch.name} crest`}
                     data-testid="branch-crest-media"
-                    className="h-10 w-10 rounded-[2px] bg-white object-contain p-1"
+                    className="h-10 w-10 rounded-[2px] bg-mat object-contain p-1"
                   />
                 )}
                 <span
-                  className="ambros-display rounded-[2px] px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.16em] text-white"
-                  style={{ backgroundColor: "var(--ambros-crimson)" }}
+                  className="ambros-display rounded-full px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.16em] text-white"
+                  style={{ backgroundColor: "var(--red-ink)" }}
                 >
                   {branch.territory_code}
                 </span>
-                <span className="ambros-display text-[13px] font-semibold uppercase tracking-[0.16em] text-[#b5b1a8]">
+                <span className="ambros-display text-[13px] font-semibold uppercase tracking-[0.16em] text-ink-2">
                   {branch.timezone}
                 </span>
               </div>
-              <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,3.9rem)] font-bold uppercase leading-[0.95] text-white">
-                {branch.name}
-                <span style={{ color: "var(--ambros-crimson)" }}>.</span>
+              <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,3.9rem)] font-bold uppercase leading-[0.95] text-ink">
+                {branch.name}.
               </h1>
               {branch.description && (
-                <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-[#d5d2cc]">
+                <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-ink-2">
                   {branch.description}
                 </p>
               )}
@@ -411,27 +410,27 @@ export function BranchHubPage({
             {/* Live Island Clock Card */}
             <div
               data-testid="branch-live-clock"
-              className="shrink-0 rounded-[2px] border border-white/20 bg-white/5 px-5 py-4 text-left"
+              className="shrink-0 rounded-[10px] border border-line bg-mat px-5 py-4 text-left"
             >
-              <p className="ambros-display m-0 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.16em] text-[#b5b1a8]">
+              <p className="ambros-display m-0 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.16em] text-ink-2">
                 <Clock
                   className="h-3.5 w-3.5"
-                  style={{ color: "var(--ambros-crimson)" }}
+                  style={{ color: "var(--red-ink)" }}
                   aria-hidden="true"
                 />
                 <span>Live Island Time</span>
               </p>
-              <p className="m-0 mt-1 text-[26px] font-bold tabular-nums leading-tight text-white">
+              <p className="m-0 mt-1 text-[26px] font-bold tabular-nums leading-tight text-ink">
                 {clock.timeText}
               </p>
-              <p className="m-0 mt-0.5 text-[13.5px] text-[#d5d2cc]">
+              <p className="m-0 mt-0.5 text-[13.5px] text-ink-2">
                 {clock.dateText} · {clock.utcOffsetText} · {branch.timezone}
               </p>
             </div>
           </div>
 
           {branch.hero_media?.url && (
-            <div className="overflow-hidden rounded-[2px] border border-white/15 bg-black/40">
+            <div className="overflow-hidden rounded-[10px] border border-line bg-paper-2">
               <ArchivalMediaFrame
                 url={branch.hero_media.url}
                 alt={branch.hero_media.alt_text || `${branch.name} facility`}
@@ -449,11 +448,11 @@ export function BranchHubPage({
         <div className="ambros-wrap space-y-10">
           {/* Active Island Announcements */}
           <div className="space-y-3" data-testid="branch-announcements-section">
-            <h2 className="ambros-display m-0 text-[18px] font-bold uppercase tracking-[0.12em] text-[#121212]">
+            <h2 className="ambros-display m-0 text-[18px] font-bold uppercase tracking-[0.12em] text-ink">
               Island Service Alerts
             </h2>
             {announcements.length === 0 ? (
-              <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] px-5 py-4 text-[14.5px] text-[#45433f]">
+              <div className="rounded-[10px] border border-line bg-paper-2 px-5 py-4 text-[14.5px] text-ink-2">
                 All warehouse and delivery operations are running on their regular schedule. No
                 special island alerts are active right now.
               </div>
@@ -462,17 +461,17 @@ export function BranchHubPage({
                 {announcements.map((item) => (
                   <div
                     key={item.id}
-                    className="rounded-[2px] border-l-4 border-[#e22526] bg-[#f6f5f2] p-5 space-y-1.5"
+                    className="rounded-[10px] border-l-4 border-red bg-paper-2 p-5 space-y-1.5"
                   >
-                    <p className="m-0 flex items-center gap-2 text-[16px] font-bold text-[#121212]">
+                    <p className="m-0 flex items-center gap-2 text-[16px] font-bold text-ink">
                       <Megaphone
                         className="h-4 w-4 shrink-0"
-                        style={{ color: "var(--ambros-crimson)" }}
+                        style={{ color: "var(--red-ink)" }}
                         aria-hidden="true"
                       />
                       <span>{item.title}</span>
                     </p>
-                    <p className="m-0 text-[15px] leading-[1.55] text-[#2a2927]">{item.body}</p>
+                    <p className="m-0 text-[15px] leading-[1.55] text-ink">{item.body}</p>
                   </div>
                 ))}
               </div>
@@ -485,26 +484,26 @@ export function BranchHubPage({
             <ScheduleCard title="Office & Sales Hours" rows={officeRows} />
 
             {/* Location & Contact */}
-            <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-5 space-y-4">
-              <h3 className="ambros-display m-0 text-[15px] font-bold uppercase tracking-[0.12em] text-[#121212]">
+            <div className="rounded-[10px] border border-line bg-paper-2 p-5 space-y-4">
+              <h3 className="ambros-display m-0 text-[15px] font-bold uppercase tracking-[0.12em] text-ink">
                 Location &amp; Local Desk
               </h3>
-              <dl className="m-0 space-y-3 text-[14.5px] text-[#2a2927]">
+              <dl className="m-0 space-y-3 text-[14.5px] text-ink">
                 {branch.address && (
                   <div className="flex items-start gap-2.5">
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#5f5c57]" aria-hidden="true" />
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-ink-2" aria-hidden="true" />
                     <dd className="m-0">{branch.address}</dd>
                   </div>
                 )}
                 {branch.phone && (
                   <div className="flex items-center gap-2.5">
-                    <Phone className="h-4 w-4 shrink-0 text-[#5f5c57]" aria-hidden="true" />
+                    <Phone className="h-4 w-4 shrink-0 text-ink-2" aria-hidden="true" />
                     <dd className="m-0 tabular-nums">{branch.phone}</dd>
                   </div>
                 )}
                 {branch.contact_email && (
                   <div className="flex items-center gap-2.5">
-                    <Mail className="h-4 w-4 shrink-0 text-[#5f5c57]" aria-hidden="true" />
+                    <Mail className="h-4 w-4 shrink-0 text-ink-2" aria-hidden="true" />
                     <dd className="m-0 break-all">{branch.contact_email}</dd>
                   </div>
                 )}
@@ -535,19 +534,19 @@ export function BranchHubPage({
           {/* Routed 5-Door Inquiry Entry pre-selected for this island desk */}
           <div
             data-testid="branch-contact-desk-section"
-            className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 sm:p-8 space-y-5"
+            className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 space-y-5"
           >
             <div className="space-y-1.5">
               <p
                 className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
-                style={{ color: "var(--ambros-crimson)" }}
+                style={{ color: "var(--red-ink)" }}
               >
                 5-Door Routed Desk · {branch.name}
               </p>
-              <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-[#121212]">
+              <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
                 Contact This Island Desk
               </h2>
-              <p className="m-0 max-w-[60ch] text-[14.5px] leading-[1.55] text-[#45433f]">
+              <p className="m-0 max-w-[60ch] text-[14.5px] leading-[1.55] text-ink-2">
                 Start an inquiry pre-routed to {branch.name}. Choose the path that fits your request
                 below.
               </p>
@@ -559,19 +558,17 @@ export function BranchHubPage({
                   key={door.kind}
                   to={`/contact?door=${encodeURIComponent(door.kind)}&branch=${encodeURIComponent(branch.slug)}`}
                   data-testid={`branch-door-link-${door.kind}`}
-                  className="ambros-press flex flex-col justify-between gap-2 rounded-[2px] border border-[#e4e2dd] bg-white p-4 text-left no-underline transition-colors hover:border-[#121212]"
+                  className="ambros-press flex flex-col justify-between gap-2 rounded-[10px] border border-line bg-mat p-4 text-left no-underline transition-colors hover:border-ink"
                 >
                   <div className="space-y-1">
-                    <p className="ambros-display m-0 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#e22526]">
+                    <p className="ambros-display m-0 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-red-ink">
                       {door.teamLabel}
                     </p>
-                    <p className="m-0 text-[15px] font-bold leading-snug text-[#121212]">
-                      {door.title}
-                    </p>
+                    <p className="m-0 text-[15px] font-bold leading-snug text-ink">{door.title}</p>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#121212]">
+                  <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-ink">
                     <span>Start inquiry</span>
-                    <ArrowRight className="h-3.5 w-3.5 text-[#e22526]" aria-hidden="true" />
+                    <ArrowRight className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />
                   </span>
                 </Link>
               ))}
@@ -582,16 +579,16 @@ export function BranchHubPage({
           {safeExternalUrl && (
             <div
               data-testid="branch-external-consumer-card"
-              className="flex flex-col items-start justify-between gap-4 rounded-[2px] border border-[#121212]/20 bg-[#f6f5f2] p-6 sm:flex-row sm:items-center"
+              className="flex flex-col items-start justify-between gap-4 rounded-[10px] border border-ink/20 bg-paper-2 p-6 sm:flex-row sm:items-center"
             >
               <div className="space-y-1">
-                <p className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em] text-[#5f5c57]">
+                <p className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em] text-ink-2">
                   Local Consumer Site
                 </p>
-                <h2 className="ambros-display m-0 text-[22px] font-bold uppercase text-[#121212]">
+                <h2 className="ambros-display m-0 text-[22px] font-bold uppercase text-ink">
                   {branch.external_consumer_label || "Visit Local Consumer Site"}
                 </h2>
-                <p className="m-0 text-[14.5px] text-[#45433f]">
+                <p className="m-0 text-[14.5px] text-ink-2">
                   Visit the local consumer website for community updates and local information in
                   this territory.
                 </p>
@@ -614,12 +611,12 @@ export function BranchHubPage({
               <div className="space-y-1">
                 <p
                   className="ambros-display m-0 inline-flex items-center gap-1.5 text-[13px] font-semibold uppercase tracking-[0.16em]"
-                  style={{ color: "var(--ambros-crimson)" }}
+                  style={{ color: "var(--red-ink)" }}
                 >
                   <Package className="h-4 w-4" aria-hidden="true" />
                   <span>Local Brand Portfolio</span>
                 </p>
-                <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-[#121212]">
+                <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
                   Brands Distributed in {branch.name}
                 </h2>
               </div>
@@ -641,16 +638,16 @@ export function BranchHubPage({
                 {[0, 1, 2].map((idx) => (
                   <div
                     key={idx}
-                    className="h-28 animate-pulse rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2]"
+                    className="h-28 animate-pulse rounded-[10px] border border-line bg-paper-2"
                   />
                 ))}
               </div>
             ) : brandsError ? (
               <div
                 role="alert"
-                className="flex flex-wrap items-center justify-between gap-4 rounded-[2px] border border-[#e22526]/30 bg-[#f6f5f2] p-5"
+                className="flex flex-wrap items-center justify-between gap-4 rounded-[10px] border border-red/30 bg-paper-2 p-5"
               >
-                <p className="m-0 text-[14.5px] font-semibold text-[#121212]">{brandsError}</p>
+                <p className="m-0 text-[14.5px] font-semibold text-ink">{brandsError}</p>
                 <button
                   type="button"
                   onClick={() => setBrandsAttempt((c) => c + 1)}
@@ -662,7 +659,7 @@ export function BranchHubPage({
             ) : territoryBrands.length === 0 ? (
               <div
                 data-testid="branch-brands-empty"
-                className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] px-5 py-5 text-[14.5px] text-[#45433f]"
+                className="rounded-[10px] border border-line bg-paper-2 px-5 py-5 text-[14.5px] text-ink-2"
               >
                 No island-tagged brands are listed yet for this hub. Contact the local desk or
                 explore the full Oceania brand directory.
@@ -676,19 +673,19 @@ export function BranchHubPage({
                       <div
                         key={brand.slug ?? brand.id}
                         data-testid={`branch-brand-gated-${brand.slug ?? brand.id}`}
-                        className="flex flex-col justify-between rounded-[2px] border border-[#121212]/20 bg-[#f6f5f2] p-4 space-y-3"
+                        className="flex flex-col justify-between rounded-[10px] border border-ink/20 bg-paper-2 p-4 space-y-3"
                       >
                         <div className="space-y-1">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#5f5c57]">
+                            <span className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-ink-2">
                               {brand.category_name}
                             </span>
-                            <span className="ambros-display inline-flex items-center gap-1 rounded-[2px] bg-[#121212] px-2 py-0.5 text-[10.5px] font-semibold uppercase text-white">
+                            <span className="ambros-display inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[10.5px] font-semibold uppercase text-white">
                               <ShieldCheck className="h-3 w-3" aria-hidden="true" />
                               <span>21+</span>
                             </span>
                           </div>
-                          <p className="ambros-display m-0 text-[18px] font-bold uppercase text-[#121212]">
+                          <p className="ambros-display m-0 text-[18px] font-bold uppercase text-ink">
                             {brand.name}
                           </p>
                         </div>
@@ -711,22 +708,22 @@ export function BranchHubPage({
                       key={brand.slug ?? brand.id}
                       to={brand.slug ? `/brands/${brand.slug}` : "/brands"}
                       data-testid={`branch-brand-open-${brand.slug ?? brand.id}`}
-                      className="flex flex-col justify-between rounded-[2px] border border-[#e4e2dd] bg-white p-4 text-[#121212] no-underline hover:border-[#121212] space-y-3"
+                      className="flex flex-col justify-between rounded-[10px] border border-line bg-mat p-4 text-ink no-underline hover:border-ink space-y-3"
                     >
                       <div className="space-y-1">
-                        <span className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#5f5c57]">
+                        <span className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-ink-2">
                           {brand.category_name}
                         </span>
-                        <p className="ambros-display m-0 text-[18px] font-bold uppercase text-[#121212]">
+                        <p className="ambros-display m-0 text-[18px] font-bold uppercase text-ink">
                           {brand.name}
                         </p>
                         {brand.summary && (
-                          <p className="m-0 line-clamp-2 text-[13.5px] text-[#45433f]">
+                          <p className="m-0 line-clamp-2 text-[13.5px] text-ink-2">
                             {brand.summary}
                           </p>
                         )}
                       </div>
-                      <span className="ambros-display inline-flex items-center gap-1 text-[12.5px] font-semibold uppercase tracking-[0.1em] text-[#e22526]">
+                      <span className="ambros-display inline-flex items-center gap-1 text-[12.5px] font-semibold uppercase tracking-[0.1em] text-red-ink">
                         <span>View Brand</span>
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </span>
@@ -743,18 +740,18 @@ export function BranchHubPage({
               <div className="space-y-1">
                 <p
                   className="ambros-display m-0 inline-flex items-center gap-1.5 text-[13px] font-semibold uppercase tracking-[0.16em]"
-                  style={{ color: "var(--ambros-crimson)" }}
+                  style={{ color: "var(--red-ink)" }}
                 >
                   <Briefcase className="h-4 w-4" aria-hidden="true" />
                   <span>Island Careers</span>
                 </p>
-                <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-[#121212]">
+                <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
                   Open Roles at {branch.name}
                 </h2>
               </div>
               <Link
                 to={`/careers?branch=${encodeURIComponent(branch.slug)}`}
-                className="ambros-display inline-flex items-center gap-1 text-[13px] font-semibold uppercase tracking-[0.12em] text-[#121212] no-underline hover:text-[#e22526]"
+                className="ambros-display inline-flex items-center gap-1 text-[13px] font-semibold uppercase tracking-[0.12em] text-ink no-underline hover:text-red-ink"
               >
                 <span>All Careers</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -766,8 +763,8 @@ export function BranchHubPage({
                 data-testid="branch-jobs-loading"
                 className="grid grid-cols-1 gap-4 md:grid-cols-2"
               >
-                <div className="h-36 animate-pulse rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2]" />
-                <div className="h-36 animate-pulse rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2]" />
+                <div className="h-36 animate-pulse rounded-[10px] border border-line bg-paper-2" />
+                <div className="h-36 animate-pulse rounded-[10px] border border-line bg-paper-2" />
               </div>
             )}
 
@@ -775,9 +772,9 @@ export function BranchHubPage({
               <div
                 role="alert"
                 data-testid="branch-jobs-error"
-                className="flex flex-wrap items-center justify-between gap-4 rounded-[2px] border border-[#e22526]/30 bg-[#f6f5f2] p-5"
+                className="flex flex-wrap items-center justify-between gap-4 rounded-[10px] border border-red/30 bg-paper-2 p-5"
               >
-                <p className="m-0 text-[15px] font-semibold text-[#121212]">{jobsState.message}</p>
+                <p className="m-0 text-[15px] font-semibold text-ink">{jobsState.message}</p>
                 <button
                   type="button"
                   onClick={() => setJobsRetryCount((count) => count + 1)}
@@ -791,9 +788,9 @@ export function BranchHubPage({
             {jobsState.status === "ready" && jobsState.jobs.length === 0 && (
               <div
                 data-testid="branch-jobs-empty"
-                className="flex flex-col items-start justify-between gap-3 rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-5 sm:flex-row sm:items-center"
+                className="flex flex-col items-start justify-between gap-3 rounded-[10px] border border-line bg-paper-2 p-5 sm:flex-row sm:items-center"
               >
-                <p className="m-0 text-[15px] text-[#45433f]">
+                <p className="m-0 text-[15px] text-ink-2">
                   No open positions are posted for this island hub right now. Check all Oceania
                   careers or reach out to our local desk.
                 </p>
@@ -812,21 +809,21 @@ export function BranchHubPage({
                   <article
                     key={job.slug}
                     data-testid={`branch-job-card-${job.slug}`}
-                    className="flex flex-col justify-between rounded-[2px] border border-[#e4e2dd] bg-white p-5 space-y-4"
+                    className="flex flex-col justify-between rounded-[10px] border border-line bg-mat p-5 space-y-4"
                   >
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="ambros-display rounded-[2px] bg-[#f6f5f2] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#121212]">
+                        <span className="ambros-display rounded-full bg-paper-2 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink">
                           {EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type}
                         </span>
                         {job.department && (
-                          <span className="text-[12.5px] text-[#5f5c57]">{job.department}</span>
+                          <span className="text-[12.5px] text-ink-2">{job.department}</span>
                         )}
                       </div>
-                      <h3 className="ambros-display m-0 text-[20px] font-bold uppercase text-[#121212]">
+                      <h3 className="ambros-display m-0 text-[20px] font-bold uppercase text-ink">
                         {job.title}
                       </h3>
-                      <p className="m-0 text-[14px] leading-[1.55] text-[#45433f]">{job.summary}</p>
+                      <p className="m-0 text-[14px] leading-[1.55] text-ink-2">{job.summary}</p>
                     </div>
                     <div className="flex flex-wrap gap-2.5 pt-1">
                       <Link
@@ -857,12 +854,12 @@ export function BranchHubPage({
               <div className="space-y-1">
                 <p
                   className="ambros-display m-0 inline-flex items-center gap-1.5 text-[13px] font-semibold uppercase tracking-[0.16em]"
-                  style={{ color: "var(--ambros-crimson)" }}
+                  style={{ color: "var(--red-ink)" }}
                 >
                   <Globe className="h-4 w-4" aria-hidden="true" />
                   <span>Export Markets Served From This Hub</span>
                 </p>
-                <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-[#121212]">
+                <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
                   Micronesia &amp; Marshall Islands Reach
                 </h2>
               </div>
@@ -870,16 +867,16 @@ export function BranchHubPage({
                 {serviceMarkets.map((market) => (
                   <div
                     key={market.slug}
-                    className="rounded-[2px] border border-[#e4e2dd] bg-white p-4 space-y-1.5"
+                    className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5"
                   >
-                    <p className="ambros-display m-0 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57]">
+                    <p className="ambros-display m-0 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                       {market.region_group === "fsm"
                         ? "Federated States of Micronesia"
                         : "Marshall Islands"}
                     </p>
-                    <p className="m-0 text-[16px] font-bold text-[#121212]">{market.name}</p>
+                    <p className="m-0 text-[16px] font-bold text-ink">{market.name}</p>
                     {market.description && (
-                      <p className="m-0 text-[13.5px] leading-[1.5] text-[#45433f]">
+                      <p className="m-0 text-[13.5px] leading-[1.5] text-ink-2">
                         {market.description}
                       </p>
                     )}

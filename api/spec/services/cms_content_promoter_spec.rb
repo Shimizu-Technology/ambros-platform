@@ -448,6 +448,100 @@ RSpec.describe CmsContentPromoter do
     expect(posting.published_at).to eq(live_published_at)
   end
 
+  it "exports only production-serveable, open-safe mosaic tiles and never silently promotes the rest" do
+    mosaic_media = lambda do |key, **attrs|
+      MediaAsset.create!({
+        object_key: "promote/mosaic/#{key}.jpg",
+        public_url: "https://media.shimizu-technology.com/promote/mosaic/#{key}.jpg",
+        alt_text: "Synthetic #{key}",
+        license_status: "licensed",
+        usage_scope: "archival_corporate"
+      }.merge(attrs))
+    end
+
+    target = mosaic_media.call("harmon", usage_scope: "open_corporate")
+    licensed = mosaic_media.call("founder")
+    unlicensed = mosaic_media.call("ribbon", license_status: "needs_rights")
+    flagged = mosaic_media.call("family")
+    SiteSetting.ensure_defaults!.update!(hero_mosaic_target_media: target)
+    [ licensed, unlicensed, flagged ].each_with_index do |asset, idx|
+      HeroMosaicTile.create!(media_asset: asset, sort_order: idx)
+    end
+    flagged.update!(shows_minors: true)
+
+    bundle = described_class.export(s3_key: "promotions/test-mosaic.json", storage_adapter: memory_storage)
+    settings = bundle["data"]["site_settings"]
+    expect(settings["hero_mosaic_target_media_object_key"]).to eq(target.object_key)
+    expect(settings["hero_mosaic_tiles"].map { |t| t["media_object_key"] }).to eq([ licensed.object_key ])
+    flagged_keys = bundle["flagged_unpromoted_media"].map { |f| f["media_object_key"] }
+    # Dropped tiles are recorded, never silently removed.
+    expect(flagged_keys).to include(unlicensed.object_key, flagged.object_key)
+    flagged_row = bundle["data"]["media_assets"].find { |m| m["object_key"] == flagged.object_key }
+    expect(flagged_row["shows_minors"]).to be(true)
+  end
+
+  it "nulls and flags a hero target or slot photo flagged after it was attached, and the bundle still imports" do
+    make = lambda do |key, **attrs|
+      MediaAsset.create!({
+        object_key: "promote/slots/#{key}.jpg",
+        public_url: "https://media.shimizu-technology.com/promote/slots/#{key}.jpg",
+        alt_text: "Synthetic #{key}",
+        license_status: "licensed",
+        usage_scope: "open_corporate"
+      }.merge(attrs))
+    end
+    target = make.call("harmon")
+    door = make.call("racks")
+    team = make.call("team", license_status: "needs_rights")
+    SiteSetting.ensure_defaults!.update!(hero_mosaic_target_media: target, brands_door_media: door, team_media: team)
+    target.update!(shows_minors: true)
+
+    bundle = described_class.export(s3_key: "promotions/test-slots.json", storage_adapter: memory_storage)
+    settings = bundle["data"]["site_settings"]
+    expect(settings["hero_mosaic_target_media_object_key"]).to be_nil
+    expect(settings["brands_door_media_object_key"]).to eq(door.object_key)
+    expect(settings["team_media_object_key"]).to be_nil
+    flagged = bundle["flagged_unpromoted_media"].select { |f| f["table"] == "site_settings" }
+    expect(flagged.map { |f| f["field"] }).to include("hero_mosaic_target_media_id", "team_media_id")
+    expect(flagged.find { |f| f["field"] == "hero_mosaic_target_media_id" }["open_page_refusal_reasons"]).to include("cannot show minors")
+
+    SiteSetting.current.update_columns(hero_mosaic_target_media_id: nil, brands_door_media_id: nil, team_media_id: nil)
+    result = described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+    expect(result[:counts]["site_settings"]).to eq(1)
+    expect(SiteSetting.current.hero_mosaic_target_media_id).to be_nil
+    expect(SiteSetting.current.brands_door_media.object_key).to eq(door.object_key)
+  end
+
+  it "exports a branch crest only when it passes the production open-page rule, flagging the rest" do
+    safe = MediaAsset.create!(
+      object_key: "promote/crests/marpac.png",
+      public_url: "https://media.shimizu-technology.com/promote/crests/marpac.png",
+      alt_text: "Synthetic MarPac crest",
+      license_status: "licensed",
+      usage_scope: "open_corporate"
+    )
+    flagged = MediaAsset.create!(
+      object_key: "promote/crests/palau.png",
+      public_url: "https://media.shimizu-technology.com/promote/crests/palau.png",
+      alt_text: "Synthetic Palau crest",
+      license_status: "licensed",
+      usage_scope: "open_corporate"
+    )
+    saipan = Branch.create!(slug: "promote-saipan", name: "Synthetic Saipan", territory_code: "MP",
+                            timezone: "Pacific/Guam", crest_media: safe)
+    palau = Branch.create!(slug: "promote-palau", name: "Synthetic Palau", territory_code: "PW",
+                           timezone: "Pacific/Palau", crest_media: flagged)
+    flagged.update!(shows_minors: true)
+
+    bundle = described_class.export(s3_key: "promotions/test-crests.json", storage_adapter: memory_storage)
+    rows = bundle["data"]["branches"].index_by { |b| b["slug"] }
+    expect(rows[saipan.slug]["crest_media_object_key"]).to eq(safe.object_key)
+    expect(rows[palau.slug]["crest_media_object_key"]).to be_nil
+    entry = bundle["flagged_unpromoted_media"].find { |f| f["record_key"] == palau.slug }
+    expect(entry).to include("table" => "branches", "field" => "crest_media_id", "media_object_key" => flagged.object_key)
+    expect(entry["open_page_refusal_reasons"]).to include("cannot show minors")
+  end
+
   it "refuses importing a bundle that injects non-evergreen tables" do
     bad_bundle = {
       "schema_version" => described_class::SCHEMA_VERSION,

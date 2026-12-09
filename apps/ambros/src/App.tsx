@@ -30,6 +30,7 @@ import { OceaniaDirectoryPage } from "./pages/OceaniaDirectoryPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { TobaccoDivisionPage } from "./pages/TobaccoDivisionPage";
 import { AboutStubPage, TermsPage } from "./pages/SectionStubPages";
+import type { PrerenderHeroPhoto } from "./lib/heroPrerender";
 
 export interface AmbrosAppRoutesProps {
   initialSettings?: PublicSiteSettings;
@@ -49,6 +50,8 @@ export interface AmbrosAppRoutesProps {
   currentGuamUrlOverride?: string | null;
   reducedMotionOverride?: boolean;
   turnstileSiteKeyOverride?: string;
+  /** The settled hero photo the build prerendered (read from the DOM before React mounts). */
+  initialHeroPhoto?: PrerenderHeroPhoto | null;
 }
 
 function BrandSlugOrDivisionRoute({
@@ -119,7 +122,7 @@ function CurrentGuamExternalRedirect({ overrideUrl }: { overrideUrl?: string | n
 
   return (
     <div className="ambros-wrap flex flex-col items-center gap-4 py-16 text-center">
-      <p className="text-[16px] text-[#5f5c57]">
+      <p className="text-[16px] text-ink-2">
         Redirecting to the standalone Current Guam (21+) experience…
       </p>
       <a href={target.href} target="_blank" rel="noopener noreferrer" className="ambros-btn">
@@ -147,6 +150,7 @@ export function AmbrosAppRoutes({
   currentGuamUrlOverride,
   reducedMotionOverride,
   turnstileSiteKeyOverride,
+  initialHeroPhoto = null,
 }: AmbrosAppRoutesProps) {
   const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(initialSettings);
 
@@ -186,6 +190,7 @@ export function AmbrosAppRoutes({
               initialEvents={initialEvents}
               currentGuamUrlOverride={currentGuamUrlOverride}
               reducedMotionOverride={reducedMotionOverride}
+              initialHeroPhoto={initialHeroPhoto}
             />
           }
         />
@@ -328,10 +333,10 @@ export function AmbrosAppRoutes({
   );
 }
 
-export function App() {
+export function App({ initialHeroPhoto = null }: { initialHeroPhoto?: PrerenderHeroPhoto | null }) {
   return (
     <BrowserRouter>
-      <AmbrosAppRoutes />
+      <AmbrosAppRoutes initialHeroPhoto={initialHeroPhoto} />
     </BrowserRouter>
   );
 }

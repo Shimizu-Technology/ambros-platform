@@ -11,6 +11,7 @@
   SITE_URL = "https://ambros.shimizu-technology.com"
   VITE_API_BASE_URL = "https://ambros-api.shimizu-technology.com"
   VITE_CURRENT_GUAM_URL = "https://current.shimizu-technology.com"
+  VITE_MEDIA_BASE_URL = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com"
 
 [[edge_functions]]
   path = "/events/*"
@@ -26,9 +27,11 @@
   status = 302
   force = true
 
+# Un-prerendered inner routes get a neutral shell (no homepage hero) until React renders.
+# "/" still serves the prerendered index.html (a real file wins over this rewrite).
 [[redirects]]
   from = "/*"
-  to = "/index.html"
+  to = "/app-shell.html"
   status = 200
 
 [[headers]]

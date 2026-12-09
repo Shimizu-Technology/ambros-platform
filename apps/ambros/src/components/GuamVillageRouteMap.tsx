@@ -271,9 +271,9 @@ export function GuamVillageRouteMap({
       className="space-y-3"
     >
       {/* Header metadata bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#9b9891] ambros-display">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-kraft-ink ambros-display">
         <span>Guam Villages &amp; Oceania Route</span>
-        <span className="text-white tabular-nums">
+        <span className="text-ink tabular-nums">
           {activeMilestone
             ? `${activeMilestone.year_label} · ${activeMilestone.stop_location}`
             : "1949 → Today"}
@@ -283,11 +283,11 @@ export function GuamVillageRouteMap({
       {/* Two-panel cartographic stage: Guam whole-island locator + edge-to-edge Asan–Harmon corridor */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-stretch">
         {/* Left: Whole-island Guam locator silhouette */}
-        <div className="relative flex items-center justify-center rounded-[2px] border border-white/10 bg-[#141517] p-3">
-          <span className="ambros-display pointer-events-none absolute top-2.5 left-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8c8880]">
+        <div className="relative flex items-center justify-center rounded-[2px] border border-line bg-paper p-3">
+          <span className="ambros-display pointer-events-none absolute top-2.5 left-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-kraft-ink">
             Guam · 13°28&prime;N
           </span>
-          <span className="ambros-display pointer-events-none absolute top-2.5 right-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6f6c66]">
+          <span className="ambros-display pointer-events-none absolute top-2.5 right-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-kraft-ink">
             N ↑
           </span>
 
@@ -297,18 +297,18 @@ export function GuamVillageRouteMap({
             role="img"
             aria-label="Map of Guam showing the central coastal corridor from Asan to Harmon"
           >
-            <line x1="0" y1="125" x2="210" y2="125" stroke="#FFFFFF" strokeOpacity="0.04" />
-            <line x1="105" y1="0" x2="105" y2="250" stroke="#FFFFFF" strokeOpacity="0.04" />
+            <line x1="0" y1="125" x2="210" y2="125" stroke="#1C1916" strokeOpacity="0.06" />
+            <line x1="105" y1="0" x2="105" y2="250" stroke="#1C1916" strokeOpacity="0.06" />
 
             {/* Guam main island & Cocos Island (US Census 500k) */}
             <path
               d={GUAM_LOCATOR_PATH}
-              fill={target.islandWide ? "#322322" : "#2A2927"}
-              stroke={target.islandWide ? AMBROS_PALETTE.crimson : "#4A4843"}
+              fill={target.islandWide ? "#F3D9D5" : "#E2D7C6"}
+              stroke={target.islandWide ? AMBROS_PALETTE.crimson : "#B5A182"}
               strokeWidth={target.islandWide ? "1.6" : "1.2"}
               strokeLinejoin="round"
             />
-            <path d={COCOS_LOCATOR_PATH} fill="#2A2927" stroke="#4A4843" strokeWidth="1" />
+            <path d={COCOS_LOCATOR_PATH} fill="#E2D7C6" stroke="#B5A182" strokeWidth="1" />
 
             {/* Crimson corridor outline box marking the magnified inset */}
             <rect
@@ -334,7 +334,7 @@ export function GuamVillageRouteMap({
                   cx={stop.loc.x}
                   cy={stop.loc.y}
                   r={isActive ? 3.5 : 1.9}
-                  fill={isActive ? AMBROS_PALETTE.crimson : isPassed ? "#FFFFFF" : "#6F6C66"}
+                  fill={isActive ? AMBROS_PALETTE.crimson : isPassed ? "#1C1916" : "#A9875A"}
                 />
               );
             })}
@@ -342,12 +342,12 @@ export function GuamVillageRouteMap({
         </div>
 
         {/* Right: Edge-to-edge magnified Asan–Harmon coastal corridor (no box-in-box letterboxing) */}
-        <div className="relative flex flex-col overflow-hidden rounded-[2px] border border-white/10 bg-[#141517]">
+        <div className="relative flex flex-col overflow-hidden rounded-[2px] border border-line bg-paper">
           <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
-            <span className="ambros-display text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8c8880]">
+            <span className="ambros-display text-[10px] font-semibold uppercase tracking-[0.16em] text-kraft-ink">
               Asan → Harmon Corridor<span className="hidden sm:inline"> (Zoomed)</span>
             </span>
-            <span className="ambros-display shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#b9b6b0]">
+            <span className="ambros-display shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-2">
               5 Guam Homes
             </span>
           </div>
@@ -366,22 +366,22 @@ export function GuamVillageRouteMap({
 
             <g clipPath={`url(#${clipId})`}>
               {/* Seamless ocean matching card background */}
-              <rect x="0" y="0" width="240" height="156" fill="#141517" />
+              <rect x="0" y="0" width="240" height="156" fill="#F4EFE6" />
 
               {/* Subtle ocean latitude/longitude ticks */}
-              <line x1="0" y1="52" x2="240" y2="52" stroke="#FFFFFF" strokeOpacity="0.04" />
-              <line x1="0" y1="104" x2="240" y2="104" stroke="#FFFFFF" strokeOpacity="0.04" />
-              <line x1="80" y1="0" x2="80" y2="156" stroke="#FFFFFF" strokeOpacity="0.04" />
-              <line x1="160" y1="0" x2="160" y2="156" stroke="#FFFFFF" strokeOpacity="0.04" />
+              <line x1="0" y1="52" x2="240" y2="52" stroke="#1C1916" strokeOpacity="0.06" />
+              <line x1="0" y1="104" x2="240" y2="104" stroke="#1C1916" strokeOpacity="0.06" />
+              <line x1="80" y1="0" x2="80" y2="156" stroke="#1C1916" strokeOpacity="0.06" />
+              <line x1="160" y1="0" x2="160" y2="156" stroke="#1C1916" strokeOpacity="0.06" />
 
               {/* Sea label positioned cleanly clear of all active village callout pills */}
               <text
                 x="12"
                 y="56"
-                fill="#5A5853"
+                fill="#A9875A"
                 fontFamily="Oswald, 'Arial Narrow', sans-serif"
                 fontSize="8.5"
-                fontWeight="600"
+                fontWeight="500"
                 letterSpacing="2"
               >
                 PHILIPPINE SEA
@@ -390,8 +390,8 @@ export function GuamVillageRouteMap({
               {/* Guam land mass (US Census 500k) */}
               <path
                 d={GUAM_CORRIDOR_PATH}
-                fill="#292825"
-                stroke="#4F4D47"
+                fill="#E2D7C6"
+                stroke="#B5A182"
                 strokeWidth="1.2"
                 strokeLinejoin="round"
               />
@@ -440,8 +440,8 @@ export function GuamVillageRouteMap({
                       cx={stop.cor.x}
                       cy={stop.cor.y}
                       r={isActive ? 5 : isPassed ? 3.6 : 3.2}
-                      fill={isActive ? AMBROS_PALETTE.crimson : isPassed ? "#FFFFFF" : "#141517"}
-                      stroke={isActive ? "#FFFFFF" : isPassed ? "#121212" : "#7A766E"}
+                      fill={isActive ? AMBROS_PALETTE.crimson : isPassed ? "#1C1916" : "#FBF8F2"}
+                      stroke={isActive ? "#FBF8F2" : isPassed ? "#1C1916" : "#7A5F3A"}
                       strokeWidth={isActive ? "1.6" : "1.4"}
                     />
                   </g>
@@ -460,8 +460,8 @@ export function GuamVillageRouteMap({
                         : activeStopMeta.pill.x
                     }
                     y2={activeStopMeta.pill.y + 8}
-                    stroke="#FFFFFF"
-                    strokeOpacity="0.65"
+                    stroke="#1C1916"
+                    strokeOpacity="0.55"
                     strokeWidth="1"
                   />
                   <rect
@@ -474,7 +474,7 @@ export function GuamVillageRouteMap({
                     width={activeStopMeta.pillWidth}
                     height="18"
                     rx="2"
-                    fill="#FFFFFF"
+                    fill="#1C1916"
                   />
                   <text
                     x={
@@ -484,9 +484,9 @@ export function GuamVillageRouteMap({
                     }
                     y={activeStopMeta.pill.y + 3.5}
                     textAnchor="middle"
-                    fill="#121212"
+                    fill="#FBF8F2"
                     fontFamily="Oswald, 'Arial Narrow', sans-serif"
-                    fontWeight="700"
+                    fontWeight="500"
                     fontSize="9.5"
                     letterSpacing="0.8"
                   >
@@ -512,17 +512,17 @@ export function GuamVillageRouteMap({
               onClick={() => {
                 if (targetIdx >= 0) onSelectMilestone(targetIdx);
               }}
-              className={`ambros-display ambros-press flex items-center justify-between gap-1.5 rounded-[2px] border px-2.5 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors duration-150 ${
+              className={`ambros-display ambros-press flex items-center justify-between gap-1.5 rounded-full border px-2.5 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors duration-150 ${
                 isActive
-                  ? "border-[#e22526] bg-[#e22526] text-white"
-                  : "border-white/10 bg-[#1c1c1b] text-[#b9b6b0] hover:border-white/25 hover:text-white"
+                  ? "border-red-ink bg-red-ink text-white"
+                  : "border-line bg-mat text-ink-2 hover:border-ink hover:text-ink"
               } disabled:cursor-default disabled:opacity-60`}
             >
               <span className="whitespace-nowrap">
                 {pill.arrow} {pill.label}
               </span>
               <span
-                className={`shrink-0 tabular-nums ${isActive ? "text-white/95" : "text-[#8c8880]"}`}
+                className={`shrink-0 tabular-nums ${isActive ? "text-white/95" : "text-kraft-ink"}`}
               >
                 {pill.year}
               </span>

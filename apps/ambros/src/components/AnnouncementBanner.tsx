@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Megaphone, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   fetchPublicAnnouncements,
   isAnnouncementCurrentlyLive,
@@ -63,62 +63,45 @@ export function AnnouncementBanner({
   }
 
   const primary = visibleAnnouncements[0]!;
-  const isUrgentAlert = /typhoon|storm|closed|closure|emergency|cutoff/i.test(
-    `${primary.title} ${primary.body}`,
-  );
+  const kicker = primary.branch_name ? `${primary.branch_name} notice` : "Island notice";
 
+  // v4: a quiet paper band with a hairline rule, never a full-bleed crimson strip. One line on
+  // desktop; at most two lines plus the close button on a 390px phone.
   return (
     <div
       role="region"
       aria-label="Service announcement"
       data-testid="live-announcement-banner"
-      className={
-        isUrgentAlert
-          ? "border-b border-white/15 bg-[#e22526] text-white"
-          : "border-b border-white/10 bg-[#1d1d1c] text-[#e8e6e1]"
-      }
+      className="notice"
     >
-      <div className="ambros-wrap flex items-start justify-between gap-3 py-2.5 sm:items-center">
-        <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
-          <Megaphone
-            className={`mt-0.5 h-4 w-4 shrink-0 sm:mt-0 ${
-              isUrgentAlert ? "text-white" : "text-[#e22526]"
-            }`}
-            aria-hidden="true"
-          />
-          <div className="min-w-0 flex-1 text-[13.5px] leading-[1.45]">
-            <span className="ambros-display mr-2 inline-block text-[12px] font-semibold uppercase tracking-[0.14em] text-white/95">
-              {primary.branch_name ? `${primary.branch_name}` : "Oceania Notice"}
-            </span>
-            <strong className="font-semibold text-white">{primary.title}:</strong>{" "}
-            <span className="text-white/95">{primary.body}</span>
-            {primary.cta_url &&
-              (isSafeAnnouncementRelativePath(primary.cta_url) ? (
-                <Link
-                  to={primary.cta_url}
-                  className="ml-2 inline-flex items-center gap-1 font-semibold text-white underline underline-offset-4 hover:text-white/90"
-                >
-                  <span>{primary.cta_label || "Learn more"}</span>
-                </Link>
-              ) : isSafeAnnouncementHttpsUrl(primary.cta_url) ? (
-                <a
-                  href={primary.cta_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="ml-2 inline-flex items-center gap-1 font-semibold text-white underline underline-offset-4 hover:text-white/90"
-                >
-                  <span>{primary.cta_label || "Learn more"}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
-              ) : null)}
-          </div>
-        </div>
-
+      <div className="wrap notice-in">
+        <p className="notice-text">
+          <span className="notice-kicker">{kicker}</span> <strong>{primary.title}.</strong>{" "}
+          <span className="notice-body">{primary.body}</span>
+        </p>
+        {/* The link sits outside the clamped text so a long notice never clips or hides it. */}
+        {primary.cta_url ? (
+          isSafeAnnouncementRelativePath(primary.cta_url) ? (
+            <Link to={primary.cta_url} className="notice-link notice-cta">
+              {primary.cta_label || "Learn more"}
+            </Link>
+          ) : isSafeAnnouncementHttpsUrl(primary.cta_url) ? (
+            <a
+              href={primary.cta_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="notice-link notice-cta"
+            >
+              {primary.cta_label || "Learn more"}
+              <span aria-hidden="true"> ↗</span>
+            </a>
+          ) : null
+        ) : null}
         <button
           type="button"
           onClick={() => setDismissedIds((prev) => [...prev, primary.id])}
           aria-label="Dismiss announcement"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[2px] border border-white/30 bg-transparent text-white hover:bg-white/15"
+          className="notice-close"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>

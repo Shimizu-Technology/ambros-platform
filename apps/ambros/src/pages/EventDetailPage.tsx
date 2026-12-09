@@ -107,10 +107,10 @@ export function EventDetailPage({
         aria-label="Age verification required"
         className="ambros-wrap py-20 text-center"
       >
-        <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-[#5f5c57]">
+        <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-ink-2">
           {siteSettings.responsible_drinking_notice}
         </p>
-        <p className="mt-3 mb-0 text-[16px] text-[#5f5c57]">
+        <p className="mt-3 mb-0 text-[16px] text-ink-2">
           Verifying age eligibility before displaying event details.
         </p>
       </section>
@@ -120,11 +120,11 @@ export function EventDetailPage({
   if (notFound) {
     return (
       <section className="ambros-wrap py-16">
-        <div className="max-w-xl rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-8">
-          <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-[#121212]">
+        <div className="max-w-xl rounded-[10px] border border-line bg-paper-2 p-8">
+          <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Event not found
           </h1>
-          <p className="mt-3 text-[15.5px] text-[#5f5c57]">
+          <p className="mt-3 text-[15.5px] text-ink-2">
             This event may have ended or been removed. Browse all upcoming Ambros Inc. events below.
           </p>
           <Link to="/events" className="ambros-btn mt-6">
@@ -139,14 +139,11 @@ export function EventDetailPage({
   if (error || !detail) {
     return (
       <section className="ambros-wrap py-16">
-        <div
-          role="alert"
-          className="max-w-xl rounded-[2px] border border-[#e22526]/30 bg-[#f6f5f2] p-8"
-        >
-          <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-[#121212]">
+        <div role="alert" className="max-w-xl rounded-[10px] border border-red/30 bg-paper-2 p-8">
+          <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Unable to load event
           </h1>
-          <p className="mt-3 text-[15.5px] text-[#5f5c57]">
+          <p className="mt-3 text-[15.5px] text-ink-2">
             {error ?? "We could not load this event right now. Please try again."}
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
@@ -171,14 +168,11 @@ export function EventDetailPage({
 
   return (
     <article data-testid="event-detail-content">
-      <section
-        className="py-12 sm:py-16 text-white"
-        style={{ backgroundColor: "var(--ambros-black)" }}
-      >
+      <section className="py-12 sm:py-16 text-ink border-b border-line">
         <div className="ambros-wrap">
           <Link
             to="/events"
-            className="ambros-display inline-flex items-center gap-2 text-[13.5px] font-semibold uppercase tracking-[0.14em] text-[#d8d5cf] no-underline hover:text-white"
+            className="ambros-display inline-flex items-center gap-2 text-[13.5px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>All Community &amp; Events</span>
@@ -186,27 +180,27 @@ export function EventDetailPage({
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             {event.age_gate_21 ? (
-              <span className="ambros-display inline-flex items-center gap-1.5 rounded-[2px] bg-[#e22526] px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
+              <span className="ambros-display inline-flex items-center gap-1.5 rounded-full bg-red-ink px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{siteSettings.responsible_drinking_notice}</span>
               </span>
             ) : (
-              <span className="ambros-display inline-flex items-center rounded-[2px] bg-white/15 px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
+              <span className="ambros-display inline-flex items-center rounded-[2px] bg-mat px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink">
                 Open Community Event
               </span>
             )}
             {event.branch ? (
-              <span className="ambros-display text-[12.5px] font-semibold uppercase tracking-[0.14em] text-[#b9b6b0]">
+              <span className="ambros-display text-[12.5px] font-semibold uppercase tracking-[0.14em] text-kraft-ink">
                 {event.branch.name}
               </span>
             ) : null}
           </div>
 
-          <h1 className="ambros-display m-0 mt-4 text-[clamp(2.3rem,5.8vw,4.6rem)] font-bold uppercase leading-[0.92] text-white">
+          <h1 className="ambros-display m-0 mt-4 text-[clamp(2.3rem,5.8vw,4.6rem)] font-bold uppercase leading-[0.92] text-ink">
             {event.title}
           </h1>
 
-          <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-[15px] text-[#d8d5cf]">
+          <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-[15px] text-ink-2">
             <span className="inline-flex items-center gap-2">
               <Calendar className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{formatEventSchedule(event.starts_at, event.ends_at, event.timezone)}</span>
@@ -225,7 +219,7 @@ export function EventDetailPage({
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
           <div className="space-y-6">
             {event.media?.url ? (
-              <div className="overflow-hidden rounded-[2px] border border-[#121212]/15 bg-[#121212]">
+              <div className="overflow-hidden rounded-[2px] border border-line bg-paper-2">
                 <img
                   src={event.media.url}
                   alt={event.media.alt_text}
@@ -235,41 +229,41 @@ export function EventDetailPage({
             ) : null}
 
             <div className="space-y-4">
-              <h2 className="ambros-display m-0 text-[1.6rem] font-bold uppercase text-[#121212]">
+              <h2 className="ambros-display m-0 text-[1.6rem] font-bold uppercase text-ink">
                 About This Event
               </h2>
-              <p className="m-0 text-[16.5px] leading-[1.65] text-[#121212]/85">{event.summary}</p>
+              <p className="m-0 text-[16.5px] leading-[1.65] text-ink/85">{event.summary}</p>
             </div>
           </div>
 
           <aside className="space-y-5">
-            <div className="rounded-[2px] border border-[#121212]/15 bg-[#f6f5f2] p-6 space-y-4">
-              <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-[#121212]">
+            <div className="rounded-[10px] border border-ink/15 bg-paper-2 p-6 space-y-4">
+              <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-ink">
                 Event Information
               </h2>
 
               <dl className="m-0 space-y-3 text-[14.5px]">
                 <div>
-                  <dt className="ambros-display text-[12px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57]">
+                  <dt className="ambros-display text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                     When
                   </dt>
-                  <dd className="m-0 mt-0.5 text-[#121212]">
+                  <dd className="m-0 mt-0.5 text-ink">
                     {formatEventSchedule(event.starts_at, event.ends_at, event.timezone)}
                   </dd>
                 </div>
                 {event.venue ? (
                   <div>
-                    <dt className="ambros-display text-[12px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57]">
+                    <dt className="ambros-display text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                       Venue
                     </dt>
-                    <dd className="m-0 mt-0.5 text-[#121212]">{event.venue}</dd>
+                    <dd className="m-0 mt-0.5 text-ink">{event.venue}</dd>
                   </div>
                 ) : null}
                 <div>
-                  <dt className="ambros-display text-[12px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57]">
+                  <dt className="ambros-display text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                     Eligibility
                   </dt>
-                  <dd className="m-0 mt-0.5 text-[#121212]">
+                  <dd className="m-0 mt-0.5 text-ink">
                     {event.age_gate_21 ? "Adults 21+ only · Enjoy responsibly" : "Open to all ages"}
                   </dd>
                 </div>

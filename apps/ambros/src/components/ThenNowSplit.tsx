@@ -6,7 +6,6 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { PublicMediaAsset } from "../lib/siteSettings";
 import { ArchivalWarehousePlate, HarmonHqPlate } from "./BrandMarks";
 
@@ -30,25 +29,32 @@ function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, value));
 }
 
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+/**
+ * Full-width then/now drag (ported from mockups-v4 site.js `thenNow`): pointer and touch drag
+ * anywhere on the photo, keyboard arrows on the handle (Shift = bigger steps, Home/End), and
+ * a one-time nudge when it scrolls into view. Reduced motion gets a static side-by-side pair.
+ */
 export function ThenNowSplit({
   thenLabel,
   nowLabel,
   thenMedia,
   nowMedia,
   reducedMotionOverride,
-  className = "mt-7 lg:mt-0",
+  className,
 }: ThenNowSplitProps) {
   const [percent, setPercent] = useState<number>(50);
   const [isDragging, setIsDragging] = useState<boolean>(false);
-  const [isSnapping, setIsSnapping] = useState<boolean>(false);
   const [prefersReduced, setPrefersReduced] = useState<boolean>(
     () => reducedMotionOverride ?? detectReducedMotion(),
   );
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activePointerId = useRef<number | null>(null);
-  const startX = useRef<number>(0);
-  const hasMoved = useRef<boolean>(false);
+  const touched = useRef<boolean>(false);
+  const rafRef = useRef<number>(0);
+  const pendingX = useRef<number | null>(null);
 
   useEffect(() => {
     if (typeof reducedMotionOverride === "boolean") {
@@ -78,13 +84,68 @@ export function ThenNowSplit({
     return clampPercent(((clientX - rect.left) / rect.width) * 100);
   }, []);
 
+  // One pointer update per frame keeps drags on long pages smooth.
+  const queue = useCallback(
+    (clientX: number) => {
+      pendingX.current = clientX;
+      if (rafRef.current || typeof requestAnimationFrame !== "function") {
+        if (typeof requestAnimationFrame !== "function")
+          setPercent(computePercentFromClientX(clientX));
+        return;
+      }
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = 0;
+        if (pendingX.current !== null) setPercent(computePercentFromClientX(pendingX.current));
+      });
+    },
+    [computePercentFromClientX],
+  );
+
+  useEffect(
+    () => () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    },
+    [],
+  );
+
+  // A one-time nudge shows the photo can be dragged.
+  useEffect(() => {
+    if (prefersReduced || typeof IntersectionObserver === "undefined") return;
+    const el = containerRef.current;
+    if (!el) return;
+    let frame = 0;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting) return;
+        io.disconnect();
+        const keys = [50, 36, 62, 50];
+        const t0 = performance.now() + 350;
+        const dur = 1500;
+        const step = (now: number) => {
+          if (touched.current) return;
+          const t = Math.min(1, Math.max(0, (now - t0) / dur));
+          const seg = Math.min(keys.length - 2, Math.floor(t * (keys.length - 1)));
+          const local = t * (keys.length - 1) - seg;
+          setPercent(keys[seg]! + (keys[seg + 1]! - keys[seg]!) * easeInOut(local));
+          if (t < 1) frame = requestAnimationFrame(step);
+        };
+        frame = requestAnimationFrame(step);
+      },
+      { threshold: 0.6 },
+    );
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [prefersReduced]);
+
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
     if (activePointerId.current !== null) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     activePointerId.current = event.pointerId;
-    startX.current = event.clientX;
-    hasMoved.current = false;
+    touched.current = true;
     setIsDragging(true);
-    setIsSnapping(false);
 
     const captureTarget = containerRef.current;
     if (captureTarget && typeof captureTarget.setPointerCapture === "function") {
@@ -94,29 +155,33 @@ export function ThenNowSplit({
         // Ignore capture failure in synthetic environments
       }
     }
+    queue(event.clientX);
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (activePointerId.current !== event.pointerId) return;
-    if (!hasMoved.current && Math.abs(event.clientX - startX.current) < 4) return;
-    hasMoved.current = true;
-    setPercent(computePercentFromClientX(event.clientX));
+    queue(event.clientX);
   };
 
-  const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
+  // Drop any queued frame so it cannot overwrite the final position after the pointer ends.
+  const cancelQueued = () => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = 0;
+    pendingX.current = null;
+  };
+
+  const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
     if (activePointerId.current !== event.pointerId) return;
     activePointerId.current = null;
+    cancelQueued();
     setIsDragging(false);
-
-    if (!hasMoved.current) {
-      setIsSnapping(!prefersReduced);
-      setPercent(computePercentFromClientX(event.clientX));
-    }
+    setPercent(computePercentFromClientX(event.clientX));
   };
 
   const handlePointerCancel = (event: PointerEvent<HTMLDivElement>) => {
     if (activePointerId.current !== event.pointerId) return;
     activePointerId.current = null;
+    cancelQueued();
     setIsDragging(false);
   };
 
@@ -136,67 +201,65 @@ export function ThenNowSplit({
 
     if (nextValue === null) return;
     event.preventDefault();
-    setIsSnapping(false);
-    setPercent(nextValue);
+    touched.current = true;
+    setPercent(Math.round(nextValue));
   };
 
-  const renderThenPlate = () =>
+  const renderThen = (className: string) =>
     thenMedia?.url ? (
       <img
+        className={className}
         src={thenMedia.url}
         alt={thenMedia.alt_text}
-        className="h-full w-full object-cover object-center pointer-events-none select-none"
+        loading="lazy"
+        decoding="async"
+        draggable={false}
       />
     ) : (
-      <ArchivalWarehousePlate />
+      <div className={`tn-plate ${className}`}>
+        <ArchivalWarehousePlate />
+      </div>
     );
 
-  const renderNowPlate = () =>
+  const renderNow = (className: string) =>
     nowMedia?.url ? (
       <img
+        className={className}
         src={nowMedia.url}
         alt={nowMedia.alt_text}
-        className="h-full w-full object-cover object-center pointer-events-none select-none"
+        loading="lazy"
+        decoding="async"
+        draggable={false}
       />
     ) : (
-      <HarmonHqPlate />
+      <div className={`tn-plate ${className}`}>
+        <HarmonHqPlate />
+      </div>
     );
 
-  // Reduced-motion fallback: static side-by-side archival comparison
+  // Reduced-motion fallback: static side-by-side comparison
   if (prefersReduced) {
     return (
       <div className={className} data-compare-mode="side-by-side">
         <div
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+          className="tn-static"
           role="group"
           aria-label={`Side-by-side comparison of ${thenLabel} and ${nowLabel}`}
         >
-          <figure className="relative m-0 aspect-[4/3] overflow-hidden border border-white/15 bg-[#1c1c1c]">
-            {renderThenPlate()}
-            <figcaption className="ambros-display absolute top-2.5 left-2.5 rounded-[2px] bg-[#121212]/90 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-white">
-              {thenLabel}
-            </figcaption>
+          <figure>
+            {renderThen("tn-then")}
+            <figcaption className="tn-tag l">{thenLabel}</figcaption>
           </figure>
-          <figure className="relative m-0 aspect-[4/3] overflow-hidden border border-white/15 bg-[#1c1c1c]">
-            {renderNowPlate()}
-            <figcaption
-              className="ambros-display absolute top-2.5 right-2.5 rounded-[2px] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-white"
-              style={{ backgroundColor: "var(--ambros-crimson)" }}
-            >
-              {nowLabel}
-            </figcaption>
+          <figure>
+            {renderNow("tn-now")}
+            <figcaption className="tn-tag r">{nowLabel}</figcaption>
           </figure>
         </div>
-        <p className="mt-2.5 text-[13px] text-[#9b9891]">
-          Ypao Road, Tamuning, 1960s · Harmon Industrial Park, today.
-        </p>
       </div>
     );
   }
 
   const roundedPercent = Math.round(percent);
-  const showThenLabel = percent >= 22;
-  const showNowLabel = percent <= 78;
 
   return (
     <div className={className} data-compare-mode="interactive">
@@ -204,64 +267,29 @@ export function ThenNowSplit({
         ref={containerRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
+        onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerCancel}
-        className={`ambros-compare relative aspect-[4/3] w-full overflow-hidden border border-white/15 bg-[#1c1c1c] select-none touch-pan-y cursor-ew-resize ${
-          isDragging ? "is-dragging" : ""
-        }`}
-        aria-label={`Compare ${thenLabel} with ${nowLabel}`}
+        className={`tn ambros-compare${isDragging ? " dragging is-dragging" : ""}`}
+        data-testid="then-now"
       >
-        {/* Base layer: Harmon HQ Exterior Today (4:3 matches 2000x1496 native) */}
-        <div className="absolute inset-0">{renderNowPlate()}</div>
-
-        {/* Clipped overlay: 1960s Archival Exterior (4:3 matches 1640x1230 cropped native) */}
+        {renderNow("tn-now")}
         <div
-          className="absolute inset-0"
-          style={{
-            clipPath: `inset(0 ${100 - percent}% 0 0)`,
-            transition: isSnapping ? "clip-path 300ms var(--motion-ease)" : "none",
-          }}
+          className="tn-then-layer"
+          style={{ clipPath: `inset(0 ${(100 - percent).toFixed(2)}% 0 0)` }}
         >
-          {renderThenPlate()}
+          {renderThen("tn-then")}
         </div>
-
-        {/* Top subtle scrim keeps top-corner labels crisp without obscuring bottom HÅFA ADAI! facade */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/55 to-transparent"
-        />
-
-        {/* Non-overlapping top-corner pills with edge-fade */}
-        <div className="pointer-events-none absolute inset-x-2.5 top-2.5 sm:inset-x-3.5 sm:top-3.5 flex items-center justify-between gap-2">
-          <span
-            className="ambros-display max-w-[calc(50%-24px)] truncate rounded-[2px] bg-[#121212]/90 px-2.5 py-1 text-[11px] sm:text-[12px] font-semibold uppercase tracking-[0.14em] text-white transition-opacity duration-150"
-            style={{ opacity: showThenLabel ? 1 : 0 }}
-          >
-            {thenLabel}
-          </span>
-          <span
-            className="ambros-display max-w-[calc(50%-24px)] truncate rounded-[2px] px-2.5 py-1 text-[11px] sm:text-[12px] font-semibold uppercase tracking-[0.14em] text-white transition-opacity duration-150"
-            style={{
-              backgroundColor: "var(--ambros-crimson)",
-              opacity: showNowLabel ? 1 : 0,
-            }}
-          >
-            {nowLabel}
-          </span>
-        </div>
-
-        {/* Divider line + 44px accessible keyboard slider knob (composite-only transform) */}
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            transform: `translateX(${percent}%)`,
-            transition: isSnapping ? "transform 300ms var(--motion-ease)" : "none",
-          }}
-        >
-          <span className="absolute inset-y-0 -left-px w-0.5 bg-white" aria-hidden="true" />
+        <span className="tn-tag l" style={{ opacity: percent >= 18 ? 1 : 0 }}>
+          {thenLabel}
+        </span>
+        <span className="tn-tag r" style={{ opacity: percent <= 82 ? 1 : 0 }}>
+          {nowLabel}
+        </span>
+        <div className="tn-track" style={{ transform: `translate3d(${percent.toFixed(2)}%,0,0)` }}>
           <button
             type="button"
             role="slider"
+            className="tn-handle ambros-compare-knob"
             aria-label={`Compare ${thenLabel} and ${nowLabel}`}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -272,17 +300,23 @@ export function ThenNowSplit({
               e.stopPropagation();
               handlePointerDown(e);
             }}
-            className="ambros-compare-knob pointer-events-auto absolute top-1/2 -left-[22px] -mt-[22px] flex h-11 w-11 items-center justify-center rounded-full border-0 bg-white text-[#121212] shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e22526]"
           >
-            <ChevronLeft className="h-4 w-4 -mr-1" aria-hidden="true" />
-            <ChevronRight className="h-4 w-4 -ml-1" aria-hidden="true" />
+            <span className="tn-knob">
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M7 5 2 10l5 5M13 5l5 5-5 5" />
+              </svg>
+            </span>
           </button>
         </div>
       </div>
-
-      <p className="mt-2.5 m-0 text-[13px] leading-[1.45] text-[#9b9891]">
-        Ypao Road, Tamuning, 1960s · Harmon Industrial Park, today. Drag to compare.
-      </p>
     </div>
   );
 }
