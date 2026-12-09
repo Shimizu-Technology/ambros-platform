@@ -74,6 +74,10 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
     title: "Current Guam Promotions",
     summary: "Promotions, QR batches, and rewards catalog management ship in Phase 2.",
   },
+  rewards_qr: {
+    title: "Current Guam QR Batches",
+    summary: "Create printable Rewards QR card sheets and void batches.",
+  },
   rewards_pickup: {
     title: "Rewards Pickup Fulfillment",
     summary: "21+ ID check confirmation code lookup and fulfillment ship in Phase 2.",

@@ -37,6 +37,7 @@ Rails.application.routes.draw do
         delete :session, to: "tokens#destroy"
         get :me, to: "me#show"
         delete :me, to: "me#destroy"
+        post :claims, to: "claims#create"
       end
 
       namespace :admin do
@@ -71,6 +72,12 @@ Rails.application.routes.draw do
         end
 
         resources :audit_logs, only: %i[index]
+
+        resources :reward_qr_batches, only: %i[index create] do
+          member do
+            post :void
+          end
+        end
       end
     end
   end

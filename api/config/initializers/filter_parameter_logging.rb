@@ -42,6 +42,10 @@ Rails.application.config.filter_parameters += [
   :turnstile_token,
   :cf_turnstile_response,
   :upload_token,
+  # Rewards QR claim tokens (the claim body's "code" is already covered by the code pattern above).
+  :qr_code,
+  :qr_token,
+  :claim_code,
   :upload_tokens,
   :original_filename,
   :filename

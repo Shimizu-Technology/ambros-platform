@@ -30,6 +30,9 @@ services:
         value: https://ambros.shimizu-technology.com,https://current.shimizu-technology.com,https://admin-ambros.shimizu-technology.com
       - key: ADMIN_APP_URL
         value: https://admin-ambros.shimizu-technology.com
+      # GET /s/{code} (printed Rewards QR) redirects to {CURRENT_GUAM_APP_URL}/scan#code=...
+      - key: CURRENT_GUAM_APP_URL
+        value: https://current.shimizu-technology.com
       - key: DATABASE_URL
         sync: false
       - key: SECRET_KEY_BASE
@@ -51,6 +54,10 @@ services:
       - key: ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY
         sync: false
       - key: ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT
+        sync: false
+      # Required at boot (32+ random characters). Rewards QR codes are stored only as HMACs under
+      # it, so rotating it invalidates every printed card.
+      - key: REWARD_QR_HMAC_KEY
         sync: false
       - key: AWS_REGION
         sync: false

@@ -12,6 +12,7 @@ class Brand < ApplicationRecord
   belongs_to :brand_category, optional: true
   belongs_to :logo_media_asset, class_name: "MediaAsset", optional: true
   belongs_to :hero_media_asset, class_name: "MediaAsset", optional: true
+  has_many :reward_qr_batches, dependent: :restrict_with_error
 
   ALCOHOL_CATEGORY_SLUGS = %w[beer wine liquor].freeze
 
@@ -39,6 +40,7 @@ class Brand < ApplicationRecord
 
   validate :validate_brand_category_exists
   validate :validate_tobacco_compliance
+  validate :refuse_tobacco_reclassification_of_reward_brand
   validate :validate_external_url
   validate :validate_territory_slugs
   validate :validate_service_market_ids
@@ -183,6 +185,17 @@ class Brand < ApplicationRecord
   # asking staff to set it.
   def sync_regulated_age_gate_flag
     self.age_gate_21 = true if brand_category&.regulated?
+  end
+
+  # Mirrors the prevent_reward_qr_brand_tobacco_reclassification trigger so the admin gets a 422
+  # instead of a database error: a brand printed on QR cards can never become tobacco.
+  def refuse_tobacco_reclassification_of_reward_brand
+    return if new_record?
+    return unless will_save_change_to_brand_category_id? || will_save_change_to_is_tobacco_corporate_only?
+    return unless brand_category&.tobacco? || is_tobacco_corporate_only?
+    return unless RewardQrBatch.exists?(brand_id: id)
+
+    errors.add(:brand_category_id, "cannot move to tobacco while the brand is on Rewards QR batches")
   end
 
   def validate_tobacco_compliance

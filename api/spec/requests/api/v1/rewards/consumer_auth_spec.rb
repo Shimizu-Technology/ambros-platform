@@ -442,7 +442,8 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
     describe "throttle settings" do
       it "parses every Rewards limit once at boot with positive_int_env" do
         expect(Rack::Attack::REWARDS_THROTTLES.transform_values(&:last)).to eq(
-          "rewards/signup/ip" => 5, "rewards/otp/ip" => 5, "rewards/otp_verify/ip" => 10, "rewards/token_refresh/ip" => 30
+          "rewards/signup/ip" => 5, "rewards/otp/ip" => 5, "rewards/otp_verify/ip" => 10, "rewards/token_refresh/ip" => 30,
+          "rewards/claims/ip" => 20
         )
         expect(Rack::Attack::REWARDS_WRITE_LIMIT).to eq(30)
         expect(Rack::Attack::REWARDS_RATE_PERIOD).to eq(600.seconds)

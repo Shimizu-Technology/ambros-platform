@@ -41,6 +41,7 @@ In production/preview (`RAILS_ENV=production` or `PLATFORM_MODE_ENFORCE=true`), 
 - `PLATFORM_MODE` is explicitly `preview` or `production`.
 - `OTP_DELIVERY_MODE` and `EMAIL_DELIVERY_MODE` match the active mode (`sandbox`/`sandbox` with a work-domain `EMAIL_SANDBOX_TO` in preview; `sms`/`live` in production).
 - The singleton PostgreSQL row in `platform_runtime_markers` matches `PLATFORM_MODE`.
+- `REWARD_QR_HMAC_KEY` is set to a random secret of at least 32 characters (Rewards QR codes are stored only as HMACs under it; changing it invalidates every printed card).
 
 Render runs `bundle exec rails db:migrate platform:init_marker` as `preDeployCommand` (see `../render.yaml`) so the database marker is initialized idempotently before Puma boots. `PlatformRuntimeMarker.ensure!` refuses to overwrite an existing different environment marker.
 
@@ -66,3 +67,23 @@ Consumer accounts never touch Clerk or `staff_users`. Routes live under `/api/v1
 - Sessions slide by 30 days per refresh but end 90 days after sign-in at the latest.
 - `ConsumerAuthRetentionJob` (daily through Solid Queue's `config/recurring.yml`, or `bin/rails consumer:prune_auth_records`) prunes revoked or expired sessions and their refresh tokens, old OTP challenges and idle per-number guards after 7 days. It is production-safe and uses `SKIP LOCKED`, so it never waits on a consumer-auth lock.
 - Token signing and OTP hashing keys are derived from `SECRET_KEY_BASE`, so each environment has its own.
+
+## Current Guam Rewards QR claims
+
+Printed QR cards earn points into an append-only ledger.
+
+| Route                                           | Who                        | Purpose                                                                         |
+| ----------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------- |
+| `GET /s/{code}`                                 | Anyone (the printed QR)    | `303` to `{CURRENT_GUAM_APP_URL}/scan#code={CODE}`, with no lookup              |
+| `POST /api/v1/rewards/claims`                   | Signed-in member (Bearer)  | Claims a code: `200` (also for the same member's retry), `404`, `409` or `410` |
+| `GET /api/v1/rewards/me`                        | Signed-in member           | Now also returns `points_balance`                                               |
+| `GET/POST /api/v1/admin/reward_qr_batches`      | `super_admin`, `marketing` | Lists batches; creates one and returns its card PDF once                        |
+| `POST /api/v1/admin/reward_qr_batches/:id/void` | `super_admin`, `marketing` | Voids the batch's unclaimed cards (`410` afterwards)                            |
+
+- **Tokens.** 28 Crockford base32 characters (140 bits) from `SecureRandom`. Only `HMAC-SHA256(REWARD_QR_HMAC_KEY, token)` is stored (`reward_qr_codes.code_hmac_hash`, which a check constraint limits to 64 hex characters). The raw tokens exist only while `RewardQrBatchCreator` builds the PDF; the admin gets it once in the create response, and no endpoint returns codes again.
+- **`/s/{code}`** is a Rack middleware (`lib/middleware/reward_short_link.rb`) placed before Rails' request logger, so the token never reaches the app log. It sends `X-Robots-Tag: noindex, nofollow, noarchive`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`, and moves the token into the URL fragment, which browsers never send to a server or in a Referer. It answers every code the same way (no existence oracle), so it has no Rack::Attack throttle; the claim endpoint has one. In production without `CURRENT_GUAM_APP_URL` it returns `503`.
+- **Claim lock order.** `ConsumerAuthLock` for the member (advisory lock, then the account row), then the `reward_qr_codes` row `FOR UPDATE`. Expiry is checked against the time read after the locks. The unique `idempotency_key` and the partial unique index on `reward_ledger_entries.reward_qr_code_id` back this up.
+- **Ledger.** `reward_ledger_entries` refuses `UPDATE` always. `DELETE` and `TRUNCATE` are refused unless the transaction set `ambros.reward_ledger_purge = 'on'` (only `PreviewPiiPurgeJob` does) and the database marker is `preview`, `development` or `test`. Account closure anonymizes the member and keeps the ledger.
+- **Tobacco.** Database triggers refuse a QR batch on a tobacco brand, and refuse moving a brand on a batch (or its category) into tobacco. The models return the same refusal as a `422`.
+- Per-IP limit: `REWARDS_CLAIM_RATE_LIMIT` (20) per `REWARDS_RATE_PERIOD_SECONDS` (600), with the same suffix and trailing-slash matching as the other Rewards throttles.
+- `REWARD_QR_SHORT_LINK_BASE_URL` (optional) sets the host printed in the QR. By default it is the API host the admin called.

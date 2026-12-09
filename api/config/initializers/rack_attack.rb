@@ -76,7 +76,10 @@ class Rack::Attack
     "rewards/signup/ip" => [ %r{\A/api/v1/rewards/signup#{REWARDS_PATH_END}}, positive_int_env("REWARDS_SIGNUP_RATE_LIMIT", 5) ],
     "rewards/otp/ip" => [ %r{\A/api/v1/rewards/otp#{REWARDS_PATH_END}}, positive_int_env("REWARDS_OTP_RATE_LIMIT", 5) ],
     "rewards/otp_verify/ip" => [ %r{\A/api/v1/rewards/otp/verify#{REWARDS_PATH_END}}, positive_int_env("REWARDS_OTP_VERIFY_RATE_LIMIT", 10) ],
-    "rewards/token_refresh/ip" => [ %r{\A/api/v1/rewards/token/refresh#{REWARDS_PATH_END}}, positive_int_env("REWARDS_TOKEN_REFRESH_RATE_LIMIT", 30) ]
+    "rewards/token_refresh/ip" => [ %r{\A/api/v1/rewards/token/refresh#{REWARDS_PATH_END}}, positive_int_env("REWARDS_TOKEN_REFRESH_RATE_LIMIT", 30) ],
+    # QR claims: a member scanning a few cards in a row stays well under this, while guessing
+    # 140-bit codes from one connection stops after a handful.
+    "rewards/claims/ip" => [ %r{\A/api/v1/rewards/claims#{REWARDS_PATH_END}}, positive_int_env("REWARDS_CLAIM_RATE_LIMIT", 20) ]
   }.freeze
   # Catch-all for every other Rewards write (sign-out, account closure, any future route).
   REWARDS_WRITE_LIMIT = positive_int_env("REWARDS_WRITE_RATE_LIMIT", 30)

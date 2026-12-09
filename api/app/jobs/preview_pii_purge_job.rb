@@ -16,6 +16,9 @@ class PreviewPiiPurgeJob < ApplicationJob
     purged_inquiries_count = 0
     purged_consumer_accounts_count = 0
     purged_consumer_otp_challenges_count = 0
+    purged_reward_ledger_entries_count = 0
+    purged_reward_qr_codes_count = 0
+    purged_reward_qr_batches_count = 0
     storage_keys_to_delete = []
 
     ActiveRecord::Base.transaction do
@@ -66,7 +69,26 @@ class PreviewPiiPurgeJob < ApplicationJob
       old_challenges = purge_all_flag ? ConsumerOtpChallenge.all : ConsumerOtpChallenge.where("created_at < ?", effective_cutoff)
       purged_consumer_otp_challenges_count =
         ConsumerOtpChallenge.where(consumer_account_id: claimed_account_ids).delete_all + old_challenges.delete_all
+
+      # Rewards points. The ledger is append-only in the database; this transaction opens its purge
+      # window (the trigger also requires the preview marker). The claimed accounts' entries go
+      # first (they reference the accounts); their QR codes stay claimed (claimed_by_consumer_id is
+      # SET NULL when the account goes, claimed_at stays), so a purge never makes a printed card
+      # claimable again. A full wipe also removes every batch and code.
+      RewardLedgerEntry.allow_purge_in_current_transaction!
+      purged_reward_ledger_entries_count =
+        if purge_all_flag
+          RewardLedgerEntry.delete_all
+        else
+          RewardLedgerEntry.where(consumer_account_id: claimed_account_ids).delete_all
+        end
+
       purged_consumer_accounts_count = ConsumerAccount.where(id: claimed_account_ids).delete_all
+
+      if purge_all_flag
+        purged_reward_qr_codes_count = RewardQrCode.delete_all
+        purged_reward_qr_batches_count = RewardQrBatch.delete_all
+      end
     end
 
     document_purge = CareersDocumentPurger.purge(storage_keys_to_delete)
@@ -80,6 +102,9 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_inquiries_count: purged_inquiries_count,
       purged_consumer_accounts_count: purged_consumer_accounts_count,
       purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
+      purged_reward_ledger_entries_count: purged_reward_ledger_entries_count,
+      purged_reward_qr_codes_count: purged_reward_qr_codes_count,
+      purged_reward_qr_batches_count: purged_reward_qr_batches_count,
       purge_all: purge_all_flag,
       cutoff: effective_cutoff.utc.iso8601
     }
@@ -101,6 +126,9 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_inquiries_count: purged_inquiries_count,
       purged_consumer_accounts_count: purged_consumer_accounts_count,
       purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
+      purged_reward_ledger_entries_count: purged_reward_ledger_entries_count,
+      purged_reward_qr_codes_count: purged_reward_qr_codes_count,
+      purged_reward_qr_batches_count: purged_reward_qr_batches_count,
       purge_all: purge_all_flag
     }
     result[:failed_document_keys] = failed_document_keys if failed_document_keys.any?

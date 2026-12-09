@@ -113,6 +113,11 @@ class StaffAbility
     super_admin? || marketing?
   end
 
+  # Spec §3 marketing: "Current Guam promos, rewards catalog, QR batches".
+  def manage_reward_qr_batches?
+    super_admin? || marketing?
+  end
+
   def manage_events?
     super_admin? || marketing?
   end
@@ -236,6 +241,7 @@ class StaffAbility
     sections << "careers" if super_admin? || hr_manager? || branch_manager?
     sections << "applications" if super_admin? || hr_manager?
     sections << "promotions" if manage_promotions?
+    sections << "rewards_qr" if manage_reward_qr_batches?
     sections << "rewards_pickup" if super_admin? || rewards_ops?
     sections.uniq
   end

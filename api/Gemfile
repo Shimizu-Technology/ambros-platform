@@ -9,6 +9,8 @@ gem "rack-attack", "~> 6.7"
 gem "jwt", "~> 2.9"
 gem "aws-sdk-s3", "~> 1.178"
 gem "solid_queue", "~> 1.7"
+# QR matrices for the printable Rewards QR card PDF (pure Ruby, no native extensions).
+gem "rqrcode_core", "~> 2.1"
 
 group :development, :test do
   gem "debug", platforms: %i[mri windows], require: "debug/prelude"

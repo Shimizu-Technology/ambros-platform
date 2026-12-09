@@ -175,6 +175,13 @@ module Api
           end
 
           render json: { deleted: true, id: deleted_id }
+        rescue ActiveRecord::RecordNotDestroyed
+          # A brand printed on Rewards QR batches keeps its row (the batches reference it).
+          render json: {
+            error: "validation_failed",
+            code: "brand_in_use",
+            message: "This brand is on Rewards QR batches and can't be deleted. Set it inactive instead."
+          }, status: :unprocessable_content
         end
 
         private

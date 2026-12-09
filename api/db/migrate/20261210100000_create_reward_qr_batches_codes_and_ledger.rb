@@ -1,0 +1,242 @@
+class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
+  def up
+    # A printed run of QR cards for one brand. Raw tokens exist only while the one-time card PDF is
+    # built at creation; afterwards only their HMAC digests (reward_qr_codes.code_hmac_hash) remain.
+    create_table :reward_qr_batches do |t|
+      t.string :public_reference, null: false
+      t.string :label, null: false
+      t.references :brand, null: false, foreign_key: { on_delete: :restrict }
+      t.integer :points_value, null: false
+      t.integer :codes_count, null: false
+      t.datetime :expires_at, null: false
+      t.datetime :pdf_generated_at, null: false
+      t.datetime :voided_at
+      t.references :created_by_staff_user, foreign_key: { to_table: :staff_users, on_delete: :nullify }
+      t.references :voided_by_staff_user, foreign_key: { to_table: :staff_users, on_delete: :nullify }
+
+      t.timestamps
+    end
+
+    add_index :reward_qr_batches, :public_reference, unique: true
+    add_index :reward_qr_batches, :created_at
+    add_check_constraint :reward_qr_batches, "points_value BETWEEN 1 AND 1000",
+                         name: "reward_qr_batches_points_value_range"
+    add_check_constraint :reward_qr_batches, "codes_count BETWEEN 1 AND 500",
+                         name: "reward_qr_batches_codes_count_range"
+    add_check_constraint :reward_qr_batches, "expires_at > created_at",
+                         name: "reward_qr_batches_expires_after_creation"
+    add_check_constraint :reward_qr_batches, "char_length(label) BETWEEN 1 AND 120",
+                         name: "reward_qr_batches_label_length"
+
+    create_table :reward_qr_codes do |t|
+      t.references :reward_qr_batch, null: false, index: false, foreign_key: { on_delete: :restrict }
+      t.integer :serial, null: false
+      # HMAC-SHA256 (REWARD_QR_HMAC_KEY) of the normalized token. Never the token itself.
+      t.string :code_hmac_hash, null: false
+      # SET NULL only when the preview purge deletes the account; claimed_at stays, so the code
+      # stays claimed and can never be claimed again.
+      t.references :claimed_by_consumer, foreign_key: { to_table: :consumer_accounts, on_delete: :nullify }
+      t.datetime :claimed_at
+      t.datetime :voided_at
+
+      t.timestamps
+    end
+
+    add_index :reward_qr_codes, :code_hmac_hash, unique: true
+    add_index :reward_qr_codes, %i[reward_qr_batch_id serial], unique: true
+    add_check_constraint :reward_qr_codes, "code_hmac_hash ~ '^[0-9a-f]{64}$'",
+                         name: "reward_qr_codes_hmac_hash_only"
+    add_check_constraint :reward_qr_codes, "serial >= 1",
+                         name: "reward_qr_codes_positive_serial"
+    add_check_constraint :reward_qr_codes, "claimed_by_consumer_id IS NULL OR claimed_at IS NOT NULL",
+                         name: "reward_qr_codes_claimer_requires_claimed_at"
+
+    # Append-only points ledger. A member's balance is SUM(delta_points).
+    create_table :reward_ledger_entries do |t|
+      t.references :consumer_account, null: false, index: false, foreign_key: { on_delete: :restrict }
+      t.string :entry_kind, null: false
+      t.integer :delta_points, null: false
+      t.string :idempotency_key, null: false
+      t.references :reward_qr_code, index: false, foreign_key: { on_delete: :restrict }
+      t.string :reason, null: false
+      t.datetime :created_at, null: false, default: -> { "CURRENT_TIMESTAMP" }
+    end
+
+    add_index :reward_ledger_entries, :idempotency_key, unique: true
+    add_index :reward_ledger_entries, :reward_qr_code_id, unique: true, where: "reward_qr_code_id IS NOT NULL",
+                                                          name: "index_reward_ledger_entries_one_per_qr_code"
+    add_index :reward_ledger_entries, %i[consumer_account_id id]
+    add_check_constraint :reward_ledger_entries, "entry_kind IN ('qr_claim')",
+                         name: "reward_ledger_entries_valid_kind"
+    add_check_constraint :reward_ledger_entries, "delta_points <> 0",
+                         name: "reward_ledger_entries_nonzero_delta"
+    add_check_constraint :reward_ledger_entries,
+                         "entry_kind <> 'qr_claim' OR (reward_qr_code_id IS NOT NULL AND delta_points > 0)",
+                         name: "reward_ledger_entries_qr_claim_shape"
+
+    execute <<~SQL
+      -- Tobacco is blocked from QR batches at the database layer (spec §4 Scope & DB/Admin Locks).
+      CREATE OR REPLACE FUNCTION enforce_reward_qr_batch_brand_not_tobacco()
+      RETURNS trigger AS $$
+      DECLARE
+        category_slug text;
+        corporate_only boolean;
+      BEGIN
+        SELECT brand_categories.slug, brands.is_tobacco_corporate_only
+          INTO category_slug, corporate_only
+          FROM brands
+          JOIN brand_categories ON brand_categories.id = brands.brand_category_id
+         WHERE brands.id = NEW.brand_id;
+
+        IF category_slug = 'tobacco' OR corporate_only IS TRUE THEN
+          RAISE EXCEPTION 'reward_qr_batches cannot reference a tobacco brand'
+            USING ERRCODE = '23514';
+        END IF;
+
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER enforce_reward_qr_batch_brand_not_tobacco
+      BEFORE INSERT OR UPDATE OF brand_id ON reward_qr_batches
+      FOR EACH ROW
+      EXECUTE FUNCTION enforce_reward_qr_batch_brand_not_tobacco();
+
+      -- A brand referenced by a QR batch can never be moved into tobacco.
+      CREATE OR REPLACE FUNCTION prevent_reward_qr_brand_tobacco_reclassification()
+      RETURNS trigger AS $$
+      DECLARE
+        category_slug text;
+      BEGIN
+        SELECT slug INTO category_slug FROM brand_categories WHERE id = NEW.brand_category_id;
+
+        IF (category_slug = 'tobacco' OR NEW.is_tobacco_corporate_only IS TRUE)
+           AND EXISTS (SELECT 1 FROM reward_qr_batches WHERE brand_id = NEW.id) THEN
+          RAISE EXCEPTION 'brand % is referenced by reward_qr_batches and cannot be reclassified as tobacco', NEW.id
+            USING ERRCODE = '23514';
+        END IF;
+
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER prevent_reward_qr_brand_tobacco_reclassification
+      BEFORE UPDATE OF brand_category_id, is_tobacco_corporate_only ON brands
+      FOR EACH ROW
+      EXECUTE FUNCTION prevent_reward_qr_brand_tobacco_reclassification();
+
+      -- Same guard one level up: a category holding QR-batch brands can't become 'tobacco'.
+      CREATE OR REPLACE FUNCTION prevent_reward_qr_category_tobacco_reclassification()
+      RETURNS trigger AS $$
+      BEGIN
+        IF NEW.slug = 'tobacco' AND OLD.slug IS DISTINCT FROM 'tobacco' AND EXISTS (
+          SELECT 1 FROM reward_qr_batches
+          JOIN brands ON brands.id = reward_qr_batches.brand_id
+          WHERE brands.brand_category_id = NEW.id
+        ) THEN
+          RAISE EXCEPTION 'brand category % holds brands referenced by reward_qr_batches and cannot become tobacco', NEW.id
+            USING ERRCODE = '23514';
+        END IF;
+
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER prevent_reward_qr_category_tobacco_reclassification
+      BEFORE UPDATE OF slug ON brand_categories
+      FOR EACH ROW
+      EXECUTE FUNCTION prevent_reward_qr_category_tobacco_reclassification();
+
+      -- A code's digest never changes, and a claim can't be undone or moved to another member.
+      -- The only allowed change to claimed_by_consumer_id after a claim is the FK's SET NULL when
+      -- the preview purge deletes the account.
+      CREATE OR REPLACE FUNCTION protect_reward_qr_code_claims()
+      RETURNS trigger AS $$
+      BEGIN
+        IF NEW.code_hmac_hash IS DISTINCT FROM OLD.code_hmac_hash
+           OR NEW.reward_qr_batch_id IS DISTINCT FROM OLD.reward_qr_batch_id
+           OR NEW.serial IS DISTINCT FROM OLD.serial THEN
+          RAISE EXCEPTION 'reward_qr_codes identity columns are immutable'
+            USING ERRCODE = '23514';
+        END IF;
+
+        IF OLD.claimed_at IS NOT NULL AND (
+          NEW.claimed_at IS DISTINCT FROM OLD.claimed_at
+          OR (NEW.claimed_by_consumer_id IS DISTINCT FROM OLD.claimed_by_consumer_id
+              AND NEW.claimed_by_consumer_id IS NOT NULL)
+        ) THEN
+          RAISE EXCEPTION 'a claimed reward_qr_code cannot be unclaimed or reassigned'
+            USING ERRCODE = '23514';
+        END IF;
+
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER protect_reward_qr_code_claims
+      BEFORE UPDATE ON reward_qr_codes
+      FOR EACH ROW
+      EXECUTE FUNCTION protect_reward_qr_code_claims();
+
+      -- reward_ledger_entries is append-only. UPDATE always raises. DELETE and TRUNCATE raise too,
+      -- except for the preview purge: it sets ambros.reward_ledger_purge = 'on' for its own
+      -- transaction (SET LOCAL), and even then only a database whose platform_runtime_markers row
+      -- says preview, development or test lets rows go. A production database never deletes them,
+      -- and neither does a database with no marker.
+      CREATE OR REPLACE FUNCTION protect_reward_ledger_entries()
+      RETURNS trigger AS $$
+      DECLARE
+        marker_env text;
+      BEGIN
+        IF TG_OP = 'UPDATE' THEN
+          RAISE EXCEPTION 'reward_ledger_entries is append-only; UPDATE operations are forbidden';
+        END IF;
+
+        SELECT platform_environment INTO marker_env FROM platform_runtime_markers LIMIT 1;
+
+        IF current_setting('ambros.reward_ledger_purge', true) = 'on'
+           AND marker_env IN ('preview', 'development', 'test') THEN
+          IF TG_OP = 'DELETE' THEN
+            RETURN OLD;
+          END IF;
+          RETURN NULL;
+        END IF;
+
+        RAISE EXCEPTION 'reward_ledger_entries is append-only; % operations are forbidden (platform_environment=%)',
+          TG_OP, COALESCE(marker_env, 'unset');
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER reward_ledger_entries_append_only
+      BEFORE UPDATE OR DELETE ON reward_ledger_entries
+      FOR EACH ROW
+      EXECUTE FUNCTION protect_reward_ledger_entries();
+
+      CREATE TRIGGER reward_ledger_entries_no_truncate
+      BEFORE TRUNCATE ON reward_ledger_entries
+      FOR EACH STATEMENT
+      EXECUTE FUNCTION protect_reward_ledger_entries();
+    SQL
+  end
+
+  def down
+    execute <<~SQL
+      DROP TRIGGER IF EXISTS reward_ledger_entries_no_truncate ON reward_ledger_entries;
+      DROP TRIGGER IF EXISTS reward_ledger_entries_append_only ON reward_ledger_entries;
+      DROP FUNCTION IF EXISTS protect_reward_ledger_entries();
+      DROP TRIGGER IF EXISTS protect_reward_qr_code_claims ON reward_qr_codes;
+      DROP FUNCTION IF EXISTS protect_reward_qr_code_claims();
+      DROP TRIGGER IF EXISTS prevent_reward_qr_category_tobacco_reclassification ON brand_categories;
+      DROP FUNCTION IF EXISTS prevent_reward_qr_category_tobacco_reclassification();
+      DROP TRIGGER IF EXISTS prevent_reward_qr_brand_tobacco_reclassification ON brands;
+      DROP FUNCTION IF EXISTS prevent_reward_qr_brand_tobacco_reclassification();
+      DROP TRIGGER IF EXISTS enforce_reward_qr_batch_brand_not_tobacco ON reward_qr_batches;
+      DROP FUNCTION IF EXISTS enforce_reward_qr_batch_brand_not_tobacco();
+    SQL
+
+    # Dropping the ledger table needs no DELETE, so the append-only trigger doesn't block rollback.
+    drop_table :reward_ledger_entries
+    drop_table :reward_qr_codes
+    drop_table :reward_qr_batches
+  end
+end

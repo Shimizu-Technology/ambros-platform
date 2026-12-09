@@ -53,4 +53,43 @@ RSpec.describe PreviewPiiPurgeJob, "Rewards consumer rows" do
       .to raise_error(described_class::PreviewOnlyOperationError)
     expect(ConsumerAccount.count).to eq(2)
   end
+  describe "Rewards ledger, QR codes and batches" do
+    let(:batch_and_tokens) { create_qr_batch!(points: 20) }
+
+    before do
+      PlatformRuntimeMarker.delete_all
+      PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")
+      old_account.update_columns(status: "active", phone_verified_at: Time.current)
+      recent_account.update_columns(status: "active", phone_verified_at: Time.current)
+      tokens = batch_and_tokens.last
+      RewardQrClaim.call(account: old_account.reload, raw_code: tokens[0])
+      RewardQrClaim.call(account: recent_account.reload, raw_code: tokens[1])
+    end
+
+    it "removes the purged accounts' ledger entries, keeps their cards claimed, and keeps recent members' points" do
+      result = described_class.perform_now(cutoff: 14.days.ago, env: { "PLATFORM_MODE" => "preview" })
+
+      expect(result).to include(purged_reward_ledger_entries_count: 1, purged_reward_qr_codes_count: 0, purged_reward_qr_batches_count: 0)
+      expect(RewardLedgerEntry.where(consumer_account_id: old_account.id)).to be_empty
+      expect(RewardLedgerEntry.balance_for(recent_account.id)).to eq(20)
+
+      old_card = RewardQrCode.find_by_token(batch_and_tokens.last[0])
+      expect(old_card.claimed_by_consumer_id).to be_nil
+      expect(old_card.claimed_at).to be_present # never claimable again
+      expect(AuditLog.where(action: "preview.pii_purged").last.metadata_json).to include("purged_reward_ledger_entries_count" => 1)
+    end
+
+    it "wipes every ledger entry, code and batch on a full purge" do
+      result = described_class.perform_now(purge_all: true, env: { "PLATFORM_MODE" => "preview" })
+
+      expect(result).to include(purged_reward_ledger_entries_count: 2, purged_reward_qr_codes_count: 3, purged_reward_qr_batches_count: 1)
+      expect(RewardLedgerEntry.count + RewardQrCode.count + RewardQrBatch.count).to eq(0)
+    end
+
+    it "deletes no ledger entry when refused outside preview" do
+      expect { described_class.perform_now(purge_all: true, env: { "PLATFORM_MODE" => "production" }) }
+        .to raise_error(described_class::PreviewOnlyOperationError)
+      expect(RewardLedgerEntry.count).to eq(2)
+    end
+  end
 end

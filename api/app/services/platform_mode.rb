@@ -68,6 +68,7 @@ module PlatformMode
     end
 
     verify_encryption_keys!(env: env)
+    verify_reward_qr_hmac_key!(env: env)
 
     unless skip_db_check
       verify_database_marker!(expected_mode: mode, db_environment: db_environment)
@@ -82,6 +83,19 @@ module PlatformMode
 
     raise ConfigurationError,
           "Missing required Active Record Encryption env var(s): #{missing.join(', ')}."
+  end
+
+  # Rewards QR tokens are stored only as HMACs under this key, so a preview or production boot
+  # without a real one (blank, short, or the development fallback) is refused.
+  def verify_reward_qr_hmac_key!(env:)
+    value = env[RewardQrToken::KEY_ENV].to_s.strip
+    if value.empty?
+      raise ConfigurationError, "Missing required #{RewardQrToken::KEY_ENV}."
+    end
+    if value.length < RewardQrToken::MIN_KEY_LENGTH || value == RewardQrToken::DEV_TEST_KEY
+      raise ConfigurationError,
+            "#{RewardQrToken::KEY_ENV} must be a random secret of at least #{RewardQrToken::MIN_KEY_LENGTH} characters."
+    end
   end
 
   def verify_preview_delivery!(otp_mode:, email_mode:, env:)

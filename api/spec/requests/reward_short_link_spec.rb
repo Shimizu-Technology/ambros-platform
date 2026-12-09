@@ -1,0 +1,85 @@
+require "rails_helper"
+
+RSpec.describe "Rewards QR short link (GET /s/{code})", type: :request do
+  let(:token) { RewardQrToken.generate }
+
+  before { stub_env("CURRENT_GUAM_APP_URL" => "https://current.example.test/") }
+
+  it "303s to the Scan tab with the code in the fragment, noindex and no-referrer" do
+    get "/s/#{token}"
+
+    expect(response).to have_http_status(:see_other)
+    expect(response.headers["Location"]).to eq("https://current.example.test/scan#code=#{token}")
+    expect(response.headers["X-Robots-Tag"]).to eq("noindex, nofollow, noarchive")
+    expect(response.headers["Referrer-Policy"]).to eq("no-referrer")
+    expect(response.headers["Cache-Control"]).to eq("no-store")
+    expect(response.body).to be_empty
+  end
+
+  it "answers HEAD and a trailing slash the same way, and normalizes the printed form" do
+    head "/s/#{token}/"
+    expect(response).to have_http_status(:see_other)
+    expect(response.headers["Referrer-Policy"]).to eq("no-referrer")
+
+    get "/s/#{RewardQrToken.display(token).downcase}"
+    expect(response.headers["Location"]).to eq("https://current.example.test/scan#code=#{token}")
+  end
+
+  it "gives every code the same answer, issued or not (no lookup, no existence oracle)" do
+    _batch, tokens = create_qr_batch!
+    queries = []
+    callback = ->(*, payload) { queries << payload[:sql] }
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/s/#{tokens[0]}" }
+    expect(queries).to be_empty
+    issued = response.headers.except("Location", "X-Request-Id", "X-Runtime")
+    get "/s/#{token}"
+    expect(response.headers.except("Location", "X-Request-Id", "X-Runtime")).to eq(issued)
+    expect(response).to have_http_status(:see_other)
+  end
+
+  it "drops anything that isn't code-shaped instead of echoing it into the app URL" do
+    [ "%3Cscript%3E", "abc%23def", "a" * 80, "%E2%9C%93" ].each do |raw|
+      get "/s/#{raw}"
+      expect(response).to have_http_status(:see_other)
+      expect(response.headers["Location"]).to eq("https://current.example.test/scan")
+    end
+  end
+
+  it "keeps the token out of the request log" do
+    log = capture_rails_log { get "/s/#{token}" }
+    expect(log).to include("/s/[FILTERED] 303")
+    expect(log).not_to include(token)
+  end
+
+  it "leaves other methods and paths to the router" do
+    post "/s/#{token}"
+    expect(response).to have_http_status(:not_found)
+    get "/s"
+    expect(response).to have_http_status(:not_found)
+    get "/s/#{token}/extra"
+    expect(response).to have_http_status(:not_found)
+  end
+
+  describe "configuration" do
+    def call_middleware(env_values, production:)
+      middleware = RewardShortLink.new(->(_env) { [ 404, {}, [] ] }, env: env_values, production: -> { production })
+      middleware.call(Rack::MockRequest.env_for("/s/#{token}"))
+    end
+
+    it "fails closed (503, same headers, no redirect) in production without CURRENT_GUAM_APP_URL" do
+      status, headers, = call_middleware({}, production: true)
+      expect(status).to eq(503)
+      expect(headers).to include("X-Robots-Tag" => "noindex, nofollow, noarchive", "Referrer-Policy" => "no-referrer")
+      expect(headers).not_to have_key("Location")
+    end
+
+    it "refuses a non-http app URL and uses the local Current Guam app in development" do
+      status, = call_middleware({ "CURRENT_GUAM_APP_URL" => "javascript:alert(1)" }, production: false)
+      expect(status).to eq(503)
+
+      status, headers, = call_middleware({}, production: false)
+      expect(status).to eq(303)
+      expect(headers["Location"]).to eq("http://localhost:5175/scan#code=#{token}")
+    end
+  end
+end

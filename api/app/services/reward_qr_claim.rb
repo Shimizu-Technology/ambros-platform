@@ -1,0 +1,83 @@
+# Atomic single claim of a Rewards QR code (POST /api/v1/rewards/claims).
+#
+# Lock order, inside one transaction:
+#   1. ConsumerAuthLock for the claiming member (advisory lock on the phone HMAC, then the
+#      consumer_accounts row). This is the same lock closure, sign-out and refresh take, so a claim
+#      never lands on an account that is mid-closure, and one member's retries run one at a time.
+#   2. The reward_qr_codes row, SELECT ... FOR UPDATE. Two members claiming one code queue here;
+#      whoever gets it second sees claimed_at and is refused with 409.
+# Every check uses the time read after both locks are held.
+#
+# Outcomes: a first claim writes one ledger entry (+points_value); the same member claiming again
+# gets the same answer back with replayed: true and nothing written; a different member gets 409;
+# an unknown code 404; a void or expired code 410. The unique idempotency_key and the partial
+# unique index on reward_ledger_entries.reward_qr_code_id back this up in the database.
+class RewardQrClaim
+  Result = Data.define(:replayed, :points_earned, :balance, :claimed_at, :reward_qr_code_id, :brand_name, :brand_slug) do
+    def as_json(*)
+      {
+        status: "claimed",
+        replayed: replayed,
+        points_earned: points_earned,
+        balance: balance,
+        claimed_at: claimed_at.utc.iso8601,
+        brand: { name: brand_name, slug: brand_slug }
+      }
+    end
+  end
+
+  # ActiveSupport::Notifications events, fired in the claiming thread. The race specs use them to
+  # prove two claims really overlapped.
+  BEFORE_LOCK_EVENT = "before_lock.reward_qr_claim".freeze
+  LOCKED_EVENT = "locked.reward_qr_claim".freeze
+
+  def self.call(account:, raw_code:, now: nil)
+    code = RewardQrCode.find_by_token(raw_code)
+    raise RewardClaimError.new(:qr_code_not_found) if code.nil?
+
+    ActiveSupport::Notifications.instrument(BEFORE_LOCK_EVENT, reward_qr_code_id: code.id)
+    ConsumerAuthLock.for_account(account, now: now) do |locked_account, at|
+      raise ConsumerAuthError.new(:invalid_consumer_token) if locked_account.nil? || !locked_account.active?
+
+      locked_code = RewardQrCode.lock.find(code.id)
+      ActiveSupport::Notifications.instrument(LOCKED_EVENT, reward_qr_code_id: code.id)
+      batch = locked_code.reward_qr_batch
+
+      if locked_code.claimed?
+        raise RewardClaimError.new(:already_claimed) unless locked_code.claimed_by_consumer_id == locked_account.id
+
+        entry = RewardLedgerEntry.find_by!(reward_qr_code_id: locked_code.id)
+        next build_result(entry, batch, locked_account, replayed: true)
+      end
+
+      raise RewardClaimError.new(:qr_code_void) if locked_code.voided? || batch.voided?
+      raise RewardClaimError.new(:qr_code_expired) if batch.expired?(now: at)
+
+      locked_code.update!(claimed_by_consumer: locked_account, claimed_at: at)
+      entry = RewardLedgerEntry.create!(
+        consumer_account: locked_account,
+        entry_kind: "qr_claim",
+        delta_points: batch.points_value,
+        idempotency_key: RewardLedgerEntry.qr_claim_key(locked_code.id),
+        reward_qr_code: locked_code,
+        reason: "QR card #{batch.public_reference} ##{locked_code.serial}",
+        created_at: at
+      )
+      build_result(entry, batch, locked_account, replayed: false)
+    end
+  end
+
+  def self.build_result(entry, batch, account, replayed:)
+    brand = batch.brand
+    Result.new(
+      replayed: replayed,
+      points_earned: entry.delta_points,
+      balance: RewardLedgerEntry.balance_for(account.id),
+      claimed_at: entry.created_at,
+      reward_qr_code_id: entry.reward_qr_code_id,
+      brand_name: brand.name,
+      brand_slug: brand.slug
+    )
+  end
+  private_class_method :build_result
+end

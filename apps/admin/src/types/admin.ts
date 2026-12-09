@@ -17,6 +17,7 @@ export type AdminSectionId =
   | "careers"
   | "applications"
   | "promotions"
+  | "rewards_qr"
   | "rewards_pickup";
 
 export interface RoleAssignment {
@@ -866,3 +867,45 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   branch_manager: "Branch Manager",
   rewards_ops: "Rewards Pickup Ops",
 };
+
+export type AdminRewardQrBatchStatus = "active" | "expired" | "void";
+
+export interface AdminRewardQrBatch {
+  id: number;
+  public_reference: string;
+  label: string;
+  brand: { id: number; name: string; slug: string };
+  points_value: number;
+  codes_count: number;
+  claimed_count: number;
+  status: AdminRewardQrBatchStatus;
+  expires_at: string;
+  expires_on: string;
+  pdf_generated_at: string;
+  voided_at: string | null;
+  created_at: string;
+}
+
+export interface AdminRewardQrBatchesResponse {
+  reward_qr_batches: AdminRewardQrBatch[];
+  eligible_brands: { id: number; name: string; slug: string }[];
+  limits: {
+    codes_count: { min: number; max: number };
+    points_value: { min: number; max: number };
+  };
+}
+
+export interface AdminRewardQrBatchInput {
+  brand_id: number;
+  label: string;
+  points_value: number;
+  codes_count: number;
+  /** Guam date (YYYY-MM-DD); cards work through the end of that day in Pacific/Guam. */
+  expires_on: string;
+}
+
+/** Returned once, at creation. The raw codes are never stored, so the PDF can't be fetched again. */
+export interface AdminRewardQrBatchCreateResponse {
+  reward_qr_batch: AdminRewardQrBatch;
+  pdf: { filename: string; content_type: "application/pdf"; base64: string };
+}
