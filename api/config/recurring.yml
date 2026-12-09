@@ -7,6 +7,11 @@ production:
     class: CareersRetentionPurgeJob
     queue: default
     schedule: every day at 3am
+  # Deletes Solid Queue's finished-job rows (and their recurring-execution rows) older than
+  # SolidQueue.clear_finished_jobs_after (1 day), so job arguments don't pile up in Postgres.
+  clear_solid_queue_finished_jobs:
+    command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
+    schedule: every hour at minute 12
   preview_pii_purge:
     class: PreviewPiiPurgeJob
     queue: default

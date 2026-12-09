@@ -19,6 +19,13 @@ require "uri"
 #   runs, `execute_debounced` posts to Netlify ONLY if its `trigger_token` still
 #   matches the latest token in cache — coalescing bursts of edits while guaranteeing
 #   the final edit always triggers a rebuild.
+#
+# Solid Queue: the scheduled jobs persist in `solid_queue_jobs` and run on the
+# Solid Queue worker threads inside the same Puma process (config/puma.rb, async
+# mode), so they read the same Rails.cache (production: the instance's file store)
+# that the web request wrote the token to. A deploy replaces the instance and its
+# cache, so a job whose token was written before the deploy no-ops as superseded;
+# the next CMS edit (or `execute_now`) rebuilds.
 class NetlifyRebuildHookService
   ALLOWED_HOST = "api.netlify.com".freeze
   DEFAULT_DEBOUNCE_SECONDS = 60
@@ -84,10 +91,11 @@ class NetlifyRebuildHookService
     end
 
     # Synchronous, undebounced rebuild for one-off processes (rake tasks run as Render jobs).
-    # A one-off job exits before the in-process `:async` ActiveJob adapter would run the
-    # debounced `NetlifyRebuildHookJob`, so seed loads and content imports call this at the
-    # end instead. It also supersedes any debounced trigger still pending, so a queue that
-    # does survive the process does not fire a second, redundant build.
+    # A one-off job runs no Solid Queue worker, and the debounced `NetlifyRebuildHookJob` it
+    # enqueues is later run by the web service, whose Rails.cache never saw this process's
+    # trigger token, so that job no-ops as superseded. Seed loads and content imports call this
+    # at the end instead. It also supersedes any debounced trigger still pending in this
+    # process's cache, so a queued job that does see it does not fire a second, redundant build.
     def execute_now(reason: nil, env: ENV)
       raw_url = env["NETLIFY_AMBROS_BUILD_HOOK_URL"].to_s.strip
       return { triggered: false, status: :unconfigured } if raw_url.empty?

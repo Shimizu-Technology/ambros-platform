@@ -1,6 +1,7 @@
 namespace :cms do
-  # Rake tasks run as one-off jobs, so the debounced ActiveJob rebuild queued by model
-  # callbacks dies with the process. Rebuild the prerendered site synchronously instead,
+  # Rake tasks run as one-off jobs. The debounced rebuild queued by model callbacks is run
+  # later by the web service's Solid Queue worker, which (on its own instance) never sees this
+  # process's trigger token, so it no-ops. Rebuild the prerendered site synchronously instead,
   # only when the build hook is configured.
   # A failed rebuild never fails the load (the data is already committed): the task still
   # exits 0, but warns with the status, error class and HTTP status so the operator can

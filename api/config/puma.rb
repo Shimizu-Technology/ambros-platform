@@ -37,3 +37,14 @@ plugin :tmp_restart
 # Specify the PID file. Defaults to tmp/pids/server.pid in development.
 # In other environments, only set the PID file if requested.
 pidfile ENV["PIDFILE"] if ENV["PIDFILE"]
+
+# Run Solid Queue (Active Job backend + config/recurring.yml scheduler) inside this web process,
+# so no separate worker or cron service is needed. Async mode runs its supervisor, dispatcher,
+# scheduler and worker as threads in the Puma process instead of forked processes, which keeps the
+# memory footprint inside a small Render instance and lets jobs share the in-process Rails.cache the
+# debounced Netlify rebuild relies on. Set SOLID_QUEUE_IN_PUMA=false to boot without it (for
+# example when running bin/jobs as a separate process).
+unless ENV["SOLID_QUEUE_IN_PUMA"].to_s.strip.downcase == "false"
+  plugin :solid_queue
+  solid_queue_mode :async
+end

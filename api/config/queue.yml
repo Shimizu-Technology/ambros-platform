@@ -1,0 +1,20 @@
+# Solid Queue runs inside the Puma web process (config/puma.rb, async mode), so these are threads in
+# that one process, not separate processes. One web instance is assumed (see api/README.md).
+# The recurring schedule lives in config/recurring.yml.
+default: &default
+  dispatchers:
+    - polling_interval: 1
+      batch_size: 500
+  workers:
+    - queues: "*"
+      threads: <%= ENV.fetch("JOB_THREADS", 2) %>
+      polling_interval: 1
+
+development:
+  <<: *default
+
+test:
+  <<: *default
+
+production:
+  <<: *default

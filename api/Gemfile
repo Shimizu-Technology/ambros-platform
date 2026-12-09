@@ -8,6 +8,7 @@ gem "rack-cors", "~> 2.0"
 gem "rack-attack", "~> 6.7"
 gem "jwt", "~> 2.9"
 gem "aws-sdk-s3", "~> 1.178"
+gem "solid_queue", "~> 1.7"
 
 group :development, :test do
   gem "debug", platforms: %i[mri windows], require: "debug/prelude"

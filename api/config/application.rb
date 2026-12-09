@@ -42,6 +42,11 @@ module Api
     config.api_only = true
     config.active_record.schema_format = :sql
 
+    # Durable Active Job backend: Solid Queue, with its tables in the primary Postgres database and
+    # its processes running inside Puma (config/puma.rb). Jobs survive restarts and deploys, and
+    # config/recurring.yml runs through its scheduler. The test environment uses the :test adapter.
+    config.active_job.queue_adapter = :solid_queue
+
     config.action_dispatch.default_headers.merge!(
       "X-Robots-Tag" => "noindex",
       "Permissions-Policy" => "camera=()"
