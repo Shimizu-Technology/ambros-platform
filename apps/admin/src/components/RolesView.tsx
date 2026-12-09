@@ -80,9 +80,12 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
   // returns to what opened it.
   const previewDialogRef = useRef<HTMLDivElement | null>(null);
   const previewCloseRef = useRef<HTMLButtonElement | null>(null);
+  // Captured when Preview is clicked: the button is disabled while the preview loads, and a
+  // disabled button loses focus, so activeElement at open time may already be the body.
+  const previewOpenerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!preview) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = previewOpenerRef.current;
     previewCloseRef.current?.focus();
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -199,6 +202,8 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
 
   async function runPreview() {
     if (!selected) return;
+    previewOpenerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (previewScope !== "all" && previewTargetId === null) {
       setFeedback({
         kind: "error",
