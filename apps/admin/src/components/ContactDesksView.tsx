@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Pencil, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { canForBranch } from "../lib/permissions";
 import { slugify } from "../lib/slug";
 import type {
   AdminContactDesk,
   AdminContactDeskInput,
   AdminContactDesksResponse,
+  AdminMeResponse,
 } from "../types/admin";
 
 interface ContactDesksViewProps {
   api: AdminApiClient;
+  /** /admin/me permissions; desks are written only for branches with contact_desks manage. */
+  me?: Pick<AdminMeResponse, "permissions">;
 }
 
 interface DeskFormState {
@@ -86,7 +90,7 @@ function channelSummary(desk: AdminContactDesk): string {
  * "Who to contact for what" desks (spec §2 item 11a). An all-scope `ambros.contact_desks` holder manages every
  * desk; a branch-scoped holder sees and edits only its own branch (the API enforces the same rule).
  */
-export function ContactDesksView({ api }: ContactDesksViewProps) {
+export function ContactDesksView({ api, me }: ContactDesksViewProps) {
   const [data, setData] = useState<AdminContactDesksResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -117,12 +121,15 @@ export function ContactDesksView({ api }: ContactDesksViewProps) {
 
   const desks = useMemo(() => data?.contact_desks ?? [], [data]);
   const branches = data?.branches ?? [];
+  const canManageDesk = (branchId: number | null) =>
+    !me?.permissions || canForBranch(me, "ambros.contact_desks", "manage", branchId);
+  const manageableBranches = branches.filter((b) => canManageDesk(b.id));
   const categories = data?.brand_categories ?? [];
   const selectedBranch = branches.find((b) => String(b.id) === form.branch_id) ?? null;
 
   const openCreate = () => {
     const maxPosition = desks.reduce((max, d) => Math.max(max, d.position), 0);
-    setForm(emptyForm(branches[0]?.id ?? null, maxPosition + 10));
+    setForm(emptyForm(manageableBranches[0]?.id ?? null, maxPosition + 10));
     setEditingId("new");
     setFormError(null);
     setFeedback(null);
@@ -253,8 +260,10 @@ export function ContactDesksView({ api }: ContactDesksViewProps) {
             onChange={(e) => setForm((p) => ({ ...p, branch_id: e.target.value }))}
             className={INPUT}
           >
-            {branches.length === 0 ? <option value="">No branches available</option> : null}
-            {branches.map((branch) => (
+            {manageableBranches.length === 0 ? (
+              <option value="">No branches available</option>
+            ) : null}
+            {manageableBranches.map((branch) => (
               <option key={branch.id} value={String(branch.id)}>
                 {branch.name}
               </option>
@@ -447,16 +456,18 @@ export function ContactDesksView({ api }: ContactDesksViewProps) {
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
             Refresh
           </button>
-          <button
-            type="button"
-            onClick={openCreate}
-            disabled={branches.length === 0 || saving}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
-            style={{ backgroundColor: "var(--ambros-crimson)" }}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            New desk
-          </button>
+          {manageableBranches.length > 0 && (
+            <button
+              type="button"
+              onClick={openCreate}
+              disabled={saving}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              style={{ backgroundColor: "var(--ambros-crimson)" }}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New desk
+            </button>
+          )}
         </div>
       </header>
 
@@ -505,36 +516,45 @@ export function ContactDesksView({ api }: ContactDesksViewProps) {
                   </p>
                   <p className="text-xs text-neutral-700">{channelSummary(desk)}</p>
                 </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(desk)}
-                    disabled={saving}
-                    className="inline-flex min-h-9 disabled:opacity-50 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold"
+                {canManageDesk(desk.branch_id) ? (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(desk)}
+                      disabled={saving}
+                      className="inline-flex min-h-9 disabled:opacity-50 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold"
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      Edit
+                    </button>
+                    {confirmDeleteId === desk.id ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(desk)}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white"
+                      >
+                        Confirm delete
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(desk.id)}
+                        aria-label={`Delete ${desk.name}`}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-red-800"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <span
+                    data-testid={`desk-view-only-${desk.id}`}
+                    className="text-xs font-medium text-neutral-500"
                   >
-                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                    Edit
-                  </button>
-                  {confirmDeleteId === desk.id ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(desk)}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white"
-                    >
-                      Confirm delete
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(desk.id)}
-                      aria-label={`Delete ${desk.name}`}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-red-800"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Delete
-                    </button>
-                  )}
-                </div>
+                    View only
+                  </span>
+                )}
               </div>
               {editingId === desk.id ? formEl : null}
             </li>

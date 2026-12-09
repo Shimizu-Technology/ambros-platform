@@ -362,4 +362,32 @@ describe("Admin InquiriesView & Role Gating", () => {
     });
     expect(window.location.search).not.toContain("inq_page=");
   });
+
+  it("makes triage read-only on branches the person can only view", async () => {
+    const api = buildMockApi();
+    const none = { all: false, branch_ids: [], pickup_store_ids: [] };
+    render(
+      <InquiriesView
+        api={api}
+        me={{
+          permissions: {
+            inquiries: {
+              view: { all: true, branch_ids: [], pickup_store_ids: [] },
+              manage: { ...none, branch_ids: [2] },
+            },
+          },
+        }}
+      />,
+    );
+
+    await screen.findByTestId("inquiry-row-101");
+    fireEvent.click(screen.getByTestId("inquiry-toggle-101"));
+    expect(
+      ((await screen.findByTestId("inquiry-triage-fields-101")) as HTMLFieldSetElement).disabled,
+    ).toBe(false);
+    fireEvent.click(screen.getByTestId("inquiry-toggle-102"));
+    expect(
+      ((await screen.findByTestId("inquiry-triage-fields-102")) as HTMLFieldSetElement).disabled,
+    ).toBe(true);
+  });
 });

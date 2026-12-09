@@ -358,6 +358,10 @@ export function CareersView({
   const canApplications = canAny(me, CAREERS_TAB_PERMISSIONS.applications, "view");
   const canTemplates = canAny(me, CAREERS_TAB_PERMISSIONS.templates, "view");
   const canWriteTemplates = canAny(me, CAREERS_TAB_PERMISSIONS.templates, "manage");
+  // Postings: the list follows view; creating and row actions need careers.jobs manage for the
+  // branch involved.
+  const canManagePosting = (branchId: number | null) =>
+    canForBranch(me, CAREERS_TAB_PERMISSIONS.postings, "manage", branchId);
   const permittedTabsKey = [
     canPostings && "postings",
     canApplications && "applications",
@@ -501,8 +505,11 @@ export function CareersView({
       setPostings(res.job_postings);
       setBranches(res.branches);
       setTemplateRefs(res.templates);
-      if (res.branches.length > 0) {
-        setNewBranchId((prev) => prev || String(res.branches[0]!.id));
+      const firstManageable = res.branches.find((b) =>
+        canForBranch(me, CAREERS_TAB_PERMISSIONS.postings, "manage", b.id),
+      );
+      if (firstManageable) {
+        setNewBranchId((prev) => prev || String(firstManageable.id));
       }
     } catch (err) {
       setPostingsError(
@@ -511,7 +518,7 @@ export function CareersView({
     } finally {
       setPostingsLoading(false);
     }
-  }, [api, canPostings]);
+  }, [api, canPostings, me]);
 
   const loadApplications = useCallback(async () => {
     if (!canApplications) return;
@@ -951,15 +958,17 @@ export function CareersView({
                 questions.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowCreatePosting((prev) => !prev)}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white"
-              style={{ backgroundColor: "var(--ambros-crimson)" }}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>{showCreatePosting ? "Close New Posting Form" : "New Job Posting"}</span>
-            </button>
+            {branches.some((b) => canManagePosting(b.id)) && (
+              <button
+                type="button"
+                onClick={() => setShowCreatePosting((prev) => !prev)}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white"
+                style={{ backgroundColor: "var(--ambros-crimson)" }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>{showCreatePosting ? "Close New Posting Form" : "New Job Posting"}</span>
+              </button>
+            )}
           </div>
 
           {postingFeedback && (
@@ -1027,11 +1036,13 @@ export function CareersView({
                     onChange={(e) => setNewBranchId(e.target.value)}
                     className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
                   >
-                    {branches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
+                    {branches
+                      .filter((branch) => canManagePosting(branch.id))
+                      .map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.name}
+                        </option>
+                      ))}
                   </select>
                 </div>
                 <div className="space-y-1">
@@ -1221,47 +1232,56 @@ export function CareersView({
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => startEditPosting(posting)}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50"
-                        >
-                          <span>{isEditing ? "Close Editor" : "Edit"}</span>
-                          {isEditing ? (
-                            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                        </button>
-                        {isConfirmingDelete ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void handleDeletePosting(posting.id)}
-                              className="min-h-9 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
-                            >
-                              Confirm Delete
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeletePostingId(null)}
-                              className="min-h-9 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
+                      {canManagePosting(posting.branch_id) ? (
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setConfirmDeletePostingId(posting.id)}
-                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                            onClick={() => startEditPosting(posting)}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50"
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Delete</span>
+                            <span>{isEditing ? "Close Editor" : "Edit"}</span>
+                            {isEditing ? (
+                              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
                           </button>
-                        )}
-                      </div>
+                          {isConfirmingDelete ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleDeletePosting(posting.id)}
+                                className="min-h-9 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
+                              >
+                                Confirm Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePostingId(null)}
+                                className="min-h-9 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePostingId(posting.id)}
+                              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span
+                          data-testid={`posting-view-only-${posting.id}`}
+                          className="text-xs font-medium text-neutral-500"
+                        >
+                          View only
+                        </span>
+                      )}
                     </div>
 
                     {/* Inline Edit Panel BELOW the row (UI-07) */}
@@ -1649,84 +1669,94 @@ export function CareersView({
                           )}
                         </div>
 
-                        <div className="grid gap-4 sm:grid-cols-2">
+                        {/* Reviewing needs careers.applications manage for this branch; viewers keep
+                            the details and document downloads above. */}
+                        <fieldset
+                          disabled={
+                            !canForBranch(me, "careers.applications", "manage", app.branch_id)
+                          }
+                          data-testid={`app-review-fields-${app.id}`}
+                          className="m-0 min-w-0 space-y-4 border-0 p-0"
+                        >
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="space-y-1">
+                              <label
+                                htmlFor={`app-status-${app.id}`}
+                                className="block text-xs font-semibold text-neutral-700"
+                              >
+                                Pipeline Status
+                              </label>
+                              <select
+                                id={`app-status-${app.id}`}
+                                value={appStatusDraft}
+                                onChange={(e) =>
+                                  setAppStatusDraft(e.target.value as JobApplicationStatus)
+                                }
+                                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+                              >
+                                {APPLICATION_STATUS_OPTIONS.map((st) => (
+                                  <option key={st} value={st}>
+                                    {st.charAt(0).toUpperCase() + st.slice(1)}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="space-y-2 rounded-lg border border-neutral-200 bg-white p-3">
+                              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-900">
+                                <input
+                                  type="checkbox"
+                                  checked={appLegalHoldDraft}
+                                  onChange={(e) => setAppLegalHoldDraft(e.target.checked)}
+                                  className="h-4 w-4 accent-[#e22526]"
+                                />
+                                <ShieldAlert className="h-4 w-4 text-red-700" aria-hidden="true" />
+                                <span>Place Legal Hold (excludes from 12-month purge)</span>
+                              </label>
+                              {appLegalHoldDraft && (
+                                <input
+                                  type="text"
+                                  aria-label="Legal hold reason"
+                                  value={appLegalHoldReasonDraft}
+                                  onChange={(e) => setAppLegalHoldReasonDraft(e.target.value)}
+                                  placeholder="Reason for legal hold preservation"
+                                  className="w-full rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs"
+                                />
+                              )}
+                            </div>
+                          </div>
+
                           <div className="space-y-1">
                             <label
-                              htmlFor={`app-status-${app.id}`}
+                              htmlFor={`app-notes-${app.id}`}
                               className="block text-xs font-semibold text-neutral-700"
                             >
-                              Pipeline Status
+                              Internal HR Notes (Encrypted)
                             </label>
-                            <select
-                              id={`app-status-${app.id}`}
-                              value={appStatusDraft}
-                              onChange={(e) =>
-                                setAppStatusDraft(e.target.value as JobApplicationStatus)
-                              }
+                            <textarea
+                              id={`app-notes-${app.id}`}
+                              rows={2}
+                              value={appNotesDraft}
+                              onChange={(e) => setAppNotesDraft(e.target.value)}
                               className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+                            />
+                          </div>
+
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={savingAppId === app.id}
+                              onClick={() => void handleSaveApplication(app.id)}
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                              style={{ backgroundColor: "var(--ambros-crimson)" }}
                             >
-                              {APPLICATION_STATUS_OPTIONS.map((st) => (
-                                <option key={st} value={st}>
-                                  {st.charAt(0).toUpperCase() + st.slice(1)}
-                                </option>
-                              ))}
-                            </select>
+                              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>
+                                {savingAppId === app.id ? "Saving…" : "Save Application Review"}
+                              </span>
+                            </button>
                           </div>
-
-                          <div className="space-y-2 rounded-lg border border-neutral-200 bg-white p-3">
-                            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-900">
-                              <input
-                                type="checkbox"
-                                checked={appLegalHoldDraft}
-                                onChange={(e) => setAppLegalHoldDraft(e.target.checked)}
-                                className="h-4 w-4 accent-[#e22526]"
-                              />
-                              <ShieldAlert className="h-4 w-4 text-red-700" aria-hidden="true" />
-                              <span>Place Legal Hold (excludes from 12-month purge)</span>
-                            </label>
-                            {appLegalHoldDraft && (
-                              <input
-                                type="text"
-                                aria-label="Legal hold reason"
-                                value={appLegalHoldReasonDraft}
-                                onChange={(e) => setAppLegalHoldReasonDraft(e.target.value)}
-                                placeholder="Reason for legal hold preservation"
-                                className="w-full rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs"
-                              />
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`app-notes-${app.id}`}
-                            className="block text-xs font-semibold text-neutral-700"
-                          >
-                            Internal HR Notes (Encrypted)
-                          </label>
-                          <textarea
-                            id={`app-notes-${app.id}`}
-                            rows={2}
-                            value={appNotesDraft}
-                            onChange={(e) => setAppNotesDraft(e.target.value)}
-                            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
-                          />
-                        </div>
-
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            disabled={savingAppId === app.id}
-                            onClick={() => void handleSaveApplication(app.id)}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                            style={{ backgroundColor: "var(--ambros-crimson)" }}
-                          >
-                            <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>
-                              {savingAppId === app.id ? "Saving…" : "Save Application Review"}
-                            </span>
-                          </button>
-                        </div>
+                        </fieldset>
                       </div>
                     )}
                   </div>

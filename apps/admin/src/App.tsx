@@ -273,9 +273,9 @@ export function AdminShell({
       ) : activeSection === "history" && me.permitted_sections.includes("history") ? (
         <HistoryMilestonesView api={api} />
       ) : activeSection === "leadership" && me.permitted_sections.includes("leadership") ? (
-        <LeadershipView api={api} />
+        <LeadershipView api={api} me={me} />
       ) : activeSection === "contact_desks" && me.permitted_sections.includes("contact_desks") ? (
-        <ContactDesksView api={api} />
+        <ContactDesksView api={api} me={me} />
       ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
         <AuditLogsView api={api} />
       ) : activeSection === "events" && me.permitted_sections.includes("events") ? (

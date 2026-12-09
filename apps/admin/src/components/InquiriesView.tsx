@@ -15,7 +15,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import { canEverywhere } from "../lib/permissions";
+import { canEverywhere, canForBranch } from "../lib/permissions";
 import type {
   AdminAssignableStaffRef,
   AdminInquiriesCounts,
@@ -703,8 +703,16 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                           </div>
                         </div>
 
-                        {/* Triage & Status Update Controls */}
-                        <div className="rounded-lg border border-neutral-200 bg-white p-4 space-y-4">
+                        {/* Triage & Status Update Controls (inquiries manage for this branch;
+                            viewers keep the details above) */}
+                        <fieldset
+                          disabled={
+                            !!me?.permissions &&
+                            !canForBranch(me, "inquiries", "manage", inquiry.branch_id)
+                          }
+                          data-testid={`inquiry-triage-fields-${inquiry.id}`}
+                          className="m-0 min-w-0 rounded-lg border border-neutral-200 bg-white p-4 space-y-4"
+                        >
                           <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
                             Triage &amp; Status Update
                           </h3>
@@ -817,7 +825,7 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                               {savingId === inquiry.id ? "Saving…" : "Save Update"}
                             </button>
                           </div>
-                        </div>
+                        </fieldset>
                       </div>
                     </div>
                   )}

@@ -5,6 +5,7 @@ import { AdminApiError, createAdminApiClient, type AdminApiClient } from "../lib
 import type {
   AdminApplicationFormTemplate,
   AdminJobApplication,
+  AdminJobPosting,
   AdminMeResponse,
 } from "../types/admin";
 import { CareersView } from "./CareersView";
@@ -425,5 +426,80 @@ describe("CareersView tabs follow each careers permission separately", () => {
     await screen.findByText("Template 3");
     expect(screen.queryByRole("button", { name: /Save Template/ })).toBeNull();
     expect(screen.getByTestId("template-view-only-3")).toBeTruthy();
+  });
+
+  it("makes postings and application review read-only where the person can only view", async () => {
+    const posting = (id: number, branchId: number): AdminJobPosting => ({
+      id,
+      branch_id: branchId,
+      branch_slug: `branch-${branchId}`,
+      branch_name: branchId === 1 ? "Guam Headquarters" : "Saipan Branch",
+      application_form_template_id: null,
+      application_form_template_name: null,
+      slug: `posting-${id}`,
+      title: `Posting ${id}`,
+      department: null,
+      employment_type: "full_time",
+      location_label: null,
+      summary: "Synthetic posting.",
+      responsibilities: null,
+      qualifications: null,
+      compensation_note: null,
+      custom_fields_json: [],
+      printable_pdf_url: null,
+      application_pdf_url: "https://example.test/apply.pdf",
+      status: "open",
+      published_at: null,
+      closes_at: null,
+      sort_order: 1,
+      is_sample: false,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    });
+    const none = { all: false, branch_ids: [], pickup_store_ids: [] };
+    const api = buildMockApi({
+      listJobPostings: vi.fn().mockResolvedValue({
+        job_postings: [posting(31, 1), posting(32, 2)],
+        branches: [
+          {
+            id: 1,
+            slug: "guam-hq",
+            name: "Guam Headquarters",
+            territory_code: "GU",
+            timezone: "Pacific/Guam",
+          },
+          {
+            id: 2,
+            slug: "saipan",
+            name: "Saipan Branch",
+            territory_code: "MP",
+            timezone: "Pacific/Guam",
+          },
+        ],
+        templates: [],
+        can_manage_all_branches: false,
+      }),
+    });
+    const me = {
+      ...withCareersPermissions(["careers.jobs", "careers.applications"]),
+      permissions: {
+        "careers.jobs": { view: EVERYWHERE, manage: branchScope(2) },
+        "careers.applications": { view: EVERYWHERE, manage: none },
+      },
+    };
+    render(<CareersView api={api} me={me} />);
+
+    expect(await screen.findByTestId("posting-view-only-31")).toBeTruthy();
+    expect(screen.queryByTestId("posting-view-only-32")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /New Job Posting/ }));
+    const branchSelect = screen.getByLabelText("Island company") as HTMLSelectElement;
+    expect(Array.from(branchSelect.options).map((o) => o.textContent)).toEqual(["Saipan Branch"]);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Applicant Inbox" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Review Application/ }));
+    expect((screen.getByTestId("app-review-fields-501") as HTMLFieldSetElement).disabled).toBe(
+      true,
+    );
+    expect(screen.getByTestId("download-document-btn-701")).toBeTruthy();
   });
 });
