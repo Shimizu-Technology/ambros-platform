@@ -28,6 +28,18 @@
 threads_count = ENV.fetch("RAILS_MAX_THREADS", 3)
 threads threads_count, threads_count
 
+# Puma reads WEB_CONCURRENCY on its own and boots cluster mode even for "1" (Render sets it),
+# which runs plugins in a master process that has not loaded the app. Run single mode unless
+# two or more workers are asked for; for real clusters, preload the app so the master process
+# (where the Solid Queue plugin starts below) has the app and its constants loaded.
+web_concurrency = ENV.fetch("WEB_CONCURRENCY", "0").to_s.strip.to_i
+if web_concurrency > 1
+  workers web_concurrency
+  preload_app!
+else
+  workers 0
+end
+
 # Specifies the `port` that Puma will listen on to receive requests; default is 3000.
 port ENV.fetch("PORT", 3000)
 
