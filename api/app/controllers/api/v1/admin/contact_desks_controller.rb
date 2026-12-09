@@ -63,6 +63,9 @@ module Api
           return render_branch_forbidden if forbidden
 
           render json: { contact_desk: serialize_desk(@desk) }
+        rescue ActiveRecord::RecordNotFound
+          # Deleted by someone else between loading and locking it.
+          render_desk_not_found
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -85,6 +88,8 @@ module Api
           return render_branch_forbidden if forbidden
 
           render json: { deleted: true, id: deleted_id }
+        rescue ActiveRecord::RecordNotFound
+          render_desk_not_found
         end
 
         private
@@ -112,6 +117,10 @@ module Api
         def set_desk
           @desk = ContactDesk.includes(:branch).find(params[:id])
         rescue ActiveRecord::RecordNotFound
+          render_desk_not_found
+        end
+
+        def render_desk_not_found
           render json: {
             error: "not_found",
             code: "contact_desk_not_found",

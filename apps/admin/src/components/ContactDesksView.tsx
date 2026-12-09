@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Pencil, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { slugify } from "../lib/slug";
 import type {
   AdminContactDesk,
   AdminContactDeskInput,
@@ -30,15 +31,6 @@ interface DeskFormState {
 
 const INPUT =
   "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950";
-
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-}
 
 function emptyForm(branchId: number | null, position: number): DeskFormState {
   return {

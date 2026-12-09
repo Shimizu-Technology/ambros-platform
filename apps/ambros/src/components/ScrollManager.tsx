@@ -86,10 +86,12 @@ export function ScrollManager() {
     };
   }, []);
 
-  // Remember the position of the entry being shown, so Back can return to it. The latest
-  // value is captured synchronously and flushed on cleanup, so a navigation that lands before
-  // the next frame never loses it (and never records the next page's reset to the top).
-  useEffect(() => {
+  // Remember the position of the entry being shown, so Back can return to it. The latest value
+  // is captured synchronously and flushed on cleanup. This is a layout effect declared before
+  // the navigation effect below, so on every navigation the old listener is removed and flushed
+  // before the new page resets to the top: a scroll event fired by that reset can never
+  // overwrite the previous entry with 0.
+  useLayoutEffect(() => {
     const key = location.key;
     let frame = 0;
     let pending: number | null = null;

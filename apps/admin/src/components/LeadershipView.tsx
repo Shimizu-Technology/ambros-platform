@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { slugify, uniqueSlug } from "../lib/slug";
 import type {
   AdminLeadershipProfile,
   AdminLeadershipProfileInput,
@@ -24,24 +25,7 @@ interface ProfileFormState {
 const INPUT =
   "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950";
 
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-}
-
 /** A slug no other profile uses (two leaders may share a published name). */
-function uniqueSlug(base: string, profiles: AdminLeadershipProfile[]): string {
-  const taken = new Set(profiles.map((p) => p.slug));
-  const root = base || "leader";
-  if (!taken.has(root)) return root;
-  let n = 2;
-  while (taken.has(`${root}-${n}`)) n += 1;
-  return `${root}-${n}`;
-}
 
 function emptyForm(position: number): ProfileFormState {
   return {

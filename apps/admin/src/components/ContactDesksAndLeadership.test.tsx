@@ -4,9 +4,84 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type { AdminContactDesk, AdminContactDesksResponse } from "../types/admin";
 import { ContactDesksView } from "./ContactDesksView";
+import { HistoryMilestonesView } from "./HistoryMilestonesView";
 import { LeadershipView } from "./LeadershipView";
+import { uniqueSlug } from "../lib/slug";
 
 afterEach(cleanup);
+
+describe("uniqueSlug", () => {
+  it("keeps a long duplicate within 80 characters including its suffix", () => {
+    const long = "a".repeat(79);
+    const slug = uniqueSlug(long, [{ slug: long }]);
+    expect(slug.length).toBeLessThanOrEqual(80);
+    expect(slug.endsWith("-2")).toBe(true);
+    expect(uniqueSlug(long, [{ slug: long }, { slug }])).toMatch(/-3$/);
+  });
+});
+
+describe("HistoryMilestonesView photo library", () => {
+  it("shows a photo-load error with a retry that keeps the draft", async () => {
+    const milestone = {
+      id: 1,
+      year_label: "1974",
+      era_slug: "synthetic-stop",
+      stop_location: "Synthetic Hub",
+      title: "Synthetic stop",
+      body: "Synthetic body.",
+      media_id: null,
+      media: null,
+      photo_media_id: null,
+      photo: null,
+      facts: [],
+      sort_order: 10,
+      active: true,
+      created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z",
+    };
+    const photo = {
+      id: 42,
+      object_key: "poc-v1/synthetic/photo.jpg",
+      public_url: null,
+      url: null,
+      alt_text: "Synthetic open-safe photo",
+      license_status: "needs_rights" as const,
+      depicts_alcohol_or_tobacco: false,
+      needs_supplier_clearance: false,
+      shows_minors: false,
+      usage_scope: "open_corporate" as const,
+      serveable_in_current_mode: true,
+      created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z",
+    };
+    let photoCalls = 0;
+    const api = {
+      listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: [milestone] }),
+      listMediaAssets: vi.fn(async (options?: { eligibleFor?: string }) => {
+        if (options?.eligibleFor !== "open_page") return { media_assets: [] };
+        photoCalls += 1;
+        if (photoCalls === 1) throw new Error("offline");
+        return { media_assets: [photo] };
+      }),
+    } as unknown as AdminApiClient;
+
+    render(<HistoryMilestonesView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Synthetic stop" }));
+    const form = screen.getByTestId("inline-edit-milestone-form");
+    const error = within(form).getByTestId("milestone-photo-load-error");
+    expect(error.textContent).toMatch(/draft is kept/);
+
+    const title = within(form).getByPlaceholderText("Concise milestone headline");
+    fireEvent.change(title, { target: { value: "Draft title in progress" } });
+    fireEvent.click(within(error).getByRole("button", { name: "Retry photos" }));
+
+    await waitFor(() =>
+      expect(within(form).queryByTestId("milestone-photo-load-error")).toBeNull(),
+    );
+    expect((title as HTMLInputElement).value).toBe("Draft title in progress");
+    expect(within(form).getByRole("option", { name: /Synthetic open-safe photo/ })).toBeTruthy();
+  });
+});
 
 const DESK: AdminContactDesk = {
   id: 5,

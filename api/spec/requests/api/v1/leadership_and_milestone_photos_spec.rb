@@ -169,7 +169,7 @@ RSpec.describe "Leadership profiles and milestone photos (open-safe rule)", type
 
     it "returns 422 for malformed facts and keeps the stored facts; [] clears them" do
       milestone.update!(facts: [ "Kept." ])
-      [ "Typo", { "a" => "b" }, [ 1, 2 ] ].each do |bad|
+      [ "Typo", { "a" => "b" }, [ 1, 2 ], nil ].each do |bad|
         patch "/api/v1/admin/history_milestones/#{milestone.id}", params: { facts: bad },
                                                                   as: :json, headers: marketing_headers
         expect(response).to have_http_status(:unprocessable_content), "expected 422 for #{bad.inspect}"

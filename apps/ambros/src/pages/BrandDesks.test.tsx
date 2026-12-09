@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SITE_SETTINGS } from "../lib/siteSettings";
@@ -66,6 +66,8 @@ const CATEGORIES: PublicBrandCategory[] = [
   },
 ];
 
+const OPEN_BRAND = { ...DETAIL.brand, territory_slugs: ["guam-hq"] };
+
 let deskRequests = 0;
 let failDesks = true;
 
@@ -121,17 +123,68 @@ describe("Division desks on brand pages when the desk request fails", () => {
     expect(deskRequests).toBe(2);
   });
 
-  it("the brands directory shows one retry notice instead of silently dropping desks", async () => {
+  it("the brands directory shows loading, then one retry notice, then the desk after Retry", async () => {
     render(
       <MemoryRouter initialEntries={["/brands"]}>
         <BrandsDirectoryPage
           siteSettings={DEFAULT_SITE_SETTINGS}
           apiBaseUrl="https://api.example.test"
           initialCategories={CATEGORIES}
-          initialBrands={[]}
+          initialBrands={[OPEN_BRAND]}
         />
       </MemoryRouter>,
     );
+    expect(screen.getByTestId("desk-directory-loading")).toBeTruthy();
     await waitFor(() => expect(screen.getAllByTestId("desk-directory-error")).toHaveLength(1));
+    expect(screen.queryByTestId("division-desk-non-alcoholic")).toBeNull();
+
+    failDesks = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByTestId("division-desk-non-alcoholic");
+    expect(screen.queryByTestId("desk-directory-error")).toBeNull();
+    expect(deskRequests).toBe(2);
+  });
+
+  it("the island row scrolls to the control that changed, including New Arrivals", async () => {
+    failDesks = false;
+    render(
+      <MemoryRouter initialEntries={["/brands"]}>
+        <BrandsDirectoryPage
+          siteSettings={DEFAULT_SITE_SETTINGS}
+          apiBaseUrl="https://api.example.test"
+          initialCategories={CATEGORIES}
+          initialBrands={[OPEN_BRAND]}
+        />
+      </MemoryRouter>,
+    );
+    const row = screen.getByTestId("brands-island-filters");
+    const active = () =>
+      Array.from(row.querySelectorAll('[data-chip-active="true"]')).map((el) => el.textContent);
+    fireEvent.click(within(row).getByRole("button", { name: "American Samoa" }));
+    expect(active()).toEqual(["American Samoa"]);
+    fireEvent.click(within(row).getByRole("button", { name: "New Arrivals" }));
+    expect(active()).toEqual(["New Arrivals"]);
+    fireEvent.click(within(row).getByRole("button", { name: "All Islands" }));
+    expect(active()).toEqual(["All Islands"]);
+  });
+
+  it("card badges and territories are one line of middle-dot text, not wrapping chips", () => {
+    failDesks = false;
+    render(
+      <MemoryRouter initialEntries={["/brands"]}>
+        <BrandsDirectoryPage
+          siteSettings={DEFAULT_SITE_SETTINGS}
+          apiBaseUrl="https://api.example.test"
+          initialCategories={CATEGORIES}
+          initialBrands={[
+            { ...OPEN_BRAND, is_new_arrival: true, territory_slugs: ["guam-hq", "saipan-marpac"] },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    const badges = screen.getByTestId("brand-card-badges");
+    expect(badges.textContent).toBe("New arrival");
+    expect(badges.className).toBe("card-badges");
+    expect(document.querySelector(".logo-tags, .chip--new")).toBeNull();
   });
 });

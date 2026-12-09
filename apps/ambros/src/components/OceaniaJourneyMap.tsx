@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
+import { ChipRow } from "./ChipRow";
 import { OCEANIA_LAND_PATHS, type OceaniaLandGroup } from "../lib/oceaniaGeo";
 import {
   DOT_PLACES,
@@ -87,9 +88,32 @@ export function HeritageJourneyMap({
 
   // A Guam village pin always leads to the Guam view, even for a stop also mapped overseas.
   const selectFromGuamMap = (index: number) => {
-    pendingGuamFor.current = milestones[index]?.era_slug ?? null;
-    if (milestones[index]?.era_slug === activeSlug) setPreferGuam(activeSlug);
+    const slug = milestones[index]?.era_slug ?? null;
+    if (slug !== null && slug === activeSlug) {
+      // Same stop: switch the view directly. A pending pick would never be consumed (the
+      // milestone does not change) and would pin the map to Guam afterwards.
+      pendingGuamFor.current = null;
+      setPreferGuam(activeSlug);
+      return;
+    }
+    pendingGuamFor.current = slug;
     onSelectMilestone(index);
+  };
+
+  // The island quick-jumps always lead to the island view, also for the stop already shown.
+  const selectFromIslandPills = (index: number) => {
+    const slug = milestones[index]?.era_slug ?? null;
+    pendingGuamFor.current = null;
+    if (slug !== null && slug === activeSlug) {
+      setPreferGuam(null);
+      return;
+    }
+    onSelectMilestone(index);
+  };
+
+  const showView = (view: "guam" | "island") => {
+    pendingGuamFor.current = null;
+    setPreferGuam(view === "guam" ? activeSlug : null);
   };
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -442,12 +466,18 @@ export function HeritageJourneyMap({
 
       <div className="journey-pills" style={{ gridArea: "2 / 1" }}>
         {mixedStop && naturalKind !== "today" ? (
-          <div className="journey-views" role="group" aria-label="Map view for this stop">
+          <ChipRow
+            label="Map view for this stop"
+            inset="18px"
+            className="journey-views"
+            activeKey={kind}
+            testId="journey-view-toggle"
+          >
             <button
               type="button"
               className="btn btn-secondary journey-view-btn"
               aria-pressed={kind === "guam"}
-              onClick={() => setPreferGuam(activeSlug)}
+              onClick={() => showView("guam")}
             >
               {GUAM_VIEW_LABEL[target.guamStops[0] ?? ""] ?? "Guam"}
             </button>
@@ -455,16 +485,16 @@ export function HeritageJourneyMap({
               type="button"
               className="btn btn-secondary journey-view-btn"
               aria-pressed={kind !== "guam"}
-              onClick={() => setPreferGuam(null)}
+              onClick={() => showView("island")}
             >
               {ISLAND_VIEW_LABEL[naturalKind] ?? "Island"}
             </button>
-          </div>
+          </ChipRow>
         ) : null}
         <OceaniaPillRow
           milestones={milestones}
           activeTarget={target}
-          onSelectMilestone={onSelectMilestone}
+          onSelectMilestone={selectFromIslandPills}
         />
       </div>
     </div>

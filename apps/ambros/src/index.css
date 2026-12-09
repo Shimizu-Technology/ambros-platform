@@ -2323,10 +2323,29 @@ h3.ambros-display {
   line-height: 1.4;
   color: var(--ink-2);
 }
-.logo .logo-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+/* Card badges and territories: one line of plain text that ends in an ellipsis, never wraps. */
+.card-badges,
+.logo-territories {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.card-badges {
+  font-family: var(--label);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.card-badge-21 {
+  color: var(--red-ink);
+}
+.card-badge-new {
+  color: var(--ink);
 }
 .gated-card {
   display: grid;
@@ -3055,9 +3074,6 @@ h3.ambros-display {
   transition: none;
 }
 .journey-views {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 8px;
   margin-top: 12px;
 }
 .journey-view-btn {

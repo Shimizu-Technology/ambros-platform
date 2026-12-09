@@ -203,6 +203,15 @@ RSpec.describe "Contact desks API", type: :request do
       expect(saipan_desk.reload.hours_text).to eq("Mon–Sat 7–4")
     end
 
+    it "returns 404 when the desk was deleted before the edit or delete locks it" do
+      allow_any_instance_of(ContactDesk).to receive(:lock!).and_raise(ActiveRecord::RecordNotFound)
+      patch "/api/v1/admin/contact_desks/#{saipan_desk.id}", params: { hours_text: "x" },
+                                                             as: :json, headers: saipan_manager_headers
+      expect(response).to have_http_status(:not_found)
+      delete "/api/v1/admin/contact_desks/#{saipan_desk.id}", headers: saipan_manager_headers
+      expect(response).to have_http_status(:not_found)
+    end
+
     it "cannot create, edit, move or delete another branch's desks" do
       post "/api/v1/admin/contact_desks", params: desk_payload(branch_id: guam.id), as: :json, headers: saipan_manager_headers
       expect(response).to have_http_status(:forbidden)

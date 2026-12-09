@@ -150,6 +150,32 @@ describe("Heritage road Oceania journey", () => {
     expect(mapState()).toEqual(EXPECTED[5]);
   });
 
+  it("the American Samoa quick-jump leaves the Guam view, even after repeated Harmon pin taps", () => {
+    render(<HeritageRoadTimeline initialMilestones={ROAD} reducedMotionOverride />);
+    const harmonPin = () => {
+      const pins = document.querySelectorAll(
+        "[data-testid=guam-village-route-map] g.cursor-pointer",
+      );
+      return pins[pins.length - 1]!;
+    };
+    fireEvent.click(harmonPin());
+    expect(mapState()).toEqual(["guam", "guam", "guam"]);
+    // Tapping the active Harmon pin again must not leave a pending Guam pick behind.
+    fireEvent.click(harmonPin());
+    expect(mapState()).toEqual(["guam", "guam", "guam"]);
+
+    const pills = screen.getByTestId("oceania-pills");
+    fireEvent.click(within(pills).getByRole("button", { name: /Am\. Samoa/ }));
+    expect(mapState()).toEqual(["samoa", "samoa", "oceania"]);
+
+    // Toggle back to Guam, then the quick-jump again.
+    const views = screen.getByRole("group", { name: "Map view for this stop" });
+    fireEvent.click(within(views).getByRole("button", { name: "Harmon, Guam" }));
+    expect(mapState()).toEqual(["guam", "guam", "guam"]);
+    fireEvent.click(within(pills).getByRole("button", { name: /Am\. Samoa/ }));
+    expect(mapState()).toEqual(["samoa", "samoa", "oceania"]);
+  });
+
   it("cuts between layers with no fade under reduced motion", () => {
     render(<HeritageRoadTimeline initialMilestones={ROAD} reducedMotionOverride />);
     expect(screen.getByTestId("heritage-journey-map").getAttribute("data-reduced")).toBe("true");

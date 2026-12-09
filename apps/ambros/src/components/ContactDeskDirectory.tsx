@@ -133,8 +133,8 @@ export function DivisionDesks({
 
 /**
  * Compact notice for pages that show division desks (`/brands`, brand detail): when the desk
- * request fails, say so and offer a retry instead of silently showing no desk. Hidden while
- * loading and when the directory simply has no matching desk.
+ * request is loading, say so; when it fails, offer a retry instead of silently showing no desk.
+ * Hidden once loaded, including when the directory simply has no matching desk.
  */
 export function DeskDirectoryNotice({
   state,
@@ -143,6 +143,13 @@ export function DeskDirectoryNotice({
   state: ContactDesksState;
   onRetry: () => void;
 }) {
+  if (state.status === "loading") {
+    return (
+      <p className="desk-notice" role="status" data-testid="desk-directory-loading">
+        Loading who to contact…
+      </p>
+    );
+  }
   if (state.status !== "error") return null;
   return (
     <p className="desk-notice" role="alert" data-testid="desk-directory-error">

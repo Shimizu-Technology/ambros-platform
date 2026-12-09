@@ -99,14 +99,13 @@ module Api
 
         private
 
-        # `facts` must be a list of strings when sent. Omitting it means "no change" and an
-        # explicit [] clears it; anything else is a 422, never a silent wipe.
+        # `facts` must be a list of strings when sent. Omitting it means "no change" and only an
+        # explicit [] clears it; anything else (including null) is a 422, never a silent wipe.
         def reject_malformed_facts!
           source = params[:history_milestone].is_a?(ActionController::Parameters) ? params[:history_milestone] : params
           return unless source.key?(:facts)
 
           raw = source[:facts]
-          return if raw.nil?
           return if raw.is_a?(Array) && raw.all? { |fact| fact.is_a?(String) }
 
           render json: {

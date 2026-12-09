@@ -274,7 +274,13 @@ async function expectNothingClipped(page: Page, route: string) {
         )
       )
         continue;
-      if (el.matches(".sr-only, .hero-cap, .desk-link-value, .truncate")) continue;
+      // Deliberate one-line text that ends in an ellipsis.
+      if (
+        el.matches(
+          ".sr-only, .hero-cap, .desk-link-value, .truncate, .card-badges, .logo-territories",
+        )
+      )
+        continue;
       if (el.scrollWidth > el.clientWidth + 1) {
         offenders.push(
           `${el.tagName.toLowerCase()}.${String(el.className).split(" ").slice(0, 3).join(".")} ${el.scrollWidth}>${el.clientWidth}`,
@@ -290,34 +296,45 @@ async function expectNothingClipped(page: Page, route: string) {
   expect(result.offenders, `${route} clips content`).toEqual([]);
 }
 
-test.describe("No clipped content at 390px (p1.14 ChipRow sweep)", () => {
+test.describe("No clipped content at narrow widths (p1.14 ChipRow sweep)", () => {
   test.skip(IS_LIVE_ENV, "Hermetic layout checks run against the local build only.");
 
-  for (const route of [
-    "/",
-    "/contact",
-    "/brands",
-    "/brands/synthetic-juice",
-    "/careers",
-    "/events",
-    "/oceania/not-a-hub",
-  ]) {
-    test(`${route} clips nothing at 390px`, async ({ browser, baseURL }) => {
-      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const SWEEP: [string, number][] = [
+    ["/", 390],
+    ["/", 320],
+    ["/contact", 390],
+    ["/brands", 390],
+    ["/brands/synthetic-juice", 390],
+    ["/careers", 390],
+    ["/events", 390],
+    ["/oceania/not-a-hub", 390],
+  ];
+
+  for (const [route, width] of SWEEP) {
+    test(`${route} clips nothing at ${width}px`, async ({ browser, baseURL }) => {
+      const context = await browser.newContext({ viewport: { width, height: 844 } });
       const page = await context.newPage();
       await installRoutes(page);
       await page.goto(`${baseURL}${route}`, { waitUntil: "load" });
       await page.waitForTimeout(600);
       if (route === "/") {
+        // The 2014 stop has the most map UI: the Samoa view, the Harmon/Samoa view toggle
+        // and the island quick-jumps.
         await page.locator("#road").scrollIntoViewIfNeeded();
-        await page.getByRole("tab", { name: /1974/ }).dispatchEvent("click");
+        await page.getByRole("tab", { name: /2014/ }).dispatchEvent("click");
         await expect(page.getByTestId("heritage-journey-map")).toHaveAttribute(
           "data-journey-settled",
           "true",
           { timeout: 6000 },
         );
+        await expect(page.getByTestId("journey-view-toggle")).toBeVisible();
+        const toggle = await page.getByTestId("journey-view-toggle").evaluate((el) => ({
+          chipRow: el.getAttribute("data-chip-row"),
+          overflowX: getComputedStyle(el).overflowX,
+        }));
+        expect(toggle).toEqual({ chipRow: "true", overflowX: "auto" });
       }
-      await expectNothingClipped(page, route);
+      await expectNothingClipped(page, `${route} at ${width}px`);
       await context.close();
     });
   }

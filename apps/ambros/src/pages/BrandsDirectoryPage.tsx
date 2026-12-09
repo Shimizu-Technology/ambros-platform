@@ -30,6 +30,21 @@ const TERRITORY_LABELS: Record<string, string> = {
   "american-samoa-sopac": "American Samoa",
 };
 
+/**
+ * Card badges as one line of plain middle-dot text ("21+ · New arrival"). It never wraps:
+ * on a very narrow card the line ends in an ellipsis instead.
+ */
+function CardBadges({ ageGated, isNew }: { ageGated: boolean; isNew: boolean }) {
+  if (!ageGated && !isNew) return null;
+  return (
+    <span className="card-badges" data-testid="brand-card-badges">
+      {ageGated ? <span className="card-badge-21">21+</span> : null}
+      {ageGated && isNew ? <span aria-hidden="true"> · </span> : null}
+      {isNew ? <span className="card-badge-new">New arrival</span> : null}
+    </span>
+  );
+}
+
 export interface BrandsDirectoryPageProps {
   siteSettings: PublicSiteSettings;
   fixedCategory?: BrandDivisionSlug | null;
@@ -51,6 +66,9 @@ export function BrandsDirectoryPage({
 }: BrandsDirectoryPageProps) {
   const navigate = useNavigate();
   // Text-only desks per division (spec §2 item 11a); never gated, never imagery.
+  // The island-row control the visitor just used, so its ChipRow scrolls to that control
+  // (several toggles in the row can be pressed at once).
+  const [changedChip, setChangedChip] = useState<string | null>(null);
   const deskState = useContactDesks({
     apiBaseUrl,
     skipRemoteFetch,
@@ -359,10 +377,7 @@ export function BrandsDirectoryPage({
             className="card gated-card h-full"
           >
             <div className="grid gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="tag21">21+</span>
-                {brand.is_new_arrival && <span className="chip chip--new">New Arrival</span>}
-              </div>
+              <CardBadges ageGated isNew={brand.is_new_arrival} />
               <h3 className="h3">{brand.name}</h3>
               <p className="label m-0">{brand.category_name}</p>
               {brand.territory_slugs.length > 0 && (
@@ -407,10 +422,7 @@ export function BrandsDirectoryPage({
             </span>
           ) : null}
           {(brand.is_new_arrival || brand.age_gate_21) && (
-            <span className="logo-tags">
-              {brand.is_new_arrival && <span className="chip chip--new">New Arrival</span>}
-              {brand.age_gate_21 && <span className="tag21">21+</span>}
-            </span>
+            <CardBadges ageGated={brand.age_gate_21} isNew={brand.is_new_arrival} />
           )}
         </span>
       </>
@@ -524,14 +536,18 @@ export function BrandsDirectoryPage({
           <ChipRow
             label="Filter by island territory and new arrivals"
             className="tabs-chips"
-            activeKey={`${activeTerritory}|${activeMarketId ?? ""}|${onlyNewArrivals}`}
+            activeKey={`${activeTerritory}|${activeMarketId ?? ""}|${onlyNewArrivals}|${changedChip ?? ""}`}
             testId="brands-island-filters"
           >
             <button
               type="button"
               className="tab tab--sm"
               aria-pressed={onlyNewArrivals}
-              onClick={() => updateFilters({ newArrivals: !onlyNewArrivals })}
+              data-chip-active={changedChip === "new" ? "true" : undefined}
+              onClick={() => {
+                setChangedChip("new");
+                updateFilters({ newArrivals: !onlyNewArrivals });
+              }}
             >
               <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />
               <span>New Arrivals</span>
@@ -541,7 +557,11 @@ export function BrandsDirectoryPage({
               type="button"
               className="tab tab--sm"
               aria-pressed={activeTerritory === "" && activeMarketId === null}
-              onClick={() => updateFilters({ territory: "", market: "" })}
+              data-chip-active={changedChip === "all" ? "true" : undefined}
+              onClick={() => {
+                setChangedChip("all");
+                updateFilters({ territory: "", market: "" });
+              }}
             >
               All Islands
             </button>
@@ -551,8 +571,11 @@ export function BrandsDirectoryPage({
                 type="button"
                 className="tab tab--sm"
                 aria-pressed={activeTerritory === hub.slug}
-                data-chip-active={activeTerritory === hub.slug ? "true" : undefined}
-                onClick={() => updateFilters({ territory: hub.slug })}
+                data-chip-active={changedChip === hub.slug ? "true" : undefined}
+                onClick={() => {
+                  setChangedChip(hub.slug);
+                  updateFilters({ territory: hub.slug });
+                }}
               >
                 {hub.label}
               </button>
@@ -564,12 +587,13 @@ export function BrandsDirectoryPage({
                 type="button"
                 className="tab tab--sm"
                 aria-pressed={activeMarketId === market.id}
-                data-chip-active={activeMarketId === market.id ? "true" : undefined}
-                onClick={() =>
+                data-chip-active={changedChip === `market-${market.id}` ? "true" : undefined}
+                onClick={() => {
+                  setChangedChip(`market-${market.id}`);
                   updateFilters({
                     market: activeMarketId === market.id ? "" : String(market.id),
-                  })
-                }
+                  });
+                }}
               >
                 {market.name}
               </button>

@@ -89,6 +89,20 @@ describe("ScrollManager", () => {
     expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 1800 }));
   });
 
+  it("a scroll event fired by the new page's reset never overwrites the previous entry", () => {
+    // Browsers can deliver the reset's scroll event while React is still committing.
+    scrollTo.mockImplementation((options: ScrollToOptions) => {
+      scrollY = options.top ?? 0;
+      window.dispatchEvent(new Event("scroll"));
+    });
+    renderApp();
+    scrollPageTo(1800);
+    fireEvent.click(screen.getByText("open brand"));
+    expect(scrollY).toBe(0);
+    fireEvent.click(screen.getByText("back"));
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 1800 }));
+  });
+
   it("keeps the position when only the query string changes on the same page", () => {
     renderApp();
     scrollPageTo(900);
