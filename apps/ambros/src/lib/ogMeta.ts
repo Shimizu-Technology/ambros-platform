@@ -1,16 +1,3 @@
-export const DEFAULT_21_PLUS_OG_IMAGE_PATH = "/og-21-plus.png";
-
-export function resolveNeutral21PlusOgImageUrl(): string {
-  if (
-    typeof window !== "undefined" &&
-    window.location?.origin &&
-    /^https?:\/\//i.test(window.location.origin)
-  ) {
-    return `${window.location.origin.replace(/\/+$/, "")}${DEFAULT_21_PLUS_OG_IMAGE_PATH}`;
-  }
-  return DEFAULT_21_PLUS_OG_IMAGE_PATH;
-}
-
 export function upsertMetaTag(
   selector: string,
   attrName: "name" | "property",

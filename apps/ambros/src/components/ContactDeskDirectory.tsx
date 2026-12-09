@@ -62,7 +62,7 @@ export function DemoNumberLabel({ desk }: { desk: PublicContactDesk }) {
   );
 }
 
-/** One desk, as a ruled row: name, 21+ text tag, what it handles, hours, then its channels. */
+/** One desk, as a ruled row: name, what it handles, hours, then its channels. */
 export function DeskEntry({
   desk,
   headingLevel = "h3",
@@ -82,14 +82,7 @@ export function DeskEntry({
   return (
     <div className={`desk${compact ? " desk--compact" : ""}`} data-testid={`desk-${desk.slug}`}>
       <div className="desk-head">
-        <Heading className="desk-name">
-          {desk.name}
-          {desk.age_restricted ? (
-            <span className="tag21" aria-label="21 and over">
-              21+
-            </span>
-          ) : null}
-        </Heading>
+        <Heading className="desk-name">{desk.name}</Heading>
         <DemoNumberLabel desk={desk} />
       </div>
       {desk.description ? <p className="desk-desc">{desk.description}</p> : null}
@@ -101,8 +94,7 @@ export function DeskEntry({
 
 /**
  * The desk(s) for one or more brand divisions, shown under a `/brands` division and on brand
- * detail pages. Text only (no logos or product imagery), so the 21+ desk can sit outside the
- * age gate.
+ * detail pages. Text only (no logos or product imagery).
  */
 export function DivisionDesks({
   desks,
@@ -193,7 +185,7 @@ const DEFAULT_OPEN_GROUP = "guam-hq";
  * to stay short: desks grouped by island (Guam first, as the API orders them), Guam open and
  * the other islands behind a 44px disclosure each, one ruled row per desk, and every channel a
  * large tap target. A disclosure opens below its own header, so the header never moves
- * (UI-07). Plain text only, so it never needs the 21+ gate.
+ * (UI-07). Plain text only.
  */
 export function ContactDeskDirectory({
   state,

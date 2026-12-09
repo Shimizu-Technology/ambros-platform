@@ -19,7 +19,8 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
   },
   site_settings: {
     title: "Site Settings",
-    summary: "Manage flagship hero copy, age-gate copy version, and compliance legal notices.",
+    summary:
+      "Manage flagship hero copy, the Current Guam age-gate copy version, and legal notices.",
   },
   audit_logs: {
     title: "Audit Logs",
@@ -40,7 +41,7 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
   },
   brands: {
     title: "Brand Portfolio",
-    summary: "Brand catalog and regulated 21+ age-gate controls ship in upcoming Phase 1 modules.",
+    summary: "Brand catalog, division listings and the text-only tobacco directory.",
   },
   history: {
     title: "History Timeline",

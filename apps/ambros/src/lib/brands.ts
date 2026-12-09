@@ -12,13 +12,6 @@ export const BRAND_DIVISION_SLUGS = [
 
 export type BrandDivisionSlug = (typeof BRAND_DIVISION_SLUGS)[number];
 
-export const REGULATED_DIVISION_SLUGS: ReadonlySet<string> = new Set([
-  "beer",
-  "wine",
-  "liquor",
-  "tobacco",
-]);
-
 export function isBrandDivisionSlug(value: string): value is BrandDivisionSlug {
   return (BRAND_DIVISION_SLUGS as readonly string[]).includes(value);
 }
@@ -50,7 +43,6 @@ export interface PublicBrandItem {
   category_name: string;
   summary?: string | null;
   tasting_notes?: string | null;
-  age_gate_21: boolean;
   is_tobacco_corporate_only: boolean;
   statutory_notice?: string | null;
   logo_media?: PublicMediaAsset | null;

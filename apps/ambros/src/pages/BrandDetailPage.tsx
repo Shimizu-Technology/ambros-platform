@@ -1,14 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  Globe,
-  MapPin,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-} from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Globe, MapPin, ShieldAlert, Sparkles } from "lucide-react";
 import {
   TOBACCO_STATUTORY_NOTICE,
   fetchPublicBrandDetail,
@@ -16,22 +8,13 @@ import {
   isSafeExternalHttpsUrl,
   type PublicBrandDetailResponse,
 } from "../lib/brands";
-import { applyDocumentOgMeta, resolveNeutral21PlusOgImageUrl } from "../lib/ogMeta";
-import type { PublicSiteSettings } from "../lib/siteSettings";
-import { useAgeGate } from "../lib/useAgeGate";
+import { applyDocumentOgMeta } from "../lib/ogMeta";
 import { usePageTitle } from "../lib/pageTitle";
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
 
-const BRAND_DETAIL_LOCKOUT_LINKS = [
-  { label: "Return to Brand Portfolio", href: "/brands" },
-  // The text-only desk directory is an open page, so it stays reachable from the gate.
-  { label: "Who to contact", href: "/contact#who-to-contact" },
-];
-
 export interface BrandDetailPageProps {
-  siteSettings: PublicSiteSettings;
   slugOverride?: string;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
@@ -39,8 +22,12 @@ export interface BrandDetailPageProps {
   initialContactDesks?: PublicContactDesk[];
 }
 
+/**
+ * Spec v8 §4.0: no age gate. Every brand detail page, beer, wine and liquor included, opens
+ * directly on a cold load with its logo and imagery (served under the API's brand-page media
+ * rule). Tobacco listings stay plain corporate text with the statutory notice.
+ */
 export function BrandDetailPage({
-  siteSettings,
   slugOverride,
   apiBaseUrl,
   skipRemoteFetch = false,
@@ -105,17 +92,6 @@ export function BrandDetailPage({
     };
   }, [slug, apiBaseUrl, skipRemoteFetch, initialBrandDetail, retryCount]);
 
-  // Compliance invariant (un-prerendered route safety):
-  // MUST start gated while loading until API confirms age_gate_21 === false (or 404/error).
-  const requiresAgeGate = loading || detail?.brand.age_gate_21 === true;
-  const { ageGateState } = useAgeGate({
-    active: requiresAgeGate,
-    copyVersion: siteSettings.age_gate_copy_version,
-    subtitle: "You must be 21 or older to view this regulated brand.",
-    lockoutLinks: BRAND_DETAIL_LOCKOUT_LINKS,
-  });
-  const isBlockedByGate = requiresAgeGate && ageGateState !== "ok";
-
   // Update document title & OG metadata and restore previous values cleanly on unmount
   useEffect(() => {
     if (!detail) return;
@@ -123,31 +99,12 @@ export function BrandDetailPage({
     const description = detail.og.og_description || detail.og.description;
     const ogImage = detail.brand.is_tobacco_corporate_only
       ? null
-      : detail.brand.age_gate_21
-        ? resolveNeutral21PlusOgImageUrl()
-        : (detail.og.og_image ?? detail.og.image_url ?? null);
+      : (detail.og.og_image ?? detail.og.image_url ?? null);
 
     return applyDocumentOgMeta({ title, description, ogImage });
   }, [detail]);
 
   usePageTitle(notFound ? "Brand not found" : null);
-
-  if (isBlockedByGate) {
-    return (
-      <section
-        data-testid="brand-detail-gated-placeholder"
-        aria-label="Age verification required"
-        className="ambros-wrap page-top pb-20 text-center"
-      >
-        <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-ink-2">
-          {siteSettings.responsible_drinking_notice}
-        </p>
-        <p className="mt-3 mb-0 text-[16px] text-ink-2">
-          Checking age eligibility before displaying brand details.
-        </p>
-      </section>
-    );
-  }
 
   if (loading) {
     return (
@@ -222,7 +179,7 @@ export function BrandDetailPage({
           <div className="ambros-wrap space-y-4">
             <Link to="/brands/tobacco" className="back-link">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Tobacco division (corporate, 21+)</span>
+              <span>Tobacco division</span>
             </Link>
             <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,4rem)] font-bold uppercase leading-[0.94] text-ink">
               {brand.corporate_name || brand.supplier_name || brand.name}
@@ -283,16 +240,6 @@ export function BrandDetailPage({
             >
               {brand.category_name}
             </Link>
-            {brand.age_gate_21 ? (
-              <span className="ambros-display inline-flex items-center gap-1.5 rounded-full bg-red-ink px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>21+ · Enjoy Responsibly</span>
-              </span>
-            ) : (
-              <span className="ambros-display rounded-full bg-mat px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink-2">
-                All ages
-              </span>
-            )}
             {brand.is_new_arrival && (
               <span className="ambros-display inline-flex items-center gap-1 rounded-full bg-mat px-2.5 py-1 text-[11.5px] font-bold uppercase tracking-[0.12em] text-ink">
                 <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />

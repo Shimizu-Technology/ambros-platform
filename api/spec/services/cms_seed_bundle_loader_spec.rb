@@ -279,15 +279,13 @@ RSpec.describe CmsSeedBundleLoader do
     end
   end
 
-  it "enforces regulated category and tobacco compliance validations on loaded brands" do
-    bad_bundle = valid_bundle.deep_dup
-    bad_bundle["brands"][0]["age_gate_21"] = false
+  it "keeps the data-only age_gate_21 flag true on regulated categories even when a bundle says false" do
+    bundle = valid_bundle.deep_dup
+    bundle["brands"][0]["age_gate_21"] = false
 
-    expect do
-      described_class.load!(bundle_data: bad_bundle)
-    end.to raise_error(ActiveRecord::RecordInvalid, /unconditionally locked to true/)
+    described_class.load!(bundle_data: bundle)
 
-    expect(Brand.where(slug: "seed-island-lager").exists?).to be(false)
+    expect(Brand.find_by!(slug: "seed-island-lager").age_gate_21).to be(true)
   end
 
   it "preserves existing safety flags on partial re-runs (gated NA brand age_gate_21 and MediaAsset clearance/alcohol flags)" do

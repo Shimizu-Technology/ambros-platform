@@ -58,14 +58,12 @@ export interface AmbrosAppRoutesProps {
 }
 
 function BrandSlugOrDivisionRoute({
-  siteSettings,
   apiBaseUrl,
   skipRemoteFetch,
   initialBrandCategories,
   initialBrands,
   initialBrandDetail,
 }: {
-  siteSettings: PublicSiteSettings;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialBrandCategories?: PublicBrandCategory[];
@@ -78,7 +76,6 @@ function BrandSlugOrDivisionRoute({
   if (normalized === "tobacco") {
     return (
       <TobaccoDivisionPage
-        siteSettings={siteSettings}
         apiBaseUrl={apiBaseUrl}
         skipRemoteFetch={skipRemoteFetch}
         initialManufacturers={initialBrands}
@@ -89,7 +86,6 @@ function BrandSlugOrDivisionRoute({
   if (isBrandDivisionSlug(normalized)) {
     return (
       <BrandsDirectoryPage
-        siteSettings={siteSettings}
         fixedCategory={normalized}
         apiBaseUrl={apiBaseUrl}
         skipRemoteFetch={skipRemoteFetch}
@@ -101,7 +97,6 @@ function BrandSlugOrDivisionRoute({
 
   return (
     <BrandDetailPage
-      siteSettings={siteSettings}
       slugOverride={normalized}
       apiBaseUrl={apiBaseUrl}
       skipRemoteFetch={skipRemoteFetch}
@@ -112,7 +107,7 @@ function BrandSlugOrDivisionRoute({
 
 function CurrentGuamExternalRedirect({ overrideUrl }: { overrideUrl?: string | null }) {
   const target = resolveCurrentGuamTarget(overrideUrl);
-  usePageTitle("Current Guam (21+)");
+  usePageTitle("Current Guam");
 
   useEffect(() => {
     if (typeof window !== "undefined" && typeof window.location?.replace === "function") {
@@ -127,10 +122,10 @@ function CurrentGuamExternalRedirect({ overrideUrl }: { overrideUrl?: string | n
   return (
     <div className="ambros-wrap flex flex-col items-center gap-4 py-16 text-center">
       <p className="text-[16px] text-ink-2">
-        Redirecting to the standalone Current Guam (21+) experience…
+        Redirecting to the standalone Current Guam experience…
       </p>
       <a href={target.href} target="_blank" rel="noopener noreferrer" className="ambros-btn">
-        Open Current Guam (21+)
+        Open Current Guam
       </a>
     </div>
   );
@@ -158,8 +153,8 @@ export function AmbrosAppRoutes({
 }: AmbrosAppRoutesProps) {
   const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(initialSettings);
 
-  // Signals that React has mounted and run its effects (the age gate opens from an effect),
-  // so tests and audits can tell the hydrated app from the prerendered HTML.
+  // Signals that React has mounted and run its effects, so tests and audits can tell the
+  // hydrated app from the prerendered HTML.
   useEffect(() => {
     document.documentElement.dataset.appReady = "true";
   }, []);
@@ -224,7 +219,6 @@ export function AmbrosAppRoutes({
           path="/events/:slug"
           element={
             <EventDetailPage
-              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialEventDetail={initialEventDetail}
@@ -249,7 +243,6 @@ export function AmbrosAppRoutes({
           path="/brands"
           element={
             <BrandsDirectoryPage
-              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialCategories={initialBrandCategories}
@@ -261,7 +254,6 @@ export function AmbrosAppRoutes({
           path="/brands/tobacco"
           element={
             <TobaccoDivisionPage
-              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialManufacturers={initialBrands}
@@ -272,7 +264,6 @@ export function AmbrosAppRoutes({
           path="/brands/:slugOrCategory"
           element={
             <BrandSlugOrDivisionRoute
-              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialBrandCategories={initialBrandCategories}
@@ -295,7 +286,6 @@ export function AmbrosAppRoutes({
           path="/oceania/:slug"
           element={
             <BranchHubPage
-              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               initialBranch={initialBranch}

@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SITE_SETTINGS } from "../lib/siteSettings";
 import type { PublicBrandCategory, PublicBrandDetailResponse } from "../lib/brands";
 import type { PublicContactDesk } from "../lib/contactDesks";
 import { BrandDetailPage } from "./BrandDetailPage";
@@ -16,7 +15,6 @@ const DESK: PublicContactDesk = {
   hours_text: null,
   branch: { slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU" },
   brand_category_slugs: ["non-alcoholic"],
-  age_restricted: false,
   phone: "+1 671 000 0102",
   whatsapp_e164: null,
   email: null,
@@ -33,7 +31,6 @@ const DETAIL: PublicBrandDetailResponse = {
     name: "Synthetic Tea",
     category_slug: "non-alcoholic",
     category_name: "Non-Alcoholic Beverages",
-    age_gate_21: false,
     is_tobacco_corporate_only: false,
     is_new_arrival: false,
     territory_slugs: [],
@@ -105,7 +102,6 @@ describe("Division desks on brand pages when the desk request fails", () => {
     render(
       <MemoryRouter initialEntries={["/brands/synthetic-tea"]}>
         <BrandDetailPage
-          siteSettings={DEFAULT_SITE_SETTINGS}
           slugOverride="synthetic-tea"
           apiBaseUrl="https://api.example.test"
           initialBrandDetail={DETAIL}
@@ -127,7 +123,6 @@ describe("Division desks on brand pages when the desk request fails", () => {
     render(
       <MemoryRouter initialEntries={["/brands"]}>
         <BrandsDirectoryPage
-          siteSettings={DEFAULT_SITE_SETTINGS}
           apiBaseUrl="https://api.example.test"
           initialCategories={CATEGORIES}
           initialBrands={[OPEN_BRAND]}
@@ -150,7 +145,6 @@ describe("Division desks on brand pages when the desk request fails", () => {
     render(
       <MemoryRouter initialEntries={["/brands"]}>
         <BrandsDirectoryPage
-          siteSettings={DEFAULT_SITE_SETTINGS}
           apiBaseUrl="https://api.example.test"
           initialCategories={CATEGORIES}
           initialBrands={[OPEN_BRAND]}
@@ -173,7 +167,6 @@ describe("Division desks on brand pages when the desk request fails", () => {
     render(
       <MemoryRouter initialEntries={["/brands"]}>
         <BrandsDirectoryPage
-          siteSettings={DEFAULT_SITE_SETTINGS}
           apiBaseUrl="https://api.example.test"
           initialCategories={CATEGORIES}
           initialBrands={[

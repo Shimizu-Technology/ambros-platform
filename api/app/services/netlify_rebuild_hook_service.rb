@@ -5,11 +5,10 @@ require "uri"
 # Async trailing-debounce trigger for the Ambros Netlify static rebuild hook.
 #
 # Phase 1 note:
-#   Phase 1 prerendered division shells (`/brands/beer`, `/brands/wine`,
-#   `/brands/liquor`, `/brands/tobacco`) are static HTML shells while live CMS
+#   The static build prerenders the homepage (hero and mosaic) while live CMS
 #   records hydrate from the public API. Data-driven prerendering (e.g., per-brand
 #   or per-branch static shells) expands in later phases, and this debounced build
-#   hook ensures static shells stay fresh without blocking admin mutations.
+#   hook keeps the static output fresh without blocking admin mutations.
 #
 # Trailing debounce semantics:
 #   `after_commit` calls `trigger_debounced`, which NEVER makes a synchronous HTTP

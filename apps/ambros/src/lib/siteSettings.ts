@@ -80,7 +80,7 @@ export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
     "",
     "## Age Verification Cookies",
     "",
-    "Age verification status is stored in a host-only cookie (ambros_age or cg_age) without retaining your date of birth.",
+    "The Ambros Inc. site has no age verification and sets no age cookie. Current Guam stores its age verification status in a host-only cookie (cg_age) without retaining your date of birth.",
   ].join("\n"),
   applicant_privacy_notice:
     "Information submitted through Ambros Inc. employment applications is encrypted at rest, accessible only to authorized Human Resources staff, and retained in accordance with applicable employment recordkeeping requirements.",

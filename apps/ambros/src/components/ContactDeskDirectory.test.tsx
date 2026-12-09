@@ -22,7 +22,6 @@ function desk(overrides: Partial<PublicContactDesk>): PublicContactDesk {
     hours_text: null,
     branch: { slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU" },
     brand_category_slugs: [],
-    age_restricted: false,
     phone: null,
     whatsapp_e164: null,
     email: null,
@@ -39,7 +38,6 @@ const BEER = desk({
   slug: "beer-wine",
   name: "Beer & Wine",
   brand_category_slugs: ["beer", "wine", "liquor"],
-  age_restricted: true,
   phone: "+1 671 000 0101",
   whatsapp_e164: "+16710000101",
   hours_text: "Mon–Fri 8–5",
@@ -125,7 +123,9 @@ describe("ContactDeskDirectory", () => {
     expect(saipanPanel.hidden).toBe(false);
 
     const beer = screen.getByTestId("desk-beer-wine");
-    expect(within(beer).getByText("21+")).toBeTruthy();
+    // Spec v8 §4.0: no 21+ tag on any desk.
+    expect(beer.querySelector(".tag21")).toBeNull();
+    expect(beer.textContent).not.toContain("21+");
     expect(within(beer).getByTestId("desk-demo-beer-wine").textContent).toMatch(/demo number/i);
     expect(
       within(beer)
@@ -145,9 +145,8 @@ describe("ContactDeskDirectory", () => {
       within(screen.getByTestId("desk-marpac-general")).getByRole("link").getAttribute("href"),
     ).toBe("tel:+16700001974");
 
-    // Text only: no images anywhere, so the 21+ desk never needs the age gate.
+    // Text only: no images anywhere.
     expect(directory.querySelectorAll("img")).toHaveLength(0);
-    expect(document.getElementById("age-gate")).toBeNull();
   });
 
   it("shows a calm error with retry, a loading state, and nothing when there are no desks", () => {

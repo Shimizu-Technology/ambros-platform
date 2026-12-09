@@ -104,8 +104,9 @@
 
 [[headers]]
   # Content-Security-Policy (including https://challenges.cloudflare.com in script-src,
-  # frame-src, and connect-src plus build-time inline 'sha256-...' script hashes) is emitted
-  # solely into apps/ambros/dist/_headers by scripts/vite-age-gate-plugin.mjs during build.
+  # frame-src, and connect-src plus the exact sha256 hash of any inline script) is emitted
+  # solely into apps/ambros/dist/_headers by scripts/vite-csp-plugin.mjs during build.
+  # The Ambros site has no age gate (spec v8 §4.0); `pnpm check:ambros-csp` verifies the build.
   for = "/*"
   [headers.values]
     X-Robots-Tag = "noindex, nofollow, noarchive"

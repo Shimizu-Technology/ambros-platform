@@ -1,9 +1,10 @@
 module Api
   module V1
     module Admin
+      # Spec v8 §4.0: the Ambros site has no age gate, so brands carry no 21+ toggle here.
+      # `age_gate_21` stays in the table as data only (the model keeps it true for regulated
+      # categories, which the database still requires); staff can neither read nor set it.
       class BrandsController < BaseController
-        MIN_OVERRIDE_REASON_LENGTH = 10
-
         before_action :require_brands_access!
         before_action :set_brand, only: %i[show update destroy]
 
@@ -55,7 +56,6 @@ module Api
                 region_group: market.region_group
               }
             end,
-            can_override_age_gate: current_ability.downgrade_age_gate_21?,
             guam_date: guam_today.iso8601
           }
         end
@@ -74,15 +74,6 @@ module Api
           end
 
           brand = Brand.new(attrs)
-          override_reason = extract_override_reason(raw_source)
-          unlocking_gate =
-            target_category.present? &&
-            !target_category.regulated? &&
-            brand.age_gate_21 == false
-
-          if unlocking_gate
-            return unless authorize_age_gate_override!(override_reason)
-          end
 
           ActiveRecord::Base.transaction do
             brand.save!
@@ -90,11 +81,9 @@ module Api
             metadata = {
               slug: brand.slug,
               category_slug: brand.brand_category&.slug,
-              age_gate_21: brand.age_gate_21,
               is_tobacco_corporate_only: brand.is_tobacco_corporate_only,
               active: brand.active
             }
-            metadata[:age_gate_override_reason] = override_reason if unlocking_gate
 
             AuditLog.record!(
               actor: current_staff_user,
@@ -120,25 +109,11 @@ module Api
         def update
           raw_source = raw_brand_source
           attrs = permitted_brand_params(raw_source)
-          was_gated = @brand.age_gate_21?
-          was_non_alcoholic = @brand.brand_category&.slug == "non-alcoholic"
 
           @brand.assign_attributes(attrs)
           target_category = BrandCategory.find_by(id: @brand.brand_category_id)
           if target_category&.tobacco? && !raw_source.key?(:is_tobacco_corporate_only)
             @brand.is_tobacco_corporate_only = true
-          end
-
-          override_reason = extract_override_reason(raw_source)
-          will_be_open = (@brand.age_gate_21 == false)
-          unlocking_gate =
-            will_be_open &&
-            target_category.present? &&
-            !target_category.regulated? &&
-            (was_gated || (target_category.slug == "non-alcoholic" && !was_non_alcoholic))
-
-          if unlocking_gate
-            return unless authorize_age_gate_override!(override_reason)
           end
 
           changed_fields = @brand.changed.sort
@@ -154,10 +129,8 @@ module Api
               slug: @brand.slug,
               category_slug: @brand.brand_category&.slug,
               updated_fields: changed_fields,
-              age_gate_21: @brand.age_gate_21,
               active: @brand.active
             }
-            metadata[:age_gate_override_reason] = override_reason if unlocking_gate
 
             AuditLog.record!(
               actor: current_staff_user,
@@ -217,32 +190,6 @@ module Api
           )
         end
 
-        def authorize_age_gate_override!(reason)
-          unless current_ability.downgrade_age_gate_21?
-            render_auth_error(
-              :forbidden,
-              error: "forbidden",
-              code: "age_gate_override_forbidden",
-              message: "Only a Super Admin can set age_gate_21 to false on this brand."
-            )
-            return false
-          end
-
-          if reason.blank? || reason.length < MIN_OVERRIDE_REASON_LENGTH
-            render json: {
-              error: "validation_failed",
-              code: "age_gate_override_reason_required",
-              message: "An audit reason of at least #{MIN_OVERRIDE_REASON_LENGTH} characters is required to unlock the 21+ gate.",
-              details: {
-                age_gate_override_reason: [ "must be at least #{MIN_OVERRIDE_REASON_LENGTH} characters" ]
-              }
-            }, status: :unprocessable_content
-            return false
-          end
-
-          true
-        end
-
         def set_brand
           @brand = Brand.includes(:brand_category, :logo_media_asset, :hero_media_asset).find(params[:id])
         rescue ActiveRecord::RecordNotFound
@@ -257,11 +204,6 @@ module Api
           params[:brand].is_a?(ActionController::Parameters) ? params[:brand] : params
         end
 
-        def extract_override_reason(source)
-          raw = source[:age_gate_override_reason].presence || params[:age_gate_override_reason].presence
-          raw.to_s.strip
-        end
-
         def permitted_brand_params(source)
           permitted = source.permit(
             :brand_category_id,
@@ -271,7 +213,6 @@ module Api
             :brand_family_id,
             :summary,
             :tasting_notes,
-            :age_gate_21,
             :is_tobacco_corporate_only,
             :logo_media_asset_id,
             :hero_media_asset_id,
@@ -309,8 +250,8 @@ module Api
             brand_family_id: brand.brand_family_id,
             summary: brand.summary,
             tasting_notes: brand.tasting_notes,
-            age_gate_21: brand.age_gate_21,
             is_tobacco_corporate_only: brand.is_tobacco_corporate_only,
+            alcohol_brand: brand.alcohol_brand?,
             logo_media_asset_id: brand.logo_media_asset_id,
             logo_media: serialize_admin_media(brand.logo_media_asset),
             hero_media_asset_id: brand.hero_media_asset_id,

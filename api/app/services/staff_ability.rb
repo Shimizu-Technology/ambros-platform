@@ -105,10 +105,6 @@ class StaffAbility
     super_admin? || marketing?
   end
 
-  def downgrade_age_gate_21?
-    super_admin?
-  end
-
   def manage_brands?
     super_admin? || marketing?
   end

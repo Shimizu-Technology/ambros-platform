@@ -520,20 +520,16 @@ export function createAdminApiClient(
       const qs = params.toString();
       return request<AdminBrandsResponse>(`/api/v1/admin/brands${qs ? `?${qs}` : ""}`);
     },
-    createBrand: (payload) => {
-      const { age_gate_override_reason, ...brand } = payload;
-      return request<{ brand: AdminBrand }>("/api/v1/admin/brands", {
+    createBrand: (brand) =>
+      request<{ brand: AdminBrand }>("/api/v1/admin/brands", {
         method: "POST",
-        body: JSON.stringify({ brand, age_gate_override_reason }),
-      });
-    },
-    updateBrand: (id, payload) => {
-      const { age_gate_override_reason, ...brand } = payload;
-      return request<{ brand: AdminBrand }>(`/api/v1/admin/brands/${id}`, {
+        body: JSON.stringify({ brand }),
+      }),
+    updateBrand: (id, brand) =>
+      request<{ brand: AdminBrand }>(`/api/v1/admin/brands/${id}`, {
         method: "PATCH",
-        body: JSON.stringify({ brand, age_gate_override_reason }),
-      });
-    },
+        body: JSON.stringify({ brand }),
+      }),
     deleteBrand: (id) =>
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/brands/${id}`, {
         method: "DELETE",

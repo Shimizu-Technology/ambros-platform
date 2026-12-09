@@ -478,7 +478,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
         {
           id: 6,
           slug: "tobacco",
-          name: "Tobacco (Corporate 21+)",
+          name: "Tobacco (Corporate)",
           description: null,
           regulated_category: true,
           sort_order: 60,
@@ -487,7 +487,6 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       ],
       branches: defaultStaffList.branches,
       service_markets: [],
-      can_override_age_gate: true,
       guam_date: "2026-12-09",
     }),
     createBrand: vi.fn().mockResolvedValue({ brand: {} }),
@@ -1077,7 +1076,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     fireEvent.change(screen.getByLabelText("Hero Headline"), {
       target: { value: "500 cases in 1949. Updated Oceania." },
     });
-    fireEvent.change(screen.getByLabelText("Age Gate Copy Version"), {
+    fireEvent.change(screen.getByLabelText("Current Guam Age Gate Copy Version"), {
       target: { value: "2" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Save Site Settings/i }));

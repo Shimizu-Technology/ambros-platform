@@ -4,7 +4,7 @@ import { getPublicApiBaseUrl } from "./siteSettings";
 /**
  * "Who to contact for what" desks (spec §2 item 11a). A desk is a team (role-based), it names
  * a person only when admin sets a display name, and every channel is optional. Desks carry no
- * images, so the 21+ beer and wine desk is text only and never opens the age gate.
+ * images.
  */
 export interface PublicContactDesk {
   id: number;
@@ -14,7 +14,6 @@ export interface PublicContactDesk {
   hours_text: string | null;
   branch: { slug: string; name: string; territory_code: string } | null;
   brand_category_slugs: string[];
-  age_restricted: boolean;
   phone: string | null;
   whatsapp_e164: string | null;
   email: string | null;

@@ -15,16 +15,13 @@ const isProduction =
     .trim()
     .toLowerCase() === "production";
 
+// Current Guam only. The Ambros site has no age gate since spec v8 §4.0 (p1.17); its CSP
+// and no-gate build checks live in scripts/check-ambros-csp.mjs (`pnpm check:ambros-csp`).
 const TARGETS = [
   {
     appName: "apps/current",
     distDir: path.join(repoRoot, "apps/current/dist"),
     requireGatedHtml: true,
-  },
-  {
-    appName: "apps/ambros",
-    distDir: path.join(repoRoot, "apps/ambros/dist"),
-    requireGatedHtml: false,
   },
 ];
 

@@ -629,7 +629,7 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       expect(first_ci_item["media"]["url"]).to eq(open_licensed_media.public_url)
     end
 
-    it "filters public events by site_scope=ambros, excludes ended events by default, omits gated text/media on list payloads, and hides samples in production" do
+    it "filters public events by site_scope=ambros, excludes ended events by default, lists 21+ events openly without alcohol imagery, and hides samples in production" do
       get "/api/v1/public/events", params: { site_scope: "ambros" }
       expect(response).to have_http_status(:ok)
 
@@ -645,13 +645,13 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       expect(open_item["venue"]).to eq("Hagatna Boat Basin")
       expect(open_item["summary"]).to eq("Family-friendly island fishing tournament.")
 
+      # Spec v8 §4.0: no age gate on Ambros, so a 21+ event lists its copy like any other.
+      # age_gate_21 now only says who may attend, and alcohol imagery stays off event pages.
       expect(gated_item["age_gate_21"]).to be(true)
-      expect(gated_item).not_to have_key("summary")
-      expect(gated_item).not_to have_key("venue")
-      expect(gated_item).not_to have_key("media")
+      expect(gated_item["summary"]).to eq("Adult tasting showcase.")
+      expect(gated_item["venue"]).to eq("Tumon Bay Ballroom")
+      expect(gated_item["media"]).to be_nil
       expect(gated_item).not_to have_key("hero_media")
-      expect(gated_item).not_to have_key("rules_pdf_url")
-      expect(gated_item).not_to have_key("partner_link_url")
       expect(gated_item["og_title"]).to eq("Ambros Wine Soiree · Ambros Inc.")
       expect(gated_item["og_description"]).to include("21+ · Enjoy responsibly")
 
@@ -693,6 +693,9 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
 
       body = response.parsed_body
       expect(body.dig("event", "age_gate_21")).to be(true)
+      expect(body.dig("event", "summary")).to eq("Adult tasting showcase.")
+      # The event's alcohol photo never reaches the open event page.
+      expect(body.dig("event", "media")).to be_nil
       expect(body.dig("og", "age_restricted")).to be(true)
       expect(body.dig("og", "description")).to include("21+ · Enjoy responsibly")
       expect(body.dig("og", "description")).to end_with("21+ only.")

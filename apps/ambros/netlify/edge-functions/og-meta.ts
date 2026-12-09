@@ -24,19 +24,19 @@ function escapeHtmlText(value: string): string {
 }
 
 /**
- * Resolves safe, non-leaking Open Graph metadata for non-JS social unfurlers
- * (WhatsApp, iMessage, Slack) on `/brands/*` and `/events/*`.
+ * Resolves Open Graph metadata for non-JS social unfurlers (WhatsApp, iMessage, Slack) on
+ * `/brands/*` and `/events/*`. Spec v8 §4.0: no age gate, so these are plain neutral cards
+ * with no image (unfurls travel beyond the brand pages, where alcohol imagery may show).
  *
- * - `/brands/tobacco`: corporate-text-only title + Guam 11 GCA Ch. 6 notice ending in "21+ only.", strictly ZERO og:image.
- * - `/events/:slug` & `/brands/:slug`: neutral "Ambros Inc. · 21+ · Enjoy Responsibly" metadata + static 1200x630 `/og-21-plus.png`.
+ * - `/brands/tobacco`: corporate-text-only title + Guam 11 GCA Ch. 6 notice, strictly ZERO og:image.
+ * - `/brands/:slug` and `/events/:slug`: neutral Ambros portfolio / events copy, no og:image.
  */
-export function resolveOgMetaForPath(pathname: string, origin: string): OgMetaPayload | null {
+export function resolveOgMetaForPath(pathname: string): OgMetaPayload | null {
   const normalized = pathname.replace(/\/+$/, "").toLowerCase();
-  const safeOrigin = origin.replace(/\/+$/, "");
 
   if (normalized === "/brands/tobacco") {
     return {
-      title: "Tobacco Division (Corporate 21+) · Ambros Inc.",
+      title: "Tobacco Division · Ambros Inc.",
       description: TOBACCO_STATUTORY_DESCRIPTION,
       image: null,
     };
@@ -44,17 +44,17 @@ export function resolveOgMetaForPath(pathname: string, origin: string): OgMetaPa
 
   if (normalized.startsWith("/events/") && normalized.length > "/events/".length) {
     return {
-      title: "Ambros Inc. · 21+ · Enjoy Responsibly",
-      description: "21+ · Enjoy responsibly. Event details intended for adults 21+ only.",
-      image: `${safeOrigin}/og-21-plus.png`,
+      title: "Events · Ambros Inc.",
+      description: "Community and signature events from Ambros Inc. across Guam and the islands.",
+      image: null,
     };
   }
 
   if (normalized.startsWith("/brands/") && normalized.length > "/brands/".length) {
     return {
-      title: "Ambros Inc. · 21+ · Enjoy Responsibly",
-      description: "21+ · Enjoy responsibly. Portfolio details intended for adults 21+ only.",
-      image: `${safeOrigin}/og-21-plus.png`,
+      title: "Our brands · Ambros Inc.",
+      description: "The brands Ambros Inc. distributes in Guam, Saipan, Palau and American Samoa.",
+      image: null,
     };
   }
 
@@ -112,7 +112,7 @@ export default async function handler(
   }
 
   const url = new URL(request.url);
-  const meta = resolveOgMetaForPath(url.pathname, url.origin);
+  const meta = resolveOgMetaForPath(url.pathname);
   if (!meta) {
     return response;
   }
