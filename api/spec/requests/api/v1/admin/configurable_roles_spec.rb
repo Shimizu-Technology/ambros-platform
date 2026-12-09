@@ -1,0 +1,331 @@
+require "rails_helper"
+
+# Spec §3a over HTTP: Owner-only role and staff endpoints, every refusal, audit contents, MFA,
+# Preview as role, /admin/me scopes and the inquiry assignee lookup.
+RSpec.describe "Admin configurable staff roles", type: :request do
+  let!(:guam) { Branch.create!(slug: "roles-guam", name: "Roles Guam", territory_code: "GU", timezone: "Pacific/Guam") }
+  let!(:saipan) { Branch.create!(slug: "roles-saipan", name: "Roles Saipan", territory_code: "MP", timezone: "Pacific/Guam") }
+  let!(:store) { PickupStore.create!(slug: "roles-store", name: "Roles Store", village: "Tamuning") }
+  let!(:owner) { staff_with_roles!("owner") }
+  let(:owner_headers) { staff_headers(owner) }
+
+  before { configure_test_clerk_jwks! }
+
+  def json_headers(headers)
+    headers.merge("Content-Type" => "application/json", "Accept" => "application/json")
+  end
+
+  def role_payload(role)
+    get "/api/v1/admin/staff_roles", headers: owner_headers
+    response.parsed_body["staff_roles"].find { |r| r["id"] == role.id }
+  end
+
+  describe "Owner-only endpoints (fixed in code)" do
+    it "403s staff and role endpoints for anyone who isn't an Owner, whatever they hold" do
+      everything_else = custom_role!("Everything but Owner", StaffPermissionCatalog.all.to_h { |p| [ p.key, p.levels.last ] })
+      [ staff_with_roles!(everything_else), staff_with_roles!("read-only"), staff_with_roles!("hr") ].each do |user|
+        headers = staff_headers(user)
+        role = StaffRoleDefaults.role!("read-only")
+        requests = [
+          [ :get, "/api/v1/admin/staff_users", nil ],
+          [ :post, "/api/v1/admin/staff_users", { email: "x@example.test", full_name: "X", role_assignments: [ { role_slug: "hr" } ] } ],
+          [ :patch, "/api/v1/admin/staff_users/#{owner.id}", { role_assignments: [ { role_slug: "hr" } ] } ],
+          [ :post, "/api/v1/admin/staff_users/#{owner.id}/deactivate", nil ],
+          [ :post, "/api/v1/admin/staff_users/#{owner.id}/reactivate", nil ],
+          [ :post, "/api/v1/admin/staff_users/#{owner.id}/resend_invite", nil ],
+          [ :get, "/api/v1/admin/staff_roles", nil ],
+          [ :post, "/api/v1/admin/staff_roles", { name: "Sneaky", permissions: {} } ],
+          [ :patch, "/api/v1/admin/staff_roles/#{role.id}", { name: "Renamed" } ],
+          [ :post, "/api/v1/admin/staff_roles/#{role.id}/reset", nil ],
+          [ :delete, "/api/v1/admin/staff_roles/#{role.id}", nil ],
+          [ :get, "/api/v1/admin/staff_roles/#{role.id}/preview", nil ]
+        ]
+        requests.each do |method, path, params|
+          send(method, path, params: params&.to_json, headers: json_headers(headers))
+          expect(response).to have_http_status(:forbidden), "#{method} #{path} for #{user.primary_role}: #{response.status}"
+          expect(response.parsed_body["code"]).to eq("owner_required")
+        end
+      end
+      expect(owner.reload.active_owner?).to be(true)
+    end
+  end
+
+  describe "roles" do
+    it "lists roles by area with allowed levels and who holds each role" do
+      holder = staff_with_roles!([ "hr", { branch: guam } ])
+      get "/api/v1/admin/staff_roles", headers: owner_headers
+      expect(response).to have_http_status(:ok)
+      body = response.parsed_body
+      expect(body["staff_roles"].map { |r| r["slug"] }).to include(*StaffRoleDefaults.slugs)
+      expect(body.dig("catalog", "permissions").find { |p| p["key"] == "pickup.fulfill" }["levels"]).to eq([ "manage" ])
+      expect(body.dig("catalog", "permissions").find { |p| p["key"] == "admin.audit_logs" }["levels"]).to eq([ "view" ])
+      hr = body["staff_roles"].find { |r| r["slug"] == "hr" }
+      expect(hr["holders"]).to include(hash_including("staff_user_id" => holder.id, "scope" => "branch", "branch_name" => "Roles Guam"))
+      expect(hr["default_permissions"]).to eq(hr["permissions"])
+    end
+
+    it "creates a custom role with a custom-<id> slug, or copies one, and audits it without a name key" do
+      post "/api/v1/admin/staff_roles",
+           params: { name: "Events only", permissions: { "current.events" => "manage", "media.assets" => "view" } }.to_json,
+           headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:created)
+      created = response.parsed_body["staff_role"]
+      expect(created["slug"]).to eq("custom-#{created['id']}")
+      expect(created["built_in"]).to be(false)
+      expect(created["permissions"]).to eq("current.events" => "manage", "media.assets" => "view")
+
+      audit = AuditLog.where(action: "staff_role.created").order(:id).last
+      expect(audit.actor_role).to eq("owner")
+      expect(audit.metadata_json).to include("role_slug" => created["slug"], "role_label" => "Events only", "staff_affected" => 0)
+      expect(audit.metadata_json["permissions_added"]).to eq("current.events" => "manage", "media.assets" => "view")
+      expect(audit.metadata_json.keys).not_to include("name")
+
+      source = StaffRoleDefaults.role!("current-guam-marketing")
+      post "/api/v1/admin/staff_roles", params: { copy_from_role_id: source.id }.to_json, headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:created)
+      copy = response.parsed_body["staff_role"]
+      expect(copy["name"]).to eq("Copy of Current Guam marketing")
+      expect(copy["permissions"]).to eq(source.permission_levels)
+      expect(AuditLog.where(action: "staff_role.created").order(:id).last.metadata_json["copied_from_role_slug"]).to eq("current-guam-marketing")
+    end
+
+    it "edits a built-in under a row lock, audits the diff and staff affected, and resets it to default" do
+      role = StaffRoleDefaults.role!("inquiries-desk")
+      staff_with_roles!("inquiries-desk")
+      staff_with_roles!([ "inquiries-desk", { branch: guam } ], [ "inquiries-desk", { branch: saipan } ])
+      expect(StaffRole).to receive(:lock).at_least(:once).and_call_original # the role row is locked for each edit
+
+      patch "/api/v1/admin/staff_roles/#{role.id}",
+            params: { name: "Front desk", permissions: { "inquiries" => "view", "media.assets" => "view" } }.to_json,
+            headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:ok)
+      updated = AuditLog.where(action: "staff_role.updated").order(:id).last
+      expect(updated.metadata_json).to include(
+        "role_slug" => "inquiries-desk", "role_label" => "Front desk", "staff_affected" => 2,
+        "permissions_added" => { "media.assets" => "view" },
+        "permissions_changed" => { "inquiries" => { "from" => "manage", "to" => "view" } },
+        "permissions_before" => { "inquiries" => "manage" }
+      )
+
+      post "/api/v1/admin/staff_roles/#{role.id}/reset", headers: owner_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("staff_role", "name")).to eq("Inquiries desk")
+      expect(response.parsed_body.dig("staff_role", "permissions")).to eq("inquiries" => "manage")
+      reset = AuditLog.where(action: "staff_role.reset_to_default").order(:id).last
+      expect(reset.metadata_json).to include("permissions_removed" => { "media.assets" => "view" }, "staff_affected" => 2)
+    end
+
+    it "refuses with 422: editing or resetting Owner, deleting a built-in or in-use role, disallowed or unknown levels" do
+      owner_role = StaffRoleDefaults.owner_role
+      patch "/api/v1/admin/staff_roles/#{owner_role.id}", params: { name: "Boss" }.to_json, headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("owner_role_fixed")
+
+      post "/api/v1/admin/staff_roles/#{owner_role.id}/reset", headers: owner_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("owner_role_fixed")
+
+      StaffRoleDefaults::ROLES.each do |definition|
+        delete "/api/v1/admin/staff_roles/#{StaffRoleDefaults.role!(definition[:slug]).id}", headers: owner_headers
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["code"]).to eq("built_in_role")
+      end
+
+      custom = custom_role!("In use", "media.assets" => "view")
+      holder = staff_with_roles!(custom)
+      delete "/api/v1/admin/staff_roles/#{custom.id}", headers: owner_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("role_in_use")
+
+      read_only = StaffRoleDefaults.role!("read-only")
+      { "pickup.fulfill" => "view", "admin.audit_logs" => "manage" }.each do |key, level|
+        patch "/api/v1/admin/staff_roles/#{read_only.id}", params: { permissions: { key => level } }.to_json, headers: json_headers(owner_headers)
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["code"]).to eq("level_not_allowed")
+      end
+      post "/api/v1/admin/staff_roles", params: { name: "Bad", permissions: { "made.up" => "view" } }.to_json, headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("unknown_permission")
+
+      post "/api/v1/admin/staff_roles/#{custom.id}/reset", headers: owner_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("not_built_in")
+
+      # Once its last assignment is removed (a deactivated person may be left with none), it goes.
+      holder.update!(deactivated_at: Time.current)
+      patch "/api/v1/admin/staff_users/#{holder.id}", params: { role_assignments: [] }.to_json, headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:ok)
+      delete "/api/v1/admin/staff_roles/#{custom.id}", headers: owner_headers
+      expect(response).to have_http_status(:ok)
+      deleted = AuditLog.where(action: "staff_role.deleted").order(:id).last
+      expect(deleted.metadata_json).to include("role_slug" => custom.slug, "staff_affected" => 0,
+                                               "permissions_removed" => { "media.assets" => "view" })
+    end
+  end
+
+  describe "staff assignments" do
+    it "assigns scoped roles, audits before/after assignments and effective permissions, and refuses scoped Owner" do
+      person = staff_with_roles!("read-only")
+      patch "/api/v1/admin/staff_users/#{person.id}",
+            params: { role_assignments: [ { role_slug: "inquiries-desk", branch_id: saipan.id }, { role_slug: "read-only" } ] }.to_json,
+            headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("staff_user", "roles").map { |r| [ r["role_slug"], r["scope"], r["branch_id"] ] })
+        .to contain_exactly([ "inquiries-desk", "branch", saipan.id ], [ "read-only", "all", nil ])
+      expect(response.parsed_body.dig("staff_user", "access_summary", "sentences").join(" ")).to include("Can edit customer inquiries (Roles Saipan only)")
+
+      audit = AuditLog.where(action: "staff.updated").order(:id).last
+      meta = audit.metadata_json
+      expect(meta["assignments_before"]).to eq([ { "role_slug" => "read-only", "role_label" => "Read-only", "scope" => "all" } ])
+      expect(meta["assignments_after"].map { |a| a["role_slug"] }).to contain_exactly("inquiries-desk", "read-only")
+      expect(meta["permissions_before"]).not_to have_key("inquiries")
+      expect(meta.dig("permissions_after", "inquiries", "manage")).to eq("all" => false, "branch_ids" => [ saipan.id ], "pickup_store_ids" => [])
+      expect(meta.to_json).not_to include(person.email)
+
+      patch "/api/v1/admin/staff_users/#{person.id}",
+            params: { role_assignments: [ { role_slug: "owner", branch_id: guam.id } ] }.to_json,
+            headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("owner_scope_invalid")
+
+      patch "/api/v1/admin/staff_users/#{person.id}", params: { role_assignments: [] }.to_json, headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("role_assignments_required")
+    end
+
+    it "deactivates and reactivates, restoring and auditing the same assignments" do
+      person = staff_with_roles!([ "hr", { branch: guam } ])
+      post "/api/v1/admin/staff_users/#{person.id}/deactivate", headers: owner_headers
+      expect(response).to have_http_status(:ok)
+
+      get "/api/v1/admin/staff_users", headers: owner_headers
+      listed = response.parsed_body["staff_users"].find { |u| u["id"] == person.id }
+      expect(listed["status"]).to eq("deactivated")
+      expect(listed["roles"].map { |r| r["role_slug"] }).to eq([ "hr" ])
+
+      post "/api/v1/admin/staff_users/#{person.id}/reactivate", headers: owner_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("staff_user", "active")).to be(true)
+      audit = AuditLog.where(action: "staff.reactivated").order(:id).last
+      expect(audit.metadata_json["assignments_restored"]).to eq(
+        [ { "role_slug" => "hr", "role_label" => "HR", "scope" => "branch", "branch_id" => guam.id } ]
+      )
+    end
+
+    it "reports the active Owner count so the admin can warn while there are fewer than two" do
+      get "/api/v1/admin/me", headers: owner_headers
+      expect(response.parsed_body["active_owner_count"]).to eq(1)
+      get "/api/v1/admin/staff_users", headers: owner_headers
+      expect(response.parsed_body["active_owner_count"]).to eq(1)
+
+      staff_with_roles!("owner")
+      get "/api/v1/admin/me", headers: owner_headers
+      expect(response.parsed_body["active_owner_count"]).to eq(2)
+
+      get "/api/v1/admin/me", headers: staff_headers(staff_with_roles!("read-only"))
+      expect(response.parsed_body).not_to have_key("active_owner_count")
+    end
+  end
+
+  describe "MFA for the whole session" do
+    it "requires two-step sign-in for view-level sensitive access on every admin request" do
+      viewer = staff_with_roles!(custom_role!("Applicant viewer", "careers.applications" => "view", "ambros.brands" => "view"))
+      [ "/api/v1/admin/me", "/api/v1/admin/brands", "/api/v1/admin/job_applications" ].each do |path|
+        get path, headers: staff_headers(viewer, mfa: false)
+        expect(response).to have_http_status(:forbidden)
+        expect(response.parsed_body["code"]).to eq("staff_mfa_required")
+      end
+      get "/api/v1/admin/brands", headers: staff_headers(viewer, mfa: true)
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "applies a mid-session role edit on the very next request, from live rows and the live token" do
+      marketer = staff_with_roles!("current-guam-marketing")
+      session = staff_headers(marketer, mfa: false)
+      get "/api/v1/admin/me", headers: session
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["mfa_required"]).to be(false)
+
+      role = StaffRoleDefaults.role!("current-guam-marketing")
+      patch "/api/v1/admin/staff_roles/#{role.id}",
+            params: { permissions: role.permission_levels.merge("admin.audit_logs" => "view") }.to_json,
+            headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:ok)
+
+      get "/api/v1/admin/reward_qr_batches", headers: session
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("staff_mfa_required")
+      marketer.reload
+      expect(marketer.mfa_verified_at).to be_nil
+    end
+  end
+
+  describe "Preview as role" do
+    it "is read-only, has no side effects, and ignores any impersonation header" do
+      role = StaffRoleDefaults.role!("island-manager")
+      counts = -> { [ AuditLog.count, StaffRole.count, StaffRolePermission.count, StaffRoleAssignment.count, StaffUser.count ] }
+      viewer = staff_with_roles!("read-only")
+      before = counts.call
+      updated_at = role.reload.updated_at
+
+      get "/api/v1/admin/staff_roles/#{role.id}/preview", params: { branch_id: saipan.id }, headers: owner_headers
+      expect(response).to have_http_status(:ok)
+      preview = response.parsed_body["preview"]
+      expect(preview["read_only"]).to be(true)
+      expect(preview["scope"]).to eq("kind" => "branch", "branch_id" => saipan.id, "pickup_store_id" => nil)
+      expect(preview["permitted_sections"]).to include("branches", "inquiries", "careers")
+      expect(preview["permitted_sections"]).not_to include("staff", "roles", "brands", "applications")
+      expect(preview.dig("permissions", "inquiries", "manage")).to eq("all" => false, "branch_ids" => [ saipan.id ], "pickup_store_ids" => [])
+      expect(preview["dropped_by_scope"]).to eq([])
+      expect(counts.call).to eq(before)
+      expect(role.reload.updated_at).to eq(updated_at)
+
+      get "/api/v1/admin/staff_roles/#{StaffRoleDefaults.role!('current-guam-marketing').id}/preview",
+          params: { branch_id: guam.id }, headers: owner_headers
+      expect(response.parsed_body.dig("preview", "dropped_by_scope")).to include("current.events", "media.assets")
+      expect(response.parsed_body.dig("preview", "permitted_sections")).to eq([ "dashboard" ])
+
+      get "/api/v1/admin/me", headers: staff_headers(viewer).merge("X-Preview-Role" => StaffRoleDefaults.owner_role.id.to_s,
+                                                                   "X-Impersonate-Staff-User" => owner.id.to_s)
+      expect(response.parsed_body["is_owner"]).to be(false)
+      expect(response.parsed_body["permitted_sections"]).not_to include("staff")
+      expect(counts.call).to eq(before)
+    end
+
+    it "refuses an Owner preview with a scope (422)" do
+      get "/api/v1/admin/staff_roles/#{StaffRoleDefaults.owner_role.id}/preview", params: { branch_id: guam.id }, headers: owner_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("owner_scope_invalid")
+    end
+  end
+
+  describe "/admin/me" do
+    it "returns view and manage scopes separately per key and no role-name-derived flags" do
+      StaffRoleDefaults.role!("read-only").staff_role_permissions.create!(permission_key: "inquiries", level: "view")
+      person = staff_with_roles!("read-only", [ "inquiries-desk", { branch: saipan } ])
+      get "/api/v1/admin/me", headers: staff_headers(person)
+      inquiries = response.parsed_body.dig("permissions", "inquiries")
+      expect(inquiries["view"]).to eq("all" => true, "branch_ids" => [ saipan.id ], "pickup_store_ids" => [])
+      expect(inquiries["manage"]).to eq("all" => false, "branch_ids" => [ saipan.id ], "pickup_store_ids" => [])
+      expect(response.parsed_body.dig("permissions", "pickup.fulfill")).to be_nil
+    end
+  end
+
+  describe "inquiry assignee lookup (SQL treats Owner as holding everything)" do
+    it "lists Owners and staff with inquiries: manage on one assignment covering the branch" do
+      saipan_desk = staff_with_roles!([ "inquiries-desk", { branch: saipan } ])
+      all_desk = staff_with_roles!("inquiries-desk")
+      viewer = staff_with_roles!(custom_role!("Inquiry viewer", "inquiries" => "view"))
+      store_scoped = staff_with_roles!([ "inquiries-desk", { store: store } ])
+      Inquiry.create!(kind: "general", branch: guam, contact_name: "Synthetic", contact_email: "q@example.test", message: "Synthetic")
+
+      get "/api/v1/admin/inquiries", params: { branch_id: guam.id }, headers: owner_headers
+      ids = response.parsed_body["assignable_staff"].map { |s| s["id"] }
+      expect(ids).to include(owner.id, all_desk.id)
+      expect(ids).not_to include(saipan_desk.id, viewer.id, store_scoped.id)
+
+      get "/api/v1/admin/inquiries", params: { branch_id: saipan.id }, headers: owner_headers
+      expect(response.parsed_body["assignable_staff"].map { |s| s["id"] }).to include(owner.id, all_desk.id, saipan_desk.id)
+    end
+  end
+end

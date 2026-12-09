@@ -29,7 +29,8 @@ class StaffAccessSummary
     summary = @ability.permissions_summary
     edit = []
     view = []
-    summary.each do |key, levels|
+    # The shared media library reads best at the end of a sentence.
+    summary.sort_by { |key, _| StaffPermissionCatalog.fetch(key).area == "media" ? 1 : 0 }.each do |key, levels|
       permission = StaffPermissionCatalog.fetch(key)
       manage_scope = levels[:manage]
       view_scope = levels[:view]
