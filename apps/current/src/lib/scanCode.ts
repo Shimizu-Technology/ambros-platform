@@ -14,7 +14,7 @@ export function captureScanCodeFromUrl(
   history: Pick<History, "replaceState"> = window.history,
 ): string | null {
   let code: string | null = null;
-  if (loc.pathname === "/scan" && loc.hash.startsWith("#code=")) {
+  if ((loc.pathname === "/scan" || loc.pathname === "/scan/") && loc.hash.startsWith("#code=")) {
     code = loc.hash.slice("#code=".length);
   } else {
     const match = loc.pathname.match(SHORT_LINK_PATH);

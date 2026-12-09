@@ -100,6 +100,24 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(id);
   }, [isOpen, state?.key]);
 
+  // A flow that moves to its next step inside the same sheet (Join → code, item → pickup)
+  // replaces the focused control. When focus has fallen out of the panel that way, move it to
+  // the new step's [data-autofocus] field (or the close button) so it never lands on <body>.
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!isOpen || !body || typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && panelRef.current?.contains(active)) return;
+      const target =
+        body.querySelector<HTMLElement>("[data-autofocus]") ??
+        panelRef.current?.querySelector<HTMLElement>(".pclose");
+      target?.focus({ preventScroll: true });
+    });
+    observer.observe(body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [isOpen, state?.key]);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -112,11 +130,18 @@ export function SheetProvider({ children }: { children: ReactNode }) {
       const panel = panelRef.current;
       if (!panel) return;
       const items = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-        (el) => el.offsetParent !== null,
+        (el) => !el.closest("[hidden]") && el.getAttribute("aria-hidden") !== "true",
       );
       if (items.length === 0) return;
       const first = items[0]!;
       const last = items[items.length - 1]!;
+      // Focus outside the panel (lost to <body> after a step change, or a stray click) comes
+      // straight back in: Tab to the first control, Shift+Tab to the last.
+      if (!panel.contains(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+        return;
+      }
       if (e.shiftKey && document.activeElement === first) {
         e.preventDefault();
         last.focus();

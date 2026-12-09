@@ -29,7 +29,32 @@ async function fillJoin(page: Page, dob: [string, string, string]) {
   await page.getByText("I’m 21 or older and live in Guam.").click();
 }
 
+/**
+ * Turnstile is on in the e2e build (Cloudflare's public always-pass test site key), as on the
+ * preview site. This stub stands in for the Cloudflare script: each render gets a new widget id
+ * and passes a fresh token (tok-1, tok-2, ...) a moment later. No network.
+ */
+async function stubTurnstile(page: Page) {
+  await page.addInitScript(() => {
+    const log = { renders: 0, removed: [] as string[] };
+    (window as unknown as { __ts: typeof log }).__ts = log;
+    (window as unknown as { turnstile: unknown }).turnstile = {
+      render(_el: HTMLElement, opts: { callback: (t: string) => void }) {
+        log.renders += 1;
+        const n = log.renders;
+        setTimeout(() => opts.callback(`tok-${n}`), 50);
+        return `w${n}`;
+      },
+      reset() {},
+      remove(id: string) {
+        log.removed.push(id);
+      },
+    };
+  });
+}
+
 test.beforeEach(async ({ page }) => {
+  await stubTurnstile(page);
   await blockMedia(page);
   // Catch-all: any API call a test doesn't stub fails fast instead of waiting on DNS. Routes added
   // later in a test take precedence over this one.
@@ -300,17 +325,22 @@ test.describe("drop states and the scan moment", () => {
       reducedMotion: "reduce",
       viewport: { width: 390, height: 844 },
     });
-    const page = await context.newPage();
-    await blockMedia(page);
-    await page.goto("/scan?as=member");
-    await page.getByTestId("scan-shutter").click();
-    await expect(page.getByTestId("scan-result")).toBeVisible();
-    await expect(page.getByTestId("scan-plus")).toHaveText("+10");
-    await expect(page.getByTestId("scan-balance")).toHaveText("95");
-    await expect(page.getByTestId("scan-say")).toHaveClass(/\bin\b/);
-    await expect(page.getByTestId("scan-say")).toContainText("5 away from the drop");
-    await expect(page.getByTestId("scan-bar")).toHaveAttribute("style", /scaleX\(0\.95\)/);
-    await context.close();
+    try {
+      const page = await context.newPage();
+      // A fresh context skips beforeEach's routes, so block media and the API here too.
+      await blockMedia(page);
+      await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+      await page.goto("/scan?as=member");
+      await page.getByTestId("scan-shutter").click();
+      await expect(page.getByTestId("scan-result")).toBeVisible();
+      await expect(page.getByTestId("scan-plus")).toHaveText("+10");
+      await expect(page.getByTestId("scan-balance")).toHaveText("95");
+      await expect(page.getByTestId("scan-say")).toHaveClass(/\bin\b/);
+      await expect(page.getByTestId("scan-say")).toContainText("5 away from the drop");
+      await expect(page.getByTestId("scan-bar")).toHaveAttribute("style", /scaleX\(0\.95\)/);
+    } finally {
+      await context.close();
+    }
   });
 });
 
@@ -352,5 +382,54 @@ test.describe("printed QR landing (PR #54 contract) and CSP", () => {
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("object-src 'none'");
     await expect(page.getByTestId("drop-hero")).toBeVisible();
+  });
+});
+
+test.describe("Turnstile across Join, Sign in and the code step", () => {
+  test("each phone step gets a fresh widget and token; a spent token is never resent", async ({
+    page,
+  }) => {
+    const sentTokens: unknown[] = [];
+    await page.route("**/api/v1/rewards/otp", async (route) => {
+      sentTokens.push(route.request().postDataJSON()?.turnstile_token);
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "otp_sent",
+          message: "sent",
+          preview_mode: true,
+          expires_in_seconds: 600,
+        }),
+      });
+    });
+    const renders = () =>
+      page.evaluate(() => (window as unknown as { __ts: { renders: number } }).__ts.renders);
+
+    await page.goto("/rewards");
+    await page
+      .getByTestId("rewards-pitch")
+      .getByRole("button", { name: "Join, it’s free" })
+      .click();
+    await sheetSettled(page);
+    await expect.poll(renders).toBe(1);
+
+    await page.getByRole("button", { name: "Already a member? Sign in" }).click();
+    await expect.poll(renders).toBe(2);
+    await page.getByLabel("Mobile number").fill("6710000000");
+    const send = page.getByTestId("join-signin").getByRole("button", { name: "Text me a code" });
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(page.getByTestId("join-otp")).toBeVisible();
+
+    await page.getByRole("button", { name: "Send a new code" }).click();
+    await expect(page.getByTestId("join-signin")).toBeVisible();
+    await expect.poll(renders).toBe(3);
+    await page.getByLabel("Mobile number").fill("6710000000");
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(page.getByTestId("join-otp")).toBeVisible();
+
+    expect(sentTokens).toEqual(["tok-2", "tok-3"]);
   });
 });

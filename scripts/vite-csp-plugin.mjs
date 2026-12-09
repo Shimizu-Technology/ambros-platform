@@ -85,6 +85,10 @@ export function buildCspHeaderValue(scriptHashes, extraSources = {}, baseSources
     "frame-ancestors": ["'none'"],
   };
   for (const [directive, sources] of Object.entries(baseSources)) {
+    // script-src always keeps 'self' plus the exact inline-script hashes; it can only be extended.
+    if (directive === "script-src") {
+      throw new Error("baseSources cannot replace script-src; use extraSources to add to it.");
+    }
     directives[directive] = [...sources];
   }
   for (const [directive, sources] of Object.entries(extraSources)) {

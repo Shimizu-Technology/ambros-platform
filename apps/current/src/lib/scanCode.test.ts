@@ -16,6 +16,14 @@ describe("captureScanCodeFromUrl", () => {
     expect(takePendingScanCode()).toBeNull();
   });
 
+  it("treats /scan/ like /scan", () => {
+    const history = { replaceState: vi.fn() };
+    expect(captureScanCodeFromUrl({ pathname: "/scan/", hash: `#code=${CODE}` }, history)).toBe(
+      CODE,
+    );
+    expect(history.replaceState).toHaveBeenCalledWith(null, "", "/scan");
+  });
+
   it("takes the code from an in-app /s/:code path", () => {
     const history = { replaceState: vi.fn() };
     expect(captureScanCodeFromUrl({ pathname: `/s/${CODE}`, hash: "" }, history)).toBe(CODE);

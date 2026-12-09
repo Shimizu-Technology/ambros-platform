@@ -28,31 +28,41 @@ function errorMessage(error: unknown): string {
   return error instanceof RewardsApiError ? ERROR_COPY[error.code] : ERROR_COPY.unknown;
 }
 
-function useTurnstile(active: boolean) {
+/**
+ * One Turnstile widget per phone step. `key` is the step that shows it ("form" or "signin"), or
+ * null on every other step. Each new key renders a fresh widget into that step's container and
+ * starts with no token; leaving a step (or a null key) removes the widget and drops its token,
+ * because a Turnstile token is single-use and the server spends it on the first request.
+ */
+function useTurnstile(key: "form" | "signin" | null) {
   const siteKey = getTurnstileSiteKey();
   const ref = useRef<HTMLDivElement | null>(null);
   const widget = useRef<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
   useEffect(() => {
-    if (!siteKey || !active || !ref.current) return;
-    let cancelled = false;
-    renderTurnstileWidget(ref.current, {
+    setToken(null);
+    if (!siteKey || !key || !ref.current) return;
+    let live = true;
+    const container = ref.current;
+    renderTurnstileWidget(container, {
       sitekey: siteKey,
-      callback: (t) => setToken(t),
-      "expired-callback": () => setToken(null),
-      "error-callback": () => setToken(null),
+      // Ignore late callbacks from a widget that has already been replaced.
+      callback: (t) => live && setToken(t),
+      "expired-callback": () => live && setToken(null),
+      "error-callback": () => live && setToken(null),
     })
       .then((id) => {
-        if (cancelled) removeTurnstileWidget(id);
-        else widget.current = id;
+        if (live) widget.current = id;
+        else removeTurnstileWidget(id);
       })
-      .catch(() => setToken(null));
+      .catch(() => live && setToken(null));
     return () => {
-      cancelled = true;
+      live = false;
       removeTurnstileWidget(widget.current);
       widget.current = null;
+      setToken(null);
     };
-  }, [siteKey, active]);
+  }, [siteKey, key]);
   return {
     required: Boolean(siteKey),
     token,
@@ -80,7 +90,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
   const [busy, setBusy] = useState(false);
   const [otp, setOtp] = useState("");
   const [sent, setSent] = useState<OtpSent | null>(null);
-  const turnstile = useTurnstile(step === "form" || step === "signin");
+  const turnstile = useTurnstile(step === "form" || step === "signin" ? step : null);
 
   const lead =
     pending?.type === "scan"

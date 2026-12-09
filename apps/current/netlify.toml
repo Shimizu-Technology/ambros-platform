@@ -26,8 +26,9 @@
   status = 200
 
 [[headers]]
-  # The build also writes these into dist/_headers (scripts/vite-indexability-plugin.mjs).
-  # No age gate on Current Guam (spec v9 §4.0b), so there are no gate CSP hashes here.
+  # The build also writes these into dist/_headers (scripts/vite-indexability-plugin.mjs), and
+  # the Content-Security-Policy is added there by scripts/vite-csp-plugin.mjs (named API, media
+  # and Turnstile origins; checked by `pnpm check:current-csp`). No age gate (spec v9 §4.0b).
   for = "/*"
   [headers.values]
     X-Robots-Tag = "noindex, nofollow, noarchive"
@@ -43,6 +44,11 @@
 # strips it on load. Send no referrer from these pages, and keep /s/* out of every index.
 [[headers]]
   for = "/scan"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+
+[[headers]]
+  for = "/scan/"
   [headers.values]
     Referrer-Policy = "no-referrer"
 

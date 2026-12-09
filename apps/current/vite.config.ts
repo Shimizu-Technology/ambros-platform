@@ -90,6 +90,10 @@ export default defineConfig(({ mode }) => {
     );
   }
   const platformMode = pm || vpm || "preview";
+  // Fail closed: a typo such as "prod" must not build a preview bundle with demo controls.
+  if (platformMode !== "preview" && platformMode !== "production") {
+    throw new Error(`PLATFORM_MODE must be "preview" or "production" (got "${platformMode}").`);
+  }
 
   // Production builds must point at the production media CDN, never the preview bucket.
   if (mode !== "test" && platformMode === "production") {

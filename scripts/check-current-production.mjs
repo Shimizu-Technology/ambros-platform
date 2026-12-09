@@ -87,6 +87,28 @@ try {
   } else {
     failures.push("self-check: build apps/current in preview mode first (apps/current/dist)");
   }
+
+  // Fail closed: an unknown mode such as "prod" must stop the build, not ship demo controls.
+  let typoBuilt = true;
+  try {
+    execFileSync(
+      "pnpm",
+      ["--filter", "@ambros/current", "exec", "vite", "build", "--outDir", outDir, "--emptyOutDir"],
+      {
+        cwd: repoRoot,
+        stdio: "ignore",
+        env: {
+          ...process.env,
+          PLATFORM_MODE: "prod",
+          VITE_PLATFORM_MODE: "",
+          SITE_INDEXABLE: "false",
+        },
+      },
+    );
+  } catch {
+    typoBuilt = false;
+  }
+  if (typoBuilt) failures.push('PLATFORM_MODE="prod" built instead of failing');
 } finally {
   fs.rmSync(outDir, { recursive: true, force: true });
 }
