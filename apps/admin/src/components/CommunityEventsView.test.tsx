@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { CommunityEventsView } from "./CommunityEventsView";
 import type { AdminApiClient } from "../lib/api";
+import type { AdminCuratedEvent } from "../types/admin";
 import { EVERYWHERE, permissionMap } from "../test/roleFixtures";
 
 afterEach(() => {
@@ -75,5 +76,69 @@ describe("CommunityEventsView driven by /admin/me permissions", () => {
         .getAllByRole("option")
         .map((o) => o.textContent),
     ).toEqual(["Ambros Corporate", "Current Guam", "Both Sites"]);
+  });
+
+  it("shows Edit and Delete only on events whose scope the person manages, and New Event only with manage", async () => {
+    const event = (id: number, site_scope: AdminCuratedEvent["site_scope"]): AdminCuratedEvent => ({
+      id,
+      slug: `event-${id}`,
+      title: `Event ${id}`,
+      site_scope,
+      timezone: "Pacific/Guam",
+      starts_at: "2027-01-10T09:00:00Z",
+      ends_at: null,
+      venue: null,
+      summary: "Synthetic event.",
+      rules_pdf_url: null,
+      partner_link_url: null,
+      source_kind: "curated",
+      age_gate_21: false,
+      branch_id: null,
+      media_id: null,
+      is_sample: false,
+      active: true,
+      created_at: "2026-12-08T00:00:00Z",
+      updated_at: "2026-12-08T00:00:00Z",
+    });
+    const api = {
+      listCommunityInitiatives: vi.fn().mockResolvedValue({ community_initiatives: [] }),
+      listCuratedEvents: vi.fn().mockResolvedValue({
+        curated_events: [event(1, "current"), event(2, "ambros"), event(3, "both")],
+        branches: [],
+      }),
+    } as unknown as AdminApiClient;
+    const everywhere = { all: true, branch_ids: [], pickup_store_ids: [] };
+    const viewOnly = {
+      view: everywhere,
+      manage: { all: false, branch_ids: [], pickup_store_ids: [] },
+    };
+    render(
+      <CommunityEventsView
+        api={api}
+        me={{
+          permissions: {
+            ...permissionMap({ "current.events": EVERYWHERE }),
+            "ambros.events": viewOnly,
+          },
+        }}
+      />,
+    );
+
+    const currentRow = await screen.findByTestId("event-row-1");
+    expect(within(currentRow).getByRole("button", { name: "Edit Event 1" })).toBeTruthy();
+    expect(within(currentRow).getByRole("button", { name: "Delete Event 1" })).toBeTruthy();
+    for (const id of [2, 3]) {
+      const row = screen.getByTestId(`event-row-${id}`);
+      expect(within(row).queryByRole("button", { name: `Edit Event ${id}` })).toBeNull();
+      expect(within(row).queryByRole("button", { name: `Delete Event ${id}` })).toBeNull();
+      expect(within(row).getByTestId(`event-view-only-${id}`)).toBeTruthy();
+    }
+    expect(screen.getByRole("button", { name: /New Event/ })).toBeTruthy();
+
+    cleanup();
+    render(<CommunityEventsView api={api} me={{ permissions: { "current.events": viewOnly } }} />);
+    await screen.findByTestId("event-row-1");
+    expect(screen.queryByRole("button", { name: /New Event/ })).toBeNull();
+    expect(screen.getByTestId("event-view-only-1")).toBeTruthy();
   });
 });

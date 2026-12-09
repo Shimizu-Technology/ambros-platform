@@ -1043,14 +1043,16 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               <p className="text-sm text-neutral-600">
                 Signature and 21+ curated events scheduled in their local island timezone.
               </p>
-              <button
-                type="button"
-                onClick={openCreateEvent}
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>New Event</span>
-              </button>
+              {access.scopes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openCreateEvent}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>New Event</span>
+                </button>
+              )}
             </div>
 
             {/* UI-07: Create form opens directly below the Add button */}
@@ -1124,7 +1126,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                             Cancel
                           </button>
                         </div>
-                      ) : (
+                      ) : access.scopes.includes(item.site_scope) ? (
                         <>
                           <button
                             type="button"
@@ -1159,6 +1161,13 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                             <span>Delete</span>
                           </button>
                         </>
+                      ) : (
+                        <span
+                          data-testid={`event-view-only-${item.id}`}
+                          className="text-xs font-medium text-neutral-500"
+                        >
+                          View only
+                        </span>
                       )}
                     </div>
                   </div>
