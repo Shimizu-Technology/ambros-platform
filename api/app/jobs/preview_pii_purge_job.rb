@@ -4,6 +4,9 @@ class PreviewPiiPurgeJob < ApplicationJob
   queue_as :default
 
   DEFAULT_RETENTION_WINDOW = 14.days
+  # Fired inside the purge transaction after the ledger delete and before the card reset (the code
+  # rows are already locked). The concurrency spec uses it to race a claim against a full wipe.
+  LEDGER_PURGED_EVENT = "ledger_purged.preview_pii_purge".freeze
 
   def perform(cutoff: DEFAULT_RETENTION_WINDOW.ago, purge_all: false, env: ENV)
     verify_preview_only!(env: env)
@@ -75,18 +78,27 @@ class PreviewPiiPurgeJob < ApplicationJob
       # claimed_by_consumer_id and claimed_at cleared) so the same cards can be scanned again at
       # the next demo. A full wipe resets every claimed card. Batches and codes themselves are
       # never deleted here: the printed sheets keep working.
+      #
+      # Code rows are locked (FOR UPDATE, id order) BEFORE the ledger delete, the same row lock a
+      # claim takes. On a full wipe that is every code, so a claim by a member who joined after
+      # the account snapshot either finished first (and its ledger row and card are swept below)
+      # or waits and then claims a freshly reset card: a claim can never commit between the ledger
+      # delete and the reset and leave a ledger row for a card that reads unclaimed.
       RewardLedgerEntry.allow_purge_in_current_transaction!
+      code_scope = purge_all_flag ? RewardQrCode.all : RewardQrCode.where(claimed_by_consumer_id: claimed_account_ids)
+      locked_code_ids = code_scope.order(:id).lock("FOR UPDATE").pluck(:id)
+
       purged_reward_ledger_entries_count =
         if purge_all_flag
           RewardLedgerEntry.delete_all
         else
           RewardLedgerEntry.where(consumer_account_id: claimed_account_ids).delete_all
         end
+      ActiveSupport::Notifications.instrument(LEDGER_PURGED_EVENT, locked_reward_qr_code_count: locked_code_ids.size)
 
-      claimed_codes = RewardQrCode.where.not(claimed_at: nil)
-      claimed_codes = claimed_codes.where(claimed_by_consumer_id: claimed_account_ids) unless purge_all_flag
       reset_reward_qr_codes_count =
-        claimed_codes.update_all(claimed_by_consumer_id: nil, claimed_at: nil, updated_at: Time.current)
+        RewardQrCode.where(id: locked_code_ids).where.not(claimed_at: nil)
+                    .update_all(claimed_by_consumer_id: nil, claimed_at: nil, updated_at: Time.current)
 
       purged_consumer_accounts_count = ConsumerAccount.where(id: claimed_account_ids).delete_all
     end

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, Ban, QrCode, RefreshCw } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { guamDatePlus } from "../lib/guamDate";
@@ -66,15 +66,22 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
   const [voidingId, setVoidingId] = useState<number | null>(null);
   const [confirmVoidId, setConfirmVoidId] = useState<number | null>(null);
 
+  // Only the newest list request may update the view: an older Refresh that resolves after a
+  // void-triggered reload must not put a voided batch back to "active".
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
+    const requestId = ++latestLoad.current;
     setLoading(true);
     setLoadError(null);
     try {
-      setData(await api.listRewardQrBatches());
+      const response = await api.listRewardQrBatches();
+      if (requestId === latestLoad.current) setData(response);
     } catch (err) {
-      setLoadError(err instanceof AdminApiError ? err.message : "Unable to load QR batches.");
+      if (requestId === latestLoad.current) {
+        setLoadError(err instanceof AdminApiError ? err.message : "Unable to load QR batches.");
+      }
     } finally {
-      setLoading(false);
+      if (requestId === latestLoad.current) setLoading(false);
     }
   }, [api]);
 

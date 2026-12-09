@@ -79,19 +79,27 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
       CREATE OR REPLACE FUNCTION enforce_reward_qr_batch_brand_not_tobacco()
       RETURNS trigger AS $$
       DECLARE
+        category_id bigint;
         category_slug text;
         corporate_only boolean;
       BEGIN
-        -- FOR SHARE holds the brand (and its category) until this transaction ends, so a
-        -- concurrent reclassification to tobacco waits and then sees this batch.
-        SELECT brand_categories.slug, brands.is_tobacco_corporate_only
-          INTO category_slug, corporate_only
+        -- Lock the brand row, then its category row, FOR SHARE until this transaction ends. A
+        -- concurrent brand move or category rename (both take conflicting row locks) either waits
+        -- and then sees this batch, or commits first and this read returns its new values. The two
+        -- rows are read separately on purpose: a single locking JOIN re-checked after a concurrent
+        -- brand update can return no row at all (the join no longer matches), which would pass.
+        SELECT brand_category_id, is_tobacco_corporate_only
+          INTO category_id, corporate_only
           FROM brands
-          JOIN brand_categories ON brand_categories.id = brands.brand_category_id
-         WHERE brands.id = NEW.brand_id
+         WHERE id = NEW.brand_id
            FOR SHARE;
+        IF NOT FOUND THEN
+          RETURN NEW; -- the brand_id foreign key reports a missing brand
+        END IF;
 
-        IF category_slug = 'tobacco' OR corporate_only IS TRUE THEN
+        SELECT slug INTO category_slug FROM brand_categories WHERE id = category_id FOR SHARE;
+
+        IF category_slug IS NULL OR category_slug = 'tobacco' OR corporate_only IS NOT FALSE THEN
           RAISE EXCEPTION 'reward_qr_batches cannot reference a tobacco brand'
             USING ERRCODE = '23514';
         END IF;
@@ -111,7 +119,10 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
       DECLARE
         category_slug text;
       BEGIN
-        SELECT slug INTO category_slug FROM brand_categories WHERE id = NEW.brand_category_id;
+        -- FOR SHARE on the target category serializes this move with a concurrent rename of that
+        -- category (prevent_reward_qr_category_tobacco_reclassification): whichever commits second
+        -- sees the other's change and is refused.
+        SELECT slug INTO category_slug FROM brand_categories WHERE id = NEW.brand_category_id FOR SHARE;
 
         IF (category_slug = 'tobacco' OR NEW.is_tobacco_corporate_only IS TRUE)
            AND EXISTS (SELECT 1 FROM reward_qr_batches WHERE brand_id = NEW.id) THEN
@@ -128,7 +139,10 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
       FOR EACH ROW
       EXECUTE FUNCTION prevent_reward_qr_brand_tobacco_reclassification();
 
-      -- Same guard one level up: a category holding QR-batch brands can't become 'tobacco'.
+      -- Same guard one level up: a category holding QR-batch brands can't become 'tobacco'. The
+      -- UPDATE already holds this category row's lock when the trigger runs, so a concurrent brand
+      -- move into it (or a batch insert on one of its brands) waits on the FOR SHARE reads above;
+      -- a move that committed first is visible to this EXISTS (READ COMMITTED, new snapshot).
       CREATE OR REPLACE FUNCTION prevent_reward_qr_category_tobacco_reclassification()
       RETURNS trigger AS $$
       BEGIN
@@ -150,13 +164,15 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
       FOR EACH ROW
       EXECUTE FUNCTION prevent_reward_qr_category_tobacco_reclassification();
 
-      -- A code's digest never changes, and a claim can't be undone or moved to another member.
-      -- Two exceptions:
+      -- A code's digest never changes, and once claimed, neither claim column may change. Two
+      -- exceptions:
       --   * the preview purge resets a claimed card (claimed_by_consumer_id AND claimed_at both
       --     NULL) so the printed demo cards can be claimed again, but only inside its purge window
       --     (SET LOCAL ambros.reward_ledger_purge = 'on') on a preview, development or test
       --     database, mirroring protect_reward_ledger_entries; production never resets a claim;
-      --   * the FK's SET NULL on claimed_by_consumer_id (claimed_at stays) if an account row goes.
+      --   * the FK's ON DELETE SET NULL on claimed_by_consumer_id (claimed_at unchanged), allowed
+      --     only once that account row is really gone. A direct clear while the member exists is
+      --     refused, so the member's own retry keeps getting its 200 replay instead of a 409.
       CREATE OR REPLACE FUNCTION protect_reward_qr_code_claims()
       RETURNS trigger AS $$
       DECLARE
@@ -169,24 +185,27 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
             USING ERRCODE = '23514';
         END IF;
 
-        IF OLD.claimed_at IS NOT NULL AND NEW.claimed_at IS NULL AND NEW.claimed_by_consumer_id IS NULL THEN
+        IF OLD.claimed_at IS NULL
+           OR (NEW.claimed_at IS NOT DISTINCT FROM OLD.claimed_at
+               AND NEW.claimed_by_consumer_id IS NOT DISTINCT FROM OLD.claimed_by_consumer_id) THEN
+          RETURN NEW;
+        END IF;
+
+        IF NEW.claimed_at IS NULL AND NEW.claimed_by_consumer_id IS NULL THEN
           SELECT platform_environment INTO marker_env FROM platform_runtime_markers LIMIT 1;
           IF current_setting('ambros.reward_ledger_purge', true) = 'on'
              AND marker_env IN ('preview', 'development', 'test') THEN
             RETURN NEW;
           END IF;
+        ELSIF NEW.claimed_at IS NOT DISTINCT FROM OLD.claimed_at
+              AND NEW.claimed_by_consumer_id IS NULL
+              AND OLD.claimed_by_consumer_id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM consumer_accounts WHERE id = OLD.claimed_by_consumer_id) THEN
+          RETURN NEW;
         END IF;
 
-        IF OLD.claimed_at IS NOT NULL AND (
-          NEW.claimed_at IS DISTINCT FROM OLD.claimed_at
-          OR (NEW.claimed_by_consumer_id IS DISTINCT FROM OLD.claimed_by_consumer_id
-              AND NEW.claimed_by_consumer_id IS NOT NULL)
-        ) THEN
-          RAISE EXCEPTION 'a claimed reward_qr_code cannot be unclaimed or reassigned'
-            USING ERRCODE = '23514';
-        END IF;
-
-        RETURN NEW;
+        RAISE EXCEPTION 'a claimed reward_qr_code cannot be unclaimed or reassigned'
+          USING ERRCODE = '23514';
       END;
       $$ LANGUAGE plpgsql;
 

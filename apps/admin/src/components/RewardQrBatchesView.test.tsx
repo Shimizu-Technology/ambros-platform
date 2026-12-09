@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type { AdminRewardQrBatch, AdminRewardQrBatchesResponse } from "../types/admin";
@@ -115,6 +115,39 @@ describe("RewardQrBatchesView", () => {
     expect(api.voidRewardQrBatch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Void unclaimed cards/ }));
     await waitFor(() => expect(api.voidRewardQrBatch).toHaveBeenCalledWith(7));
+  });
+
+  it("ignores an older list response that resolves after a newer one", async () => {
+    let resolveStale: (value: AdminRewardQrBatchesResponse) => void = () => {};
+    const stale = new Promise<AdminRewardQrBatchesResponse>((resolve) => {
+      resolveStale = resolve;
+    });
+    const voided: AdminRewardQrBatchesResponse = {
+      ...listResponse,
+      reward_qr_batches: [{ ...batch, status: "void", voided_at: "2026-12-09T01:00:00Z" }],
+    };
+    const listRewardQrBatches = vi
+      .fn()
+      .mockResolvedValueOnce(listResponse) // first load
+      .mockReturnValueOnce(stale) // Refresh: still in flight
+      .mockResolvedValueOnce(voided); // reload after the void
+    const api = makeApi({ listRewardQrBatches });
+    render(<RewardQrBatchesView api={api} />);
+    await screen.findByText(/1 of 3 claimed/);
+
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Void" }));
+    fireEvent.click(screen.getByRole("button", { name: /Void unclaimed cards/ }));
+    expect(await screen.findByText("void")).toBeTruthy();
+
+    resolveStale(listResponse); // the older Refresh answers last, still "active"
+    await act(async () => {
+      await stale;
+    });
+    expect(screen.getByText("void")).toBeTruthy();
+    expect(screen.queryByText("active")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Void" })).toBeNull();
+    expect(listRewardQrBatches).toHaveBeenCalledTimes(3);
   });
 
   it("computes Guam dates across the UTC day line", () => {

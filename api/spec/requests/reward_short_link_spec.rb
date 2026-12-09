@@ -38,7 +38,7 @@ RSpec.describe "Rewards QR short link (GET /s/{code})", type: :request do
   end
 
   it "drops anything that isn't code-shaped instead of echoing it into the app URL" do
-    [ "%3Cscript%3E", "abc%23def", "a" * 80, "%E2%9C%93" ].each do |raw|
+    [ "%3Cscript%3E", "abc%23def", "a" * 80, "%E2%9C%93", "%FF", "%C0%AF", "abc%FFdef" ].each do |raw|
       get "/s/#{raw}"
       expect(response).to have_http_status(:see_other)
       expect(response.headers["Location"]).to eq("https://current.example.test/scan")
@@ -120,6 +120,18 @@ RSpec.describe "Rewards QR short link (GET /s/{code})", type: :request do
           expect(status).to eq(503), "#{value.inspect} (production: #{production}) got #{status}"
           expect(headers).not_to have_key("Location")
         end
+      end
+    end
+
+    it "takes the no-code fallback for bad percent syntax and invalid UTF-8 (no exception)" do
+      middleware = RewardShortLink.new(->(_env) { [ 404, {}, [] ] }, env: { "CURRENT_GUAM_APP_URL" => "https://current.example.test" },
+                                                                    production: -> { true })
+      [ "%G1", "%FF", "%C0%AF", "%E2%9C%93" ].each do |raw|
+        env = Rack::MockRequest.env_for("/")
+        env["PATH_INFO"] = "/s/#{raw}"
+        status, headers, = middleware.call(env)
+        expect(status).to eq(303), "#{raw} got #{status}"
+        expect(headers["Location"]).to eq("https://current.example.test/scan")
       end
     end
 

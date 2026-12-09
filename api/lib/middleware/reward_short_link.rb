@@ -60,8 +60,11 @@ class RewardShortLink
     cleaned.empty? ? target : "#{target}#code=#{cleaned}"
   end
 
+  # Bad percent syntax or bytes that aren't valid UTF-8 (/s/%FF, /s/%C0%AF) take the no-code
+  # fallback instead of raising in the shape check.
   def decode(raw)
-    URI.decode_www_form_component(raw)
+    decoded = URI.decode_www_form_component(raw)
+    decoded.valid_encoding? ? decoded : ""
   rescue ArgumentError
     ""
   end

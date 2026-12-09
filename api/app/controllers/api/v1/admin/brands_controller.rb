@@ -177,14 +177,25 @@ module Api
           render json: { deleted: true, id: deleted_id }
         rescue ActiveRecord::RecordNotDestroyed
           # A brand printed on Rewards QR batches keeps its row (the batches reference it).
+          render_brand_in_use
+        rescue ActiveRecord::InvalidForeignKey => e
+          # A batch committed after the restrict check but before the DELETE: the foreign key
+          # still refuses it. Only that constraint maps to brand_in_use; any other FK error is
+          # re-raised as itself.
+          raise unless e.message.include?('on table "reward_qr_batches"')
+
+          render_brand_in_use
+        end
+
+        private
+
+        def render_brand_in_use
           render json: {
             error: "validation_failed",
             code: "brand_in_use",
             message: "This brand is on Rewards QR batches and can't be deleted. Set it inactive instead."
           }, status: :unprocessable_content
         end
-
-        private
 
         def require_brands_access!
           return if current_ability.manage_brands?

@@ -145,6 +145,35 @@ RSpec.describe "Rewards QR and ledger database constraints" do
         end
       end
 
+      it "refuses clearing only claimed_by_consumer_id while the member's account still exists" do
+        expect { savepoint { code.update_columns(claimed_by_consumer_id: nil) } }
+          .to raise_error(ActiveRecord::StatementInvalid, /cannot be unclaimed or reassigned/)
+        # ...even inside the purge window: only a full reset (both columns) is a purge operation.
+        expect do
+          savepoint do
+            PlatformRuntimeMarker.delete_all
+            PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")
+            RewardLedgerEntry.allow_purge_in_current_transaction!
+            code.update_columns(claimed_by_consumer_id: nil)
+          end
+        end.to raise_error(ActiveRecord::StatementInvalid, /cannot be unclaimed or reassigned/)
+        expect(code.reload.claimed_by_consumer_id).to be_present
+      end
+
+      it "lets the FK's SET NULL clear the claimant when the account row is really deleted (claimed_at stays)" do
+        member_id = code.claimed_by_consumer_id
+        savepoint do
+          PlatformRuntimeMarker.delete_all
+          PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")
+          RewardLedgerEntry.allow_purge_in_current_transaction!
+          RewardLedgerEntry.where(consumer_account_id: member_id).delete_all
+          ConsumerAccount.where(id: member_id).delete_all
+
+          expect(code.reload).to have_attributes(claimed_by_consumer_id: nil, claimed_at: be_present)
+          raise ActiveRecord::Rollback
+        end
+      end
+
       it "only resets both columns: moving the claim to someone else stays refused inside the window" do
         PlatformRuntimeMarker.delete_all
         PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")
@@ -230,12 +259,15 @@ RSpec.describe "Rewards QR and ledger database constraints" do
         end
       end.to raise_error(ActiveRecord::RecordNotUnique, /index_reward_ledger_entries_one_per_qr_code/)
 
+      # A different, unclaimed code, so only the idempotency-key index can refuse this one.
+      other_code_id = RewardQrCode.where(claimed_at: nil).where.not(id: entry.reward_qr_code_id).pick(:id)
+      expect(other_code_id).to be_present
       expect do
         savepoint do
           RewardLedgerEntry.create!(consumer_account: member, entry_kind: "qr_claim", delta_points: 5,
-                                    idempotency_key: entry.idempotency_key, reward_qr_code_id: entry.reward_qr_code_id, reason: "dup")
+                                    idempotency_key: entry.idempotency_key, reward_qr_code_id: other_code_id, reason: "dup")
         end
-      end.to raise_error(ActiveRecord::RecordNotUnique)
+      end.to raise_error(ActiveRecord::RecordNotUnique, /index_reward_ledger_entries_on_idempotency_key/)
     end
 
     it "keeps entries when the account is closed and blocks deleting the account" do

@@ -6,7 +6,8 @@
 #      never lands on an account that is mid-closure, and one member's retries run one at a time.
 #   2. The reward_qr_codes row, SELECT ... FOR UPDATE. Two members claiming one code queue here;
 #      whoever gets it second sees claimed_at and is refused with 409.
-# Every check uses the time read after both locks are held.
+# Every check, and the claimed_at written, uses the time read after the code lock is held (the
+# last lock taken), so a claim that waited on the code past its expiry is refused with 410.
 #
 # Outcomes: a first claim writes one ledger entry (+points_value); the same member claiming again
 # gets the same answer back with replayed: true and nothing written; a different member gets 409;
@@ -36,7 +37,7 @@ class RewardQrClaim
     raise RewardClaimError.new(:qr_code_not_found) if code.nil?
 
     ActiveSupport::Notifications.instrument(BEFORE_LOCK_EVENT, reward_qr_code_id: code.id)
-    ConsumerAuthLock.for_account(account, now: now) do |locked_account, at|
+    ConsumerAuthLock.for_account(account, now: now) do |locked_account, _account_locked_at|
       raise ConsumerAuthError.new(:invalid_consumer_token) if locked_account.nil? || !locked_account.active?
 
       # nil if the row was deleted between the lookup and the lock: same answer as an unknown code.
@@ -44,6 +45,8 @@ class RewardQrClaim
       raise RewardClaimError.new(:qr_code_not_found) if locked_code.nil?
 
       ActiveSupport::Notifications.instrument(LOCKED_EVENT, reward_qr_code_id: code.id)
+      # Read after the code lock (the last lock taken), not when the account lock was taken.
+      at = now || Time.current
       batch = locked_code.reward_qr_batch
 
       if locked_code.claimed?

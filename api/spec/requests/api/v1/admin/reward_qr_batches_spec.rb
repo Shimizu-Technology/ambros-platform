@@ -224,5 +224,34 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
       expect(response.parsed_body["code"]).to eq("brand_in_use")
       expect(Brand.exists?(brand.id)).to be(true)
     end
+
+    it "maps a batch that appears after the restrict check (the FK refuses the DELETE) to the same 422" do
+      batch, = create_qr_batch!(brand: brand)
+      # Skip the restrict_with_error check, as if the batch committed between that check and the
+      # DELETE: the raw DELETE hits the database foreign key, which raises InvalidForeignKey.
+      allow_any_instance_of(Brand).to receive(:destroy!) { |b| Brand.where(id: b.id).delete_all }
+
+      delete "/api/v1/admin/brands/#{brand.id}", headers: as(super_admin)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("brand_in_use")
+      expect(Brand.exists?(brand.id)).to be(true)
+      expect(RewardQrBatch.exists?(batch.id)).to be(true)
+      expect(AuditLog.where(action: "brand.deleted", target_id: brand.id.to_s)).to be_empty
+    end
+
+    it "keeps an unrelated foreign-key failure distinct (not brand_in_use)" do
+      allow_any_instance_of(Brand).to receive(:destroy!)
+        .and_raise(ActiveRecord::InvalidForeignKey, 'violates foreign key constraint "fk_other" on table "some_other_table"')
+
+      expect { delete "/api/v1/admin/brands/#{brand.id}", headers: as(super_admin) }
+        .to raise_error(ActiveRecord::InvalidForeignKey, /some_other_table/)
+    end
+
+    it "still deletes a brand that has no batch" do
+      other = reward_brand(slug: "spec-unbatched")
+      delete "/api/v1/admin/brands/#{other.id}", headers: as(super_admin)
+      expect(response).to have_http_status(:ok)
+      expect(Brand.exists?(other.id)).to be(false)
+    end
   end
 end
