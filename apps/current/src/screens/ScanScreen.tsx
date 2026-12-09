@@ -175,8 +175,12 @@ export function ScanScreen() {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    const ticket = app.startClaim();
     try {
       const res = await app.scanClient.claim(code);
+      // Another member signed in (or this one signed out) while the claim was out: its answer
+      // must not touch the new session's balance or end it.
+      if (!app.claimIsCurrent(ticket)) return;
       if (!res.ok) {
         if (res.reason === "signed_out") {
           app.endSession();
@@ -185,7 +189,7 @@ export function ScanScreen() {
         return;
       }
       if (res.replayed) {
-        if (res.balance !== null) app.setBalance(res.balance);
+        if (res.balance !== null) app.setClaimBalance(ticket, res.balance);
         setResult({ kind: "replayed" });
         return;
       }
@@ -193,7 +197,7 @@ export function ScanScreen() {
       const balance = res.balance ?? pointsRef.current + res.points;
       const before = Math.max(0, balance - res.points);
       const first = before === 0 && res.points > 0;
-      app.setBalance(balance);
+      app.setClaimBalance(ticket, balance);
       // The copy starts hidden so it can react after the count-up (at once under reduced motion).
       setSayIn(prefersReducedMotion());
       setResult({

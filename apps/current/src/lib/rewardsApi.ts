@@ -159,7 +159,7 @@ export const tokenStore = {
  * so two overlapping refreshes (say, a claim's 401 retry and a session restore) would spend the
  * same token twice. Every caller shares the refresh already in flight.
  */
-let refreshInFlight: Promise<boolean> | null = null;
+let refreshInFlight: { epoch: number; run: Promise<boolean> } | null = null;
 
 export interface RewardsApi {
   readonly available: boolean;
@@ -236,7 +236,10 @@ export function createRewardsApi(
   }
 
   function refresh(): Promise<boolean> {
-    if (refreshInFlight) return refreshInFlight;
+    // Share a refresh only with callers in the same session: one started before a sign-out or
+    // a new sign-in answers for the old session, so a caller in the new one starts its own.
+    if (refreshInFlight && refreshInFlight.epoch === tokenStore.epoch) return refreshInFlight.run;
+    const flightEpoch = tokenStore.epoch;
     const run = (async () => {
       if (!available) return false;
       const token = tokenStore.readRefresh();
@@ -266,9 +269,10 @@ export function createRewardsApi(
         throw error;
       }
     })();
-    refreshInFlight = run;
+    const flight = { epoch: flightEpoch, run };
+    refreshInFlight = flight;
     const done = () => {
-      if (refreshInFlight === run) refreshInFlight = null;
+      if (refreshInFlight === flight) refreshInFlight = null;
     };
     run.then(done, done);
     return run;

@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { ScanClient } from "../data/claims";
+import type { ClaimResult } from "../data/types";
 import { createFixtureClients, type DataClients } from "../data/clients";
 import { EventMarker } from "../flows/EventSheet";
 import type { CurrentEvent } from "../data/types";
@@ -287,6 +288,111 @@ describe("Scan with live claims", () => {
     expect(await screen.findByTestId("scan-result")).toBeTruthy();
     expect(clients.scan.claim).toHaveBeenCalledTimes(1);
     expect(field.value).toBe("");
+  });
+
+  /** Signs in through the Join sheet's Sign in step (the sheet must be open on Join). */
+  async function signInThroughSheet() {
+    fireEvent.click(await screen.findByRole("button", { name: "Already a member? Sign in" }));
+    const signin = await screen.findByTestId("join-signin");
+    fireEvent.change(within(signin).getByLabelText("Mobile number"), {
+      target: { value: "6710000000" },
+    });
+    fireEvent.click(within(signin).getByRole("button", { name: "Text me a code" }));
+    fireEvent.change(await screen.findByLabelText("6-digit code"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+  }
+
+  it("a held code is claimed when the visitor joins from an item instead", async () => {
+    const clients = liveClients(async () => ({
+      ok: true,
+      points: 10,
+      balance: 10,
+      replayed: false,
+    }));
+    const rewardsApi = api({
+      verify: vi.fn(async () => account),
+      me: vi.fn(async () => ({ ...account, points_balance: 0 })),
+    });
+    setPendingScanCode(CODE); // scanned earlier, Join closed, then wandered to Rewards
+    renderApp("/rewards", { clients, rewardsApi });
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    fireEvent.click(await screen.findByRole("button", { name: /Join Rewards to redeem/ }));
+    await signInThroughSheet();
+    expect(await screen.findByRole("button", { name: "Back to the item" })).toBeTruthy();
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledWith(CODE));
+    expect(clients.scan.claim).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(headerPoints().textContent).toContain("10"));
+    expect(peekPendingScanCode()).toBeNull();
+  });
+
+  it("a held code is claimed when the visitor joins from Notify me, and interest is saved", async () => {
+    const clients = liveClients(async () => ({ ok: false, reason: "network" }));
+    const notify = vi.fn(async () => ({ status: "recorded" as const }));
+    clients.promotions.requestDropNotify = notify;
+    const rewardsApi = api({ verify: vi.fn(async () => account) });
+    setPendingScanCode(CODE);
+    renderApp("/", { clients, rewardsApi });
+    fireEvent.click(await screen.findByTestId("notify-me"));
+    await signInThroughSheet();
+    expect(await screen.findByTestId("join-done")).toBeTruthy();
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledWith(CODE));
+    expect(notify).toHaveBeenCalledTimes(1);
+    // A network failure keeps the code for the Scan tab.
+    await waitFor(() => expect(peekPendingScanCode()).toBe(CODE));
+  });
+
+  it("an older claim answering late never rolls the balance back", async () => {
+    let finishFirst: (r: ClaimResult) => void = () => {};
+    const replies: Array<() => Promise<ClaimResult>> = [
+      () => new Promise<ClaimResult>((r) => (finishFirst = r)),
+      async () => ({ ok: true, points: 10, balance: 120, replayed: false }),
+    ];
+    const clients = liveClients(async () => replies.shift()!());
+    const rewardsApi = api({ restore: vi.fn(async () => ({ ...account, points_balance: 100 })) });
+    setPendingScanCode(CODE);
+    renderApp("/scan", { clients, rewardsApi });
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledTimes(1));
+    // Leave Scan while the first claim is out, come back, claim another code.
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Tabs" })).getByText("Rewards"));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Tabs" })).getByText("Scan"));
+    fireEvent.click(await screen.findByRole("button", { name: "Type the code instead" }));
+    const sheet = await screen.findByTestId("code-sheet");
+    fireEvent.change(within(sheet).getByLabelText("12-pack code"), {
+      target: { value: "9K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add my points" }));
+    await waitFor(() => expect(headerPoints().textContent).toContain("120"));
+    finishFirst({ ok: true, points: 10, balance: 110, replayed: false });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(headerPoints().textContent).toContain("120");
+  });
+
+  it("a claim answering after sign-out doesn't touch the next member's balance", async () => {
+    let finishFirst: (r: ClaimResult) => void = () => {};
+    const clients = liveClients(() => new Promise<ClaimResult>((r) => (finishFirst = r)));
+    const rewardsApi = api({
+      restore: vi.fn(async () => ({ ...account, points_balance: 100 })),
+      verify: vi.fn(async () => account),
+      me: vi.fn(async () => ({ ...account, points_balance: 0 })),
+    });
+    setPendingScanCode(CODE);
+    renderApp("/scan", { clients, rewardsApi });
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Tabs" })).getByText("Rewards"));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Join, it’s free" }));
+    await signInThroughSheet();
+    fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(headerPoints().textContent).toContain("0"));
+    finishFirst({ ok: false, reason: "signed_out" });
+    finishFirst({ ok: true, points: 10, balance: 999, replayed: false });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(headerPoints().textContent).not.toContain("999");
+    // The late answer didn't end the new session either.
+    expect(screen.queryByTestId("join-signin")).toBeNull();
+    expect(headerPoints()).toBeTruthy();
   });
 
   it("the demo member keeps fixture claims and points even when claims are live", async () => {

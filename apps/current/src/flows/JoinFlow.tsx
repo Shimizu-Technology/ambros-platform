@@ -76,7 +76,7 @@ function useTurnstile(key: "form" | "signin" | null) {
 }
 
 export function JoinFlow({ pending }: { pending: JoinPending }) {
-  const { rewardsApi, setLiveMember, setNotified, clients } = useAppState();
+  const { rewardsApi, setLiveMember, setNotified, clients, claimHeldCode } = useAppState();
   const sheet = useSheet();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -213,6 +213,10 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
         navigate("/scan", { replace: pathname === "/scan" });
         return;
       }
+      // Joined from an item or Notify me with a scanned code still held: claim it now, in the
+      // background, so its points count (maybe toward this item). The item and notify steps
+      // carry on as usual.
+      if (peekPendingScanCode()) void claimHeldCode();
       if (pending?.type === "notify") {
         const dropId = pending.dropId;
         setNotified(dropId, true);

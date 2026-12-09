@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createFixtureScanClient, type ScanClient } from "../data/claims";
+import type { ClaimResult } from "../data/types";
 import { createFixtureClients, type DataClients } from "../data/clients";
 import { DEMO_MEMBER_POINTS } from "../data/fixtures";
 import type {
@@ -25,7 +26,7 @@ import {
   type ConsumerSummary,
   type RewardsApi,
 } from "../lib/rewardsApi";
-import { setPendingScanCode } from "../lib/scanCode";
+import { peekPendingScanCode, setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
 
 export interface PickupOrder {
   code: string;
@@ -40,6 +41,16 @@ export type Session =
   | { status: "visitor" }
   | { status: "member"; kind: "live"; account: ConsumerSummary }
   | { status: "member"; kind: "demo" };
+
+/**
+ * Who started a claim and in what order. A claim's response only updates the balance (or ends
+ * the session) while the same member is signed in, and never with an older claim's balance than
+ * one already shown, even across Scan tab mounts.
+ */
+export interface ClaimTicket {
+  session: number;
+  seq: number;
+}
 
 export interface AppData {
   status: "loading" | "ready" | "error";
@@ -73,8 +84,21 @@ interface AppStateValue {
   /** Live members: the ledger balance (`/me`, then each claim). Demo member: fixture points. */
   points: number;
   addPoints: (delta: number) => void;
-  /** Sets the balance from a claim response; a `/me` load already in flight won't overwrite it. */
-  setBalance: (balance: number) => void;
+  /** Starts a claim: the ticket its response must present. */
+  startClaim: () => ClaimTicket;
+  /** True while the member who started the claim is still the one signed in. */
+  claimIsCurrent: (ticket: ClaimTicket) => boolean;
+  /**
+   * Sets the balance from a claim response. Ignored for another member's claim or one older
+   * than the last applied; a `/me` load already in flight won't overwrite it. Returns whether
+   * it applied.
+   */
+  setClaimBalance: (ticket: ClaimTicket, balance: number) => boolean;
+  /**
+   * Claims a held scan code without the Scan tab (after a Join that started from an item or
+   * Notify me). Failures that might pass (network, rate limit, session ended) keep the code.
+   */
+  claimHeldCode: () => Promise<ClaimResult | null>;
   setLiveMember: (account: ConsumerSummary) => void;
   setDemoMember: (on: boolean) => void;
   signOut: () => Promise<void>;
@@ -143,6 +167,11 @@ export function AppStateProvider({
   // Each balance write bumps this, so a `/me` response that left before a claim can't roll the
   // balance back to its older number.
   const balanceVersion = useRef(0);
+  // Claim ordering (see ClaimTicket): `sessionGen` changes with the member, `claimSeq` counts
+  // claims started, `claimApplied` is the newest claim whose balance is showing.
+  const sessionGen = useRef(0);
+  const claimSeq = useRef(0);
+  const claimApplied = useRef(0);
   const applyBalance = useCallback((balance: number) => {
     balanceVersion.current += 1;
     setPoints(Math.max(0, balance));
@@ -200,6 +229,7 @@ export function AppStateProvider({
 
   const resetMemberState = () => {
     balanceVersion.current += 1;
+    sessionGen.current += 1;
     setNotifiedState(new Set());
     setOrders([]);
     setEntries({});
@@ -235,8 +265,49 @@ export function AppStateProvider({
       points,
       // Redemptions are still fixtures (p2.06), so spending points stays local for now.
       addPoints: (delta) => setPoints((p) => Math.max(0, p + delta)),
-      setBalance: applyBalance,
+      startClaim: () => {
+        claimSeq.current += 1;
+        return { session: sessionGen.current, seq: claimSeq.current };
+      },
+      claimIsCurrent: (ticket) => ticket.session === sessionGen.current,
+      setClaimBalance: (ticket, balance) => {
+        if (ticket.session !== sessionGen.current || ticket.seq < claimApplied.current) {
+          return false;
+        }
+        claimApplied.current = ticket.seq;
+        applyBalance(balance);
+        return true;
+      },
+      claimHeldCode: async () => {
+        const code = takePendingScanCode();
+        if (!code) return null;
+        claimSeq.current += 1;
+        const ticket = { session: sessionGen.current, seq: claimSeq.current };
+        let res: ClaimResult;
+        try {
+          res = await clients.scan.claim(code);
+        } catch {
+          res = { ok: false, reason: "network" };
+        }
+        if (ticket.session !== sessionGen.current) return res;
+        if (res.ok) {
+          if (res.balance !== null && ticket.seq >= claimApplied.current) {
+            claimApplied.current = ticket.seq;
+            applyBalance(res.balance);
+          }
+        } else if (
+          res.reason === "network" ||
+          res.reason === "rate_limited" ||
+          res.reason === "signed_out"
+        ) {
+          // Worth another try from the Scan tab; keep the code (in memory) unless a newer one
+          // is already waiting.
+          if (!peekPendingScanCode()) setPendingScanCode(code);
+        }
+        return res;
+      },
       setLiveMember: (account) => {
+        sessionGen.current += 1;
         setSession({ status: "member", kind: "live", account });
         // Verify carries no balance, so it comes from `/me`.
         if (typeof account.points_balance === "number") applyBalance(account.points_balance);

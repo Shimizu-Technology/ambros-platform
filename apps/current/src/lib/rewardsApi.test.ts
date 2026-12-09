@@ -270,6 +270,37 @@ describe("token refresh and the balance", () => {
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_verified");
   });
 
+  it("doesn't share a refresh started before a sign-in with a caller after it", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const sent: string[] = [];
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const token = JSON.parse(String(init.body)).refresh_token as string;
+      sent.push(token);
+      if (token === "cgr_before") {
+        await gate;
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+      }
+      return new Response(
+        JSON.stringify({
+          session: { ...session, access_token: "acc-new", refresh_token: "cgr_new" },
+        }),
+        { status: 200 },
+      );
+    });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    const old = api.refresh();
+    tokenStore.set("acc-verified", "cgr_verified"); // sign-out, then a new sign-in
+    const fresh = api.refresh();
+    expect(await fresh).toBe(true);
+    release();
+    expect(await old).toBe(true);
+    expect(sent).toEqual(["cgr_before", "cgr_verified"]);
+    expect(tokenStore.access).toBe("acc-new");
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_new");
+  });
+
   it("reads points_balance from /me", async () => {
     tokenStore.access = "acc-me";
     const consumer = {
