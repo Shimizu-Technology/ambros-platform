@@ -168,6 +168,174 @@ describe("Rewards API client", () => {
   });
 });
 
+describe("token refresh and the balance", () => {
+  const session = {
+    access_token: "acc-r",
+    access_token_expires_at: "",
+    refresh_token: "cgr_rotated",
+    refresh_token_expires_at: "",
+  };
+
+  it("shares one refresh between overlapping callers (the token rotates on use)", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_once");
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const fetchImpl = vi.fn(async () => {
+      await gate;
+      return new Response(JSON.stringify({ session }), { status: 200 });
+    });
+    const a = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    const b = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    const both = Promise.all([a.refresh(), b.refresh(), a.refresh()]);
+    release();
+    expect(await both).toEqual(["renewed", "renewed", "renewed"]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(tokenStore.access).toBe("acc-r");
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_rotated");
+  });
+
+  it("clears both tokens when the refresh is refused, and rejects on a network failure", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_dead");
+    tokenStore.access = "acc-dead";
+    const refused = createRewardsApi(
+      BASE,
+      reply(401, {
+        error: "unauthorized",
+        code: "invalid_refresh_token",
+      }) as unknown as typeof fetch,
+    );
+    expect(await refused.refresh()).toBe("ended");
+    expect(tokenStore.access).toBeNull();
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_kept");
+    const offline = createRewardsApi(
+      BASE,
+      vi.fn(async () => Promise.reject(new TypeError("offline"))) as unknown as typeof fetch,
+    );
+    await expect(offline.refresh()).rejects.toMatchObject({ code: "network" });
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_kept");
+  });
+
+  it("with no refresh token, drops a stale access token too", async () => {
+    tokenStore.access = "acc-stale";
+    const fetchImpl = reply(200, {});
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    expect(await api.refresh()).toBe("ended");
+    expect(tokenStore.access).toBeNull();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  /** A refresh whose response waits until `release` is called. */
+  function heldRefresh(status: number, body: unknown) {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const fetchImpl = vi.fn(async () => {
+      await gate;
+      return new Response(JSON.stringify(body), { status });
+    });
+    return { api: createRewardsApi(BASE, fetchImpl as unknown as typeof fetch), release };
+  }
+
+  it("a sign-out during a refresh wins: the late session isn't kept", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
+    const { api, release } = heldRefresh(200, { session });
+    const pending = api.refresh();
+    tokenStore.clear(); // signOut()
+    release();
+    expect(await pending).toBe("superseded");
+    expect(tokenStore.access).toBeNull();
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+  });
+
+  it("a sign-in during a refresh wins: a late 401 doesn't clear the new session", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
+    const { api, release } = heldRefresh(401, { error: "unauthorized" });
+    const pending = api.refresh();
+    tokenStore.set("acc-verified", "cgr_verified"); // verify()
+    release();
+    expect(await pending).toBe("superseded");
+    expect(tokenStore.access).toBe("acc-verified");
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_verified");
+  });
+
+  it("a sign-in during a refresh wins: a late success doesn't overwrite it", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
+    const { api, release } = heldRefresh(200, { session });
+    const pending = api.refresh();
+    tokenStore.set("acc-verified", "cgr_verified");
+    release();
+    expect(await pending).toBe("superseded");
+    expect(tokenStore.access).toBe("acc-verified");
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_verified");
+  });
+
+  it("doesn't share a refresh started before a sign-in with a caller after it", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const sent: string[] = [];
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const token = JSON.parse(String(init.body)).refresh_token as string;
+      sent.push(token);
+      if (token === "cgr_before") {
+        await gate;
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+      }
+      return new Response(
+        JSON.stringify({
+          session: { ...session, access_token: "acc-new", refresh_token: "cgr_new" },
+        }),
+        { status: 200 },
+      );
+    });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    const old = api.refresh();
+    tokenStore.set("acc-verified", "cgr_verified"); // sign-out, then a new sign-in
+    const fresh = api.refresh();
+    expect(await fresh).toBe("renewed");
+    release();
+    expect(await old).toBe("superseded");
+    expect(sent).toEqual(["cgr_before", "cgr_verified"]);
+    expect(tokenStore.access).toBe("acc-new");
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_new");
+  });
+
+  it("a refresh rotates the tokens within the same session; sign-in and clear start new ones", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
+    const before = tokenStore.session;
+    const api = createRewardsApi(BASE, reply(200, { session }) as unknown as typeof fetch);
+    expect(await api.refresh()).toBe("renewed");
+    expect(tokenStore.session).toBe(before);
+    expect(tokenStore.access).toBe("acc-r");
+    tokenStore.set("acc-new", "cgr_new");
+    expect(tokenStore.session).toBe(before + 1);
+    tokenStore.clear();
+    expect(tokenStore.session).toBe(before + 2);
+  });
+
+  it("reads points_balance from /me", async () => {
+    tokenStore.access = "acc-me";
+    const consumer = {
+      public_reference: "cg_3",
+      status: "active",
+      phone_masked: null,
+      age_verified: true,
+      sms_marketing_opt_in: false,
+    };
+    const api = createRewardsApi(
+      BASE,
+      reply(200, { consumer, age_verified: true, points_balance: 135 }) as unknown as typeof fetch,
+    );
+    expect((await api.me()).points_balance).toBe(135);
+    const old = createRewardsApi(
+      BASE,
+      reply(200, { consumer, age_verified: true }) as unknown as typeof fetch,
+    );
+    expect((await old.me()).points_balance).toBeNull();
+  });
+});
+
 describe("errorCodeFor", () => {
   it("keeps a known API code, including the throttle's rate_limited", () => {
     expect(errorCodeFor(422, "under_21")).toBe("under_21");

@@ -52,6 +52,7 @@ function fakeApi(): RewardsApi {
     verify: vi.fn(),
     restore: vi.fn(async () => null),
     me: vi.fn(),
+    refresh: vi.fn(async () => "ended" as const),
     signOut: vi.fn(async () => undefined),
   } as RewardsApi;
 }

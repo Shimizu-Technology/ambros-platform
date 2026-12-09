@@ -4,6 +4,9 @@
  * it reads the code from `#code=` (or from an in-app `/s/:code` path), keeps it in memory only,
  * and strips it from the address bar with `history.replaceState` so it never reaches history,
  * a referrer, analytics or a screenshot of the URL.
+ *
+ * The code stays here (module memory, never storage) until a member claims it, so a visitor who
+ * closes Join, wanders to another tab, then joins or signs in still gets the points.
  */
 let pendingCode: string | null = null;
 
@@ -31,7 +34,12 @@ export function captureScanCodeFromUrl(
   return pendingCode;
 }
 
-/** Hands the captured code to the Scan screen once, then forgets it. */
+/** The code waiting to be claimed, left in place (a visitor's code waits for Join). */
+export function peekPendingScanCode(): string | null {
+  return pendingCode;
+}
+
+/** Hands the captured code to the claim once, then forgets it. */
 export function takePendingScanCode(): string | null {
   const code = pendingCode;
   pendingCode = null;

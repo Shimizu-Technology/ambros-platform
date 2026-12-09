@@ -4,7 +4,7 @@
  *   POST   /api/v1/rewards/otp             phone → 202 otp_sent (sign-in code)
  *   POST   /api/v1/rewards/otp/verify      phone, code → 200 { session, consumer, age_verified }
  *   POST   /api/v1/rewards/token/refresh   refresh_token → 200 { session } (rotates)
- *   GET    /api/v1/rewards/me              Bearer → 200 { consumer, age_verified }
+ *   GET    /api/v1/rewards/me              Bearer → 200 { consumer, age_verified, points_balance }
  *   DELETE /api/v1/rewards/session         refresh_token → 204 (signs this device out)
  * Errors are `{ error, code, message }`; under-21 is 422 `under_21` and creates nothing.
  *
@@ -21,6 +21,8 @@ export interface ConsumerSummary {
   phone_masked: string | null;
   age_verified: boolean;
   sms_marketing_opt_in: boolean;
+  /** The member's ledger balance from `/me`; null when the response didn't carry one (verify). */
+  points_balance: number | null;
 }
 
 export interface OtpSent {
@@ -117,9 +119,28 @@ export function errorCodeFor(status: number, code: unknown): RewardsErrorCode {
 
 const REFRESH_KEY = "cg_rewards_refresh_v1";
 
-/** In-memory access token; refresh token in sessionStorage (see TODO above). */
+/**
+ * In-memory access token; refresh token in sessionStorage (see TODO above).
+ *
+ * `session` identifies the signed-in session. It changes when a new session starts (`set`, on
+ * sign-in) and when one ends (`clear`), never when a refresh rotates the tokens (`rotate`). A
+ * refresh or a claim that was in flight across a sign-out or a new sign-in can tell, and leave
+ * the newer state alone, while claims in the same session keep working across rotations.
+ */
 export const tokenStore = {
   access: null as string | null,
+  session: 0,
+  /** A new session (sign-in). */
+  set(access: string, refresh: string) {
+    this.session += 1;
+    this.access = access;
+    this.writeRefresh(refresh);
+  },
+  /** The same session with rotated tokens (refresh). */
+  rotate(access: string, refresh: string) {
+    this.access = access;
+    this.writeRefresh(refresh);
+  },
   readRefresh(): string | null {
     try {
       return window.sessionStorage.getItem(REFRESH_KEY);
@@ -136,10 +157,25 @@ export const tokenStore = {
     }
   },
   clear() {
+    this.session += 1;
     this.access = null;
     this.writeRefresh(null);
   },
 };
+
+/**
+ * One token refresh at a time for the whole tab. The API rotates the refresh token on every use,
+ * so two overlapping refreshes (say, a claim's 401 retry and a session restore) would spend the
+ * same token twice. Every caller shares the refresh already in flight.
+ */
+let refreshInFlight: { session: number; run: Promise<RefreshOutcome> } | null = null;
+
+/**
+ * What a refresh did: `renewed` stored a new token pair for the session it started in; `ended`
+ * found that session over and cleared both tokens; `superseded` means a sign-out or a new
+ * sign-in landed while it was in flight, so it changed nothing and its answer is void.
+ */
+export type RefreshOutcome = "renewed" | "ended" | "superseded";
 
 export interface RewardsApi {
   readonly available: boolean;
@@ -148,6 +184,11 @@ export interface RewardsApi {
   verify(phone: string, code: string): Promise<ConsumerSummary>;
   restore(): Promise<ConsumerSummary | null>;
   me(): Promise<ConsumerSummary>;
+  /**
+   * Swaps the stored refresh token for a new access token (see RefreshOutcome). Rejects with
+   * `network` when the API can't be reached, leaving the tokens as they were.
+   */
+  refresh(): Promise<RefreshOutcome>;
   signOut(): Promise<void>;
 }
 
@@ -187,22 +228,72 @@ export function createRewardsApi(
     return payload as T;
   }
 
+  /** A new session from sign-in. */
   const keep = (session: SessionPair) => {
-    tokenStore.access = session.access_token;
-    tokenStore.writeRefresh(session.refresh_token);
+    tokenStore.set(session.access_token, session.refresh_token);
   };
 
-  const toSummary = (c: ConsumerSummary): ConsumerSummary => ({
+  const toSummary = (c: ConsumerSummary, balance?: unknown): ConsumerSummary => ({
     public_reference: c.public_reference,
     status: c.status,
     phone_masked: c.phone_masked,
     age_verified: c.age_verified,
     sms_marketing_opt_in: c.sms_marketing_opt_in,
+    points_balance: typeof balance === "number" ? balance : null,
   });
 
   async function me(): Promise<ConsumerSummary> {
-    const res = await call<{ consumer: ConsumerSummary }>("GET", "/me", undefined, true);
-    return toSummary(res.consumer);
+    const res = await call<{ consumer: ConsumerSummary; points_balance?: unknown }>(
+      "GET",
+      "/me",
+      undefined,
+      true,
+    );
+    return toSummary(res.consumer, res.points_balance);
+  }
+
+  function refresh(): Promise<RefreshOutcome> {
+    // Share a refresh only with callers in the same session: one started before a sign-out or
+    // a new sign-in answers for the old session, so a caller in the new one starts its own.
+    if (refreshInFlight && refreshInFlight.session === tokenStore.session) {
+      return refreshInFlight.run;
+    }
+    const flightSession = tokenStore.session;
+    const run = (async (): Promise<RefreshOutcome> => {
+      if (!available) return "ended";
+      const token = tokenStore.readRefresh();
+      if (!token) {
+        // No way to renew: drop any access token left in memory too.
+        tokenStore.clear();
+        return "ended";
+      }
+      const session = tokenStore.session;
+      // A sign-out or a new sign-in landed while this refresh was in flight: its answer is about
+      // the old session, so it neither keeps nor clears anything.
+      const superseded = () => tokenStore.session !== session;
+      try {
+        const res = await call<{ session: SessionPair }>("POST", "/token/refresh", {
+          refresh_token: token,
+        });
+        if (superseded()) return "superseded";
+        tokenStore.rotate(res.session.access_token, res.session.refresh_token);
+        return "renewed";
+      } catch (error) {
+        if (superseded()) return "superseded";
+        if (error instanceof RewardsApiError && error.status === 401) {
+          tokenStore.clear();
+          return "ended";
+        }
+        throw error;
+      }
+    })();
+    const flight = { session: flightSession, run };
+    refreshInFlight = flight;
+    const done = () => {
+      if (refreshInFlight === flight) refreshInFlight = null;
+    };
+    run.then(done, done);
+    return run;
   }
 
   return {
@@ -237,13 +328,9 @@ export function createRewardsApi(
       return toSummary(res.consumer);
     },
     async restore() {
-      const refresh = tokenStore.readRefresh();
-      if (!refresh || !available) return null;
+      if (!tokenStore.readRefresh() || !available) return null;
       try {
-        const res = await call<{ session: SessionPair }>("POST", "/token/refresh", {
-          refresh_token: refresh,
-        });
-        keep(res.session);
+        if ((await refresh()) !== "renewed") return null;
         return await me();
       } catch (error) {
         if (error instanceof RewardsApiError && error.status === 401) tokenStore.clear();
@@ -251,6 +338,7 @@ export function createRewardsApi(
       }
     },
     me,
+    refresh,
     async signOut() {
       const refresh = tokenStore.readRefresh();
       try {
