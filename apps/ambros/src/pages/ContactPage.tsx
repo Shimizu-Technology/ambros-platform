@@ -26,11 +26,14 @@ import {
   type SubmitPublicInquiryResponse,
 } from "../lib/inquiries";
 import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicBranch } from "../lib/oceania";
+import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
+import { ContactDeskDirectory } from "../components/ContactDeskDirectory";
 import {
   removeTurnstileWidget,
   renderTurnstileWidget,
   resetTurnstileWidget,
 } from "../lib/turnstile";
+import { ChipRow } from "../components/ChipRow";
 
 export const CONTACT_DRAFT_STORAGE_KEY = "ambros_contact_draft_v1";
 
@@ -38,6 +41,7 @@ interface ContactPageProps {
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialBranches?: PublicBranch[];
+  initialContactDesks?: PublicContactDesk[];
 }
 
 interface BranchOption {
@@ -184,8 +188,14 @@ export function ContactPage({
   apiBaseUrl,
   skipRemoteFetch = false,
   initialBranches,
+  initialContactDesks,
 }: ContactPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const contactDesks = useContactDesks({
+    apiBaseUrl,
+    skipRemoteFetch,
+    initialDesks: initialContactDesks,
+  });
   const [branchOptions, setBranchOptions] = useState<BranchOption[]>(() => {
     if (initialBranches && initialBranches.length > 0) {
       return initialBranches.map((branch) => ({
@@ -513,12 +523,7 @@ export function ContactPage({
 
           {/* Mobile Horizontal Scroll Chips (UI-01: single row, never flex-wrap) */}
           <div className="lg:hidden">
-            <div
-              data-scroll-row="true"
-              role="tablist"
-              aria-label="Inquiry doors"
-              className="-mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]"
-            >
+            <ChipRow label="Inquiry doors" activeKey={activeDoor}>
               {INQUIRY_DOORS.map((door) => {
                 const Icon = DOOR_ICONS[door.kind];
                 const isSelected = door.kind === activeDoor;
@@ -526,8 +531,7 @@ export function ContactPage({
                   <button
                     key={door.kind}
                     type="button"
-                    role="tab"
-                    aria-selected={isSelected}
+                    aria-pressed={isSelected}
                     data-testid={`door-chip-${door.kind}`}
                     onClick={() => handleDoorSelect(door.kind)}
                     className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[10px] border px-3.5 py-2 text-[13.5px] font-semibold transition-colors ${
@@ -541,7 +545,7 @@ export function ContactPage({
                   </button>
                 );
               })}
-            </div>
+            </ChipRow>
           </div>
 
           {/* Desktop 5-Door Selector Cards */}
@@ -590,8 +594,11 @@ export function ContactPage({
         </div>
       </section>
 
+      {/* "Who to contact for what": reach the right desk before writing in (spec §2 item 11a). */}
+      <ContactDeskDirectory state={contactDesks} onRetry={contactDesks.retry} />
+
       {/* Form / Confirmation Body (UI-08 consistent top padding below header band) */}
-      <section className="py-10 sm:py-14">
+      <section className="py-10 sm:py-14" id="inquiry-form">
         <div className="ambros-wrap">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
             {/* Primary Column */}
@@ -1214,19 +1221,24 @@ export function ContactPage({
                   Need local warehouse hours, delivery cutoffs, or holiday alerts before sending a
                   message? Visit your island hub directly.
                 </p>
-                <ul className="m-0 list-none space-y-2 p-0">
+                <ChipRow
+                  as="ul"
+                  label="Oceania island hubs"
+                  inset="24px"
+                  testId="contact-hub-links"
+                >
                   {OCEANIA_HUB_LINKS.map((hub) => (
                     <li key={hub.slug}>
                       <Link
                         to={`/oceania/${hub.slug}`}
-                        className="flex items-center justify-between rounded-[10px] border border-line bg-mat px-3.5 py-2.5 text-[14.5px] font-semibold text-ink no-underline hover:border-ink"
+                        className="inline-flex items-center gap-2 rounded-[10px] border border-line bg-mat px-3.5 text-[14.5px] font-semibold text-ink no-underline hover:border-ink"
                       >
                         <span>{hub.label}</span>
                         <ArrowRight className="h-4 w-4 text-red-ink" aria-hidden="true" />
                       </Link>
                     </li>
                   ))}
-                </ul>
+                </ChipRow>
               </div>
 
               <div className="rounded-[10px] border border-line bg-mat p-6 space-y-3">

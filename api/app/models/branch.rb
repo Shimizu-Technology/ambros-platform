@@ -19,6 +19,7 @@ class Branch < ApplicationRecord
   has_many :application_form_templates, dependent: :destroy
   has_many :job_postings, dependent: :restrict_with_exception
   has_many :job_applications, dependent: :restrict_with_exception
+  has_many :contact_desks, dependent: :restrict_with_exception
 
   belongs_to :crest_media, class_name: "MediaAsset", optional: true
   belongs_to :hero_media, class_name: "MediaAsset", optional: true

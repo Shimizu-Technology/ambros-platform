@@ -29,7 +29,12 @@ interface HeroMosaicEditorProps {
   onTilesChange: (tiles: MosaicTileDraft[]) => void;
   slots?: OpenPageSlot[];
   onSlotChange?: (key: OpenPageSlotKey, id: number | null) => void;
+  /** Short visible captions printed under the photos (the alt text stays on the <img>). */
+  captions?: { key: PhotoCaptionKey; label: string; value: string }[];
+  onCaptionChange?: (key: PhotoCaptionKey, value: string) => void;
 }
+
+export type PhotoCaptionKey = "hero_mosaic_caption" | "team_media_caption";
 
 /** "x% y%", each value 0–100 (left, then top). */
 const FOCAL_POINT_PATTERN = /^(100|[1-9]?\d)% (100|[1-9]?\d)%$/;
@@ -84,6 +89,8 @@ export function HeroMosaicEditor({
   onTilesChange,
   slots = [],
   onSlotChange,
+  captions = [],
+  onCaptionChange,
 }: HeroMosaicEditorProps) {
   const [pendingAddId, setPendingAddId] = useState("");
   const usedIds = new Set(tiles.map((tile) => tile.media_asset_id));
@@ -176,6 +183,30 @@ export function HeroMosaicEditor({
           ))}
         </select>
       </div>
+
+      {captions.length > 0 ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {captions.map((caption) => (
+            <div key={caption.key} className="space-y-1.5">
+              <label
+                htmlFor={`ss-caption-${caption.key}`}
+                className="block text-xs font-semibold uppercase tracking-wider text-neutral-700"
+              >
+                {caption.label}
+              </label>
+              <input
+                id={`ss-caption-${caption.key}`}
+                type="text"
+                maxLength={80}
+                value={caption.value}
+                onChange={(e) => onCaptionChange?.(caption.key, e.target.value)}
+                placeholder="Short caption, e.g. Ambros headquarters · Harmon, Guam"
+                className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3.5 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
+              />
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {slots.length > 0 ? (
         <div className="grid gap-4 sm:grid-cols-2">

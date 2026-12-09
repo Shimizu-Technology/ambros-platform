@@ -59,6 +59,8 @@ export interface MosaicHeroProps {
   /** undefined = still loading; null = unavailable (settle on the photo). */
   mosaic: PublicHeroMosaic | null | undefined;
   reducedMotionOverride?: boolean;
+  /** Short visible caption under the settled photo; the photo's alt text stays on the <img>. */
+  caption?: string | null;
 }
 
 interface TileState {
@@ -86,6 +88,7 @@ export function MosaicHero({
   photo,
   mosaic,
   reducedMotionOverride,
+  caption = null,
 }: MosaicHeroProps) {
   const rootRef = useRef<HTMLElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -330,7 +333,8 @@ export function MosaicHero({
 
     const mark = (p: number) => {
       if (!play) return;
-      const done = p >= 0.985;
+      // Hide Play once the photo has formed; scroll-driven progress can rest just short of 1.
+      const done = p >= 0.95;
       if (play.dataset.done !== String(done)) {
         play.dataset.done = String(done);
         play.tabIndex = done ? -1 : 0;
@@ -482,9 +486,7 @@ export function MosaicHero({
             />
           ) : null}
           <div className="mosaic" ref={layerRef} aria-hidden="true" />
-        </figure>
-        <div className="wrap hero-strip">
-          <p className="hero-cap">{showPhoto && photo?.alt ? photo.alt : ""}</p>
+          {/* Play sits inside the frame so it is never clipped below the first screen. */}
           <button
             ref={playRef}
             className="play"
@@ -497,6 +499,11 @@ export function MosaicHero({
             </svg>
             Play
           </button>
+        </figure>
+        <div className="wrap hero-strip">
+          <p className="hero-cap" data-testid="mosaic-hero-caption">
+            {showPhoto && caption?.trim() ? caption.trim() : ""}
+          </p>
         </div>
       </div>
     </section>

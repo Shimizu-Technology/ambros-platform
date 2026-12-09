@@ -21,7 +21,10 @@ module Api
             title: milestone.title,
             body: milestone.body,
             sort_order: milestone.sort_order,
-            media: milestone.media&.public_payload(for_open_corporate: true)
+            media: milestone.media&.public_payload(for_open_corporate: true),
+            # Small milestone photo: open-page rule, re-checked on every request.
+            photo: milestone.public_photo_media,
+            facts: milestone.facts
           }
         end
       end

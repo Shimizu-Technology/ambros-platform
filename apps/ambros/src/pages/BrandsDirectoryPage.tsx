@@ -13,9 +13,14 @@ import {
 import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicServiceMarket } from "../lib/oceania";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useAgeGate } from "../lib/useAgeGate";
+import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
+import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
+import { ChipRow } from "../components/ChipRow";
 
 const DIRECTORY_LOCKOUT_LINKS = [
   { label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" },
+  // The text-only desk directory is an open page, so it stays reachable from the gate.
+  { label: "Who to contact", href: "/contact#who-to-contact" },
 ];
 
 const TERRITORY_LABELS: Record<string, string> = {
@@ -25,6 +30,21 @@ const TERRITORY_LABELS: Record<string, string> = {
   "american-samoa-sopac": "American Samoa",
 };
 
+/**
+ * Card badges as one line of plain middle-dot text ("21+ · New arrival"). It never wraps:
+ * on a very narrow card the line ends in an ellipsis instead.
+ */
+function CardBadges({ ageGated, isNew }: { ageGated: boolean; isNew: boolean }) {
+  if (!ageGated && !isNew) return null;
+  return (
+    <span className="card-badges" data-testid="brand-card-badges">
+      {ageGated ? <span className="card-badge-21">21+</span> : null}
+      {ageGated && isNew ? <span aria-hidden="true"> · </span> : null}
+      {isNew ? <span className="card-badge-new">New arrival</span> : null}
+    </span>
+  );
+}
+
 export interface BrandsDirectoryPageProps {
   siteSettings: PublicSiteSettings;
   fixedCategory?: BrandDivisionSlug | null;
@@ -32,6 +52,7 @@ export interface BrandsDirectoryPageProps {
   skipRemoteFetch?: boolean;
   initialCategories?: PublicBrandCategory[];
   initialBrands?: PublicBrandItem[];
+  initialContactDesks?: PublicContactDesk[];
 }
 
 export function BrandsDirectoryPage({
@@ -41,8 +62,18 @@ export function BrandsDirectoryPage({
   skipRemoteFetch = false,
   initialCategories,
   initialBrands,
+  initialContactDesks,
 }: BrandsDirectoryPageProps) {
   const navigate = useNavigate();
+  // Text-only desks per division (spec §2 item 11a); never gated, never imagery.
+  // The island-row control the visitor just used, so its ChipRow scrolls to that control
+  // (several toggles in the row can be pressed at once).
+  const [changedChip, setChangedChip] = useState<string | null>(null);
+  const deskState = useContactDesks({
+    apiBaseUrl,
+    skipRemoteFetch,
+    initialDesks: initialContactDesks,
+  });
   const [searchParams, setSearchParams] = useSearchParams();
 
   const urlQuery = searchParams.get("q") ?? "";
@@ -318,6 +349,8 @@ export function BrandsDirectoryPage({
         <p className="mt-3 mb-0 text-[17px] text-ink-2">
           Verify your date of birth to browse this 21+ division.
         </p>
+        {/* No desk links here: the gate makes #app inert, so they could not be used. The
+            gate's own links (and the open adult-division doors) lead to the desk directory. */}
       </section>
     );
   }
@@ -344,20 +377,13 @@ export function BrandsDirectoryPage({
             className="card gated-card h-full"
           >
             <div className="grid gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="tag21">21+</span>
-                {brand.is_new_arrival && <span className="chip chip--new">New Arrival</span>}
-              </div>
+              <CardBadges ageGated isNew={brand.is_new_arrival} />
               <h3 className="h3">{brand.name}</h3>
               <p className="label m-0">{brand.category_name}</p>
               {brand.territory_slugs.length > 0 && (
-                <div className="logo-tags">
-                  {brand.territory_slugs.map((t) => (
-                    <span key={t} className="chip">
-                      {TERRITORY_LABELS[t] ?? t}
-                    </span>
-                  ))}
-                </div>
+                <p className="logo-territories m-0">
+                  {brand.territory_slugs.map((t) => TERRITORY_LABELS[t] ?? t).join(" · ")}
+                </p>
               )}
             </div>
             <button
@@ -396,10 +422,7 @@ export function BrandsDirectoryPage({
             </span>
           ) : null}
           {(brand.is_new_arrival || brand.age_gate_21) && (
-            <span className="logo-tags">
-              {brand.is_new_arrival && <span className="chip chip--new">New Arrival</span>}
-              {brand.age_gate_21 && <span className="tag21">21+</span>}
-            </span>
+            <CardBadges ageGated={brand.age_gate_21} isNew={brand.is_new_arrival} />
           )}
         </span>
       </>
@@ -478,98 +501,109 @@ export function BrandsDirectoryPage({
             )}
           </div>
 
-          <div className="tabs-row">
-            <div
-              role="group"
-              aria-label="Filter by division"
-              data-scroll-row
-              className="tabs flex-nowrap"
+          <ChipRow
+            label="Filter by division"
+            className="tabs-chips"
+            activeKey={activeCategory}
+            testId="brands-division-filters"
+          >
+            <button
+              type="button"
+              className="tab"
+              aria-pressed={activeCategory === ""}
+              onClick={() => updateFilters({ category: "" })}
             >
+              All divisions
+            </button>
+            {categories.map((cat) => (
               <button
+                key={cat.slug}
                 type="button"
                 className="tab"
-                aria-pressed={activeCategory === ""}
-                onClick={() => updateFilters({ category: "" })}
+                aria-pressed={activeCategory === cat.slug}
+                onClick={() => updateFilters({ category: cat.slug })}
               >
-                All divisions
+                <span>{cat.name}</span>
+                {cat.regulated_category ? (
+                  <span className="tag21">21+</span>
+                ) : (
+                  <span className="n">{cat.brand_count}</span>
+                )}
               </button>
-              {categories.map((cat) => (
-                <button
-                  key={cat.slug}
-                  type="button"
-                  className="tab"
-                  aria-pressed={activeCategory === cat.slug}
-                  onClick={() => updateFilters({ category: cat.slug })}
-                >
-                  <span>{cat.name}</span>
-                  {cat.regulated_category ? (
-                    <span className="tag21">21+</span>
-                  ) : (
-                    <span className="n">{cat.brand_count}</span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
+            ))}
+          </ChipRow>
 
-          <div className="tabs-row">
-            <div
-              role="group"
-              aria-label="Filter by island territory and new arrivals"
-              data-scroll-row
-              className="tabs flex-nowrap"
+          <ChipRow
+            label="Filter by island territory and new arrivals"
+            className="tabs-chips"
+            activeKey={`${activeTerritory}|${activeMarketId ?? ""}|${onlyNewArrivals}|${changedChip ?? ""}`}
+            testId="brands-island-filters"
+          >
+            <button
+              type="button"
+              className="tab tab--sm"
+              aria-pressed={onlyNewArrivals}
+              data-chip-active={changedChip === "new" ? "true" : undefined}
+              onClick={() => {
+                setChangedChip("new");
+                updateFilters({ newArrivals: !onlyNewArrivals });
+              }}
             >
+              <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />
+              <span>New Arrivals</span>
+            </button>
+            <span className="tab-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="tab tab--sm"
+              aria-pressed={activeTerritory === "" && activeMarketId === null}
+              data-chip-active={changedChip === "all" ? "true" : undefined}
+              onClick={() => {
+                setChangedChip("all");
+                updateFilters({ territory: "", market: "" });
+              }}
+            >
+              All Islands
+            </button>
+            {OCEANIA_HUB_LINKS.map((hub) => (
               <button
+                key={hub.slug}
                 type="button"
                 className="tab tab--sm"
-                aria-pressed={onlyNewArrivals}
-                onClick={() => updateFilters({ newArrivals: !onlyNewArrivals })}
+                aria-pressed={activeTerritory === hub.slug}
+                data-chip-active={changedChip === hub.slug ? "true" : undefined}
+                onClick={() => {
+                  setChangedChip(hub.slug);
+                  updateFilters({ territory: hub.slug });
+                }}
               >
-                <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />
-                <span>New Arrivals</span>
+                {hub.label}
               </button>
-              <span className="tab-sep" aria-hidden="true" />
+            ))}
+            {serviceMarkets.length > 0 ? <span className="tab-sep" aria-hidden="true" /> : null}
+            {serviceMarkets.map((market) => (
               <button
+                key={market.id}
                 type="button"
                 className="tab tab--sm"
-                aria-pressed={activeTerritory === "" && activeMarketId === null}
-                onClick={() => updateFilters({ territory: "", market: "" })}
+                aria-pressed={activeMarketId === market.id}
+                data-chip-active={changedChip === `market-${market.id}` ? "true" : undefined}
+                onClick={() => {
+                  setChangedChip(`market-${market.id}`);
+                  updateFilters({
+                    market: activeMarketId === market.id ? "" : String(market.id),
+                  });
+                }}
               >
-                All Islands
+                {market.name}
               </button>
-              {OCEANIA_HUB_LINKS.map((hub) => (
-                <button
-                  key={hub.slug}
-                  type="button"
-                  className="tab tab--sm"
-                  aria-pressed={activeTerritory === hub.slug}
-                  onClick={() => updateFilters({ territory: hub.slug })}
-                >
-                  {hub.label}
-                </button>
-              ))}
-              {serviceMarkets.length > 0 ? <span className="tab-sep" aria-hidden="true" /> : null}
-              {serviceMarkets.map((market) => (
-                <button
-                  key={market.id}
-                  type="button"
-                  className="tab tab--sm"
-                  aria-pressed={activeMarketId === market.id}
-                  onClick={() =>
-                    updateFilters({
-                      market: activeMarketId === market.id ? "" : String(market.id),
-                    })
-                  }
-                >
-                  {market.name}
-                </button>
-              ))}
-            </div>
-          </div>
+            ))}
+          </ChipRow>
         </div>
       </div>
 
       <div className="wrap grid gap-16 pt-10 pb-[var(--space)]">
+        <DeskDirectoryNotice state={deskState} onRetry={deskState.retry} />
         {brandsLoading || categoriesLoading ? (
           <div
             role="status"
@@ -624,6 +658,11 @@ export function BrandsDirectoryPage({
                     </span>
                   </div>
                   {cat.description ? <p className="b-note mt-3">{cat.description}</p> : null}
+                  <DivisionDesks
+                    desks={deskState.desks}
+                    categorySlugs={[cat.slug]}
+                    testId={`division-desk-${cat.slug}`}
+                  />
                   <ul className="logos" role="list">
                     {inDivision.map(renderBrandCard)}
                   </ul>
@@ -667,6 +706,13 @@ export function BrandsDirectoryPage({
                     </Link>
                   ))}
                 </div>
+                <DivisionDesks
+                  desks={deskState.desks}
+                  categorySlugs={regulatedCategories
+                    .map((cat) => cat.slug)
+                    .filter((slug) => slug !== "tobacco")}
+                  testId="division-desk-adult"
+                />
               </section>
             ) : null}
           </>
@@ -680,6 +726,13 @@ export function BrandsDirectoryPage({
                 {displayedBrands.length} {displayedBrands.length === 1 ? "brand" : "brands"}
               </span>
             </div>
+            {activeCategory && activeCategory !== "tobacco" ? (
+              <DivisionDesks
+                desks={deskState.desks}
+                categorySlugs={[activeCategory]}
+                testId={`division-desk-${activeCategory}`}
+              />
+            ) : null}
 
             {displayedBrands.length === 0 ? (
               <div

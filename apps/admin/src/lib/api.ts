@@ -14,6 +14,11 @@ import type {
   AdminBrandsResponse,
   AdminCommunityInitiative,
   AdminCommunityInitiativeInput,
+  AdminContactDesk,
+  AdminContactDeskInput,
+  AdminContactDesksResponse,
+  AdminLeadershipProfile,
+  AdminLeadershipProfileInput,
   AdminCuratedEvent,
   AdminCuratedEventInput,
   AdminCuratedEventsResponse,
@@ -134,6 +139,24 @@ export interface AdminApiClient {
     payload: AdminHistoryMilestoneInput,
   ) => Promise<{ history_milestone: AdminHistoryMilestone }>;
   deleteHistoryMilestone: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listLeadershipProfiles: () => Promise<{ leadership_profiles: AdminLeadershipProfile[] }>;
+  createLeadershipProfile: (
+    payload: AdminLeadershipProfileInput,
+  ) => Promise<{ leadership_profile: AdminLeadershipProfile }>;
+  updateLeadershipProfile: (
+    id: number,
+    payload: AdminLeadershipProfileInput,
+  ) => Promise<{ leadership_profile: AdminLeadershipProfile }>;
+  deleteLeadershipProfile: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listContactDesks: () => Promise<AdminContactDesksResponse>;
+  createContactDesk: (
+    payload: AdminContactDeskInput,
+  ) => Promise<{ contact_desk: AdminContactDesk }>;
+  updateContactDesk: (
+    id: number,
+    payload: AdminContactDeskInput,
+  ) => Promise<{ contact_desk: AdminContactDesk }>;
+  deleteContactDesk: (id: number) => Promise<{ deleted: boolean; id: number }>;
   listBrands: (options?: { category?: string; q?: string }) => Promise<AdminBrandsResponse>;
   createBrand: (payload: AdminBrandInput) => Promise<{ brand: AdminBrand }>;
   updateBrand: (id: number, payload: AdminBrandInput) => Promise<{ brand: AdminBrand }>;
@@ -455,6 +478,39 @@ export function createAdminApiClient(
       ),
     deleteHistoryMilestone: (id) =>
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/history_milestones/${id}`, {
+        method: "DELETE",
+      }),
+    listLeadershipProfiles: () =>
+      request<{ leadership_profiles: AdminLeadershipProfile[] }>(
+        "/api/v1/admin/leadership_profiles",
+      ),
+    createLeadershipProfile: (payload) =>
+      request<{ leadership_profile: AdminLeadershipProfile }>("/api/v1/admin/leadership_profiles", {
+        method: "POST",
+        body: JSON.stringify({ leadership_profile: payload }),
+      }),
+    updateLeadershipProfile: (id, payload) =>
+      request<{ leadership_profile: AdminLeadershipProfile }>(
+        `/api/v1/admin/leadership_profiles/${id}`,
+        { method: "PATCH", body: JSON.stringify({ leadership_profile: payload }) },
+      ),
+    deleteLeadershipProfile: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/leadership_profiles/${id}`, {
+        method: "DELETE",
+      }),
+    listContactDesks: () => request<AdminContactDesksResponse>("/api/v1/admin/contact_desks"),
+    createContactDesk: (payload) =>
+      request<{ contact_desk: AdminContactDesk }>("/api/v1/admin/contact_desks", {
+        method: "POST",
+        body: JSON.stringify({ contact_desk: payload }),
+      }),
+    updateContactDesk: (id, payload) =>
+      request<{ contact_desk: AdminContactDesk }>(`/api/v1/admin/contact_desks/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ contact_desk: payload }),
+      }),
+    deleteContactDesk: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/contact_desks/${id}`, {
         method: "DELETE",
       }),
     listBrands: (options) => {

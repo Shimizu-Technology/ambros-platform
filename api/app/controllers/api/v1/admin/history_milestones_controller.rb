@@ -4,6 +4,7 @@ module Api
       class HistoryMilestonesController < BaseController
         before_action :require_history_access!
         before_action :set_milestone, only: %i[update destroy]
+        before_action :reject_malformed_facts!, only: %i[create update]
 
         def index
           milestones = HistoryMilestone.admin_ordered
@@ -28,7 +29,8 @@ module Api
                 year_label: milestone.year_label,
                 sort_order: milestone.sort_order,
                 active: milestone.active,
-                media_id: milestone.media_id
+                media_id: milestone.media_id,
+                photo_media_id: milestone.photo_media_id
               },
               request_id: request.request_id
             )
@@ -57,7 +59,8 @@ module Api
                 era_slug: @milestone.era_slug,
                 sort_order: @milestone.sort_order,
                 active: @milestone.active,
-                media_id: @milestone.media_id
+                media_id: @milestone.media_id,
+                photo_media_id: @milestone.photo_media_id
               },
               request_id: request.request_id
             )
@@ -96,6 +99,23 @@ module Api
 
         private
 
+        # `facts` must be a list of strings when sent. Omitting it means "no change" and only an
+        # explicit [] clears it; anything else (including null) is a 422, never a silent wipe.
+        def reject_malformed_facts!
+          source = params[:history_milestone].is_a?(ActionController::Parameters) ? params[:history_milestone] : params
+          return unless source.key?(:facts)
+
+          raw = source[:facts]
+          return if raw.is_a?(Array) && raw.all? { |fact| fact.is_a?(String) }
+
+          render json: {
+            error: "validation_failed",
+            code: "validation_failed",
+            message: "Facts must be a list of short sentences.",
+            details: { facts: [ "must be a list of short sentences" ] }
+          }, status: :unprocessable_content
+        end
+
         def require_history_access!
           return if current_ability.manage_history_milestones?
 
@@ -108,7 +128,7 @@ module Api
         end
 
         def set_milestone
-          @milestone = HistoryMilestone.includes(:media).find(params[:id])
+          @milestone = HistoryMilestone.includes(:media, :photo_media).find(params[:id])
         rescue ActiveRecord::RecordNotFound
           render json: {
             error: "not_found",
@@ -126,9 +146,14 @@ module Api
             :title,
             :body,
             :media_id,
+            :photo_media_id,
             :sort_order,
-            :active
-          )
+            :active,
+            facts: []
+          ).tap do |permitted|
+            # An explicit empty list arrives as nil from JSON params; keep it an empty array.
+            permitted[:facts] = [] if source.key?(:facts) && permitted[:facts].nil?
+          end
         end
 
         def serialize_milestone(milestone)
@@ -141,10 +166,26 @@ module Api
             body: milestone.body,
             media_id: milestone.media_id,
             media: milestone.media&.public_payload(for_open_corporate: true),
+            photo_media_id: milestone.photo_media_id,
+            photo: serialize_admin_photo(milestone.photo_media),
+            facts: milestone.facts,
             sort_order: milestone.sort_order,
             active: milestone.active,
             created_at: milestone.created_at.iso8601,
             updated_at: milestone.updated_at.iso8601
+          }
+        end
+
+        def serialize_admin_photo(photo)
+          return nil if photo.nil?
+
+          {
+            id: photo.id,
+            object_key: photo.object_key,
+            url: photo.resolved_url,
+            alt_text: photo.alt_text,
+            open_page_safe: photo.open_page_safe?,
+            open_page_refusal_reasons: photo.open_page_refusal_reasons
           }
         end
 

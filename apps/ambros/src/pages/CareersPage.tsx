@@ -10,6 +10,7 @@ import {
 } from "../lib/careers";
 import { OCEANIA_HUB_LINKS } from "../lib/oceania";
 import type { PublicSiteSettings } from "../lib/siteSettings";
+import { ChipRow } from "../components/ChipRow";
 
 const BRANCH_FILTER_CHIPS = [
   { slug: "", label: "All Islands" },
@@ -180,12 +181,7 @@ export function CareersPage({
       {/* Island & Division Filter Bars — Single Horizontal Scroll Rows (UI-01, UX-05) */}
       <div className="border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
         <div className="ambros-wrap py-4 space-y-2.5">
-          <div
-            role="group"
-            aria-label="Filter open positions by island"
-            data-scroll-row
-            className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1"
-          >
+          <ChipRow label="Filter open positions by island" activeKey={activeBranch}>
             {BRANCH_FILTER_CHIPS.map((chip) => {
               const selected = activeBranch === chip.slug;
               return (
@@ -204,15 +200,10 @@ export function CareersPage({
                 </button>
               );
             })}
-          </div>
+          </ChipRow>
 
           {availableDepartments.length > 0 && (
-            <div
-              role="group"
-              aria-label="Filter open positions by division"
-              data-scroll-row
-              className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1"
-            >
+            <ChipRow label="Filter open positions by division" activeKey={activeDepartment}>
               <button
                 type="button"
                 aria-pressed={activeDepartment === ""}
@@ -243,7 +234,7 @@ export function CareersPage({
                   </button>
                 );
               })}
-            </div>
+            </ChipRow>
           )}
         </div>
       </div>

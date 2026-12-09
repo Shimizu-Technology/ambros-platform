@@ -10,6 +10,7 @@ import {
   type PublicEventItem,
 } from "../lib/communityEvents";
 import { ArchivalMediaFrame, ImpactPlate } from "../components/ArchivalMediaFrame";
+import { ChipRow } from "../components/ChipRow";
 
 export type EventsFilter = "all" | "community" | "signature" | "21-plus";
 
@@ -176,12 +177,7 @@ export function EventsPage({
       {/* Filter Bar — Single Horizontal Scroll Row (UI-01) */}
       <div className="border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
         <div className="ambros-wrap py-4">
-          <div
-            role="group"
-            aria-label="Filter community and events"
-            data-scroll-row
-            className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1"
-          >
+          <ChipRow label="Filter community and events" activeKey={activeFilter}>
             {FILTER_CHIPS.map((chip) => {
               const selected = activeFilter === chip.id;
               return (
@@ -200,7 +196,7 @@ export function EventsPage({
                 </button>
               );
             })}
-          </div>
+          </ChipRow>
         </div>
       </div>
 

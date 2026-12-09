@@ -1,0 +1,253 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
+import type { AdminContactDesk, AdminContactDesksResponse } from "../types/admin";
+import { ContactDesksView } from "./ContactDesksView";
+import { HistoryMilestonesView } from "./HistoryMilestonesView";
+import { LeadershipView } from "./LeadershipView";
+import { uniqueSlug } from "../lib/slug";
+
+afterEach(cleanup);
+
+describe("uniqueSlug", () => {
+  it("keeps a long duplicate within 80 characters including its suffix", () => {
+    const long = "a".repeat(79);
+    const slug = uniqueSlug(long, [{ slug: long }]);
+    expect(slug.length).toBeLessThanOrEqual(80);
+    expect(slug.endsWith("-2")).toBe(true);
+    expect(uniqueSlug(long, [{ slug: long }, { slug }])).toMatch(/-3$/);
+  });
+});
+
+describe("HistoryMilestonesView photo library", () => {
+  it("shows a photo-load error with a retry that keeps the draft", async () => {
+    const milestone = {
+      id: 1,
+      year_label: "1974",
+      era_slug: "synthetic-stop",
+      stop_location: "Synthetic Hub",
+      title: "Synthetic stop",
+      body: "Synthetic body.",
+      media_id: null,
+      media: null,
+      photo_media_id: null,
+      photo: null,
+      facts: [],
+      sort_order: 10,
+      active: true,
+      created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z",
+    };
+    const photo = {
+      id: 42,
+      object_key: "poc-v1/synthetic/photo.jpg",
+      public_url: null,
+      url: null,
+      alt_text: "Synthetic open-safe photo",
+      license_status: "needs_rights" as const,
+      depicts_alcohol_or_tobacco: false,
+      needs_supplier_clearance: false,
+      shows_minors: false,
+      usage_scope: "open_corporate" as const,
+      serveable_in_current_mode: true,
+      created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z",
+    };
+    let photoCalls = 0;
+    const api = {
+      listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: [milestone] }),
+      listMediaAssets: vi.fn(async (options?: { eligibleFor?: string }) => {
+        if (options?.eligibleFor !== "open_page") return { media_assets: [] };
+        photoCalls += 1;
+        if (photoCalls === 1) throw new Error("offline");
+        return { media_assets: [photo] };
+      }),
+    } as unknown as AdminApiClient;
+
+    render(<HistoryMilestonesView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Synthetic stop" }));
+    const form = screen.getByTestId("inline-edit-milestone-form");
+    const error = within(form).getByTestId("milestone-photo-load-error");
+    expect(error.textContent).toMatch(/draft is kept/);
+
+    const title = within(form).getByPlaceholderText("Concise milestone headline");
+    fireEvent.change(title, { target: { value: "Draft title in progress" } });
+    fireEvent.click(within(error).getByRole("button", { name: "Retry photos" }));
+
+    await waitFor(() =>
+      expect(within(form).queryByTestId("milestone-photo-load-error")).toBeNull(),
+    );
+    expect((title as HTMLInputElement).value).toBe("Draft title in progress");
+    expect(within(form).getByRole("option", { name: /Synthetic open-safe photo/ })).toBeTruthy();
+  });
+});
+
+const DESK: AdminContactDesk = {
+  id: 5,
+  slug: "synthetic-desk",
+  name: "Synthetic Saipan Desk",
+  branch_id: 2,
+  branch: { slug: "saipan-marpac", name: "Synthetic Saipan", territory_code: "MP" },
+  brand_category_slugs: [],
+  age_restricted: false,
+  description: null,
+  hours_text: null,
+  phone: null,
+  whatsapp_e164: null,
+  email: "desk@example.test",
+  uses_main_line: true,
+  main_line_phone: "+1 (670) 000-1974",
+  display_contact_name: null,
+  is_demo_placeholder: true,
+  position: 10,
+  active: true,
+  created_at: "2026-12-09T00:00:00Z",
+  updated_at: "2026-12-09T00:00:00Z",
+};
+
+function deskApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
+  const response: AdminContactDesksResponse = {
+    contact_desks: [DESK],
+    branches: [
+      { id: 2, slug: "saipan-marpac", name: "Synthetic Saipan", phone: "+1 (670) 000-1974" },
+    ],
+    brand_categories: [
+      { slug: "beer", name: "Beer", regulated_category: true },
+      { slug: "non-alcoholic", name: "Non-Alcoholic", regulated_category: false },
+    ],
+    can_manage_all_branches: false,
+  };
+  return {
+    listContactDesks: vi.fn().mockResolvedValue(response),
+    createContactDesk: vi.fn().mockResolvedValue({ contact_desk: { ...DESK, id: 6 } }),
+    updateContactDesk: vi.fn().mockResolvedValue({ contact_desk: DESK }),
+    deleteContactDesk: vi.fn().mockResolvedValue({ deleted: true, id: 5 }),
+    ...overrides,
+  } as unknown as AdminApiClient;
+}
+
+describe("ContactDesksView", () => {
+  it("lists a branch manager's own desks and creates a desk with a branch-qualified slug", async () => {
+    const api = deskApi();
+    render(<ContactDesksView api={api} />);
+    const row = await screen.findByTestId("admin-desk-synthetic-desk");
+    expect(row.textContent).toContain("demo number");
+    expect(row.textContent).toContain("Main line +1 (670) 000-1974");
+    expect(screen.getByText(/manage your own branch's desks/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /New desk/ }));
+    const form = screen.getByTestId("contact-desk-form");
+    fireEvent.change(within(form).getByPlaceholderText(/Paper, Cleaning/), {
+      target: { value: "Paper, Cleaning & Hygiene" },
+    });
+    fireEvent.click(within(form).getByLabelText(/Non-Alcoholic/));
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(api.createContactDesk).toHaveBeenCalled());
+    expect(api.createContactDesk).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Paper, Cleaning & Hygiene",
+        slug: "saipan-marpac-paper-cleaning-hygiene",
+        branch_id: 2,
+        brand_category_slugs: ["non-alcoholic"],
+      }),
+    );
+  });
+
+  it("shows the API's 403 or 422 message in the form", async () => {
+    const api = deskApi({
+      updateContactDesk: vi.fn().mockRejectedValue(
+        new AdminApiError({
+          status: 403,
+          error: "forbidden",
+          code: "branch_scope_forbidden",
+          message: "You can only manage contact desks for your own branch.",
+        }),
+      ),
+    });
+    render(<ContactDesksView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.submit(screen.getByTestId("contact-desk-form"));
+    expect((await screen.findByTestId("contact-desk-form-error")).textContent).toContain(
+      "your own branch",
+    );
+  });
+});
+
+describe("LeadershipView", () => {
+  it("offers only open-safe portraits and surfaces a 422 refusal", async () => {
+    const api = {
+      listLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: [] }),
+      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
+      createLeadershipProfile: vi.fn().mockRejectedValue(
+        new AdminApiError({
+          status: 422,
+          error: "validation_failed",
+          code: "validation_failed",
+          message: "Photo media cannot show minors on a leadership profile (open page)",
+        }),
+      ),
+    } as unknown as AdminApiClient;
+    render(<LeadershipView api={api} />);
+    await waitFor(() =>
+      expect(api.listMediaAssets).toHaveBeenCalledWith({ eligibleFor: "open_page" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Add a leader/ }));
+    const form = screen.getByTestId("leadership-form");
+    const inputs = within(form).getAllByRole("textbox");
+    fireEvent.change(inputs[0]!, { target: { value: "Synthetic Leader" } });
+    fireEvent.change(inputs[1]!, { target: { value: "General Manager" } });
+    fireEvent.submit(form);
+    expect((await screen.findByTestId("leadership-form-error")).textContent).toContain(
+      "cannot show minors",
+    );
+    expect(api.createLeadershipProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: "synthetic-leader", photo_media_id: null }),
+    );
+  });
+
+  it("gives a second leader with the same name a unique slug, and offers a photo retry", async () => {
+    const existing = {
+      id: 1,
+      slug: "synthetic-leader",
+      name: "Synthetic Leader",
+      title: "General Manager",
+      generation_label: null,
+      photo_media_id: null,
+      photo: null,
+      position: 10,
+      active: true,
+      created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z",
+    };
+    const listMediaAssets = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ media_assets: [] });
+    const api = {
+      listLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: [existing] }),
+      listMediaAssets,
+      createLeadershipProfile: vi.fn().mockResolvedValue({ leadership_profile: existing }),
+    } as unknown as AdminApiClient;
+    render(<LeadershipView api={api} />);
+    await screen.findByTestId("admin-leader-synthetic-leader");
+
+    fireEvent.click(screen.getByRole("button", { name: /Add a leader/ }));
+    const error = await screen.findByTestId("leadership-media-error");
+    fireEvent.click(within(error).getByRole("button", { name: "Retry photos" }));
+    await waitFor(() => expect(screen.queryByTestId("leadership-media-error")).toBeNull());
+
+    const form = screen.getByTestId("leadership-form");
+    const inputs = within(form).getAllByRole("textbox");
+    fireEvent.change(inputs[0]!, { target: { value: "Synthetic Leader" } });
+    fireEvent.change(inputs[1]!, { target: { value: "Branch Manager" } });
+    fireEvent.submit(form);
+    await waitFor(() =>
+      expect(api.createLeadershipProfile).toHaveBeenCalledWith(
+        expect.objectContaining({ slug: "synthetic-leader-2" }),
+      ),
+    );
+  });
+});

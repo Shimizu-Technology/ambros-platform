@@ -35,6 +35,9 @@ export interface PublicSiteSettings {
   /** Homepage-owned open-page photos; null when unset or filtered out by the API. */
   brands_door_media?: PublicMediaAsset | null;
   team_media?: PublicMediaAsset | null;
+  /** Short visible captions (the full alt text stays on each <img>). */
+  hero_mosaic_caption?: string | null;
+  team_media_caption?: string | null;
   responsible_drinking_notice: string;
   current_guam_bridge_copy: string;
   terms_markdown: string;

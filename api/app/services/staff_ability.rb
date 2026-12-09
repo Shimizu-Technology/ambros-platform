@@ -76,6 +76,35 @@ class StaffAbility
     super_admin? || marketing?
   end
 
+  # Spec §3 `contact_desks`: marketing and super_admin manage every desk; a branch_manager
+  # manages only the desks of its own branch(es); every other role gets 403.
+  def manage_contact_desks?
+    super_admin? || marketing? || branch_manager?
+  end
+
+  def manage_all_contact_desks?
+    super_admin? || marketing?
+  end
+
+  def manage_contact_desk_branch?(branch_id)
+    return true if manage_all_contact_desks?
+    return false if branch_id.nil?
+
+    managed_branch_ids.include?(branch_id.to_i)
+  end
+
+  # nil = every branch.
+  def contact_desk_branch_ids
+    return nil if manage_all_contact_desks?
+
+    managed_branch_ids
+  end
+
+  # Spec §3 `leadership_profiles`: marketing and super_admin only.
+  def manage_leadership_profiles?
+    super_admin? || marketing?
+  end
+
   def downgrade_age_gate_21?
     super_admin?
   end
@@ -205,6 +234,8 @@ class StaffAbility
     sections << "inquiries" if manage_inquiries?
     sections << "brands" if manage_brands?
     sections << "history" if manage_history_milestones?
+    sections << "leadership" if manage_leadership_profiles?
+    sections << "contact_desks" if manage_contact_desks?
     sections << "events" if manage_events?
     sections << "careers" if super_admin? || hr_manager? || branch_manager?
     sections << "applications" if super_admin? || hr_manager?

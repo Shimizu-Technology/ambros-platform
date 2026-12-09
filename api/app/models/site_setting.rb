@@ -69,6 +69,10 @@ class SiteSetting < ApplicationRecord
             :footer_greeting,
             presence: true
 
+  validates :hero_mosaic_caption, :team_media_caption, length: { maximum: 80 }
+
+  before_validation :normalize_captions
+
   validate :validate_hero_media_compliance
   validate :validate_open_page_media_slots
 
@@ -108,6 +112,11 @@ class SiteSetting < ApplicationRecord
   end
 
   private
+
+  def normalize_captions
+    self.hero_mosaic_caption = hero_mosaic_caption.to_s.strip.presence
+    self.team_media_caption = team_media_caption.to_s.strip.presence
+  end
 
   def validate_open_page_media_slots
     OPEN_PAGE_MEDIA_SLOTS.each do |slot, label|

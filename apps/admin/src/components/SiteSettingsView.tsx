@@ -29,6 +29,8 @@ interface FormState {
   hero_mosaic_tiles: MosaicTileDraft[];
   brands_door_media_id: number | null;
   team_media_id: number | null;
+  hero_mosaic_caption: string;
+  team_media_caption: string;
 }
 
 /** Stable key for "did the ordered mosaic list change?" (ids, order and focal points). */
@@ -58,6 +60,8 @@ function toFormState(settings: AdminSiteSettings): FormState {
     })),
     brands_door_media_id: settings.brands_door_media_id ?? null,
     team_media_id: settings.team_media_id ?? null,
+    hero_mosaic_caption: settings.hero_mosaic_caption ?? "",
+    team_media_caption: settings.team_media_caption ?? "",
   };
 }
 
@@ -163,6 +167,8 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
       hero_mosaic_target_media_id: form.hero_mosaic_target_media_id,
       brands_door_media_id: form.brands_door_media_id,
       team_media_id: form.team_media_id,
+      hero_mosaic_caption: form.hero_mosaic_caption.trim() || null,
+      team_media_caption: form.team_media_caption.trim() || null,
     };
     // Only resend the mosaic when it changed, so editing other settings never fails because a
     // saved photo was flagged later (the public site already hides it at read time).
@@ -380,6 +386,19 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
           },
         ]}
         onSlotChange={(key, id) => updateField(key, id)}
+        captions={[
+          {
+            key: "hero_mosaic_caption",
+            label: "Caption under the hero photo",
+            value: form.hero_mosaic_caption,
+          },
+          {
+            key: "team_media_caption",
+            label: "Caption under the team photo",
+            value: form.team_media_caption,
+          },
+        ]}
+        onCaptionChange={(key, value) => updateField(key, value)}
       />
 
       {/* Compliance & Age Gate Settings */}

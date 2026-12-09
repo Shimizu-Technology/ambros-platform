@@ -9,6 +9,10 @@ export interface PublicHistoryMilestone {
   body: string;
   sort_order: number;
   media: PublicMediaAsset | null;
+  /** Small milestone photo (p1.14): open-safe media only, filtered by the API on every read. */
+  photo?: PublicMediaAsset | null;
+  /** Up to three verified facts (sister-company stops), from the private seed. */
+  facts?: string[];
 }
 
 export type HistoryMilestonesFetchResult =

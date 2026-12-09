@@ -124,7 +124,9 @@ RSpec.describe NetlifyRebuildHookService do
       Branch,
       Brand,
       JobPosting,
-      Announcement
+      Announcement,
+      ContactDesk,
+      LeadershipProfile
     ].each do |model_class|
       expect(model_class.included_modules).to include(TriggersNetlifyRebuild)
     end

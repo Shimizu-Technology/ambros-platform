@@ -20,6 +20,7 @@ import type {
   AdminHistoryMilestoneInput,
   AdminMediaAsset,
   AdminMilestoneMedia,
+  AdminOpenPagePhoto,
 } from "../types/admin";
 
 interface HistoryMilestonesViewProps {
@@ -34,6 +35,8 @@ interface MilestoneFormState {
   body: string;
   sort_order: string;
   media_id: string;
+  photo_media_id: string;
+  facts: string;
   active: boolean;
 }
 
@@ -48,6 +51,8 @@ function emptyFormState(nextSortOrder: number): MilestoneFormState {
     body: "",
     sort_order: String(nextSortOrder),
     media_id: "",
+    photo_media_id: "",
+    facts: "",
     active: true,
   };
 }
@@ -61,6 +66,11 @@ function toFormState(milestone: AdminHistoryMilestone): MilestoneFormState {
     body: milestone.body,
     sort_order: String(milestone.sort_order),
     media_id: milestone.media_id === null ? "" : String(milestone.media_id),
+    photo_media_id:
+      milestone.photo_media_id === null || milestone.photo_media_id === undefined
+        ? ""
+        : String(milestone.photo_media_id),
+    facts: (milestone.facts ?? []).join("\n"),
     active: milestone.active,
   };
 }
@@ -76,6 +86,10 @@ interface MilestoneEditorFormProps {
   mediaAssets: AdminMediaAsset[];
   mediaLoadError: string | null;
   attachedMediaFallback?: AdminMilestoneMedia | null;
+  photoAssets: AdminMediaAsset[];
+  attachedPhoto?: AdminOpenPagePhoto | null;
+  photoLoadError?: string | null;
+  onRetryPhotos?: () => void;
   saving: boolean;
   formError: string | null;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -89,6 +103,10 @@ function MilestoneEditorForm({
   mediaAssets,
   mediaLoadError,
   attachedMediaFallback = null,
+  photoAssets,
+  attachedPhoto = null,
+  photoLoadError = null,
+  onRetryPhotos,
   saving,
   formError,
   onSubmit,
@@ -301,6 +319,69 @@ function MilestoneEditorForm({
           )}
         </div>
 
+        {/* p1.14 small milestone photo: open-safe media only (the API refuses anything else). */}
+        <div className="space-y-2 text-sm sm:col-span-2">
+          <label className="block space-y-1.5">
+            <span className="font-semibold text-neutral-800">
+              Small milestone photo (open-safe only, optional)
+            </span>
+            <select
+              aria-label="Small milestone photo"
+              value={form.photo_media_id}
+              onChange={(e) => setForm((prev) => ({ ...prev, photo_media_id: e.target.value }))}
+              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+            >
+              <option value="">No milestone photo</option>
+              {attachedPhoto && !photoAssets.some((asset) => asset.id === attachedPhoto.id) ? (
+                <option value={String(attachedPhoto.id)}>
+                  {attachedPhoto.alt_text} (attached
+                  {attachedPhoto.open_page_safe ? "" : ", hidden: no longer open-safe"})
+                </option>
+              ) : null}
+              {photoAssets.map((asset) => (
+                <option key={asset.id} value={String(asset.id)}>
+                  {asset.alt_text} ({asset.object_key})
+                </option>
+              ))}
+            </select>
+          </label>
+          {photoLoadError ? (
+            <p
+              className="flex flex-wrap items-center gap-2 text-xs text-amber-800"
+              data-testid="milestone-photo-load-error"
+            >
+              <span>Could not load open-safe photos ({photoLoadError}). Your draft is kept.</span>
+              {onRetryPhotos ? (
+                <button
+                  type="button"
+                  onClick={onRetryPhotos}
+                  className="min-h-9 rounded-lg border border-neutral-300 bg-white px-3 font-semibold text-neutral-800"
+                >
+                  Retry photos
+                </button>
+              ) : null}
+            </p>
+          ) : null}
+          {attachedPhoto && !attachedPhoto.open_page_safe ? (
+            <p className="text-xs text-amber-800" data-testid="milestone-photo-warning">
+              The attached photo is hidden on the public site (
+              {attachedPhoto.open_page_refusal_reasons.join(", ")}).
+            </p>
+          ) : null}
+        </div>
+
+        <label className="space-y-1.5 text-sm sm:col-span-2 lg:col-span-3">
+          <span className="font-semibold text-neutral-800">
+            Verified facts (one per line, up to 3, shown on company stops)
+          </span>
+          <textarea
+            rows={3}
+            value={form.facts}
+            onChange={(e) => setForm((prev) => ({ ...prev, facts: e.target.value }))}
+            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+          />
+        </label>
+
         <label className="flex items-center gap-2.5 pt-2 sm:pt-6 text-sm font-semibold text-neutral-800">
           <input
             type="checkbox"
@@ -352,6 +433,18 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
   const [milestones, setMilestones] = useState<AdminHistoryMilestone[]>([]);
   const [mediaAssets, setMediaAssets] = useState<AdminMediaAsset[]>([]);
   const [mediaLoadError, setMediaLoadError] = useState<string | null>(null);
+  const [photoAssets, setPhotoAssets] = useState<AdminMediaAsset[]>([]);
+  const [photoLoadError, setPhotoLoadError] = useState<string | null>(null);
+
+  const loadPhotos = useCallback(async () => {
+    try {
+      const res = await api.listMediaAssets({ eligibleFor: "open_page" });
+      setPhotoAssets(res.media_assets);
+      setPhotoLoadError(null);
+    } catch (err) {
+      setPhotoLoadError(err instanceof AdminApiError ? err.message : "Photo library unavailable.");
+    }
+  }, [api]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -371,10 +464,18 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
     setLoadError(null);
     setMediaLoadError(null);
 
-    const [milestonesResult, mediaResult] = await Promise.allSettled([
+    const [milestonesResult, mediaResult, photoResult] = await Promise.allSettled([
       api.listHistoryMilestones(),
       api.listMediaAssets({ eligibleFor: "open_corporate" }),
+      api.listMediaAssets({ eligibleFor: "open_page" }),
     ]);
+    if (photoResult.status === "fulfilled") {
+      setPhotoAssets(photoResult.value.media_assets);
+      setPhotoLoadError(null);
+    } else {
+      const err = photoResult.reason;
+      setPhotoLoadError(err instanceof AdminApiError ? err.message : "Photo library unavailable.");
+    }
 
     if (milestonesResult.status === "fulfilled") {
       setMilestones(sortMilestones(milestonesResult.value.history_milestones));
@@ -449,6 +550,18 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
       parsedMediaId = num;
     }
 
+    const facts = form.facts
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (facts.length > 3) {
+      setFormError("Add at most three facts (one per line).");
+      return;
+    }
+    const parsedPhotoId = form.photo_media_id.trim()
+      ? Number.parseInt(form.photo_media_id, 10)
+      : null;
+
     const payload: AdminHistoryMilestoneInput = {
       year_label: form.year_label.trim(),
       era_slug: form.era_slug.trim().toLowerCase(),
@@ -457,6 +570,8 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
       body: form.body.trim(),
       sort_order: parsedOrder,
       media_id: parsedMediaId,
+      photo_media_id: parsedPhotoId,
+      facts,
       active: form.active,
     };
 
@@ -677,6 +792,9 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
           setForm={setForm}
           mediaAssets={mediaAssets}
           mediaLoadError={mediaLoadError}
+          photoAssets={photoAssets}
+          photoLoadError={photoLoadError}
+          onRetryPhotos={() => void loadPhotos()}
           saving={saving}
           formError={formError}
           onSubmit={(e) => void handleSubmit(e)}
@@ -875,6 +993,10 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
                       mediaAssets={mediaAssets}
                       mediaLoadError={mediaLoadError}
                       attachedMediaFallback={milestone.media}
+                      photoAssets={photoAssets}
+                      attachedPhoto={milestone.photo ?? null}
+                      photoLoadError={photoLoadError}
+                      onRetryPhotos={() => void loadPhotos()}
                       saving={saving}
                       formError={formError}
                       onSubmit={(e) => void handleSubmit(e)}

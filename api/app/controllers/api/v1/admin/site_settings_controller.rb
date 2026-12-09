@@ -119,6 +119,8 @@ module Api
             :hero_mosaic_target_media_id,
             :brands_door_media_id,
             :team_media_id,
+            :hero_mosaic_caption,
+            :team_media_caption,
             :responsible_drinking_notice,
             :current_guam_bridge_copy,
             :terms_markdown,
@@ -147,6 +149,8 @@ module Api
             brands_door_media: setting.brands_door_media ? serialize_media_ref(setting.brands_door_media) : nil,
             team_media_id: setting.team_media_id,
             team_media: setting.team_media ? serialize_media_ref(setting.team_media) : nil,
+            hero_mosaic_caption: setting.hero_mosaic_caption,
+            team_media_caption: setting.team_media_caption,
             hero_mosaic_tiles: HeroMosaicTile.ordered.includes(:media_asset).map do |tile|
               {
                 id: tile.id,

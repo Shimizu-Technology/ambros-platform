@@ -18,8 +18,15 @@ import {
 import { applyDocumentOgMeta, resolveNeutral21PlusOgImageUrl } from "../lib/ogMeta";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useAgeGate } from "../lib/useAgeGate";
+import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
+import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
+import { ChipRow } from "../components/ChipRow";
 
-const BRAND_DETAIL_LOCKOUT_LINKS = [{ label: "Return to Brand Portfolio", href: "/brands" }];
+const BRAND_DETAIL_LOCKOUT_LINKS = [
+  { label: "Return to Brand Portfolio", href: "/brands" },
+  // The text-only desk directory is an open page, so it stays reachable from the gate.
+  { label: "Who to contact", href: "/contact#who-to-contact" },
+];
 
 export interface BrandDetailPageProps {
   siteSettings: PublicSiteSettings;
@@ -27,6 +34,7 @@ export interface BrandDetailPageProps {
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialBrandDetail?: PublicBrandDetailResponse | null;
+  initialContactDesks?: PublicContactDesk[];
 }
 
 export function BrandDetailPage({
@@ -35,7 +43,14 @@ export function BrandDetailPage({
   apiBaseUrl,
   skipRemoteFetch = false,
   initialBrandDetail,
+  initialContactDesks,
 }: BrandDetailPageProps) {
+  // The division's desk stands in for a per-flavor catalog (spec Out of Scope): who to call.
+  const deskState = useContactDesks({
+    apiBaseUrl,
+    skipRemoteFetch,
+    initialDesks: initialContactDesks,
+  });
   const params = useParams<{ slug?: string; slugOrCategory?: string }>();
   const slug = (slugOverride ?? params.slug ?? params.slugOrCategory ?? "").trim().toLowerCase();
 
@@ -237,17 +252,17 @@ export function BrandDetailPage({
               <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                 Distribution Territories
               </h2>
-              <div className="flex flex-wrap gap-2">
+              <ChipRow label="Distribution territories" testId="tobacco-territories">
                 {territories.map((t) => (
                   <Link
                     key={t.slug}
                     to={`/oceania/${t.slug}`}
-                    className="rounded-[10px] border border-line bg-paper-2 px-3 py-1.5 text-[14px] font-semibold text-ink no-underline hover:border-ink"
+                    className="rounded-[10px] border border-line bg-paper-2 px-3 text-[14px] font-semibold text-ink no-underline hover:border-ink"
                   >
                     {t.name}
                   </Link>
                 ))}
-              </div>
+              </ChipRow>
             </div>
           )}
         </div>
@@ -269,7 +284,7 @@ export function BrandDetailPage({
             <span>All Brand Divisions</span>
           </Link>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <ChipRow label="About this brand" inset="var(--gutter)" className="chip-row--tags">
             <Link
               to={`/brands/${brand.category_slug}`}
               className="ambros-display rounded-[2px] bg-mat px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink no-underline hover:bg-paper-2"
@@ -292,7 +307,7 @@ export function BrandDetailPage({
                 <span>New Arrival</span>
               </span>
             )}
-          </div>
+          </ChipRow>
 
           <h1 className="ambros-display m-0 text-[clamp(2.3rem,5.6vw,4.5rem)] font-bold uppercase leading-[0.94] text-ink">
             {brand.name}.
@@ -347,6 +362,17 @@ export function BrandDetailPage({
           </div>
 
           <aside className="space-y-5">
+            {brand.category_slug !== "tobacco" ? (
+              <>
+                <DeskDirectoryNotice state={deskState} onRetry={deskState.retry} />
+                <DivisionDesks
+                  desks={deskState.desks}
+                  categorySlugs={[brand.category_slug]}
+                  testId="brand-detail-desk"
+                  headingLevel="h3"
+                />
+              </>
+            ) : null}
             <div className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-5">
               <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-ink">
                 Oceania Availability
@@ -358,7 +384,7 @@ export function BrandDetailPage({
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Island Hubs</span>
                   </p>
-                  <div className="flex flex-wrap gap-2">
+                  <ChipRow label="Island hubs" inset="24px" testId="brand-availability-hubs">
                     {territories.map((t) => (
                       <Link
                         key={t.slug}
@@ -368,7 +394,7 @@ export function BrandDetailPage({
                         {t.name}
                       </Link>
                     ))}
-                  </div>
+                  </ChipRow>
                 </div>
               ) : (
                 <p className="m-0 text-[14.5px] text-ink-2">
@@ -382,7 +408,7 @@ export function BrandDetailPage({
                     <Globe className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Export Markets</span>
                   </p>
-                  <div className="flex flex-wrap gap-2">
+                  <ChipRow label="Export markets" inset="24px" testId="brand-availability-markets">
                     {serviceMarkets.map((m) => (
                       <span
                         key={m.id}
@@ -391,7 +417,7 @@ export function BrandDetailPage({
                         {m.name}
                       </span>
                     ))}
-                  </div>
+                  </ChipRow>
                 </div>
               )}
 

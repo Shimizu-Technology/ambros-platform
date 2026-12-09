@@ -96,7 +96,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     expect(branchSelect.value).toBe("saipan-marpac");
 
     // Mobile horizontal scroll row (UI-01)
-    const scrollRow = screen.getByRole("tablist", { name: "Inquiry doors" });
+    const scrollRow = screen.getByRole("group", { name: "Inquiry doors" });
     expect(scrollRow.getAttribute("data-scroll-row")).toBe("true");
     expect(scrollRow.className).toContain("flex-nowrap");
 

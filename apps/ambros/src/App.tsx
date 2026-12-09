@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ScrollManager } from "./components/ScrollManager";
 import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { AmbrosLayout } from "./components/AmbrosLayout";
 import {
@@ -154,6 +155,12 @@ export function AmbrosAppRoutes({
 }: AmbrosAppRoutesProps) {
   const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(initialSettings);
 
+  // Signals that React has mounted and run its effects (the age gate opens from an effect),
+  // so tests and audits can tell the hydrated app from the prerendered HTML.
+  useEffect(() => {
+    document.documentElement.dataset.appReady = "true";
+  }, []);
+
   useEffect(() => {
     if (skipRemoteFetch) return;
     const controller = new AbortController();
@@ -179,6 +186,8 @@ export function AmbrosAppRoutes({
       skipRemoteFetch={skipRemoteFetch}
       initialAnnouncements={initialAnnouncements}
     >
+      {/* One app-wide scroll policy: new pages start at the top, Back restores, #hash scrolls. */}
+      <ScrollManager />
       <Routes>
         <Route
           path="/"

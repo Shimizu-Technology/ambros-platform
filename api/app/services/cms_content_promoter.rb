@@ -11,7 +11,9 @@ class CmsContentPromoter
   # Strict allowlist of evergreen CMS tables eligible for preview -> production promotion.
   # Campaign tables (announcements, curated_events) and ALL PII/staff/transactional/operational tables
   # (staff_users, staff_role_assignments, job_applications, job_application_documents, pending_uploads,
-  # inquiries, audit_logs, platform_runtime_markers) are strictly excluded.
+  # inquiries, audit_logs, platform_runtime_markers) are strictly excluded. contact_desks (POC demo
+  # numbers) and leadership_profiles (every name and photo needs Ambros's okay first) are also left
+  # out: production gets them from Ambros directly, through admin.
   EVERGREEN_TABLES = %w[
     media_assets
     branches
@@ -227,6 +229,14 @@ class CmsContentPromoter
           record_key: milestone.era_slug,
           field: "media_id"
         ),
+        # The small milestone photo follows the production open-page rule, like the crests.
+        "photo_media_object_key" => resolve_open_page_media_key.call(
+          milestone.photo_media,
+          table: "history_milestones",
+          record_key: milestone.era_slug,
+          field: "photo_media_id"
+        ),
+        "facts" => milestone.facts,
         "sort_order" => milestone.sort_order,
         "active" => milestone.active?
       }
@@ -315,6 +325,8 @@ class CmsContentPromoter
           "privacy_markdown" => site_setting.privacy_markdown,
           "applicant_privacy_notice" => site_setting.applicant_privacy_notice,
           "footer_greeting" => site_setting.footer_greeting,
+          "hero_mosaic_caption" => site_setting.hero_mosaic_caption,
+          "team_media_caption" => site_setting.team_media_caption,
           # Homepage-owned open-page slots and mosaic tiles: only photos that pass the
           # production open-page rule travel; anything else is exported as null / dropped and
           # recorded in flagged_unpromoted_media, never silently promoted.

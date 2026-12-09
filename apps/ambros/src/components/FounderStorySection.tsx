@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PublicMediaAsset } from "../lib/siteSettings";
 import { Reveal } from "./Reveal";
 
@@ -26,6 +27,8 @@ interface FounderStorySectionProps {
   /** Kept for compatibility: the generations row is always shown in v4. */
   showKeyFigures?: boolean;
   headingLevel?: "h2" | "h3";
+  /** Rendered after the generations row (the p1.14 "Leadership today" row). */
+  children?: ReactNode;
 }
 
 /**
@@ -36,6 +39,7 @@ export function FounderStorySection({
   founderMedia = null,
   familyMedia = null,
   headingLevel = "h2",
+  children,
 }: FounderStorySectionProps) {
   const HeadingTag = headingLevel;
   const ItemHeadingTag = headingLevel === "h2" ? "h3" : "h4";
@@ -122,6 +126,7 @@ export function FounderStorySection({
             </li>
           ))}
         </Reveal>
+        {children}
       </div>
     </section>
   );
