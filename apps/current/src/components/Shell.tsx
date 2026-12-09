@@ -1,0 +1,184 @@
+import { useEffect, useState } from "react";
+import { Link, NavLink, useLocation } from "react-router-dom";
+import { mediaUrl, RESPONSIBILITY_URL } from "../lib/config";
+import { useAppState } from "../state/AppState";
+import { useSheet } from "./Sheet";
+import { JoinFlow } from "../flows/JoinFlow";
+import { TabIconDrop, TabIconEvents, TabIconRewards, TabIconScan } from "./Icons";
+
+export const TABS = [
+  { to: "/", label: "Drop", icon: TabIconDrop },
+  { to: "/events", label: "Events", icon: TabIconEvents },
+  { to: "/scan", label: "Scan", icon: TabIconScan },
+  { to: "/rewards", label: "Rewards", icon: TabIconRewards },
+] as const;
+
+/** Which tab a path belongs to: Shop all sits under Rewards, /s/:code under Scan. */
+export function tabFor(pathname: string): string | null {
+  if (pathname === "/") return "/";
+  if (pathname.startsWith("/events")) return "/events";
+  if (pathname.startsWith("/scan") || pathname.startsWith("/s/")) return "/scan";
+  if (pathname.startsWith("/rewards")) return "/rewards";
+  return null;
+}
+
+export function useOpenJoin() {
+  const sheet = useSheet();
+  return (pending?: Parameters<typeof JoinFlow>[0]["pending"]) =>
+    sheet.open(<JoinFlow pending={pending ?? null} />, "Join Rewards");
+}
+
+function HeaderRight() {
+  const { isMember, points } = useAppState();
+  const openJoin = useOpenJoin();
+  if (isMember) {
+    return (
+      <Link className="ptschip" to="/rewards" aria-label={`${points} points, open Rewards`}>
+        <b className="num">{points}</b> pts
+      </Link>
+    );
+  }
+  return (
+    <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
+      Join
+    </button>
+  );
+}
+
+export function Header() {
+  const { pathname } = useLocation();
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 24);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [pathname]);
+  const current = tabFor(pathname);
+  const overHero = pathname === "/" && !scrolled;
+
+  return (
+    <header
+      className={`top${overHero ? " over" : ""}${scrolled ? " scrolled" : ""}`}
+      data-testid="site-header"
+    >
+      <div className="in">
+        <Link className="brand" to="/" aria-label="Current Guam, Drop">
+          <img
+            className="logo logo-b"
+            src={mediaUrl("brand/current-logo-blk.png")}
+            alt="Current Guam"
+            width={350}
+            height={149}
+          />
+          <img
+            className="logo logo-w"
+            src={mediaUrl("brand/current-logo-wht.png")}
+            alt=""
+            width={350}
+            height={149}
+          />
+        </Link>
+        <nav className="dnav" aria-label="Main">
+          {TABS.map((t) => (
+            <NavLink
+              key={t.to}
+              to={t.to}
+              aria-current={current === t.to ? "page" : undefined}
+              end={t.to === "/"}
+            >
+              {t.label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="hd-r">
+          <HeaderRight />
+        </div>
+      </div>
+    </header>
+  );
+}
+
+export function TabBar() {
+  const { pathname } = useLocation();
+  const current = tabFor(pathname);
+  return (
+    <nav className="tabbar" aria-label="Tabs">
+      <div className="in">
+        {TABS.map(({ to, label, icon: Icon }) => (
+          <Link
+            key={to}
+            to={to}
+            className={`tab${to === "/scan" ? " tab-scan" : ""}`}
+            aria-current={current === to ? "page" : undefined}
+            data-testid={`tab-${label.toLowerCase()}`}
+          >
+            {to === "/scan" ? (
+              <span className="ti">
+                <Icon />
+              </span>
+            ) : (
+              <Icon />
+            )}
+            {label}
+          </Link>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+/** Demo-only controls. In-flow in the footer so they never cover a control. */
+function DemoSwitch() {
+  const { session, setDemoMember } = useAppState();
+  if (session.status === "member" && session.kind === "live") return null;
+  const on = session.status === "member";
+  return (
+    <button
+      type="button"
+      className="viewas"
+      role="switch"
+      aria-checked={on}
+      onClick={() => setDemoMember(!on)}
+      data-testid="demo-member-switch"
+    >
+      <span className="k2">Demo</span> Member view <span className="sw" aria-hidden="true" />
+    </button>
+  );
+}
+
+function SignOutLine() {
+  const { session, signOut } = useAppState();
+  if (session.status !== "member" || session.kind !== "live") return null;
+  return (
+    <p className="foot-acct">
+      Signed in as {session.account.phone_masked ?? "a Rewards member"} ·{" "}
+      <button type="button" className="linkbtn" onClick={() => void signOut()}>
+        Sign out
+      </button>
+    </p>
+  );
+}
+
+export function Footer() {
+  const { demoData } = useAppState();
+  return (
+    <footer className="foot" data-testid="site-footer">
+      <p>
+        <b>21+ · Enjoy responsibly.</b> Rewards are for Guam residents 21 and older.{" "}
+        <a href={RESPONSIBILITY_URL} target="_blank" rel="noopener noreferrer">
+          responsibility.org
+        </a>{" "}
+        · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link>
+      </p>
+      <SignOutLine />
+      {demoData ? (
+        <p className="foot-demo" data-testid="demo-data-label">
+          Preview by Shimizu Technology for Ambros Inc. Events, drops, scans and the shop show demo
+          data.
+        </p>
+      ) : null}
+      {__PLATFORM_MODE__ !== "production" ? <DemoSwitch /> : null}
+    </footer>
+  );
+}

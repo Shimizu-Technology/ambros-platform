@@ -1,0 +1,435 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+// p2.01: Current Guam "Drop" shell. Hermetic: the build's API and media hosts are `.invalid`, and
+// every Rewards API call is stubbed here. No real phone numbers or birth dates of real people.
+
+const API = "**/api/v1/rewards/**";
+const ROUTES = ["/", "/events", "/scan", "/rewards", "/rewards/shop/hats", "/terms", "/privacy"];
+
+async function blockMedia(page: Page) {
+  await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
+}
+
+/** The sheet has finished sliding in (phone: translateY(0); desktop side sheet: none). */
+async function sheetSettled(page: Page) {
+  const sheet = page.getByTestId("sheet");
+  await expect(sheet).toHaveClass(/open/);
+  await expect
+    .poll(() => sheet.evaluate((el) => getComputedStyle(el).transform))
+    .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
+}
+
+/** Fills Join only once the sheet is still, so no keystroke lands mid-animation. */
+async function fillJoin(page: Page, dob: [string, string, string]) {
+  await sheetSettled(page);
+  await page.getByLabel("Mobile number").fill("6710000000");
+  await page.getByLabel("Month, 2 digits").fill(dob[0]);
+  await page.getByLabel("Day, 2 digits").fill(dob[1]);
+  await page.getByLabel("Year, 4 digits").fill(dob[2]);
+  await page.getByText("I’m 21 or older and live in Guam.").click();
+}
+
+/**
+ * Turnstile is on in the e2e build (Cloudflare's public always-pass test site key), as on the
+ * preview site. This stub stands in for the Cloudflare script: each render gets a new widget id
+ * and passes a fresh token (tok-1, tok-2, ...) a moment later. No network.
+ */
+async function stubTurnstile(page: Page) {
+  await page.addInitScript(() => {
+    const log = { renders: 0, removed: [] as string[] };
+    (window as unknown as { __ts: typeof log }).__ts = log;
+    (window as unknown as { turnstile: unknown }).turnstile = {
+      render(_el: HTMLElement, opts: { callback: (t: string) => void }) {
+        log.renders += 1;
+        const n = log.renders;
+        setTimeout(() => opts.callback(`tok-${n}`), 50);
+        return `w${n}`;
+      },
+      reset() {},
+      remove(id: string) {
+        log.removed.push(id);
+      },
+    };
+  });
+}
+
+test.beforeEach(async ({ page }) => {
+  await stubTurnstile(page);
+  await blockMedia(page);
+  // Catch-all: any API call a test doesn't stub fails fast instead of waiting on DNS. Routes added
+  // later in a test take precedence over this one.
+  await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+});
+
+test.describe("open browsing, no age gate", () => {
+  for (const path of ROUTES) {
+    test(`${path} shows content with no gate, overlay or inert`, async ({ page }) => {
+      await page.goto(path);
+      await expect(page.locator("main")).toBeVisible();
+      await expect(page.locator("#age-gate")).toHaveCount(0);
+      await expect(page.locator("[inert]")).toHaveCount(0);
+      await expect(page.locator("[data-ag-reset]")).toHaveCount(0);
+      expect(await page.textContent("body")).not.toMatch(
+        /Verify age|Reset age gate|Enter your birth date to continue/i,
+      );
+      const cookies = await page.context().cookies();
+      expect(cookies.map((c) => c.name)).not.toContain("cg_age");
+    });
+  }
+
+  test("alcohol events carry the 21+ event marker", async ({ page }) => {
+    await page.goto("/events?when=week");
+    await page.getByTestId("event-row-friday-out").click();
+    const sheet = page.getByTestId("sheet");
+    await expect(sheet.getByText("21+ event. Bring a valid photo ID.")).toBeVisible();
+  });
+});
+
+test.describe("shell at phone and desktop widths", () => {
+  for (const width of [375, 390, 1280]) {
+    test(`no sideways scroll at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      for (const path of ROUTES) {
+        await page.goto(path);
+        await page.waitForLoadState("networkidle");
+        const [scrollW, innerW] = await page.evaluate(() => [
+          document.documentElement.scrollWidth,
+          window.innerWidth,
+        ]);
+        expect(scrollW, `${path} at ${width}px`).toBeLessThanOrEqual(innerW);
+      }
+    });
+  }
+
+  test("bottom tabs switch screens with 44px targets on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    for (const [label, path] of [
+      ["events", "/events"],
+      ["scan", "/scan"],
+      ["rewards", "/rewards"],
+      ["drop", "/"],
+    ] as const) {
+      const tab = page.getByTestId(`tab-${label}`);
+      const box = await tab.boundingBox();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      await tab.click();
+      await expect(page).toHaveURL(new RegExp(`${path === "/" ? "/$" : path}`));
+      await expect(tab).toHaveAttribute("aria-current", "page");
+    }
+  });
+
+  test("desktop shows the top nav and hides the tab bar", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/");
+    await expect(page.locator(".tabbar")).toBeHidden();
+    await page.locator(".dnav").getByRole("link", { name: "Rewards" }).click();
+    await expect(page).toHaveURL(/\/rewards$/);
+    await expect(page.getByRole("heading", { name: "The ladder" })).toBeVisible();
+  });
+
+  test("event chips are one scroll row that never wraps", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/events");
+    const row = page.getByTestId("events-chips");
+    await expect(row).toHaveCSS("flex-wrap", "nowrap");
+    await expect(row).toHaveCSS("overflow-x", "auto");
+    const chips = row.locator(".chip");
+    const tops = await chips.evaluateAll((els) =>
+      els.map((el) => Math.round(el.getBoundingClientRect().top)),
+    );
+    expect(new Set(tops).size).toBe(1);
+    for (const h of await chips.evaluateAll((els) =>
+      els.map((el) => el.getBoundingClientRect().height),
+    )) {
+      expect(h).toBeGreaterThanOrEqual(44);
+    }
+    await row.getByRole("button", { name: "All week" }).click();
+    await expect(row.getByRole("button", { name: "All week" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page).toHaveURL(/when=week/);
+  });
+
+  test("shop categories scroll in one row on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/rewards/shop/new");
+    const row = page.getByTestId("shop-chips");
+    const tops = await row
+      .locator(".chip")
+      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(1);
+    expect(await row.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  });
+});
+
+test.describe("sheets", () => {
+  test("open, then close by Escape, the close button and a swipe down", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/events?when=week");
+    const sheet = page.getByTestId("sheet");
+    const row = page.getByTestId("event-row-golf");
+
+    await row.click();
+    await expect(sheet).toHaveClass(/open/);
+    await expect(sheet.getByRole("link", { name: /Register on HafaGolf/ })).toHaveAttribute(
+      "href",
+      "https://golf.shimizu-technology.com",
+    );
+    await page.keyboard.press("Escape");
+    await expect(sheet).not.toHaveClass(/open/);
+
+    await row.click();
+    await expect(sheet).toHaveClass(/open/);
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).not.toHaveClass(/open/);
+
+    await row.click();
+    await expect(sheet).toHaveClass(/open/);
+    // Let the slide-up finish so the grab bar is where the finger lands.
+    await expect(sheet).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
+    const grab = await page.getByTestId("sheet-grab").boundingBox();
+    await page.mouse.move(grab!.x + grab!.width / 2, grab!.y + grab!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grab!.x + grab!.width / 2, grab!.y + 260, { steps: 4 });
+    await page.mouse.up();
+    await expect(sheet).not.toHaveClass(/open/);
+  });
+});
+
+test.describe("Join (live API, stubbed)", () => {
+  test("an impossible date is caught before anything is sent", async ({ page }) => {
+    let calls = 0;
+    await page.route(API, (route) => {
+      calls += 1;
+      return route.abort();
+    });
+    await page.goto("/rewards");
+    await page
+      .getByTestId("rewards-pitch")
+      .getByRole("button", { name: "Join, it’s free" })
+      .click();
+    await fillJoin(page, ["02", "30", "1995"]);
+    await page.getByRole("button", { name: "Text me a code" }).click();
+    await expect(page.getByTestId("join-error")).toHaveText(
+      "That date doesn’t exist. Check the month and day.",
+    );
+    expect(calls).toBe(0);
+  });
+
+  test("under 21 gets a calm message and no code step", async ({ page }) => {
+    let body: Record<string, unknown> | null = null;
+    await page.route("**/api/v1/rewards/signup", async (route: Route) => {
+      body = route.request().postDataJSON();
+      await route.fulfill({
+        status: 422,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "age_requirement_not_met", code: "under_21", message: "x" }),
+      });
+    });
+    await page.goto("/");
+    await page.getByTestId("points-strip").getByRole("button", { name: "Join Rewards" }).click();
+    await fillJoin(page, ["06", "15", "2010"]);
+    await page.getByRole("button", { name: "Text me a code" }).click();
+    await expect(page.getByTestId("join-under-21")).toBeVisible();
+    await expect(page.getByText("Come see us when you hit the big 2‑1.")).toBeVisible();
+    await expect(page.getByText("We didn’t save your birth date.")).toBeVisible();
+    await expect(page.getByTestId("join-otp")).toHaveCount(0);
+    expect(body).toMatchObject({ birth_date: "2010-06-15", phone: "+16710000000" });
+    // Nothing about the birth date is kept in browser storage.
+    const stored = await page.evaluate(
+      () => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }),
+    );
+    expect(stored).not.toContain("2010");
+  });
+
+  test("21+ joins with the sandbox preview code banner", async ({ page }) => {
+    await page.route("**/api/v1/rewards/signup", (route) =>
+      route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "otp_sent",
+          message: "sent",
+          preview_mode: true,
+          expires_in_seconds: 600,
+          sandbox_otp: "246810",
+        }),
+      }),
+    );
+    await page.route("**/api/v1/rewards/otp/verify", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          session: {
+            token_type: "Bearer",
+            access_token: "synthetic-access",
+            access_token_expires_at: "2099-01-01T00:00:00Z",
+            expires_in: 900,
+            refresh_token: "cgr_synthetic",
+            refresh_token_expires_at: "2099-01-01T00:00:00Z",
+          },
+          consumer: {
+            public_reference: "cg_synthetic",
+            status: "active",
+            phone_masked: "•••-•••-0000",
+            age_verified: true,
+            sms_marketing_opt_in: false,
+          },
+          age_verified: true,
+        }),
+      }),
+    );
+    await page.goto("/rewards");
+    await page
+      .getByTestId("rewards-pitch")
+      .getByRole("button", { name: "Join, it’s free" })
+      .click();
+    await fillJoin(page, ["01", "15", "1990"]);
+    await page.getByRole("button", { name: "Text me a code" }).click();
+    const banner = page.getByTestId("sandbox-otp-banner");
+    await expect(banner).toContainText("246810");
+    await banner.getByRole("button", { name: "Fill it in" }).click();
+    await page.getByRole("button", { name: "Verify" }).click();
+    await expect(page.getByTestId("join-done")).toBeVisible();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByTestId("rewards-points")).toBeVisible();
+  });
+});
+
+test.describe("drop states and the scan moment", () => {
+  test("before: countdown and Notify me sends a visitor to Join", async ({ page }) => {
+    await page.goto("/?drop=before");
+    await expect(page.getByTestId("drop-countdown")).toBeVisible();
+    await page.getByTestId("notify-me").click();
+    await expect(page.getByTestId("join-form")).toBeVisible();
+  });
+
+  test("live: N of M left and Redeem; over: falls back to the latest promotion", async ({
+    page,
+  }) => {
+    await page.goto("/?drop=live");
+    await expect(page.getByTestId("drop-left")).toHaveText("42 of 60 left");
+    await expect(page.getByRole("button", { name: "Redeem · 100 pts" })).toBeVisible();
+    const seg = page.getByTestId("demo-drop-state");
+    await seg.getByRole("button", { name: "Over" }).click();
+    await expect(page.getByTestId("drop-hero")).toHaveAttribute("data-phase", "over");
+    await expect(page.getByTestId("drop-over")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Super Bowl LXI Flyaway");
+  });
+
+  test("scan count-up shows its end state at once under reduced motion", async ({ browser }) => {
+    const context = await browser.newContext({
+      reducedMotion: "reduce",
+      viewport: { width: 390, height: 844 },
+    });
+    try {
+      const page = await context.newPage();
+      // A fresh context skips beforeEach's routes, so block media and the API here too.
+      await blockMedia(page);
+      await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+      await page.goto("/scan?as=member");
+      await page.getByTestId("scan-shutter").click();
+      await expect(page.getByTestId("scan-result")).toBeVisible();
+      await expect(page.getByTestId("scan-plus")).toHaveText("+10");
+      await expect(page.getByTestId("scan-balance")).toHaveText("95");
+      await expect(page.getByTestId("scan-say")).toHaveClass(/\bin\b/);
+      await expect(page.getByTestId("scan-say")).toContainText("5 away from the drop");
+      await expect(page.getByTestId("scan-bar")).toHaveAttribute("style", /scaleX\(0\.95\)/);
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+test.describe("printed QR landing (PR #54 contract) and CSP", () => {
+  const CODE = "7K2M9QXR4HTW3N8DPZ6V1BC5JE0A";
+
+  test("/scan#code= is stripped from the URL at once and a visitor is asked to join", async ({
+    page,
+  }) => {
+    await page.goto(`/scan#code=${CODE}`);
+    await expect(page.getByTestId("join-form")).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/scan");
+    expect(new URL(page.url()).hash).toBe("");
+    expect(page.url()).not.toContain(CODE);
+    await expect(page.locator('meta[name="referrer"][content="no-referrer"]')).toHaveCount(1);
+  });
+
+  test("an in-app /s/:code lands on /scan with no code in the URL", async ({ page }) => {
+    await page.goto(`/s/${CODE}`);
+    await expect(page.getByTestId("join-form")).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/scan");
+    expect(page.url()).not.toContain(CODE);
+  });
+
+  test("a demo member's typed 28-character code earns points", async ({ page }) => {
+    await page.goto("/scan?as=member");
+    await page.getByRole("button", { name: "Type the code instead" }).click();
+    await sheetSettled(page);
+    await page.getByLabel("12-pack code").fill("7K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A");
+    await page.getByRole("button", { name: "Add my points" }).click();
+    await expect(page.getByTestId("scan-result")).toBeVisible();
+  });
+
+  test("the app is served under a CSP with no inline-script keyword", async ({ page }) => {
+    const response = await page.goto("/");
+    const csp = response?.headers()["content-security-policy"] ?? "";
+    expect(csp).toMatch(/script-src 'self' https:\/\/challenges\.cloudflare\.com/);
+    expect(csp).not.toContain("'unsafe-eval'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    await expect(page.getByTestId("drop-hero")).toBeVisible();
+  });
+});
+
+test.describe("Turnstile across Join, Sign in and the code step", () => {
+  test("each phone step gets a fresh widget and token; a spent token is never resent", async ({
+    page,
+  }) => {
+    const sentTokens: unknown[] = [];
+    await page.route("**/api/v1/rewards/otp", async (route) => {
+      sentTokens.push(route.request().postDataJSON()?.turnstile_token);
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "otp_sent",
+          message: "sent",
+          preview_mode: true,
+          expires_in_seconds: 600,
+        }),
+      });
+    });
+    const renders = () =>
+      page.evaluate(() => (window as unknown as { __ts: { renders: number } }).__ts.renders);
+
+    await page.goto("/rewards");
+    await page
+      .getByTestId("rewards-pitch")
+      .getByRole("button", { name: "Join, it’s free" })
+      .click();
+    await sheetSettled(page);
+    await expect.poll(renders).toBe(1);
+
+    await page.getByRole("button", { name: "Already a member? Sign in" }).click();
+    await expect.poll(renders).toBe(2);
+    await page.getByLabel("Mobile number").fill("6710000000");
+    const send = page.getByTestId("join-signin").getByRole("button", { name: "Text me a code" });
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(page.getByTestId("join-otp")).toBeVisible();
+
+    await page.getByRole("button", { name: "Send a new code" }).click();
+    await expect(page.getByTestId("join-signin")).toBeVisible();
+    await expect.poll(renders).toBe(3);
+    await page.getByLabel("Mobile number").fill("6710000000");
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(page.getByTestId("join-otp")).toBeVisible();
+
+    expect(sentTokens).toEqual(["tok-2", "tok-3"]);
+  });
+});

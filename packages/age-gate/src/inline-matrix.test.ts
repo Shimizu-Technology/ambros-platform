@@ -1,6 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { JSDOM } from "jsdom";
 import {
@@ -14,9 +11,6 @@ import {
   renderAgeGateMarkup,
   type AgeGateConfig,
 } from "./index.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(__dirname, "../../..");
 
 interface FixedDate {
   year: number;
@@ -343,46 +337,6 @@ describe("Inline body bootstrap script — full Test #5 boundary matrix & parity
 
     dom.window.close();
   });
-
-  it("S1: when apps/current/dist/index.html is built, loads actual built HTML in jsdom with zero React bundle and passes submit", () => {
-    const builtHtmlPath = path.join(repoRoot, "apps/current/dist/index.html");
-    if (!fs.existsSync(builtHtmlPath)) {
-      return;
-    }
-
-    const builtHtml = fs.readFileSync(builtHtmlPath, "utf8");
-    const dom = new JSDOM(builtHtml, {
-      url: "https://current.shimizu-technology.com/",
-      runScripts: "dangerously",
-      beforeParse(win) {
-        win.matchMedia = vi.fn().mockImplementation((query: string) => ({
-          matches: query.includes("reduce"),
-          media: query,
-          onchange: null,
-          addListener: vi.fn(),
-          removeListener: vi.fn(),
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-          dispatchEvent: vi.fn(),
-        }));
-      },
-    });
-
-    const { document, window } = dom.window;
-    expect(document.getElementById("age-gate")?.dataset.agAttached).toBe("true");
-    expect(document.getElementById("app")?.hasAttribute("inert")).toBe(true);
-    expect(document.activeElement?.id).toBe("ag-month");
-
-    (document.getElementById("ag-month") as HTMLInputElement).value = "01";
-    (document.getElementById("ag-day") as HTMLInputElement).value = "15";
-    (document.getElementById("ag-year") as HTMLInputElement).value = "1980";
-    document
-      .getElementById("ag-form")!
-      .dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
-
-    expect(document.cookie).toContain("cg_age=v1.ok");
-    expect(document.documentElement.dataset.age).toBe("ok");
-    expect(document.getElementById("app")?.hasAttribute("inert")).toBe(false);
-    dom.window.close();
-  });
+  // The built-HTML smoke test against apps/current was removed in p2.01: Current Guam no longer
+  // ships this gate (spec v9 §4.0b). `pnpm check:age-gate` now asserts its build has no gate.
 });

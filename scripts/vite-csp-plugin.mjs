@@ -68,7 +68,11 @@ export function collectInlineScriptHashes(distDir) {
   return Array.from(hashes).sort();
 }
 
-export function buildCspHeaderValue(scriptHashes, extraSources = {}) {
+/**
+ * `baseSources` replaces a directive's default list outright (apps/current narrows img-src and
+ * connect-src to named origins); `extraSources` then adds to it.
+ */
+export function buildCspHeaderValue(scriptHashes, extraSources = {}, baseSources = {}) {
   const directives = {
     "default-src": ["'self'"],
     "script-src": ["'self'", ...Array.from(new Set(scriptHashes)).sort()],
@@ -80,6 +84,13 @@ export function buildCspHeaderValue(scriptHashes, extraSources = {}) {
     "base-uri": ["'self'"],
     "frame-ancestors": ["'none'"],
   };
+  for (const [directive, sources] of Object.entries(baseSources)) {
+    // script-src always keeps 'self' plus the exact inline-script hashes; it can only be extended.
+    if (directive === "script-src") {
+      throw new Error("baseSources cannot replace script-src; use extraSources to add to it.");
+    }
+    directives[directive] = [...sources];
+  }
   for (const [directive, sources] of Object.entries(extraSources)) {
     const tokens = directives[directive] ?? ["'self'"];
     for (const source of sources ?? []) {
@@ -132,7 +143,7 @@ export function extractCspScriptSrcTokens(headersContent) {
  * Register AFTER `createIndexabilityPlugin`, whose closeBundle writes dist/_headers first.
  * Both hooks are synchronous, so they run in registration order.
  */
-export function createCspPlugin({ extraSources = {} } = {}) {
+export function createCspPlugin({ extraSources = {}, baseSources = {} } = {}) {
   let outDir = "dist";
   return {
     name: "static-csp-headers",
@@ -146,7 +157,11 @@ export function createCspPlugin({ extraSources = {} } = {}) {
       const existingHeaders = fs.existsSync(headersPath)
         ? fs.readFileSync(headersPath, "utf8")
         : "/*\n  X-Content-Type-Options: nosniff\n";
-      const cspValue = buildCspHeaderValue(collectInlineScriptHashes(outDir), extraSources);
+      const cspValue = buildCspHeaderValue(
+        collectInlineScriptHashes(outDir),
+        extraSources,
+        baseSources,
+      );
       fs.writeFileSync(headersPath, upsertHeadersCsp(existingHeaders, cspValue), "utf8");
     },
   };

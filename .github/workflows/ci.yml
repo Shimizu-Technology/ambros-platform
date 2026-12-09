@@ -104,10 +104,14 @@ jobs:
       - name: Verify indexability guards
         run: pnpm check:indexability
 
-      - name: Verify Current Guam age-gate CSP hashes & prerender guards
-        env:
-          PLATFORM_MODE: "production"
+      - name: Verify Current Guam has no age gate (spec v9 §4.0b)
         run: pnpm check:age-gate
+
+      - name: Verify Current Guam CSP (named origins, no inline-script keywords)
+        run: pnpm check:current-csp
+
+      - name: Verify a PLATFORM_MODE=production Current Guam build (no sandbox banner or demo controls, CSP present)
+        run: pnpm check:current-production
 
       - name: Verify Ambros CSP (exact inline-script hashes) & no age gate
         run: pnpm check:ambros-csp
@@ -144,6 +148,42 @@ jobs:
 
       - name: Run Playwright Ambros E2E suite (open brands / no age gate, hero, desks, polish)
         run: pnpm test:e2e:ambros
+
+  playwright-current:
+    name: Playwright Current Guam E2E
+    if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.9.0
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for Playwright
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run Playwright Current Guam E2E suite (no gate, tabs, chips, sheets, Join, drop states, scan)
+        run: pnpm test:e2e:current
+
+      - name: Upload Playwright Current Guam results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-current-results
+          path: test-results/
+          retention-days: 7
 
   secret-scan:
     name: Secret Scan (Gitleaks)

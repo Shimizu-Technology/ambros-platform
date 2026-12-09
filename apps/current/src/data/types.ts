@@ -1,0 +1,149 @@
+/**
+ * Current Guam domain types. They follow the spec's data shapes (design-brief-cg-v3 "Data the mix
+ * implies") so the later API tickets can return them as-is:
+ *   events → p2.02, promotions and drops → p2.03, QR claims → p2.05, shop and pickup → p2.06.
+ * Times are ISO 8601 strings with an offset, evaluated in Pacific/Guam.
+ */
+
+/** Where a payload came from. `demo` screens carry the quiet demo-data label. */
+export type DataSource = "live" | "demo";
+
+/** A media path under the Current Guam media prefix, e.g. "merch/bl-trucker.webp". */
+export interface MediaRef {
+  path: string;
+  alt: string;
+  /** Lifestyle photo that fills its tile (cover) instead of a cut-out on a flat tile (contain). */
+  framed?: boolean;
+  width?: number;
+  height?: number;
+}
+
+export type EventLinkType = "hafapass" | "hafagolf" | "calendar";
+
+export interface CurrentEvent {
+  id: string;
+  title: string;
+  startsAt: string;
+  /** Human time range, e.g. "7–10 PM". */
+  timeLabel: string;
+  venue: string;
+  area?: string;
+  priceLabel: string;
+  /** Alcohol is served or promoted: shows the "21+" marker and the "21+ event" note. */
+  adultOnly: boolean;
+  /** A drop pop-up: shows the "Drop" marker. */
+  isDrop?: boolean;
+  isFree?: boolean;
+  photo?: MediaRef;
+  body: string;
+  link: { type: EventLinkType; label: string; url?: string };
+}
+
+export type ItemCategory = "hats" | "shirts" | "outdoor" | "holiday" | "raffle" | "drop";
+
+export interface RewardItem {
+  id: string;
+  name: string;
+  /** Lowercase short name for copy: "15 to the trucker hat". */
+  shortName: string;
+  points: number;
+  category: ItemCategory;
+  image: MediaRef;
+  isNew?: boolean;
+  /** Extra Shop all categories, e.g. a holiday tee also listed under Holiday. */
+  alsoIn?: CatalogCategory["id"][];
+  hasSizes?: boolean;
+  /** Raffle items: the draw date. Each entry costs `points`. */
+  drawAt?: string;
+  /** Limited items (drops): how many were made. */
+  made?: number;
+  perMemberLimit?: number;
+}
+
+/** A drop is a promotion (`kind: drop`) with reward items attached and a release window. */
+export interface DropPromotion {
+  id: string;
+  kind: "drop";
+  number: string;
+  name: string;
+  /** Headline lines, set in big Oswald caps. */
+  headline: string[];
+  collab: string;
+  tagline: string;
+  startsAt: string;
+  endsAt: string;
+  heroPhoto: MediaRef;
+  leadItemId: string;
+  drawItemId?: string;
+  stockTotal: number;
+  stockLeft: number;
+  perMemberLimit: number;
+}
+
+export interface Promotion {
+  id: string;
+  kind: "promotion";
+  kicker: string;
+  title: string;
+  line: string;
+  startsAt: string;
+  endsAt: string;
+  photo?: MediaRef;
+}
+
+export interface PastDrop {
+  number: string;
+  itemId: string;
+  endedAt: string;
+  note: string;
+}
+
+export interface PromotionsPayload {
+  drops: DropPromotion[];
+  promotions: Promotion[];
+  pastDrops: PastDrop[];
+}
+
+export interface CatalogCategory {
+  id: "new" | "hats" | "shirts" | "outdoor" | "holiday" | "raffle";
+  label: string;
+}
+
+export interface Catalog {
+  items: RewardItem[];
+  /** The always-available rungs, in point order. The live drop's lead item joins them. */
+  ladderIds: string[];
+  raffleIds: string[];
+  categories: CatalogCategory[];
+}
+
+export interface PickupStore {
+  id: string;
+  name: string;
+  area?: string;
+  /** Weekdays with pickup (0 = Sunday). */
+  weekdays: number[];
+}
+
+export interface PickupWindow {
+  id: string;
+  label: string;
+}
+
+/**
+ * A 12-pack code claim, shaped after the p2.05 contract (`POST /api/v1/rewards/claims`):
+ * 200 → ok (with `replayed` for the same member's retry), 404 → not_found, 409 → claimed_by_other,
+ * 410 → expired (expired or void), 429 → rate_limited, 401 → signed_out.
+ */
+export type ClaimFailure =
+  | "format"
+  | "not_found"
+  | "claimed_by_other"
+  | "expired"
+  | "rate_limited"
+  | "signed_out"
+  | "network";
+
+export type ClaimResult =
+  | { ok: true; points: number; balance: number | null; replayed: boolean }
+  | { ok: false; reason: ClaimFailure };

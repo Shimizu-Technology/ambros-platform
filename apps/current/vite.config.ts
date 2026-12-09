@@ -1,18 +1,137 @@
-import { defineConfig } from "vite";
+import fs from "node:fs";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
-import { CURRENT_AGE_GATE_CONFIG } from "@ambros/age-gate";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin.mjs";
-import { createAgeGatePlugin } from "../../scripts/vite-age-gate-plugin.mjs";
+import { createCspPlugin } from "../../scripts/vite-csp-plugin.mjs";
 
-export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
-    createIndexabilityPlugin({ appName: "apps/current" }),
-    createAgeGatePlugin({ config: CURRENT_AGE_GATE_CONFIG, gateIndexHtml: true }),
-  ],
-  server: {
-    port: 5175,
-  },
+const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PREVIEW_MEDIA_BUCKET_PATTERN = /ambros-media-preview/i;
+const PREVIEW_MEDIA_BASE_URL = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com";
+const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
+
+function originOf(value: string | undefined): string | null {
+  try {
+    const url = new URL((value ?? "").trim());
+    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Current Guam's CSP. No inline script by keyword (script-src is 'self', Turnstile and the exact
+ * hashes of any inline <script>), images only from the media origin, and fetches only to the API
+ * and Turnstile. The Rewards refresh token sits in sessionStorage, so this is the XSS backstop.
+ * `pnpm check:current-csp` asserts the emitted header.
+ */
+export function currentCspSources(env: Record<string, string | undefined>) {
+  const apiOrigin = originOf(env.VITE_API_BASE_URL);
+  const mediaOrigin = originOf(env.VITE_MEDIA_BASE_URL) ?? originOf(PREVIEW_MEDIA_BASE_URL)!;
+  return {
+    baseSources: {
+      "img-src": ["'self'", "data:", mediaOrigin],
+      "connect-src": ["'self'", ...(apiOrigin ? [apiOrigin] : [])],
+    },
+    extraSources: {
+      "script-src": [TURNSTILE_ORIGIN],
+      "frame-src": ["'self'", TURNSTILE_ORIGIN],
+      "connect-src": [TURNSTILE_ORIGIN],
+    },
+  };
+}
+
+/**
+ * `vite preview` (and so the e2e suite) serves the exact CSP the build wrote to dist/_headers,
+ * the same one Netlify serves, so a CSP that breaks the app fails the tests. Read per request:
+ * the preview server outlives a single build.
+ */
+function previewHeadersFromBuild(): Plugin {
+  let outDir = path.join(APP_ROOT, "dist");
+  return {
+    name: "current-preview-built-headers",
+    configResolved(resolved) {
+      outDir = path.resolve(resolved.root, resolved.build.outDir);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((_req, res, next) => {
+        try {
+          const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
+          const csp = headers.match(/^\s*Content-Security-Policy\s*:\s*(.+)$/im)?.[1];
+          if (csp) res.setHeader("Content-Security-Policy", csp.trim());
+        } catch {
+          // No build yet: serve without a CSP.
+        }
+        next();
+      });
+    },
+  };
+}
+
+// Spec v9 §4.0b: Current Guam has no site-wide age gate. Browsing is open on every route and the
+// 21+ check happens once, on the server, at Rewards Join. No gate plugin, no gate scripts.
+export default defineConfig(({ mode }) => {
+  const env: Record<string, string | undefined> = {
+    ...loadEnv(mode, APP_ROOT, ""),
+    ...process.env,
+  };
+  const siteUrl = (env.SITE_URL || "https://current.shimizu-technology.com")
+    .trim()
+    .replace(/\/+$/, "");
+
+  // PLATFORM_MODE is the single source of truth, compiled in as __PLATFORM_MODE__. A stray
+  // VITE_PLATFORM_MODE that disagrees fails the build instead of silently winning.
+  const pm = (env.PLATFORM_MODE ?? "").trim().toLowerCase();
+  const vpm = (env.VITE_PLATFORM_MODE ?? "").trim().toLowerCase();
+  if (pm && vpm && pm !== vpm) {
+    throw new Error(
+      `PLATFORM_MODE (${pm}) and VITE_PLATFORM_MODE (${vpm}) disagree. Set PLATFORM_MODE only.`,
+    );
+  }
+  const platformMode = pm || vpm || "preview";
+  // Fail closed: a typo such as "prod" must not build a preview bundle with demo controls.
+  if (platformMode !== "preview" && platformMode !== "production") {
+    throw new Error(`PLATFORM_MODE must be "preview" or "production" (got "${platformMode}").`);
+  }
+
+  // Production builds must point at the production media CDN, never the preview bucket.
+  if (mode !== "test" && platformMode === "production") {
+    const base = (env.VITE_MEDIA_BASE_URL ?? "").trim();
+    let ok = false;
+    try {
+      const url = new URL(base);
+      ok = url.protocol === "https:" && !PREVIEW_MEDIA_BUCKET_PATTERN.test(url.hostname);
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      throw new Error(
+        "PLATFORM_MODE=production needs VITE_MEDIA_BASE_URL set to the production media CDN (https, not the preview bucket).",
+      );
+    }
+  }
+
+  const csp = currentCspSources(env);
+
+  return {
+    define: {
+      __PLATFORM_MODE__: JSON.stringify(platformMode),
+    },
+    plugins: [
+      react(),
+      createIndexabilityPlugin({ appName: "apps/current" }),
+      // After the indexability plugin, whose closeBundle writes dist/_headers first.
+      createCspPlugin(csp),
+      previewHeadersFromBuild(),
+      {
+        // Absolute URLs for the default "21+ · Enjoy responsibly" OG card.
+        name: "current-site-url",
+        transformIndexHtml: (html: string) => html.replaceAll("__SITE_URL__", siteUrl),
+      },
+    ],
+    server: {
+      port: 5175,
+    },
+  };
 });

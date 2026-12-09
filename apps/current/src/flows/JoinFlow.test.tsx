@@ -1,0 +1,177 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "../App";
+import { RewardsApiError, type RewardsApi, type RewardsErrorCode } from "../lib/rewardsApi";
+
+afterEach(cleanup);
+
+function fakeApi(overrides: Partial<RewardsApi> = {}): RewardsApi {
+  return {
+    available: true,
+    signup: vi.fn(async () => ({
+      status: "otp_sent" as const,
+      message: "",
+      preview_mode: true,
+      expires_in_seconds: 600,
+    })),
+    requestCode: vi.fn(async () => ({
+      status: "otp_sent" as const,
+      message: "",
+      preview_mode: true,
+      expires_in_seconds: 600,
+    })),
+    verify: vi.fn(async () => ({
+      public_reference: "cg_t",
+      status: "active",
+      phone_masked: "•••-•••-0000",
+      age_verified: true,
+      sms_marketing_opt_in: false,
+    })),
+    restore: vi.fn(async () => null),
+    me: vi.fn(),
+    signOut: vi.fn(async () => undefined),
+    ...overrides,
+  } as RewardsApi;
+}
+
+async function openJoin(api: RewardsApi) {
+  render(
+    <MemoryRouter initialEntries={["/rewards"]}>
+      <App rewardsApi={api} />
+    </MemoryRouter>,
+  );
+  const header = screen.getByTestId("site-header");
+  fireEvent.click(within(header).getByRole("button", { name: "Join" }));
+  return screen.findByTestId("join-form");
+}
+
+function fill(form: HTMLElement, dob: [string, string, string], phone = "6710000000") {
+  fireEvent.change(within(form).getByLabelText("Mobile number"), { target: { value: phone } });
+  fireEvent.change(within(form).getByLabelText("Month, 2 digits"), { target: { value: dob[0] } });
+  fireEvent.change(within(form).getByLabelText("Day, 2 digits"), { target: { value: dob[1] } });
+  fireEvent.change(within(form).getByLabelText("Year, 4 digits"), { target: { value: dob[2] } });
+  fireEvent.click(within(form).getAllByRole("checkbox")[0]!);
+}
+
+const submit = (form: HTMLElement) =>
+  fireEvent.click(within(form).getByRole("button", { name: "Text me a code" }));
+
+describe("Join: DOB input", () => {
+  it("is three numeric text fields, never type=date or bday autofill", async () => {
+    const form = await openJoin(fakeApi());
+    const fields = within(form).getByTestId("dob-input").querySelectorAll("input");
+    expect(fields).toHaveLength(3);
+    for (const input of fields) {
+      expect(input.getAttribute("type")).toBe("text");
+      expect(input.getAttribute("inputmode")).toBe("numeric");
+      expect(input.getAttribute("autocomplete")).toBe("off");
+    }
+    expect(form.querySelector('input[type="date"], [autocomplete*="bday"]')).toBeNull();
+  });
+
+  it("keeps the submit disabled until phone, full DOB and the attestation are in", async () => {
+    const form = await openJoin(fakeApi());
+    const button = within(form).getByRole("button", { name: "Text me a code" });
+    expect(button).toHaveProperty("disabled", true);
+    fill(form, ["01", "15", "1990"]);
+    expect(button).toHaveProperty("disabled", false);
+  });
+});
+
+describe("Join: error states", () => {
+  it("catches an impossible date (Feb 30) without calling the API", async () => {
+    const api = fakeApi();
+    const form = await openJoin(api);
+    fill(form, ["02", "30", "1995"]);
+    submit(form);
+    expect(
+      await within(form).findByText("That date doesn’t exist. Check the month and day."),
+    ).toBeTruthy();
+    expect(api.signup).not.toHaveBeenCalled();
+  });
+
+  it("refuses Feb 29 in a non-leap year but sends it in a leap year", async () => {
+    const api = fakeApi();
+    const form = await openJoin(api);
+    fill(form, ["02", "29", "2003"]);
+    submit(form);
+    expect(
+      await within(form).findByText("That date doesn’t exist. Check the month and day."),
+    ).toBeTruthy();
+    expect(api.signup).not.toHaveBeenCalled();
+    fireEvent.change(within(form).getByLabelText("Year, 4 digits"), { target: { value: "2004" } });
+    submit(form);
+    await waitFor(() =>
+      expect(api.signup).toHaveBeenCalledWith(expect.objectContaining({ birthDate: "2004-02-29" })),
+    );
+  });
+
+  it("shows the calm under-21 message on the API's 422 and no code step", async () => {
+    const api = fakeApi({
+      signup: vi.fn(async () => Promise.reject(new RewardsApiError("under_21", 422))),
+    });
+    const form = await openJoin(api);
+    fill(form, ["06", "15", "2010"]);
+    submit(form);
+    expect(await screen.findByTestId("join-under-21")).toBeTruthy();
+    expect(screen.getByText("Come see us when you hit the big 2‑1.")).toBeTruthy();
+    expect(screen.getByText(/We didn’t save your birth date\./)).toBeTruthy();
+    expect(screen.queryByTestId("join-otp")).toBeNull();
+    expect(api.signup).toHaveBeenCalledWith(
+      expect.objectContaining({ birthDate: "2010-06-15", phone: "+16710000000" }),
+    );
+  });
+
+  it.each<[RewardsErrorCode, string]>([
+    ["sandbox_number_not_allowed", "This preview only accepts the reserved demo numbers."],
+    ["otp_rate_limited", "Too many codes requested."],
+    ["network", "We couldn’t reach Rewards."],
+    ["unavailable", "Rewards sign-up isn’t available in this preview right now."],
+  ])("shows %s as an inline message and keeps the form", async (code, text) => {
+    const api = fakeApi({
+      signup: vi.fn(async () => Promise.reject(new RewardsApiError(code, 0))),
+    });
+    const form = await openJoin(api);
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    const alert = await within(form).findByTestId("join-error");
+    await waitFor(() => expect(alert.textContent).toContain(text));
+    expect(screen.getByTestId("join-form")).toBeTruthy();
+  });
+
+  it("shows the sandbox preview code when the API returns one, then signs the member in", async () => {
+    const api = fakeApi({
+      signup: vi.fn(async () => ({
+        status: "otp_sent" as const,
+        message: "",
+        preview_mode: true,
+        expires_in_seconds: 600,
+        sandbox_otp: "135790",
+      })),
+    });
+    const form = await openJoin(api);
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    const banner = await screen.findByTestId("sandbox-otp-banner");
+    expect(banner.textContent).toContain("135790");
+    fireEvent.click(within(banner).getByRole("button", { name: "Fill it in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByTestId("join-done")).toBeTruthy();
+    expect(api.verify).toHaveBeenCalledWith("+16710000000", "135790");
+  });
+
+  it("shows a wrong code inline on the code step", async () => {
+    const api = fakeApi({
+      verify: vi.fn(async () => Promise.reject(new RewardsApiError("otp_invalid", 422))),
+    });
+    const form = await openJoin(api);
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    const otp = await screen.findByLabelText("6-digit code");
+    fireEvent.change(otp, { target: { value: "000000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByText(/That code doesn’t match or has expired/)).toBeTruthy();
+  });
+});

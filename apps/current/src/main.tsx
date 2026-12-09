@@ -1,16 +1,20 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { CURRENT_AGE_GATE_CONFIG, attachAgeGate, bindPreviewAgeGateReset } from "@ambros/age-gate";
+import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
-import "./index.css";
+import { captureScanCodeFromUrl } from "./lib/scanCode";
+import "./styles/fonts.css";
+import "./styles/app.css";
 
-const controller = attachAgeGate(CURRENT_AGE_GATE_CONFIG);
-if (__AGE_GATE_PREVIEW__) {
-  bindPreviewAgeGateReset(controller);
-}
+// First thing: take a printed-QR code out of the URL (`/scan#code=` or `/s/:code`) and strip it.
+captureScanCodeFromUrl();
 
+// Open browsing on every route (spec v9 §4.0b): no age gate, no overlay, nothing marked inert.
+// The age check happens once, at Rewards Join, on the server.
 createRoot(document.getElementById("app")!).render(
   <StrictMode>
-    <App />
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
   </StrictMode>,
 );

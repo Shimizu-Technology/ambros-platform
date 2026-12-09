@@ -15,9 +15,12 @@
     "build": "pnpm --filter './packages/*' build && pnpm --filter './apps/*' build",
     "check:indexability": "node scripts/check-indexability.mjs",
     "check:age-gate": "node scripts/check-age-gate-build.mjs",
+    "check:current-csp": "node scripts/check-current-csp.mjs",
+    "check:current-production": "node scripts/check-current-production.mjs",
     "check:ambros-csp": "node scripts/check-ambros-csp.mjs",
     "check:hygiene": "node scripts/check-public-hygiene.mjs",
-    "test:e2e:ambros": "SITE_INDEXABLE=false PLATFORM_MODE=preview VITE_API_BASE_URL=https://api.ambros-e2e.invalid VITE_MEDIA_BASE_URL=https://media.ambros-e2e.invalid AMBROS_PRERENDER_SITE_SETTINGS_FILE=$PWD/e2e/fixtures/prerender-site-settings.json pnpm --filter @ambros/web... build && playwright test e2e/ambros-open-brands.spec.ts e2e/ambros-hero-mosaic.spec.ts e2e/ambros-desks-journey.spec.ts e2e/ambros-live-audit.spec.ts e2e/ambros-final-polish.spec.ts"
+    "test:e2e:ambros": "SITE_INDEXABLE=false PLATFORM_MODE=preview VITE_API_BASE_URL=https://api.ambros-e2e.invalid VITE_MEDIA_BASE_URL=https://media.ambros-e2e.invalid AMBROS_PRERENDER_SITE_SETTINGS_FILE=$PWD/e2e/fixtures/prerender-site-settings.json pnpm --filter @ambros/web... build && playwright test e2e/ambros-open-brands.spec.ts e2e/ambros-hero-mosaic.spec.ts e2e/ambros-desks-journey.spec.ts e2e/ambros-live-audit.spec.ts e2e/ambros-final-polish.spec.ts",
+    "test:e2e:current": "SITE_INDEXABLE=false PLATFORM_MODE=preview VITE_API_BASE_URL=https://api.current-e2e.invalid VITE_MEDIA_BASE_URL=https://media.current-e2e.invalid VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA pnpm --filter @ambros/current... build && playwright test -c playwright.current.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

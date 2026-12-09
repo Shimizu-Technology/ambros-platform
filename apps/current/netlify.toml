@@ -5,19 +5,56 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # The single source of the platform mode (compiled in as __PLATFORM_MODE__). Don't set
+  # VITE_PLATFORM_MODE: the build fails if it disagrees.
   PLATFORM_MODE = "preview"
   SITE_INDEXABLE = "false"
   SITE_URL = "https://current.shimizu-technology.com"
   VITE_API_BASE_URL = "https://ambros-api.shimizu-technology.com"
+  # Images are served from the public-read preview bucket (poc-v1/current-guam/*), never the repo.
+  VITE_MEDIA_BASE_URL = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com"
+  # VITE_TURNSTILE_SITE_KEY is set in the Netlify UI when the API has TURNSTILE_SECRET_KEY.
 
+# Single-page app: every route (/, /events, /scan, /s/:code, /rewards, /terms, ...) serves the
+# shell, and the app renders the route (or its Not Found page). Real files win over this rule.
+# PRODUCTION: before currentguam.com goes live, replace this catch-all 200 with explicit 200
+# rules per route plus a final `/*` → `/index.html` with status 404 (as apps/ambros does), so
+# unknown paths answer 404 to crawlers and monitors. The preview keeps the simple SPA 200.
 [[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
 
 [[headers]]
+  # The build also writes these into dist/_headers (scripts/vite-indexability-plugin.mjs), and
+  # the Content-Security-Policy is added there by scripts/vite-csp-plugin.mjs (named API, media
+  # and Turnstile origins; checked by `pnpm check:current-csp`). No age gate (spec v9 §4.0b).
   for = "/*"
   [headers.values]
     X-Robots-Tag = "noindex, nofollow, noarchive"
     Permissions-Policy = "camera=()"
     X-Content-Type-Options = "nosniff"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"
+
+# Printed-QR landings (PR #54): the code arrives in `#code=` (or an in-app /s/:code) and the app
+# strips it on load. Send no referrer from these pages, and keep /s/* out of every index.
+[[headers]]
+  for = "/scan"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+
+[[headers]]
+  for = "/scan/"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+
+[[headers]]
+  for = "/s/*"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+    X-Robots-Tag = "noindex, nofollow, noarchive"
+    Cache-Control = "no-store"
