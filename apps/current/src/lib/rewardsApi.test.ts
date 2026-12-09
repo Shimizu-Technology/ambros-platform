@@ -188,7 +188,7 @@ describe("token refresh and the balance", () => {
     const b = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
     const both = Promise.all([a.refresh(), b.refresh(), a.refresh()]);
     release();
-    expect(await both).toEqual([true, true, true]);
+    expect(await both).toEqual(["renewed", "renewed", "renewed"]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(tokenStore.access).toBe("acc-r");
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_rotated");
@@ -204,7 +204,7 @@ describe("token refresh and the balance", () => {
         code: "invalid_refresh_token",
       }) as unknown as typeof fetch,
     );
-    expect(await refused.refresh()).toBe(false);
+    expect(await refused.refresh()).toBe("ended");
     expect(tokenStore.access).toBeNull();
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
 
@@ -221,7 +221,7 @@ describe("token refresh and the balance", () => {
     tokenStore.access = "acc-stale";
     const fetchImpl = reply(200, {});
     const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
-    expect(await api.refresh()).toBe(false);
+    expect(await api.refresh()).toBe("ended");
     expect(tokenStore.access).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -243,7 +243,7 @@ describe("token refresh and the balance", () => {
     const pending = api.refresh();
     tokenStore.clear(); // signOut()
     release();
-    expect(await pending).toBe(false);
+    expect(await pending).toBe("superseded");
     expect(tokenStore.access).toBeNull();
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
   });
@@ -254,7 +254,7 @@ describe("token refresh and the balance", () => {
     const pending = api.refresh();
     tokenStore.set("acc-verified", "cgr_verified"); // verify()
     release();
-    expect(await pending).toBe(true);
+    expect(await pending).toBe("superseded");
     expect(tokenStore.access).toBe("acc-verified");
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_verified");
   });
@@ -265,7 +265,7 @@ describe("token refresh and the balance", () => {
     const pending = api.refresh();
     tokenStore.set("acc-verified", "cgr_verified");
     release();
-    expect(await pending).toBe(true);
+    expect(await pending).toBe("superseded");
     expect(tokenStore.access).toBe("acc-verified");
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_verified");
   });
@@ -293,9 +293,9 @@ describe("token refresh and the balance", () => {
     const old = api.refresh();
     tokenStore.set("acc-verified", "cgr_verified"); // sign-out, then a new sign-in
     const fresh = api.refresh();
-    expect(await fresh).toBe(true);
+    expect(await fresh).toBe("renewed");
     release();
-    expect(await old).toBe(true);
+    expect(await old).toBe("superseded");
     expect(sent).toEqual(["cgr_before", "cgr_verified"]);
     expect(tokenStore.access).toBe("acc-new");
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_new");

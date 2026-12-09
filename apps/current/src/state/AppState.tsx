@@ -245,6 +245,8 @@ export function AppStateProvider({
   const resetMemberState = useCallback(() => {
     balanceVersion.current += 1;
     sessionGen.current += 1;
+    // Not a live member any more (until setLiveMember), so no reconcile runs for this session.
+    liveMember.current = false;
     setNotifiedState(new Set());
     setOrders([]);
     setEntries({});
@@ -320,35 +322,40 @@ export function AppStateProvider({
         const code = takePendingScanCode();
         if (!code) return null;
         const ticket = startClaim();
-        let res: ClaimResult;
         try {
-          res = await clients.scan.claim(code);
-        } catch {
-          res = { ok: false, reason: "network" };
+          let res: ClaimResult;
+          try {
+            res = await clients.scan.claim(code);
+          } catch {
+            res = { ok: false, reason: "network" };
+          }
+          if (ticket.session !== sessionGen.current) return res;
+          if (res.ok) {
+            if (res.balance !== null && ticket.seq >= claimApplied.current) {
+              claimApplied.current = ticket.seq;
+              applyBalance(res.balance);
+            }
+          } else if (
+            res.reason === "network" ||
+            res.reason === "rate_limited" ||
+            res.reason === "signed_out"
+          ) {
+            // Worth another try from the Scan tab; keep the code (in memory) unless a newer one
+            // is already waiting.
+            if (!peekPendingScanCode()) setPendingScanCode(code);
+            // The claim client already cleared the tokens: show a visitor, not a member with none.
+            if (res.reason === "signed_out") endSessionNow();
+          }
+          return res;
         } finally {
+          // Only after this claim's own balance is applied: a reconcile it starts must be the
+          // last word, not something this claim's older number then overwrites.
           finishClaim();
         }
-        if (ticket.session !== sessionGen.current) return res;
-        if (res.ok) {
-          if (res.balance !== null && ticket.seq >= claimApplied.current) {
-            claimApplied.current = ticket.seq;
-            applyBalance(res.balance);
-          }
-        } else if (
-          res.reason === "network" ||
-          res.reason === "rate_limited" ||
-          res.reason === "signed_out"
-        ) {
-          // Worth another try from the Scan tab; keep the code (in memory) unless a newer one
-          // is already waiting.
-          if (!peekPendingScanCode()) setPendingScanCode(code);
-          // The claim client already cleared the tokens: show a visitor, not a member with none.
-          if (res.reason === "signed_out") endSessionNow();
-        }
-        return res;
       },
       setLiveMember: (account) => {
         sessionGen.current += 1;
+        liveMember.current = true;
         setSession({ status: "member", kind: "live", account });
         // Verify carries no balance, so it comes from `/me`.
         if (typeof account.points_balance === "number") applyBalance(account.points_balance);

@@ -25,9 +25,9 @@ type Result =
       first: boolean;
     }
   | { kind: "replayed" }
-  | { kind: "fail"; reason: Exclude<ClaimFailure, "signed_out"> };
+  | { kind: "fail"; reason: Exclude<ClaimFailure, "signed_out" | "stale"> };
 
-const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out">, [string, string]> = {
+const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out" | "stale">, [string, string]> = {
   format: ["Check the code", "It’s the letters and numbers printed on your card, under the QR."],
   not_found: ["We couldn’t find that code", "Check it and try again."],
   claimed_by_other: ["Already claimed", "Someone already used this code. Each code counts once."],
@@ -182,6 +182,8 @@ export function ScanScreen() {
       // must not touch the new session's balance or end it.
       if (!app.claimIsCurrent(ticket)) return;
       if (!res.ok) {
+        // The claim's session is gone (signed out, or someone else signed in): nothing to show.
+        if (res.reason === "stale") return;
         if (res.reason === "signed_out") {
           app.endSession();
           holdForJoin(code, true);

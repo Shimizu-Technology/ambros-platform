@@ -96,8 +96,11 @@ export function createFixtureScanClient(): ScanClient {
 export interface LiveScanDeps {
   baseUrl: string;
   fetchImpl?: typeof fetch;
-  /** Where the in-memory consumer access token lives (`tokenStore` in the app). */
-  tokens: { readonly access: string | null; clear(): void };
+  /**
+   * Where the in-memory consumer access token lives (`tokenStore` in the app). `epoch` changes
+   * with every new session or clear, so a claim can tell when its session is gone.
+   */
+  tokens: { readonly access: string | null; readonly epoch: number; clear(): void };
   /** The Rewards API's shared, single-flight token refresh. */
   refresh: RewardsApi["refresh"];
 }
@@ -107,6 +110,10 @@ export interface LiveScanDeps {
  * a log or analytics. A 401 triggers at most one refresh per claim and one retry; if the session
  * has ended, both tokens are cleared and the result is `signed_out`, and the Scan screen keeps
  * the code and asks the member to sign in again.
+ *
+ * A claim belongs to the session it started in. If that session is gone by the time a 401
+ * answers (signed out, or another member signed in on this tab), the claim is `stale`: no
+ * refresh, no retry under the new session's token, and no clearing of the new session's tokens.
  */
 export function createLiveScanClient({
   baseUrl,
@@ -137,11 +144,6 @@ export function createLiveScanClient({
     return { status: response.status, body };
   }
 
-  const signedOut = (): ClaimResult => {
-    tokens.clear();
-    return { ok: false, reason: "signed_out" };
-  };
-
   return {
     source: "live",
     label: "live-scan-client",
@@ -149,16 +151,45 @@ export function createLiveScanClient({
     async claim(raw) {
       if (!isPrintedCode(raw)) return { ok: false, reason: "format" };
       const code = normalizeClaimCode(raw);
+      // The session this claim belongs to; a refresh this claim makes moves it along.
+      let epoch = tokens.epoch;
+      const ours = () => tokens.epoch === epoch;
+      const stale: ClaimResult = { ok: false, reason: "stale" };
+      const signedOut = (): ClaimResult => {
+        if (!ours()) return stale;
+        tokens.clear();
+        return { ok: false, reason: "signed_out" };
+      };
       let refreshed = false;
+      const ended: ClaimResult = { ok: false, reason: "signed_out" };
+      /**
+       * The one refresh this claim may make, for its own session only. `ended`: the refresh
+       * found the session over and already cleared its tokens. `stale`: the session changed.
+       */
+      const renew = async (): Promise<"ok" | "ended" | "stale"> => {
+        refreshed = true;
+        const outcome = await refresh();
+        if (outcome === "renewed") {
+          epoch = tokens.epoch;
+          return "ok";
+        }
+        return outcome === "ended" ? "ended" : "stale";
+      };
       try {
         if (!tokens.access) {
-          refreshed = true;
-          if (!(await refresh())) return signedOut();
+          const r = await renew();
+          if (r === "stale") return stale;
+          if (r === "ended") return ended;
         }
         let res = await post(code);
         if (res.status === 401) {
-          if (refreshed || !(await refresh())) return signedOut();
-          refreshed = true;
+          // The member signed out, or someone else signed in, while this request was out.
+          if (!ours()) return stale;
+          // Already refreshed once for this claim: the session is over.
+          if (refreshed) return signedOut();
+          const r = await renew();
+          if (r === "stale") return stale;
+          if (r === "ended") return ended;
           res = await post(code);
           if (res.status === 401) return signedOut();
         }

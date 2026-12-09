@@ -159,7 +159,14 @@ export const tokenStore = {
  * so two overlapping refreshes (say, a claim's 401 retry and a session restore) would spend the
  * same token twice. Every caller shares the refresh already in flight.
  */
-let refreshInFlight: { epoch: number; run: Promise<boolean> } | null = null;
+let refreshInFlight: { epoch: number; run: Promise<RefreshOutcome> } | null = null;
+
+/**
+ * What a refresh did: `renewed` stored a new token pair for the session it started in; `ended`
+ * found that session over and cleared both tokens; `superseded` means a sign-out or a new
+ * sign-in landed while it was in flight, so it changed nothing and its answer is void.
+ */
+export type RefreshOutcome = "renewed" | "ended" | "superseded";
 
 export interface RewardsApi {
   readonly available: boolean;
@@ -169,10 +176,10 @@ export interface RewardsApi {
   restore(): Promise<ConsumerSummary | null>;
   me(): Promise<ConsumerSummary>;
   /**
-   * Swaps the stored refresh token for a new access token. Resolves false (and clears both
-   * tokens) when the session has ended; rejects with `network` when the API can't be reached.
+   * Swaps the stored refresh token for a new access token (see RefreshOutcome). Rejects with
+   * `network` when the API can't be reached, leaving the tokens as they were.
    */
-  refresh(): Promise<boolean>;
+  refresh(): Promise<RefreshOutcome>;
   signOut(): Promise<void>;
 }
 
@@ -235,36 +242,35 @@ export function createRewardsApi(
     return toSummary(res.consumer, res.points_balance);
   }
 
-  function refresh(): Promise<boolean> {
+  function refresh(): Promise<RefreshOutcome> {
     // Share a refresh only with callers in the same session: one started before a sign-out or
     // a new sign-in answers for the old session, so a caller in the new one starts its own.
     if (refreshInFlight && refreshInFlight.epoch === tokenStore.epoch) return refreshInFlight.run;
     const flightEpoch = tokenStore.epoch;
-    const run = (async () => {
-      if (!available) return false;
+    const run = (async (): Promise<RefreshOutcome> => {
+      if (!available) return "ended";
       const token = tokenStore.readRefresh();
       if (!token) {
         // No way to renew: drop any access token left in memory too.
         tokenStore.clear();
-        return false;
+        return "ended";
       }
       const epoch = tokenStore.epoch;
       // A sign-out or a new sign-in landed while this refresh was in flight: its answer is about
-      // the old session, so neither keep nor clear. Report whether a session is in memory now
-      // (false after a sign-out; true after a fresh verify, which mustn't be ended).
+      // the old session, so it neither keeps nor clears anything.
       const superseded = () => tokenStore.epoch !== epoch;
       try {
         const res = await call<{ session: SessionPair }>("POST", "/token/refresh", {
           refresh_token: token,
         });
-        if (superseded()) return tokenStore.access !== null;
+        if (superseded()) return "superseded";
         keep(res.session);
-        return true;
+        return "renewed";
       } catch (error) {
-        if (superseded()) return tokenStore.access !== null;
+        if (superseded()) return "superseded";
         if (error instanceof RewardsApiError && error.status === 401) {
           tokenStore.clear();
-          return false;
+          return "ended";
         }
         throw error;
       }
@@ -312,7 +318,7 @@ export function createRewardsApi(
     async restore() {
       if (!tokenStore.readRefresh() || !available) return null;
       try {
-        if (!(await refresh())) return null;
+        if ((await refresh()) !== "renewed") return null;
         return await me();
       } catch (error) {
         if (error instanceof RewardsApiError && error.status === 401) tokenStore.clear();

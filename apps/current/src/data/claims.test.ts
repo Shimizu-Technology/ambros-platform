@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRewardsApi, tokenStore } from "../lib/rewardsApi";
+import { createRewardsApi, tokenStore, type RefreshOutcome } from "../lib/rewardsApi";
 import {
   claimResultFromResponse,
   createFixtureScanClient,
@@ -115,9 +115,11 @@ describe("live scan client (POST /api/v1/rewards/claims)", () => {
   function setup(replies: Array<Response | Error>, refreshResult: boolean | Error = true) {
     const tokens = {
       access: "acc-1" as string | null,
+      epoch: 1,
       cleared: 0,
       clear() {
         this.access = null;
+        this.epoch += 1;
         this.cleared += 1;
       },
     };
@@ -127,11 +129,16 @@ describe("live scan client (POST /api/v1/rewards/claims)", () => {
       if (next instanceof Error) throw next;
       return next;
     });
-    const refresh = vi.fn(async () => {
+    // Like the real refresh: renewed rotates the session; ended clears it.
+    const refresh = vi.fn(async (): Promise<RefreshOutcome> => {
       if (refreshResult instanceof Error) throw refreshResult;
-      if (refreshResult) tokens.access = "acc-2";
-      else tokens.access = null;
-      return refreshResult;
+      if (refreshResult) {
+        tokens.access = "acc-2";
+        tokens.epoch += 1;
+        return "renewed";
+      }
+      tokens.clear();
+      return "ended";
     });
     const client = createLiveScanClient({
       baseUrl: BASE,
@@ -309,5 +316,127 @@ describe("live scan client with the real token store", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     expect(tokenStore.access).toBeNull();
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+  });
+});
+
+describe("a live claim belongs to the session it started in", () => {
+  const BASE = "https://api.current-test.invalid";
+  const unauthorized = () =>
+    new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+  const rotated = (access: string, refreshToken: string) =>
+    new Response(
+      JSON.stringify({
+        session: {
+          access_token: access,
+          access_token_expires_at: "",
+          refresh_token: refreshToken,
+          refresh_token_expires_at: "",
+        },
+      }),
+      { status: 200 },
+    );
+
+  afterEach(() => {
+    tokenStore.clear();
+    sessionStorage.clear();
+  });
+
+  /**
+   * The live client and the real Rewards API (single-flight, epoch-guarded refresh) over one
+   * stubbed fetch. Each reply is a function so a test can hold it until after a session switch.
+   */
+  function live(replies: Array<() => Promise<Response>>) {
+    const calls: Array<{ url: string; auth: string | undefined; body: unknown }> = [];
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      const headers = init.headers as Record<string, string>;
+      calls.push({ url, auth: headers.Authorization, body: JSON.parse(String(init.body)) });
+      const next = replies.shift();
+      if (!next) throw new Error("no reply queued");
+      return next();
+    });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    const client = createLiveScanClient({
+      baseUrl: BASE,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      tokens: tokenStore,
+      refresh: () => api.refresh(),
+    });
+    return { client, calls };
+  }
+
+  function held() {
+    let release: (r: Response) => void = () => {};
+    const reply = new Promise<Response>((r) => (release = r));
+    return { reply: () => reply, release };
+  }
+
+  /** Member A signs out and member B signs in on the same tab. */
+  const switchToB = () => {
+    tokenStore.clear();
+    tokenStore.set("acc-b", "cgr_stub_b");
+  };
+
+  const expectBUntouched = () => {
+    expect(tokenStore.access).toBe("acc-b");
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_stub_b");
+  };
+
+  it("a 401 that answers after the switch: no refresh, no retry under B", async () => {
+    tokenStore.set("acc-a", "cgr_stub_a");
+    const first = held();
+    const { client, calls } = live([first.reply]);
+    const pending = client.claim(PRINTED);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    switchToB();
+    first.release(unauthorized());
+    expect(await pending).toEqual({ ok: false, reason: "stale" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.auth).toBe("Bearer acc-a");
+    expectBUntouched();
+  });
+
+  it("a second 401 that answers after the switch doesn't clear B's tokens", async () => {
+    tokenStore.set("acc-a", "cgr_stub_a");
+    const retry = held();
+    const { client, calls } = live([
+      async () => unauthorized(),
+      async () => rotated("acc-a2", "cgr_stub_a2"),
+      retry.reply,
+    ]);
+    const pending = client.claim(PRINTED);
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls[1]!.body).toEqual({ refresh_token: "cgr_stub_a" });
+    expect(calls[2]!.auth).toBe("Bearer acc-a2");
+    switchToB();
+    retry.release(unauthorized());
+    expect(await pending).toEqual({ ok: false, reason: "stale" });
+    expect(calls).toHaveLength(3);
+    expectBUntouched();
+  });
+
+  it("a refresh that answers after the switch: no retry with B's token", async () => {
+    tokenStore.set("acc-a", "cgr_stub_a");
+    const refreshReply = held();
+    const { client, calls } = live([async () => unauthorized(), refreshReply.reply]);
+    const pending = client.claim(PRINTED);
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    switchToB();
+    refreshReply.release(rotated("acc-a2", "cgr_stub_a2"));
+    expect(await pending).toEqual({ ok: false, reason: "stale" });
+    expect(calls).toHaveLength(2);
+    expect(calls.some((c) => c.auth === "Bearer acc-b")).toBe(false);
+    expectBUntouched();
+  });
+
+  it("a refused refresh that answers after the switch doesn't clear B's tokens", async () => {
+    tokenStore.set("acc-a", "cgr_stub_a");
+    const refreshReply = held();
+    const { client, calls } = live([async () => unauthorized(), refreshReply.reply]);
+    const pending = client.claim(PRINTED);
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    switchToB();
+    refreshReply.release(unauthorized());
+    expect(await pending).toEqual({ ok: false, reason: "stale" });
+    expectBUntouched();
   });
 });

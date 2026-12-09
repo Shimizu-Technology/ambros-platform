@@ -143,7 +143,9 @@ export type ClaimFailure =
   | "void"
   | "rate_limited"
   | "signed_out"
-  | "network";
+  | "network"
+  /** The claim's session ended (or changed) before it answered: change nothing. */
+  | "stale";
 
 export type ClaimResult =
   | { ok: true; points: number; balance: number | null; replayed: boolean }

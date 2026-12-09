@@ -34,7 +34,7 @@ function api(overrides: Partial<RewardsApi> = {}): RewardsApi {
     verify: vi.fn(),
     restore: vi.fn(async () => null),
     me: vi.fn(),
-    refresh: vi.fn(async () => false),
+    refresh: vi.fn(async () => "ended" as const),
     signOut: vi.fn(async () => undefined),
     ...overrides,
   } as RewardsApi;
@@ -433,6 +433,51 @@ describe("Scan with live claims", () => {
     finishA({ ok: true, points: 10, balance: 120, replayed: false });
     await waitFor(() => expect(headerPoints().textContent).toContain("120"));
     expect(me).toHaveBeenCalledTimes(1);
+  });
+
+  it("a background claim settling last applies its balance before the reconcile runs", async () => {
+    // H: the held code, claimed in the background after an item Join (starts first).
+    // S: a code typed on the Scan tab while H is still out (overlaps, settles first, no balance).
+    // H then settles with 110. Its balance must land before the /me reconcile, whose 120 (the
+    // ledger after both) is the final word.
+    let finishH: (r: ClaimResult) => void = () => {};
+    let finishS: (r: ClaimResult) => void = () => {};
+    const replies: Array<() => Promise<ClaimResult>> = [
+      () => new Promise<ClaimResult>((r) => (finishH = r)),
+      () => new Promise<ClaimResult>((r) => (finishS = r)),
+    ];
+    const clients = liveClients(() => replies.shift()!());
+    let ledger = 0;
+    const me = vi.fn(async () => ({ ...account, points_balance: ledger }));
+    const rewardsApi = api({ verify: vi.fn(async () => account), me });
+    setPendingScanCode(CODE);
+    renderApp("/rewards", { clients, rewardsApi });
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    fireEvent.click(await screen.findByRole("button", { name: /Join Rewards to redeem/ }));
+    await signInThroughSheet();
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(me).toHaveBeenCalledTimes(1)); // the post-verify balance load
+    fireEvent.click(within(screen.getByTestId("sheet")).getByRole("button", { name: "Close" }));
+
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Tabs" })).getByText("Scan"));
+    fireEvent.click(await screen.findByRole("button", { name: "Type the code instead" }));
+    const sheet = await screen.findByTestId("code-sheet");
+    fireEvent.change(within(sheet).getByLabelText("12-pack code"), {
+      target: { value: "9K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add my points" }));
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledTimes(2));
+
+    finishS({ ok: false, reason: "rate_limited" });
+    expect(await screen.findByText("Too many tries")).toBeTruthy();
+    expect(me).toHaveBeenCalledTimes(1);
+
+    ledger = 120;
+    finishH({ ok: true, points: 10, balance: 110, replayed: false });
+    await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(headerPoints().textContent).toContain("120"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(headerPoints().textContent).toContain("120");
   });
 
   it("an ended session during a background claim goes back to visitor and keeps the code", async () => {
