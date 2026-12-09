@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronRight, Mail, ShieldCheck, UserCheck, UserPlus, UserX, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { assignmentLabel } from "../lib/permissions";
@@ -47,6 +47,8 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [personId, setPersonId] = useState<number | null>(null);
+  // The person whose editor is open now; a response for someone else never touches this draft.
+  const openPersonIdRef = useRef<number | null>(null);
   const [personDraft, setPersonDraft] = useState<RoleAssignmentInput[]>([]);
   const [personBusy, setPersonBusy] = useState(false);
   const [personError, setPersonError] = useState<string | null>(null);
@@ -88,6 +90,7 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
   const defaultRole = roles.find((role) => !role.is_owner) ?? roles[0];
 
   function openPerson(user: StaffUser) {
+    openPersonIdRef.current = user.id;
     setPersonId(user.id);
     setPersonDraft(toInputs(user));
     setPersonError(null);
@@ -96,21 +99,24 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
 
   function replaceUser(updated: StaffUser) {
     setStaffUsers((prev) => prev.map((user) => (user.id === updated.id ? updated : user)));
-    setPersonDraft(toInputs(updated));
+    if (openPersonIdRef.current === updated.id) setPersonDraft(toInputs(updated));
   }
 
   async function runPersonAction(action: () => Promise<{ staff_user: StaffUser }>, done: string) {
+    const actedOn = openPersonIdRef.current;
     setPersonBusy(true);
     setPersonError(null);
     try {
       const { staff_user: updated } = await action();
       replaceUser(updated);
       setToastMessage(done);
-      setConfirming(null);
+      if (openPersonIdRef.current === actedOn) setConfirming(null);
       // Owner counts and summaries can change with any staff change.
       void loadStaff();
     } catch (err) {
-      setPersonError(err instanceof AdminApiError ? err.message : "That didn't save. Try again.");
+      if (openPersonIdRef.current === actedOn) {
+        setPersonError(err instanceof AdminApiError ? err.message : "That didn't save. Try again.");
+      }
     } finally {
       setPersonBusy(false);
     }
@@ -277,7 +283,10 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
               </div>
               <button
                 type="button"
-                onClick={() => setPersonId(null)}
+                onClick={() => {
+                  openPersonIdRef.current = null;
+                  setPersonId(null);
+                }}
                 aria-label="Close person"
                 className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100"
               >
@@ -286,7 +295,19 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
             </div>
 
             <section className="space-y-2">
-              <h4 className="text-sm font-bold text-neutral-950">What they can do</h4>
+              {person.status === "deactivated" ? (
+                <>
+                  <h4 className="text-sm font-bold text-neutral-950">What they can do</h4>
+                  <p className="text-sm text-neutral-800" data-testid="deactivated-no-access">
+                    Nothing right now. They can&apos;t sign in while deactivated.
+                  </p>
+                  <h4 className="pt-2 text-sm font-bold text-neutral-950">
+                    If you reactivate them, they could
+                  </h4>
+                </>
+              ) : (
+                <h4 className="text-sm font-bold text-neutral-950">What they can do</h4>
+              )}
               <AccessSummaryList summary={person.access_summary} />
             </section>
 
@@ -357,7 +378,15 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
                         disabled={personBusy}
                         onClick={() =>
                           void runPersonAction(
-                            () => api.reactivateStaffUser(person.id),
+                            () =>
+                              api.reactivateStaffUser(
+                                person.id,
+                                person.roles.map((r) => ({
+                                  role_id: r.role_id,
+                                  branch_id: r.branch_id,
+                                  pickup_store_id: r.pickup_store_id,
+                                })),
+                              ),
                             `Reactivated ${person.full_name}.`,
                           )
                         }

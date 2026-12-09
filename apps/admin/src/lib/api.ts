@@ -99,7 +99,11 @@ export interface AdminApiClient {
   subscribeMfaRequired?: (listener: MfaRequiredListener) => () => void;
   getMe: () => Promise<AdminMeResponse>;
   listStaffUsers: () => Promise<StaffUsersListResponse>;
-  reactivateStaffUser: (id: number) => Promise<{ staff_user: StaffUser }>;
+  /** `expectedAssignments` are the roles the Owner confirmed; the API refuses if they changed. */
+  reactivateStaffUser: (
+    id: number,
+    expectedAssignments: RoleAssignmentInput[],
+  ) => Promise<{ staff_user: StaffUser }>;
   listStaffRoles: () => Promise<StaffRolesResponse>;
   createStaffRole: (payload: StaffRoleInput) => Promise<{ staff_role: AdminStaffRole }>;
   updateStaffRole: (id: number, payload: StaffRoleInput) => Promise<{ staff_role: AdminStaffRole }>;
@@ -409,9 +413,10 @@ export function createAdminApiClient(
     },
     getMe: () => request<AdminMeResponse>("/api/v1/admin/me"),
     listStaffUsers: () => request<StaffUsersListResponse>("/api/v1/admin/staff_users"),
-    reactivateStaffUser: (id) =>
+    reactivateStaffUser: (id, expectedAssignments) =>
       request<{ staff_user: StaffUser }>(`/api/v1/admin/staff_users/${id}/reactivate`, {
         method: "POST",
+        body: JSON.stringify({ expected_assignments: expectedAssignments }),
       }),
     listStaffRoles: () => request<StaffRolesResponse>("/api/v1/admin/staff_roles"),
     createStaffRole: (payload) =>
