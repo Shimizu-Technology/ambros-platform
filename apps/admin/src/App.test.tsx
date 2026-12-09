@@ -6,6 +6,7 @@ import { AdminApiError, type AdminApiClient } from "./lib/api";
 import {
   OWNER_PERMISSIONS,
   branchScope,
+  EVERYWHERE,
   fixtureAssignment,
   permissionMap,
 } from "./test/roleFixtures";
@@ -1217,8 +1218,10 @@ describe("apps/admin Clerk shell & RBAC views", () => {
         mfa_verified: false,
         permissions: permissionMap({
           "ambros.branches": branchScope(2),
+          "ambros.announcements": branchScope(2),
           "careers.jobs": branchScope(2),
         }),
+
         permitted_sections: ["dashboard", "branches", "careers"],
       }),
     });
@@ -1347,6 +1350,11 @@ describe("apps/admin Clerk shell & RBAC views", () => {
         },
         mfa_required: false,
         mfa_verified: false,
+        permissions: permissionMap({
+          "ambros.branches": branchScope(2),
+          "ambros.announcements": branchScope(2),
+          "careers.jobs": branchScope(2),
+        }),
         permitted_sections: ["dashboard", "branches", "careers"],
       }),
       listBranches: vi.fn().mockResolvedValue({
@@ -1424,6 +1432,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
         },
         mfa_required: false,
         mfa_verified: false,
+        permissions: permissionMap({ "ambros.announcements": EVERYWHERE }),
         permitted_sections: [
           "dashboard",
           "announcements",
@@ -1911,6 +1920,11 @@ describe("apps/admin Clerk shell & RBAC views", () => {
         },
         mfa_required: false,
         mfa_verified: false,
+        permissions: permissionMap({
+          "ambros.branches": branchScope(2),
+          "ambros.announcements": branchScope(2),
+          "careers.jobs": branchScope(2),
+        }),
         permitted_sections: ["dashboard", "branches", "careers"],
       }),
     });
