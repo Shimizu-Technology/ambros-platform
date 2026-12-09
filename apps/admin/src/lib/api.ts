@@ -287,8 +287,16 @@ export function createAdminApiClient(
   baseUrl: string = getApiBaseUrl(),
 ): AdminApiClient {
   const mfaListeners = new Set<MfaRequiredListener>();
+  // Bumped each time /admin/me succeeds. A two-step failure from a request that started before
+  // the latest successful authorization is stale (the person has since completed two-step), so it
+  // must not send them back to the prompt.
+  let authGeneration = 0;
 
-  function failure(status: number, body: Record<string, unknown>): AdminApiError {
+  function failure(
+    status: number,
+    body: Record<string, unknown>,
+    generation: number,
+  ): AdminApiError {
     const error = new AdminApiError({
       status,
       error: typeof body.error === "string" ? body.error : "request_failed",
@@ -300,13 +308,14 @@ export function createAdminApiClient(
           ? (body.details as Record<string, string[]>)
           : undefined,
     });
-    if (status === 403 && error.code === STAFF_MFA_REQUIRED_CODE) {
+    if (status === 403 && error.code === STAFF_MFA_REQUIRED_CODE && generation === authGeneration) {
       mfaListeners.forEach((listener) => listener(error));
     }
     return error;
   }
 
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const generation = authGeneration;
     const token = await getToken();
     if (!token) {
       throw new AdminApiError({
@@ -344,7 +353,7 @@ export function createAdminApiClient(
     }
 
     if (!response.ok) {
-      throw failure(response.status, body);
+      throw failure(response.status, body, generation);
     }
 
     return body as T;
@@ -354,6 +363,7 @@ export function createAdminApiClient(
     path: string,
     fallbackFilename: string,
   ): Promise<AdminDownloadedDocumentBlob> {
+    const generation = authGeneration;
     const token = await getToken();
     if (!token) {
       throw new AdminApiError({
@@ -388,7 +398,7 @@ export function createAdminApiClient(
       } catch {
         body = {};
       }
-      throw failure(response.status, body);
+      throw failure(response.status, body, generation);
     }
 
     const blob = await response.blob();
@@ -411,7 +421,11 @@ export function createAdminApiClient(
         mfaListeners.delete(listener);
       };
     },
-    getMe: () => request<AdminMeResponse>("/api/v1/admin/me"),
+    getMe: async () => {
+      const me = await request<AdminMeResponse>("/api/v1/admin/me");
+      authGeneration += 1;
+      return me;
+    },
     listStaffUsers: () => request<StaffUsersListResponse>("/api/v1/admin/staff_users"),
     reactivateStaffUser: (id, expectedAssignments) =>
       request<{ staff_user: StaffUser }>(`/api/v1/admin/staff_users/${id}/reactivate`, {

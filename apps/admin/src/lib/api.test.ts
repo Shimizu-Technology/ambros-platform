@@ -38,6 +38,38 @@ describe("admin API client: global staff_mfa_required handler", () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
+  it("ignores a two-step failure from a request that started before a later successful sign-in", async () => {
+    const mfaFailure = () =>
+      jsonResponse(403, {
+        error: "mfa_required",
+        code: "staff_mfa_required",
+        message: "Two-step.",
+      });
+    let finishSlow: (response: Response) => void = () => {};
+    const fetchMock = vi
+      .fn()
+      // An old request (sent before two-step) that answers late.
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => (finishSlow = resolve)))
+      // The person completes two-step: /admin/me succeeds.
+      .mockImplementationOnce(async () => jsonResponse(200, { permitted_sections: [] }))
+      // A request sent after that still notifies.
+      .mockImplementationOnce(async () => mfaFailure());
+    vi.stubGlobal("fetch", fetchMock);
+    const api = createAdminApiClient(async () => "token", "https://api.example.test");
+    const listener = vi.fn();
+    api.subscribeMfaRequired!(listener);
+
+    const slow = api.listBrands();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await api.getMe();
+    finishSlow(mfaFailure());
+    await expect(slow).rejects.toMatchObject({ code: "staff_mfa_required" });
+    expect(listener).not.toHaveBeenCalled();
+
+    await expect(api.listBrands()).rejects.toMatchObject({ code: "staff_mfa_required" });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it("does not notify on other 403s", async () => {
     vi.stubGlobal(
       "fetch",
