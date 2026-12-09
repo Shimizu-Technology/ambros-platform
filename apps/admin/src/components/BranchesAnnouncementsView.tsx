@@ -867,7 +867,7 @@ export function BranchesAnnouncementsView({
               <span className="font-medium text-neutral-800">Optional CTA Label</span>
               <input
                 type="text"
-                placeholder="View Island Hours"
+                placeholder="View island hours"
                 value={annCtaLabel}
                 onChange={(e) => setAnnCtaLabel(e.target.value)}
                 className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"

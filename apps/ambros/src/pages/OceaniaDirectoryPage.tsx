@@ -118,6 +118,7 @@ export function OceaniaDirectoryPage({
         <div className="ambros-wrap space-y-12">
           {state.status === "loading" && (
             <div
+              aria-busy="true"
               data-testid="oceania-loading-state"
               className="grid grid-cols-1 gap-6 md:grid-cols-2"
               aria-label="Loading island companies"
@@ -261,7 +262,7 @@ export function OceaniaDirectoryPage({
                             rel="noopener noreferrer"
                             className="ambros-btn ambros-btn--line h-[42px] px-4 text-[14px]"
                           >
-                            <span>{branch.external_consumer_label || "External Site"}</span>
+                            <span>{branch.external_consumer_label || "External site"}</span>
                             <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                           </a>
                         )}
@@ -282,10 +283,10 @@ export function OceaniaDirectoryPage({
                         style={{ color: "var(--red-ink)" }}
                       >
                         <Globe className="h-4 w-4" aria-hidden="true" />
-                        <span>Regional Export Markets</span>
+                        <span>Regional export markets</span>
                       </p>
                       <h2 className="ambros-display m-0 text-[28px] font-bold uppercase leading-[1.02] text-ink">
-                        FSM &amp; Marshall Islands Distribution.
+                        FSM &amp; Marshall Islands distribution.
                       </h2>
                     </div>
                     <Link

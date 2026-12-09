@@ -4,6 +4,12 @@ import { useLocation, useNavigationType } from "react-router-dom";
 const STORAGE_KEY = "ambros_scroll_positions_v1";
 const MAX_ENTRIES = 50;
 const RESTORE_WINDOW_MS = 1200;
+/** How long Back waits for the list to load before it gives up and stays at the top. */
+export const BACK_RESTORE_WAIT_MS = 4000;
+/** After the position is restored, how long late layout changes are corrected for. */
+export const BACK_RESTORE_SETTLE_MS = 1500;
+/** Inputs that mean the visitor has taken over scrolling; restoration stops for good. */
+const USER_SCROLL_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
 function readPositions(): Record<string, number> {
   try {
@@ -64,6 +70,74 @@ function scrollToHash(hash: string): () => void {
   return () => cancelAnimationFrame(frame);
 }
 
+/** True while any part of the page marks itself as still loading (`aria-busy="true"`). */
+function pageIsLoading(): boolean {
+  return document.querySelector('main [aria-busy="true"], main[aria-busy="true"]') !== null;
+}
+
+/**
+ * Pixels of slack when deciding the page is tall enough: subpixel scroll on high-DPI screens,
+ * and a page that came back a little shorter (a dismissed island notice is about 48px, an iOS
+ * toolbar change similar). Far less than a footer, so it never lands in one.
+ */
+const TALL_ENOUGH_SLACK_PX = 64;
+
+/**
+ * Back/Forward restoration. List pages fetch their content after they mount, so the saved
+ * position usually doesn't exist yet on the first frame. Scrolling to a clamped position then
+ * would land in the footer, and the browser's scroll anchoring would keep it there as the list
+ * grows above it. Instead:
+ *  1. wait (without moving) until nothing on the page is `aria-busy` and the document is tall
+ *     enough (within the slack above) to reach the saved position, then scroll there;
+ *  2. for a short settle window, put the page back on that position whenever late layout
+ *     (images, a late banner) moves it;
+ *  3. if the page never gets tall enough, go to the top instead of a clamped bottom.
+ * Any wheel, touch, pointer or key input hands scrolling back to the visitor at once.
+ */
+function restorePosition(y: number): () => void {
+  let frame = 0;
+  let done = false;
+  const started = Date.now();
+  let reachedAt = 0;
+
+  const stop = () => {
+    done = true;
+    cancelAnimationFrame(frame);
+    for (const type of USER_SCROLL_EVENTS) window.removeEventListener(type, stop, true);
+  };
+  for (const type of USER_SCROLL_EVENTS) {
+    window.addEventListener(type, stop, { capture: true, passive: true });
+  }
+
+  const attempt = () => {
+    if (done) return;
+    const now = Date.now();
+    const maxY = document.documentElement.scrollHeight - window.innerHeight;
+    const tallEnough = maxY >= Math.floor(y) - TALL_ENOUGH_SLACK_PX;
+    const target = Math.min(y, Math.max(0, maxY));
+    if (!reachedAt) {
+      if (tallEnough && !pageIsLoading()) {
+        scrollToY(target);
+        reachedAt = now;
+      } else if (now - started >= BACK_RESTORE_WAIT_MS) {
+        // The list never loaded far enough: the top beats a clamped spot in the footer.
+        scrollToY(0);
+        stop();
+        return;
+      }
+    } else {
+      if (now - reachedAt >= BACK_RESTORE_SETTLE_MS) {
+        stop();
+        return;
+      }
+      if (tallEnough && Math.abs(window.scrollY - target) > 1) scrollToY(target);
+    }
+    frame = requestAnimationFrame(attempt);
+  };
+  attempt();
+  return stop;
+}
+
 /**
  * App-wide scroll behaviour, mounted once inside the router:
  *  - a forward navigation to a new page (link or button push/replace) starts at the top;
@@ -102,7 +176,8 @@ export function ScrollManager() {
       pending = null;
     };
     const onScroll = () => {
-      pending = window.scrollY;
+      // Whole pixels: high-DPI screens report fractional scrollY values.
+      pending = Math.round(window.scrollY);
       if (!frame) frame = requestAnimationFrame(flush);
     };
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -124,29 +199,20 @@ export function ScrollManager() {
 
     if (navigationType === "POP") {
       const y = readPositions()[location.key];
-      if (typeof y !== "number") {
+      // Nothing saved, or the visitor was at the top: go there now, with nothing to wait for.
+      if (typeof y !== "number" || !Number.isFinite(y) || y <= 0) {
         scrollToY(0);
         return;
       }
-      // Content may still be loading; keep trying until the page is tall enough.
-      const started = Date.now();
-      let frame = 0;
-      const attempt = () => {
-        const maxY = document.documentElement.scrollHeight - window.innerHeight;
-        scrollToY(Math.min(y, Math.max(0, maxY)));
-        if (maxY < y && Date.now() - started < RESTORE_WINDOW_MS) {
-          frame = requestAnimationFrame(attempt);
-        }
-      };
-      attempt();
-      return () => cancelAnimationFrame(frame);
+      // Content may still be loading: restore once it is ready, never to a clamped bottom.
+      return restorePosition(y);
     }
 
     if (location.hash) return scrollToHash(location.hash);
     // Same page, new query string (filters, search): stay put, and record where this entry
     // sits so Back from a later page returns here even if the visitor never scrolls again.
     if (prev.pathname === location.pathname) {
-      savePosition(location.key, window.scrollY);
+      savePosition(location.key, Math.round(window.scrollY));
       return;
     }
     scrollToY(0);

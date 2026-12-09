@@ -107,7 +107,7 @@ function groupFieldsBySection(fields: CareerFieldDefinition[]): FieldSectionGrou
   const indexByName = new Map<string, number>();
 
   for (const field of fields) {
-    const sectionName = field.section?.trim() || "Additional Questions";
+    const sectionName = field.section?.trim() || "Additional questions";
     const existingIdx = indexByName.get(sectionName);
     if (existingIdx !== undefined) {
       groups[existingIdx]!.fields.push(field);
@@ -683,7 +683,7 @@ export function JobApplyPage({
       <div className="page-top pb-12 sm:pb-16" data-testid="job-apply-loading-state">
         <div className="ambros-wrap max-w-3xl space-y-4">
           <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.16em] text-ink-2">
-            Loading Application Form…
+            Loading application form…
           </p>
           <div className="h-10 w-2/3 animate-pulse rounded-[2px] bg-paper-2" />
           <div className="h-64 w-full animate-pulse rounded-[2px] bg-paper-2" />
@@ -698,7 +698,7 @@ export function JobApplyPage({
         <div className="ambros-wrap max-w-2xl space-y-5">
           <div className="space-y-4">
             <h1 className="ambros-display m-0 text-[clamp(1.9rem,4vw,2.8rem)] font-bold uppercase leading-[0.98] text-ink">
-              Position Closed or Not Found.
+              Position closed or not found.
             </h1>
             <p className="m-0 text-[15.5px] leading-[1.6] text-ink-2">
               This role is no longer accepting online applications. Browse current openings across
@@ -706,7 +706,7 @@ export function JobApplyPage({
             </p>
             <Link to="/careers" className="ambros-btn ambros-btn--red h-[44px] px-5 text-[14px]">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>View Open Positions</span>
+              <span>View open positions</span>
             </Link>
           </div>
         </div>
@@ -788,7 +788,7 @@ export function JobApplyPage({
               className="ambros-btn ambros-btn--line h-[42px] px-4 text-[13.5px]"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Prefer Paper? Download PDF Application</span>
+              <span>Prefer paper? Download the PDF application</span>
             </a>
           </div>
         </div>
@@ -820,14 +820,14 @@ export function JobApplyPage({
                   id="application-confirmed-heading"
                   className="ambros-display m-0 text-[26px] font-bold uppercase text-ink"
                 >
-                  Application Received
+                  Application received
                 </h2>
                 <p className="m-0 text-[15.5px] text-ink">
                   Thank you for applying for <strong>{receipt.job_title}</strong> (
                   {receipt.branch_name}).
                 </p>
                 <p className="m-0 text-[15px] font-semibold text-ink">
-                  Reference Number:{" "}
+                  Reference number:{" "}
                   <span
                     data-testid="application-public-reference"
                     className="rounded bg-mat px-2 py-0.5 font-mono text-[14.5px]"
@@ -840,7 +840,7 @@ export function JobApplyPage({
                     data-testid="application-attached-document-receipt"
                     className="m-0 text-[14px] text-ink"
                   >
-                    Attached Document:{" "}
+                    Attached document:{" "}
                     <strong>{receipt.documents.map((doc) => doc.filename).join(", ")}</strong>
                   </p>
                 )}
@@ -866,7 +866,7 @@ export function JobApplyPage({
             <aside className="space-y-6">
               <div className="hair-section space-y-4">
                 <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
-                  About This Role
+                  About this role
                 </h2>
                 <p className="m-0 text-[14.5px] leading-[1.6] text-ink">{job.summary}</p>
                 {job.responsibilities && (
@@ -915,7 +915,7 @@ export function JobApplyPage({
                       htmlFor="applicant-full-name"
                       className="block text-[14.5px] font-semibold text-ink"
                     >
-                      Full Name <span className="text-red-ink">*</span>
+                      Full name <span className="text-red-ink">*</span>
                     </label>
                     <input
                       id="applicant-full-name"
@@ -946,7 +946,7 @@ export function JobApplyPage({
                         htmlFor="applicant-email"
                         className="block text-[14.5px] font-semibold text-ink"
                       >
-                        Email Address <span className="text-red-ink">*</span>
+                        Email address <span className="text-red-ink">*</span>
                       </label>
                       <input
                         id="applicant-email"
@@ -976,7 +976,7 @@ export function JobApplyPage({
                         htmlFor="applicant-phone"
                         className="block text-[14.5px] font-semibold text-ink"
                       >
-                        Phone Number <span className="text-red-ink">*</span>
+                        Phone number <span className="text-red-ink">*</span>
                       </label>
                       <input
                         id="applicant-phone"
@@ -1007,8 +1007,8 @@ export function JobApplyPage({
                       htmlFor="applicant-address"
                       className="block text-[14.5px] font-semibold text-ink"
                     >
-                      Mailing Address{" "}
-                      <span className="text-[13px] font-normal text-ink-2">(Optional)</span>
+                      Mailing address{" "}
+                      <span className="text-[13px] font-normal text-ink-2">(optional)</span>
                     </label>
                     <input
                       id="applicant-address"
@@ -1025,7 +1025,7 @@ export function JobApplyPage({
                 {job.effective_fields.length > 0 && (
                   <div className="space-y-4 border-t border-line pt-5">
                     <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-ink">
-                      Position Questions
+                      Position questions
                     </h3>
                     {groupFieldsBySection(job.effective_fields).map((group, idx) =>
                       group.section ? (
@@ -1055,9 +1055,9 @@ export function JobApplyPage({
                 >
                   <div className="space-y-1">
                     <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-ink">
-                      Résumé or Supporting Document{" "}
+                      Résumé or supporting document{" "}
                       <span className="font-sans text-[13px] font-normal normal-case tracking-normal text-ink-2">
-                        (Optional)
+                        (optional)
                       </span>
                     </h3>
                     <p className="m-0 text-[13.5px] leading-[1.5] text-ink-2">
@@ -1107,8 +1107,8 @@ export function JobApplyPage({
                         <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
                         <span>
                           {uploadingDocument
-                            ? "Uploading Document Securely…"
-                            : "Choose File (PDF, DOCX, JPG, PNG, HEIC)"}
+                            ? "Uploading document securely…"
+                            : "Choose file (PDF, DOCX, JPG, PNG, HEIC)"}
                         </span>
                         <input
                           ref={fileInputRef}
@@ -1136,7 +1136,7 @@ export function JobApplyPage({
                   )}
                 </div>
 
-                {/* Inline Applicant Privacy Notice + Required Consent */}
+                {/* Inline Applicant privacy notice + Required Consent */}
                 <div className="space-y-3 border-t border-line pt-5">
                   <div className="space-y-1.5">
                     <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12.5px] font-bold uppercase tracking-[0.12em] text-ink">
@@ -1145,7 +1145,7 @@ export function JobApplyPage({
                         style={{ color: "var(--red-ink)" }}
                         aria-hidden="true"
                       />
-                      <span>Applicant Privacy Notice</span>
+                      <span>Applicant privacy notice</span>
                     </p>
                     <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
                       {applicantPrivacyNotice} Applications are retained for 12 months unless a
@@ -1154,7 +1154,7 @@ export function JobApplyPage({
                         to="/privacy"
                         className="font-semibold text-ink underline underline-offset-4"
                       >
-                        Full Privacy Policy
+                        Full privacy policy
                       </Link>
                     </p>
                   </div>
@@ -1178,7 +1178,7 @@ export function JobApplyPage({
                     <span>
                       I have read the{" "}
                       <Link to="/privacy" className="underline underline-offset-4">
-                        Applicant Privacy Notice
+                        Applicant privacy notice
                       </Link>{" "}
                       and consent to Ambros Inc. securely processing my application for hiring
                       review. <span className="text-red-ink">*</span>
@@ -1204,10 +1204,10 @@ export function JobApplyPage({
                   className="ambros-btn ambros-btn--red w-full disabled:opacity-60"
                 >
                   {uploadingDocument
-                    ? "Waiting for Upload…"
+                    ? "Waiting for upload…"
                     : submitting
-                      ? "Submitting Application…"
-                      : "Submit Application"}
+                      ? "Submitting application…"
+                      : "Submit application"}
                 </button>
 
                 {/* Summary next to the submit button, its space reserved so the button never

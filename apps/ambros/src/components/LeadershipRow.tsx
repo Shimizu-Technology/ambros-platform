@@ -6,10 +6,19 @@ import {
 } from "../lib/leadership";
 import { Reveal } from "./Reveal";
 
+/** Initials for a profile with no portrait: first and last word of the name. */
+function monogram(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const first = words[0]?.charAt(0) ?? "";
+  const last = words.length > 1 ? (words[words.length - 1]?.charAt(0) ?? "") : "";
+  return `${first}${last}`.toUpperCase();
+}
+
 /**
  * "Leadership today": a short ruled row after the founder story (spec §2 item 4a). Name,
- * title, an optional generation label and an optional open-safe portrait. Nothing renders
- * until the API returns at least one active profile.
+ * title, an optional generation label and an optional open-safe portrait. A profile without a
+ * portrait gets a monogram in the same slot, so every name lines up. Nothing renders until the
+ * API returns at least one active profile.
  */
 export function LeadershipRow({
   apiBaseUrl,
@@ -56,11 +65,7 @@ export function LeadershipRow({
           {profiles.map((profile) => {
             const photoUrl = safeLeadershipPhotoUrl(profile);
             return (
-              <li
-                key={profile.slug}
-                className={`lead-item${photoUrl ? "" : " lead-item--no-photo"}`}
-                data-testid={`leader-${profile.slug}`}
-              >
+              <li key={profile.slug} className="lead-item" data-testid={`leader-${profile.slug}`}>
                 {photoUrl ? (
                   <figure className="lead-photo">
                     <img
@@ -70,7 +75,15 @@ export function LeadershipRow({
                       decoding="async"
                     />
                   </figure>
-                ) : null}
+                ) : (
+                  <span
+                    className="lead-photo lead-photo--monogram"
+                    aria-hidden="true"
+                    data-testid={`leader-monogram-${profile.slug}`}
+                  >
+                    {monogram(profile.name)}
+                  </span>
+                )}
                 <NameTag className="lead-name">{profile.name}</NameTag>
                 <p className="lead-title">{profile.title}</p>
                 {profile.generation_label ? (

@@ -67,21 +67,21 @@ const COMPANIES = [
 const START_HERE_DOORS = [
   {
     number: "01",
-    title: "Become a Customer",
+    title: "Become a customer",
     description: "Open a wholesale account for your store, bar, hotel or restaurant.",
-    to: "/contact?door=new_account",
+    to: "/contact?door=new_account#inquiry-form",
   },
   {
     number: "02",
-    title: "Explore Careers",
+    title: "Explore careers",
     description: "Warehouse, delivery, merchandising and office roles. Apply online or by PDF.",
     to: "/careers",
   },
   {
     number: "03",
-    title: "Brand Partners",
+    title: "Brand partners",
     description: "Distribution, compliance and events across four island markets.",
-    to: "/contact?door=brand_partner",
+    to: "/contact?door=brand_partner#inquiry-form",
   },
 ] as const;
 
@@ -385,7 +385,9 @@ export function HomePage({
                 <div>
                   <dt>Call</dt>
                   <dd>
-                    <a href="tel:+16714771826">(671) 477-1826</a>
+                    <a className="tap-row" href="tel:+16714771826" data-testid="home-phone-link">
+                      (671) 477-1826
+                    </a>
                   </dd>
                 </div>
               </dl>

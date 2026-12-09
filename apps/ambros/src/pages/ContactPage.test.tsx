@@ -88,7 +88,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     // Initial door & branch read from URL params
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/Contact Ambros Inc/i);
     expect(
-      screen.getByRole("heading", { level: 2, name: /Brand Partner \/ Supplier/i }),
+      screen.getByRole("heading", { level: 3, name: /Brand Partner \/ Supplier/i }),
     ).toBeTruthy();
     const branchSelect = screen.getByLabelText(/^Island company/i) as HTMLSelectElement;
     expect(branchSelect.value).toBe("saipan-marpac");
@@ -102,14 +102,14 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     fireEvent.change(screen.getByLabelText(/Your Name/i), {
       target: { value: "Synthetic Buyer" },
     });
-    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "buyer@example.test" },
     });
     fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
       target: { value: "Interested in wholesale distribution terms." },
     });
 
-    fireEvent.click(screen.getByTestId("door-card-new_account"));
+    fireEvent.click(screen.getByTestId("door-chip-new_account"));
     expect(screen.getByTestId("location-search").textContent).toBe(
       "/contact?door=new_account&branch=saipan-marpac",
     );
@@ -167,10 +167,10 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     fireEvent.change(screen.getByLabelText(/Your Name/i), {
       target: { value: "Synthetic Event Planner" },
     });
-    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "events@example.test" },
     });
-    fireEvent.change(screen.getByLabelText(/Estimated Cases/i), {
+    fireEvent.change(screen.getByLabelText(/Estimated cases/i), {
       target: { value: "30" },
     });
     fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
@@ -188,7 +188,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     fireEvent.change(screen.getByLabelText(/Event Date/i), {
       target: { value: "2027-02-20" },
     });
-    fireEvent.change(screen.getByLabelText(/Estimated Headcount/i), {
+    fireEvent.change(screen.getByLabelText(/Estimated headcount/i), {
       target: { value: "120" },
     });
     fireEvent.click(screen.getByTestId("bulk-event-21-plus-checkbox"));
@@ -199,6 +199,10 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     });
 
     expect(screen.getByTestId("inquiry-confirmation").textContent).toContain("INQ-20261209-EVT123");
+    // The confirmation takes over the section: the door picker header steps aside and the
+    // section stays labelled by the confirmation's own heading.
+    expect(screen.queryByTestId("message-header")).toBeNull();
+    expect(document.getElementById("message-title")?.textContent).toContain("INQ-20261209-EVT123");
     expect(screen.getByTestId("inquiry-preview-confirmation-notice").textContent).toBe(
       "Preview mode — NOT sent to Ambros HR/Sales.",
     );
@@ -242,7 +246,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     fireEvent.change(screen.getByLabelText(/Your Name/i), {
       target: { value: "Persistent Draft User" },
     });
-    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "draft@example.test" },
     });
     fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
@@ -269,7 +273,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     expect((screen.getByLabelText(/Your Name/i) as HTMLInputElement).value).toBe(
       "Persistent Draft User",
     );
-    expect((screen.getByLabelText(/Email Address/i) as HTMLInputElement).value).toBe(
+    expect((screen.getByLabelText(/Email address/i) as HTMLInputElement).value).toBe(
       "draft@example.test",
     );
     expect((screen.getByLabelText(/How Can We Help/i) as HTMLTextAreaElement).value).toBe(
@@ -313,11 +317,11 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     );
 
     expect(screen.getByTestId("sponsorship-scope-fieldset")).toBeTruthy();
-    fireEvent.click(screen.getByLabelText(/Individual Team Request/i));
+    fireEvent.click(screen.getByLabelText(/Individual team request/i));
     fireEvent.change(screen.getByLabelText(/Your Name/i), {
       target: { value: "Synthetic Team Coach" },
     });
-    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "coach@example.test" },
     });
     fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
@@ -350,10 +354,10 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
 
     expect(screen.getByTestId("branch-contact-desk-section")).toBeTruthy();
     expect(screen.getByTestId("branch-door-link-new_account").getAttribute("href")).toBe(
-      "/contact?door=new_account&branch=saipan-marpac",
+      "/contact?door=new_account&branch=saipan-marpac#inquiry-form",
     );
     expect(screen.getByTestId("branch-door-link-sponsorship").getAttribute("href")).toBe(
-      "/contact?door=sponsorship&branch=saipan-marpac",
+      "/contact?door=sponsorship&branch=saipan-marpac#inquiry-form",
     );
   });
 });

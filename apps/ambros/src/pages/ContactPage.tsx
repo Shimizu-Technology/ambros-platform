@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getPlatformMode } from "../lib/siteSettings";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
   Building2,
@@ -10,6 +11,8 @@ import {
   Handshake,
   Info,
   Mail,
+  PhoneCall,
+  Send,
   ShieldCheck,
   Sparkles,
   Truck,
@@ -210,6 +213,10 @@ export function ContactPage({
   });
 
   const activeDoor = normalizeInquiryDoor(searchParams.get("door"));
+  // The directory renders nothing once it loads empty (loading and error states still show).
+  const hasDeskDirectory = !(contactDesks.status === "ok" && contactDesks.desks.length === 0);
+  // The path links keep the chosen door and island in the URL while jumping to a section.
+  const currentSearch = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const activeDoorMeta = getInquiryDoorMeta(activeDoor);
   const selectedBranchSlug = useMemo(
     () => normalizeBranchSlug(searchParams.get("branch"), branchOptions),
@@ -549,88 +556,84 @@ export function ContactPage({
             </p>
           </div>
 
-          {/* Mobile Horizontal Scroll Chips (UI-01: single row, never flex-wrap) */}
-          <div className="lg:hidden">
-            <ChipRow label="Inquiry doors" activeKey={activeDoor}>
-              {INQUIRY_DOORS.map((door) => {
-                const Icon = DOOR_ICONS[door.kind];
-                const isSelected = door.kind === activeDoor;
-                return (
-                  <button
-                    key={door.kind}
-                    type="button"
-                    aria-pressed={isSelected}
-                    data-testid={`door-chip-${door.kind}`}
-                    onClick={() => handleDoorSelect(door.kind)}
-                    className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[10px] border px-3.5 py-2 text-[13.5px] font-semibold transition-colors ${
-                      isSelected
-                        ? "border-red-ink bg-red-ink text-white"
-                        : "border-line bg-mat text-ink hover:border-ink"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{door.shortLabel}</span>
-                  </button>
-                );
-              })}
-            </ChipRow>
-          </div>
-
-          {/* Desktop 5-Door Selector Cards */}
-          <div
-            role="tablist"
-            aria-label="Inquiry doors desktop"
-            className="hidden lg:grid lg:grid-cols-5 lg:gap-3"
-          >
-            {INQUIRY_DOORS.map((door, idx) => {
-              const Icon = DOOR_ICONS[door.kind];
-              const isSelected = door.kind === activeDoor;
-              return (
-                <button
-                  key={door.kind}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  data-testid={`door-card-${door.kind}`}
-                  onClick={() => handleDoorSelect(door.kind)}
-                  className={`ambros-press flex flex-col items-start gap-2 rounded-[10px] border p-4 text-left transition-colors ${
-                    isSelected
-                      ? "border-red bg-mat text-ink"
-                      : "border-line bg-mat text-ink hover:border-ink"
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span
-                      className="ambros-display text-[12px] font-semibold uppercase tracking-[0.16em]"
-                      style={{ color: "var(--red-ink)" }}
-                    >
-                      0{idx + 1}
-                    </span>
-                    <Icon
-                      className={`h-4 w-4 ${isSelected ? "text-red-ink" : "text-kraft-ink"}`}
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <span className="ambros-display text-[15px] font-bold uppercase leading-tight tracking-[0.04em]">
-                    {door.title}
-                  </span>
-                  <span className="text-[12.5px] leading-snug text-ink-2">{door.teamLabel}</span>
-                </button>
-              );
-            })}
-          </div>
+          {/* Two clear paths right under the intro, so neither is buried below the other. A
+              pair of actions: one line where it fits, stacked full-width on phones, never
+              half-hidden off the edge of a scrolling row. */}
+          <nav aria-label="Ways to reach us" className="contact-paths" data-testid="contact-paths">
+            {/* No desks published: the directory renders nothing, so there is nowhere to go. */}
+            {hasDeskDirectory ? (
+              <Link
+                to={{ search: currentSearch, hash: "#who-to-contact" }}
+                data-testid="contact-path-desks"
+              >
+                <PhoneCall className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
+                <span>Call or message a desk</span>
+                <ArrowDown className="contact-path-arrow" aria-hidden="true" />
+              </Link>
+            ) : null}
+            <Link
+              to={{ search: currentSearch, hash: "#inquiry-form" }}
+              data-testid="contact-path-message"
+            >
+              <Send className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
+              <span>Send us a message</span>
+              <ArrowDown className="contact-path-arrow" aria-hidden="true" />
+            </Link>
+          </nav>
         </div>
       </section>
 
-      {/* "Who to contact for what": reach the right desk before writing in (spec §2 item 11a). */}
-      <ContactDeskDirectory state={contactDesks} onRetry={contactDesks.retry} />
-
-      {/* Form / Confirmation Body (UI-08 consistent top padding below header band) */}
-      <section className="py-10 sm:py-14" id="inquiry-form">
+      {/* Send us a message: the door selector sits directly above the form it controls, so
+          picking a door never needs a scroll to reach the first field. */}
+      <section
+        className="contact-sec py-10 sm:py-14"
+        id="inquiry-form"
+        aria-labelledby="message-title"
+        data-testid="contact-message-section"
+      >
         <div className="ambros-wrap">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
             {/* Primary Column */}
             <div className="lg:col-span-8">
+              {/* Once the inquiry is sent, the confirmation takes over the section (and its
+                  heading id), so the door picker and its heading step aside. */}
+              {!confirmation ? (
+                <div className="space-y-3 pb-5" data-testid="message-header">
+                  <p className="kicker m-0">Send us a message</p>
+                  <h2 className="h3 m-0" id="message-title">
+                    What do you need?
+                  </h2>
+                  <ChipRow
+                    label="Inquiry doors"
+                    activeKey={activeDoor}
+                    testId="door-chips"
+                    inset="var(--door-row-inset)"
+                    className="door-chips"
+                  >
+                    {INQUIRY_DOORS.map((door) => {
+                      const Icon = DOOR_ICONS[door.kind];
+                      const isSelected = door.kind === activeDoor;
+                      return (
+                        <button
+                          key={door.kind}
+                          type="button"
+                          aria-pressed={isSelected}
+                          data-testid={`door-chip-${door.kind}`}
+                          onClick={() => handleDoorSelect(door.kind)}
+                          className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[6px] border px-3.5 py-2 text-[14px] font-semibold transition-colors ${
+                            isSelected
+                              ? "border-red-ink bg-red-ink text-white"
+                              : "border-line bg-mat text-ink hover:border-ink"
+                          }`}
+                        >
+                          <Icon className="h-4 w-4 shrink-0 lg:hidden" aria-hidden="true" />
+                          <span>{door.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </ChipRow>
+                </div>
+              ) : null}
               {confirmation && (
                 <div
                   data-testid="inquiry-confirmation"
@@ -643,9 +646,12 @@ export function ContactPage({
                     />
                     <div className="space-y-1">
                       <p className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em] text-emerald-800">
-                        Inquiry Logged &amp; Routed
+                        Inquiry logged &amp; routed
                       </p>
-                      <h2 className="ambros-display m-0 text-[clamp(1.7rem,3.5vw,2.4rem)] font-bold uppercase leading-tight text-ink">
+                      <h2
+                        id="message-title"
+                        className="ambros-display m-0 text-[clamp(1.7rem,3.5vw,2.4rem)] font-bold uppercase leading-tight text-ink"
+                      >
                         Reference {confirmation.public_reference}
                       </h2>
                     </div>
@@ -677,7 +683,7 @@ export function ContactPage({
                     </div>
                     <div>
                       <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-2">
-                        Routed Team
+                        Routed team
                       </dt>
                       <dd className="m-0 mt-1 text-[14.5px] font-semibold text-ink">
                         {confirmation.assigned_team_label ?? activeDoorMeta.teamLabel}
@@ -699,7 +705,7 @@ export function ContactPage({
                       onClick={handleResetForNewInquiry}
                       className="ambros-btn ambros-btn--red h-[44px] px-5 text-[14px]"
                     >
-                      Submit Another Inquiry
+                      Submit another inquiry
                     </button>
                     <Link
                       to={`/oceania/${confirmation.branch_slug}`}
@@ -731,9 +737,9 @@ export function ContactPage({
                       {selectedBranch.name}
                     </span>
                   </div>
-                  <h2 className="ambros-display m-0 text-[clamp(1.6rem,3vw,2.1rem)] font-bold uppercase leading-tight text-ink">
+                  <h3 className="ambros-display m-0 text-[clamp(1.5rem,2.6vw,1.9rem)] font-bold uppercase leading-tight text-ink">
                     {activeDoorMeta.title}
-                  </h2>
+                  </h3>
                   <p className="m-0 text-[15px] leading-[1.55] text-ink-2">
                     {activeDoorMeta.summary}
                   </p>
@@ -766,7 +772,7 @@ export function ContactPage({
                     name="branch_slug"
                     value={selectedBranchSlug}
                     onChange={(e) => handleBranchSelect(e.target.value)}
-                    className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink focus:border-ink focus:outline-none"
+                    className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink focus:border-ink"
                   >
                     {branchOptions.map((branch) => (
                       <option key={branch.slug} value={branch.slug}>
@@ -776,14 +782,14 @@ export function ContactPage({
                   </select>
                 </div>
 
-                {/* Door-Specific Fields: Sponsorship Scope */}
+                {/* Door-Specific Fields: Sponsorship scope */}
                 {activeDoor === "sponsorship" && (
                   <fieldset
                     data-testid="sponsorship-scope-fieldset"
                     className="hair-section m-0 min-w-0 space-y-3 border-x-0 border-b-0 p-0 pt-5"
                   >
                     <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
-                      Sponsorship Scope <span className="text-red-ink">*</span>
+                      Sponsorship scope <span className="text-red-ink">*</span>
                     </legend>
                     <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
                       Ambros Inc. and our supplier partners focus community sponsorships on
@@ -835,7 +841,7 @@ export function ContactPage({
                         />
                         <span className="space-y-0.5 text-[14px]">
                           <span className="block font-semibold text-ink">
-                            Individual Team Request
+                            Individual team request
                           </span>
                           <span className="block text-[12.5px] text-ink-2">
                             Single-team uniforms, travel, or roster sponsorship (flagged for
@@ -851,7 +857,7 @@ export function ContactPage({
                           htmlFor={`${formIdPrefix}-sponsorship-event-name`}
                           className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Event or League Name (Optional)
+                          Event or league name (optional)
                         </label>
                         <input
                           id={`${formIdPrefix}-sponsorship-event-name`}
@@ -867,7 +873,7 @@ export function ContactPage({
                           htmlFor={`${formIdPrefix}-sponsorship-event-date`}
                           className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Target Event Date (Optional)
+                          Target event date (optional)
                         </label>
                         <input
                           id={`${formIdPrefix}-sponsorship-event-date`}
@@ -885,7 +891,7 @@ export function ContactPage({
                 {activeDoor === "bulk_event" && (
                   <div data-testid="bulk-event-details-panel" className="hair-section space-y-4">
                     <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
-                      Event &amp; Order Details
+                      Event &amp; order details
                     </p>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -894,7 +900,7 @@ export function ContactPage({
                           htmlFor={`${formIdPrefix}-event-date`}
                           className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Event Date <span className="text-red-ink">*</span>
+                          Event date <span className="text-red-ink">*</span>
                         </label>
                         <input
                           id={`${formIdPrefix}-event-date`}
@@ -923,7 +929,7 @@ export function ContactPage({
                           htmlFor={`${formIdPrefix}-headcount`}
                           className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Estimated Headcount <span className="text-red-ink">*</span>
+                          Estimated headcount <span className="text-red-ink">*</span>
                         </label>
                         <input
                           id={`${formIdPrefix}-headcount`}
@@ -956,7 +962,7 @@ export function ContactPage({
                           htmlFor={`${formIdPrefix}-cases`}
                           className="block text-[13.5px] font-semibold text-ink"
                         >
-                          Estimated Cases
+                          Estimated cases
                         </label>
                         <input
                           id={`${formIdPrefix}-cases`}
@@ -1030,7 +1036,7 @@ export function ContactPage({
                       htmlFor={`${formIdPrefix}-business-type`}
                       className="block text-[14px] font-semibold text-ink"
                     >
-                      Business Type (Optional)
+                      Business type (optional)
                     </label>
                     <input
                       id={`${formIdPrefix}-business-type`}
@@ -1051,7 +1057,7 @@ export function ContactPage({
                         htmlFor={`${formIdPrefix}-brand-portfolio`}
                         className="block text-[14px] font-semibold text-ink"
                       >
-                        Brand / Product Portfolio (Optional)
+                        Brand or product portfolio (optional)
                       </label>
                       <input
                         id={`${formIdPrefix}-brand-portfolio`}
@@ -1067,7 +1073,7 @@ export function ContactPage({
                         htmlFor={`${formIdPrefix}-territory-interest`}
                         className="block text-[14px] font-semibold text-ink"
                       >
-                        Target Territories (Optional)
+                        Target territories (optional)
                       </label>
                       <input
                         id={`${formIdPrefix}-territory-interest`}
@@ -1088,7 +1094,7 @@ export function ContactPage({
                       htmlFor={`${formIdPrefix}-name`}
                       className="block text-[14px] font-semibold text-ink"
                     >
-                      Your Name <span className="text-red-ink">*</span>
+                      Your name <span className="text-red-ink">*</span>
                     </label>
                     <input
                       id={`${formIdPrefix}-name`}
@@ -1116,7 +1122,7 @@ export function ContactPage({
                       htmlFor={`${formIdPrefix}-email`}
                       className="block text-[14px] font-semibold text-ink"
                     >
-                      Email Address <span className="text-red-ink">*</span>
+                      Email address <span className="text-red-ink">*</span>
                     </label>
                     <input
                       id={`${formIdPrefix}-email`}
@@ -1144,7 +1150,7 @@ export function ContactPage({
                       htmlFor={`${formIdPrefix}-phone`}
                       className="block text-[14px] font-semibold text-ink"
                     >
-                      Phone Number (Optional)
+                      Phone number (optional)
                     </label>
                     <input
                       id={`${formIdPrefix}-phone`}
@@ -1162,7 +1168,7 @@ export function ContactPage({
                       htmlFor={`${formIdPrefix}-org`}
                       className="block text-[14px] font-semibold text-ink"
                     >
-                      Business or Organization (Optional)
+                      Business or organization (optional)
                     </label>
                     <input
                       id={`${formIdPrefix}-org`}
@@ -1227,14 +1233,14 @@ export function ContactPage({
                     data-testid="inquiry-submit-btn"
                     className="ambros-btn ambros-btn--red min-w-[200px] disabled:opacity-60"
                   >
-                    <span>{submitting ? "Sending Inquiry…" : "Send Inquiry"}</span>
+                    <span>{submitting ? "Sending inquiry…" : "Send inquiry"}</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                   <Link
                     to="/privacy"
                     className="inline-flex min-h-11 items-center text-[13.5px] font-medium text-ink-2 underline underline-offset-2 hover:text-ink"
                   >
-                    Privacy Policy
+                    Privacy policy
                   </Link>
                 </div>
 
@@ -1249,9 +1255,10 @@ export function ContactPage({
               </form>
             </div>
 
-            {/* Sidebar: Island Desk Directory & Routing Guide */}
-            <aside className="lg:col-span-4 space-y-6">
-              <div className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-4">
+            {/* Sidebar: island companies and careers, as hairline sections rather than boxes
+                (shape rule: a card is only for a real item). */}
+            <aside className="lg:col-span-4 space-y-10">
+              <div className="hair-section space-y-4" data-testid="contact-island-companies">
                 <p
                   className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
                   style={{ color: "var(--red-ink)" }}
@@ -1263,24 +1270,25 @@ export function ContactPage({
                   Need local warehouse hours, delivery cutoffs, or holiday alerts before sending a
                   message? Visit your island company page.
                 </p>
-                <ChipRow as="ul" label="Island companies" inset="24px" testId="contact-hub-links">
+                <ul
+                  className="rule-links"
+                  aria-label="Island companies"
+                  data-testid="contact-hub-links"
+                >
                   {OCEANIA_HUB_LINKS.map((hub) => (
                     <li key={hub.slug}>
-                      <Link
-                        to={`/oceania/${hub.slug}`}
-                        className="inline-flex items-center gap-2 rounded-[10px] border border-line bg-mat px-3.5 text-[14.5px] font-semibold text-ink no-underline hover:border-ink"
-                      >
+                      <Link to={`/oceania/${hub.slug}`}>
                         <span>{hub.label}</span>
                         <ArrowRight className="h-4 w-4 text-red-ink" aria-hidden="true" />
                       </Link>
                     </li>
                   ))}
-                </ChipRow>
+                </ul>
               </div>
 
-              <div className="rounded-[10px] border border-line bg-mat p-6 space-y-3">
+              <div className="hair-section space-y-3">
                 <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
-                  Looking for Careers?
+                  Looking for careers?
                 </p>
                 <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
                   Employment applications are handled separately through our private HR Careers
@@ -1290,7 +1298,7 @@ export function ContactPage({
                   to="/careers"
                   className="ambros-btn ambros-btn--line h-[42px] px-4 text-[13.5px]"
                 >
-                  <span>Explore Open Roles</span>
+                  <span>Explore open roles</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </div>
@@ -1298,13 +1306,17 @@ export function ContactPage({
               <div>
                 <Link to="/" className="ambros-btn ambros-btn--line h-[42px] px-4 text-[13.5px]">
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                  <span>Return to Home</span>
+                  <span>Return to home</span>
                 </Link>
               </div>
             </aside>
           </div>
         </div>
       </section>
+
+      {/* "Who to contact for what" (spec §2 item 11a): compact, Guam open and the other islands
+          behind a disclosure each. It sits after the form, so loading it never moves the form. */}
+      <ContactDeskDirectory state={contactDesks} onRetry={contactDesks.retry} />
     </div>
   );
 }

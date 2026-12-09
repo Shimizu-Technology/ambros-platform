@@ -222,17 +222,17 @@ test.describe("Phase 1 live-audit blockers (p1.15)", () => {
     await installRoutes(page, posted);
     await page.goto(`${baseURL}/careers/${JOB.slug}/apply`, { waitUntil: "load" });
 
-    await page.getByLabel("Email Address").fill("candidate@example.test");
-    const submit = page.getByRole("button", { name: "Submit Application" });
+    await page.getByLabel("Email address").fill("candidate@example.test");
+    const submit = page.getByRole("button", { name: "Submit application" });
     const submitBoxBefore = await submit.boundingBox();
     await submit.click();
 
-    const name = page.getByLabel("Full Name");
+    const name = page.getByLabel("Full name");
     await expect(name).toBeFocused();
     await expect(name).toHaveAttribute("aria-invalid", "true");
     await expect(page.locator("#applicant-full-name-error")).toBeVisible();
-    await expect(page.getByLabel("Phone Number")).toHaveAttribute("aria-invalid", "true");
-    await expect(page.getByLabel("Email Address")).not.toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByLabel("Phone number")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByLabel("Email address")).not.toHaveAttribute("aria-invalid", "true");
     await expect(page.getByText("Choose Yes or No.")).toBeVisible();
     await expect(page.locator("#applicant-consent-error")).toBeVisible();
 
@@ -251,7 +251,7 @@ test.describe("Phase 1 live-audit blockers (p1.15)", () => {
     expect(submitBoxAfter!.height).toBe(submitBoxBefore!.height);
 
     await summary.getByRole("button", { name: "Phone number" }).click();
-    await expect(page.getByLabel("Phone Number")).toBeFocused();
+    await expect(page.getByLabel("Phone number")).toBeFocused();
 
     expect(posted).toEqual([]);
     await context.close();

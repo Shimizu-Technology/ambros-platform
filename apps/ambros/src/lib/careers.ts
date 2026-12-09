@@ -613,7 +613,7 @@ export function validateApplication({
   }
 
   if (!consentAttested) {
-    errors.consent_attested = ["Confirm you have read the Applicant Privacy Notice."];
+    errors.consent_attested = ["Confirm you have read the applicant privacy notice."];
   }
 
   return errors;

@@ -42,8 +42,11 @@ export function CommunityPage({
               <span>Explore signature events</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-            <Link to="/contact?door=sponsorship" className="ambros-btn ambros-btn--line">
-              Request Sponsorship Info
+            <Link
+              to="/contact?door=sponsorship#inquiry-form"
+              className="ambros-btn ambros-btn--line"
+            >
+              Request sponsorship info
             </Link>
           </div>
         </div>

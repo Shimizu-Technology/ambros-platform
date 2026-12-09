@@ -38,6 +38,7 @@ import { ArchivalMediaFrame, inferMediaFraming } from "../components/ArchivalMed
 import { usePageTitle } from "../lib/pageTitle";
 import { useAgeGate } from "../lib/useAgeGate";
 import { ChipRow } from "../components/ChipRow";
+import { AmbrosCrestMark } from "../components/BrandMarks";
 
 const BRANCH_HUB_LOCKOUT_LINKS = [
   { label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" },
@@ -71,9 +72,10 @@ type BranchState =
   | { status: "not_found" }
   | { status: "error"; message: string };
 
-function ScheduleCard({ title, rows }: { title: string; rows: HoursRow[] }) {
+/** One hours column: a hairline section, not a boxed card (shape rule). */
+function ScheduleSection({ title, rows }: { title: string; rows: HoursRow[] }) {
   return (
-    <div className="rounded-[10px] border border-line bg-mat p-5 space-y-3">
+    <div className="hair-section space-y-3" data-testid="branch-hours-section">
       <h3 className="ambros-display m-0 text-[15px] font-bold uppercase tracking-[0.12em] text-ink">
         {title}
       </h3>
@@ -284,7 +286,7 @@ export function BranchHubPage({
 
   if (state.status === "loading") {
     return (
-      <div className="page-top pb-12 sm:pb-16" data-testid="branch-loading-state">
+      <div className="page-top pb-12 sm:pb-16" aria-busy="true" data-testid="branch-loading-state">
         <div className="ambros-wrap max-w-4xl space-y-4">
           <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.16em] text-ink-2">
             Loading island company…
@@ -384,10 +386,14 @@ export function BranchHubPage({
     ? inferMediaFraming(branch.hero_media.object_key ?? branch.hero_media.url)
     : null;
   const heroIsPhoto = heroFraming?.presentation === "photo";
-  // The crest tile falls back to the hero logo when a hub has no separate crest.
-  const crestUrl =
-    branch.crest_media?.url ??
-    (!heroIsPhoto && branch.hero_media?.url ? branch.hero_media.url : null);
+  // Guam HQ is Ambros itself: its tile is the square vector crest (as on the homepage), never
+  // an uploaded wordmark squeezed into a 72px square. Other hubs use their crest, falling back
+  // to the hero logo when a hub has no separate crest.
+  const useAmbrosCrest = branch.slug === "guam-hq";
+  const crestUrl = useAmbrosCrest
+    ? null
+    : (branch.crest_media?.url ??
+      (!heroIsPhoto && branch.hero_media?.url ? branch.hero_media.url : null));
   const crestAlt =
     (branch.crest_media?.url ? branch.crest_media.alt_text : branch.hero_media?.alt_text) ||
     `${branch.name} crest`;
@@ -406,6 +412,11 @@ export function BranchHubPage({
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-3xl space-y-3">
               <div className="flex flex-wrap items-center gap-3">
+                {useAmbrosCrest && (
+                  <span className="crest-tile" data-testid="branch-crest-mark">
+                    <AmbrosCrestMark className="h-full w-full" />
+                  </span>
+                )}
                 {crestUrl && (
                   <span className="crest-tile">
                     <img
@@ -473,7 +484,7 @@ export function BranchHubPage({
           {/* Active Island Announcements */}
           <div className="space-y-3" data-testid="branch-announcements-section">
             <h2 className="ambros-display m-0 text-[18px] font-bold uppercase tracking-[0.12em] text-ink">
-              Island Service Alerts
+              Island service alerts
             </h2>
             {announcements.length === 0 ? (
               <div className="rounded-[10px] border border-line bg-paper-2 px-5 py-4 text-[14.5px] text-ink-2">
@@ -504,13 +515,13 @@ export function BranchHubPage({
 
           {/* Hours + Location Grid */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <ScheduleCard title="Warehouse Hours" rows={warehouseRows} />
-            <ScheduleCard title="Office & Sales Hours" rows={officeRows} />
+            <ScheduleSection title="Warehouse hours" rows={warehouseRows} />
+            <ScheduleSection title="Office and sales hours" rows={officeRows} />
 
-            {/* Location & Contact */}
-            <div className="rounded-[10px] border border-line bg-paper-2 p-5 space-y-4">
+            {/* Location & contact: a hairline section like the hours beside it, not a tinted box. */}
+            <div className="hair-section space-y-4" data-testid="branch-location-section">
               <h3 className="ambros-display m-0 text-[15px] font-bold uppercase tracking-[0.12em] text-ink">
-                Location &amp; Local Desk
+                Location and local desk
               </h3>
               <dl className="m-0 space-y-3 text-[14.5px] text-ink">
                 {branch.address && (
@@ -541,15 +552,15 @@ export function BranchHubPage({
                     rel="noopener noreferrer"
                     className="ambros-btn ambros-btn--line h-[40px] px-3.5 text-[13.5px]"
                   >
-                    <span>Open Map</span>
+                    <span>Open map</span>
                     <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </a>
                 )}
                 <Link
-                  to={`/contact?door=new_account&branch=${encodeURIComponent(branch.slug)}`}
+                  to={`/contact?door=new_account&branch=${encodeURIComponent(branch.slug)}#inquiry-form`}
                   className="ambros-btn ambros-btn--red h-[40px] px-3.5 text-[13.5px]"
                 >
-                  <span>Wholesale Inquiry</span>
+                  <span>Wholesale inquiry</span>
                 </Link>
               </div>
             </div>
@@ -577,7 +588,7 @@ export function BranchHubPage({
               {INQUIRY_DOORS.map((door) => (
                 <Link
                   key={door.kind}
-                  to={`/contact?door=${encodeURIComponent(door.kind)}&branch=${encodeURIComponent(branch.slug)}`}
+                  to={`/contact?door=${encodeURIComponent(door.kind)}&branch=${encodeURIComponent(branch.slug)}#inquiry-form`}
                   data-testid={`branch-door-link-${door.kind}`}
                   className="ambros-press flex flex-col justify-between gap-2 rounded-[10px] border border-line bg-mat p-4 text-left no-underline transition-colors hover:border-ink"
                 >
@@ -604,10 +615,10 @@ export function BranchHubPage({
             >
               <div className="space-y-1">
                 <p className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em] text-ink-2">
-                  Local Consumer Site
+                  Local consumer site
                 </p>
                 <h2 className="ambros-display m-0 text-[22px] font-bold uppercase text-ink">
-                  {branch.external_consumer_label || "Visit Local Consumer Site"}
+                  {branch.external_consumer_label || "Visit local consumer site"}
                 </h2>
                 <p className="m-0 text-[14.5px] text-ink-2">
                   Visit the local consumer website for community updates and local information in
@@ -620,7 +631,7 @@ export function BranchHubPage({
                 rel="noopener noreferrer"
                 className="ambros-btn ambros-btn--red shrink-0 h-[44px] px-5 text-[14px]"
               >
-                <span>{branch.external_consumer_label || "Visit External Site"}</span>
+                <span>{branch.external_consumer_label || "Visit external site"}</span>
                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>
@@ -635,17 +646,17 @@ export function BranchHubPage({
                   style={{ color: "var(--red-ink)" }}
                 >
                   <Package className="h-4 w-4" aria-hidden="true" />
-                  <span>Local Brand Portfolio</span>
+                  <span>Local brand portfolio</span>
                 </p>
                 <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
-                  Brands Distributed in {branch.name}
+                  Brands distributed in {branch.name}
                 </h2>
               </div>
               <Link
                 to={`/brands?territory=${branch.slug}`}
                 className="ambros-btn ambros-btn--line h-[40px] px-4 text-[13.5px]"
               >
-                <span>Filter Full Portfolio</span>
+                <span>Filter full portfolio</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>
@@ -654,6 +665,7 @@ export function BranchHubPage({
               <div
                 role="status"
                 aria-live="polite"
+                aria-busy="true"
                 className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
               >
                 {[0, 1, 2].map((idx) => (
@@ -745,7 +757,7 @@ export function BranchHubPage({
                         )}
                       </div>
                       <span className="ambros-display inline-flex items-center gap-1 text-[12.5px] font-semibold uppercase tracking-[0.1em] text-red-ink">
-                        <span>View Brand</span>
+                        <span>View brand</span>
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </span>
                     </Link>
@@ -764,10 +776,10 @@ export function BranchHubPage({
                   style={{ color: "var(--red-ink)" }}
                 >
                   <Briefcase className="h-4 w-4" aria-hidden="true" />
-                  <span>Island Careers</span>
+                  <span>Island careers</span>
                 </p>
                 <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
-                  Open Roles at {branch.name}
+                  Open roles at {branch.name}
                 </h2>
               </div>
               <Link to={`/careers?branch=${encodeURIComponent(branch.slug)}`} className="back-link">
@@ -778,6 +790,7 @@ export function BranchHubPage({
 
             {jobsState.status === "loading" && (
               <div
+                aria-busy="true"
                 data-testid="branch-jobs-loading"
                 className="grid grid-cols-1 gap-4 md:grid-cols-2"
               >
@@ -848,7 +861,7 @@ export function BranchHubPage({
                         to={`/careers/${job.slug}/apply`}
                         className="ambros-btn ambros-btn--red h-[40px] px-4 text-[13px]"
                       >
-                        <span>Apply Online</span>
+                        <span>Apply online</span>
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </Link>
                       <a
@@ -875,10 +888,10 @@ export function BranchHubPage({
                   style={{ color: "var(--red-ink)" }}
                 >
                   <Globe className="h-4 w-4" aria-hidden="true" />
-                  <span>Export Markets Served From This Hub</span>
+                  <span>Export markets served from this hub</span>
                 </p>
                 <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
-                  Micronesia &amp; Marshall Islands Reach
+                  Micronesia &amp; Marshall Islands reach
                 </h2>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

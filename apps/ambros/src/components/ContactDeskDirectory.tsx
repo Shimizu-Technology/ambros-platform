@@ -1,4 +1,5 @@
-import { Mail, MessageCircle, Phone, PhoneCall, type LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, Mail, MessageCircle, Phone, PhoneCall, type LucideIcon } from "lucide-react";
 import {
   deskChannels,
   desksForCategory,
@@ -184,10 +185,15 @@ function groupByBranch(desks: PublicContactDesk[]): DeskGroup[] {
   return groups;
 }
 
+/** The island whose desks start open: Guam HQ, or the first island when Guam has none. */
+const DEFAULT_OPEN_GROUP = "guam-hq";
+
 /**
- * Public "Who to contact for what" directory on `/contact`. Built to be scanned on a phone:
- * desks grouped by island (Guam first, as the API orders them), one ruled row per desk, and
- * every channel a large tap target. Plain text only, so it never needs the 21+ gate.
+ * Public "Who to contact for what" directory on `/contact`. Built to be scanned on a phone and
+ * to stay short: desks grouped by island (Guam first, as the API orders them), Guam open and
+ * the other islands behind a 44px disclosure each, one ruled row per desk, and every channel a
+ * large tap target. A disclosure opens below its own header, so the header never moves
+ * (UI-07). Plain text only, so it never needs the 21+ gate.
  */
 export function ContactDeskDirectory({
   state,
@@ -196,8 +202,14 @@ export function ContactDeskDirectory({
   state: ContactDesksState;
   onRetry?: () => void;
 }) {
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   if (state.status === "ok" && state.desks.length === 0) return null;
   const groups = groupByBranch(state.desks);
+  const defaultOpen = groups.some((g) => g.key === DEFAULT_OPEN_GROUP)
+    ? DEFAULT_OPEN_GROUP
+    : groups[0]?.key;
+  const openIn = (state: Record<string, boolean>, key: string) => state[key] ?? key === defaultOpen;
+  const isOpen = (key: string) => openIn(toggled, key);
 
   return (
     <section
@@ -214,16 +226,18 @@ export function ContactDeskDirectory({
           </h2>
           <p className="lede">
             Each desk handles one kind of order, so you give your account details once instead of
-            being passed between reps.{" "}
-            <a className="text-link" href="#inquiry-form">
-              Or send us a message
-            </a>
-            .
+            being passed between reps.
           </p>
         </div>
 
         {state.status === "loading" ? (
-          <div role="status" aria-live="polite" className="desk-list" data-testid="desks-loading">
+          <div
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+            className="desk-list"
+            data-testid="desks-loading"
+          >
             {[0, 1, 2].map((i) => (
               <div key={i} className="desk">
                 <span className="block h-5 w-1/3 animate-pulse rounded bg-paper-2" />
@@ -242,18 +256,40 @@ export function ContactDeskDirectory({
             ) : null}
           </div>
         ) : (
-          groups.map((group) => (
-            <div key={group.key} className="desk-group" data-testid={`desk-group-${group.key}`}>
-              <h3 className="desk-group-name label">{group.name}</h3>
-              <ul className="desk-list" role="list">
-                {group.desks.map((desk) => (
-                  <li key={desk.slug}>
-                    <DeskEntry desk={desk} headingLevel="h4" />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))
+          groups.map((group) => {
+            const open = isOpen(group.key);
+            const panelId = `desk-panel-${group.key}`;
+            return (
+              <div key={group.key} className="desk-group" data-testid={`desk-group-${group.key}`}>
+                <h3 className="desk-group-name">
+                  <button
+                    type="button"
+                    className="desk-group-toggle"
+                    aria-expanded={open}
+                    aria-controls={panelId}
+                    data-testid={`desk-group-toggle-${group.key}`}
+                    onClick={() =>
+                      // From the latest state, so two quick taps always toggle twice.
+                      setToggled((prev) => ({ ...prev, [group.key]: !openIn(prev, group.key) }))
+                    }
+                  >
+                    <span className="label">{group.name}</span>{" "}
+                    <span className="desk-group-count">
+                      {group.desks.length} {group.desks.length === 1 ? "desk" : "desks"}
+                    </span>
+                    <ChevronDown className="desk-group-chev" aria-hidden="true" />
+                  </button>
+                </h3>
+                <ul className="desk-list" role="list" id={panelId} hidden={!open}>
+                  {group.desks.map((desk) => (
+                    <li key={desk.slug}>
+                      <DeskEntry desk={desk} headingLevel="h4" />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })
         )}
       </div>
     </section>

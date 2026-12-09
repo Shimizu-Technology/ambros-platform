@@ -177,7 +177,7 @@ export function BrandDetailPage({
           </p>
           <Link to="/brands" className="ambros-btn ambros-btn--red">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to Brand Portfolio</span>
+            <span>Back to brand portfolio</span>
           </Link>
         </div>
       </section>
@@ -189,7 +189,7 @@ export function BrandDetailPage({
       <section className="ambros-wrap page-top pb-16" data-testid="brand-detail-error">
         <div role="alert" className="max-w-xl space-y-4">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
-            Unable to Load Brand
+            Unable to load brand
           </h1>
           <p className="m-0 text-[15.5px] text-ink-2">
             {error ?? "We could not load this brand right now. Please try again."}
@@ -204,7 +204,7 @@ export function BrandDetailPage({
             </button>
             <Link to="/brands" className="ambros-btn ambros-btn--line">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Back to Brand Portfolio</span>
+              <span>Back to brand portfolio</span>
             </Link>
           </div>
         </div>
@@ -222,7 +222,7 @@ export function BrandDetailPage({
           <div className="ambros-wrap space-y-4">
             <Link to="/brands/tobacco" className="back-link">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Tobacco Division (Corporate 21+)</span>
+              <span>Tobacco division (corporate, 21+)</span>
             </Link>
             <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,4rem)] font-bold uppercase leading-[0.94] text-ink">
               {brand.corporate_name || brand.supplier_name || brand.name}
@@ -245,7 +245,7 @@ export function BrandDetailPage({
           {territories.length > 0 && (
             <div className="space-y-2">
               <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
-                Distribution Territories
+                Distribution territories
               </h2>
               <ChipRow label="Distribution territories" testId="tobacco-territories">
                 {territories.map((t) => (
@@ -296,7 +296,7 @@ export function BrandDetailPage({
             {brand.is_new_arrival && (
               <span className="ambros-display inline-flex items-center gap-1 rounded-full bg-mat px-2.5 py-1 text-[11.5px] font-bold uppercase tracking-[0.12em] text-ink">
                 <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />
-                <span>New Arrival</span>
+                <span>New arrival</span>
               </span>
             )}
           </ChipRow>
@@ -414,7 +414,10 @@ export function BrandDetailPage({
               )}
 
               <div className="flex flex-col gap-3 pt-2">
-                <Link to="/contact?door=new_account" className="ambros-btn ambros-btn--red w-full">
+                <Link
+                  to="/contact?door=new_account#inquiry-form"
+                  className="ambros-btn ambros-btn--red w-full"
+                >
                   <span>Ask about wholesale supply</span>
                 </Link>
                 {safeExternalUrl && (

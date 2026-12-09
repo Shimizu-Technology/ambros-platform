@@ -55,6 +55,7 @@ export function AmbrosLayout({
   const location = useLocation();
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const firstMenuLinkRef = useRef<HTMLAnchorElement | null>(null);
+  const brandLinkRef = useRef<HTMLAnchorElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const noticeSlotRef = useRef<HTMLDivElement | null>(null);
   // The drawer opens at the header's real bottom edge. While the island notice shows above
@@ -161,6 +162,12 @@ export function AmbrosLayout({
           branchSlug={activeBranchSlug}
           skipRemoteFetch={skipRemoteFetch}
           initialAnnouncements={initialAnnouncements}
+          onDismissed={() => {
+            // The close button disappears with the notice. Keep focus inside the open menu
+            // (a modal dialog); otherwise move it to the next thing on the page, the home link.
+            const target = menuOpen ? firstMenuLinkRef.current : brandLinkRef.current;
+            target?.focus({ preventScroll: true });
+          }}
         />
       </div>
 
@@ -170,7 +177,7 @@ export function AmbrosLayout({
         data-header
       >
         <div className="wrap hdr-in">
-          <Link to="/" className="brand" aria-label="Ambros Inc. home">
+          <Link ref={brandLinkRef} to="/" className="brand" aria-label="Ambros Inc. home">
             <AmbrosCrestMark className="h-[34px] w-[37px] shrink-0" />
             <span className="brand-name">
               Ambros Inc.

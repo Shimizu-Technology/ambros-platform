@@ -4,7 +4,7 @@ import type { PublicSiteSettings } from "../lib/siteSettings";
 import { usePageTitle } from "../lib/pageTitle";
 
 export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings }) {
-  usePageTitle("Privacy Policy");
+  usePageTitle("Privacy policy");
   return (
     <div className="page-top pb-10 sm:pb-16">
       <div className="ambros-wrap">
@@ -14,10 +14,10 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
               className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
               style={{ color: "var(--red-ink)" }}
             >
-              Legal &amp; Privacy
+              Legal &amp; privacy
             </p>
             <h1 className="ambros-display m-0 text-[clamp(2.3rem,5.4vw,4.2rem)] font-bold uppercase leading-[0.94] text-ink">
-              Privacy Policy.
+              Privacy policy.
             </h1>
             <p className="m-0 max-w-[60ch] text-[17px] leading-[1.6] text-ink-2">
               Plain-English notice explaining how Ambros Inc. protects applicant information,
@@ -39,7 +39,7 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
                   style={{ color: "var(--red-ink)" }}
                   aria-hidden="true"
                 />
-                <span>Applicant Privacy &amp; Retention Notice</span>
+                <span>Applicant privacy &amp; retention notice</span>
               </h2>
               <p className="m-0 text-[15.5px] leading-[1.65] text-ink">
                 {siteSettings.applicant_privacy_notice}
@@ -81,8 +81,11 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
                 When viewing a preview environment, test submissions are isolated from production
                 hiring records, send no applicant personal details by email, and are purged
                 automatically. For questions or data requests, contact our team through the{" "}
-                <Link to="/contact?door=general" className="font-semibold text-ink underline">
-                  General Inquiry desk
+                <Link
+                  to="/contact?door=general#inquiry-form"
+                  className="font-semibold text-ink underline"
+                >
+                  General inquiry desk
                 </Link>
                 .
               </p>
@@ -95,11 +98,11 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
 
           <div className="flex flex-wrap gap-3 pt-2">
             <Link to="/careers" className="ambros-btn ambros-btn--red h-[44px] px-5 text-[14px]">
-              <span>Explore Careers</span>
+              <span>Explore careers</span>
             </Link>
             <Link to="/" className="ambros-btn ambros-btn--line h-[44px] px-5 text-[14px]">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Return to Home</span>
+              <span>Return to home</span>
             </Link>
           </div>
         </div>

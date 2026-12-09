@@ -125,7 +125,7 @@ export function EventDetailPage({
       <section className="ambros-wrap page-top pb-16">
         <div className="max-w-xl">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
-            Event not found
+            Event not found.
           </h1>
           <p className="mt-3 text-[15.5px] text-ink-2">
             This event may have ended or been removed. Browse all upcoming Ambros Inc. events below.
@@ -277,7 +277,7 @@ export function EventDetailPage({
                     rel="noopener noreferrer"
                     className="ambros-btn ambros-btn--red w-full"
                   >
-                    <span>Event Registration &amp; Info</span>
+                    <span>Event registration &amp; info</span>
                     <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                   </a>
                 ) : null}
@@ -289,7 +289,7 @@ export function EventDetailPage({
                     className="ambros-btn ambros-btn--line w-full"
                   >
                     <FileText className="h-4 w-4" aria-hidden="true" />
-                    <span>Official Rules (PDF)</span>
+                    <span>Official rules (PDF)</span>
                   </a>
                 ) : null}
               </div>

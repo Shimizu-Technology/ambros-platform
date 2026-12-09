@@ -138,17 +138,17 @@ describe("JobApplyPage private applicant document upload", () => {
 
     renderJobApplyPage();
 
-    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+    fireEvent.change(screen.getByLabelText(/Full name/i), {
       target: { value: "Synthetic Candidate" },
     });
-    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "candidate@example.test" },
     });
-    fireEvent.change(screen.getByLabelText(/Phone Number/i), {
+    fireEvent.change(screen.getByLabelText(/Phone number/i), {
       target: { value: "+1 (671) 000-0123" },
     });
     fireEvent.click(screen.getByLabelText(/^Yes$/i));
-    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant Privacy Notice/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant privacy notice/i }));
 
     const pdfFile = new File(["%PDF-1.4\nsample"], "applicant-resume.pdf", {
       type: "application/pdf",
@@ -281,13 +281,13 @@ describe("JobApplyPage incomplete application feedback (p1.15)", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderJobApplyPage();
 
-    fireEvent.change(screen.getByLabelText(/Phone Number/i), { target: { value: "+1 671" } });
+    fireEvent.change(screen.getByLabelText(/Phone number/i), { target: { value: "+1 671" } });
     fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
 
-    const name = screen.getByLabelText(/Full Name/i);
-    const email = screen.getByLabelText(/Email Address/i);
-    const phone = screen.getByLabelText(/Phone Number/i);
-    const consent = screen.getByRole("checkbox", { name: /Applicant Privacy Notice/i });
+    const name = screen.getByLabelText(/Full name/i);
+    const email = screen.getByLabelText(/Email address/i);
+    const phone = screen.getByLabelText(/Phone number/i);
+    const consent = screen.getByRole("checkbox", { name: /Applicant privacy notice/i });
     for (const field of [name, email, phone, consent]) {
       expect(field.getAttribute("aria-invalid")).toBe("true");
       const describedBy = field.getAttribute("aria-describedby");
