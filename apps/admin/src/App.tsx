@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ClerkProvider, SignIn, useAuth, useClerk, useUser } from "@clerk/clerk-react";
+import { ClerkProvider, SignIn, useAuth, useClerk, useUser } from "@clerk/react";
+import { ClerkOfflineError } from "@clerk/react/errors";
 import { AdminLayout } from "./components/AdminLayout";
 import { AuditLogsView } from "./components/AuditLogsView";
 import { AuthStateScreen } from "./components/AuthStateScreen";
@@ -270,7 +271,27 @@ function ClerkAuthenticatedAdmin() {
   const { user } = useUser();
   const { signOut, openUserProfile } = useClerk();
 
-  const api = useMemo(() => createAdminApiClient(() => getToken()), [getToken]);
+  // Clerk Core 3's getToken() throws when the browser is offline (it used to return null); report
+  // that as an unreachable API rather than a missing session, so the person isn't signed out.
+  const api = useMemo(
+    () =>
+      createAdminApiClient(async () => {
+        try {
+          return await getToken();
+        } catch (error) {
+          if (ClerkOfflineError.is(error)) {
+            throw new AdminApiError({
+              status: 0,
+              error: "unavailable",
+              code: "api_unreachable",
+              message: "You appear to be offline. Check your connection and try again.",
+            });
+          }
+          throw error;
+        }
+      }),
+    [getToken],
+  );
 
   return (
     <AdminShell
