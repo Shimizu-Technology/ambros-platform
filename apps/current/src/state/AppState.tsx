@@ -84,8 +84,13 @@ interface AppStateValue {
   /** Live members: the ledger balance (`/me`, then each claim). Demo member: fixture points. */
   points: number;
   addPoints: (delta: number) => void;
-  /** Starts a claim: the ticket its response must present. */
+  /** Starts a claim: the ticket its response must present. Pair with `finishClaim`. */
   startClaim: () => ClaimTicket;
+  /**
+   * Marks a claim settled. When claims overlapped, the last to settle reloads the balance from
+   * `/me`, since overlapping answers can arrive in a different order than the server ran them.
+   */
+  finishClaim: (ticket: ClaimTicket) => void;
   /** True while the member who started the claim is still the one signed in. */
   claimIsCurrent: (ticket: ClaimTicket) => boolean;
   /**
@@ -172,16 +177,26 @@ export function AppStateProvider({
   const sessionGen = useRef(0);
   const claimSeq = useRef(0);
   const claimApplied = useRef(0);
+  // Claims still out, and whether any two were out at once since the last reconcile.
+  const claimsInFlight = useRef(0);
+  const claimsOverlapped = useRef(false);
+  const liveMember = useRef(false);
+  liveMember.current = session.status === "member" && session.kind === "live";
   const applyBalance = useCallback((balance: number) => {
     balanceVersion.current += 1;
     setPoints(Math.max(0, balance));
   }, []);
   const loadBalance = useCallback(() => {
     const version = balanceVersion.current;
+    const generation = sessionGen.current;
     Promise.resolve()
       .then(() => rewardsApi.me())
       .then((account) => {
-        if (typeof account?.points_balance === "number" && balanceVersion.current === version) {
+        if (
+          typeof account?.points_balance === "number" &&
+          balanceVersion.current === version &&
+          sessionGen.current === generation
+        ) {
           applyBalance(account.points_balance);
         }
       })
@@ -227,13 +242,38 @@ export function AppStateProvider({
       .finally(() => setRestoring(false));
   }, [rewardsApi, initialSession, applyBalance]);
 
-  const resetMemberState = () => {
+  const resetMemberState = useCallback(() => {
     balanceVersion.current += 1;
     sessionGen.current += 1;
     setNotifiedState(new Set());
     setOrders([]);
     setEntries({});
-  };
+  }, []);
+
+  /** The server ended the session: clear both tokens and go back to visitor. */
+  const endSessionNow = useCallback(() => {
+    tokenStore.clear();
+    resetMemberState();
+    setSession({ status: "visitor" });
+    setPoints(0);
+  }, [resetMemberState]);
+
+  const startClaim = useCallback((): ClaimTicket => {
+    claimSeq.current += 1;
+    if (claimsInFlight.current > 0) claimsOverlapped.current = true;
+    claimsInFlight.current += 1;
+    return { session: sessionGen.current, seq: claimSeq.current };
+  }, []);
+
+  const finishClaim = useCallback(() => {
+    claimsInFlight.current = Math.max(0, claimsInFlight.current - 1);
+    if (claimsInFlight.current > 0 || !claimsOverlapped.current) return;
+    claimsOverlapped.current = false;
+    // Overlapping claims can answer in a different order than the server ran them, so the
+    // ordering check may have kept an older number. The ledger is the truth: reload it.
+    // loadBalance ignores the answer if the member changes meanwhile.
+    if (liveMember.current) loadBalance();
+  }, [loadBalance]);
 
   const value = useMemo<AppStateValue>(() => {
     const demoData = [
@@ -265,10 +305,8 @@ export function AppStateProvider({
       points,
       // Redemptions are still fixtures (p2.06), so spending points stays local for now.
       addPoints: (delta) => setPoints((p) => Math.max(0, p + delta)),
-      startClaim: () => {
-        claimSeq.current += 1;
-        return { session: sessionGen.current, seq: claimSeq.current };
-      },
+      startClaim,
+      finishClaim,
       claimIsCurrent: (ticket) => ticket.session === sessionGen.current,
       setClaimBalance: (ticket, balance) => {
         if (ticket.session !== sessionGen.current || ticket.seq < claimApplied.current) {
@@ -281,13 +319,14 @@ export function AppStateProvider({
       claimHeldCode: async () => {
         const code = takePendingScanCode();
         if (!code) return null;
-        claimSeq.current += 1;
-        const ticket = { session: sessionGen.current, seq: claimSeq.current };
+        const ticket = startClaim();
         let res: ClaimResult;
         try {
           res = await clients.scan.claim(code);
         } catch {
           res = { ok: false, reason: "network" };
+        } finally {
+          finishClaim();
         }
         if (ticket.session !== sessionGen.current) return res;
         if (res.ok) {
@@ -303,6 +342,8 @@ export function AppStateProvider({
           // Worth another try from the Scan tab; keep the code (in memory) unless a newer one
           // is already waiting.
           if (!peekPendingScanCode()) setPendingScanCode(code);
+          // The claim client already cleared the tokens: show a visitor, not a member with none.
+          if (res.reason === "signed_out") endSessionNow();
         }
         return res;
       },
@@ -334,14 +375,9 @@ export function AppStateProvider({
         setSession({ status: "visitor" });
         setPoints(0);
       },
-      endSession: () => {
-        // The server ended the session: clear both tokens so a reload can't restore it. A held
-        // scan code stays, so signing in again still claims it.
-        tokenStore.clear();
-        resetMemberState();
-        setSession({ status: "visitor" });
-        setPoints(0);
-      },
+      // Clears both tokens so a reload can't restore it. A held scan code stays, so signing in
+      // again still claims it.
+      endSession: endSessionNow,
       notified,
       setNotified: (dropId, on) =>
         setNotifiedState((prev) => {
@@ -366,6 +402,10 @@ export function AppStateProvider({
     rewardsApi,
     applyBalance,
     loadBalance,
+    resetMemberState,
+    endSessionNow,
+    startClaim,
+    finishClaim,
     data,
     session,
     points,

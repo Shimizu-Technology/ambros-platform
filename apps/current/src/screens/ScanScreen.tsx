@@ -214,6 +214,7 @@ export function ScanScreen() {
     } catch {
       setResult({ kind: "fail", reason: "network" });
     } finally {
+      app.finishClaim(ticket);
       busyRef.current = false;
       setBusy(false);
     }

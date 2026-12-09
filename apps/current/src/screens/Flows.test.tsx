@@ -369,7 +369,10 @@ describe("Scan with live claims", () => {
     expect(headerPoints().textContent).toContain("120");
   });
 
-  it("a claim answering after sign-out doesn't touch the next member's balance", async () => {
+  it.each<[string, ClaimResult]>([
+    ["a late success", { ok: true, points: 10, balance: 999, replayed: false }],
+    ["a late signed_out", { ok: false, reason: "signed_out" }],
+  ])("%s from before sign-out doesn't touch the next member's session", async (_label, late) => {
     let finishFirst: (r: ClaimResult) => void = () => {};
     const clients = liveClients(() => new Promise<ClaimResult>((r) => (finishFirst = r)));
     const rewardsApi = api({
@@ -386,13 +389,69 @@ describe("Scan with live claims", () => {
     await signInThroughSheet();
     fireEvent.click(await screen.findByRole("button", { name: "Done" }));
     await waitFor(() => expect(headerPoints().textContent).toContain("0"));
-    finishFirst({ ok: false, reason: "signed_out" });
-    finishFirst({ ok: true, points: 10, balance: 999, replayed: false });
-    await new Promise((r) => setTimeout(r, 20));
-    expect(headerPoints().textContent).not.toContain("999");
-    // The late answer didn't end the new session either.
+    tokenStore.set("acc-member-b", "cgr_stub_b");
+
+    finishFirst(late);
+    await new Promise((r) => setTimeout(r, 30));
+    // Still member B, with B's balance and tokens: the old claim changed nothing.
+    expect(headerPoints().textContent).toMatch(/^0/);
     expect(screen.queryByTestId("join-signin")).toBeNull();
-    expect(headerPoints()).toBeTruthy();
+    expect(tokenStore.access).toBe("acc-member-b");
+  });
+
+  it("overlapping claims settle on the ledger balance, whatever order they answer in", async () => {
+    // The server ran B (100 → 110) before A (110 → 120), but A was started first. A's answer
+    // (seq 1) arrives after B's (seq 2), so the ordering check keeps 110 until the reconcile.
+    let finishA: (r: ClaimResult) => void = () => {};
+    let finishB: (r: ClaimResult) => void = () => {};
+    const replies: Array<() => Promise<ClaimResult>> = [
+      () => new Promise<ClaimResult>((r) => (finishA = r)),
+      () => new Promise<ClaimResult>((r) => (finishB = r)),
+    ];
+    const clients = liveClients(() => replies.shift()!());
+    const me = vi.fn(async () => ({ ...account, points_balance: 120 }));
+    const rewardsApi = api({
+      restore: vi.fn(async () => ({ ...account, points_balance: 100 })),
+      me,
+    });
+    setPendingScanCode(CODE);
+    renderApp("/scan", { clients, rewardsApi });
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Tabs" })).getByText("Rewards"));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Tabs" })).getByText("Scan"));
+    fireEvent.click(await screen.findByRole("button", { name: "Type the code instead" }));
+    const sheet = await screen.findByTestId("code-sheet");
+    fireEvent.change(within(sheet).getByLabelText("12-pack code"), {
+      target: { value: "9K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add my points" }));
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledTimes(2));
+
+    finishB({ ok: true, points: 10, balance: 110, replayed: false });
+    await waitFor(() => expect(headerPoints().textContent).toContain("110"));
+    expect(me).not.toHaveBeenCalled();
+    finishA({ ok: true, points: 10, balance: 120, replayed: false });
+    await waitFor(() => expect(headerPoints().textContent).toContain("120"));
+    expect(me).toHaveBeenCalledTimes(1);
+  });
+
+  it("an ended session during a background claim goes back to visitor and keeps the code", async () => {
+    const clients = liveClients(async () => ({ ok: false, reason: "signed_out" }));
+    const rewardsApi = api({ verify: vi.fn(async () => account) });
+    setPendingScanCode(CODE);
+    renderApp("/rewards", { clients, rewardsApi });
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    fireEvent.click(await screen.findByRole("button", { name: /Join Rewards to redeem/ }));
+    await signInThroughSheet();
+    await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledWith(CODE));
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("site-header")).getByRole("button", { name: "Join" }),
+      ).toBeTruthy(),
+    );
+    expect(peekPendingScanCode()).toBe(CODE);
+    expect(tokenStore.access).toBeNull();
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
   });
 
   it("the demo member keeps fixture claims and points even when claims are live", async () => {
