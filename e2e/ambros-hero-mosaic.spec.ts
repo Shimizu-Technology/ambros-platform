@@ -1,0 +1,175 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// p1.13 mosaic hero: the settled Harmon photo is the prerendered, no-JS and reduced-motion
+// state; with motion, open-safe tiles (already filtered by the API) form the photo on scroll
+// or Play. Hermetic: API and media requests are stubbed.
+
+const IS_LIVE_ENV = Boolean(process.env.E2E_BASE_URL?.trim());
+const MEDIA = "https://media.ambros-e2e.invalid";
+// 1×1 warm-paper PNG so tiles and photos load without network.
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4/+L1fwAJYwPvZRUJxgAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+function siteSettings(tiles: number) {
+  return {
+    age_gate_copy_version: 1,
+    hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
+    hero_headline: "Generations serving Micronesia.",
+    hero_subheadline: "Synthetic support line for the mosaic hero E2E check.",
+    hero_then_label: "Ypao Road · 1960s",
+    hero_now_label: "Harmon · Today",
+    hero_then_media: null,
+    hero_now_media: null,
+    hero_mosaic: {
+      target: {
+        id: 1,
+        object_key: "poc-v1/ambros-archive/ambros-front.jpg",
+        url: `${MEDIA}/poc-v1/ambros-archive/ambros-front.jpg`,
+        alt_text: "Synthetic Harmon headquarters photo",
+        license_status: "licensed",
+        usage_scope: "open_corporate",
+      },
+      tiles: Array.from({ length: tiles }, (_, i) => ({
+        id: 100 + i,
+        object_key: `poc-v1/ambros-mosaic/synthetic-${i}.jpg`,
+        url: `${MEDIA}/poc-v1/ambros-mosaic/synthetic-${i}.jpg`,
+        alt_text: `Synthetic mosaic photo ${i}`,
+        focal_point: "50% 40%",
+      })),
+    },
+    responsible_drinking_notice: "21+ · Enjoy responsibly",
+    current_guam_bridge_copy: "Synthetic bridge copy.",
+    terms_markdown: "# Terms",
+    privacy_markdown: "# Privacy",
+    applicant_privacy_notice: "Synthetic applicant notice.",
+    footer_greeting: "Håfa adai.",
+  };
+}
+
+async function installRoutes(page: Page, tiles = 6) {
+  await page.route("**/api/v1/public/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const body = path.endsWith("/site_settings")
+      ? { site_settings: siteSettings(tiles) }
+      : path.endsWith("/branches")
+        ? { branches: [] }
+        : path.endsWith("/jobs")
+          ? { jobs: [], departments: [], platform_mode: "preview" }
+          : path.endsWith("/history_milestones")
+            ? { history_milestones: [] }
+            : path.endsWith("/community_initiatives")
+              ? { community_initiatives: [] }
+              : path.endsWith("/events")
+                ? { events: [] }
+                : { announcements: [] };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+  await page.route(/\.(jpg|jpeg|png)(\?.*)?$/, (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: PIXEL }),
+  );
+}
+
+test.describe("Mosaic hero (p1.13)", () => {
+  test.skip(IS_LIVE_ENV, "Hermetic mosaic checks run against the local build only.");
+
+  test("prerendered HTML and the no-JS page show the settled hero photo and headline", async ({
+    browser,
+    baseURL,
+    request,
+  }) => {
+    const html = await (await request.get(`${baseURL}/`)).text();
+    expect(html).toMatch(/<h1[^>]*>Generations serving Micronesia\.<\/h1>/);
+    expect(html).toMatch(/<img[^>]*class="hero-photo"[^>]*src="https:\/\/[^"]+ambros-front\.jpg"/);
+
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await installRoutes(page);
+    await page.goto(`${baseURL}/`);
+    const photo = page.locator("img.hero-photo");
+    await expect(photo).toBeVisible();
+    expect(await photo.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+    await context.close();
+  });
+
+  test("reduced motion shows the settled photo with no tiles and no Play button", async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({
+      reducedMotion: "reduce",
+      viewport: { width: 1440, height: 900 },
+    });
+    const page = await context.newPage();
+    await installRoutes(page);
+    await page.goto(`${baseURL}/`, { waitUntil: "networkidle" });
+    const hero = page.getByTestId("mosaic-hero");
+    await expect(hero).toHaveAttribute("data-hero-state", "settled");
+    await expect(page.getByTestId("mosaic-hero-photo")).toBeVisible();
+    expect(
+      await page.getByTestId("mosaic-hero-photo").evaluate((el) => getComputedStyle(el).opacity),
+    ).toBe("1");
+    await expect(hero.locator(".tile")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Play the mosaic/ })).toHaveCount(0);
+    await context.close();
+  });
+
+  test("desktop 1440: scroll forms the photo and the mosaic settles on it; no horizontal scroll", async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    await installRoutes(page);
+    await page.goto(`${baseURL}/`, { waitUntil: "networkidle" });
+    const hero = page.getByTestId("mosaic-hero");
+    await expect(hero).toHaveAttribute("data-hero-state", "running");
+    await expect(hero.locator(".tile")).toHaveCount(60);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+    ).toBe(false);
+
+    // Scroll past the pinned stretch: progress eases to 1 and the full photo shows.
+    await page.evaluate(() => {
+      const root = document.querySelector<HTMLElement>("[data-testid=mosaic-hero]")!;
+      window.scrollTo(0, root.offsetTop + root.offsetHeight);
+    });
+    await expect(hero).toHaveClass(/is-formed/, { timeout: 5000 });
+    expect(
+      await page.getByTestId("mosaic-hero-photo").evaluate((el) => getComputedStyle(el).opacity),
+    ).toBe("1");
+    await context.close();
+  });
+
+  test("phone 390: Play runs the mosaic with fewer tiles and settles on the photo", async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    await installRoutes(page);
+    await page.goto(`${baseURL}/`, { waitUntil: "networkidle" });
+    const hero = page.getByTestId("mosaic-hero");
+    await expect(hero).toHaveAttribute("data-hero-state", "running");
+    await expect(hero.locator(".tile")).toHaveCount(48);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+    ).toBe(false);
+
+    await page.getByRole("button", { name: /Play the mosaic/ }).click();
+    await expect(hero).toHaveClass(/is-formed/, { timeout: 6000 });
+    await context.close();
+  });
+
+  test("an API with no open-safe tiles settles straight on the photo", async ({ page }) => {
+    await installRoutes(page, 0);
+    await page.goto("/", { waitUntil: "networkidle" });
+    await expect(page.getByTestId("mosaic-hero")).toHaveAttribute("data-hero-state", "settled");
+    await expect(page.getByTestId("mosaic-hero-photo")).toBeVisible();
+  });
+});

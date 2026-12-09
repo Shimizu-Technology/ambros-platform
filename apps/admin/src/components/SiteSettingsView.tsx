@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, RefreshCw, Save } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import type { AdminSiteSettings, AdminSiteSettingsUpdateInput } from "../types/admin";
+import type {
+  AdminMediaAsset,
+  AdminSiteSettings,
+  AdminSiteSettingsUpdateInput,
+} from "../types/admin";
+import { HeroMosaicEditor, isValidFocalPoint, type MosaicTileDraft } from "./HeroMosaicEditor";
 
 interface SiteSettingsViewProps {
   api: AdminApiClient;
@@ -20,6 +25,8 @@ interface FormState {
   terms_markdown: string;
   privacy_markdown: string;
   applicant_privacy_notice: string;
+  hero_mosaic_target_media_id: number | null;
+  hero_mosaic_tiles: MosaicTileDraft[];
 }
 
 function toFormState(settings: AdminSiteSettings): FormState {
@@ -36,6 +43,12 @@ function toFormState(settings: AdminSiteSettings): FormState {
     terms_markdown: settings.terms_markdown,
     privacy_markdown: settings.privacy_markdown,
     applicant_privacy_notice: settings.applicant_privacy_notice,
+    hero_mosaic_target_media_id: settings.hero_mosaic_target_media_id ?? null,
+    hero_mosaic_tiles: (settings.hero_mosaic_tiles ?? []).map((tile) => ({
+      media_asset_id: tile.media_asset_id,
+      focal_point: tile.focal_point ?? "",
+      media: tile.media_asset,
+    })),
   };
 }
 
@@ -50,9 +63,21 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
     message: "",
   });
 
+  const [mosaicMedia, setMosaicMedia] = useState<AdminMediaAsset[]>([]);
+  const [mosaicMediaError, setMosaicMediaError] = useState<string | null>(null);
+
   const loadSettings = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
+    void api
+      .listMediaAssets({ eligibleFor: "mosaic" })
+      .then((result) => {
+        setMosaicMedia(result.media_assets ?? []);
+        setMosaicMediaError(null);
+      })
+      .catch(() => {
+        setMosaicMediaError("Unable to load open-safe photos for the mosaic. Retry to edit it.");
+      });
     try {
       const response = await api.getSiteSettings();
       setSavedRecord(response.site_settings);
@@ -92,6 +117,16 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
       return;
     }
 
+    const badFocal = form.hero_mosaic_tiles.find((tile) => !isValidFocalPoint(tile.focal_point));
+    if (badFocal) {
+      setFeedback({
+        kind: "error",
+        message:
+          'Mosaic focal points look like "50% 40%" (left, then top). Leave blank for center.',
+      });
+      return;
+    }
+
     setSaving(true);
     setFeedback({ kind: "idle", message: "" });
 
@@ -108,6 +143,11 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
       terms_markdown: form.terms_markdown.trim(),
       privacy_markdown: form.privacy_markdown.trim(),
       applicant_privacy_notice: form.applicant_privacy_notice.trim(),
+      hero_mosaic_target_media_id: form.hero_mosaic_target_media_id,
+      hero_mosaic_tiles: form.hero_mosaic_tiles.map((tile) => ({
+        media_asset_id: tile.media_asset_id,
+        focal_point: tile.focal_point.trim() || null,
+      })),
     };
 
     try {
@@ -291,6 +331,15 @@ export function SiteSettingsView({ api }: SiteSettingsViewProps) {
           </div>
         </div>
       </section>
+
+      <HeroMosaicEditor
+        targetMediaId={form.hero_mosaic_target_media_id}
+        tiles={form.hero_mosaic_tiles}
+        eligibleMedia={mosaicMedia}
+        mediaLoadError={mosaicMediaError}
+        onTargetChange={(id) => updateField("hero_mosaic_target_media_id", id)}
+        onTilesChange={(tiles) => updateField("hero_mosaic_tiles", tiles)}
+      />
 
       {/* Compliance & Age Gate Settings */}
       <section

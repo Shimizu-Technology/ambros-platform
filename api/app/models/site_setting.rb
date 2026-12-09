@@ -4,9 +4,9 @@ class SiteSetting < ApplicationRecord
   DEFAULT_ATTRIBUTES = {
     singleton_guard: true,
     age_gate_copy_version: 1,
-    hero_eyebrow: "Est. 1949 · Guam · Saipan · Palau · American Samoa",
-    hero_headline: "500 cases in 1949. All of Oceania today.",
-    hero_subheadline: "Ambros Inc. is Guam's family-owned, veteran-owned wholesale distributor: 97 beverage, household and industrial brands, delivered across four island markets.",
+    hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
+    hero_headline: "Generations serving Micronesia.",
+    hero_subheadline: "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949.",
     hero_then_label: "Tamuning · 1960s",
     hero_now_label: "Harmon · Today",
     responsible_drinking_notice: "21+ · Enjoy responsibly",
@@ -39,6 +39,7 @@ class SiteSetting < ApplicationRecord
 
   belongs_to :hero_then_media, class_name: "MediaAsset", optional: true
   belongs_to :hero_now_media, class_name: "MediaAsset", optional: true
+  belongs_to :hero_mosaic_target_media, class_name: "MediaAsset", optional: true
 
   validates :singleton_guard, inclusion: { in: [ true ] }
   validates :age_gate_copy_version,
@@ -58,21 +59,62 @@ class SiteSetting < ApplicationRecord
             presence: true
 
   validate :validate_hero_media_compliance
+  validate :validate_hero_mosaic_target
 
   def self.current
-    includes(:hero_then_media, :hero_now_media).first || ensure_defaults!
+    includes(:hero_then_media, :hero_now_media, :hero_mosaic_target_media).first || ensure_defaults!
   end
 
   def self.ensure_defaults!
-    existing = includes(:hero_then_media, :hero_now_media).first
+    existing = includes(:hero_then_media, :hero_now_media, :hero_mosaic_target_media).first
     return existing if existing
 
     create!(DEFAULT_ATTRIBUTES)
   rescue ActiveRecord::RecordNotUnique
-    includes(:hero_then_media, :hero_now_media).first!
+    includes(:hero_then_media, :hero_now_media, :hero_mosaic_target_media).first!
+  end
+
+  # Public mosaic payload. Every tile and the target photo are re-checked against the
+  # MediaAsset mosaic invariant at read time, so a photo flagged after it was added
+  # (alcohol/tobacco, supplier clearance, minors, or a non-open scope) drops out immediately.
+  def public_hero_mosaic(mode: PlatformMode.current)
+    target = hero_mosaic_target_media
+    target_payload =
+      if target&.mosaic_safe?(mode: mode)
+        target.public_payload(mode: mode, for_open_corporate: true)
+      end
+
+    tiles = HeroMosaicTile.public_tiles(mode: mode).filter_map do |tile|
+      payload = tile.media_asset.public_payload(mode: mode, for_open_corporate: true)
+      next if payload.nil? || payload[:url].blank?
+
+      payload.slice(:id, :object_key, :url, :alt_text).merge(focal_point: tile.focal_point)
+    end
+
+    { target: target_payload, tiles: tiles }
   end
 
   private
+
+  def validate_hero_mosaic_target
+    return if hero_mosaic_target_media_id.nil?
+
+    if hero_mosaic_target_media.nil?
+      errors.add(:hero_mosaic_target_media, "must reference an existing media asset")
+      return
+    end
+
+    hero_mosaic_target_media.mosaic_refusal_reasons.each do |reason|
+      errors.add(:hero_mosaic_target_media, "#{reason} on the open homepage mosaic")
+    end
+
+    unless hero_mosaic_target_media.serveable_in_current_mode?
+      errors.add(
+        :hero_mosaic_target_media,
+        "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
+      )
+    end
+  end
 
   def validate_hero_media_compliance
     validate_open_hero_slot(:hero_then_media, hero_then_media_id, hero_then_media)

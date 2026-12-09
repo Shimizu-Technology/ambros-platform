@@ -234,7 +234,7 @@ function renderAtRoute(
 }
 
 describe("apps/ambros flagship shell & routes", () => {
-  it("renders heritage-first hero, Founder story, 3 doors, obsidian Håfa Adai footer, and graceful fallback when API fails", async () => {
+  it("renders the v4 mosaic hero, founder story, 3 doors in careers and contact, near-black Håfa adai footer, and settles the hero when the API fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Network down")));
 
     render(
@@ -244,7 +244,7 @@ describe("apps/ambros flagship shell & routes", () => {
     );
 
     const heading = screen.getByRole("heading", { level: 1 });
-    expect(heading.textContent).toMatch(/From a tin shack in Hagåtña to all of Oceania\./i);
+    expect(heading.textContent).toBe("Generations serving Micronesia.");
 
     // Founder Story section leads directly beneath the hero
     expect(screen.getByRole("heading", { name: /It started with Ambrosio\./i })).toBeTruthy();
@@ -257,14 +257,23 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(doorLinks[1]?.getAttribute("href")).toBe("/careers");
     expect(doorLinks[2]?.getAttribute("href")).toBe("/contact?door=brand_partner");
 
-    // Obsidian footer greeting
-    expect(screen.getByText(/Håfa Adai/)).toBeTruthy();
+    // Near-black footer greeting
+    expect(screen.getByText(/Håfa adai\./i, { selector: "p" })).toBeTruthy();
 
     // Even after rejected fetch, hero fallback stays intact and timeline shows plain-English error with Retry
     await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
-        /From a tin shack in Hagåtña to all of Oceania\./i,
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+        "Generations serving Micronesia.",
       );
+      expect(screen.getByTestId("heritage-error-state")).toBeTruthy();
+      // No mosaic data: the hero settles on the full photo (the real page).
+      expect(screen.getByTestId("mosaic-hero").getAttribute("data-hero-state")).toBe("settled");
+    });
+    const settledPhoto = screen.getByTestId("mosaic-hero-photo") as HTMLImageElement;
+    expect(settledPhoto.getAttribute("src")).toContain("poc-v1/ambros-archive/ambros-front.jpg");
+    expect(screen.getByTestId("mosaic-hero").className).toContain("is-settled");
+    // Brand logos never appear on the homepage: the only marks are the four company crests.
+    await waitFor(() => {
       expect(screen.getByTestId("heritage-error-state")).toBeTruthy();
     });
     expect(
@@ -688,20 +697,18 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByTestId("community-card-irecycle-guam")).toBeTruthy();
     expect(screen.getByTestId("home-event-card-synthetic-open-derby")).toBeTruthy();
 
-    // Primary top header nav stays strictly the 5 links (About · Brands · Oceania · Careers · Contact) + Current Guam pill
+    // Primary header nav: Our story · Brands · Careers · Contact, then the Current Guam 21+ link
     const primaryNav = screen.getByRole("navigation", { name: "Primary" });
     const navLinkLabels = within(primaryNav)
       .getAllByRole("link")
-      .map((el) => el.textContent?.trim() ?? "");
-    expect(navLinkLabels.slice(0, 6)).toEqual([
-      "Our Story",
-      "Brands",
-      "Oceania",
-      "Community",
-      "Careers",
-      "Contact",
-    ]);
+      .map((el) => el.textContent?.replace(/\s+/g, " ").trim() ?? "");
+    expect(navLinkLabels.slice(0, 4)).toEqual(["Our story", "Brands", "Careers", "Contact"]);
+    expect(navLinkLabels[4]).toMatch(/Current Guam 21\+/);
     expect(navLinkLabels).not.toContain("Events");
+    // Oceania hubs are reached from the companies row and the footer
+    expect(
+      screen.getByTestId("company-saipan-marpac").querySelector('a[href="/oceania/saipan-marpac"]'),
+    ).toBeTruthy();
 
     // 21+ events stay off the open family-heritage homepage (/events handles them behind DOB gate)
     expect(screen.queryByTestId("home-event-card-synthetic-gated-tasting")).toBeNull();
@@ -1070,7 +1077,7 @@ describe("apps/ambros flagship shell & routes", () => {
     );
 
     const truckTrack = screen.getByTestId("heritage-truck-track");
-    expect(truckTrack.style.transform).toBe("translateX(0%)");
+    expect(truckTrack.getAttribute("data-active-index")).toBe("0");
 
     // Roving tabIndex on single semantic tablist
     const tabs = screen.getAllByRole("tab");
@@ -1082,31 +1089,44 @@ describe("apps/ambros flagship shell & routes", () => {
     // Click Next button -> advances to stop 2 (50%)
     fireEvent.click(screen.getByRole("button", { name: "Next milestone" }));
     expect(screen.getByTestId("heritage-active-card").textContent).toMatch(/Island Hub B/i);
-    expect(truckTrack.style.transform).toBe("translateX(50%)");
+    expect(truckTrack.getAttribute("data-active-index")).toBe("1");
     expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("false");
 
     // Keyboard navigation updates active stop, roving tabIndex, AND moves DOM focus
     tabs[1]!.focus();
     fireEvent.keyDown(tabs[1]!, { key: "End" });
-    expect(truckTrack.style.transform).toBe("translateX(100%)");
+    expect(truckTrack.getAttribute("data-active-index")).toBe("2");
     expect(document.activeElement).toBe(tabs[2]);
     expect(tabs[2]?.tabIndex).toBe(0);
     expect(tabs[1]?.tabIndex).toBe(-1);
 
     fireEvent.keyDown(tabs[2]!, { key: "ArrowLeft" });
-    expect(truckTrack.style.transform).toBe("translateX(50%)");
+    expect(truckTrack.getAttribute("data-active-index")).toBe("1");
     expect(document.activeElement).toBe(tabs[1]);
 
     fireEvent.keyDown(tabs[1]!, { key: "Home" });
-    expect(truckTrack.style.transform).toBe("translateX(0%)");
+    expect(truckTrack.getAttribute("data-active-index")).toBe("0");
     expect(document.activeElement).toBe(tabs[0]);
 
-    // Single-row horizontal scroll chip container (UI-01)
+    // Stops sit on the road itself; swiping the road drives to the next stop (touch only)
     const tablist = screen.getByRole("tablist", { name: "Heritage timeline stops" });
-    expect(tablist.getAttribute("data-scroll-row")).toBe("true");
-    expect(tablist.className).toContain("overflow-x-auto");
-    expect(tablist.className).not.toContain("flex-wrap");
+    expect(tablist.className).toContain("stops");
+    for (const tab of tabs) {
+      expect(tab.className).toContain("stop");
+    }
+    const roadView = screen.getByTestId("heritage-road-stage");
+    fireEvent.pointerDown(roadView, { pointerId: 3, pointerType: "touch", clientX: 300 });
+    fireEvent.pointerUp(roadView, { pointerId: 3, pointerType: "touch", clientX: 200 });
+    expect(truckTrack.getAttribute("data-active-index")).toBe("1");
+    fireEvent.pointerDown(roadView, { pointerId: 4, pointerType: "touch", clientX: 200 });
+    fireEvent.pointerUp(roadView, { pointerId: 4, pointerType: "touch", clientX: 300 });
+    expect(truckTrack.getAttribute("data-active-index")).toBe("0");
+
+    // One combined panel per stop: facts and the route map share one surface
+    const panel = screen.getByTestId("heritage-stop-panel");
+    expect(within(panel).getByTestId("heritage-active-card")).toBeTruthy();
+    expect(within(panel).getByTestId("guam-village-route-map")).toBeTruthy();
 
     // Heading level h2 renders card title as h3 + reduced-motion static track fallback (UI-06)
     rerender(

@@ -448,6 +448,36 @@ RSpec.describe CmsContentPromoter do
     expect(posting.published_at).to eq(live_published_at)
   end
 
+  it "exports only production-serveable, open-safe mosaic tiles and never silently promotes the rest" do
+    mosaic_media = lambda do |key, **attrs|
+      MediaAsset.create!({
+        object_key: "promote/mosaic/#{key}.jpg",
+        public_url: "https://media.shimizu-technology.com/promote/mosaic/#{key}.jpg",
+        alt_text: "Synthetic #{key}",
+        license_status: "licensed",
+        usage_scope: "archival_corporate"
+      }.merge(attrs))
+    end
+
+    target = mosaic_media.call("harmon", usage_scope: "open_corporate")
+    licensed = mosaic_media.call("founder")
+    unlicensed = mosaic_media.call("ribbon", license_status: "needs_rights")
+    flagged = mosaic_media.call("family")
+    SiteSetting.ensure_defaults!.update!(hero_mosaic_target_media: target)
+    [ licensed, unlicensed, flagged ].each_with_index do |asset, idx|
+      HeroMosaicTile.create!(media_asset: asset, sort_order: idx)
+    end
+    flagged.update!(shows_minors: true)
+
+    bundle = described_class.export(s3_key: "promotions/test-mosaic.json", storage_adapter: memory_storage)
+    settings = bundle["data"]["site_settings"]
+    expect(settings["hero_mosaic_target_media_object_key"]).to eq(target.object_key)
+    expect(settings["hero_mosaic_tiles"].map { |t| t["media_object_key"] }).to eq([ licensed.object_key ])
+    expect(bundle["flagged_unpromoted_media"].map { |f| f["media_object_key"] }).to include(unlicensed.object_key)
+    flagged_row = bundle["data"]["media_assets"].find { |m| m["object_key"] == flagged.object_key }
+    expect(flagged_row["shows_minors"]).to be(true)
+  end
+
   it "refuses importing a bundle that injects non-evergreen tables" do
     bad_bundle = {
       "schema_version" => described_class::SCHEMA_VERSION,

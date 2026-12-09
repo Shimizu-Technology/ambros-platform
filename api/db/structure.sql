@@ -459,6 +459,40 @@ ALTER SEQUENCE public.curated_events_id_seq OWNED BY public.curated_events.id;
 
 
 --
+-- Name: hero_mosaic_tiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.hero_mosaic_tiles (
+    id bigint NOT NULL,
+    media_asset_id bigint NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    focal_point character varying,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT hero_mosaic_tiles_focal_point_format CHECK (((focal_point IS NULL) OR ((focal_point)::text ~ '^[0-9]{1,3}% [0-9]{1,3}%$'::text)))
+);
+
+
+--
+-- Name: hero_mosaic_tiles_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.hero_mosaic_tiles_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: hero_mosaic_tiles_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.hero_mosaic_tiles_id_seq OWNED BY public.hero_mosaic_tiles.id;
+
+
+--
 -- Name: history_milestones; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -704,6 +738,7 @@ CREATE TABLE public.media_assets (
     usage_scope character varying DEFAULT 'open_corporate'::character varying NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    shows_minors boolean DEFAULT false NOT NULL,
     CONSTRAINT media_assets_no_alcohol_in_open_corporate CHECK ((NOT ((depicts_alcohol_or_tobacco = true) AND ((usage_scope)::text = 'open_corporate'::text)))),
     CONSTRAINT media_assets_valid_license_status CHECK (((license_status)::text = ANY ((ARRAY['placeholder'::character varying, 'needs_rights'::character varying, 'licensed'::character varying, 'ambros_official'::character varying])::text[]))),
     CONSTRAINT media_assets_valid_usage_scope CHECK (((usage_scope)::text = ANY ((ARRAY['open_corporate'::character varying, 'gated_alcohol'::character varying, 'archival_corporate'::character varying, 'current_guam'::character varying])::text[])))
@@ -913,6 +948,7 @@ CREATE TABLE public.site_settings (
     updated_by_staff_user_id bigint,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    hero_mosaic_target_media_id bigint,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
     CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
 );
@@ -1068,6 +1104,13 @@ ALTER TABLE ONLY public.community_initiatives ALTER COLUMN id SET DEFAULT nextva
 --
 
 ALTER TABLE ONLY public.curated_events ALTER COLUMN id SET DEFAULT nextval('public.curated_events_id_seq'::regclass);
+
+
+--
+-- Name: hero_mosaic_tiles id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hero_mosaic_tiles ALTER COLUMN id SET DEFAULT nextval('public.hero_mosaic_tiles_id_seq'::regclass);
 
 
 --
@@ -1231,6 +1274,14 @@ ALTER TABLE ONLY public.community_initiatives
 
 ALTER TABLE ONLY public.curated_events
     ADD CONSTRAINT curated_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: hero_mosaic_tiles hero_mosaic_tiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hero_mosaic_tiles
+    ADD CONSTRAINT hero_mosaic_tiles_pkey PRIMARY KEY (id);
 
 
 --
@@ -1556,6 +1607,20 @@ CREATE UNIQUE INDEX index_curated_events_on_slug ON public.curated_events USING 
 
 
 --
+-- Name: index_hero_mosaic_tiles_on_media_asset_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_hero_mosaic_tiles_on_media_asset_unique ON public.hero_mosaic_tiles USING btree (media_asset_id);
+
+
+--
+-- Name: index_hero_mosaic_tiles_on_sort_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_hero_mosaic_tiles_on_sort_order ON public.hero_mosaic_tiles USING btree (sort_order);
+
+
+--
 -- Name: index_history_milestones_on_active_and_sort_order_and_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1815,6 +1880,13 @@ CREATE UNIQUE INDEX index_service_markets_on_slug ON public.service_markets USIN
 
 
 --
+-- Name: index_site_settings_on_hero_mosaic_target_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_site_settings_on_hero_mosaic_target_media_id ON public.site_settings USING btree (hero_mosaic_target_media_id);
+
+
+--
 -- Name: index_site_settings_on_hero_now_media_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1931,6 +2003,14 @@ CREATE TRIGGER platform_runtime_markers_no_delete_trigger BEFORE DELETE ON publi
 --
 
 CREATE TRIGGER platform_runtime_markers_no_truncate_trigger BEFORE TRUNCATE ON public.platform_runtime_markers FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_protected_platform_marker_truncate();
+
+
+--
+-- Name: site_settings fk_rails_00c0e9ef66; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site_settings
+    ADD CONSTRAINT fk_rails_00c0e9ef66 FOREIGN KEY (hero_mosaic_target_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
 
 
 --
@@ -2142,6 +2222,14 @@ ALTER TABLE ONLY public.curated_events
 
 
 --
+-- Name: hero_mosaic_tiles fk_rails_f15b722686; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hero_mosaic_tiles
+    ADD CONSTRAINT fk_rails_f15b722686 FOREIGN KEY (media_asset_id) REFERENCES public.media_assets(id) ON DELETE CASCADE;
+
+
+--
 -- Name: staff_role_assignments fk_rails_f2ebdcc08b; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2172,6 +2260,7 @@ ALTER TABLE ONLY public.job_applications
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261210000001'),
 ('20261209000009'),
 ('20261209000008'),
 ('20261209000007'),

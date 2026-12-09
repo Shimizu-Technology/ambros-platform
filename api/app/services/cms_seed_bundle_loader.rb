@@ -27,6 +27,7 @@ class CmsSeedBundleLoader
     media_object_key
     hero_then_media_object_key
     hero_now_media_object_key
+    hero_mosaic_target_media_object_key
     crest_media_object_key
     hero_media_object_key
     logo_media_object_key
@@ -190,6 +191,27 @@ class CmsSeedBundleLoader
       end
     end
 
+    if data["site_settings"].is_a?(Hash)
+      Array(data["site_settings"]["hero_mosaic_tiles"]).each do |tile|
+        ref_key = tile.is_a?(Hash) ? tile["media_object_key"].to_s.strip : ""
+        next if ref_key.empty?
+
+        bundle_entry = bundle_media[ref_key]
+        unserveable =
+          if bundle_entry
+            MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES.include?(bundle_entry[:license_status]) ||
+              bundle_entry[:needs_supplier_clearance]
+          else
+            existing = MediaAsset.find_by(object_key: ref_key)
+            existing.present? && !existing.serveable_in_production?
+          end
+        if unserveable
+          raise ProductionSafetyError,
+                "Production safety guard refused site_settings.hero_mosaic_tiles referencing unserveable media '#{ref_key}'."
+        end
+      end
+    end
+
     SUPPORTED_TABLES.each do |table|
       raw_rows = data[table]
       rows = raw_rows.is_a?(Hash) ? [ raw_rows ] : Array(raw_rows)
@@ -235,13 +257,15 @@ class CmsSeedBundleLoader
       record = MediaAsset.find_or_initialize_by(object_key: object_key)
       depicts_default = record.persisted? ? record.depicts_alcohol_or_tobacco? : false
       clearance_default = record.persisted? ? record.needs_supplier_clearance? : false
+      minors_default = record.persisted? ? record.shows_minors? : false
       record.assign_attributes(
         public_url: attrs.key?("public_url") ? attrs["public_url"] : record.public_url,
         alt_text: attrs.key?("alt_text") ? attrs["alt_text"] : record.alt_text,
         license_status: attrs["license_status"] || record.license_status || "placeholder",
         usage_scope: attrs["usage_scope"] || record.usage_scope || "open_corporate",
         depicts_alcohol_or_tobacco: boolean_attr(attrs, "depicts_alcohol_or_tobacco", default: depicts_default),
-        needs_supplier_clearance: boolean_attr(attrs, "needs_supplier_clearance", default: clearance_default)
+        needs_supplier_clearance: boolean_attr(attrs, "needs_supplier_clearance", default: clearance_default),
+        shows_minors: boolean_attr(attrs, "shows_minors", default: minors_default)
       )
       record.save!
       media_by_key[record.object_key] = record
@@ -588,10 +612,35 @@ class CmsSeedBundleLoader
     if attrs.key?("hero_now_media_object_key")
       assignable["hero_now_media"] = resolve_media(attrs["hero_now_media_object_key"], media_by_key)
     end
+    if attrs.key?("hero_mosaic_target_media_object_key")
+      assignable["hero_mosaic_target_media"] = resolve_media(attrs["hero_mosaic_target_media_object_key"], media_by_key)
+    end
 
     record.assign_attributes(assignable)
     record.save!
     counts["site_settings"] = 1
+
+    upsert_hero_mosaic_tiles!(attrs["hero_mosaic_tiles"], media_by_key, counts) if attrs.key?("hero_mosaic_tiles")
+  end
+
+  # Replaces the ordered mosaic list. Each tile is saved through HeroMosaicTile validation,
+  # which enforces the open-safe mosaic invariant, so an unsafe photo aborts the whole load.
+  def upsert_hero_mosaic_tiles!(rows, media_by_key, counts)
+    raise InvalidBundleError, "site_settings.hero_mosaic_tiles must be a JSON array." unless rows.nil? || rows.is_a?(Array)
+
+    HeroMosaicTile.delete_all
+    counts["hero_mosaic_tiles"] = 0
+
+    Array(rows).each_with_index do |row, index|
+      raise InvalidBundleError, "Each hero_mosaic_tiles entry must be a JSON object." unless row.is_a?(Hash)
+
+      HeroMosaicTile.create!(
+        media_asset: resolve_media(row.fetch("media_object_key"), media_by_key),
+        focal_point: row["focal_point"],
+        sort_order: index
+      )
+      counts["hero_mosaic_tiles"] += 1
+    end
   end
 
   def resolve_media(object_key, media_by_key)

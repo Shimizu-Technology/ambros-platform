@@ -46,7 +46,7 @@ gitleaks git --verbose --redact --no-banner .
 
 ```bash
 # Hermetic local run against built apps/ambros preview server:
-pnpm test:e2e:ambros
+pnpm test:e2e:ambros   # runs e2e/ambros-age-gate.spec.ts + e2e/ambros-hero-mosaic.spec.ts
 
 # Live preview run against deployed ambros.shimizu-technology.com:
 E2E_BASE_URL=https://ambros.shimizu-technology.com pnpm exec playwright test e2e/ambros-age-gate.spec.ts
@@ -62,7 +62,7 @@ Run at both **Desktop (`1280×800`)** and **Mobile (`390×844` & iPhone SE `375�
 
 - **Least technical user & friction limit:** A Guam store owner on an iPhone reaches `"Become a Customer"` in 1 tap, spots the `Current Guam ↗` link without hunting, and searches a brand in `<= 2` taps without help text.
 - **Steps:**
-  1. Open `https://ambros.shimizu-technology.com` cold on iPhone: verify the matte-black Direction B hero (`500 cases in 1949. All of Oceania today.`), drag the 1960s/Harmon HQ Then/Now split (pointer drag + keyboard arrows + static side-by-side under `prefers-reduced-motion`), and confirm the 3 Instant Doors (`01 Become a Customer`, `02 Explore Careers`, `03 Brand Partners`) and Ambros Crimson `"Håfa Adai!"` footer.
+  1. Open `https://ambros.shimizu-technology.com` cold on iPhone: verify the v4 mosaic hero (`Generations serving Micronesia.`) forms the Harmon photo on scroll and on Play and settles on the full photo (settled photo under `prefers-reduced-motion`, on short screens and with JS off), drag the 1960s/Harmon HQ Then/Now split (pointer drag + keyboard arrows + static side-by-side under `prefers-reduced-motion`), drive the heritage road (arrows, taps, keyboard, swipe; the panel and truck crest follow the company), and confirm the 3 doors (`01 Become a Customer`, `02 Explore Careers`, `03 Brand Partners`) in careers and contact plus the near-black `"Håfa adai."` footer. Flag a mosaic photo (`shows_minors`, `needs_supplier_clearance` or `depicts_alcohol_or_tobacco`) in admin and confirm it leaves the public mosaic on the next load.
   2. Scroll / step through the **Ambros delivery truck road timeline**: confirm the illustrated Ambros delivery truck (clean company livery only — zero beer logos) moves across milestones with roving `tabIndex` and 44px route markers.
   3. Verify the `Current Guam ↗` (`21+`) header link (visible on mobile outside the drawer too) and text-and-logo pre-footer card (strictly text + SVG wordmark, zero alcohol imagery) are unmistakably clickable and route to `/current-guam` in Phase 1 (never un-gated live `currentguam.com`).
   4. Tap `"Become a Customer"` (`/contact`) and submit a test inquiry (verifying the clear `"Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales."` confirmation). Also verify `bulk_event` rejects missing `attested_21_plus=true` (`422`) and `sponsorship` sets `is_individual_team_request=true` for `individual_team` requests.

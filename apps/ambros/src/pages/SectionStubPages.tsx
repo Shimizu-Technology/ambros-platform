@@ -47,13 +47,13 @@ const HERITAGE_HONORS = [
 
 function SubpageShell({ eyebrow, title, summary, children }: SubpageShellProps) {
   return (
-    <div className="bg-white py-10 sm:py-16">
+    <div className="py-10 sm:py-16">
       <div className="ambros-wrap">
         <div className="flex max-w-4xl flex-col gap-6">
-          <div className="flex flex-col gap-3 border-b border-[#e4e2dd] pb-8">
+          <div className="flex flex-col gap-3 border-b border-line pb-8">
             <p
               className="ambros-display flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em]"
-              style={{ color: "var(--ambros-crimson)" }}
+              style={{ color: "var(--red-ink)" }}
             >
               <span
                 className="inline-block h-[2px] w-4 shrink-0"
@@ -62,11 +62,10 @@ function SubpageShell({ eyebrow, title, summary, children }: SubpageShellProps) 
               />
               <span>{eyebrow}</span>
             </p>
-            <h1 className="ambros-display text-[clamp(2.3rem,5.4vw,4.2rem)] font-bold uppercase leading-[0.94] text-[#121212]">
-              {title}
-              <span style={{ color: "var(--ambros-crimson)" }}>.</span>
+            <h1 className="ambros-display text-[clamp(2.3rem,5.4vw,4.2rem)] font-bold uppercase leading-[0.94] text-ink">
+              {title}.
             </h1>
-            <p className="max-w-[58ch] text-[17px] leading-[1.6] text-[#5f5c57]">{summary}</p>
+            <p className="max-w-[58ch] text-[17px] leading-[1.6] text-ink-2">{summary}</p>
           </div>
 
           {children}
@@ -110,11 +109,10 @@ export function AboutStubPage({
       {/* Obsidian Heritage Header Band (unified with /oceania and /community) */}
       <section
         aria-labelledby="about-heritage-heading"
-        className="text-white py-12 sm:py-20"
-        style={{ backgroundColor: "var(--ambros-black)" }}
+        className="text-ink border-b border-line py-12 sm:py-20"
       >
         <div className="ambros-wrap">
-          <p className="ambros-display m-0 mb-3 flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em] text-[#b9b6b0]">
+          <p className="ambros-display m-0 mb-3 flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em] text-kraft-ink">
             <span
               className="inline-block h-[2px] w-4 shrink-0"
               style={{ backgroundColor: "var(--ambros-crimson)" }}
@@ -124,12 +122,11 @@ export function AboutStubPage({
           </p>
           <h1
             id="about-heritage-heading"
-            className="ambros-display m-0 max-w-[16ch] text-[clamp(2.5rem,6.5vw,5rem)] font-bold uppercase leading-[0.92] text-white"
+            className="ambros-display m-0 max-w-[16ch] text-[clamp(2.5rem,6.5vw,5rem)] font-bold uppercase leading-[0.92] text-ink"
           >
-            Generations serving Oceania
-            <span style={{ color: "var(--ambros-crimson)" }}>.</span>
+            Generations serving Oceania.
           </h1>
-          <p className="mt-5 max-w-[58ch] text-[17px] leading-[1.6] text-[#d8d5cf]">
+          <p className="mt-5 max-w-[58ch] text-[17px] leading-[1.6] text-ink-2">
             From a tin shack in East Hagåtña in August 1949 to our Harmon headquarters and four
             Pacific island companies today — the story of Ambrosio T. Shimizu and four generations
             of family stewardship.
@@ -164,14 +161,14 @@ export function AboutStubPage({
       {/* Recognition & Honors Row (Typographic AwardPlaques — never cropped PNGs) */}
       <section
         aria-labelledby="heritage-recognition-heading"
-        className="border-t bg-white py-14 sm:py-20"
+        className="border-t bg-mat py-14 sm:py-20"
         style={{ borderColor: "var(--ambros-hairline)" }}
       >
         <div className="ambros-wrap space-y-8">
           <div className="space-y-2.5">
             <p
               className="ambros-display m-0 flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em]"
-              style={{ color: "var(--ambros-crimson)" }}
+              style={{ color: "var(--red-ink)" }}
             >
               <span
                 className="inline-block h-[2px] w-4 shrink-0"
@@ -182,9 +179,9 @@ export function AboutStubPage({
             </p>
             <h2
               id="heritage-recognition-heading"
-              className="ambros-display m-0 text-[clamp(2rem,4.5vw,3.4rem)] font-bold uppercase leading-[0.94] text-[#121212]"
+              className="ambros-display m-0 text-[clamp(2rem,4.5vw,3.4rem)] font-bold uppercase leading-[0.94] text-ink"
             >
-              Milestones of trust<span style={{ color: "var(--ambros-crimson)" }}>.</span>
+              Milestones of trust.
             </h2>
           </div>
 
@@ -211,7 +208,7 @@ export function TermsPage({ siteSettings }: { siteSettings: PublicSiteSettings }
       title="Terms of Use"
       summary={siteSettings.responsible_drinking_notice}
     >
-      <div className="whitespace-pre-line rounded-[2px] border border-[#e4e2dd] bg-white p-6 text-[15.5px] leading-[1.65] text-[#2a2927]">
+      <div className="whitespace-pre-line rounded-[10px] border border-line bg-mat p-6 text-[15.5px] leading-[1.65] text-[#2a2927]">
         {siteSettings.terms_markdown}
       </div>
     </SubpageShell>

@@ -7,6 +7,20 @@ export interface PublicMediaAsset {
   usage_scope: "open_corporate" | "gated_alcohol" | "archival_corporate" | "current_guam";
 }
 
+export interface PublicMosaicTile {
+  id: number;
+  object_key: string;
+  url: string;
+  alt_text: string;
+  focal_point: string | null;
+}
+
+/** Open-safe mosaic list, already filtered by the API at read time. */
+export interface PublicHeroMosaic {
+  target: PublicMediaAsset | null;
+  tiles: PublicMosaicTile[];
+}
+
 export interface PublicSiteSettings {
   age_gate_copy_version: number;
   hero_eyebrow: string;
@@ -16,6 +30,8 @@ export interface PublicSiteSettings {
   hero_now_label: string;
   hero_then_media: PublicMediaAsset | null;
   hero_now_media: PublicMediaAsset | null;
+  /** undefined while loading; null when the API is unreachable or has no mosaic. */
+  hero_mosaic?: PublicHeroMosaic | null;
   responsible_drinking_notice: string;
   current_guam_bridge_copy: string;
   terms_markdown: string;
@@ -27,10 +43,10 @@ export interface PublicSiteSettings {
 
 export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   age_gate_copy_version: 1,
-  hero_eyebrow: "Family-owned since 1949",
-  hero_headline: "From a tin shack in Hagåtña to all of Oceania.",
+  hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
+  hero_headline: "Generations serving Micronesia.",
   hero_subheadline:
-    "In 1949, Ambrosio T. Shimizu co-founded Ambros with a single 500-case shipment. Four generations of his family later, we serve Guam, Saipan, Palau, and American Samoa.",
+    "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949.",
   hero_then_label: "Tamuning · 1960s",
   hero_now_label: "Harmon · Today",
   hero_then_media: null,
@@ -62,7 +78,12 @@ export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   ].join("\n"),
   applicant_privacy_notice:
     "Information submitted through Ambros Inc. employment applications is encrypted at rest, accessible only to authorized Human Resources staff, and retained in accordance with applicable employment recordkeeping requirements.",
-  footer_greeting: "Håfa Adai!",
+  footer_greeting: "Håfa adai.",
+};
+
+const UNAVAILABLE_SITE_SETTINGS: PublicSiteSettings = {
+  ...DEFAULT_SITE_SETTINGS,
+  hero_mosaic: null,
 };
 
 export const PREVIEW_CURRENT_GUAM_URL = "https://current.shimizu-technology.com";
@@ -127,7 +148,7 @@ export async function fetchPublicSiteSettings(
   signal?: AbortSignal,
 ): Promise<PublicSiteSettings> {
   if (!baseUrl) {
-    return DEFAULT_SITE_SETTINGS;
+    return UNAVAILABLE_SITE_SETTINGS;
   }
 
   try {
@@ -136,19 +157,51 @@ export async function fetchPublicSiteSettings(
       signal,
     });
     if (!response.ok) {
-      return DEFAULT_SITE_SETTINGS;
+      return UNAVAILABLE_SITE_SETTINGS;
     }
 
     const payload = (await response.json()) as { site_settings?: Partial<PublicSiteSettings> };
     if (!payload?.site_settings || typeof payload.site_settings !== "object") {
-      return DEFAULT_SITE_SETTINGS;
+      return UNAVAILABLE_SITE_SETTINGS;
     }
 
     return {
       ...DEFAULT_SITE_SETTINGS,
       ...payload.site_settings,
+      hero_mosaic: normalizeHeroMosaic(payload.site_settings.hero_mosaic),
     };
   } catch {
-    return DEFAULT_SITE_SETTINGS;
+    return UNAVAILABLE_SITE_SETTINGS;
   }
+}
+
+const FOCAL_POINT_PATTERN = /^\d{1,3}% \d{1,3}%$/;
+
+function normalizeHeroMosaic(value: unknown): PublicHeroMosaic | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as { target?: unknown; tiles?: unknown };
+  const target =
+    raw.target &&
+    typeof raw.target === "object" &&
+    typeof (raw.target as PublicMediaAsset).url === "string"
+      ? (raw.target as PublicMediaAsset)
+      : null;
+  const tiles = Array.isArray(raw.tiles)
+    ? raw.tiles
+        .filter(
+          (tile): tile is PublicMosaicTile =>
+            Boolean(tile) &&
+            typeof tile === "object" &&
+            typeof (tile as PublicMosaicTile).url === "string" &&
+            /^https:\/\//i.test((tile as PublicMosaicTile).url),
+        )
+        .map((tile) => ({
+          ...tile,
+          focal_point:
+            typeof tile.focal_point === "string" && FOCAL_POINT_PATTERN.test(tile.focal_point)
+              ? tile.focal_point
+              : null,
+        }))
+    : [];
+  return { target, tiles };
 }

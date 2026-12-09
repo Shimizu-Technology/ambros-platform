@@ -91,7 +91,8 @@ class CmsContentPromoter
         "license_status" => asset.license_status,
         "usage_scope" => asset.usage_scope,
         "depicts_alcohol_or_tobacco" => asset.depicts_alcohol_or_tobacco?,
-        "needs_supplier_clearance" => asset.needs_supplier_clearance?
+        "needs_supplier_clearance" => asset.needs_supplier_clearance?,
+        "shows_minors" => asset.shows_minors?
       }
     end
 
@@ -296,7 +297,26 @@ class CmsContentPromoter
           "terms_markdown" => site_setting.terms_markdown,
           "privacy_markdown" => site_setting.privacy_markdown,
           "applicant_privacy_notice" => site_setting.applicant_privacy_notice,
-          "footer_greeting" => site_setting.footer_greeting
+          "footer_greeting" => site_setting.footer_greeting,
+          "hero_mosaic_target_media_object_key" => resolve_promoted_media_key.call(
+            site_setting.hero_mosaic_target_media_id,
+            table: "site_settings",
+            record_key: "singleton",
+            field: "hero_mosaic_target_media_id"
+          ),
+          # Only promoted (production-serveable) photos that still pass the open-safe mosaic
+          # invariant travel to production; anything else is flagged, never silently promoted.
+          "hero_mosaic_tiles" => HeroMosaicTile.ordered.includes(:media_asset).filter_map do |tile|
+            key = resolve_promoted_media_key.call(
+              tile.media_asset_id,
+              table: "site_settings",
+              record_key: "hero_mosaic_tiles",
+              field: "media_asset_id"
+            )
+            next if key.nil? || !tile.media_asset.mosaic_safe?(mode: "production")
+
+            { "media_object_key" => key, "focal_point" => tile.focal_point }
+          end
         }
       end
 

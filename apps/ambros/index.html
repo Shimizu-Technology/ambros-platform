@@ -4,13 +4,45 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="robots" content="noindex,nofollow" />
-    <title>Ambros Inc. — Generations Serving Oceania</title>
+    <meta name="theme-color" content="#F4EFE6" />
+    <title>Ambros Inc. — Generations serving Micronesia</title>
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
   </head>
   <body>
     <div id="app">
       <main>
-        <h1>500 cases in 1949. All of Oceania today.</h1>
-        <p>Ambros Inc. — Generations Serving Oceania. Proud Veteran Owned Company.</p>
+        <section class="hero hero--mosaic" aria-labelledby="hero-title" data-prerender-hero>
+          <div class="hero-stage">
+            <div class="wrap hero-copy">
+              <div class="hero-head">
+                <p class="kicker">Ambros Inc. · Family-owned since 1949</p>
+                <h1 class="h1" id="hero-title">Generations serving Micronesia.</h1>
+              </div>
+              <div class="hero-side">
+                <p class="hero-lede">
+                  Beverages, household goods and industrial supplies for Guam and the islands, from
+                  one family since 1949.
+                </p>
+                <div class="actions">
+                  <a class="btn btn-primary" href="/about">Our story</a>
+                  <a class="btn btn-secondary" href="/brands">See our brands</a>
+                </div>
+              </div>
+            </div>
+            <figure class="hero-frame">
+              <img
+                class="hero-photo"
+                src="%AMBROS_HERO_PHOTO_URL%"
+                alt="The red Ambros headquarters in Harmon, Guam, with the Ambros crest on its wall"
+                width="2000"
+                height="1496"
+                fetchpriority="high"
+              />
+            </figure>
+          </div>
+        </section>
       </main>
     </div>
     <script type="module" src="/src/main.tsx"></script>

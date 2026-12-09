@@ -151,28 +151,26 @@ export function CareersPage({
       : [];
 
   return (
-    <div className="bg-white">
+    <div>
       {/* High-Contrast Header Band */}
       <section
         aria-labelledby="careers-page-heading"
-        className="py-12 sm:py-16 text-white"
-        style={{ backgroundColor: "var(--ambros-black)" }}
+        className="py-12 sm:py-16 text-ink border-b border-line"
       >
         <div className="ambros-wrap space-y-4">
           <p
             className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
-            style={{ color: "var(--ambros-crimson)" }}
+            style={{ color: "var(--red-ink)" }}
           >
             Careers · Ambros Inc. &amp; Oceania Hubs
           </p>
           <h1
             id="careers-page-heading"
-            className="ambros-display m-0 text-[clamp(2.4rem,6vw,4.6rem)] font-bold uppercase leading-[0.92] text-white"
+            className="ambros-display m-0 text-[clamp(2.4rem,6vw,4.6rem)] font-bold uppercase leading-[0.92] text-ink"
           >
-            Join the Ambros Family
-            <span style={{ color: "var(--ambros-crimson)" }}>.</span>
+            Join the Ambros Family.
           </h1>
-          <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-[#d8d5cf]">
+          <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-ink-2">
             Apply online from your phone in minutes without creating an account, or download the
             official printable PDF application for any open position to drop off in person.
           </p>
@@ -180,7 +178,7 @@ export function CareersPage({
       </section>
 
       {/* Island & Division Filter Bars — Single Horizontal Scroll Rows (UI-01, UX-05) */}
-      <div className="border-b bg-white" style={{ borderColor: "var(--ambros-hairline)" }}>
+      <div className="border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
         <div className="ambros-wrap py-4 space-y-2.5">
           <div
             role="group"
@@ -196,10 +194,10 @@ export function CareersPage({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => handleSelectBranch(chip.slug)}
-                  className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[2px] border px-4 py-2 text-[14px] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                  className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[10px] border px-4 py-2 text-[14px] font-semibold uppercase tracking-[0.1em] transition-colors ${
                     selected
-                      ? "border-[#121212] bg-[#121212] text-white"
-                      : "border-[#121212]/20 bg-[#f6f5f2] text-[#121212] hover:border-[#121212]"
+                      ? "border-ink bg-ink text-white"
+                      : "border-ink/20 bg-paper-2 text-ink hover:border-ink"
                   }`}
                 >
                   {chip.label}
@@ -219,10 +217,10 @@ export function CareersPage({
                 type="button"
                 aria-pressed={activeDepartment === ""}
                 onClick={() => handleSelectDepartment("")}
-                className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[2px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[10px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
                   activeDepartment === ""
-                    ? "border-[#e22526] bg-[#e22526] text-white"
-                    : "border-[#121212]/15 bg-white text-[#45433f] hover:border-[#121212]"
+                    ? "border-red bg-red text-white"
+                    : "border-ink/15 bg-mat text-ink-2 hover:border-ink"
                 }`}
               >
                 All Divisions
@@ -235,10 +233,10 @@ export function CareersPage({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => handleSelectDepartment(department)}
-                    className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[2px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                    className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[10px] border px-3.5 py-1.5 text-[12.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
                       selected
-                        ? "border-[#e22526] bg-[#e22526] text-white"
-                        : "border-[#121212]/15 bg-white text-[#45433f] hover:border-[#121212]"
+                        ? "border-red bg-red text-white"
+                        : "border-ink/15 bg-mat text-ink-2 hover:border-ink"
                     }`}
                   >
                     {department}
@@ -263,12 +261,12 @@ export function CareersPage({
             {[0, 1].map((item) => (
               <div
                 key={item}
-                className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 space-y-4"
+                className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-4"
               >
-                <div className="h-4 w-32 animate-pulse bg-[#e4e2dd]" />
-                <div className="h-7 w-3/4 animate-pulse bg-[#e4e2dd]" />
-                <div className="h-16 w-full animate-pulse bg-white" />
-                <div className="h-11 w-48 animate-pulse bg-[#e4e2dd]" />
+                <div className="h-4 w-32 animate-pulse bg-line" />
+                <div className="h-7 w-3/4 animate-pulse bg-line" />
+                <div className="h-16 w-full animate-pulse bg-mat" />
+                <div className="h-11 w-48 animate-pulse bg-line" />
               </div>
             ))}
           </section>
@@ -278,12 +276,12 @@ export function CareersPage({
           <div
             role="alert"
             data-testid="careers-error-state"
-            className="rounded-[2px] border border-[#e22526]/30 bg-[#f6f5f2] p-6 sm:p-8 space-y-4"
+            className="rounded-[10px] border border-red/30 bg-paper-2 p-6 sm:p-8 space-y-4"
           >
-            <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-[#121212]">
+            <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
               {state.message}
             </h2>
-            <p className="m-0 text-[15.5px] leading-[1.6] text-[#45433f]">
+            <p className="m-0 text-[15.5px] leading-[1.6] text-ink-2">
               We could not load current openings right now. Please retry or check back shortly.
             </p>
             <button
@@ -299,13 +297,13 @@ export function CareersPage({
         {state.status === "ready" && state.jobs.length === 0 && (
           <div
             data-testid="careers-empty-state"
-            className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-8 sm:p-10 text-center space-y-4"
+            className="rounded-[10px] border border-line bg-paper-2 p-8 sm:p-10 text-center space-y-4"
           >
-            <Briefcase className="mx-auto h-8 w-8 text-[#5f5c57]" aria-hidden="true" />
-            <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-[#121212]">
+            <Briefcase className="mx-auto h-8 w-8 text-ink-2" aria-hidden="true" />
+            <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
               No Open Positions Right Now
             </h2>
-            <p className="mx-auto m-0 max-w-[54ch] text-[15.5px] leading-[1.6] text-[#45433f]">
+            <p className="mx-auto m-0 max-w-[54ch] text-[15.5px] leading-[1.6] text-ink-2">
               {activeBranch || activeDepartment
                 ? "There are no open postings matching your selected island or division filter today. Reset filters to view all Oceania locations or reach out with a general inquiry."
                 : "There are no open positions posted today. Check back soon as new warehouse, delivery, sales, and office roles open across Oceania."}
@@ -335,11 +333,11 @@ export function CareersPage({
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2
                 id="open-roles-heading"
-                className="ambros-display m-0 text-[clamp(1.6rem,3vw,2.4rem)] font-bold uppercase leading-none text-[#121212]"
+                className="ambros-display m-0 text-[clamp(1.6rem,3vw,2.4rem)] font-bold uppercase leading-none text-ink"
               >
                 Open Positions
               </h2>
-              <span className="text-[14px] text-[#5f5c57] tabular-nums">
+              <span className="text-[14px] text-ink-2 tabular-nums">
                 {state.jobs.length} {state.jobs.length === 1 ? "opening" : "openings"}
               </span>
             </div>
@@ -351,33 +349,33 @@ export function CareersPage({
                   <article
                     key={job.slug}
                     data-testid={`job-card-${job.slug}`}
-                    className="flex flex-col justify-between rounded-[2px] border border-[#121212]/15 bg-white p-6 space-y-5"
+                    className="flex flex-col justify-between rounded-[10px] border border-ink/15 bg-mat p-6 space-y-5"
                   >
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className="ambros-display rounded-[2px] px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-white"
+                          className="ambros-display rounded-full px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-white"
                           style={{ backgroundColor: "var(--ambros-crimson)" }}
                         >
                           {job.branch.name}
                         </span>
-                        <span className="ambros-display rounded-[2px] bg-[#f6f5f2] px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#121212]">
+                        <span className="ambros-display rounded-full bg-paper-2 px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-ink">
                           {EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type}
                         </span>
                         {job.department && (
-                          <span className="inline-flex items-center gap-1 text-[13px] text-[#5f5c57]">
+                          <span className="inline-flex items-center gap-1 text-[13px] text-ink-2">
                             <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>{job.department}</span>
                           </span>
                         )}
                       </div>
 
-                      <h3 className="ambros-display m-0 text-[clamp(1.5rem,2.6vw,2rem)] font-bold uppercase leading-[1.02] text-[#121212]">
+                      <h3 className="ambros-display m-0 text-[clamp(1.5rem,2.6vw,2rem)] font-bold uppercase leading-[1.02] text-ink">
                         {job.title}
                       </h3>
 
                       {job.location_label && (
-                        <p className="m-0 inline-flex items-center gap-1.5 text-[14px] text-[#5f5c57]">
+                        <p className="m-0 inline-flex items-center gap-1.5 text-[14px] text-ink-2">
                           <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
                           <span>{job.location_label}</span>
                         </p>
@@ -386,13 +384,13 @@ export function CareersPage({
                       <p className="m-0 text-[15px] leading-[1.6] text-[#2a2927]">{job.summary}</p>
 
                       {job.compensation_note && (
-                        <p className="m-0 text-[13.5px] font-semibold text-[#45433f]">
+                        <p className="m-0 text-[13.5px] font-semibold text-ink-2">
                           {job.compensation_note}
                         </p>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 border-t border-[#e4e2dd] pt-4">
+                    <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
                       <Link
                         to={`/careers/${job.slug}/apply`}
                         className="ambros-btn ambros-btn--red h-[44px] flex-1 min-w-[160px] px-4 text-[14px]"
@@ -420,26 +418,26 @@ export function CareersPage({
         {/* Applicant Privacy Notice */}
         <section
           aria-labelledby="careers-privacy-heading"
-          className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 space-y-2.5"
+          className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-2.5"
         >
           <h2
             id="careers-privacy-heading"
-            className="ambros-display m-0 inline-flex items-center gap-2 text-[15px] font-bold uppercase tracking-[0.14em] text-[#121212]"
+            className="ambros-display m-0 inline-flex items-center gap-2 text-[15px] font-bold uppercase tracking-[0.14em] text-ink"
           >
             <ShieldCheck
               className="h-4 w-4"
-              style={{ color: "var(--ambros-crimson)" }}
+              style={{ color: "var(--red-ink)" }}
               aria-hidden="true"
             />
             <span>Applicant Privacy &amp; Data Protection</span>
           </h2>
-          <p className="m-0 text-[15px] leading-[1.6] text-[#45433f]">
+          <p className="m-0 text-[15px] leading-[1.6] text-ink-2">
             {siteSettings.applicant_privacy_notice}
           </p>
           <p className="m-0 text-[14px]">
             <Link
               to="/privacy"
-              className="font-semibold text-[#121212] underline underline-offset-4 hover:text-[#e22526]"
+              className="font-semibold text-ink underline underline-offset-4 hover:text-red-ink"
             >
               Read our full Privacy &amp; 12-Month Retention Notice
             </Link>

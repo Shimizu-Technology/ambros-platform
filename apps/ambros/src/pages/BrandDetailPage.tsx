@@ -120,10 +120,10 @@ export function BrandDetailPage({
         aria-label="Age verification required"
         className="ambros-wrap py-20 text-center"
       >
-        <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-[#5f5c57]">
+        <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-ink-2">
           {siteSettings.responsible_drinking_notice}
         </p>
-        <p className="mt-3 mb-0 text-[16px] text-[#5f5c57]">
+        <p className="mt-3 mb-0 text-[16px] text-ink-2">
           Checking age eligibility before displaying brand details.
         </p>
       </section>
@@ -138,9 +138,9 @@ export function BrandDetailPage({
         role="status"
         aria-live="polite"
       >
-        <div className="h-6 w-40 animate-pulse bg-[#f6f5f2]" />
-        <div className="h-12 w-2/3 animate-pulse bg-[#f6f5f2]" />
-        <div className="h-44 w-full animate-pulse bg-[#f6f5f2]" />
+        <div className="h-6 w-40 animate-pulse bg-paper-2" />
+        <div className="h-12 w-2/3 animate-pulse bg-paper-2" />
+        <div className="h-44 w-full animate-pulse bg-paper-2" />
       </section>
     );
   }
@@ -148,11 +148,11 @@ export function BrandDetailPage({
   if (notFound) {
     return (
       <section className="ambros-wrap py-16" data-testid="brand-detail-not-found">
-        <div className="max-w-xl rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-8 space-y-4">
-          <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-[#121212]">
-            Brand Not Found<span style={{ color: "var(--ambros-crimson)" }}>.</span>
+        <div className="max-w-xl rounded-[10px] border border-line bg-paper-2 p-8 space-y-4">
+          <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
+            Brand Not Found.
           </h1>
-          <p className="m-0 text-[15.5px] text-[#5f5c57]">
+          <p className="m-0 text-[15.5px] text-ink-2">
             We could not find that brand in the Ambros Inc. portfolio. Browse all seven divisions
             below.
           </p>
@@ -170,12 +170,12 @@ export function BrandDetailPage({
       <section className="ambros-wrap py-16" data-testid="brand-detail-error">
         <div
           role="alert"
-          className="max-w-xl rounded-[2px] border border-[#e22526]/30 bg-[#f6f5f2] p-8 space-y-4"
+          className="max-w-xl rounded-[10px] border border-red/30 bg-paper-2 p-8 space-y-4"
         >
-          <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-[#121212]">
+          <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Unable to Load Brand
           </h1>
-          <p className="m-0 text-[15.5px] text-[#5f5c57]">
+          <p className="m-0 text-[15.5px] text-ink-2">
             {error ?? "We could not load this brand right now. Please try again."}
           </p>
           <div className="flex flex-wrap gap-3">
@@ -201,17 +201,17 @@ export function BrandDetailPage({
   // Tobacco corporate-only detail: strictly plain text + Guam 11 GCA Ch. 6 notice, ZERO imagery
   if (brand.is_tobacco_corporate_only) {
     return (
-      <article data-testid="brand-detail-tobacco-corporate" className="bg-white">
-        <section className="bg-[#121212] py-12 text-white sm:py-16">
+      <article data-testid="brand-detail-tobacco-corporate">
+        <section className="py-12 text-ink border-b border-line sm:py-16">
           <div className="ambros-wrap space-y-4">
             <Link
               to="/brands/tobacco"
-              className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-[#d5d2cc] no-underline hover:text-white"
+              className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Tobacco Division (Corporate 21+)</span>
             </Link>
-            <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,4rem)] font-bold uppercase leading-[0.94] text-white">
+            <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,4rem)] font-bold uppercase leading-[0.94] text-ink">
               {brand.corporate_name || brand.supplier_name || brand.name}
             </h1>
           </div>
@@ -220,11 +220,11 @@ export function BrandDetailPage({
         <div className="ambros-wrap py-10 sm:py-14 space-y-6">
           <div
             role="note"
-            className="flex items-start gap-3 rounded-[2px] border-l-4 border-[#e22526] bg-[#f6f5f2] p-5"
+            className="flex items-start gap-3 rounded-[10px] border-l-4 border-red bg-paper-2 p-5"
           >
             <ShieldAlert
               className="mt-0.5 h-5 w-5 shrink-0"
-              style={{ color: "var(--ambros-crimson)" }}
+              style={{ color: "var(--red-ink)" }}
               aria-hidden="true"
             />
             <p className="m-0 text-[15px] leading-[1.55] text-[#2a2927]">
@@ -234,7 +234,7 @@ export function BrandDetailPage({
 
           {territories.length > 0 && (
             <div className="space-y-2">
-              <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-[#121212]">
+              <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                 Distribution Territories
               </h2>
               <div className="flex flex-wrap gap-2">
@@ -242,7 +242,7 @@ export function BrandDetailPage({
                   <Link
                     key={t.slug}
                     to={`/oceania/${t.slug}`}
-                    className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] px-3 py-1.5 text-[14px] font-semibold text-[#121212] no-underline hover:border-[#121212]"
+                    className="rounded-[10px] border border-line bg-paper-2 px-3 py-1.5 text-[14px] font-semibold text-ink no-underline hover:border-ink"
                   >
                     {t.name}
                   </Link>
@@ -258,12 +258,12 @@ export function BrandDetailPage({
   const safeExternalUrl = isSafeExternalHttpsUrl(brand.external_url) ? brand.external_url : null;
 
   return (
-    <article data-testid="brand-detail-content" className="bg-white">
-      <section className="bg-[#121212] py-12 text-white sm:py-16">
+    <article data-testid="brand-detail-content">
+      <section className="py-12 text-ink border-b border-line sm:py-16">
         <div className="ambros-wrap space-y-5">
           <Link
             to="/brands"
-            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-[#d5d2cc] no-underline hover:text-white"
+            className="ambros-display inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-ink-2 no-underline hover:text-red-ink"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>All Brand Divisions</span>
@@ -272,35 +272,34 @@ export function BrandDetailPage({
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
               to={`/brands/${brand.category_slug}`}
-              className="ambros-display rounded-[2px] bg-white/15 px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white no-underline hover:bg-white/25"
+              className="ambros-display rounded-[2px] bg-mat px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink no-underline hover:bg-paper-2"
             >
               {brand.category_name}
             </Link>
             {brand.age_gate_21 ? (
-              <span className="ambros-display inline-flex items-center gap-1.5 rounded-[2px] bg-[#e22526] px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
+              <span className="ambros-display inline-flex items-center gap-1.5 rounded-[2px] bg-red px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-white">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>21+ · Enjoy Responsibly</span>
               </span>
             ) : (
-              <span className="ambros-display rounded-[2px] bg-white/10 px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-[#d5d2cc]">
+              <span className="ambros-display rounded-[2px] bg-mat px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink-2">
                 Open Portfolio
               </span>
             )}
             {brand.is_new_arrival && (
-              <span className="ambros-display inline-flex items-center gap-1 rounded-[2px] bg-white px-2.5 py-1 text-[11.5px] font-bold uppercase tracking-[0.12em] text-[#121212]">
-                <Sparkles className="h-3.5 w-3.5 text-[#e22526]" aria-hidden="true" />
+              <span className="ambros-display inline-flex items-center gap-1 rounded-full bg-mat px-2.5 py-1 text-[11.5px] font-bold uppercase tracking-[0.12em] text-ink">
+                <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />
                 <span>New Arrival</span>
               </span>
             )}
           </div>
 
-          <h1 className="ambros-display m-0 text-[clamp(2.3rem,5.6vw,4.5rem)] font-bold uppercase leading-[0.94] text-white">
-            {brand.name}
-            <span style={{ color: "var(--ambros-crimson)" }}>.</span>
+          <h1 className="ambros-display m-0 text-[clamp(2.3rem,5.6vw,4.5rem)] font-bold uppercase leading-[0.94] text-ink">
+            {brand.name}.
           </h1>
 
           {brand.supplier_name && (
-            <p className="m-0 text-[15.5px] text-[#d5d2cc]">Partner: {brand.supplier_name}</p>
+            <p className="m-0 text-[15.5px] text-ink-2">Partner: {brand.supplier_name}</p>
           )}
         </div>
       </section>
@@ -309,7 +308,7 @@ export function BrandDetailPage({
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
           <div className="space-y-6">
             {brand.hero_media?.url && (
-              <div className="overflow-hidden rounded-[2px] border border-[#121212]/15 bg-[#121212]">
+              <div className="overflow-hidden rounded-[10px] border border-ink/15 bg-ink">
                 <img
                   src={brand.hero_media.url}
                   alt={brand.hero_media.alt_text}
@@ -319,7 +318,7 @@ export function BrandDetailPage({
             )}
 
             {brand.logo_media?.url && (
-              <div className="inline-flex items-center rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-4">
+              <div className="inline-flex items-center rounded-[10px] border border-line bg-paper-2 p-4">
                 <img
                   src={brand.logo_media.url}
                   alt={brand.logo_media.alt_text}
@@ -330,7 +329,7 @@ export function BrandDetailPage({
 
             {brand.summary && (
               <div className="space-y-2">
-                <h2 className="ambros-display m-0 text-[1.5rem] font-bold uppercase text-[#121212]">
+                <h2 className="ambros-display m-0 text-[1.5rem] font-bold uppercase text-ink">
                   Overview
                 </h2>
                 <p className="m-0 text-[16.5px] leading-[1.65] text-[#2a2927]">{brand.summary}</p>
@@ -338,8 +337,8 @@ export function BrandDetailPage({
             )}
 
             {brand.tasting_notes && (
-              <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 space-y-2">
-                <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-[#121212]">
+              <div className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-2">
+                <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-ink">
                   Profile &amp; Notes
                 </h2>
                 <p className="m-0 text-[15.5px] leading-[1.6] text-[#2a2927]">
@@ -350,14 +349,14 @@ export function BrandDetailPage({
           </div>
 
           <aside className="space-y-5">
-            <div className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 space-y-5">
-              <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-[#121212]">
+            <div className="rounded-[10px] border border-line bg-paper-2 p-6 space-y-5">
+              <h2 className="ambros-display m-0 text-[1.25rem] font-bold uppercase text-ink">
                 Oceania Availability
               </h2>
 
               {territories.length > 0 ? (
                 <div className="space-y-2">
-                  <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57]">
+                  <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Island Hubs</span>
                   </p>
@@ -366,7 +365,7 @@ export function BrandDetailPage({
                       <Link
                         key={t.slug}
                         to={`/oceania/${t.slug}`}
-                        className="rounded-[2px] border border-[#121212]/20 bg-white px-3 py-1.5 text-[13.5px] font-semibold text-[#121212] no-underline hover:border-[#121212]"
+                        className="rounded-[10px] border border-ink/20 bg-mat px-3 py-1.5 text-[13.5px] font-semibold text-ink no-underline hover:border-ink"
                       >
                         {t.name}
                       </Link>
@@ -374,14 +373,14 @@ export function BrandDetailPage({
                   </div>
                 </div>
               ) : (
-                <p className="m-0 text-[14.5px] text-[#5f5c57]">
+                <p className="m-0 text-[14.5px] text-ink-2">
                   Contact our Harmon HQ wholesale desk for island territory availability.
                 </p>
               )}
 
               {serviceMarkets.length > 0 && (
                 <div className="space-y-2">
-                  <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.14em] text-[#5f5c57]">
+                  <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                     <Globe className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Export Markets</span>
                   </p>
@@ -389,7 +388,7 @@ export function BrandDetailPage({
                     {serviceMarkets.map((m) => (
                       <span
                         key={m.id}
-                        className="rounded-[2px] border border-[#e4e2dd] bg-white px-2.5 py-1 text-[13px] font-medium text-[#2a2927]"
+                        className="rounded-[10px] border border-line bg-mat px-2.5 py-1 text-[13px] font-medium text-[#2a2927]"
                       >
                         {m.name}
                       </span>

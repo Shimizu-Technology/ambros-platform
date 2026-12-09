@@ -269,7 +269,7 @@ describe("JobApplyPage private applicant document upload", () => {
     const labels = container.querySelectorAll('label[for="applicant-document-upload"]');
     expect(labels.length).toBe(1);
     expect(labels[0]?.className).toContain("focus-within:ring-2");
-    expect(labels[0]?.className).toContain("focus-within:ring-[#E22526]");
+    expect(labels[0]?.className).toContain("focus-within:ring-red");
     expect(labels[0]?.querySelector('input[id="applicant-document-upload"]')).not.toBeNull();
   });
 });

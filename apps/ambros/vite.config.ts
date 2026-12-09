@@ -1,9 +1,30 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { AMBROS_AGE_GATE_CONFIG } from "@ambros/age-gate";
 import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin.mjs";
 import { createAgeGatePlugin } from "../../scripts/vite-age-gate-plugin.mjs";
+
+// The prerendered, no-JS and reduced-motion hero is the settled Harmon photo. It lives in the
+// public media bucket (never in git); production points VITE_MEDIA_BASE_URL at its own CDN.
+const DEFAULT_MEDIA_BASE_URL = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com";
+const HERO_PHOTO_OBJECT_KEY = "poc-v1/ambros-archive/ambros-front.jpg";
+
+function settledHeroPhotoPlugin(): Plugin {
+  const base = (process.env.VITE_MEDIA_BASE_URL || DEFAULT_MEDIA_BASE_URL)
+    .trim()
+    .replace(/\/+$/, "");
+  const url = `${base}/${HERO_PHOTO_OBJECT_KEY}`;
+  if (!/^https:\/\//i.test(url)) {
+    throw new Error(`VITE_MEDIA_BASE_URL must be an https:// URL (got ${base}).`);
+  }
+  return {
+    name: "ambros-settled-hero-photo",
+    transformIndexHtml(html) {
+      return html.replaceAll("%AMBROS_HERO_PHOTO_URL%", url.replace(/"/g, "%22"));
+    },
+  };
+}
 
 export default defineConfig({
   define: {
@@ -13,6 +34,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    settledHeroPhotoPlugin(),
     tailwindcss(),
     createIndexabilityPlugin({ appName: "apps/ambros" }),
     createAgeGatePlugin({

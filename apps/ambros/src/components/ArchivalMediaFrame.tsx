@@ -1,5 +1,3 @@
-import { AMBROS_PALETTE } from "@ambros/ui-tokens";
-
 export type MediaPresentation = "photo" | "print" | "mark_light" | "mark_dark";
 
 export interface MediaFramingHint {
@@ -124,7 +122,7 @@ export function ArchivalMediaFrame({
 
   if (mode === "photo") {
     return (
-      <div className={`relative w-full overflow-hidden bg-[#181817] ${aspectClassName}`}>
+      <div className={`relative w-full overflow-hidden bg-paper-2 ${aspectClassName}`}>
         <img
           src={url}
           alt={alt}
@@ -141,10 +139,10 @@ export function ArchivalMediaFrame({
     return (
       <figure
         data-media-presentation="print"
-        className={`m-0 flex w-full flex-col items-center justify-center bg-[#eceae4] p-5 sm:p-7 ${aspectClassName}`}
+        className={`m-0 flex w-full flex-col items-center justify-center bg-paper-2 p-5 sm:p-7 ${aspectClassName}`}
       >
         <div
-          className="overflow-hidden border-[6px] border-white bg-white shadow-[0_1px_2px_rgba(0,0,0,0.16),0_10px_24px_-12px_rgba(0,0,0,0.28)]"
+          className="overflow-hidden border-[6px] border-mat bg-mat shadow-[0_1px_2px_rgba(0,0,0,0.16),0_10px_24px_-12px_rgba(0,0,0,0.28)]"
           style={resolvedMaxWidth ? { maxWidth: `${resolvedMaxWidth}px` } : undefined}
         >
           <img
@@ -156,7 +154,7 @@ export function ArchivalMediaFrame({
           />
         </div>
         {resolvedCaption ? (
-          <figcaption className="mt-3 text-center text-[12.5px] leading-[1.35] text-[#5f5c57]">
+          <figcaption className="mt-3 text-center text-[12.5px] leading-[1.35] text-ink-2">
             {resolvedCaption}
           </figcaption>
         ) : null}
@@ -169,9 +167,9 @@ export function ArchivalMediaFrame({
   return (
     <div
       data-media-presentation={mode}
-      className={`flex w-full items-center justify-center p-6 sm:p-8 ${
-        isDark ? "bg-[#1a1a1a]" : "bg-[#eceae4]"
-      } ${aspectClassName}`}
+      className={`flex min-h-[180px] w-full items-center justify-center rounded-[2px] p-6 sm:p-8 ${
+        isDark ? "bg-ink" : "bg-paper-2"
+      } ${/aspect-\[(16\/9|21\/9|2\/1|3\/1)\]/.test(aspectClassName) ? "" : aspectClassName}`}
     >
       <img
         src={url}
@@ -201,35 +199,11 @@ export function ImpactPlate({
   aspectClassName?: string;
 }) {
   return (
-    <div
-      data-testid="impact-plate"
-      className={`relative flex w-full flex-col justify-between overflow-hidden bg-[#121212] p-6 text-white ${aspectClassName}`}
-    >
-      {/* Crisp top architectural crimson accent rule */}
-      <span
-        aria-hidden="true"
-        className="absolute inset-x-0 top-0 h-[3px]"
-        style={{ backgroundColor: AMBROS_PALETTE.crimson }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-[0.07]"
-        style={{
-          backgroundImage:
-            "linear-gradient(to right, rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.5) 1px, transparent 1px)",
-          backgroundSize: "24px 24px",
-        }}
-      />
-      <p className="ambros-display relative m-0 text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#b9b6b0]">
-        {eyebrow ?? "Ambros Inc. · Oceania"}
-      </p>
-      <div className="relative">
-        <p className="ambros-display m-0 text-[clamp(2.35rem,6vw,3.3rem)] font-bold uppercase leading-[0.92] tracking-[-0.01em] tabular-nums text-white">
-          {metric}
-        </p>
-        <p className="m-0 mt-2 max-w-[30ch] text-[12.5px] font-medium uppercase tracking-[0.1em] text-[#d8d5cf] ambros-display">
-          {label}
-        </p>
+    <div data-testid="impact-plate" className={`w-full overflow-hidden ${aspectClassName}`}>
+      <div className="plate">
+        <span className="label">{eyebrow ?? "Ambros Inc. · Oceania"}</span>
+        <strong className="plate-big">{metric}</strong>
+        <span className="plate-small">{label}</span>
       </div>
     </div>
   );
@@ -252,11 +226,11 @@ export function AwardPlaque({
   return (
     <div
       data-testid="award-plaque"
-      className={`flex flex-col items-center justify-center bg-[#eceae4] text-center ${
-        compact ? "h-full min-h-[210px] p-6" : "rounded-[2px] border border-[#e4e2dd] p-6"
+      className={`flex flex-col items-center justify-center bg-paper-2 text-center ${
+        compact ? "h-full min-h-[210px] p-6" : "rounded-[10px] border border-line p-6"
       }`}
     >
-      <div className="flex items-center gap-3 text-[#121212]">
+      <div className="flex items-center gap-3 text-ink">
         {/* Left vector laurel branch */}
         <svg viewBox="0 0 24 44" className="h-9 w-5 shrink-0" fill="none" aria-hidden="true">
           <path
@@ -273,7 +247,7 @@ export function AwardPlaque({
           <ellipse cx="14" cy="16" rx="3" ry="1.5" transform="rotate(35 14 16)" fill="#121212" />
         </svg>
 
-        <span className="ambros-display text-[2.25rem] font-bold leading-none tabular-nums tracking-[-0.01em] text-[#121212]">
+        <span className="ambros-display text-[2.25rem] font-bold leading-none tabular-nums tracking-[-0.01em] text-ink">
           {year}
         </span>
 
@@ -299,10 +273,10 @@ export function AwardPlaque({
         </svg>
       </div>
 
-      <p className="ambros-display m-0 mt-3 text-[12px] font-semibold uppercase tracking-[0.16em] text-[#5f5c57]">
+      <p className="ambros-display m-0 mt-3 text-[12px] font-semibold uppercase tracking-[0.16em] text-ink-2">
         {organization}
       </p>
-      <p className="ambros-display m-0 mt-1.5 max-w-[24ch] text-[1.15rem] font-bold uppercase leading-[1.1] text-[#121212]">
+      <p className="ambros-display m-0 mt-1.5 max-w-[24ch] text-[1.15rem] font-bold uppercase leading-[1.1] text-ink">
         &ldquo;{title}&rdquo;
       </p>
     </div>

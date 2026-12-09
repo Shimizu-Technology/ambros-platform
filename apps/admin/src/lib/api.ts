@@ -124,7 +124,7 @@ export interface AdminApiClient {
   deleteCuratedEvent: (id: number) => Promise<{ deleted: boolean; id: number }>;
   listHistoryMilestones: () => Promise<AdminHistoryMilestonesResponse>;
   listMediaAssets: (options?: {
-    eligibleFor?: "open_corporate";
+    eligibleFor?: "open_corporate" | "mosaic";
   }) => Promise<AdminMediaAssetsResponse>;
   createHistoryMilestone: (
     payload: AdminHistoryMilestoneInput,

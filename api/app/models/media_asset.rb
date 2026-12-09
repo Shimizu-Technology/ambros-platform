@@ -16,6 +16,7 @@ class MediaAsset < ApplicationRecord
   validates :usage_scope, presence: true, inclusion: { in: USAGE_SCOPES }
   validates :depicts_alcohol_or_tobacco, inclusion: { in: [ true, false ] }
   validates :needs_supplier_clearance, inclusion: { in: [ true, false ] }
+  validates :shows_minors, inclusion: { in: [ true, false ] }
 
   validate :validate_public_url, if: -> { public_url.present? }
   validate :refuse_alcohol_or_tobacco_in_open_corporate
@@ -30,6 +31,38 @@ class MediaAsset < ApplicationRecord
     end
     relation
   }
+
+  # Open-safe mosaic invariant (p1.13). This is the ONE definition every path uses:
+  # HeroMosaicTile and SiteSetting validations (admin writes + seed loader) and the
+  # public read-time filter. A mosaic photo must be an open/archival corporate scope and
+  # must never depict alcohol or tobacco, need supplier clearance, or show minors.
+  MOSAIC_REFUSAL_FLAGS = %w[depicts_alcohol_or_tobacco needs_supplier_clearance shows_minors].freeze
+
+  scope :mosaic_safe, lambda { |mode: PlatformMode.current|
+    relation = where(
+      usage_scope: OPEN_CORPORATE_HERO_SCOPES,
+      depicts_alcohol_or_tobacco: false,
+      needs_supplier_clearance: false,
+      shows_minors: false
+    )
+    relation = relation.where.not(license_status: UNSERVEABLE_PRODUCTION_LICENSE_STATUSES) if mode.to_s == "production"
+    relation
+  }
+
+  def mosaic_refusal_reasons
+    reasons = []
+    unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
+      reasons << "must use open_corporate or archival_corporate usage_scope"
+    end
+    reasons << "cannot depict alcohol or tobacco" if depicts_alcohol_or_tobacco?
+    reasons << "cannot need supplier clearance" if needs_supplier_clearance?
+    reasons << "cannot show minors" if shows_minors?
+    reasons
+  end
+
+  def mosaic_safe?(mode: PlatformMode.current)
+    mosaic_refusal_reasons.empty? && serveable_in_current_mode?(mode: mode)
+  end
 
   def open_corporate_hero_eligible?
     OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope) && !depicts_alcohol_or_tobacco?

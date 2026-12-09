@@ -1,18 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import {
-  ArrowRight,
-  Beer,
-  Candy,
-  Coffee,
-  Package,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Wine,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowRight, Search, Sparkles, X } from "lucide-react";
 import {
   REGULATED_DIVISION_SLUGS,
   fetchPublicBrandCategories,
@@ -22,23 +10,13 @@ import {
   type PublicBrandCategory,
   type PublicBrandItem,
 } from "../lib/brands";
-import { OCEANIA_HUB_LINKS } from "../lib/oceania";
+import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicServiceMarket } from "../lib/oceania";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { useAgeGate } from "../lib/useAgeGate";
 
 const DIRECTORY_LOCKOUT_LINKS = [
   { label: "Browse Open Portfolio", href: "/brands?category=non-alcoholic" },
 ];
-
-const DIVISION_ICONS: Record<BrandDivisionSlug, LucideIcon> = {
-  beer: Beer,
-  wine: Wine,
-  liquor: ShieldCheck,
-  "non-alcoholic": Coffee,
-  "sweets-snacks": Candy,
-  tobacco: ShieldCheck,
-  "specialty-other": Package,
-};
 
 const TERRITORY_LABELS: Record<string, string> = {
   "guam-hq": "Guam",
@@ -73,6 +51,21 @@ export function BrandsDirectoryPage({
     fixedCategory ?? (isBrandDivisionSlug(urlCategoryRaw) ? urlCategoryRaw : "");
   const activeTerritory = (searchParams.get("territory") ?? "").trim().toLowerCase();
   const onlyNewArrivals = searchParams.get("new") === "1" || searchParams.get("new") === "true";
+  const rawMarket = (searchParams.get("market") ?? "").trim();
+  const activeMarketId = /^\d+$/.test(rawMarket) ? Number(rawMarket) : null;
+
+  // FSM and Marshall Islands export markets (served from Guam) come from the branches API.
+  const [serviceMarkets, setServiceMarkets] = useState<PublicServiceMarket[]>([]);
+  useEffect(() => {
+    if (skipRemoteFetch) return;
+    const controller = new AbortController();
+    void fetchPublicBranches(apiBaseUrl, controller.signal).then((result) => {
+      if (result.status !== "ok") return;
+      const markets = result.branches.flatMap((branch) => branch.service_markets ?? []);
+      setServiceMarkets(markets.sort((x, y) => x.sort_order - y.sort_order));
+    });
+    return () => controller.abort();
+  }, [apiBaseUrl, skipRemoteFetch]);
 
   const [searchDraft, setSearchDraft] = useState(urlQuery);
   useEffect(() => {
@@ -172,6 +165,7 @@ export function BrandsDirectoryPage({
         category: activeCategory || undefined,
         q: urlQuery.trim() || undefined,
         territory: activeTerritory || undefined,
+        serviceMarketId: activeMarketId ?? undefined,
         newArrivals: onlyNewArrivals,
       },
       apiBaseUrl,
@@ -194,6 +188,7 @@ export function BrandsDirectoryPage({
     activeCategory,
     urlQuery,
     activeTerritory,
+    activeMarketId,
     onlyNewArrivals,
     apiBaseUrl,
     skipRemoteFetch,
@@ -205,6 +200,7 @@ export function BrandsDirectoryPage({
     q?: string;
     category?: string;
     territory?: string;
+    market?: string;
     newArrivals?: boolean;
   }) {
     const next = new URLSearchParams(searchParams);
@@ -235,6 +231,11 @@ export function BrandsDirectoryPage({
     if (patch.territory !== undefined) {
       if (patch.territory) next.set("territory", patch.territory);
       else next.delete("territory");
+    }
+
+    if (patch.market !== undefined) {
+      if (patch.market) next.set("market", patch.market);
+      else next.delete("market");
     }
 
     if (patch.newArrivals !== undefined) {
@@ -277,6 +278,9 @@ export function BrandsDirectoryPage({
       if (activeTerritory && !brand.territory_slugs.includes(activeTerritory)) {
         return false;
       }
+      if (activeMarketId !== null && !brand.service_market_ids.includes(activeMarketId)) {
+        return false;
+      }
       if (onlyNewArrivals && !brand.is_new_arrival) {
         return false;
       }
@@ -293,13 +297,14 @@ export function BrandsDirectoryPage({
       }
       return true;
     });
-  }, [brands, urlQuery, activeCategory, activeTerritory, onlyNewArrivals]);
+  }, [brands, urlQuery, activeCategory, activeTerritory, activeMarketId, onlyNewArrivals]);
 
   const activeCategoryMeta = categories.find((cat) => cat.slug === activeCategory) ?? null;
   const hasAnyFilter =
     Boolean(urlQuery.trim()) ||
     Boolean(activeCategory) ||
     Boolean(activeTerritory) ||
+    activeMarketId !== null ||
     onlyNewArrivals;
 
   if (needsDivisionGate) {
@@ -307,496 +312,403 @@ export function BrandsDirectoryPage({
       <section
         data-testid="division-gated-placeholder"
         aria-label="Age verification required"
-        className="ambros-wrap py-20 text-center"
+        className="wrap py-20 text-center"
       >
-        <p className="ambros-display m-0 text-[14px] font-semibold uppercase tracking-[0.16em] text-[#5f5c57]">
-          {siteSettings.responsible_drinking_notice}
-        </p>
-        <p className="mt-3 mb-0 text-[16px] text-[#5f5c57]">
+        <p className="kicker">{siteSettings.responsible_drinking_notice}</p>
+        <p className="mt-3 mb-0 text-[17px] text-ink-2">
           Verify your date of birth to browse this 21+ division.
         </p>
       </section>
     );
   }
 
-  return (
-    <div className="bg-white" data-testid="brands-directory-page">
-      {/* Direction B Matte-Black Header Band */}
-      <section
-        aria-labelledby="brands-page-heading"
-        className="bg-[#121212] py-12 text-white sm:py-16"
-      >
-        <div className="ambros-wrap space-y-5">
-          <p
-            className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
-            style={{ color: "var(--ambros-crimson)" }}
-          >
-            {activeCategoryMeta
-              ? `Division · ${activeCategoryMeta.name}`
-              : "Our Portfolio · 7 Divisions · Across Oceania"}
-          </p>
-          <h1
-            id="brands-page-heading"
-            className="ambros-display m-0 text-[clamp(2.4rem,6vw,4.8rem)] font-bold uppercase leading-[0.92] text-white"
-          >
-            {activeCategoryMeta ? activeCategoryMeta.name : "Brand Portfolio"}
-            <span style={{ color: "var(--ambros-crimson)" }}>.</span>
-          </h1>
-          <p className="m-0 max-w-[62ch] text-[16.5px] leading-[1.6] text-[#d8d5cf]">
-            {activeCategoryMeta?.description ||
-              "Search wholesale brands by division, island territory, or new arrivals. Regulated alcohol listings remain text-only until 21+ age verification is completed."}
-          </p>
+  const isBrowseAll = !hasAnyFilter && !fixedCategory;
+  const openCategories = categories.filter((cat) => !cat.regulated_category);
+  const regulatedCategories = categories.filter((cat) => cat.regulated_category);
+  const regulatedBrandTotal = regulatedCategories.reduce((sum, cat) => sum + cat.brand_count, 0);
 
-          {/* Search input — never pops age gate while typing */}
-          <div className="max-w-xl pt-1">
+  const renderBrandCard = (brand: PublicBrandItem) => {
+    const isGatedUnverified = brand.age_gate_21 && ageGateState !== "ok";
+
+    if (isGatedUnverified) {
+      // Q5 invariant: text-only "21+ — Verify age to view" row with ZERO <img> tags.
+      // Opens #age-gate in place ONLY on explicit tap/click.
+      return (
+        <li key={brand.slug ?? brand.id}>
+          <article
+            data-testid={`brand-card-gated-${brand.slug ?? brand.id}`}
+            className="card gated-card h-full"
+          >
+            <div className="grid gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="tag21">21+</span>
+                {brand.is_new_arrival && <span className="chip chip--new">New Arrival</span>}
+              </div>
+              <h3 className="h3">{brand.name}</h3>
+              <p className="label m-0">{brand.category_name}</p>
+              {brand.territory_slugs.length > 0 && (
+                <div className="logo-tags">
+                  {brand.territory_slugs.map((t) => (
+                    <span key={t} className="chip">
+                      {TERRITORY_LABELS[t] ?? t}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => handleGatedBrandTap(brand)}
+              className="btn btn-secondary w-full justify-between text-[15px]"
+            >
+              <span>21+ — Verify age to view</span>
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </button>
+          </article>
+        </li>
+      );
+    }
+
+    const logoUrl = !brand.age_gate_21 ? (brand.logo_media?.url ?? null) : null;
+    const body = (
+      <>
+        <span className="logo-img">
+          {logoUrl ? (
+            <img
+              src={logoUrl}
+              alt={brand.logo_media?.alt_text ?? `${brand.name} logo`}
+              loading="lazy"
+              decoding="async"
+            />
+          ) : (
+            <span className="logo-wordmark">{brand.name}</span>
+          )}
+        </span>
+        <span className="logo-name">
+          <span>{brand.name}</span>
+          {brand.summary ? (
+            <span className="line-clamp-2 text-[13.5px] font-normal text-ink-2">
+              {brand.summary}
+            </span>
+          ) : null}
+          {(brand.is_new_arrival || brand.age_gate_21) && (
+            <span className="logo-tags">
+              {brand.is_new_arrival && <span className="chip chip--new">New Arrival</span>}
+              {brand.age_gate_21 && <span className="tag21">21+</span>}
+            </span>
+          )}
+        </span>
+      </>
+    );
+
+    return (
+      <li key={brand.slug ?? brand.id}>
+        <article data-testid={`brand-card-${brand.slug ?? brand.id}`} className="h-full">
+          {brand.slug ? (
+            <Link to={`/brands/${brand.slug}`} className="card logo h-full">
+              {body}
+            </Link>
+          ) : (
+            <div className="card logo h-full">{body}</div>
+          )}
+        </article>
+      </li>
+    );
+  };
+
+  const resultsHeading = urlQuery.trim()
+    ? `Results for “${urlQuery.trim()}”`
+    : onlyNewArrivals
+      ? "New arrivals"
+      : activeCategoryMeta
+        ? activeCategoryMeta.name
+        : "All brands";
+
+  return (
+    <div data-testid="brands-directory-page">
+      <div className="wrap page-intro">
+        <p className="kicker">
+          {activeCategoryMeta ? `Our brands · ${activeCategoryMeta.name}` : "Our brands"}
+        </p>
+        <h1 id="brands-page-heading" className="h1 h1--page">
+          {activeCategoryMeta ? activeCategoryMeta.name : "Brand Portfolio"}
+        </h1>
+        <p className="lede">
+          {activeCategoryMeta?.description ||
+            "97 brands across seven divisions: the household names Ambros carries for Guam and the islands. Beer, wine, liquor and tobacco brands stay text-only until you confirm you are 21 or over."}
+        </p>
+      </div>
+
+      <div className="b-tools">
+        <div className="wrap">
+          <div className="b-search" role="search">
+            <Search aria-hidden="true" />
             <label htmlFor="brands-search-input" className="sr-only">
               Search brands by name or supplier
             </label>
-            <div className="relative flex items-center">
-              <Search
-                className="pointer-events-none absolute left-3.5 h-5 w-5 text-[#5f5c57]"
-                aria-hidden="true"
-              />
-              <input
-                id="brands-search-input"
-                type="search"
-                value={searchDraft}
-                onChange={(event) => {
-                  const nextValue = event.target.value;
-                  setSearchDraft(nextValue);
-                  updateFilters({ q: nextValue });
+            <input
+              id="brands-search-input"
+              type="search"
+              value={searchDraft}
+              autoComplete="off"
+              enterKeyHint="search"
+              onChange={(event) => {
+                const nextValue = event.target.value;
+                setSearchDraft(nextValue);
+                updateFilters({ q: nextValue });
+              }}
+              placeholder="Search brands, like Huggies or Fiji"
+            />
+            {searchDraft.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchDraft("");
+                  updateFilters({ q: "" });
                 }}
-                placeholder="Search brands by name or partner…"
-                className="h-12 w-full rounded-[2px] border border-white/20 bg-white pl-11 pr-11 text-[16px] text-[#121212] placeholder:text-[#5f5c57] focus:border-[#e22526] focus:outline-none"
-              />
-              {searchDraft.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchDraft("");
-                    updateFilters({ q: "" });
-                  }}
-                  aria-label="Clear search"
-                  className="absolute right-2 inline-flex h-8 w-8 items-center justify-center rounded-[2px] text-[#5f5c57] hover:bg-[#f6f5f2] hover:text-[#121212]"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
+                aria-label="Clear search"
+                className="absolute top-1/2 right-1.5 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-[6px] text-ink-2"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
-        </div>
-      </section>
 
-      {/* Filter Bar — Strictly Single Horizontal Scroll Rows (UI-01) */}
-      <div className="border-b bg-white" style={{ borderColor: "var(--ambros-hairline)" }}>
-        <div className="ambros-wrap space-y-3 py-4">
-          {/* Category Chips Row */}
-          <div
-            role="group"
-            aria-label="Filter by division"
-            data-scroll-row
-            className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1"
-          >
-            <button
-              type="button"
-              aria-pressed={activeCategory === ""}
-              onClick={() => updateFilters({ category: "" })}
-              className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[2px] border px-3.5 py-2 text-[13.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
-                activeCategory === ""
-                  ? "border-[#121212] bg-[#121212] text-white"
-                  : "border-[#121212]/20 bg-[#f6f5f2] text-[#121212] hover:border-[#121212]"
-              }`}
+          <div className="tabs-row">
+            <div
+              role="group"
+              aria-label="Filter by division"
+              data-scroll-row
+              className="tabs flex-nowrap"
             >
-              All Divisions
-            </button>
-            {categories.map((cat) => {
-              const selected = activeCategory === cat.slug;
-              return (
+              <button
+                type="button"
+                className="tab"
+                aria-pressed={activeCategory === ""}
+                onClick={() => updateFilters({ category: "" })}
+              >
+                All divisions
+              </button>
+              {categories.map((cat) => (
                 <button
                   key={cat.slug}
                   type="button"
-                  aria-pressed={selected}
+                  className="tab"
+                  aria-pressed={activeCategory === cat.slug}
                   onClick={() => updateFilters({ category: cat.slug })}
-                  className={`ambros-display ambros-press inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[2px] border px-3.5 py-2 text-[13.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${
-                    selected
-                      ? "border-[#121212] bg-[#121212] text-white"
-                      : "border-[#121212]/20 bg-[#f6f5f2] text-[#121212] hover:border-[#121212]"
-                  }`}
                 >
                   <span>{cat.name}</span>
-                  {cat.regulated_category && (
-                    <span
-                      className={`rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                        selected ? "bg-[#e22526] text-white" : "bg-[#121212] text-white"
-                      }`}
-                    >
-                      21+
-                    </span>
+                  {cat.regulated_category ? (
+                    <span className="tag21">21+</span>
+                  ) : (
+                    <span className="n">{cat.brand_count}</span>
                   )}
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
 
-          {/* Territory Chips + New Arrivals Toggle Row */}
-          <div
-            role="group"
-            aria-label="Filter by island territory and new arrivals"
-            data-scroll-row
-            className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1"
-          >
-            <button
-              type="button"
-              aria-pressed={onlyNewArrivals}
-              onClick={() => updateFilters({ newArrivals: !onlyNewArrivals })}
-              className={`ambros-display ambros-press inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[2px] border px-3.5 py-2 text-[13px] font-semibold uppercase tracking-[0.1em] transition-colors ${
-                onlyNewArrivals
-                  ? "border-[#e22526] bg-[#e22526] text-white"
-                  : "border-[#121212]/20 bg-white text-[#121212] hover:border-[#121212]"
-              }`}
+          <div className="tabs-row">
+            <div
+              role="group"
+              aria-label="Filter by island territory and new arrivals"
+              data-scroll-row
+              className="tabs flex-nowrap"
             >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>New Arrivals</span>
-            </button>
-
-            <span className="h-5 w-px shrink-0 bg-[#e4e2dd]" aria-hidden="true" />
-
-            <button
-              type="button"
-              aria-pressed={activeTerritory === ""}
-              onClick={() => updateFilters({ territory: "" })}
-              className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[2px] border px-3 py-2 text-[13px] font-semibold uppercase tracking-[0.1em] transition-colors ${
-                activeTerritory === ""
-                  ? "border-[#121212] bg-[#121212] text-white"
-                  : "border-[#121212]/20 bg-white text-[#121212] hover:border-[#121212]"
-              }`}
-            >
-              All Islands
-            </button>
-            {OCEANIA_HUB_LINKS.map((hub) => {
-              const selected = activeTerritory === hub.slug;
-              return (
+              <button
+                type="button"
+                className="tab tab--sm"
+                aria-pressed={onlyNewArrivals}
+                onClick={() => updateFilters({ newArrivals: !onlyNewArrivals })}
+              >
+                <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />
+                <span>New Arrivals</span>
+              </button>
+              <span className="tab-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="tab tab--sm"
+                aria-pressed={activeTerritory === "" && activeMarketId === null}
+                onClick={() => updateFilters({ territory: "", market: "" })}
+              >
+                All Islands
+              </button>
+              {OCEANIA_HUB_LINKS.map((hub) => (
                 <button
                   key={hub.slug}
                   type="button"
-                  aria-pressed={selected}
+                  className="tab tab--sm"
+                  aria-pressed={activeTerritory === hub.slug}
                   onClick={() => updateFilters({ territory: hub.slug })}
-                  className={`ambros-display ambros-press shrink-0 whitespace-nowrap rounded-[2px] border px-3 py-2 text-[13px] font-semibold uppercase tracking-[0.1em] transition-colors ${
-                    selected
-                      ? "border-[#121212] bg-[#121212] text-white"
-                      : "border-[#121212]/20 bg-white text-[#121212] hover:border-[#121212]"
-                  }`}
                 >
                   {hub.label}
                 </button>
-              );
-            })}
+              ))}
+              {serviceMarkets.length > 0 ? <span className="tab-sep" aria-hidden="true" /> : null}
+              {serviceMarkets.map((market) => (
+                <button
+                  key={market.id}
+                  type="button"
+                  className="tab tab--sm"
+                  aria-pressed={activeMarketId === market.id}
+                  onClick={() =>
+                    updateFilters({
+                      market: activeMarketId === market.id ? "" : String(market.id),
+                    })
+                  }
+                >
+                  {market.name}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="ambros-wrap py-10 sm:py-14 space-y-12">
-        {/* 7-Division Overview Grid (shown on top-level /brands when no search query active) */}
-        {!fixedCategory && !urlQuery.trim() && (
-          <section aria-labelledby="divisions-heading" className="space-y-5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2
-                id="divisions-heading"
-                className="ambros-display m-0 text-[clamp(1.5rem,3vw,2.2rem)] font-bold uppercase leading-none text-[#121212]"
-              >
-                Seven Portfolio Divisions
+      <div className="wrap grid gap-16 pt-10 pb-[var(--space)]">
+        {brandsLoading || categoriesLoading ? (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="brands-loading-skeleton"
+            className="logos"
+          >
+            {[0, 1, 2, 3, 4, 5].map((idx) => (
+              <div key={idx} className="card logo">
+                <span className="logo-img">
+                  <span className="h-10 w-2/3 animate-pulse rounded bg-paper-2" />
+                </span>
+                <span className="logo-name">
+                  <span className="h-4 w-1/2 animate-pulse rounded bg-paper-2" />
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : brandsError || categoriesError ? (
+          <div
+            role="alert"
+            data-testid={brandsError ? "brands-error-state" : "categories-error"}
+            className="card flex flex-wrap items-center justify-between gap-4 p-6"
+          >
+            <p className="m-0 font-semibold text-ink">{brandsError ?? categoriesError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                if (brandsError) setBrandsAttempt((c) => c + 1);
+                if (categoriesError) setCategoriesAttempt((c) => c + 1);
+              }}
+              className="btn btn-primary"
+            >
+              Retry
+            </button>
+          </div>
+        ) : isBrowseAll ? (
+          <>
+            {openCategories.map((cat) => {
+              const inDivision = displayedBrands.filter((b) => b.category_slug === cat.slug);
+              if (inDivision.length === 0) return null;
+              return (
+                <section key={cat.slug} aria-labelledby={`division-${cat.slug}`}>
+                  <div className="b-div-head">
+                    <h2 className="h3" id={`division-${cat.slug}`}>
+                      <Link to={`/brands/${cat.slug}`} className="no-underline">
+                        {cat.name}
+                      </Link>
+                    </h2>
+                    <span className="num">
+                      {inDivision.length} {inDivision.length === 1 ? "brand" : "brands"}
+                    </span>
+                  </div>
+                  {cat.description ? <p className="b-note mt-3">{cat.description}</p> : null}
+                  <ul className="logos" role="list">
+                    {inDivision.map(renderBrandCard)}
+                  </ul>
+                </section>
+              );
+            })}
+
+            {regulatedCategories.length > 0 ? (
+              <section aria-labelledby="division-adult" data-testid="adult-division-doors">
+                <div className="b-div-head">
+                  <h2 className="h3" id="division-adult">
+                    For adults 21 and over
+                  </h2>
+                  <span className="num">
+                    {regulatedBrandTotal} {regulatedBrandTotal === 1 ? "brand" : "brands"}
+                  </span>
+                </div>
+                <p className="b-note mt-3">
+                  Beer, wine, liquor and tobacco open behind a 21+ age check. No logos or photos of
+                  these brands appear on this page, and tobacco stays text-only.
+                </p>
+                <div className="doors21">
+                  {regulatedCategories.map((cat) => (
+                    <Link
+                      key={cat.slug}
+                      to={cat.slug === "tobacco" ? "/brands/tobacco" : `/brands/${cat.slug}`}
+                      className="card door21"
+                      data-testid={`division-tile-${cat.slug}`}
+                    >
+                      <span className="tag21">21+</span>
+                      <h3 className="h3">{cat.name}</h3>
+                      <p>
+                        {cat.brand_count} {cat.brand_count === 1 ? "listing" : "listings"}.{" "}
+                        {cat.slug === "tobacco"
+                          ? "Corporate manufacturer names only."
+                          : "Confirm you are 21 or over to browse."}
+                      </p>
+                      <span className="go">
+                        Verify age to view <span aria-hidden="true">→</span>
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+          </>
+        ) : (
+          <section aria-labelledby="brands-results-heading">
+            <div className="b-div-head">
+              <h2 id="brands-results-heading" className="h3">
+                {resultsHeading}
               </h2>
-              <span className="text-[14px] text-[#5f5c57]">
-                Regulated divisions carry a 21+ badge
+              <span className="num">
+                {displayedBrands.length} {displayedBrands.length === 1 ? "brand" : "brands"}
               </span>
             </div>
 
-            {categoriesLoading ? (
+            {displayedBrands.length === 0 ? (
               <div
-                role="status"
-                aria-live="polite"
-                data-testid="categories-loading"
-                className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+                data-testid="brands-empty-state"
+                className="grid gap-3 border-b border-line py-8"
               >
-                {[0, 1, 2, 3].map((idx) => (
-                  <div
-                    key={idx}
-                    className="h-28 animate-pulse rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2]"
-                  />
-                ))}
-              </div>
-            ) : categoriesError ? (
-              <div
-                role="alert"
-                data-testid="categories-error"
-                className="flex flex-wrap items-center justify-between gap-4 rounded-[2px] border border-[#e22526]/30 bg-[#f6f5f2] p-5"
-              >
-                <p className="m-0 font-semibold text-[#121212]">{categoriesError}</p>
-                <button
-                  type="button"
-                  onClick={() => setCategoriesAttempt((c) => c + 1)}
-                  className="ambros-btn ambros-btn--line"
-                >
-                  Retry
-                </button>
+                <p className="h3 m-0">
+                  {onlyNewArrivals
+                    ? "No new arrivals right now"
+                    : urlQuery.trim()
+                      ? "No matching brands found"
+                      : "No brands listed for this filter"}
+                </p>
+                <p className="m-0 max-w-[60ch] text-ink-2">
+                  {onlyNewArrivals
+                    ? "Check back soon for new launches, or browse the full portfolio."
+                    : "Try a different name, or clear the division and island filters. For anything else, call (671) 477-1826."}
+                </p>
+                {hasAnyFilter && (
+                  <div className="pt-2">
+                    <button type="button" onClick={clearAllFilters} className="btn btn-primary">
+                      {onlyNewArrivals ? "Show All Brands" : "Clear Filters"}
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {categories.map((cat) => {
-                  const Icon = DIVISION_ICONS[cat.slug] ?? Package;
-                  const targetHref =
-                    cat.slug === "tobacco" ? "/brands/tobacco" : `/brands/${cat.slug}`;
-                  return (
-                    <Link
-                      key={cat.slug}
-                      to={targetHref}
-                      data-testid={`division-tile-${cat.slug}`}
-                      className="flex flex-col justify-between rounded-[2px] border border-[#121212]/15 bg-[#f6f5f2] p-5 text-[#121212] no-underline transition-colors hover:border-[#121212]"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <Icon className="h-5 w-5 shrink-0 text-[#121212]" aria-hidden="true" />
-                        {cat.regulated_category && (
-                          <span className="ambros-display rounded-[2px] bg-[#121212] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-white">
-                            21+
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-4 space-y-1">
-                        <p className="ambros-display m-0 text-[18px] font-bold uppercase leading-tight text-[#121212]">
-                          {cat.name}
-                        </p>
-                        <p className="m-0 text-[13.5px] tabular-nums text-[#5f5c57]">
-                          {cat.brand_count} {cat.brand_count === 1 ? "listing" : "listings"}
-                        </p>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
+              <ul className="logos" role="list">
+                {displayedBrands.map(renderBrandCard)}
+              </ul>
             )}
           </section>
         )}
-
-        {/* Brand Results Section */}
-        <section aria-labelledby="brands-results-heading" className="space-y-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2
-              id="brands-results-heading"
-              className="ambros-display m-0 text-[clamp(1.6rem,3vw,2.4rem)] font-bold uppercase leading-none text-[#121212]"
-            >
-              {urlQuery.trim()
-                ? `Search Results for "${urlQuery.trim()}"`
-                : onlyNewArrivals
-                  ? "New Arrivals"
-                  : activeCategoryMeta
-                    ? activeCategoryMeta.name
-                    : "Portfolio Directory"}
-            </h2>
-            <span className="text-[14px] tabular-nums text-[#5f5c57]">
-              {brandsLoading
-                ? "Loading…"
-                : `${displayedBrands.length} ${displayedBrands.length === 1 ? "brand" : "brands"}`}
-            </span>
-          </div>
-
-          {brandsLoading ? (
-            <div
-              role="status"
-              aria-live="polite"
-              data-testid="brands-loading-skeleton"
-              className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3"
-            >
-              {[0, 1, 2, 3, 4, 5].map((idx) => (
-                <div
-                  key={idx}
-                  className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-6 space-y-3"
-                >
-                  <div className="h-4 w-24 animate-pulse bg-[#e4e2dd]" />
-                  <div className="h-6 w-2/3 animate-pulse bg-[#e4e2dd]" />
-                  <div className="h-12 w-full animate-pulse bg-white" />
-                </div>
-              ))}
-            </div>
-          ) : brandsError ? (
-            <div
-              role="alert"
-              data-testid="brands-error-state"
-              className="flex flex-wrap items-center justify-between gap-4 rounded-[2px] border border-[#e22526]/30 bg-[#f6f5f2] p-6"
-            >
-              <p className="m-0 font-semibold text-[#121212]">{brandsError}</p>
-              <button
-                type="button"
-                onClick={() => setBrandsAttempt((c) => c + 1)}
-                className="ambros-btn ambros-btn--red"
-              >
-                Retry
-              </button>
-            </div>
-          ) : displayedBrands.length === 0 ? (
-            <div
-              data-testid="brands-empty-state"
-              className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] p-10 text-center space-y-3"
-            >
-              <p className="ambros-display m-0 text-[22px] font-bold uppercase text-[#121212]">
-                {onlyNewArrivals
-                  ? "No new arrivals featured right now"
-                  : urlQuery.trim()
-                    ? "No matching brands found"
-                    : "No brands listed for this filter"}
-              </p>
-              <p className="m-0 text-[15.5px] text-[#5f5c57]">
-                {onlyNewArrivals
-                  ? "Check back soon for new launches, or browse our full Oceania portfolio."
-                  : "Try a different search term or clear your active division and island filters."}
-              </p>
-              {hasAnyFilter && (
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={clearAllFilters}
-                    className="ambros-btn ambros-btn--red"
-                  >
-                    {onlyNewArrivals ? "Show All Brands" : "Clear Filters"}
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {displayedBrands.map((brand) => {
-                const isGatedUnverified = brand.age_gate_21 && ageGateState !== "ok";
-
-                if (isGatedUnverified) {
-                  // Q5 invariant: text-only "21+ — Verify age to view" row with ZERO <img> tags.
-                  // Opens #age-gate in place ONLY on explicit tap/click.
-                  return (
-                    <article
-                      key={brand.slug ?? brand.id}
-                      data-testid={`brand-card-gated-${brand.slug ?? brand.id}`}
-                      className="flex flex-col justify-between rounded-[2px] border border-[#121212]/20 bg-[#f6f5f2] p-5 space-y-4"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="ambros-display text-[12px] font-semibold uppercase tracking-[0.12em] text-[#5f5c57]">
-                            {brand.category_name}
-                          </span>
-                          <span className="ambros-display inline-flex items-center gap-1 rounded-[2px] bg-[#121212] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-white">
-                            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                            <span>21+</span>
-                          </span>
-                        </div>
-
-                        <h3 className="ambros-display m-0 text-[1.45rem] font-bold uppercase leading-tight text-[#121212]">
-                          {brand.name}
-                        </h3>
-
-                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                          {brand.is_new_arrival && (
-                            <span className="ambros-display rounded-[2px] bg-[#e22526] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-white">
-                              New Arrival
-                            </span>
-                          )}
-                          {brand.territory_slugs.map((t) => (
-                            <span
-                              key={t}
-                              className="rounded-[2px] border border-[#e4e2dd] bg-white px-2 py-0.5 text-[12px] text-[#45433f]"
-                            >
-                              {TERRITORY_LABELS[t] ?? t}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleGatedBrandTap(brand)}
-                        className="ambros-btn ambros-btn--line w-full justify-between text-[13.5px]"
-                      >
-                        <span>21+ — Verify age to view</span>
-                        <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      </button>
-                    </article>
-                  );
-                }
-
-                // Open brand card (or already age-verified brand card)
-                return (
-                  <article
-                    key={brand.slug ?? brand.id}
-                    data-testid={`brand-card-${brand.slug ?? brand.id}`}
-                    className="flex flex-col justify-between overflow-hidden rounded-[2px] border border-[#121212]/15 bg-white"
-                  >
-                    {!brand.age_gate_21 && brand.logo_media?.url && (
-                      <div className="flex h-36 items-center justify-center border-b border-[#e4e2dd] bg-[#f6f5f2] p-4">
-                        <img
-                          src={brand.logo_media.url}
-                          alt={brand.logo_media.alt_text}
-                          className="max-h-24 w-auto object-contain"
-                          loading="lazy"
-                        />
-                      </div>
-                    )}
-
-                    <div className="flex flex-1 flex-col gap-3 p-5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="ambros-display text-[12px] font-semibold uppercase tracking-[0.12em] text-[#5f5c57]">
-                          {brand.category_name}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {brand.is_new_arrival && (
-                            <span className="ambros-display rounded-[2px] bg-[#e22526] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-white">
-                              New Arrival
-                            </span>
-                          )}
-                          {brand.age_gate_21 && (
-                            <span className="ambros-display rounded-[2px] bg-[#121212] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-white">
-                              21+
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <h3 className="ambros-display m-0 text-[1.45rem] font-bold uppercase leading-tight text-[#121212]">
-                        {brand.name}
-                      </h3>
-
-                      {brand.summary && (
-                        <p className="m-0 text-[14.5px] leading-[1.55] text-[#5f5c57]">
-                          {brand.summary}
-                        </p>
-                      )}
-
-                      {brand.territory_slugs.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {brand.territory_slugs.map((t) => (
-                            <span
-                              key={t}
-                              className="rounded-[2px] border border-[#e4e2dd] bg-[#f6f5f2] px-2 py-0.5 text-[12px] text-[#45433f]"
-                            >
-                              {TERRITORY_LABELS[t] ?? t}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="mt-auto pt-2">
-                        {brand.slug && (
-                          <Link
-                            to={`/brands/${brand.slug}`}
-                            className="ambros-btn ambros-btn--line w-full justify-between text-[13.5px]"
-                          >
-                            <span>View Brand Details</span>
-                            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          </Link>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
       </div>
     </div>
   );

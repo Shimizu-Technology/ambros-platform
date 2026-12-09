@@ -74,29 +74,28 @@ export function AnnouncementBanner({
       data-testid="live-announcement-banner"
       className={
         isUrgentAlert
-          ? "border-b border-white/15 bg-[#e22526] text-white"
-          : "border-b border-white/10 bg-[#1d1d1c] text-[#e8e6e1]"
+          ? "border-b border-white/15 bg-red text-white"
+          : "border-b border-line bg-paper-2 text-ink"
       }
     >
       <div className="ambros-wrap flex items-start justify-between gap-3 py-2.5 sm:items-center">
         <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
           <Megaphone
             className={`mt-0.5 h-4 w-4 shrink-0 sm:mt-0 ${
-              isUrgentAlert ? "text-white" : "text-[#e22526]"
+              isUrgentAlert ? "text-white" : "text-red-ink"
             }`}
             aria-hidden="true"
           />
           <div className="min-w-0 flex-1 text-[13.5px] leading-[1.45]">
-            <span className="ambros-display mr-2 inline-block text-[12px] font-semibold uppercase tracking-[0.14em] text-white/95">
+            <span className="ambros-display mr-2 inline-block text-[12px] font-semibold uppercase tracking-[0.14em]">
               {primary.branch_name ? `${primary.branch_name}` : "Oceania Notice"}
             </span>
-            <strong className="font-semibold text-white">{primary.title}:</strong>{" "}
-            <span className="text-white/95">{primary.body}</span>
+            <strong className="font-semibold">{primary.title}:</strong> <span>{primary.body}</span>
             {primary.cta_url &&
               (isSafeAnnouncementRelativePath(primary.cta_url) ? (
                 <Link
                   to={primary.cta_url}
-                  className="ml-2 inline-flex items-center gap-1 font-semibold text-white underline underline-offset-4 hover:text-white/90"
+                  className="ml-2 inline-flex items-center gap-1 font-semibold underline underline-offset-4 hover:opacity-80"
                 >
                   <span>{primary.cta_label || "Learn more"}</span>
                 </Link>
@@ -105,7 +104,7 @@ export function AnnouncementBanner({
                   href={primary.cta_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="ml-2 inline-flex items-center gap-1 font-semibold text-white underline underline-offset-4 hover:text-white/90"
+                  className="ml-2 inline-flex items-center gap-1 font-semibold underline underline-offset-4 hover:opacity-80"
                 >
                   <span>{primary.cta_label || "Learn more"}</span>
                   <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -118,7 +117,7 @@ export function AnnouncementBanner({
           type="button"
           onClick={() => setDismissedIds((prev) => [...prev, primary.id])}
           aria-label="Dismiss announcement"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[2px] border border-white/30 bg-transparent text-white hover:bg-white/15"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-current/30 bg-transparent hover:opacity-80"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
