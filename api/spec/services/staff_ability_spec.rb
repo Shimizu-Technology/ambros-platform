@@ -159,4 +159,14 @@ RSpec.describe StaffAbility do
     expect(ability.manage_staff?).to be(false)
     expect(ability.permitted_sections).to eq([])
   end
+
+  describe "scoped grant targets" do
+    it "matches a branch target only for a plain id, never for a string with trailing junk" do
+      ability = StaffAbility.new(staff_with_roles!([ "island-manager", { branch: guam } ]))
+      expect(ability.can?("ambros.branches", :manage, branch_id: guam.id)).to be(true)
+      expect(ability.can?("ambros.branches", :manage, branch_id: guam.id.to_s)).to be(true)
+      expect(ability.can?("ambros.branches", :manage, branch_id: "#{guam.id}abc")).to be(false)
+      expect(ability.can?("ambros.branches", :manage, branch_id: nil)).to be(false)
+    end
+  end
 end

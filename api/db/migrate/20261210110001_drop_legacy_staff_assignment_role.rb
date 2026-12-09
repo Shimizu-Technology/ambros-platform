@@ -16,7 +16,10 @@ class DropLegacyStaffAssignmentRole < ActiveRecord::Migration[8.1]
         WHEN 'hr' THEN 'hr_manager'
         WHEN 'island-manager' THEN 'branch_manager'
         WHEN 'pickup-staff' THEN 'rewards_ops'
-        ELSE 'marketing'
+        WHEN 'ambros-site-editor' THEN 'marketing'
+        WHEN 'current-guam-marketing' THEN 'marketing'
+        WHEN 'inquiries-desk' THEN 'marketing'
+        ELSE NULL
       END
       FROM public.staff_roles r
       WHERE r.id = a.staff_role_id

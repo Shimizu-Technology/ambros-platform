@@ -33,8 +33,8 @@ class StaffAbility
 
     def covers_target?(permission, branch_id:, pickup_store_id:)
       return true if scope_kind == :all
-      return scope_kind == :branch && !branch_id.nil? && self.branch_id == branch_id.to_i if permission.branch?
-      return scope_kind == :store && !pickup_store_id.nil? && self.pickup_store_id == pickup_store_id.to_i if permission.store?
+      return scope_kind == :branch && self.branch_id == StaffAbility.strict_id(branch_id) if permission.branch?
+      return scope_kind == :store && self.pickup_store_id == StaffAbility.strict_id(pickup_store_id) if permission.store?
 
       false
     end
@@ -74,6 +74,15 @@ class StaffAbility
   end
 
   # ---- core -------------------------------------------------------------------------------------
+
+  # A positive Integer id, or a string of digits only; anything else (nil, "3abc", "0") is nil,
+  # so a malformed target never matches a scoped grant.
+  def self.strict_id(value)
+    return value if value.is_a?(Integer) && value.positive?
+    return value.to_i if value.is_a?(String) && value.match?(/\A[1-9]\d*\z/)
+
+    nil
+  end
 
   def can?(key, level, branch_id: nil, pickup_store_id: nil)
     return false unless active?

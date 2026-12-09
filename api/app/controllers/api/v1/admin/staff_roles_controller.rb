@@ -129,6 +129,12 @@ module Api
           if @role.owner? && (branch_id || pickup_store_id)
             raise StaffAccessAdmin::Invalid.new("owner_scope_invalid", "The Owner role can only be assigned to everything.")
           end
+          if branch_id && !Branch.exists?(id: branch_id)
+            raise StaffAccessAdmin::Invalid.new("assignment_scope_invalid", "That branch doesn't exist.")
+          end
+          if pickup_store_id && !PickupStore.exists?(id: pickup_store_id)
+            raise StaffAccessAdmin::Invalid.new("assignment_scope_invalid", "That pickup store doesn't exist.")
+          end
 
           ability = StaffAbility.for_role_preview(@role, branch_id: branch_id, pickup_store_id: pickup_store_id)
           render json: {

@@ -290,6 +290,20 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       expect(response.parsed_body["code"]).to eq("owner_required")
     end
 
+    it "refuses a role_id that isn't a plain id instead of reading its leading digits" do
+      person = staff_with_roles!("read-only")
+      hr = StaffRoleDefaults.role!("hr")
+      [ "#{hr.id}abc", " #{hr.id}x", "0", "-#{hr.id}" ].each do |raw|
+        patch "/api/v1/admin/staff_users/#{person.id}", params: { role_assignments: [ { role_id: raw } ] }.to_json,
+                                                        headers: json_headers(owner_headers)
+        expect(response).to have_http_status(:unprocessable_content), raw
+        expect(response.parsed_body["code"]).to eq("unknown_role")
+      end
+      patch "/api/v1/admin/staff_users/#{person.id}", params: { role_assignments: [ { role_id: " #{hr.id} " } ] }.to_json,
+                                                      headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:ok)
+    end
+
     it "reports the active Owner count so the admin can warn while there are fewer than two" do
       get "/api/v1/admin/me", headers: owner_headers
       expect(response.parsed_body["active_owner_count"]).to eq(1)
@@ -339,6 +353,15 @@ RSpec.describe "Admin configurable staff roles", type: :request do
   end
 
   describe "Preview as role" do
+    it "refuses a branch or store that doesn't exist with 422" do
+      role = StaffRoleDefaults.role!("island-manager")
+      [ { branch_id: Branch.maximum(:id) + 1 }, { pickup_store_id: PickupStore.maximum(:id) + 1 } ].each do |scope|
+        get "/api/v1/admin/staff_roles/#{role.id}/preview", params: scope, headers: owner_headers
+        expect(response).to have_http_status(:unprocessable_content), scope.inspect
+        expect(response.parsed_body["code"]).to eq("assignment_scope_invalid")
+      end
+    end
+
     it "is read-only, has no side effects, and ignores any impersonation header" do
       role = StaffRoleDefaults.role!("island-manager")
       counts = -> { [ AuditLog.count, StaffRole.count, StaffRolePermission.count, StaffRoleAssignment.count, StaffUser.count ] }

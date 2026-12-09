@@ -142,7 +142,7 @@ class StaffAccessAdmin
     def find_role(entry)
       role =
         if entry[:role_id].present?
-          StaffRole.find_by(id: entry[:role_id].to_s.to_i)
+          StaffRole.find_by(id: StaffAbility.strict_id(entry[:role_id].is_a?(String) ? entry[:role_id].strip : entry[:role_id]))
         elsif entry[:role_slug].present?
           StaffRole.find_by(slug: entry[:role_slug].to_s)
         end

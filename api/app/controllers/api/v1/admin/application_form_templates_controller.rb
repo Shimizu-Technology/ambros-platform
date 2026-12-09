@@ -69,6 +69,11 @@ module Api
 
           ActiveRecord::Base.transaction do
             template.lock!
+            # The row may have moved to another branch while this request waited on the lock.
+            unless current_ability.manage_application_templates?(branch_id: template.branch_id)
+              render_template_forbidden
+              return
+            end
             template.assign_attributes(attrs)
             changed_fields = template.changed.sort
             template.save!
@@ -102,6 +107,10 @@ module Api
 
           ActiveRecord::Base.transaction do
             template.lock!
+            unless current_ability.manage_application_templates?(branch_id: template.branch_id)
+              render_template_forbidden
+              return
+            end
             if template.active_job_postings_attached?
               render json: {
                 error: "validation_failed",
