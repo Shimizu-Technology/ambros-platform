@@ -83,21 +83,26 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
         category_slug text;
         corporate_only boolean;
       BEGIN
-        -- Lock the brand row, then its category row, FOR SHARE until this transaction ends. A
-        -- concurrent brand move or category rename (both take conflicting row locks) either waits
-        -- and then sees this batch, or commits first and this read returns its new values. The two
-        -- rows are read separately on purpose: a single locking JOIN re-checked after a concurrent
-        -- brand update can return no row at all (the join no longer matches), which would pass.
+        -- Lock the brand row FOR SHARE and its category row FOR KEY SHARE until this transaction
+        -- ends. A concurrent brand move (row lock on the brand) or a category slug change (a slug
+        -- UPDATE takes FOR UPDATE because slug has a unique index) either waits and then sees this
+        -- batch, or commits first and this read returns its new values. FOR KEY SHARE on the
+        -- category lets ordinary category edits (name, sort order: FOR NO KEY UPDATE) through, so
+        -- a loader that updates brand_categories before brands can't deadlock with this insert.
+        -- The two rows are read separately on purpose: a single locking JOIN re-checked after a
+        -- concurrent brand update can return no row at all (the join no longer matches).
+        -- Every function here pins search_path and names public.<table>, so a session's temp
+        -- table can't shadow the table a guard reads.
         SELECT brand_category_id, is_tobacco_corporate_only
           INTO category_id, corporate_only
-          FROM brands
+          FROM public.brands
          WHERE id = NEW.brand_id
            FOR SHARE;
         IF NOT FOUND THEN
           RETURN NEW; -- the brand_id foreign key reports a missing brand
         END IF;
 
-        SELECT slug INTO category_slug FROM brand_categories WHERE id = category_id FOR SHARE;
+        SELECT slug INTO category_slug FROM public.brand_categories WHERE id = category_id FOR KEY SHARE;
 
         IF category_slug IS NULL OR category_slug = 'tobacco' OR corporate_only IS NOT FALSE THEN
           RAISE EXCEPTION 'reward_qr_batches cannot reference a tobacco brand'
@@ -106,7 +111,7 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
 
         RETURN NEW;
       END;
-      $$ LANGUAGE plpgsql;
+      $$ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp;
 
       CREATE TRIGGER enforce_reward_qr_batch_brand_not_tobacco
       BEFORE INSERT OR UPDATE OF brand_id ON reward_qr_batches
@@ -119,20 +124,21 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
       DECLARE
         category_slug text;
       BEGIN
-        -- FOR SHARE on the target category serializes this move with a concurrent rename of that
-        -- category (prevent_reward_qr_category_tobacco_reclassification): whichever commits second
-        -- sees the other's change and is refused.
-        SELECT slug INTO category_slug FROM brand_categories WHERE id = NEW.brand_category_id FOR SHARE;
+        -- FOR KEY SHARE on the target category conflicts with a concurrent slug change of that
+        -- category (FOR UPDATE), so this move and a rename to tobacco
+        -- (prevent_reward_qr_category_tobacco_reclassification) are serialized: whichever commits
+        -- second sees the other's change and is refused. Non-slug category edits don't block.
+        SELECT slug INTO category_slug FROM public.brand_categories WHERE id = NEW.brand_category_id FOR KEY SHARE;
 
         IF (category_slug = 'tobacco' OR NEW.is_tobacco_corporate_only IS TRUE)
-           AND EXISTS (SELECT 1 FROM reward_qr_batches WHERE brand_id = NEW.id) THEN
+           AND EXISTS (SELECT 1 FROM public.reward_qr_batches WHERE brand_id = NEW.id) THEN
           RAISE EXCEPTION 'brand % is referenced by reward_qr_batches and cannot be reclassified as tobacco', NEW.id
             USING ERRCODE = '23514';
         END IF;
 
         RETURN NEW;
       END;
-      $$ LANGUAGE plpgsql;
+      $$ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp;
 
       CREATE TRIGGER prevent_reward_qr_brand_tobacco_reclassification
       BEFORE UPDATE OF brand_category_id, is_tobacco_corporate_only ON brands
@@ -140,16 +146,17 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
       EXECUTE FUNCTION prevent_reward_qr_brand_tobacco_reclassification();
 
       -- Same guard one level up: a category holding QR-batch brands can't become 'tobacco'. The
-      -- UPDATE already holds this category row's lock when the trigger runs, so a concurrent brand
-      -- move into it (or a batch insert on one of its brands) waits on the FOR SHARE reads above;
-      -- a move that committed first is visible to this EXISTS (READ COMMITTED, new snapshot).
+      -- slug UPDATE already holds this category row's FOR UPDATE lock when the trigger runs, so a
+      -- concurrent brand move into it (or a batch insert on one of its brands) waits on the
+      -- FOR KEY SHARE reads above; a move or insert that committed first is visible to this
+      -- EXISTS (READ COMMITTED, new snapshot).
       CREATE OR REPLACE FUNCTION prevent_reward_qr_category_tobacco_reclassification()
       RETURNS trigger AS $$
       BEGIN
         IF NEW.slug = 'tobacco' AND OLD.slug IS DISTINCT FROM 'tobacco' AND EXISTS (
-          SELECT 1 FROM reward_qr_batches
-          JOIN brands ON brands.id = reward_qr_batches.brand_id
-          WHERE brands.brand_category_id = NEW.id
+          SELECT 1 FROM public.reward_qr_batches AS batch
+          JOIN public.brands AS brand ON brand.id = batch.brand_id
+          WHERE brand.brand_category_id = NEW.id
         ) THEN
           RAISE EXCEPTION 'brand category % holds brands referenced by reward_qr_batches and cannot become tobacco', NEW.id
             USING ERRCODE = '23514';
@@ -157,7 +164,7 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
 
         RETURN NEW;
       END;
-      $$ LANGUAGE plpgsql;
+      $$ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp;
 
       CREATE TRIGGER prevent_reward_qr_category_tobacco_reclassification
       BEFORE UPDATE OF slug ON brand_categories
@@ -192,7 +199,7 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
         END IF;
 
         IF NEW.claimed_at IS NULL AND NEW.claimed_by_consumer_id IS NULL THEN
-          SELECT platform_environment INTO marker_env FROM platform_runtime_markers LIMIT 1;
+          SELECT platform_environment INTO marker_env FROM public.platform_runtime_markers LIMIT 1;
           IF current_setting('ambros.reward_ledger_purge', true) = 'on'
              AND marker_env IN ('preview', 'development', 'test') THEN
             RETURN NEW;
@@ -200,14 +207,14 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
         ELSIF NEW.claimed_at IS NOT DISTINCT FROM OLD.claimed_at
               AND NEW.claimed_by_consumer_id IS NULL
               AND OLD.claimed_by_consumer_id IS NOT NULL
-              AND NOT EXISTS (SELECT 1 FROM consumer_accounts WHERE id = OLD.claimed_by_consumer_id) THEN
+              AND NOT EXISTS (SELECT 1 FROM public.consumer_accounts WHERE id = OLD.claimed_by_consumer_id) THEN
           RETURN NEW;
         END IF;
 
         RAISE EXCEPTION 'a claimed reward_qr_code cannot be unclaimed or reassigned'
           USING ERRCODE = '23514';
       END;
-      $$ LANGUAGE plpgsql;
+      $$ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp;
 
       CREATE TRIGGER protect_reward_qr_code_claims
       BEFORE UPDATE ON reward_qr_codes
@@ -228,7 +235,7 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
           RAISE EXCEPTION 'reward_ledger_entries is append-only; UPDATE operations are forbidden';
         END IF;
 
-        SELECT platform_environment INTO marker_env FROM platform_runtime_markers LIMIT 1;
+        SELECT platform_environment INTO marker_env FROM public.platform_runtime_markers LIMIT 1;
 
         IF current_setting('ambros.reward_ledger_purge', true) = 'on'
            AND marker_env IN ('preview', 'development', 'test') THEN
@@ -241,7 +248,7 @@ class CreateRewardQrBatchesCodesAndLedger < ActiveRecord::Migration[8.1]
         RAISE EXCEPTION 'reward_ledger_entries is append-only; % operations are forbidden (platform_environment=%)',
           TG_OP, COALESCE(marker_env, 'unset');
       END;
-      $$ LANGUAGE plpgsql;
+      $$ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp;
 
       CREATE TRIGGER reward_ledger_entries_append_only
       BEFORE UPDATE OR DELETE ON reward_ledger_entries

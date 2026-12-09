@@ -19,6 +19,7 @@ class RewardQrCardPdfBuilder
   BRAND_FONT_SIZE = 11
   MIN_FIT_FONT_SIZE = 8
   TEXT_RIGHT_PADDING = 12
+  DEFAULT_GLYPH_WIDTH = 556
   # Standard Helvetica AFM advance widths (1/1000 em) for ASCII 32..126.
   HELVETICA_WIDTHS = [
     278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
@@ -131,12 +132,17 @@ class RewardQrCardPdfBuilder
       utf8 = text.to_s.dup.force_encoding(Encoding::UTF_8).scrub("?")
       I18n.transliterate(utf8.tr("‘’“”–—", "''\"\"--"), replacement: "?")
           .encode("ASCII", invalid: :replace, undef: :replace, replace: "?")
-          .gsub(/[\r\n\t]+/, " ")
+          .gsub(/[[:cntrl:]]+/, " ") # tabs, line breaks, NUL, ESC, DEL: never raw bytes in the PDF
     end
 
     # Width in points of regular Helvetica text at `size`, from the standard Helvetica AFM.
+    # Anything outside printable ASCII (which pdf_ascii already removes) counts as a digit's width
+    # rather than indexing the table from the end.
     def text_width(text, size)
-      pdf_ascii(text).each_char.sum { |char| HELVETICA_WIDTHS.fetch(char.ord - 32, 556) } * size / 1000.0
+      pdf_ascii(text).each_char.sum do |char|
+        index = char.ord - 32
+        index.between?(0, HELVETICA_WIDTHS.length - 1) ? HELVETICA_WIDTHS[index] : DEFAULT_GLYPH_WIDTH
+      end * size / 1000.0
     end
 
     # [font size, text] that fits max_width: the nominal size if it fits, else down to

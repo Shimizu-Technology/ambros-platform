@@ -52,6 +52,20 @@ RSpec.describe RewardQrCardPdfBuilder do
     expect(described_class.text_width(text, size)).to be <= max_width
   end
 
+  it "never writes control characters and never indexes the width table from the end" do
+    nasty = "Spec\u0000Lager\u0007\e[31m\u007F\r\nNight"
+    expect(described_class.pdf_ascii(nasty)).not_to match(/[[:cntrl:]]/)
+    pdf = described_class.build(batch: batch, brand_name: nasty, cards: cards(3))
+    brand = text_runs(pdf).find { |(_, _, text)| text.start_with?("Spec") }
+    expect(brand.last).not_to match(/[[:cntrl:]]/)
+    expect(pdf.b).not_to include("\u0000".b, "\e".b, "\u007F".b)
+
+    # A control character that reached text_width would index HELVETICA_WIDTHS negatively
+    # (ord - 32 < 0) and silently read the last entry; it counts as a default glyph instead.
+    allow(described_class).to receive(:pdf_ascii) { |text| text }
+    expect(described_class.text_width("\u0000", 1000)).to eq(described_class::DEFAULT_GLYPH_WIDTH)
+  end
+
   it "measures with the Helvetica AFM widths" do
     expect(described_class.text_width("W", 10)).to eq(9.44)
     expect(described_class.text_width("i", 10)).to eq(2.22)

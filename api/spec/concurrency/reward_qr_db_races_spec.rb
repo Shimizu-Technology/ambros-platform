@@ -15,7 +15,7 @@ RSpec.describe "Rewards QR database races" do
     purge_committed_reward_rows!
     ConsumerAccount.delete_all
     # By slug too: an around hook can create the brand before the before hook above runs.
-    Brand.where(slug: "spec-race-lager").or(Brand.where.not(id: @preexisting_brand_ids)).delete_all
+    Brand.where(slug: %w[spec-race-lager spec-race-wine]).or(Brand.where.not(id: @preexisting_brand_ids)).delete_all
   end
 
   def with_conn(&block)
@@ -124,28 +124,53 @@ RSpec.describe "Rewards QR database races" do
     end
   end
 
-  describe "renaming a category to tobacco vs moving a batched brand into it (serialized on the category row)" do
-    # Every category slug is unique and the test database may already hold all seven (CI seeds
-    # it), so the seeded tobacco category is parked under a free slug for these examples and put
-    # back afterwards.
-    let!(:brand) { reward_brand(slug: "spec-race-lager") }
+  describe "renaming a category to tobacco (serialized on the category row)" do
     let!(:target) { reward_category("wine") }
+    let!(:batched_brand) { reward_brand(slug: "spec-race-lager") }
+    let!(:target_brand) { reward_brand(slug: "spec-race-wine", category_slug: "wine") }
 
     around do |example|
-      tobacco = BrandCategory.find_by(slug: "tobacco")
-      spare = BrandCategory.find_by(slug: "specialty-other")
-      spare_attrs = spare&.attributes
-      if tobacco
-        spare&.delete
-        tobacco.update_columns(slug: "specialty-other", regulated_category: false)
+      with_tobacco_slug_free do
+        create_qr_batch!(brand: batched_brand)
+        example.run
       end
-      create_qr_batch!(brand: brand)
-      example.run
     ensure
+      BrandCategory.where(id: target.id).update_all(slug: "wine", regulated_category: true)
+    end
+
+    # brand_categories.slug is unique and its CHECK allows only the seven division slugs, so a
+    # category can only be renamed to "tobacco" while no row holds that slug. When the database
+    # has a free division slug, the existing tobacco row is parked there (no row is removed).
+    # When all seven are taken (CI's db:prepare seeds them), there is no slug to park it under,
+    # so one EMPTY category (no brands; nothing references it) is taken out for the example and
+    # put back with the same id and every column, and the result is verified.
+    def with_tobacco_slug_free
+      tobacco = BrandCategory.find_by(slug: "tobacco")
+      return yield unless tobacco
+
+      taken_out = nil
+      free_slug = (BrandCategory::SLUGS - BrandCategory.pluck(:slug) - [ "tobacco" ]).first
+      if free_slug.nil?
+        taken_out = BrandCategory.where.not(id: [ tobacco.id, target.id ])
+                                 .where.not(id: Brand.select(:brand_category_id))
+                                 .order(:id).first
+        raise "no empty category to set aside" unless taken_out
+
+        free_slug = taken_out.slug
+        taken_out_attrs = taken_out.attributes
+        taken_out.delete
+      end
+      tobacco.update_columns(slug: free_slug, regulated_category: BrandCategory::REGULATED_SLUGS.include?(free_slug))
+      yield
+    ensure
+      # The race may have committed the target as "tobacco": hand that slug back first.
       BrandCategory.where(id: target.id).update_all(slug: "wine", regulated_category: true)
       if tobacco
         BrandCategory.where(id: tobacco.id).update_all(slug: "tobacco", regulated_category: true)
-        BrandCategory.insert_all!([ spare_attrs ]) if spare_attrs
+        if taken_out
+          BrandCategory.insert_all!([ taken_out_attrs ])
+          expect(BrandCategory.find(taken_out.id).attributes).to eq(taken_out_attrs)
+        end
       end
     end
 
@@ -153,28 +178,119 @@ RSpec.describe "Rewards QR database races" do
       BrandCategory.connection.execute("UPDATE brand_categories SET slug = 'tobacco' WHERE id = #{category.id}")
     end
 
-    it "rename first: the brand move waits, then is refused" do
-      first, second, blocked = hold_then_race(
-        first: -> { rename_to_tobacco(target) },
-        second: -> { move_brand(brand, target) }
-      )
-      expect(blocked).to be(true)
-      expect(first).to eq(:committed)
-      expect(second).to be_a(ActiveRecord::StatementInvalid)
-      expect(second.message).to match(/cannot be reclassified as tobacco/)
-      expect(brand.reload.brand_category.slug).to eq("beer")
+    context "vs moving a batched brand into it" do
+      it "rename first: the brand move waits, then is refused" do
+        first, second, blocked = hold_then_race(
+          first: -> { rename_to_tobacco(target) },
+          second: -> { move_brand(batched_brand, target) }
+        )
+        expect(blocked).to be(true)
+        expect(first).to eq(:committed)
+        expect(second).to be_a(ActiveRecord::StatementInvalid)
+        expect(second.message).to match(/cannot be reclassified as tobacco/)
+        expect(batched_brand.reload.brand_category.slug).to eq("beer")
+      end
+
+      it "brand move first: the rename waits, then is refused" do
+        first, second, blocked = hold_then_race(
+          first: -> { move_brand(batched_brand, target) },
+          second: -> { rename_to_tobacco(target) }
+        )
+        expect(blocked).to be(true)
+        expect(first).to eq(:committed)
+        expect(second).to be_a(ActiveRecord::StatementInvalid)
+        expect(second.message).to match(/holds brands referenced by reward_qr_batches and cannot become tobacco/)
+        expect(target.reload.slug).to eq("wine")
+      end
     end
 
-    it "brand move first: the rename waits, then is refused" do
-      first, second, blocked = hold_then_race(
-        first: -> { move_brand(brand, target) },
-        second: -> { rename_to_tobacco(target) }
-      )
-      expect(blocked).to be(true)
-      expect(first).to eq(:committed)
-      expect(second).to be_a(ActiveRecord::StatementInvalid)
-      expect(second.message).to match(/holds brands referenced by reward_qr_batches and cannot become tobacco/)
-      expect(target.reload.slug).to eq("wine")
+    context "vs a batch insert on one of its brands" do
+      it "insert first: the rename waits, then is refused" do
+        first, second, blocked = hold_then_race(
+          first: -> { insert_batch(target_brand) },
+          second: -> { rename_to_tobacco(target) }
+        )
+        expect(blocked).to be(true)
+        expect(first).to eq(:committed)
+        expect(second).to be_a(ActiveRecord::StatementInvalid)
+        expect(second.message).to match(/holds brands referenced by reward_qr_batches and cannot become tobacco/)
+        expect(target.reload.slug).to eq("wine")
+      end
+
+      it "rename first: the insert waits, then is refused" do
+        first, second, blocked = hold_then_race(
+          first: -> { rename_to_tobacco(target) },
+          second: -> { insert_batch(target_brand) }
+        )
+        expect(blocked).to be(true)
+        expect(first).to eq(:committed)
+        expect(second).to be_a(ActiveRecord::StatementInvalid)
+        expect(second.message).to match(/reward_qr_batches cannot reference a tobacco brand/)
+        expect(RewardQrBatch.where(brand_id: target_brand.id)).to be_empty
+      end
+    end
+  end
+
+  describe "a category edit that isn't a slug change (the CMS loader's order) vs a batch insert" do
+    # CmsSeedBundleLoader#load! updates brand_categories, then brands, in one transaction. With a
+    # FOR SHARE read of the category in the batch trigger, that order could deadlock with a batch
+    # insert (insert: brand, then category; loader: category, then brand). FOR KEY SHARE doesn't
+    # conflict with a non-key category UPDATE, so the insert goes through and the loader's brand
+    # update simply waits for it.
+    let!(:brand) { reward_brand(slug: "spec-race-lager") }
+
+    it "never deadlocks: the insert proceeds and the loader's brand update waits for it" do
+      category_id = brand.brand_category_id
+      loader_step = Queue.new
+      loader_continue = Queue.new
+      inserted = Queue.new
+      insert_commit = Queue.new
+
+      loader = Thread.new do
+        with_conn do
+          ActiveRecord::Base.transaction do
+            # Same lock as the loader's category upsert (no slug change: FOR NO KEY UPDATE).
+            ActiveRecord::Base.connection.execute("UPDATE brand_categories SET name = name WHERE id = #{category_id}")
+            loader_step << :category_locked
+            loader_continue.pop(timeout: 15)
+            ActiveRecord::Base.connection.execute("UPDATE brands SET name = name WHERE id = #{brand.id}")
+          end
+          :committed
+        end
+      rescue StandardError => e
+        e
+      end
+      expect(loader_step.pop(timeout: 10)).to eq(:category_locked)
+
+      inserter = Thread.new do
+        with_conn do
+          ActiveRecord::Base.transaction do
+            insert_batch(brand)
+            inserted << :inserted
+            insert_commit.pop(timeout: 15)
+          end
+          :committed
+        end
+      rescue StandardError => e
+        inserted << e
+        e
+      end
+      # With FOR SHARE on the category this insert would block behind the loader here.
+      insert_outcome = inserted.pop(timeout: 5)
+      loader_continue << :go
+      loader_blocked = wait_for_lock_waiter(5)
+      insert_commit << :go
+
+      expect(insert_outcome).to eq(:inserted)
+      expect(loader_blocked).to be(true) # the loader's brand update waited on the insert's FOR SHARE
+      expect(inserter.join(15)&.value).to eq(:committed)
+      expect(loader.join(15)&.value).to eq(:committed)
+      expect(RewardQrBatch.where(brand_id: brand.id).count).to eq(1)
+    ensure
+      loader_continue << :go
+      insert_commit << :go
+      loader&.join(5)
+      inserter&.join(5)
     end
   end
 
@@ -266,6 +382,44 @@ RSpec.describe "Rewards QR database races" do
       ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
       purge&.join(5)
       claim&.join(5)
+    end
+
+    it "a card from a batch created after the code snapshot keeps both its claim and its ledger row" do
+      _batch, tokens = create_qr_batch!(points: 30)
+      old_member = create_active_member!(demo_phone(1))
+      RewardQrClaim.call(account: old_member, raw_code: tokens[0])
+
+      paused = Queue.new
+      resume = Queue.new
+      subscriber = ActiveSupport::Notifications.subscribe(PreviewPiiPurgeJob::CODES_LOCKED_EVENT) do
+        paused << true
+        resume.pop(timeout: 15)
+      end
+      purge = Thread.new do
+        with_conn { PreviewPiiPurgeJob.perform_now(purge_all: true, env: { "PLATFORM_MODE" => "preview" }) }
+      rescue StandardError => e
+        e
+      end
+      expect(paused.pop(timeout: 10)).to be(true)
+
+      # After the purge locked its codes and snapshotted its accounts: a new batch, a new member,
+      # and a claim that commits before the purge's ledger delete runs (nothing it needs is locked).
+      _new_batch, new_tokens = create_qr_batch!(brand: reward_brand(slug: "spec-race-wine", category_slug: "wine"), points: 7)
+      late_member = create_active_member!(demo_phone(2))
+      late_claim = RewardQrClaim.call(account: late_member, raw_code: new_tokens[0])
+      expect(late_claim).to have_attributes(replayed: false, balance: 7)
+      resume << true
+
+      purge_result = purge.join(15)&.value
+      expect(purge_result).to include(purge_all: true, purged_reward_ledger_entries_count: 1, reset_reward_qr_codes_count: 1)
+      expect(consistent_claims?).to be(true)
+      expect(RewardLedgerEntry.balance_for(late_member.id)).to eq(7)
+      expect(RewardQrCode.find_by_token(new_tokens[0]).claimed_by_consumer_id).to eq(late_member.id)
+      expect(RewardQrCode.find_by_token(tokens[0]).claimed_at).to be_nil
+    ensure
+      resume << true
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+      purge&.join(5)
     end
   end
 end

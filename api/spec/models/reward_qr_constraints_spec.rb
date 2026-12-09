@@ -160,6 +160,40 @@ RSpec.describe "Rewards QR and ledger database constraints" do
         expect(code.reload.claimed_by_consumer_id).to be_present
       end
 
+      it "can't be fooled into a direct claimant clear by a session's temp consumer_accounts" do
+        savepoint do
+          # An empty temp table that an unqualified consumer_accounts would resolve to.
+          connection.execute("CREATE TEMP TABLE consumer_accounts (id bigint)")
+          expect(connection.select_value("SELECT count(*) FROM consumer_accounts").to_i).to eq(0)
+
+          expect { savepoint { connection.execute("UPDATE public.reward_qr_codes SET claimed_by_consumer_id = NULL WHERE id = #{code.id}") } }
+            .to raise_error(ActiveRecord::StatementInvalid, /cannot be unclaimed or reassigned/)
+          raise ActiveRecord::Rollback
+        end
+        expect(code.reload.claimed_by_consumer_id).to be_present
+      end
+
+      it "doesn't let a temp table shadow the tobacco checks either" do
+        tobacco_id = tobacco_brand.id
+        savepoint do
+          # Temp copies that would make the tobacco brand look like a plain beer brand.
+          connection.execute("CREATE TEMP TABLE brand_categories (id bigint, slug text)")
+          connection.execute("CREATE TEMP TABLE brands (id bigint, brand_category_id bigint, is_tobacco_corporate_only boolean)")
+          connection.execute("INSERT INTO brands VALUES (#{tobacco_id}, 1, false)")
+          connection.execute("INSERT INTO brand_categories VALUES (1, 'beer')")
+          expect do
+            savepoint do
+              connection.execute(<<~SQL)
+                INSERT INTO public.reward_qr_batches (public_reference, label, brand_id, points_value, codes_count,
+                  expires_at, pdf_generated_at, created_at, updated_at)
+                VALUES ('QRB-TEMPSHAD', 'x', #{tobacco_id}, 10, 3, now() + interval '1 day', now(), now(), now())
+              SQL
+            end
+          end.to raise_error(ActiveRecord::StatementInvalid, /cannot reference a tobacco brand/)
+          raise ActiveRecord::Rollback
+        end
+      end
+
       it "lets the FK's SET NULL clear the claimant when the account row is really deleted (claimed_at stays)" do
         member_id = code.claimed_by_consumer_id
         savepoint do
@@ -238,6 +272,25 @@ RSpec.describe "Rewards QR and ledger database constraints" do
           end
         end.to raise_error(ActiveRecord::StatementInvalid, /platform_environment=#{environment || 'unset'}/)
       end
+    end
+
+    it "can't be opened by a session's temp platform_runtime_markers on a production database" do
+      savepoint do
+        PlatformRuntimeMarker.delete_all
+        PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "production")
+        # In this session an unqualified platform_runtime_markers now resolves to the temp table.
+        connection.execute("CREATE TEMP TABLE platform_runtime_markers (platform_environment text)")
+        connection.execute("INSERT INTO platform_runtime_markers VALUES ('preview')")
+        expect(connection.select_value("SELECT platform_environment FROM platform_runtime_markers")).to eq("preview")
+        connection.execute("SET LOCAL #{RewardLedgerEntry::PURGE_SETTING} = 'on'")
+
+        expect { savepoint { connection.execute("DELETE FROM public.reward_ledger_entries") } }
+          .to raise_error(ActiveRecord::StatementInvalid, /append-only; DELETE operations are forbidden \(platform_environment=production\)/)
+        expect { savepoint { connection.execute("UPDATE public.reward_qr_codes SET claimed_by_consumer_id = NULL, claimed_at = NULL WHERE id = #{entry.reward_qr_code_id}") } }
+          .to raise_error(ActiveRecord::StatementInvalid, /cannot be unclaimed or reassigned/)
+        raise ActiveRecord::Rollback
+      end
+      expect(RewardLedgerEntry.exists?(entry.id)).to be(true)
     end
 
     it "lets the preview purge window delete rows for that transaction only" do
