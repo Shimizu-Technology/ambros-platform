@@ -27,7 +27,9 @@ Rails.application.routes.draw do
       end
 
       # Lane 2: Current Guam 21+ Rewards consumers (OTP sessions, never Clerk).
-      namespace :rewards do
+      # format: false: suffixed paths (".json", ".xml", ".foo_bar", percent-encoded) 404 at the
+      # router, so nothing can reach a Rewards action under a path the throttles might not match.
+      namespace :rewards, format: false do
         post :signup, to: "signups#create"
         post :otp, to: "otp_challenges#create"
         post "otp/verify", to: "otp_verifications#create", as: :otp_verify

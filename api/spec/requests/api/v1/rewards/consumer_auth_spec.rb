@@ -389,20 +389,35 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
           expect(response).to have_http_status(:too_many_requests)
         end
 
-        it "counts every format suffix the router accepts against the #{path} limit" do
-          suffixes = [ "", ".xml", ".json", ".html", ".xml/" ]
+        it "counts any suffixed #{path} (even ones that 404) against its limit, so the plain path is throttled after" do
+          suffixes = [ ".xml", ".json", ".foo_bar", ".foo-bar", ".%6a%73%6f%6e", ".xml/" ]
           limit.times { |i| post_json "#{path}#{suffixes[i % suffixes.size]}", {} }
           expect(response).not_to have_http_status(:too_many_requests)
 
-          post_json "#{path}.xml", {}
+          post_json path, {}
           expect(response).to have_http_status(:too_many_requests)
+        end
+
+        it "404s every suffixed #{path} at the router (format: false) and still routes the plain and trailing-slash paths" do
+          [ ".foo_bar", ".foo-bar", ".%6a%73%6f%6e", ".json", ".xml" ].each do |suffix|
+            post_json "#{path}#{suffix}", {}
+            expect(response).to have_http_status(:not_found), "expected 404 for #{path}#{suffix}, got #{response.status}"
+          end
+
+          post_json path, {}
+          expect(response).not_to have_http_status(:not_found)
+          post_json "#{path}/", {}
+          expect(response).not_to have_http_status(:not_found)
         end
       end
 
-      it "routes .xml to the same action, so the suffix really is a way in (and is throttled)" do
-        post_json "/api/v1/rewards/signup.xml", signup_payload(birth_date: "2012-01-01")
-        expect(response).to have_http_status(:unprocessable_content)
-        expect(response.parsed_body["code"]).to eq("under_21")
+      it "404s suffixed sign-out, profile and closure paths too" do
+        delete "/api/v1/rewards/session.json"
+        expect(response).to have_http_status(:not_found)
+        get "/api/v1/rewards/me.foo_bar"
+        expect(response).to have_http_status(:not_found)
+        delete "/api/v1/rewards/me.%6a%73%6f%6e"
+        expect(response).to have_http_status(:not_found)
       end
 
       it "throttles every other Rewards write (sign-out, closure) with the catch-all, any suffix" do
@@ -931,12 +946,16 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
         end
 
         if failure == :raises
-          allow(ConsumerOtpDeliveryJob).to receive(:perform_later).and_raise(ActiveJob::EnqueueError, "queue down")
+          allow(ConsumerOtpDeliveryJob).to receive(:perform_later).and_raise(ArgumentError, "queue down")
         else
-          allow(ConsumerOtpDeliveryJob).to receive(:perform_later).and_return(false)
+          # The adapter reports EnqueueError; ActiveJob catches it and perform_later returns false.
+          allow(ConsumerOtpDeliveryJob.queue_adapter).to receive(:enqueue).and_raise(ActiveJob::EnqueueError, "queue down")
         end
 
-        request_code
+        log = capture_rails_log { request_code }
+        expected_class = failure == :raises ? "ArgumentError" : "ActiveJob::EnqueueError"
+        # Our own line carries the class only (ActiveJob's enqueue-failure line is framework output).
+        expect(log).to include("[ConsumerOtpIssuer] Delivery enqueue failed: #{expected_class}\n")
         expect(response).to have_http_status(:accepted)
         expect(response.parsed_body.keys.sort).to eq(unknown_keys)
         expect(response.parsed_body).not_to have_key("sandbox_otp")

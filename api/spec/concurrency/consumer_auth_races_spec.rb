@@ -276,10 +276,15 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
       end
       # Let the purge reach the account row lock and wait on it, then let the /otp commit.
       deadline = Time.now + 10
-      sleep 0.05 until Time.now > deadline ||
-                       ActiveRecord::Base.connection.select_value(
-                         "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
-                       ).to_i.positive?
+      observed_lock_wait = false
+      until observed_lock_wait || Time.now > deadline
+        observed_lock_wait = ActiveRecord::Base.connection.select_value(
+          "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        ).to_i.positive?
+        sleep 0.05 unless observed_lock_wait
+      end
+      # Without an observed wait the race never happened, and the count check below would prove nothing.
+      expect(observed_lock_wait).to be(true), "the purge never waited on the account row lock"
       release << true
       expect(purge.join(15)).not_to be_nil
       result = purge.value

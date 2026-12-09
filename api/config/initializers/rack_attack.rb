@@ -70,7 +70,7 @@ class Rack::Attack
   # Paths match ANY format suffix the router accepts (".json", ".xml", ...) and a trailing slash,
   # so a suffix can't step around a limit. Rewards paths are never public reads, so they also
   # always count against the baseline above, never the wider public-read budget.
-  REWARDS_PATH_END = '(?:\.[A-Za-z0-9]+)?/?\z'.freeze
+  REWARDS_PATH_END = '(?:\.[^/]+)?/?\z'.freeze
   REWARDS_RATE_PERIOD = positive_int_env("REWARDS_RATE_PERIOD_SECONDS", 600).seconds
   REWARDS_THROTTLES = {
     "rewards/signup/ip" => [ %r{\A/api/v1/rewards/signup#{REWARDS_PATH_END}}, positive_int_env("REWARDS_SIGNUP_RATE_LIMIT", 5) ],
@@ -93,7 +93,9 @@ class Rack::Attack
   end
 
   throttle("rewards/writes/ip", limit: REWARDS_WRITE_LIMIT, period: REWARDS_RATE_PERIOD) do |req|
-    req.ip if rewards_write?(req) && REWARDS_THROTTLES.values.none? { |(pattern, _)| req.path.match?(pattern) }
+    # Skip only what an endpoint throttle above already counted: a POST to one of its paths.
+    endpoint_counted = req.post? && REWARDS_THROTTLES.values.any? { |(pattern, _)| req.path.match?(pattern) }
+    req.ip if rewards_write?(req) && !endpoint_counted
   end
 
   self.throttled_responder = lambda do |request|

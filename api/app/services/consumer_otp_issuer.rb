@@ -35,15 +35,21 @@ class ConsumerOtpIssuer
     def dispatch(pending)
       return Issued.new(inline_code: nil) if pending.nil?
 
+      # Error class only in logs: adapter messages could echo job arguments.
+      failure_class = nil
       enqueued =
         begin
-          ConsumerOtpDeliveryJob.perform_later(pending.challenge_id, ConsumerOtpDeliveryJob.seal(pending.code))
+          ConsumerOtpDeliveryJob.perform_later(pending.challenge_id, ConsumerOtpDeliveryJob.seal(pending.code)) do |job|
+            failure_class = job.enqueue_error&.class&.name
+          end
         rescue StandardError => e
-          Rails.logger.warn("[ConsumerOtpIssuer] Delivery enqueue failed: #{e.class}")
+          failure_class = e.class.name
           false
         end
 
       unless enqueued
+        # perform_later returns false when the adapter reported an EnqueueError.
+        Rails.logger.warn("[ConsumerOtpIssuer] Delivery enqueue failed: #{failure_class || 'not enqueued'}")
         ConsumerOtpChallenge.mark_delivery_failed!(pending.challenge_id)
         return Issued.new(inline_code: nil)
       end
