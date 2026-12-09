@@ -297,6 +297,21 @@ export function SiteSettingsView({ api, mode, canEdit = true }: SiteSettingsView
           You can view this page but not change it.
         </p>
       )}
+      {/* Reloading photos isn't an edit, so read-only staff keep the retry outside the
+          disabled fieldset. */}
+      {!canEdit && mode === "homepage" && mosaicMediaStatus === "error" && (
+        <div role="alert" className="flex flex-wrap items-center gap-3">
+          <p className="m-0 text-sm font-medium text-red-700">Unable to load open-safe photos.</p>
+          <button
+            type="button"
+            onClick={() => void loadMosaicMedia()}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 text-sm font-semibold text-neutral-900 hover:bg-neutral-50"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Retry photos
+          </button>
+        </div>
+      )}
       <fieldset disabled={!canEdit} className="space-y-6 min-w-0">
         {mode === "homepage" ? (
           <>
@@ -412,6 +427,7 @@ export function SiteSettingsView({ api, mode, canEdit = true }: SiteSettingsView
               eligibleMedia={mosaicMedia}
               mediaStatus={mosaicMediaStatus}
               onRetryMedia={loadMosaicMedia}
+              showMediaRetry={canEdit}
               onTargetChange={(id) => updateField("hero_mosaic_target_media_id", id)}
               onTilesChange={(tiles) => updateField("hero_mosaic_tiles", tiles)}
               slots={[

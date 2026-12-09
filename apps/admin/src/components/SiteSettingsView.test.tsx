@@ -216,6 +216,22 @@ describe("SiteSettingsView legal copy (admin.site_settings)", () => {
     expect(payload.terms_markdown).toBe("# Updated terms");
   });
 
+  it("keeps Retry photos usable for read-only staff when the photo list fails", async () => {
+    const api = mockApi();
+    (api.listMediaAssets as ReturnType<typeof vi.fn>)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ media_assets: [media(1)] });
+    render(<SiteSettingsView api={api} mode="homepage" canEdit={false} />);
+
+    const retries = await screen.findAllByRole("button", { name: /Retry photos/ });
+    expect(retries).toHaveLength(1);
+    expect((retries[0] as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(retries[0]!);
+    await waitFor(() => {
+      expect(api.listMediaAssets).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("is read-only for view-level access: inputs disabled and no save button", async () => {
     const api = mockApi();
     render(<SiteSettingsView api={api} mode="homepage" canEdit={false} />);
