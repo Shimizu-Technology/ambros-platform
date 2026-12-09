@@ -171,6 +171,14 @@ jobs:
       - name: Run Playwright Current Guam E2E suite (no gate, tabs, chips, sheets, Join, drop states, scan)
         run: pnpm test:e2e:current
 
+      - name: Upload Playwright Current Guam results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-current-results
+          path: test-results/
+          retention-days: 7
+
   secret-scan:
     name: Secret Scan (Gitleaks)
     if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''

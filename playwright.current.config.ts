@@ -16,7 +16,10 @@ export default defineConfig({
   reporter: "list",
   use: {
     baseURL: externalBaseUrl || localBaseUrl,
-    trace: "off",
+    // A stuck action fails with its own name and call log instead of a bare test timeout.
+    actionTimeout: 10_000,
+    navigationTimeout: 15_000,
+    trace: "retain-on-failure",
     screenshot: "off",
     video: "off",
   },
