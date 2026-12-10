@@ -231,7 +231,8 @@ module Api
             :branch_id,
             :media_id,
             :is_sample,
-            :active
+            :active,
+            :giveaway
           )
         end
 
@@ -255,6 +256,7 @@ module Api
             media_id: event.media_id,
             is_sample: event.is_sample,
             active: event.active,
+            giveaway: event.giveaway,
             created_at: event.created_at.iso8601,
             updated_at: event.updated_at.iso8601
           }

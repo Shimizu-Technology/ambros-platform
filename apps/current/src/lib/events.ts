@@ -1,32 +1,64 @@
-import type { CurrentEvent } from "../data/types";
+import type { CurrentEvent, EventSource } from "../data/types";
 import { DAY_MS, startOfGuamDay, weekendFriday } from "./time";
 
-export type When = "tonight" | "weekend" | "week";
-export const WHEN_OPTIONS: { id: When; label: string }[] = [
-  { id: "tonight", label: "Tonight" },
-  { id: "weekend", label: "This weekend" },
-  { id: "week", label: "All week" },
+/**
+ * The This Week filters (p2.02). Time filters are Guam calendar days (Pacific/Guam, UTC+10 with no
+ * daylight saving), whatever the visitor's device zone is. Source filters cover every upcoming day.
+ */
+export type EventFilter = "all" | "tonight" | "weekend" | "hafapass" | "hafagolf" | "giveaways";
+
+export const FILTER_OPTIONS: { id: EventFilter; label: string; title: string }[] = [
+  { id: "all", label: "All", title: "This week on Guam" },
+  { id: "tonight", label: "Tonight", title: "Tonight" },
+  { id: "weekend", label: "This Weekend", title: "This weekend" },
+  { id: "hafapass", label: "HåfaPass 21+", title: "HåfaPass 21+" },
+  { id: "hafagolf", label: "HafaGolf", title: "HafaGolf" },
+  { id: "giveaways", label: "Giveaways", title: "Giveaways" },
 ];
 
-export const parseWhen = (value: string | null): When =>
-  value === "tonight" || value === "week" ? value : "weekend";
+const FILTER_IDS = new Set<string>(FILTER_OPTIONS.map((o) => o.id));
 
-/** Events for a filter, evaluated on Guam calendar days, soonest first. Past days drop off. */
-export function filterEvents(events: CurrentEvent[], when: When, now: number): CurrentEvent[] {
+/** The filter in the URL (`?filter=`). Older `?when=` links still work; anything else is All. */
+export function parseFilter(params: URLSearchParams): EventFilter {
+  const value = params.get("filter");
+  if (value && FILTER_IDS.has(value)) return value as EventFilter;
+  const legacy = params.get("when");
+  if (legacy === "tonight" || legacy === "weekend") return legacy;
+  return "all";
+}
+
+/** Where an event comes from (its API `source_kind`), whether or not it has a partner link. */
+export const eventSource = (e: CurrentEvent): EventSource => e.source;
+
+/** [from, to) instants of a time filter, or null for the source filters (all upcoming days). */
+export function filterWindow(filter: EventFilter, now: number): [number, number] | null {
   const today = startOfGuamDay(now);
-  let from = today;
-  let to = today + DAY_MS;
-  if (when === "weekend") {
+  if (filter === "tonight") return [today, today + DAY_MS];
+  if (filter === "weekend") {
     const fri = weekendFriday(now);
-    from = Math.max(today, fri);
-    to = fri + 3 * DAY_MS;
-  } else if (when === "week") {
-    to = today + 7 * DAY_MS;
+    return [Math.max(today, fri), fri + 3 * DAY_MS];
   }
+  return null;
+}
+
+/** Events for a filter, soonest first. Past Guam days drop off. */
+export function filterEvents(
+  events: CurrentEvent[],
+  filter: EventFilter,
+  now: number,
+): CurrentEvent[] {
+  const today = startOfGuamDay(now);
+  const range = filterWindow(filter, now);
   return events
     .filter((e) => {
       const at = Date.parse(e.startsAt);
-      return at >= from && at < to;
+      if (Number.isNaN(at)) return false;
+      if (range) return at >= range[0] && at < range[1];
+      if (at < today) return false;
+      if (filter === "hafapass") return eventSource(e) === "hafapass" && e.adultOnly;
+      if (filter === "hafagolf") return eventSource(e) === "hafagolf";
+      if (filter === "giveaways") return Boolean(e.isGiveaway);
+      return true;
     })
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
 }

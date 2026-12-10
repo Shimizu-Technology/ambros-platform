@@ -155,6 +155,8 @@ class StaffAbility
     [ "leadership", ->(a) { a.can_any?("ambros.leadership", :view) } ],
     [ "contact_desks", ->(a) { a.can_any?("ambros.contact_desks", :view) } ],
     [ "events", ->(a) { %w[ambros.events current.events ambros.community].any? { |k| a.can_any?(k, :view) } } ],
+    # Current Guam "This Week on Guam": the HåfaPass curation queue and partner click counts (p2.02).
+    [ "this_week", ->(a) { a.can_any?("current.events", :view) } ],
     [ "careers", ->(a) { %w[careers.jobs careers.templates careers.applications].any? { |k| a.can_any?(k, :view) } } ],
     [ "applications", ->(a) { a.can_any?("careers.applications", :view) } ],
     [ "promotions", ->(a) { a.can_any?("current.promotions", :view) } ],

@@ -22,6 +22,11 @@ import type {
   AdminCuratedEvent,
   AdminCuratedEventInput,
   AdminCuratedEventsResponse,
+  AdminEventCandidate,
+  AdminEventCandidatePromoteInput,
+  AdminEventCandidatesResponse,
+  AdminOutboundClickRow,
+  EventCandidateStatus,
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
   AdminHistoryMilestonesResponse,
@@ -165,6 +170,18 @@ export interface AdminApiClient {
     payload: AdminCuratedEventInput,
   ) => Promise<{ curated_event: AdminCuratedEvent }>;
   deleteCuratedEvent: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listEventCandidates: (
+    status?: EventCandidateStatus | "all",
+  ) => Promise<AdminEventCandidatesResponse>;
+  promoteEventCandidate: (
+    id: number,
+    payload: AdminEventCandidatePromoteInput,
+  ) => Promise<{
+    event_candidate: AdminEventCandidate;
+    curated_event: { id: number; slug: string };
+  }>;
+  ignoreEventCandidate: (id: number) => Promise<{ event_candidate: AdminEventCandidate }>;
+  listOutboundClicks: () => Promise<{ outbound_clicks: AdminOutboundClickRow[] }>;
   listHistoryMilestones: () => Promise<AdminHistoryMilestonesResponse>;
   listMediaAssets: (options?: {
     eligibleFor?: "open_corporate" | "mosaic" | "open_page";
@@ -553,6 +570,22 @@ export function createAdminApiClient(
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/curated_events/${id}`, {
         method: "DELETE",
       }),
+    listEventCandidates: (status = "candidate") =>
+      request<AdminEventCandidatesResponse>(
+        `/api/v1/admin/event_candidates?status=${encodeURIComponent(status)}`,
+      ),
+    promoteEventCandidate: (id, payload) =>
+      request(`/api/v1/admin/event_candidates/${id}/promote`, {
+        method: "POST",
+        body: JSON.stringify({ event_candidate: payload }),
+      }),
+    ignoreEventCandidate: (id) =>
+      request<{ event_candidate: AdminEventCandidate }>(
+        `/api/v1/admin/event_candidates/${id}/ignore`,
+        { method: "POST" },
+      ),
+    listOutboundClicks: () =>
+      request<{ outbound_clicks: AdminOutboundClickRow[] }>("/api/v1/admin/outbound_clicks"),
     listHistoryMilestones: () =>
       request<AdminHistoryMilestonesResponse>("/api/v1/admin/history_milestones"),
     listMediaAssets: (options) => {

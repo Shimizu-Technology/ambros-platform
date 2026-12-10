@@ -28,3 +28,9 @@ production:
     class: ConsumerAuthRetentionJob
     queue: default
     schedule: every day at 5am
+  # p2.02: polls HåfaPass's public upcoming events into unpublished candidate snapshots for manual
+  # curation. Does nothing while HAFAPASS_API_BASE_URL is unset; a HåfaPass outage is only logged.
+  hafapass_poll:
+    class: HafapassPollJob
+    queue: default
+    schedule: every 15 minutes

@@ -19,6 +19,8 @@ export interface MediaRef {
 }
 
 export type EventLinkType = "hafapass" | "hafagolf" | "calendar";
+/** Where an event comes from: HåfaPass (promoted by staff), the HafaGolf card, or our own listing. */
+export type EventSource = "hafapass" | "hafagolf" | "curated";
 
 export interface CurrentEvent {
   id: string;
@@ -28,12 +30,21 @@ export interface CurrentEvent {
   timeLabel: string;
   venue: string;
   area?: string;
-  priceLabel: string;
+  /** "Free", "$65", "From $15". Live events don't carry a price, so it can be missing. */
+  priceLabel?: string;
   /** Alcohol is served or promoted: shows the "21+" marker and the "21+ event" note. */
   adultOnly: boolean;
   /** A drop pop-up: shows the "Drop" marker. */
   isDrop?: boolean;
   isFree?: boolean;
+  /** A giveaway, drawing or spin at the event: listed under the Giveaways filter. */
+  isGiveaway?: boolean;
+  /**
+   * Where it comes from (the API's `source_kind`). Source filters read this, not the link: a
+   * partner event without a usable link still lists under HåfaPass or HafaGolf, just not tappable
+   * through to the partner.
+   */
+  source: EventSource;
   photo?: MediaRef;
   body: string;
   link: { type: EventLinkType; label: string; url?: string };

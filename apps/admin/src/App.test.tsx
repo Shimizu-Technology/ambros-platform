@@ -501,6 +501,15 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       },
     })),
     deleteCuratedEvent: vi.fn().mockResolvedValue({ deleted: true, id: 1 }),
+    listEventCandidates: vi.fn().mockResolvedValue({
+      event_candidates: [],
+      counts: {},
+      feed: { configured: false, web_base_url: null, last_synced_at: null },
+      can_manage: false,
+    }),
+    promoteEventCandidate: vi.fn(),
+    ignoreEventCandidate: vi.fn(),
+    listOutboundClicks: vi.fn().mockResolvedValue({ outbound_clicks: [] }),
     listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: defaultMilestones }),
     listMediaAssets: vi.fn().mockResolvedValue({ media_assets: defaultMediaAssets }),
     createHistoryMilestone: vi.fn().mockImplementation(async (payload) => {

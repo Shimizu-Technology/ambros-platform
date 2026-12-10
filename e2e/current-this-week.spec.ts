@@ -1,0 +1,145 @@
+import { expect, test, type Page } from "@playwright/test";
+import { API_ORIGIN, feedRow, guamTime, stubEventsFeed } from "./fixtures/current-events";
+
+// p2.02: the revived "This Week on Guam" tab on the live events feed, stubbed. Hermetic: the API and
+// media hosts are `.invalid`. The page clock is pinned to Thu Dec 10, 2026, 8 PM in Guam, and the
+// browser runs in Los Angeles time, so every filter must work from Guam's calendar, not the device's.
+
+test.use({ timezoneId: "America/Los_Angeles", viewport: { width: 390, height: 844 } });
+
+const NOW = guamTime(2026, 12, 10, 20);
+
+const FEED = [
+  feedRow(301, guamTime(2026, 12, 10, 21), { title: "Synthetic Thursday trivia", giveaway: true }),
+  feedRow(302, guamTime(2026, 12, 11, 0, 30), {
+    title: "Synthetic midnight set",
+    source_kind: "hafapass",
+    age_gate_21: true,
+  }),
+  feedRow(303, guamTime(2026, 12, 12, 7), {
+    title: "Michelob Ultra Guam Golf Invitational",
+    source_kind: "hafagolf",
+    age_gate_21: true,
+  }),
+  feedRow(304, guamTime(2026, 12, 13, 23, 30), { title: "Synthetic Sunday late show" }),
+  feedRow(305, guamTime(2026, 12, 14, 0, 0), { title: "Synthetic Monday sunrise swim" }),
+];
+
+async function open(page: Page, path: string, rows = FEED) {
+  await page.clock.setFixedTime(new Date(NOW));
+  await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
+  await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+  await stubEventsFeed(page, rows);
+  await page.goto(path);
+}
+
+const rowIds = (page: Page) =>
+  page
+    .locator('[data-testid^="event-row-"]')
+    .evaluateAll((els) =>
+      els.map((el) => el.getAttribute("data-testid")!.replace("event-row-", "")),
+    );
+
+test.describe("This Week filters in Pacific/Guam", () => {
+  test("each chip shows its events and the URL keeps the filter", async ({ page }) => {
+    await open(page, "/events");
+    const chips = page.getByTestId("events-chips");
+    await expect(page.getByTestId("event-row-301")).toBeVisible();
+    expect(await rowIds(page)).toEqual(["301", "302", "303", "304", "305"]);
+
+    const cases: [string, string, string[]][] = [
+      // 12:30 AM Friday in Guam is not tonight, even though it is Thursday in Los Angeles.
+      ["Tonight", "tonight", ["301"]],
+      // Friday 00:00 through Sunday 23:59 Guam; Monday 00:00 is outside.
+      ["This Weekend", "weekend", ["302", "303", "304"]],
+      ["HåfaPass 21+", "hafapass", ["302"]],
+      ["HafaGolf", "hafagolf", ["303"]],
+      ["Giveaways", "giveaways", ["301"]],
+    ];
+    for (const [label, param, expected] of cases) {
+      await chips.getByRole("button", { name: label, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`filter=${param}$`));
+      await expect(chips.getByRole("button", { name: label, exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await expect.poll(() => rowIds(page)).toEqual(expected);
+    }
+  });
+
+  test("the filter survives reload and Back", async ({ page }) => {
+    await open(page, "/events?filter=weekend");
+    const chips = page.getByTestId("events-chips");
+    await expect(chips.getByRole("button", { name: "This Weekend" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await page.reload();
+    await expect(chips.getByRole("button", { name: "This Weekend" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect.poll(() => rowIds(page)).toEqual(["302", "303", "304"]);
+
+    await page.getByTestId("tab-rewards").click();
+    await expect(page).toHaveURL(/\/rewards$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/events\?filter=weekend$/);
+    await expect(chips.getByRole("button", { name: "This Weekend" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+});
+
+test.describe("event sheet and partner links", () => {
+  test("tapping an event opens the sheet; its HafaGolf link goes through the click counter", async ({
+    page,
+    context,
+  }) => {
+    const counted: string[] = [];
+    await context.route(`${API_ORIGIN}/api/v1/public/outbound/events/**`, (route) => {
+      counted.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 200, contentType: "text/html", body: "<p>HafaGolf</p>" });
+    });
+    await open(page, "/events?filter=hafagolf");
+
+    await page.getByTestId("event-row-303").click();
+    const sheet = page.getByTestId("sheet");
+    await expect(sheet).toHaveClass(/open/);
+    await expect(sheet.getByText("21+ event. Bring a valid photo ID.")).toBeVisible();
+    const link = sheet.getByRole("link", { name: /Register on HafaGolf/ });
+    await expect(link).toHaveAttribute("target", "_blank");
+
+    const popup = page.waitForEvent("popup");
+    await link.click();
+    await (await popup).waitForLoadState();
+    expect(counted).toEqual(["/api/v1/public/outbound/events/303"]);
+  });
+});
+
+test.describe("calm empty and degraded states", () => {
+  test("an empty filter says so and offers the next one", async ({ page }) => {
+    await open(page, "/events?filter=tonight", []);
+    const empty = page.getByTestId("events-empty");
+    await expect(empty).toContainText("Quiet night");
+    await empty.getByRole("button", { name: "See This Weekend" }).click();
+    await expect(page).toHaveURL(/filter=weekend$/);
+  });
+
+  test("an unreachable events feed shows a calm retry and the Drop tab still works", async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date(NOW));
+    await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
+    await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+    await page.goto("/events");
+    await expect(page.getByTestId("events-degraded")).toContainText("try again");
+    await expect(page.getByTestId("screen-error")).toHaveCount(0);
+
+    await page.getByTestId("tab-drop").click();
+    await expect(page.getByRole("heading", { name: "This weekend" })).toBeVisible();
+    await expect(page.getByText("This weekend’s list didn’t load.")).toBeVisible();
+  });
+});

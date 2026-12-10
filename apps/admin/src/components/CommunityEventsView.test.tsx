@@ -175,3 +175,83 @@ describe("CommunityEventsView driven by /admin/me permissions", () => {
     expect(screen.queryByRole("button", { name: /Edit Beach cleanup/ })).toBeNull();
   });
 });
+
+describe("CommunityEventsView giveaway flag (p2.02)", () => {
+  const giveawayEvent: AdminCuratedEvent = {
+    id: 21,
+    slug: "cg-spin-night",
+    title: "Spin night",
+    site_scope: "current",
+    timezone: "Pacific/Guam",
+    starts_at: "2027-01-10T09:00:00Z",
+    ends_at: null,
+    venue: null,
+    summary: "Synthetic giveaway night.",
+    rules_pdf_url: null,
+    partner_link_url: null,
+    source_kind: "curated",
+    age_gate_21: false,
+    giveaway: true,
+    branch_id: null,
+    media_id: null,
+    is_sample: false,
+    active: true,
+    created_at: "2026-12-08T00:00:00Z",
+    updated_at: "2026-12-08T00:00:00Z",
+  };
+
+  function setup() {
+    const updateCuratedEvent = vi.fn(async (_id: number, payload: Record<string, unknown>) => ({
+      curated_event: { ...giveawayEvent, ...payload },
+    }));
+    const api = {
+      listCommunityInitiatives: vi.fn().mockResolvedValue({ community_initiatives: [] }),
+      listCuratedEvents: vi
+        .fn()
+        .mockResolvedValue({ curated_events: [giveawayEvent], branches: [] }),
+      updateCuratedEvent,
+    } as unknown as AdminApiClient;
+    render(
+      <CommunityEventsView
+        api={api}
+        me={{ permissions: permissionMap({ "current.events": EVERYWHERE }) }}
+      />,
+    );
+    return updateCuratedEvent;
+  }
+
+  async function openEdit() {
+    const row = await screen.findByTestId("event-row-21");
+    fireEvent.click(within(row).getByRole("button", { name: "Edit Spin night" }));
+    return screen.getByRole("checkbox", { name: /Has a giveaway/ }) as HTMLInputElement;
+  }
+
+  it("keeps giveaway true through an unrelated edit", async () => {
+    const update = setup();
+    const box = await openEdit();
+    expect(box.checked).toBe(true);
+    fireEvent.change(screen.getByDisplayValue("Spin night"), { target: { value: "Spin night 2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Event" }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0]![1]).toMatchObject({ title: "Spin night 2", giveaway: true });
+  });
+
+  it("saves both checkbox values", async () => {
+    const update = setup();
+    const box = await openEdit();
+    fireEvent.click(box);
+    expect(box.checked).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Save Event" }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0]![1]).toMatchObject({ giveaway: false });
+
+    // The saved row now says false; turning it back on saves true.
+    const again = await openEdit();
+    expect(again.checked).toBe(false);
+    fireEvent.click(again);
+    expect(again.checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save Event" }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update.mock.calls[1]![1]).toMatchObject({ giveaway: true });
+  });
+});

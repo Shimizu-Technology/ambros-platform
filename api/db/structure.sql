@@ -907,6 +907,7 @@ CREATE TABLE public.curated_events (
     active boolean DEFAULT true NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    giveaway boolean DEFAULT false NOT NULL,
     CONSTRAINT curated_events_ends_after_starts CHECK (((ends_at IS NULL) OR (ends_at >= starts_at))),
     CONSTRAINT curated_events_valid_site_scope CHECK (((site_scope)::text = ANY ((ARRAY['ambros'::character varying, 'current'::character varying, 'both'::character varying])::text[]))),
     CONSTRAINT curated_events_valid_source_kind CHECK (((source_kind)::text = ANY ((ARRAY['curated'::character varying, 'hafapass'::character varying, 'hafagolf'::character varying])::text[])))
@@ -962,6 +963,48 @@ CREATE SEQUENCE public.debounce_tokens_id_seq
 --
 
 ALTER SEQUENCE public.debounce_tokens_id_seq OWNED BY public.debounce_tokens.id;
+
+
+--
+-- Name: external_event_snapshots; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.external_event_snapshots (
+    id bigint NOT NULL,
+    source character varying NOT NULL,
+    external_id character varying NOT NULL,
+    payload_json jsonb DEFAULT '{}'::jsonb NOT NULL,
+    synced_at timestamp(6) without time zone NOT NULL,
+    status character varying DEFAULT 'candidate'::character varying NOT NULL,
+    starts_at timestamp(6) without time zone,
+    curated_event_id bigint,
+    decided_at timestamp(6) without time zone,
+    decided_by_staff_user_id bigint,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT external_event_snapshots_promoted_has_decision CHECK ((((status)::text <> 'promoted'::text) OR (curated_event_id IS NOT NULL) OR (decided_at IS NOT NULL))),
+    CONSTRAINT external_event_snapshots_valid_source CHECK (((source)::text = 'hafapass'::text)),
+    CONSTRAINT external_event_snapshots_valid_status CHECK (((status)::text = ANY ((ARRAY['candidate'::character varying, 'ignored'::character varying, 'promoted'::character varying])::text[])))
+);
+
+
+--
+-- Name: external_event_snapshots_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.external_event_snapshots_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: external_event_snapshots_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.external_event_snapshots_id_seq OWNED BY public.external_event_snapshots.id;
 
 
 --
@@ -1309,6 +1352,40 @@ CREATE SEQUENCE public.media_assets_id_seq
 --
 
 ALTER SEQUENCE public.media_assets_id_seq OWNED BY public.media_assets.id;
+
+
+--
+-- Name: outbound_clicks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.outbound_clicks (
+    id bigint NOT NULL,
+    target_type character varying NOT NULL,
+    target_id bigint NOT NULL,
+    destination_url character varying NOT NULL,
+    clicked_at timestamp(6) without time zone NOT NULL,
+    anonymized_bucket character varying NOT NULL,
+    CONSTRAINT outbound_clicks_valid_target_type CHECK (((target_type)::text = 'CuratedEvent'::text))
+);
+
+
+--
+-- Name: outbound_clicks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.outbound_clicks_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: outbound_clicks_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.outbound_clicks_id_seq OWNED BY public.outbound_clicks.id;
 
 
 --
@@ -2339,6 +2416,13 @@ ALTER TABLE ONLY public.debounce_tokens ALTER COLUMN id SET DEFAULT nextval('pub
 
 
 --
+-- Name: external_event_snapshots id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.external_event_snapshots ALTER COLUMN id SET DEFAULT nextval('public.external_event_snapshots_id_seq'::regclass);
+
+
+--
 -- Name: hero_mosaic_tiles id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2392,6 +2476,13 @@ ALTER TABLE ONLY public.leadership_profiles ALTER COLUMN id SET DEFAULT nextval(
 --
 
 ALTER TABLE ONLY public.media_assets ALTER COLUMN id SET DEFAULT nextval('public.media_assets_id_seq'::regclass);
+
+
+--
+-- Name: outbound_clicks id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.outbound_clicks ALTER COLUMN id SET DEFAULT nextval('public.outbound_clicks_id_seq'::regclass);
 
 
 --
@@ -2698,6 +2789,14 @@ ALTER TABLE ONLY public.debounce_tokens
 
 
 --
+-- Name: external_event_snapshots external_event_snapshots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.external_event_snapshots
+    ADD CONSTRAINT external_event_snapshots_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: hero_mosaic_tiles hero_mosaic_tiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2759,6 +2858,14 @@ ALTER TABLE ONLY public.leadership_profiles
 
 ALTER TABLE ONLY public.media_assets
     ADD CONSTRAINT media_assets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: outbound_clicks outbound_clicks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.outbound_clicks
+    ADD CONSTRAINT outbound_clicks_pkey PRIMARY KEY (id);
 
 
 --
@@ -2967,6 +3074,13 @@ ALTER TABLE ONLY public.staff_roles
 
 ALTER TABLE ONLY public.staff_users
     ADD CONSTRAINT staff_users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: idx_on_target_type_target_id_clicked_at_539941e77a; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_on_target_type_target_id_clicked_at_539941e77a ON public.outbound_clicks USING btree (target_type, target_id, clicked_at);
 
 
 --
@@ -3317,6 +3431,34 @@ CREATE UNIQUE INDEX index_curated_events_on_slug ON public.curated_events USING 
 --
 
 CREATE UNIQUE INDEX index_debounce_tokens_on_key ON public.debounce_tokens USING btree (key);
+
+
+--
+-- Name: index_external_event_snapshots_on_curated_event_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_external_event_snapshots_on_curated_event_id ON public.external_event_snapshots USING btree (curated_event_id);
+
+
+--
+-- Name: index_external_event_snapshots_on_decided_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_external_event_snapshots_on_decided_by_staff_user_id ON public.external_event_snapshots USING btree (decided_by_staff_user_id);
+
+
+--
+-- Name: index_external_event_snapshots_on_source_and_external_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_external_event_snapshots_on_source_and_external_id ON public.external_event_snapshots USING btree (source, external_id);
+
+
+--
+-- Name: index_external_event_snapshots_on_status_and_starts_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_external_event_snapshots_on_status_and_starts_at ON public.external_event_snapshots USING btree (status, starts_at);
 
 
 --
@@ -4192,6 +4334,22 @@ ALTER TABLE ONLY public.reward_qr_codes
 
 
 --
+-- Name: external_event_snapshots fk_rails_20e9fa8ede; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.external_event_snapshots
+    ADD CONSTRAINT fk_rails_20e9fa8ede FOREIGN KEY (curated_event_id) REFERENCES public.curated_events(id) ON DELETE SET NULL;
+
+
+--
+-- Name: external_event_snapshots fk_rails_252618ece1; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.external_event_snapshots
+    ADD CONSTRAINT fk_rails_252618ece1 FOREIGN KEY (decided_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: reward_ledger_entries fk_rails_25cfd455d8; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4614,6 +4772,7 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211000000'),
 ('20261210110001'),
 ('20261210110000'),
 ('20261210100000'),

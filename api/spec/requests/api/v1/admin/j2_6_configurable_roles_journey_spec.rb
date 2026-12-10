@@ -44,7 +44,7 @@ RSpec.describe "J2.6 configurable roles journey", type: :request do
     get "/api/v1/admin/me", headers: member_headers
     expect(response).to have_http_status(:ok)
     me = response.parsed_body
-    expect(me["permitted_sections"]).to eq(%w[dashboard events promotions])
+    expect(me["permitted_sections"]).to eq(%w[dashboard events this_week promotions])
     expect(me["permissions"].keys).to contain_exactly("current.events", "current.promotions", "media.assets")
     expect(me["mfa_required"]).to be(false)
 

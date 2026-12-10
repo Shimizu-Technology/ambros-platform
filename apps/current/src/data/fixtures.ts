@@ -241,8 +241,10 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       area: "Tumon",
       priceLabel: "Free",
       adultOnly: true,
+      isGiveaway: true,
       photo: { path: "photos/promo-team.jpg", alt: "The Current Guam promo team at a bar night" },
       body: "The Current Guam promo team is in the house. Bring your 12-pack codes, scan them with us, and spin for merch.",
+      source: "curated",
       link: { type: "calendar", label: "Add to calendar" },
     },
     {
@@ -254,6 +256,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       priceLabel: "$65",
       adultOnly: true,
       body: "Bourbon pairings with Guam BBQ. Seats are limited, so tickets are sold through HåfaPass, with an ID check at the door.",
+      source: "hafapass",
       link: { type: "hafapass", label: "Get tickets on HåfaPass", url: HAFAPASS_DEMO_URL },
     },
     {
@@ -266,6 +269,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       adultOnly: true,
       photo: { path: "photos/nightlife.jpg", alt: "A packed dance floor on a Tumon night out" },
       body: "Doors at 9. Tickets, the guest list and the 21+ ID check all run through HåfaPass.",
+      source: "hafapass",
       link: { type: "hafapass", label: "Get tickets on HåfaPass", url: HAFAPASS_DEMO_URL },
     },
     {
@@ -282,6 +286,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
         alt: "A crew in matching white shirts at the golf course",
       },
       body: "Promo winners and their crews tee off for the invitational round. Register your foursome and pick your tee time on HafaGolf.",
+      source: "hafagolf",
       link: { type: "hafagolf", label: "Register on HafaGolf", url: HAFAGOLF_URL },
     },
     {
@@ -299,6 +304,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
         alt: "The red camo Fōkai umbrella on a Guam beach",
       },
       body: "The promo team brings the Fōkai drop to the store. Pick up a reserved umbrella with your ID, see the bucket seat up close, and scan your packs on the spot. No alcohol is served.",
+      source: "curated",
       link: { type: "calendar", label: "Add to calendar" },
     },
     {
@@ -309,8 +315,10 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       venue: "Hagåtña",
       priceLabel: "Free",
       adultOnly: true,
+      isGiveaway: true,
       isFree: true,
       body: "A local pairing afternoon: wines with fresh pastries. Taste, then enter the giveaway at the table.",
+      source: "curated",
       link: { type: "calendar", label: "Add to calendar" },
     },
     {
@@ -328,6 +336,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
         alt: "Friends posing on the big GUAM letters by the beach",
       },
       body: "Ambros i*recycle crews bring the bags, gloves and water. Everyone is welcome. Stay for breakfast at the pavilion.",
+      source: "curated",
       link: { type: "calendar", label: "Add to calendar" },
     },
     {
@@ -338,11 +347,13 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       venue: "Tamuning",
       priceLabel: "Free",
       adultOnly: true,
+      isGiveaway: true,
       photo: {
         path: "photos/nfl-winners.jpg",
         alt: "Winners holding a Bud Light Guam to NFL Game ticket",
       },
       body: "Bucket specials all game and a live drawing for the Super Bowl LXI Flyaway. Sunday’s games air Monday morning on Guam.",
+      source: "curated",
       link: { type: "calendar", label: "Add to calendar" },
     },
   ];

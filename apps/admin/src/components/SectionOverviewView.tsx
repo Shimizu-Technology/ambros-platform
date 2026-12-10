@@ -78,6 +78,10 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
     summary:
       "Review encrypted employment applications, preserved screening answers, and legal holds.",
   },
+  this_week: {
+    title: "This Week on Guam",
+    summary: "Promote or ignore polled HåfaPass events and see ticket and golf link taps.",
+  },
   promotions: {
     title: "Current Guam Promotions",
     summary: "Promotions, QR batches, and rewards catalog management ship in Phase 2.",

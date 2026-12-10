@@ -5,8 +5,10 @@ module ParityStaff
   MIGRATED = true
 
   # Sections for screens that did not exist before p2.09. Owner (ex super_admin) already had both
-  # capabilities (staff management; the homepage fields on /site_settings).
-  NEW_SECTIONS = %w[roles homepage].freeze
+  # capabilities (staff management; the homepage fields on /site_settings). this_week (p2.02) is the
+  # Current Guam curation queue; it reads current.events, which the legacy roles already covered
+  # through curated events, so it changes no allow/deny answer.
+  NEW_SECTIONS = %w[roles homepage this_week].freeze
 
   # The one intended difference (spec §3a): migrated marketing, through Ambros site editor, gains
   # ambros.homepage on the new /admin/homepage. Legal copy stays Owner-only.
@@ -66,6 +68,7 @@ module ParityStaff
       sections = expected["permitted_sections"]
       sections += %w[roles homepage] if %w[super_admin].include?(persona)
       sections += %w[homepage] if persona == "marketing"
+      sections += %w[this_week] if %w[super_admin marketing].include?(persona)
       expected["permitted_sections"] = sections.sort
     end
     expected
