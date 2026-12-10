@@ -29,7 +29,7 @@ export function Section({
   description,
   aside,
   footer,
-  headingLevel = "h3",
+  headingLevel = "h2",
   className,
   children,
   ...rest
@@ -70,12 +70,18 @@ export interface PageHeaderProps {
   actions?: ReactNode;
 }
 
-/** One title and one line per screen, with an action slot that never wraps. */
+/**
+ * One title and one line per screen, with an action slot that never wraps. The title is the
+ * page's only h1, and every screen uses this one size.
+ */
 export function PageHeader({ title, description, actions }: PageHeaderProps) {
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div
+      data-testid="page-header"
+      className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
+    >
       <div className="min-w-0 flex-1">
-        <h2 className="text-xl font-bold tracking-tight text-neutral-950">{title}</h2>
+        <h1 className="text-2xl font-bold tracking-tight text-neutral-950">{title}</h1>
         {description && (
           <p className="mt-1 max-w-prose text-[15px] text-neutral-600">{description}</p>
         )}

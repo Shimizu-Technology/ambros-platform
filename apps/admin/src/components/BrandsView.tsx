@@ -26,6 +26,8 @@ import type {
   AdminMediaAsset,
   BranchRef,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
+import { OptionList } from "../ui/OptionList";
 
 interface BrandsViewProps {
   api: AdminApiClient;
@@ -242,9 +244,9 @@ function BrandEditorForm({
       style={mode === "create" ? { borderColor: "var(--ambros-hairline)" } : undefined}
     >
       <div className="flex items-center justify-between gap-4 border-b border-neutral-200 pb-3">
-        <h3 className="text-base font-bold text-neutral-950">
+        <h2 className="text-base font-bold text-neutral-950">
           {mode === "create" ? "New Brand Listing" : `Edit Brand: ${form.name || form.slug}`}
-        </h3>
+        </h2>
         <button
           type="button"
           onClick={onCancel}
@@ -412,11 +414,11 @@ function BrandEditorForm({
                 className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
               >
                 <option value="">No logo attached</option>
-                {eligibleMediaAssets.map((asset) => (
-                  <option key={asset.id} value={String(asset.id)}>
-                    {asset.alt_text} ({asset.usage_scope})
-                  </option>
-                ))}
+                <OptionList
+                  items={eligibleMediaAssets}
+                  getId={(asset) => asset.id}
+                  getText={(asset) => `${asset.alt_text} (${asset.usage_scope})`}
+                />
               </select>
             </label>
             {form.logo_media_asset_id && (
@@ -443,11 +445,11 @@ function BrandEditorForm({
                 className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
               >
                 <option value="">No hero image attached</option>
-                {eligibleMediaAssets.map((asset) => (
-                  <option key={asset.id} value={String(asset.id)}>
-                    {asset.alt_text} ({asset.usage_scope})
-                  </option>
-                ))}
+                <OptionList
+                  items={eligibleMediaAssets}
+                  getId={(asset) => asset.id}
+                  getText={(asset) => `${asset.alt_text} (${asset.usage_scope})`}
+                />
               </select>
             </label>
             {form.hero_media_asset_id && (
@@ -783,35 +785,29 @@ export function BrandsView({ api }: BrandsViewProps) {
 
   return (
     <div className="space-y-6" data-testid="admin-brands-view">
-      {/* Header + Action Bar */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-xl font-bold tracking-tight text-neutral-950">Brand Portfolio</h2>
-          <p className="text-sm text-neutral-600">
-            Manage Ambros Inc.&apos;s 7 divisions, territory availability, Guam New Arrival dates,
-            and the text-only tobacco listings.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void loadAll()}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            <span>Refresh</span>
-          </button>
-          <button
-            type="button"
-            onClick={openCreateForm}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Add Brand</span>
-          </button>
-        </div>
-      </div>
+      <ScreenHeader
+        section="brands"
+        actions={
+          <div className="flex flex-nowrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={openCreateForm}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Add Brand</span>
+            </button>
+          </div>
+        }
+      />
 
       {/* Reserved feedback slot (UI-07 — never shifts controls above/below) */}
       <div className="min-h-[44px]" aria-live="polite">
@@ -955,7 +951,7 @@ export function BrandsView({ api }: BrandsViewProps) {
               style={{ borderColor: "var(--ambros-hairline)" }}
             >
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-base font-bold text-neutral-950">{cat.name}</h3>
+                <h2 className="text-base font-bold text-neutral-950">{cat.name}</h2>
                 {cat.slug === "tobacco" ? (
                   <span className="rounded-md bg-neutral-950 px-2 py-0.5 text-xs font-semibold text-white">
                     Text-only listings

@@ -10,24 +10,11 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { Button, IconButton } from "./Button";
 import { cx } from "./cx";
+import { lockScroll, unlockScroll } from "./scrollLock";
 
 // Open dialogs, newest last: Escape and the focus trap only act for the top one, so a confirm
 // opened over the Person dialog closes alone.
 const openStack: string[] = [];
-
-// The page stays locked while any dialog is open: the first to open saves the page's own
-// overflow and the last to close restores it, whatever order they close in.
-let scrollLocks = 0;
-let savedOverflow = "";
-function lockScroll() {
-  if (scrollLocks === 0) savedOverflow = document.body.style.overflow;
-  scrollLocks += 1;
-  document.body.style.overflow = "hidden";
-}
-function unlockScroll() {
-  scrollLocks = Math.max(0, scrollLocks - 1);
-  if (scrollLocks === 0) document.body.style.overflow = savedOverflow;
-}
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -108,9 +95,10 @@ export function Dialog({
   useLayoutEffect(() => {
     if (!open) return;
     openStack.push(id);
-    const target = initialFocusRef?.current ?? closeRef.current ?? panelRef.current;
-    target?.focus();
+    // Pin the page first, then focus without scrolling, so opening never jumps the page.
     lockScroll();
+    const target = initialFocusRef?.current ?? closeRef.current ?? panelRef.current;
+    target?.focus({ preventScroll: true });
     const opener = openerRef.current;
     const returnTo = returnFocusRef;
     return () => {
@@ -123,6 +111,48 @@ export function Dialog({
     // Focus handling runs once per open; refs are read at that moment on purpose.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, id]);
+
+  // iOS keyboard: it covers the bottom of the screen without resizing the layout, so a bottom
+  // sheet's lower fields sat under it. The overlay follows the visible area (visualViewport) and
+  // the panel, anchored to its bottom, stays above the keyboard. Only that: while the page is
+  // pinch-zoomed the overlay goes back to filling the screen, as before.
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const viewport = typeof window !== "undefined" ? window.visualViewport : null;
+    const overlay = overlayRef.current;
+    if (!viewport || !overlay) return undefined;
+    let lastHeight = viewport.height;
+    const fit = () => {
+      if (Math.abs(viewport.scale - 1) > 0.01) {
+        overlay.style.top = "";
+        overlay.style.height = "";
+        return;
+      }
+      const shrank = viewport.height < lastHeight;
+      lastHeight = viewport.height;
+      overlay.style.top = `${viewport.offsetTop}px`;
+      overlay.style.height = `${viewport.height}px`;
+      // iOS focuses the field first and opens the keyboard after, so the field is scrolled into
+      // view again once the sheet has shrunk.
+      const field = document.activeElement;
+      if (
+        shrank &&
+        field instanceof HTMLElement &&
+        panelRef.current?.contains(field) &&
+        field.matches("input, select, textarea, [contenteditable='true']")
+      ) {
+        window.requestAnimationFrame(() => field.scrollIntoView?.({ block: "nearest" }));
+      }
+    };
+    fit();
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    return () => {
+      viewport.removeEventListener("resize", fit);
+      viewport.removeEventListener("scroll", fit);
+    };
+  }, [open]);
 
   // A layout effect, like the focus move above: the dialog listens for Escape the moment it is on
   // screen. A passive effect could run after a quick Escape, which was then lost (a flaky
@@ -187,7 +217,17 @@ export function Dialog({
           )}
         </div>
       )}
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">{children}</div>
+      <div
+        className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6"
+        onFocus={(event) => {
+          // A field focused low in the sheet scrolls into the part the person can see.
+          const field = event.target as HTMLElement;
+          if (!field.matches("input, select, textarea, [contenteditable='true']")) return;
+          window.requestAnimationFrame(() => field.scrollIntoView?.({ block: "nearest" }));
+        }}
+      >
+        {children}
+      </div>
       {footer && (
         <div className="flex flex-wrap items-center gap-2 border-t border-hairline px-5 py-4 sm:px-6">
           {footer}
@@ -198,8 +238,10 @@ export function Dialog({
 
   return createPortal(
     <div
+      ref={overlayRef}
+      data-testid="dialog-overlay"
       className={cx(
-        "fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4",
+        "fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4",
         "transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none",
       )}
       onMouseDown={(event) => {
@@ -207,6 +249,13 @@ export function Dialog({
         if (event.target === event.currentTarget) onCloseRef.current();
       }}
     >
+      {/* The dim backdrop: a swipe on it never scrolls anything. */}
+      <div
+        aria-hidden="true"
+        data-testid="dialog-backdrop"
+        className="absolute inset-0 touch-none bg-black/50"
+        onMouseDown={() => onCloseRef.current()}
+      />
       <div
         ref={panelRef}
         role={role}
@@ -217,7 +266,7 @@ export function Dialog({
         tabIndex={-1}
         data-testid={rest["data-testid"]}
         className={cx(
-          "flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl outline-none sm:rounded-xl",
+          "relative flex max-h-[min(92dvh,100%)] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl outline-none sm:rounded-xl",
           "transition-transform duration-200 ease-out starting:translate-y-4 motion-reduce:transition-none",
           SIZE[size],
         )}

@@ -165,7 +165,7 @@ describe("ContactDesksView", () => {
     const row = await screen.findByTestId("admin-desk-synthetic-desk");
     expect(row.textContent).toContain("demo number");
     expect(row.textContent).toContain("Main line +1 (670) 000-1974");
-    expect(screen.getByText(/manage your own branch's desks/)).toBeTruthy();
+    expect(screen.getByText(/manage your own island's desks/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /New desk/ }));
     const form = screen.getByTestId("contact-desk-form");

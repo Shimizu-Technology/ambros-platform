@@ -120,18 +120,7 @@ RSpec.describe "Admin staff security settings", type: :request do
 
     it "reads the switch once per request, however many people the staff list has" do
       5.times { staff_with_roles!("hr") }
-      reads = 0
-      # Count only this thread's queries for the setting itself: not Active Record's SCHEMA
-      # lookups (run again whenever another spec, such as a migration spec, reset the column
-      # information) and not queries from any other thread.
-      request_thread = Thread.current
-      counter = lambda do |*, payload|
-        next unless Thread.current == request_thread
-        next if payload[:name] == "SCHEMA"
-
-        reads += 1 if payload[:sql].include?("staff_security_settings")
-      end
-      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+      reads = count_queries(matching: "staff_security_settings") do
         get "/api/v1/admin/staff_users", headers: staff_headers(owner)
       end
       expect(response).to have_http_status(:ok)

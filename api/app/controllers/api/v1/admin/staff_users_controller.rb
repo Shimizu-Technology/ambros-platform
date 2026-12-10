@@ -231,10 +231,10 @@ module Api
           end
         end
 
-        # Staff see a plain sentence; the technical Clerk detail goes to the log only. A mistyped
-        # email is the person's to fix (422); anything else is Clerk's side (502).
+        # Staff see a plain sentence; the technical Clerk or Resend detail goes to the log only. A
+        # mistyped email is the person's to fix (422); anything else is on the sending side (502).
         def render_invitation_failure(error)
-          Rails.logger.warn("[StaffUsers] Clerk invitation failed (#{error.reason}): #{error.message}")
+          Rails.logger.warn("[StaffUsers] Staff invite failed (#{error.reason}): #{error.message}")
           if error.invalid_email?
             render json: { error: "validation_failed", code: "invite_email_invalid",
                            message: "That email address doesn't look right. Check it for typos.",
@@ -247,14 +247,50 @@ module Api
           end
         end
 
-        # Calls Clerk outside any transaction. On failure: audits `staff.invite_failed`, removes a
-        # newly created person who was never invited or signed in (so a failed invite leaves
-        # nothing behind, as before), then re-raises for the 502.
+        # Calls Clerk, then sends the branded invite email, outside any transaction. Clerk creates
+        # the invitation without its own email (notify: false); StaffInviteEmail carries Clerk's
+        # link. If either step fails: audits `staff.invite_failed`, removes a newly created person
+        # who was never invited or signed in (so a failed invite leaves nothing behind, as before),
+        # then re-raises for the plain 502. Create and resend both come through here.
         def deliver_invitation(staff_user, actor, resend:, created_state: nil)
-          ClerkInvitationClient.deliver!(staff_user)
+          invitation = ClerkInvitationClient.deliver!(staff_user)
+          send_invite_email!(staff_user, actor, invitation)
+          invitation
         rescue ClerkInvitationClient::DeliveryError
           record_invitation_failure!(staff_user, actor, resend: resend, created_state: created_state)
           raise
+        end
+
+        # No Clerk call happened (local dev without CLERK_SECRET_KEY): nothing to email. A missing
+        # RESEND_API_KEY is tolerated the same way outside enforced environments. Any other unsent
+        # email revokes the invitation Clerk just made, so its link never works, and fails the
+        # request like a Clerk refusal: the Owner can simply try again.
+        def send_invite_email!(staff_user, actor, invitation)
+          return unless invitation.dispatched
+
+          status =
+            begin
+              result = StaffInviteEmail.deliver(
+                staff_user: staff_user, inviter: actor, url: invitation.url, expires_at: invitation.expires_at
+              )
+              return if result.delivered
+              return if result.status == "skipped_unconfigured" && !PlatformMode.enforced?
+
+              result.status
+            rescue StandardError => e
+              # Anything unexpected while building or sending still ends in the cleanup below,
+              # never as an orphaned person that blocks a retry. The log names the class and the
+              # first app frame only: e.message can carry the invitee's name or email.
+              frame = Rails.backtrace_cleaner.clean(e.backtrace || []).first
+              Rails.logger.error(
+                "[StaffUsers] Invite email raised staff_user=#{staff_user.id} error=#{e.class} at=#{frame}"
+              )
+              "error_#{e.class}"
+            end
+
+          revoked = ClerkInvitationClient.revoke!(invitation.invitation_id)
+          raise ClerkInvitationClient::DeliveryError,
+                "Invite email not sent (#{status}); Clerk invitation revoked=#{revoked}."
         end
 
         # This attempt's view of the person it created: if another Owner changed them (after the

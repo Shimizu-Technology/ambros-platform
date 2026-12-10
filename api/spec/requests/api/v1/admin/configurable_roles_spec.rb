@@ -430,6 +430,16 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       expect(response).to have_http_status(:ok)
     end
 
+    it "reports the platform mode so the admin can label the test site" do
+      allow(PlatformMode).to receive(:current).and_return("preview")
+      get "/api/v1/admin/me", headers: staff_headers(staff_with_roles!("read-only"))
+      expect(response.parsed_body["platform_mode"]).to eq("preview")
+
+      allow(PlatformMode).to receive(:current).and_return("production")
+      get "/api/v1/admin/me", headers: owner_headers
+      expect(response.parsed_body["platform_mode"]).to eq("production")
+    end
+
     it "reports the active Owner count so the admin can warn while there are fewer than two" do
       get "/api/v1/admin/me", headers: owner_headers
       expect(response.parsed_body["active_owner_count"]).to eq(1)

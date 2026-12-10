@@ -11,6 +11,9 @@ import type {
   AdminRewardRedemption,
   AdminRewardRedemptionsResponse,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
+import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 /**
  * Current Guam Rewards shop (p2.06). Items and pickup stores need `current.rewards_catalog`;
@@ -419,14 +422,14 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
                   String(editingBrand.id) === form.brandId &&
                   !(data?.eligible_brands ?? []).some((b) => b.id === editingBrand.id) ? (
                     <option value={editingBrand.id}>
-                      {editingBrand.name} (no longer eligible)
+                      {optionLabel(editingBrand.name, 40)} (no longer eligible)
                     </option>
                   ) : null}
-                  {(data?.eligible_brands ?? []).map((brand) => (
-                    <option key={brand.id} value={brand.id}>
-                      {brand.name}
-                    </option>
-                  ))}
+                  <OptionList
+                    items={data?.eligible_brands ?? []}
+                    getId={(brand) => brand.id}
+                    getText={(brand) => brand.name}
+                  />
                 </select>
               </label>
               <label className="space-y-1.5 text-sm">
@@ -1193,13 +1196,7 @@ export function RewardsShopView({
 
   return (
     <section className="space-y-6" data-testid="rewards-shop-view">
-      <header className="space-y-1">
-        <h2 className="text-2xl font-bold text-neutral-950">Current Guam Rewards shop</h2>
-        <p className="max-w-2xl text-sm text-neutral-600">
-          The merch and raffle catalog members redeem points for, the 7 pickup stores, and pickups
-          waiting to be collected.
-        </p>
-      </header>
+      <ScreenHeader section="rewards_shop" />
       {/* Plain buttons (normal Tab and Enter), not an ARIA tablist that would promise arrow keys. */}
       <div role="group" aria-label="Rewards shop sections" className="flex flex-wrap gap-2">
         {tabs.map((t) => (

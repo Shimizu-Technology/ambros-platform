@@ -313,7 +313,7 @@ describe("Admin InquiriesView & Role Gating", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Applications" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Careers" })).toBeTruthy();
     });
     expect(screen.queryByRole("button", { name: "Inquiries" })).toBeNull();
   });

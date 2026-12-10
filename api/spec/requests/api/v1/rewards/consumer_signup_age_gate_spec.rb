@@ -162,14 +162,11 @@ RSpec.describe "Rewards signup 21+ check (Pacific/Guam)", type: :request do
     end
 
     it "never queries a consumer table on the under-21 path" do
-      queries = []
-      callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      consumer_queries = capture_queries(matching: /consumer_/i) do
         post_signup(signup_payload(birth_date: "2006-01-01"))
       end
 
       expect(response.parsed_body["code"]).to eq("under_21")
-      consumer_queries = queries.grep(/consumer_/i)
       expect(consumer_queries).to be_empty
     end
   end

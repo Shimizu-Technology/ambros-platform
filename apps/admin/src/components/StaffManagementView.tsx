@@ -24,12 +24,12 @@ import {
   INVALID_EMAIL_MESSAGE,
   InlineStatus,
   ListRow,
-  PageHeader,
   StatusSlot,
   TextInput,
   Toast,
   friendlyApiError,
 } from "../ui";
+import { ScreenHeader } from "./ScreenHeader";
 
 interface StaffManagementViewProps {
   api: AdminApiClient;
@@ -189,9 +189,8 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
 
   return (
     <section className="space-y-6">
-      <PageHeader
-        title="Staff accounts"
-        description="Invite people and choose what each person can do, everywhere or for one island or pickup store."
+      <ScreenHeader
+        section="staff"
         actions={
           <Button
             variant="primary"

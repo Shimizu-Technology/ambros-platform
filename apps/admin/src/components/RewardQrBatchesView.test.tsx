@@ -71,7 +71,7 @@ describe("RewardQrBatchesView", () => {
 
     fireEvent.change(screen.getByLabelText("Brand"), { target: { value: "3" } });
     fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Synthetic run" } });
-    fireEvent.click(screen.getByRole("button", { name: /Create batch/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Create sheet/ }));
 
     await waitFor(() =>
       expect(api.createRewardQrBatch).toHaveBeenCalledWith({
@@ -102,7 +102,7 @@ describe("RewardQrBatchesView", () => {
     await screen.findByText(/1 of 3 claimed/);
     fireEvent.change(screen.getByLabelText("Brand"), { target: { value: "3" } });
     fireEvent.change(screen.getByLabelText("Label"), { target: { value: "x" } });
-    fireEvent.click(screen.getByRole("button", { name: /Create batch/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Create sheet/ }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/Marketing access is required/);
   });
 

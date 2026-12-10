@@ -9,6 +9,7 @@ import type {
   RoleAssignmentInput,
   StaffRoleOption,
 } from "../types/admin";
+import { OptionList } from "../ui/OptionList";
 
 interface ScopeRef {
   id: number;
@@ -155,11 +156,11 @@ export function AssignmentsEditor({
                     );
                   }}
                 >
-                  {roles.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.name}
-                    </option>
-                  ))}
+                  <OptionList
+                    items={roles}
+                    getId={(option) => option.id}
+                    getText={(option) => option.name}
+                  />
                 </Select>
               </Field>
               {/* Hidden (not greyed out) when it can't be used: everyone keeps at least one role. */}
@@ -208,11 +209,11 @@ export function AssignmentsEditor({
                     disabled={disabled}
                     onChange={(e) => update(index, { pickup_store_id: Number(e.target.value) })}
                   >
-                    {pickupStores.map((store) => (
-                      <option key={store.id} value={store.id}>
-                        {store.name}
-                      </option>
-                    ))}
+                    <OptionList
+                      items={pickupStores}
+                      getId={(store) => store.id}
+                      getText={(store) => store.name}
+                    />
                   </Select>
                 </Field>
               )}
