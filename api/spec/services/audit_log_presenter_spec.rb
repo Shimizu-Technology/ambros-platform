@@ -352,10 +352,8 @@ RSpec.describe AuditLogPresenter do
 
     it "loads each record type once for a whole page" do
       logs = Array.new(5) { record!("brand.updated", target_type: "Brand", target_id: lager.id, metadata: { slug: "island-lager", branch_id: saipan.id }) }
-      queries = []
-      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM "(brands|branches|staff_users)"/) }
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { described_class.present(logs) }
-      expect(queries.size).to eq(3)
+      loads = count_queries(matching: /FROM "(brands|branches|staff_users)"/) { described_class.present(logs) }
+      expect(loads).to eq(3)
     end
   end
 

@@ -23,6 +23,9 @@ import type {
   AdminMilestoneMedia,
   AdminOpenPagePhoto,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
+import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 interface HistoryMilestonesViewProps {
   api: AdminApiClient;
@@ -158,9 +161,9 @@ function MilestoneEditorForm({
       }
     >
       <div className="flex items-center justify-between gap-4 border-b border-neutral-200 pb-3">
-        <h3 className="text-base font-bold text-neutral-950">
+        <h2 className="text-base font-bold text-neutral-950">
           {mode === "create" ? "New History Milestone" : "Edit History Milestone"}
-        </h3>
+        </h2>
         <button
           type="button"
           onClick={onCancel}
@@ -247,15 +250,14 @@ function MilestoneEditorForm({
               <option value="">No media (use archival plate)</option>
               {fallbackAsset && (
                 <option value={String(fallbackAsset.id)}>
-                  {fallbackAsset.alt_text} ({fallbackAsset.usage_scope} · {fallbackAsset.object_key}
-                  )
+                  {optionLabel(fallbackAsset.alt_text, 40)} ({fallbackAsset.usage_scope})
                 </option>
               )}
-              {mediaAssets.map((asset) => (
-                <option key={asset.id} value={String(asset.id)}>
-                  {asset.alt_text} ({asset.usage_scope} · {asset.object_key})
-                </option>
-              ))}
+              <OptionList
+                items={mediaAssets}
+                getId={(asset) => asset.id}
+                getText={(asset) => `${asset.alt_text} (${asset.usage_scope})`}
+              />
             </select>
           </label>
 
@@ -322,15 +324,15 @@ function MilestoneEditorForm({
               <option value="">No milestone photo</option>
               {attachedPhoto && !photoAssets.some((asset) => asset.id === attachedPhoto.id) ? (
                 <option value={String(attachedPhoto.id)}>
-                  {attachedPhoto.alt_text} (attached
+                  {optionLabel(attachedPhoto.alt_text, 40)} (attached
                   {attachedPhoto.open_page_safe ? "" : ", hidden: no longer open-safe"})
                 </option>
               ) : null}
-              {photoAssets.map((asset) => (
-                <option key={asset.id} value={String(asset.id)}>
-                  {asset.alt_text} ({asset.object_key})
-                </option>
-              ))}
+              <OptionList
+                items={photoAssets}
+                getId={(asset) => asset.id}
+                getText={(asset) => asset.alt_text}
+              />
             </select>
           </label>
           {photoLoadError ? (
@@ -707,8 +709,9 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   };
 
   return (
-    <section className="space-y-6" aria-labelledby="history-milestones-heading">
-      {/* Header Card */}
+    <section className="space-y-6">
+      <ScreenHeader section="history" />
+      {/* Toolbar card */}
       <div
         className="rounded-xl border p-6 space-y-4"
         style={{
@@ -717,18 +720,9 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
         }}
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <h2
-              id="history-milestones-heading"
-              className="text-xl font-bold tracking-tight text-neutral-950"
-            >
-              Heritage Road Timeline Milestones
-            </h2>
-            <p className="text-sm text-neutral-600">
-              Manage the route stops shown on the Ambros Inc. homepage and About page. Only
-              non-alcohol open or archival corporate media assets may be attached.
-            </p>
-          </div>
+          <p className="max-w-prose text-sm text-neutral-600">
+            Only open or archival company photos with no alcohol can be attached.
+          </p>
 
           <div className="flex items-center gap-2">
             <button

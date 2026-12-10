@@ -11,7 +11,9 @@ module Api
             mfa_verified: staff_mfa_verified?,
             is_owner: current_ability.owner?,
             permitted_sections: current_ability.permitted_sections,
-            permissions: serialize_permissions(current_ability)
+            permissions: serialize_permissions(current_ability),
+            # The admin shows a small "Test site" label when this is "preview".
+            platform_mode: PlatformMode.current
           }
           # Warning only (spec §3a): a one-Owner POC still works.
           payload[:active_owner_count] = StaffUser.active_owners.count if current_ability.owner?

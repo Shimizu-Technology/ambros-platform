@@ -12,6 +12,7 @@ import type {
   EventSiteScope,
   EventSourceKind,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 interface CommunityEventsViewProps {
   api: AdminApiClient;
@@ -486,9 +487,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
         style={isInlineEdit ? undefined : { borderColor: "var(--ambros-hairline)" }}
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-neutral-950">
+          <h2 className="text-base font-bold text-neutral-950">
             {isInlineEdit ? "Edit Community Initiative" : "New Community Initiative"}
-          </h3>
+          </h2>
           <button
             type="button"
             onClick={closeInitiativeForm}
@@ -601,9 +602,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
         style={isInlineEdit ? undefined : { borderColor: "var(--ambros-hairline)" }}
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-neutral-950">
+          <h2 className="text-base font-bold text-neutral-950">
             {isInlineEdit ? "Edit Curated Event" : "New Curated Event"}
-          </h3>
+          </h2>
           <button
             type="button"
             onClick={closeEventForm}
@@ -856,15 +857,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h2 className="text-xl font-bold tracking-tight text-neutral-950">
-          Community &amp; Events
-        </h2>
-        <p className="mt-1 text-sm text-neutral-600">
-          Manage open corporate community initiatives and curated signature events.
-        </p>
-      </div>
+      <ScreenHeader section="events" />
 
       {/* Reserved Status Feedback Area (UI-07: never shifts layout on feedback) */}
       <div className="min-h-[44px]" aria-live="polite">
@@ -1002,7 +995,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-bold text-neutral-950">{item.title}</h3>
+                        <h2 className="text-base font-bold text-neutral-950">{item.title}</h2>
                         <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
                           {item.slug}
                         </span>
@@ -1137,7 +1130,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                   >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-bold text-neutral-950">{item.title}</h3>
+                        <h2 className="text-base font-bold text-neutral-950">{item.title}</h2>
                         <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
                           {item.slug}
                         </span>

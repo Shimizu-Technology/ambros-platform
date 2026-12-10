@@ -60,12 +60,10 @@ RSpec.describe "Current Guam This Week public API", type: :request do
     end
 
     it "never reads external_event_snapshots" do
-      queries = []
-      callback = ->(*, payload) { queries << payload[:sql] }
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      snapshot_reads = capture_queries(matching: "external_event_snapshots") do
         get "/api/v1/public/current_events"
       end
-      expect(queries.join("\n")).not_to include("external_event_snapshots")
+      expect(snapshot_reads).to be_empty
     end
 
     it "refuses is_sample fallback rows in production mode" do

@@ -247,6 +247,24 @@ describe("RolesView", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("shortens a long pickup store name in the preview's store list", async () => {
+    const api = mockApi();
+    const long =
+      "Synthetic Village Convenience Store And Gas Station Next To The Long Beach Park Pavilion";
+    (api.listStaffRoles as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...(await api.listStaffRoles()),
+      pickup_stores: [{ id: 1, slug: "store", name: long }],
+    });
+    render(<RolesView api={api} />);
+    await screen.findByTestId("role-checklist");
+    fireEvent.click(screen.getByRole("radio", { name: "One pickup store" }));
+    const option = screen
+      .getAllByRole("option")
+      .find((o) => o.textContent?.startsWith("Synthetic"));
+    expect(option?.textContent?.length).toBeLessThanOrEqual(60);
+    expect(option?.textContent).toContain("… ");
+  });
+
   it("moves focus into the preview, closes it with Escape and returns focus to Preview", async () => {
     const api = mockApi();
     render(<RolesView api={api} />);

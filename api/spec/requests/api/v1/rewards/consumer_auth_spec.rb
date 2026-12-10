@@ -929,9 +929,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
   describe "refresh-token lookup" do
     it "loads token, session and account in one joined query" do
       session = sign_up_and_verify!(phone: phone)["session"]
-      queries = []
-      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("consumer_refresh_tokens") }
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      queries = capture_queries(matching: "consumer_refresh_tokens") do
         post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
       end
 

@@ -25,6 +25,8 @@ import { AdminApiError, createAdminApiClient, type AdminApiClient } from "./lib/
 import { ACTIVITY_URL_KEYS } from "./lib/activityLog";
 import { STAFF_SIGN_IN_APPEARANCE } from "./lib/clerkAppearance";
 import { canAny } from "./lib/permissions";
+import { canOpen } from "./lib/sections";
+import { forgetScrollPosition } from "./ui";
 import type { AdminMeResponse, AdminSectionId } from "./types/admin";
 
 export interface AdminShellSessionProps {
@@ -123,6 +125,13 @@ export function AdminShell({
     setActiveSection(nextSection);
     setSectionSelectTick((tick) => tick + 1);
     syncSectionToUrl(nextSection, true);
+    // A new screen starts at its top, with keyboard and screen-reader focus on its content.
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame?.(() => {
+        document.getElementById("admin-main")?.focus({ preventScroll: true });
+        if (window.scrollY !== 0) window.scrollTo(0, 0);
+      });
+    }
   }, []);
 
   const loadAuthorization = useCallback(async () => {
@@ -130,9 +139,8 @@ export function AdminShell({
     try {
       const me = await api.getMe();
       setGate({ status: "authorized", me });
-      setActiveSection((prev) =>
-        me.permitted_sections.includes(prev) ? prev : (me.permitted_sections[0] ?? "dashboard"),
-      );
+      // A screen this person can't open (or one that isn't built yet) shows the Overview.
+      setActiveSection((prev) => (canOpen(me, prev) ? prev : "dashboard"));
     } catch (err) {
       if (err instanceof AdminApiError) {
         if (
@@ -181,7 +189,11 @@ export function AdminShell({
   // Screens that keep filters in the URL push history entries (the Activity log); Back to one of
   // those entries shows that screen again.
   useEffect(() => {
-    const onPop = () => setActiveSection(parseSectionFromUrl());
+    const onPop = () => {
+      // A dialog or the phone menu may still be open: the new screen keeps its own scroll.
+      forgetScrollPosition();
+      setActiveSection(parseSectionFromUrl());
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -260,15 +272,20 @@ export function AdminShell({
   }
 
   const { me } = gate;
+  // A Back or Forward to a screen this person can't open (or one that isn't built) shows the
+  // Overview, and the sidebar marks Overview as the current row.
+  const shownSection: AdminSectionId = canOpen(me, activeSection) ? activeSection : "dashboard";
 
   return (
     <AdminLayout
       me={me}
-      activeSection={activeSection}
+      activeSection={shownSection}
       onSelectSection={handleSelectSection}
       onSignOut={onSignOut}
     >
-      {activeSection === "staff" && me.permitted_sections.includes("staff") ? (
+      {shownSection === "dashboard" ? (
+        <SectionOverviewView me={me} api={api} onNavigate={handleSelectSection} />
+      ) : activeSection === "staff" ? (
         <StaffManagementView api={api} currentStaffUserId={me.staff_user.id} />
       ) : activeSection === "roles" && me.permitted_sections.includes("roles") ? (
         <RolesView api={api} activeOwnerCount={me.active_owner_count} />
@@ -313,7 +330,7 @@ export function AdminShell({
       ) : activeSection === "applications" && me.permitted_sections.includes("applications") ? (
         <CareersView api={api} me={me} initialTab="applications" resetNonce={sectionSelectTick} />
       ) : (
-        <SectionOverviewView me={me} section={activeSection} onNavigate={handleSelectSection} />
+        <SectionOverviewView me={me} api={api} onNavigate={handleSelectSection} />
       )}
     </AdminLayout>
   );

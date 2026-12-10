@@ -10,6 +10,9 @@ import type {
   AdminMediaAsset,
   AdminMeResponse,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
+import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 interface LeadershipViewProps {
   api: AdminApiClient;
@@ -201,9 +204,9 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
       className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-neutral-50/80 p-5"
     >
       <div className="flex items-center justify-between gap-4 border-b border-neutral-200 pb-3">
-        <h3 className="text-base font-bold text-neutral-950">
+        <h2 className="text-base font-bold text-neutral-950">
           {editingId === "new" ? "Add a leader" : "Edit leader"}
-        </h3>
+        </h2>
         <IconButton
           label="Close leadership form"
           icon={<X className="h-4 w-4" aria-hidden="true" />}
@@ -252,15 +255,15 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             <option value="">No photo (name and title only)</option>
             {photoMissingFromList ? (
               <option value={String(photoMissingFromList.id)}>
-                {photoMissingFromList.alt_text} (currently attached
+                {optionLabel(photoMissingFromList.alt_text, 30)} (currently attached
                 {photoMissingFromList.open_page_safe ? "" : ", hidden: no longer open-safe"})
               </option>
             ) : null}
-            {media.map((asset) => (
-              <option key={asset.id} value={String(asset.id)}>
-                {asset.alt_text} ({asset.object_key})
-              </option>
-            ))}
+            <OptionList
+              items={media}
+              getId={(asset) => asset.id}
+              getText={(asset) => asset.alt_text}
+            />
           </select>
         </label>
         {mediaError ? (
@@ -318,25 +321,22 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
 
   return (
     <section className="space-y-6" data-testid="leadership-view">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-2xl font-bold text-neutral-950">Leadership today</h2>
-          <p className="max-w-2xl text-sm text-neutral-600">
-            The ruled row after the founder story on the homepage. Use titles as published, and get
-            Ambros's okay on every name and photo before production.
-          </p>
-        </div>
-        {canManage && (
-          <Button
-            variant="primary"
-            onClick={openCreate}
-            disabled={saving}
-            icon={<Plus className="h-4 w-4" aria-hidden="true" />}
-          >
-            Add a leader
-          </Button>
-        )}
-      </header>
+      <ScreenHeader
+        section="leadership"
+        note="Use titles as published, and get Ambros's okay on every name and photo before going live."
+        actions={
+          canManage ? (
+            <Button
+              variant="primary"
+              onClick={openCreate}
+              disabled={saving}
+              icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+            >
+              Add a leader
+            </Button>
+          ) : undefined
+        }
+      />
 
       {/* Reserved height so the list never shifts when a message appears (UI-07). */}
       <div className="min-h-10" aria-live="polite">

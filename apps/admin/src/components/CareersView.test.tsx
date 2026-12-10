@@ -325,7 +325,7 @@ describe("CareersView tabs follow each careers permission separately", () => {
     });
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByTestId("branch-manager-careers-scope")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Job Postings" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Jobs" })).toBeNull();
     expect(api.listJobPostings).not.toHaveBeenCalled();
     expect(api.listJobApplications).not.toHaveBeenCalled();
   });
@@ -344,13 +344,11 @@ describe("CareersView tabs follow each careers permission separately", () => {
       expect(api.listJobPostings).toHaveBeenCalled();
     });
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual(["Job Postings", "Applicant Inbox"]);
-    expect(screen.getByRole("tab", { name: "Job Postings" }).getAttribute("aria-selected")).toBe(
-      "true",
-    );
+    expect(tabs).toEqual(["Jobs", "Applications"]);
+    expect(screen.getByRole("tab", { name: "Jobs" }).getAttribute("aria-selected")).toBe("true");
     expect(api.listApplicationFormTemplates).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Applicant Inbox" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Applications" }));
     await waitFor(() => {
       expect(api.listJobApplications).toHaveBeenCalled();
     });
@@ -495,7 +493,7 @@ describe("CareersView tabs follow each careers permission separately", () => {
     const branchSelect = screen.getByLabelText("Island company") as HTMLSelectElement;
     expect(Array.from(branchSelect.options).map((o) => o.textContent)).toEqual(["Saipan Branch"]);
 
-    fireEvent.click(screen.getByRole("tab", { name: "Applicant Inbox" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Applications" }));
     fireEvent.click(await screen.findByRole("button", { name: /Review Application/ }));
     expect((screen.getByTestId("app-review-fields-501") as HTMLFieldSetElement).disabled).toBe(
       true,
