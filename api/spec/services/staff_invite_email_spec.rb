@@ -72,6 +72,59 @@ RSpec.describe StaffInviteEmail do
     expect(html).not_to include("<b>")
   end
 
+  it "escapes & and quotes in the link, in both the button and the written-out link" do
+    tricky = 'https://accounts.example.test/sign-up?a=1&b="x"'
+    html = described_class.build_envelope(staff_user: invitee, inviter: inviter, url: tricky, env: live_env)[:html]
+
+    expect(html.scan('href="https://accounts.example.test/sign-up?a=1&amp;b=&quot;x&quot;"').size).to eq(2)
+    expect(html).not_to include('b="x"')
+  end
+
+  it "escapes HTML in branch and store names that reach the access summary" do
+    branch = Branch.create!(slug: "invite-tricky", name: "<i>North</i> & Co", territory_code: "GU", timezone: "Pacific/Guam")
+    store = PickupStore.create!(slug: "invite-tricky-store", name: "<b>Store</b>", village: "Tamuning")
+    person = staff_with_roles!([ "hr", { branch: branch } ], [ "pickup-staff", { store: store } ], bound: false)
+    html = envelope(staff_user: person)[:html]
+
+    expect(html).to include("&lt;i&gt;North&lt;/i&gt; &amp; Co only", "&lt;b&gt;Store&lt;/b&gt; only")
+    expect(html).not_to include("<i>North", "<b>Store")
+  end
+
+  it "puts the [Test site] prefix in the HTML title too" do
+    expect(envelope[:html]).to include("<title>You&#39;re invited to the Ambros staff site</title>")
+    preview = envelope(env: { "PLATFORM_MODE" => "preview", "EMAIL_DELIVERY_MODE" => "sandbox" })
+    expect(preview[:html]).to include("<title>[Test site] You&#39;re invited to the Ambros staff site</title>")
+  end
+
+  it "keeps the button's height on the cell (for Outlook) and opens links without an opener or referrer" do
+    html = envelope[:html]
+    expect(html).to match(/<td align="center" bgcolor="#B71D20" style="padding:14px 28px;/)
+    expect(html.scan('rel="noopener noreferrer"').size).to eq(2)
+  end
+
+  describe ".valid_url?" do
+    it "accepts a plain https link to a real host" do
+      expect(described_class.valid_url?("https://accounts.example.test/sign-up?__clerk_ticket=abc")).to be(true)
+    end
+
+    {
+      "plain http" => "http://accounts.example.test/sign-up?__clerk_ticket=abc",
+      "no host" => "https:///sign-up",
+      "userinfo" => "https://evil@accounts.example.test/x",
+      "javascript:" => "javascript:alert(1)",
+      "a space" => "https://accounts.example.test/sign up",
+      "a newline" => "https://accounts.example.test/x\nBcc: other",
+      "a control character" => "https://accounts.example.test/x\u0000",
+      "relative" => "/sign-up",
+      "blank" => "",
+      "nil" => nil
+    }.each do |label, url|
+      it "refuses #{label}" do
+        expect(described_class.valid_url?(url)).to be(false)
+      end
+    end
+  end
+
   it "falls back to the configured length when Clerk sends no expiry" do
     expect(envelope(at: nil)[:text]).to include("This link works for #{ClerkInvitationClient::EXPIRES_IN_DAYS} days.")
   end
@@ -91,13 +144,15 @@ RSpec.describe StaffInviteEmail do
       expect(sent.keys).to contain_exactly(:from, :to, :subject, :text, :html)
     end
 
-    it "refuses to send without a usable link" do
+    it "refuses to send without a usable link, before building the email" do
       expect(ResendEmailClient).not_to receive(:post)
-      result = described_class.deliver(staff_user: invitee, inviter: inviter, url: nil, env: env)
+      expect(described_class).not_to receive(:build_envelope)
+      result = described_class.deliver(staff_user: invitee, inviter: inviter, url: "http://accounts.example.test/x", env: env)
       expect(result.status).to eq("invalid_url")
     end
 
-    it "reports skipped_unconfigured without RESEND_API_KEY" do
+    it "reports skipped_unconfigured without RESEND_API_KEY, before building the email" do
+      expect(described_class).not_to receive(:build_envelope)
       result = described_class.deliver(staff_user: invitee, inviter: inviter, url: url, env: live_env)
       expect(result).to have_attributes(delivered: false, status: "skipped_unconfigured")
     end

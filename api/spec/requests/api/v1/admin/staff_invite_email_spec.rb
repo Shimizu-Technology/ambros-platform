@@ -10,6 +10,9 @@ RSpec.describe "Admin staff invite email", type: :request do
   let(:clerk_requests) { [] }
   let(:resend_requests) { [] }
   let(:resend_status) { "200" }
+  let(:resend_key) { "synthetic-resend-placeholder" }
+  # The revoke call's outcome: an HTTP code, or an exception class to raise.
+  let(:revoke_outcome) { "200" }
   let(:mode_env) { { "PLATFORM_MODE" => "production", "EMAIL_DELIVERY_MODE" => "live" } }
 
   def http_response(code, body)
@@ -34,12 +37,14 @@ RSpec.describe "Admin staff invite email", type: :request do
   before do
     configure_test_clerk_jwks!
     allow(ENV).to receive(:[]).with("CLERK_SECRET_KEY").and_return("synthetic-clerk-secret-placeholder")
-    allow(ENV).to receive(:[]).with("RESEND_API_KEY").and_return("synthetic-resend-placeholder")
+    allow(ENV).to receive(:[]).with("RESEND_API_KEY").and_return(resend_key)
     mode_env.each { |key, value| allow(ENV).to receive(:[]).with(key).and_return(value) }
 
     clerk = http_double(clerk_requests) do |req|
       if req.path.end_with?("/revoke")
-        http_response("200", { id: "inv_synthetic", status: "revoked" })
+        raise revoke_outcome, "synthetic" if revoke_outcome.is_a?(Class)
+
+        http_response(revoke_outcome, { id: "inv_synthetic", status: "revoked" })
       else
         http_response("200", { id: "inv_synthetic_#{clerk_requests.size}", status: "pending", url: invite_url, expires_at: expires_at_ms })
       end
@@ -103,6 +108,21 @@ RSpec.describe "Admin staff invite email", type: :request do
       expect(response).to have_http_status(:created)
     end
 
+    [ [ "HTTP 500", "500" ], [ "a network error", Errno::EHOSTUNREACH ], [ "a broken pipe", Errno::EPIPE ] ].each do |label, outcome|
+      context "and the revoke fails with #{label}" do
+        let(:revoke_outcome) { outcome }
+
+        it "still removes the new person and answers 502, so a retry is not blocked" do
+          expect { invite! }.not_to change(StaffUser, :count)
+
+          expect(response).to have_http_status(:bad_gateway)
+          expect(response.parsed_body["code"]).to eq("clerk_invitation_failed")
+          expect(clerk_requests.last[:path]).to end_with("/revoke")
+          expect(AuditLog.where(action: "staff.invite_failed").last.metadata_json).to eq("resend" => false, "staff_record_removed" => true)
+        end
+      end
+    end
+
     it "keeps a resend's person, revokes the new link and answers 502" do
       pending_person = staff_with_roles!("read-only", bound: false)
       post "/api/v1/admin/staff_users/#{pending_person.id}/resend_invite", headers: owner_headers
@@ -111,6 +131,44 @@ RSpec.describe "Admin staff invite email", type: :request do
       expect(StaffUser.exists?(pending_person.id)).to be(true)
       expect(clerk_requests.last[:path]).to end_with("/revoke")
       expect(pending_person.reload.invited_at).to be_nil
+    end
+  end
+
+  [ [ "no url", nil ], [ "a plain http url", "http://accounts.example.test/sign-up?__clerk_ticket=synthetic-ticket" ],
+    [ "a url with userinfo", "https://evil@accounts.example.test/sign-up" ] ].each do |label, bad_url|
+    context "when Clerk returns #{label}" do
+      let(:invite_url) { bad_url }
+
+      it "sends nothing, revokes the invitation, removes the new person and answers 502" do
+        expect { invite! }.not_to change(StaffUser, :count)
+
+        expect(response).to have_http_status(:bad_gateway)
+        expect(resend_requests).to be_empty
+        expect(clerk_requests.map { |r| r[:path] }).to eq([ "/v1/invitations", "/v1/invitations/inv_synthetic_1/revoke" ])
+        expect(AuditLog.where(action: "staff.invite_failed").last.metadata_json).to eq("resend" => false, "staff_record_removed" => true)
+      end
+    end
+  end
+
+  it "cleans up the same way when building or sending the email raises unexpectedly" do
+    allow(StaffInviteEmail).to receive(:deliver).and_raise(NoMethodError, "synthetic")
+
+    expect { invite! }.not_to change(StaffUser, :count)
+    expect(response).to have_http_status(:bad_gateway)
+    expect(clerk_requests.last[:path]).to end_with("/revoke")
+  end
+
+  context "when RESEND_API_KEY is missing where delivery is enforced" do
+    let(:resend_key) { nil }
+
+    before { allow(PlatformMode).to receive(:enforced?).and_return(true) }
+
+    it "never answers 201 without an email: the invitation is revoked and the person removed" do
+      expect { invite! }.not_to change(StaffUser, :count)
+
+      expect(response).to have_http_status(:bad_gateway)
+      expect(resend_requests).to be_empty
+      expect(clerk_requests.last[:path]).to end_with("/revoke")
     end
   end
 

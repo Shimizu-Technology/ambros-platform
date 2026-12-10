@@ -22,7 +22,8 @@ class ClerkInvitationClient
   # Clerk error codes that mean "this email address is malformed".
   INVALID_EMAIL_CODES = %w[form_param_format_invalid form_identifier_invalid form_email_address_invalid].freeze
   NETWORK_ERRORS = [
-    SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET, EOFError,
+    SocketError, Timeout::Error, IOError, EOFError,
+    Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::EHOSTUNREACH, Errno::ENETUNREACH, Errno::EPIPE,
     Net::HTTPBadResponse, OpenSSL::SSL::SSLError
   ].freeze
 
@@ -59,11 +60,13 @@ class ClerkInvitationClient
       response = post_json(
         INVITATIONS_ENDPOINT,
         secret_key,
-        email_address: staff_user.email,
-        redirect_url: redirect_url,
-        ignore_existing: true,
-        notify: false,
-        expires_in_days: EXPIRES_IN_DAYS
+        {
+          email_address: staff_user.email,
+          redirect_url: redirect_url,
+          ignore_existing: true,
+          notify: false,
+          expires_in_days: EXPIRES_IN_DAYS
+        }
       )
       parsed = parse_json(response.body)
 
@@ -87,7 +90,8 @@ class ClerkInvitationClient
     end
 
     # Best effort: used when our own invite email could not be sent, so the unsent link stops
-    # working. Never raises; returns true when Clerk confirmed the revoke.
+    # working. Never raises (it runs inside the invite-failed cleanup path, which must always
+    # complete); returns true only when Clerk confirmed the revoke.
     def revoke!(invitation_id, secret_key: ENV["CLERK_SECRET_KEY"])
       return false if invitation_id.blank? || secret_key.blank?
 
@@ -96,14 +100,15 @@ class ClerkInvitationClient
 
       Rails.logger.warn("[ClerkInvitationClient] Revoke refused for #{invitation_id} (HTTP #{response.code})")
       false
-    rescue *NETWORK_ERRORS => e
-      Rails.logger.warn("[ClerkInvitationClient] Unable to reach Clerk to revoke #{invitation_id}: #{e.class}")
+    rescue StandardError => e
+      Rails.logger.warn("[ClerkInvitationClient] Unable to revoke #{invitation_id}: #{e.class}")
       false
     end
 
     private
 
-    def post_json(url, secret_key, **body)
+    # body nil sends an empty POST (revoke takes no body), so no JSON content type either.
+    def post_json(url, secret_key, body = nil)
       uri = URI.parse(url)
       http = Net::HTTP.new(uri.host, uri.port)
       http.use_ssl = (uri.scheme == "https")
@@ -112,8 +117,10 @@ class ClerkInvitationClient
 
       request = Net::HTTP::Post.new(uri.request_uri)
       request["Authorization"] = "Bearer #{secret_key}"
-      request["Content-Type"] = "application/json"
-      request.body = JSON.generate(body)
+      unless body.nil?
+        request["Content-Type"] = "application/json"
+        request.body = JSON.generate(body)
+      end
       http.request(request)
     end
 
@@ -130,10 +137,12 @@ class ClerkInvitationClient
       ENV["ADMIN_APP_URL"].presence || DEFAULT_ADMIN_APP_URL
     end
 
+    # Always a Hash: an array, string or number from Clerk reads as "no fields".
     def parse_json(body)
       return {} if body.blank?
 
-      JSON.parse(body)
+      parsed = JSON.parse(body)
+      parsed.is_a?(Hash) ? parsed : {}
     rescue JSON::ParserError
       {}
     end
@@ -152,7 +161,7 @@ class ClerkInvitationClient
     end
 
     def extract_error_detail(parsed)
-      first_error = parsed["errors"]&.first
+      first_error = Array(parsed["errors"]).first
       message = first_error.is_a?(Hash) ? (first_error["message"] || first_error["code"]) : nil
       message.present? ? ": #{message}" : ""
     end

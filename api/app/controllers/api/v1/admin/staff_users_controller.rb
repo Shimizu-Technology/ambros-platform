@@ -268,15 +268,24 @@ module Api
         def send_invite_email!(staff_user, actor, invitation)
           return unless invitation.dispatched
 
-          result = StaffInviteEmail.deliver(
-            staff_user: staff_user, inviter: actor, url: invitation.url, expires_at: invitation.expires_at
-          )
-          return if result.delivered
-          return if result.status == "skipped_unconfigured" && !PlatformMode.enforced?
+          status =
+            begin
+              result = StaffInviteEmail.deliver(
+                staff_user: staff_user, inviter: actor, url: invitation.url, expires_at: invitation.expires_at
+              )
+              return if result.delivered
+              return if result.status == "skipped_unconfigured" && !PlatformMode.enforced?
+
+              result.status
+            rescue StandardError => e
+              # Anything unexpected while building or sending still ends in the cleanup below,
+              # never as an orphaned person that blocks a retry.
+              "error_#{e.class}"
+            end
 
           revoked = ClerkInvitationClient.revoke!(invitation.invitation_id)
           raise ClerkInvitationClient::DeliveryError,
-                "Invite email not sent (#{result.status}); Clerk invitation revoked=#{revoked}."
+                "Invite email not sent (#{status}); Clerk invitation revoked=#{revoked}."
         end
 
         # This attempt's view of the person it created: if another Owner changed them (after the

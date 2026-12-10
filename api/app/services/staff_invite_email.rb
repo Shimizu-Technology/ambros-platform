@@ -1,3 +1,6 @@
+require "erb"
+require "uri"
+
 # The staff invitation email, in Ambros branding, sent through Resend. Clerk still owns the
 # invitation and the sign-up: ClerkInvitationClient creates it with notify: false and hands back
 # the sign-up url, and this email carries that url to the invitee.
@@ -40,18 +43,20 @@ class StaffInviteEmail
   Result = Data.define(:delivered, :status, :to, :subject, :message_id)
 
   class << self
+    # The key and the link are checked before anything is built, so an unusable link never
+    # reaches the email body.
     def deliver(staff_user:, inviter:, url:, expires_at: nil, env: ENV)
-      envelope = build_envelope(staff_user: staff_user, inviter: inviter, url: url, expires_at: expires_at, env: env)
       api_key = env["RESEND_API_KEY"].to_s.strip
       if api_key.empty?
         Rails.logger.info("[StaffInviteEmail] Skipping Resend dispatch (RESEND_API_KEY unset) staff_user_id=#{staff_user.id}")
-        return Result.new(delivered: false, status: "skipped_unconfigured", to: envelope[:to], subject: envelope[:subject], message_id: nil)
+        return unsent("skipped_unconfigured", staff_user)
       end
       unless valid_url?(url)
         Rails.logger.warn("[StaffInviteEmail] Clerk returned no usable invite link staff_user_id=#{staff_user.id}")
-        return Result.new(delivered: false, status: "invalid_url", to: envelope[:to], subject: envelope[:subject], message_id: nil)
+        return unsent("invalid_url", staff_user)
       end
 
+      envelope = build_envelope(staff_user: staff_user, inviter: inviter, url: url, expires_at: expires_at, env: env)
       response = ResendEmailClient.post(envelope: envelope, api_key: api_key)
       unless response.delivered
         Rails.logger.warn("[StaffInviteEmail] Invite email not sent staff_user_id=#{staff_user.id} #{response.status}")
@@ -62,18 +67,27 @@ class StaffInviteEmail
 
     def build_envelope(staff_user:, inviter:, url:, expires_at: nil, env: ENV)
       content = content_for(staff_user: staff_user, inviter: inviter, url: url, expires_at: expires_at)
-      test_site = InquiryNotificationService.preview_sandbox_mode?(env: env)
+      subject = InquiryNotificationService.preview_sandbox_mode?(env: env) ? "#{TEST_SITE_PREFIX}#{SUBJECT}" : SUBJECT
       {
         from: env["STAFF_INVITE_FROM_EMAIL"].to_s.strip.presence || DEFAULT_FROM_EMAIL,
         to: [ staff_user.email ],
-        subject: test_site ? "#{TEST_SITE_PREFIX}#{SUBJECT}" : SUBJECT,
+        subject: subject,
         text: text_body(content),
-        html: html_body(content)
+        html: html_body(content, subject)
       }
     end
 
+    # The link carries a sign-up ticket, so only a plain https URL to a real host will do: no
+    # http (the ticket would cross the network in the clear), no userinfo ("https://x@host"
+    # hides the real host), no whitespace or control characters, no other schemes.
     def valid_url?(url)
-      url.to_s.match?(%r{\Ahttps?://\S+\z})
+      value = url.to_s
+      return false if value.empty? || value.match?(/[\s[:cntrl:]]/)
+
+      uri = URI.parse(value)
+      uri.is_a?(URI::HTTPS) && uri.host.present? && uri.userinfo.nil?
+    rescue URI::InvalidURIError
+      false
     end
 
     # "Kim Santos invited you…", or a neutral subject when the inviter has no name on file.
@@ -109,6 +123,10 @@ class StaffInviteEmail
     end
 
     private
+
+    def unsent(status, staff_user)
+      Result.new(delivered: false, status: status, to: [ staff_user.email ], subject: SUBJECT, message_id: nil)
+    end
 
     def area_of(permission_key)
       StaffPermissionCatalog.fetch(permission_key).area
@@ -165,7 +183,7 @@ class StaffInviteEmail
       ERB::Util.html_escape(value.to_s)
     end
 
-    def html_body(c)
+    def html_body(c, subject)
       <<~HTML
         <!doctype html>
         <html lang="en">
@@ -174,7 +192,7 @@ class StaffInviteEmail
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="color-scheme" content="light dark">
         <meta name="supported-color-schemes" content="light dark">
-        <title>#{h(SUBJECT)}</title>
+        <title>#{h(subject)}</title>
         <style>
           @media (prefers-color-scheme: dark) {
             .bg { background-color: #141210 !important; }
@@ -214,8 +232,8 @@ class StaffInviteEmail
                   <td class="pad" style="padding:0 40px;">
                     <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                       <tr>
-                        <td align="center" bgcolor="#{CRIMSON_INK}" style="border-radius:6px; background-color:#{CRIMSON_INK};">
-                          <a href="#{h(c[:url])}" target="_blank" style="display:inline-block; padding:14px 28px; font-family:#{SANS}; font-size:17px; line-height:22px; font-weight:700; color:#FFFFFF; text-decoration:none; border-radius:6px;">Accept invitation</a>
+                        <td align="center" bgcolor="#{CRIMSON_INK}" style="padding:14px 28px; border-radius:6px; background-color:#{CRIMSON_INK};">
+                          <a href="#{h(c[:url])}" target="_blank" rel="noopener noreferrer" style="display:inline-block; font-family:#{SANS}; font-size:17px; line-height:22px; font-weight:700; color:#FFFFFF; text-decoration:none;">Accept invitation</a>
                         </td>
                       </tr>
                     </table>
@@ -225,7 +243,7 @@ class StaffInviteEmail
                   <td class="pad ink" style="padding:20px 40px 0 40px; font-family:#{SANS}; font-size:15px; line-height:22px; color:#{INK};">
                     <p style="margin:0 0 16px 0;">#{h(c[:expiry])}</p>
                     <p class="muted" style="margin:0 0 4px 0; font-size:14px; line-height:20px; color:#{INK_2};">#{h(c[:fallback])}</p>
-                    <p style="margin:0 0 28px 0; font-size:14px; line-height:20px; word-break:break-all;"><a class="link" href="#{h(c[:url])}" target="_blank" style="color:#{CRIMSON_INK}; text-decoration:underline;">#{h(c[:url])}</a></p>
+                    <p style="margin:0 0 28px 0; font-size:14px; line-height:20px; word-break:break-all;"><a class="link" href="#{h(c[:url])}" target="_blank" rel="noopener noreferrer" style="color:#{CRIMSON_INK}; text-decoration:underline;">#{h(c[:url])}</a></p>
                   </td>
                 </tr>
                 <tr>
