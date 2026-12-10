@@ -27,14 +27,13 @@ module Api
           render json: { error: error, code: code, message: message, **extra }, status: status
         end
 
-        # Errors flagged `plain: true` are already whole sentences; every other error keeps Rails's
-        # "Field message" form.
+        # Whole sentences only (MediaAsset#plain_error_messages), never Rails's "Field message" form.
         def render_media_validation_error(record)
-          sentences = record.errors.map { |error| error.options[:plain] ? error.message : error.full_message }
+          sentences = record.respond_to?(:plain_error_messages) ? record.plain_error_messages : [ "This photo couldn't be saved. Try again." ]
           render json: {
             error: "validation_failed",
             code: "validation_failed",
-            message: sentences.uniq.join(" "),
+            message: sentences.join(" "),
             details: record.errors.messages
           }, status: :unprocessable_content
         end

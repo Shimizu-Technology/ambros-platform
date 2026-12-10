@@ -158,6 +158,9 @@ class SiteSetting < ApplicationRecord
       errors.add(attribute_name, "must reference an existing media asset")
       return
     end
+    if !media_asset.ready? && (new_record? || will_save_change_to_attribute?("#{attribute_name}_id"))
+      errors.add(attribute_name, MediaAsset::NOT_READY_MESSAGE)
+    end
 
     unless MediaAsset::OPEN_CORPORATE_HERO_SCOPES.include?(media_asset.usage_scope)
       errors.add(attribute_name, "must use open_corporate or archival_corporate usage_scope on an open corporate hero slot")

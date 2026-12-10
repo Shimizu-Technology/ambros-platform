@@ -13,10 +13,13 @@ module Api
       class MediaUploadsController < BaseController
         include MediaAccess
 
-        before_action :set_upload, only: %i[show finalize]
+        before_action :set_upload, only: %i[show]
+        before_action :set_own_upload, only: %i[finalize]
 
         def create
           return unless authorize_upload!
+          # Fail before anyone uploads a file the job could never publish.
+          return render_storage_unavailable unless PublicMediaStorage.configured?
 
           upload = MediaUpload.build_for(
             staff_user: current_staff_user, purpose: "create",
@@ -50,11 +53,8 @@ module Api
         end
 
         def finalize
-          unless @upload.finalizable?
-            message = @upload.expired? && @upload.status == "pending" ? "This upload took too long and expired. Upload the photo again." : "This upload was already finished."
-            return render_plain_error(:unprocessable_content, "upload_not_pending", message)
-          end
           return unless authorize_upload!
+          return render_not_pending unless @upload.finalizable?
 
           stored = PrivateDocumentStorage.head_object(key: @upload.incoming_object_key)
           return render_plain_error(:unprocessable_content, "upload_missing", MediaProcessingJob::MISSING_FILE) if stored.nil?
@@ -62,30 +62,27 @@ module Api
             return render_plain_error(:unprocessable_content, "upload_too_large", MediaImageProcessor::MESSAGES.fetch("too_large_file"))
           end
 
-          finalize_create
+          asset = MediaUploadFinalizer.create!(upload: @upload, staff_user: current_staff_user,
+                                               attributes: classification_params, request_id: request.request_id)
+          render_accepted(asset)
+        rescue MediaUploadFinalizer::NotPending
+          render_not_pending
+        rescue ActiveRecord::RecordInvalid => e
+          render_media_validation_error(e.record)
         rescue PrivateDocumentStorage::Error
           render_storage_unavailable
         end
 
         private
 
-        def finalize_create
-          asset = MediaAsset.new(classification_params.merge(
-            status: "processing", kind: "image", object_key: "processing/#{@upload.public_id}",
-            original_filename: @upload.original_filename, content_type: @upload.declared_content_type,
-            byte_size: @upload.declared_byte_size, uploaded_by_staff_user: current_staff_user
-          ))
-          return render_media_validation_error(asset) unless asset.valid?
-
-          ActiveRecord::Base.transaction do
-            asset.save!
-            @upload.update!(status: "processing", media_asset: asset, consumed_at: Time.current)
-            AuditLog.record!(actor: current_staff_user, action: "media_asset.uploaded", target_type: "MediaAsset",
-                             target_id: asset.id, metadata: classification_metadata(asset),
-                             request_id: request.request_id)
-          end
-          MediaProcessingJob.perform_later(@upload.id)
-          render_accepted(asset)
+        def render_not_pending
+          message =
+            if @upload.reload.status == "pending" && @upload.expired?
+              "This upload took too long and expired. Upload the photo again."
+            else
+              "This upload was already finished."
+            end
+          render_plain_error(:unprocessable_content, "upload_not_pending", message)
         end
 
         def render_accepted(asset)
@@ -99,17 +96,31 @@ module Api
           false
         end
 
+        # The status poll: the uploader, or anyone who can see the media library.
         def set_upload
           @upload = MediaUpload.includes(:media_asset).find_by(public_id: params[:id].to_s)
           visible = @upload && (@upload.staff_user_id == current_staff_user.id || current_ability.can?("media.assets", :view))
-          render_plain_error(:not_found, "media_upload_not_found", "That upload doesn't exist.") unless visible
+          render_upload_not_found unless visible
+        end
+
+        # Finalizing is the uploader's alone: another manager can't attach answers to someone
+        # else's file.
+        def set_own_upload
+          @upload = MediaUpload.includes(:media_asset).find_by(public_id: params[:id].to_s)
+          render_upload_not_found unless @upload && @upload.staff_user_id == current_staff_user.id
+        end
+
+        def render_upload_not_found
+          render_plain_error(:not_found, "media_upload_not_found", "That upload doesn't exist.")
         end
 
         def render_upload_invalid(upload)
+          size = upload.declared_byte_size
           message =
             if upload.errors.include?(:declared_content_type) then "Upload a JPG, PNG, WebP or HEIC photo."
+            elsif size.nil? || size < MediaUpload::MIN_BYTE_SIZE then "This file is empty. Choose the photo again."
             elsif upload.errors.include?(:declared_byte_size) then "Photos can be up to 25 MB."
-            else "Something about this upload isn't right: #{upload.errors.full_messages.to_sentence}."
+            else "Something about this upload isn't right. Choose the photo again."
             end
           render_plain_error(:unprocessable_content, "invalid_upload", message)
         end

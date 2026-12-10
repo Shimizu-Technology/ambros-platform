@@ -29,6 +29,9 @@ ENV RAILS_ENV="production" \
     BUNDLE_WITHOUT="development:test" \
     LD_PRELOAD="/usr/local/lib/libjemalloc.so"
 
+# One libvips worker thread: photo processing shares a 512 MB Starter instance with Puma.
+ENV VIPS_CONCURRENCY="1"
+
 # Throw-away build stage to reduce size of final image
 FROM base AS build
 

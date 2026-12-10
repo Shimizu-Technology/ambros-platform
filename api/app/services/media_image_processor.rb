@@ -9,13 +9,18 @@ require "vips"
 #   1. byte size within MediaUpload::MAX_BYTE_SIZE;
 #   2. magic bytes say JPEG, PNG, WebP or HEIC/HEIF, and match the declared type;
 #   3. no second format hiding in the file (a polyglot: PDF, ZIP, HTML, SVG or script markers);
-#   4. libvips reads the header only, with untrusted loaders blocked; the loader must match the
-#      sniffed type and the dimensions must stay under the pixel cap (decompression bombs stop here);
-#   5. decode, auto-rotate, cap the long side, write thumb/medium/large WebP with no metadata.
+#   4. libvips reads the header only, through the sniffed type's own loader. Every other loader
+#      (GIF, TIFF, PDF, SVG, ...) is blocked process-wide, so nothing else can be reached. The
+#      dimensions must stay under the pixel cap (decompression bombs stop here);
+#   5. decode once (shrink-on-load) to the large size, auto-rotate, then shrink medium and thumb
+#      from those pixels and write WebP with no metadata.
+#
+# Memory: Render's Starter instance has 512 MB, so libvips runs with one worker thread and a small
+# operation cache (also VIPS_CONCURRENCY=1 in the Dockerfile).
 #
 # Metadata removal doesn't trust one libvips switch: the pixels are copied into a fresh image that
-# carries no fields at all, and any EXIF or XMP chunk is then cut out of the WebP container. Debian
-# bookworm's libvips 8.14 ignores `strip` on WebP and writes an EXIF block anyway.
+# carries no fields at all, and any EXIF, XMP or ICC chunk is then cut out of the WebP container.
+# Debian bookworm's libvips 8.14 ignores `strip` on WebP and writes an EXIF block anyway.
 class MediaImageProcessor
   class Refused < StandardError
     attr_reader :code
@@ -34,17 +39,22 @@ class MediaImageProcessor
   # Long side of each WebP size. large is also the cap for the stored photo.
   SIZES = { "thumb" => 480, "medium" => 1200, "large" => 2400 }.freeze
   WEBP_QUALITY = 80
-  METADATA_CHUNKS = [ "EXIF".b, "XMP ".b ].freeze
+  METADATA_CHUNKS = [ "EXIF".b, "XMP ".b, "ICCP".b ].freeze
+  VP8X_ICC_FLAG = 0x20
   VP8X_EXIF_FLAG = 0x08
   VP8X_XMP_FLAG = 0x04
 
-  # sniffed type => [declared types it may arrive as, libvips loader prefix]
+  # sniffed type => [declared types it may arrive as, the libvips buffer loader that reads it]
   TYPES = {
-    "image/jpeg" => [ %w[image/jpeg], "jpegload" ],
-    "image/png" => [ %w[image/png], "pngload" ],
-    "image/webp" => [ %w[image/webp], "webpload" ],
-    "image/heif" => [ %w[image/heic image/heif], "heifload" ]
+    "image/jpeg" => [ %w[image/jpeg], :jpegload_buffer ],
+    "image/png" => [ %w[image/png], :pngload_buffer ],
+    "image/webp" => [ %w[image/webp], :webpload_buffer ],
+    "image/heif" => [ %w[image/heic image/heif], :heifload_buffer ]
   }.freeze
+  # The only libvips loader classes left open (their buffer and source loaders included).
+  ALLOWED_LOADERS = %w[VipsForeignLoadJpeg VipsForeignLoadPng VipsForeignLoadWebp VipsForeignLoadHeif].freeze
+  VIPS_CACHE_MAX_OPERATIONS = 10
+  VIPS_CACHE_MAX_BYTES = 16 * 1024 * 1024
   HEIF_BRANDS = %w[heic heix heim heis hevc hevx mif1 msf1 avif].freeze
 
   # Markers of another format inside an image. Scanned at the start and end of the file, where a
@@ -70,7 +80,21 @@ class MediaImageProcessor
     new(bytes, declared_content_type).call
   end
 
-  # Removes EXIF and XMP chunks from a WebP (RIFF) file and clears their flags in the VP8X header.
+  # Blocks every libvips loader except JPEG, PNG, WebP and HEIF, and caps libvips threads and cache.
+  # Idempotent; runs before each file is processed.
+  def self.configure_vips!
+    return if @vips_configured
+
+    Vips.block("VipsForeignLoad", true)
+    ALLOWED_LOADERS.each { |loader| Vips.block(loader, false) }
+    Vips.concurrency_set(1)
+    Vips.cache_set_max(VIPS_CACHE_MAX_OPERATIONS)
+    Vips.cache_set_max_mem(VIPS_CACHE_MAX_BYTES)
+    @vips_configured = true
+  end
+
+  # Removes EXIF, XMP and ICC chunks from a WebP (RIFF) file and clears their flags in the VP8X
+  # header (an ICC profile can carry a name or a device serial).
   def self.strip_webp_metadata(bytes)
     return bytes unless bytes.byteslice(0, 4) == "RIFF".b && bytes.byteslice(8, 4) == "WEBP".b
 
@@ -80,7 +104,7 @@ class MediaImageProcessor
       fourcc = bytes.byteslice(position, 4)
       size = bytes.byteslice(position + 4, 4).unpack1("V")
       chunk = bytes.byteslice(position, 8 + size + (size & 1)).dup
-      chunk.setbyte(8, chunk.getbyte(8) & ~(VP8X_EXIF_FLAG | VP8X_XMP_FLAG)) if fourcc == "VP8X".b
+      chunk.setbyte(8, chunk.getbyte(8) & ~(VP8X_ICC_FLAG | VP8X_EXIF_FLAG | VP8X_XMP_FLAG)) if fourcc == "VP8X".b
       body << chunk unless METADATA_CHUNKS.include?(fourcc)
       position += 8 + size + (size & 1)
     end
@@ -100,16 +124,16 @@ class MediaImageProcessor
     self.class.refuse!("too_large_file") if @bytes.bytesize > MediaUpload::MAX_BYTE_SIZE
     sniffed = sniff_type
     self.class.refuse!("not_a_photo") if sniffed.nil?
-    declared_types, loader_prefix = TYPES.fetch(sniffed)
+    declared_types, loader = TYPES.fetch(sniffed)
     self.class.refuse!("type_mismatch") unless declared_types.include?(@declared)
     self.class.refuse!("hidden_content") if polyglot?
 
-    Vips.block_untrusted(true) if Vips.respond_to?(:block_untrusted)
-    header = read_header(loader_prefix)
+    self.class.configure_vips!
+    header = read_header(loader)
     self.class.refuse!("too_many_pixels") if header.width > MAX_SIDE || header.height > MAX_SIDE ||
                                              header.width.to_i * header.height.to_i > MAX_PIXELS
 
-    variants = SIZES.map { |name, long_side| render_variant(name, long_side) }
+    variants = render_variants
     large = variants.last
     Result.new(content_type: sniffed, width: large.width, height: large.height, byte_size: @bytes.bytesize,
                variants: variants)
@@ -138,26 +162,30 @@ class MediaImageProcessor
     tail.include?(ZIP_END_OF_DIRECTORY) && @bytes.include?(ZIP_LOCAL_HEADER)
   end
 
-  # Header only: libvips opens images lazily, so width and height are known before any pixel is
-  # decoded.
-  def read_header(loader_prefix)
-    image = Vips::Image.new_from_buffer(@bytes, "", access: :sequential, fail_on: :error)
-    self.class.refuse!("type_mismatch") unless image.get("vips-loader").to_s.start_with?(loader_prefix)
-    image
+  # Header only, through the sniffed type's own loader: libvips opens images lazily, so width and
+  # height are known before any pixel is decoded.
+  def read_header(loader)
+    Vips::Image.public_send(loader, @bytes, access: :sequential, fail_on: :error)
   rescue Vips::Error
     self.class.refuse!("unreadable")
   end
 
-  def render_variant(name, long_side)
-    image = Vips::Image.thumbnail_buffer(@bytes, long_side, height: long_side, size: :down,
-                                                            option_string: "fail_on=error")
+  # Decodes once: the large size comes straight from the file (shrink-on-load, auto-rotated), and
+  # medium and thumb are shrunk from those pixels.
+  def render_variants
+    large_side = SIZES.fetch("large")
+    image = Vips::Image.thumbnail_buffer(@bytes, large_side, height: large_side, size: :down,
+                                                             option_string: "fail_on=error")
     image = image.colourspace(:srgb) unless %i[srgb b_w].include?(image.interpretation)
     image = image.extract_band(0, n: 4) if image.bands > 4
     # Same pixels in a new image with no metadata fields (EXIF, GPS, XMP, ICC, orientation).
     pixels = Vips::Image.new_from_memory(image.write_to_memory, image.width, image.height, image.bands, image.format)
                         .copy(interpretation: image.bands >= 3 ? :srgb : :b_w)
-    webp = self.class.strip_webp_metadata(pixels.webpsave_buffer(Q: WEBP_QUALITY, **strip_options))
-    Variant.new(name: name, bytes: webp, width: image.width, height: image.height)
+    SIZES.map do |name, long_side|
+      sized = long_side >= large_side ? pixels : pixels.thumbnail_image(long_side, height: long_side, size: :down)
+      webp = self.class.strip_webp_metadata(sized.webpsave_buffer(Q: WEBP_QUALITY, **strip_options))
+      Variant.new(name: name, bytes: webp, width: sized.width, height: sized.height)
+    end
   rescue Vips::Error
     self.class.refuse!("unreadable")
   end

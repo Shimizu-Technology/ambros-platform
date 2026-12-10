@@ -1,5 +1,5 @@
 require "aws-sdk-s3"
-require "cgi"
+require "uri"
 
 # The public media bucket (slice M1): processed WebP sizes only, served through CloudFront at
 # MEDIA_CDN_BASE_URL. Originals never land here; they stay in the private bucket's incoming/
@@ -39,7 +39,7 @@ class PublicMediaStorage
     end
 
     def move_object(source_key:, destination_key:)
-      encoded = "#{bucket}/#{source_key.split('/').map { |segment| CGI.escape(segment) }.join('/')}"
+      encoded = "#{bucket}/#{source_key.split('/').map { |segment| URI.encode_uri_component(segment) }.join('/')}"
       client.copy_object(bucket: bucket, key: destination_key, copy_source: encoded,
                          metadata_directive: "COPY", server_side_encryption: "AES256")
       client.delete_object(bucket: bucket, key: source_key)
@@ -115,6 +115,11 @@ class PublicMediaStorage
   class << self
     def active_adapter
       adapter || S3Adapter.new
+    end
+
+    # An adapter is set (specs), or the media bucket is named.
+    def configured?(env: ENV)
+      adapter.present? || env["AWS_S3_MEDIA_BUCKET"].to_s.strip.present?
     end
 
     def put_object(key:, body:, content_type:)

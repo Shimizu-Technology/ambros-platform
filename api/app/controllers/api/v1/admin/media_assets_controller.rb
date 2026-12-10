@@ -6,7 +6,8 @@ module Api
         before_action :set_media_asset, only: %i[update]
 
         def index
-          assets = MediaAsset.order(created_at: :desc, id: :desc)
+          # Only finished photos: the existing screens (Brands among them) pick from this list.
+          assets = MediaAsset.ready.order(created_at: :desc, id: :desc)
           assets = assets.open_corporate_eligible if params[:eligible_for].to_s == "open_corporate"
           assets = assets.open_page_safe if %w[mosaic open_page].include?(params[:eligible_for].to_s)
           render json: {
