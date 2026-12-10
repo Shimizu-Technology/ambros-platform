@@ -148,6 +148,9 @@ export function AdminShell({
   // The section on view, for the popstate listener (registered once).
   const activeRef = useRef(activeSection);
   activeRef.current = activeSection;
+  // Whether the shell is asking right now, for handlers that must not replace the question.
+  const askingRef = useRef(false);
+  askingRef.current = pendingLeave !== null;
 
   const showSection = useCallback((nextSection: AdminSectionId) => {
     setActiveSection(nextSection);
@@ -165,6 +168,9 @@ export function AdminShell({
 
   const handleSelectSection = useCallback(
     (nextSection: AdminSectionId) => {
+      // While the shell asks, the answer decides; a sidebar pick (a screen reader can still reach
+      // one behind the dialog) would replace the question.
+      if (askingRef.current) return;
       // Picking the screen already on view replaces nothing, so it never asks.
       if (dirtyKeys.current.size > 0 && nextSection !== activeRef.current)
         setPendingLeave({ kind: "select", section: nextSection });
@@ -262,6 +268,9 @@ export function AdminShell({
       // The same screen (an Activity log filter, the skip link's #admin-main): nothing to ask.
       if (section === activeRef.current) {
         shownUrl.current = window.location.href;
+        // Back then Forward (or two Backs to a revisit) while the shell asks: the address is on
+        // this screen again, so the question about leaving it is moot.
+        setPendingLeave((cur) => (cur?.kind === "pop" ? null : cur));
         return;
       }
       // Unsaved changes: history stays where the browser put it, the screen stays, and the shell

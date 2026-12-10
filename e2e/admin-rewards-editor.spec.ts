@@ -309,6 +309,30 @@ for (const width of [390, 1280]) {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rewards shop");
     });
 
+    test("Back then Forward while it asks closes the question and keeps the edit", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${HARNESS}?section=dashboard`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+      await sidebar(page, "Rewards shop");
+      await editTee(page, "Renamed tee");
+      const dialog = page.getByRole("alertdialog", { name: "Leave without saving?" });
+
+      await page.goBack();
+      await expect(dialog).toBeVisible();
+      await page.goForward();
+      await expect(page).toHaveURL(/section=rewards_shop/);
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rewards shop");
+      await expect(
+        page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true }),
+      ).toHaveValue("Renamed tee");
+      // The guard is still on.
+      await sidebar(page, "Overview");
+      await expect(dialog).toBeVisible();
+    });
+
     test("two quick Backs ask once, and Leave goes where the last one pointed", async ({
       page,
     }) => {
