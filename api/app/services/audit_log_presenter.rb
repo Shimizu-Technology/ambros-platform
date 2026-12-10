@@ -50,6 +50,8 @@ class AuditLogPresenter
     "staff_security.mfa_requirement_changed" => lambda { |e|
       "turned two-step sign-in #{e.meta["require_staff_mfa_after"] ? "on" : "off"} for staff"
     },
+    "notification_recipient.added" => ->(e) { "added someone to #{e.alert_recipient_phrase}" },
+    "notification_recipient.removed" => ->(e) { "removed someone from #{e.alert_recipient_phrase}" },
     "staff_role.created" => lambda { |e|
       copied = e.meta["copied_from_role_slug"].presence
       "created the role #{e.quote(e.role_name)}#{" (a copy of #{e.quote(e.role_name_for_slug(copied))})" if copied}"
@@ -496,6 +498,15 @@ class AuditLogPresenter
 
     def where_phrase
       branch_name || "all islands"
+    end
+
+    # "the new inquiry emails (Sales & New Accounts, Guam)" — never the address, which the log
+    # doesn't store.
+    def alert_recipient_phrase
+      what = meta["alert_kind"] == "new_application" ? "the new job application emails" : "the new inquiry emails"
+      team = meta["team"].present? ? Inquiry::TEAM_LABELS.fetch(meta["team"], "one team") : nil
+      island = branch_name || "every island"
+      "#{what} (#{[ team, island ].compact.join(', ')})"
     end
 
     def announcement_phrase

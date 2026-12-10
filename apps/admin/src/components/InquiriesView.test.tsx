@@ -232,6 +232,27 @@ describe("Admin InquiriesView & Role Gating", () => {
     });
   });
 
+  it("opens the inquiry an alert email links to (?inquiry=<id>), fetching it when it isn't on the page", async () => {
+    window.history.replaceState(null, "", "/?section=inquiries&inquiry=102");
+    const onPage = buildMockApi();
+    render(<InquiriesView api={onPage} />);
+    expect(await screen.findByTestId("inquiry-detail-panel-102")).toBeTruthy();
+    expect(onPage.getInquiry).not.toHaveBeenCalled();
+    expect(new URLSearchParams(window.location.search).get("inquiry")).toBeNull();
+    cleanup();
+
+    const elsewhere: AdminInquiry = {
+      ...SAMPLE_INQUIRIES[0]!,
+      id: 777,
+      public_reference: "INQ-20261201-OLD777",
+    };
+    window.history.replaceState(null, "", "/?section=inquiries&inquiry=777");
+    const offPage = buildMockApi({ getInquiry: vi.fn().mockResolvedValue({ inquiry: elsewhere }) });
+    render(<InquiriesView api={offPage} />);
+    expect(await screen.findByTestId("inquiry-detail-panel-777")).toBeTruthy();
+    expect(offPage.getInquiry).toHaveBeenCalledWith(777);
+  });
+
   it("locks branch filter for branch_manager without double initial fetch, drops stale ?inq_branch=, and hides Inquiries nav for hr_manager", async () => {
     window.history.replaceState(null, "", "/?inq_branch=1");
     const listInquiriesSpy = vi.fn().mockResolvedValue({

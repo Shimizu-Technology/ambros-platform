@@ -14,6 +14,8 @@ import type {
   AuditLogEntry,
   AuditLogQuery,
   AuditLogsResponse,
+  NotificationProblem,
+  NotificationRecipient,
   PermissionCatalog,
   PermissionKey,
   PermissionLevel,
@@ -433,9 +435,122 @@ function readLegal(): AdminLegalSettings {
   return raw ? (JSON.parse(raw) as AdminLegalSettings) : SEED_LEGAL;
 }
 
+// "Who gets emails" (slice N1a): synthetic addresses on example.test, one long one to test wrapping,
+// and two alert emails that didn't go out.
+const RECIPIENT_BRANCHES = [
+  { id: 1, name: "Guam", has_contact_email: true },
+  {
+    id: 2,
+    name: "Saipan (Commonwealth of the Northern Mariana Islands)",
+    has_contact_email: false,
+  },
+];
+const RECIPIENT_TEAMS = [
+  { key: "sales_accounts", label: "Sales & New Accounts" },
+  { key: "events_orders", label: "Events & Bulk Orders" },
+  { key: "marketing_community", label: "Marketing & Community" },
+  { key: "brand_partnerships", label: "Brand Partnerships" },
+  { key: "island_desk", label: "Island Desk" },
+];
+const PERSONAL = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com"];
+
+function createRecipientsMock(testSite: boolean): Partial<AdminApiClient> {
+  let nextId = 10;
+  let recipients: NotificationRecipient[] = [
+    {
+      id: 1,
+      alert_kind: "new_inquiry",
+      team: "sales_accounts",
+      team_label: "Sales & New Accounts",
+      branch_id: 1,
+      branch_name: "Guam",
+      email: "sales-desk@example.test",
+      created_at: "2026-12-09T00:00:00Z",
+    },
+    {
+      id: 2,
+      alert_kind: "new_inquiry",
+      team: null,
+      team_label: null,
+      branch_id: null,
+      branch_name: null,
+      email: "a.very.long.backup.address.for.every.island@operations.example.test",
+      created_at: "2026-12-09T00:00:00Z",
+    },
+  ];
+  const problems: NotificationProblem[] = [
+    {
+      id: 7,
+      alert_kind: "new_application",
+      subject_id: 31,
+      reference: "APP-20261210-ABC123",
+      branch_name: "Saipan (Commonwealth of the Northern Mariana Islands)",
+      problem_code: "no_recipient",
+      problem: "Nobody is set up to get this email. Add someone below.",
+      attempts: 1,
+      created_at: "2026-12-10T01:00:00Z",
+    },
+    {
+      id: 8,
+      alert_kind: "new_inquiry",
+      subject_id: 42,
+      reference: "INQ-20261210-XYZ789",
+      branch_name: "Guam",
+      problem_code: "provider_unavailable",
+      problem: "The email service couldn't be reached, even after several tries.",
+      attempts: 5,
+      created_at: "2026-12-10T02:00:00Z",
+    },
+  ];
+  return {
+    listNotificationRecipients: async () => ({
+      recipients: [...recipients],
+      branches: RECIPIENT_BRANCHES,
+      teams: RECIPIENT_TEAMS,
+      problems,
+      last_delivered_at: { new_inquiry: "2026-12-10T03:00:00Z" },
+      test_site: testSite,
+    }),
+    createNotificationRecipient: async (input) => {
+      const email = input.email.trim().toLowerCase();
+      if (PERSONAL.includes(email.split("@")[1] ?? "")) {
+        throw new AdminApiError({
+          status: 422,
+          error: "validation_failed",
+          code: "validation_failed",
+          message:
+            "Email must be a work address. Personal addresses like Gmail can't get these emails",
+        });
+      }
+      const branch = RECIPIENT_BRANCHES.find((b) => b.id === input.branch_id);
+      const team = RECIPIENT_TEAMS.find((t) => t.key === input.team);
+      const recipient: NotificationRecipient = {
+        id: nextId++,
+        alert_kind: input.alert_kind,
+        team: team?.key ?? null,
+        team_label: team?.label ?? null,
+        branch_id: branch?.id ?? null,
+        branch_name: branch?.name ?? null,
+        email,
+        created_at: "2026-12-10T04:00:00Z",
+      };
+      recipients = [...recipients, recipient];
+      return { recipient };
+    },
+    deleteNotificationRecipient: async (id) => {
+      recipients = recipients.filter((r) => r.id !== id);
+      return {};
+    },
+    sendNotificationTest: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return { sent: true, test_site: testSite };
+    },
+  };
+}
+
 /**
- * In-memory admin API: just enough for the shell, Staff, Roles, Legal pages, Leadership and
- * Activity log.
+ * In-memory admin API: just enough for the shell, Staff, Roles, Legal pages, Leadership,
+ * Activity log and Who gets emails.
  */
 export function createHarnessApi(): AdminApiClient {
   let leaders = [...LEADERS];
@@ -512,6 +627,7 @@ export function createHarnessApi(): AdminApiClient {
             "rewards_shop",
             "rewards_pickup",
             "media",
+            "notifications",
           ],
           permissions: OWNER_PERMISSIONS,
           active_owner_count: 1,
@@ -598,6 +714,17 @@ export function createHarnessApi(): AdminApiClient {
       return { site_settings: next };
     },
     subscribeMfaRequired: () => () => {},
+    ...createRecipientsMock(platformMode === "preview"),
+    // `?alerts=failed`: the Owner's Overview with two alert emails that didn't go out.
+    ...(params.get("alerts") === "failed" && !pickupOnly
+      ? {
+          getOverview: async () => ({
+            counts: { new_inquiries: 3, failed_alerts: 2 },
+            ending_soon_days: 7,
+            low_stock_at: 5,
+          }),
+        }
+      : {}),
     listStaffUsers: async () => staffList(),
     listStaffRoles: async () => ({
       staff_roles: ROLES,

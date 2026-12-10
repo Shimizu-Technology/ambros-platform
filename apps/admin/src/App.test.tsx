@@ -435,6 +435,17 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     updateStaffSecuritySettings: vi
       .fn()
       .mockResolvedValue({ staff_security_settings: defaultStaffList.staff_security }),
+    listNotificationRecipients: vi.fn().mockResolvedValue({
+      recipients: [],
+      branches: [],
+      teams: [],
+      problems: [],
+      last_delivered_at: {},
+      test_site: false,
+    }),
+    createNotificationRecipient: vi.fn(),
+    deleteNotificationRecipient: vi.fn().mockResolvedValue({}),
+    sendNotificationTest: vi.fn().mockResolvedValue({ sent: true, test_site: false }),
     listStaffRoles: vi.fn().mockResolvedValue({
       staff_roles: [],
       catalog: { areas: [], permissions: [] },

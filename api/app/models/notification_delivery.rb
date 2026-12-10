@@ -1,0 +1,100 @@
+# One staff alert email and what happened to it (slice N1a). Written when the alert is queued and
+# updated by StaffAlertJob. Holds no message body and no addresses: the alert kind, the record it
+# is about, the public reference, the island, a status, the attempt count and an error code.
+#
+#   queued     waiting for StaffAlertJob (or between retries)
+#   delivered  the email service accepted it (sandboxed = it went to the test inbox)
+#   failed     it will not be sent; error_code says why, and the Owner's Overview counts it
+class NotificationDelivery < ApplicationRecord
+  STATUSES = %w[queued delivered failed].freeze
+  SUBJECT_TYPES = { "new_inquiry" => "Inquiry", "new_application" => "JobApplication" }.freeze
+  # How far back the Overview and the "Who gets emails" screen look for problems.
+  PROBLEM_WINDOW = 7.days
+  # A queued alert this old was never picked up (the job runner is down): count it as a problem.
+  STUCK_AFTER = 30.minutes
+  PROBLEM_LIST_LIMIT = 20
+
+  # What each error code means, in words an Owner can act on.
+  PROBLEM_WORDS = {
+    "no_recipient" => "Nobody is set up to get this email. Add someone below.",
+    "personal_address_only" =>
+      "The only address found was a personal one (like Gmail), which can't get these emails. Add a work address below.",
+    "email_not_set_up" => "Email sending isn't set up on the server. Ask Shimizu Technology to check it.",
+    "provider_rejected" => "The email service refused this email. Ask Shimizu Technology to check it.",
+    "provider_unavailable" => "The email service couldn't be reached, even after several tries.",
+    "record_gone" => "The inquiry or application was deleted before the email went out.",
+    "unexpected" => "Something went wrong while sending. Ask Shimizu Technology to check it.",
+    "stuck" => "This email has been waiting to send for a while. Ask Shimizu Technology to check it."
+  }.freeze
+
+  belongs_to :branch, optional: true
+
+  validates :alert_kind, inclusion: { in: SUBJECT_TYPES.keys }
+  validates :status, inclusion: { in: STATUSES }
+
+  scope :needing_attention, lambda { |now = Time.current|
+    recent = where(created_at: (now - PROBLEM_WINDOW)..)
+    recent.where(status: "failed").or(recent.where(status: "queued", created_at: ..(now - STUCK_AFTER)))
+  }
+
+  # Records the alert and queues the job. Never raises: the inquiry or application is already
+  # saved, and a queue hiccup must not turn the customer's submission into an error. A row that
+  # never reaches the queue stays "queued" and shows up as stuck on the Overview.
+  def self.queue_for!(alert_kind, record)
+    delivery = create!(
+      alert_kind: alert_kind,
+      subject_type: SUBJECT_TYPES.fetch(alert_kind),
+      subject_id: record.id,
+      reference: record.public_reference,
+      branch_id: record.branch_id
+    )
+    StaffAlertJob.perform_later(delivery.id)
+    delivery
+  rescue StandardError => e
+    Rails.logger.error("[NotificationDelivery] Could not queue #{alert_kind} for #{record.try(:public_reference)}: #{e.class}")
+    delivery
+  end
+
+  def subject_record
+    SUBJECT_TYPES.fetch(alert_kind).constantize.find_by(id: subject_id)
+  end
+
+  def delivered? = status == "delivered"
+
+  def mark_attempt!
+    update!(attempts: attempts + 1, last_attempted_at: Time.current)
+  end
+
+  def mark_delivered!(recipient_count:, sandboxed:, message_id:)
+    update!(status: "delivered", delivered_at: Time.current, recipient_count: recipient_count,
+            sandboxed: sandboxed, provider_message_id: message_id, error_code: nil, last_error: nil)
+  end
+
+  def mark_failed!(error_code, detail = nil)
+    update!(status: "failed", error_code: error_code, last_error: detail.to_s.first(200).presence)
+  end
+
+  # Between retries: still queued, but the screen can show the last error.
+  def note_retry!(error_code, detail = nil)
+    update!(error_code: error_code, last_error: detail.to_s.first(200).presence)
+  end
+
+  def problem_code(now = Time.current)
+    status == "queued" && created_at <= now - STUCK_AFTER ? "stuck" : error_code.presence || "unexpected"
+  end
+
+  def problem_payload(now = Time.current)
+    code = problem_code(now)
+    {
+      id: id,
+      alert_kind: alert_kind,
+      subject_id: subject_id,
+      reference: reference,
+      branch_name: branch&.name,
+      problem_code: code,
+      problem: PROBLEM_WORDS.fetch(code, PROBLEM_WORDS["unexpected"]),
+      attempts: attempts,
+      created_at: created_at.iso8601
+    }
+  end
+end

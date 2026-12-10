@@ -1539,6 +1539,51 @@ ALTER SEQUENCE public.media_assets_id_seq OWNED BY public.media_assets.id;
 
 
 --
+-- Name: notification_deliveries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notification_deliveries (
+    id bigint NOT NULL,
+    alert_kind character varying NOT NULL,
+    subject_type character varying NOT NULL,
+    subject_id bigint NOT NULL,
+    reference character varying,
+    branch_id bigint,
+    status character varying DEFAULT 'queued'::character varying NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    recipient_count integer DEFAULT 0 NOT NULL,
+    sandboxed boolean DEFAULT false NOT NULL,
+    error_code character varying,
+    last_error character varying,
+    provider_message_id character varying,
+    last_attempted_at timestamp(6) without time zone,
+    delivered_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT notification_deliveries_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying])::text[]))),
+    CONSTRAINT notification_deliveries_status_check CHECK (((status)::text = ANY ((ARRAY['queued'::character varying, 'delivered'::character varying, 'failed'::character varying])::text[])))
+);
+
+
+--
+-- Name: notification_recipients; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notification_recipients (
+    id bigint NOT NULL,
+    alert_kind character varying NOT NULL,
+    team character varying,
+    branch_id bigint,
+    email character varying NOT NULL,
+    created_by_staff_user_id bigint,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT notification_recipients_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying])::text[]))),
+    CONSTRAINT notification_recipients_team_check CHECK (((team IS NULL) OR (((alert_kind)::text = 'new_inquiry'::text) AND ((team)::text = ANY ((ARRAY['sales_accounts'::character varying, 'events_orders'::character varying, 'marketing_community'::character varying, 'brand_partnerships'::character varying, 'island_desk'::character varying])::text[])))))
+);
+
+
+--
 -- Name: outbound_clicks; Type: TABLE; Schema: public; Owner: -
 --
 -- Name: media_uploads; Type: TABLE; Schema: public; Owner: -
@@ -1605,6 +1650,30 @@ CREATE TABLE public.outbound_clicks (
 
 
 --
+-- Name: notification_deliveries_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.notification_deliveries_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: notification_recipients_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.notification_recipients_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
 -- Name: outbound_clicks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -1614,6 +1683,20 @@ CREATE SEQUENCE public.outbound_clicks_id_seq
     NO MINVALUE
     NO MAXVALUE
     CACHE 1;
+
+
+--
+-- Name: notification_deliveries_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.notification_deliveries_id_seq OWNED BY public.notification_deliveries.id;
+
+
+--
+-- Name: notification_recipients_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.notification_recipients_id_seq OWNED BY public.notification_recipients.id;
 
 
 --
@@ -2979,6 +3062,20 @@ ALTER TABLE ONLY public.media_assets ALTER COLUMN id SET DEFAULT nextval('public
 
 
 --
+-- Name: notification_deliveries id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_deliveries ALTER COLUMN id SET DEFAULT nextval('public.notification_deliveries_id_seq'::regclass);
+
+
+--
+-- Name: notification_recipients id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_recipients ALTER COLUMN id SET DEFAULT nextval('public.notification_recipients_id_seq'::regclass);
+
+
+--
 -- Name: outbound_clicks id; Type: DEFAULT; Schema: public; Owner: -
 --
 -- Name: media_uploads id; Type: DEFAULT; Schema: public; Owner: -
@@ -3400,6 +3497,22 @@ ALTER TABLE ONLY public.leadership_profiles
 
 ALTER TABLE ONLY public.media_assets
     ADD CONSTRAINT media_assets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: notification_deliveries notification_deliveries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_deliveries
+    ADD CONSTRAINT notification_deliveries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: notification_recipients notification_recipients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_recipients
+    ADD CONSTRAINT notification_recipients_pkey PRIMARY KEY (id);
 
 
 --
@@ -4327,6 +4440,48 @@ CREATE INDEX index_media_assets_on_usage_scope ON public.media_assets USING btre
 
 
 --
+-- Name: index_notification_deliveries_on_branch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_notification_deliveries_on_branch_id ON public.notification_deliveries USING btree (branch_id);
+
+
+--
+-- Name: index_notification_deliveries_on_status_and_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_notification_deliveries_on_status_and_created_at ON public.notification_deliveries USING btree (status, created_at);
+
+
+--
+-- Name: index_notification_deliveries_on_subject_type_and_subject_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_notification_deliveries_on_subject_type_and_subject_id ON public.notification_deliveries USING btree (subject_type, subject_id);
+
+
+--
+-- Name: index_notification_recipients_on_branch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_notification_recipients_on_branch_id ON public.notification_recipients USING btree (branch_id);
+
+
+--
+-- Name: index_notification_recipients_on_created_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_notification_recipients_on_created_by_staff_user_id ON public.notification_recipients USING btree (created_by_staff_user_id);
+
+
+--
+-- Name: index_notification_recipients_unique_route; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_notification_recipients_unique_route ON public.notification_recipients USING btree (alert_kind, team, branch_id, email) NULLS NOT DISTINCT;
+
+
+--
 -- Name: index_pending_uploads_on_consumed_by_job_application_id; Type: INDEX; Schema: public; Owner: -
 --
 -- Name: index_media_uploads_on_incoming_object_key; Type: INDEX; Schema: public; Owner: -
@@ -5209,6 +5364,30 @@ CREATE TRIGGER staff_roles_identity_immutable BEFORE UPDATE ON public.staff_role
 
 
 --
+-- Name: notification_deliveries fk_rails_4093b7c8fb; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_deliveries
+    ADD CONSTRAINT fk_rails_4093b7c8fb FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE SET NULL;
+
+
+--
+-- Name: notification_recipients fk_rails_3b054066a6; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_recipients
+    ADD CONSTRAINT fk_rails_3b054066a6 FOREIGN KEY (created_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: notification_recipients fk_rails_bd78aed71a; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_recipients
+    ADD CONSTRAINT fk_rails_bd78aed71a FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE CASCADE;
+
+
+--
 -- Name: site_settings fk_rails_00c0e9ef66; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5847,6 +6026,7 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211120000'),
 ('20261211061000'),
 ('20261211060000'),
 ('20261211050000'),

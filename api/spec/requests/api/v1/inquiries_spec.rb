@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queue RBAC", type: :request do
+  include ActiveJob::TestHelper
+
   let!(:guam) do
     Branch.find_or_create_by!(slug: "guam-hq") do |b|
       b.name = "Guam Headquarters"
@@ -96,7 +98,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
   describe "POST /api/v1/public/inquiries" do
     it "routes all 5 inquiry doors to their strict code-mapped teams, encrypts PII in Postgres, and reroutes preview alerts to sandbox" do
       sent_envelopes = []
-      InquiryNotificationService.custom_sender = lambda do |envelope|
+      StaffAlertEmail.custom_sender = lambda do |envelope|
         sent_envelopes << envelope
         { delivered: true, id: "re_test_#{sent_envelopes.size}" }
       end
@@ -134,7 +136,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
           details_json: details_for_kind
         }
 
-        post "/api/v1/public/inquiries", params: payload, as: :json
+        perform_enqueued_jobs { post "/api/v1/public/inquiries", params: payload, as: :json }
 
         expect(response).to have_http_status(:created), "Expected 201 for #{kind}, got #{response.status}: #{response.body}"
         body = response.parsed_body
@@ -153,7 +155,8 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
 
       expect(sent_envelopes.size).to eq(5)
       expect(sent_envelopes.map { |e| e[:to] }.uniq).to eq([ [ "admin@shimizu-technology.com" ] ])
-      expect(sent_envelopes.all? { |e| e[:subject].start_with?("[PREVIEW SANDBOX] ") }).to be(true)
+      expect(sent_envelopes.all? { |e| e[:subject].start_with?("[Test site] ") }).to be(true)
+      expect(NotificationDelivery.where(alert_kind: "new_inquiry").pluck(:status, :sandboxed).uniq).to eq([ [ "delivered", true ] ])
 
       # Verify raw SQL ciphertext in PostgreSQL does NOT contain plaintext PII or raw IP
       sponsorship = Inquiry.find_by!(kind: "sponsorship")
@@ -271,7 +274,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
     end
 
     it "still returns 201 when notification dispatch raises a transient network error after persistence" do
-      InquiryNotificationService.custom_sender = lambda do |_envelope|
+      StaffAlertEmail.custom_sender = lambda do |_envelope|
         raise Errno::EHOSTUNREACH, "Resend temporarily unreachable"
       end
 

@@ -13,6 +13,7 @@ import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
 import { InquiriesView } from "./components/InquiriesView";
 import { LeadershipView } from "./components/LeadershipView";
 import { MediaLibraryView } from "./components/MediaLibraryView";
+import { NotificationRecipientsView } from "./components/NotificationRecipientsView";
 import { PromotionsView } from "./components/PromotionsView";
 import { RewardQrBatchesView } from "./components/RewardQrBatchesView";
 import { RewardsPickupView } from "./components/RewardsPickupView";
@@ -74,6 +75,7 @@ const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId
   "rewards_shop",
   "rewards_pickup",
   "media",
+  "notifications",
 ]);
 
 function parseSectionFromUrl(): AdminSectionId {
@@ -385,6 +387,8 @@ export function AdminShell({
           <StaffManagementView api={api} currentStaffUserId={me.staff_user.id} />
         ) : activeSection === "roles" && me.permitted_sections.includes("roles") ? (
           <RolesView api={api} activeOwnerCount={me.active_owner_count} />
+        ) : activeSection === "notifications" && me.permitted_sections.includes("notifications") ? (
+          <NotificationRecipientsView api={api} onNavigate={handleSelectSection} />
         ) : activeSection === "homepage" && me.permitted_sections.includes("homepage") ? (
           <SiteSettingsView api={api} canEdit={canAny(me, "ambros.homepage", "manage")} />
         ) : activeSection === "site_settings" && me.permitted_sections.includes("site_settings") ? (

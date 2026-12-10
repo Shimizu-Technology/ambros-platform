@@ -1,5 +1,7 @@
 require "rails_helper"
 
+# The new inquiry alert's words and link, and the shared sandbox rules (slice N1a). Routing and
+# sending are in spec/services/staff_alert_email_spec.rb.
 RSpec.describe InquiryNotificationService do
   let!(:guam) do
     Branch.find_or_create_by!(slug: "guam-hq") do |b|
@@ -16,122 +18,65 @@ RSpec.describe InquiryNotificationService do
       branch: guam,
       contact_name: "Synthetic Coordinator",
       contact_email: "coordinator@example.test",
+      contact_phone: "+1 (671) 000-0301",
       organization_name: "Synthetic Island League",
       message: "Requesting sponsorship information for our regional league.",
       details_json: { "sponsorship_scope" => "individual_team" }
     )
   end
 
-  it "reroutes all preview emails strictly to admin@shimizu-technology.com with [PREVIEW SANDBOX] prefix" do
-    captured = []
-    described_class.custom_sender = lambda do |envelope|
-      captured << envelope
-      { delivered: true, id: "re_preview_123" }
+  describe ".content" do
+    it "says what it's about in plain words, links straight to the inquiry, and carries no customer details" do
+      content = described_class.content(inquiry, env: { "ADMIN_APP_URL" => "https://admin.example.test/" })
+      text = content[:lines].join("\n")
+
+      expect(content[:subject]).to eq("New website inquiry for Marketing & Community, Guam Headquarters (#{inquiry.public_reference})")
+      expect(text).to include("What it's about: Sponsorship / Community Event", "Team: Marketing & Community",
+                              "Island: Guam Headquarters", "Reference: #{inquiry.public_reference}",
+                              "Sponsorship for: one sports team (not a league or big event)")
+      expect(text).to include("https://admin.example.test/?section=inquiries&inquiry=#{inquiry.id}")
+      expect(text).not_to match(/Door:|Routed Team:|Oceania Branch:|encrypted/i)
+
+      combined = "#{content[:subject]}\n#{text}"
+      [ "Synthetic Coordinator", "coordinator@example.test", "000-0301", "Synthetic Island League", "regional league" ]
+        .each { |pii| expect(combined).not_to include(pii) }
     end
 
-    guam.update!(contact_email: "live-guam-desk@ambros-synthetic.example")
-
-    result = described_class.deliver(
-      inquiry,
-      env: {
-        "PLATFORM_MODE" => "preview",
-        "EMAIL_DELIVERY_MODE" => "sandbox"
-      }
-    )
-
-    expect(result.delivered).to be(true)
-    expect(result.sandbox_rerouted).to be(true)
-    expect(result.to).to eq([ "admin@shimizu-technology.com" ])
-    expect(result.from).to eq("noreply@shimizu-technology.com")
-    expect(result.subject).to start_with("[PREVIEW SANDBOX] ")
-    expect(captured.size).to eq(1)
-    expect(captured.first[:to]).to eq([ "admin@shimizu-technology.com" ])
-    expect(captured.first[:to]).not_to include("live-guam-desk@ambros-synthetic.example")
-    expect(captured.first[:text]).to include(inquiry.public_reference)
-    expect(captured.first[:text]).to include("Individual Team Request")
-    expect(captured.first[:text]).not_to include("coordinator@example.test")
-  end
-
-  it "honors PREVIEW_SANDBOX_EMAIL when configured on a non-personal domain" do
-    captured = []
-    described_class.custom_sender = ->(envelope) { captured << envelope; { delivered: true } }
-
-    result = described_class.deliver(
-      inquiry,
-      env: {
-        "PLATFORM_MODE" => "preview",
-        "PREVIEW_SANDBOX_EMAIL" => "support@shimizu-technology.com"
-      }
-    )
-
-    expect(result.to).to eq([ "support@shimizu-technology.com" ])
-    expect(result.sandbox_rerouted).to be(true)
-  end
-
-  it "refuses sending to any personal/consumer email domain in preview or production" do
-    blocked_personal_address = "alerts@#{PlatformMode::PERSONAL_EMAIL_DOMAINS.first}"
-
-    expect do
-      described_class.deliver(
-        inquiry,
-        env: {
-          "PLATFORM_MODE" => "preview",
-          "PREVIEW_SANDBOX_EMAIL" => blocked_personal_address
-        }
-      )
-    end.to raise_error(InquiryNotificationService::ConfigurationError, /personal\/consumer email domain/)
-  end
-
-  it "rejects ANY non-@shimizu-technology.com domain in preview mode (including external business domains)" do
-    [
-      { "PLATFORM_MODE" => "preview", "PREVIEW_SANDBOX_EMAIL" => "someone@outside-corp.com" },
-      { "PLATFORM_MODE" => "preview", "EMAIL_SANDBOX_TO" => "someone@outside-corp.com" },
-      { "PLATFORM_MODE" => "preview", "PREVIEW_SANDBOX_EMAIL" => "ops@evil-shimizu-technology.com" }
-    ].each do |env_vars|
-      expect do
-        described_class.deliver(inquiry, env: env_vars)
-      end.to raise_error(InquiryNotificationService::ConfigurationError, /@shimizu-technology\.com/)
+    it "says whether the guests are 21 or older on a bulk or event order" do
+      bulk = Inquiry.create!(kind: "bulk_event", branch: guam, contact_name: "Synthetic Planner",
+                             contact_email: "planner@example.test", message: "Synthetic", attested_21_plus: true,
+                             details_json: { "event_date" => "2027-02-14", "estimated_headcount" => 100 })
+      expect(described_class.content(bulk)[:lines]).to include("They confirmed the guests are 21 or older: Yes")
     end
   end
 
-  it "rescues transient network errors from Resend HTTP calls cleanly" do
-    http_double = instance_double(Net::HTTP)
-    allow(Net::HTTP).to receive(:new).and_return(http_double)
-    allow(http_double).to receive(:use_ssl=)
-    allow(http_double).to receive(:open_timeout=)
-    allow(http_double).to receive(:read_timeout=)
-    allow(http_double).to receive(:request).and_raise(Errno::EHOSTUNREACH, "network down")
+  describe ".resolve_sandbox_email" do
+    it "defaults to the sandbox inbox and honors PREVIEW_SANDBOX_EMAIL on the sandbox domain" do
+      expect(described_class.resolve_sandbox_email(env: {})).to eq("admin@shimizu-technology.com")
+      expect(described_class.resolve_sandbox_email(env: { "PREVIEW_SANDBOX_EMAIL" => "support@shimizu-technology.com" }))
+        .to eq("support@shimizu-technology.com")
+    end
 
-    result = described_class.deliver(
-      inquiry,
-      env: {
-        "PLATFORM_MODE" => "preview",
-        "RESEND_API_KEY" => "re_synthetic_test_key"
-      }
-    )
-
-    expect(result.delivered).to be(false)
-    expect(result.status).to eq("network_error")
+    it "refuses personal domains and any domain other than the sandbox one" do
+      expect { described_class.resolve_sandbox_email(env: { "PREVIEW_SANDBOX_EMAIL" => "alerts@#{PlatformMode::PERSONAL_EMAIL_DOMAINS.first}" }) }
+        .to raise_error(InquiryNotificationService::ConfigurationError, %r{personal/consumer email domain})
+      [
+        { "PREVIEW_SANDBOX_EMAIL" => "someone@outside-corp.com" },
+        { "EMAIL_SANDBOX_TO" => "someone@outside-corp.com" },
+        { "PREVIEW_SANDBOX_EMAIL" => "ops@evil-shimizu-technology.com" }
+      ].each do |env|
+        expect { described_class.resolve_sandbox_email(env: env) }
+          .to raise_error(InquiryNotificationService::ConfigurationError, /@shimizu-technology\.com/)
+      end
+    end
   end
 
-  it "routes to live branch/team recipient without sandbox prefix in production live mode" do
-    captured = []
-    described_class.custom_sender = ->(envelope) { captured << envelope; { delivered: true, id: "re_prod_1" } }
-    guam.update!(contact_email: "island-desk@ambros-synthetic.example")
-
-    result = described_class.deliver(
-      inquiry,
-      env: {
-        "PLATFORM_MODE" => "production",
-        "EMAIL_DELIVERY_MODE" => "live",
-        "INQUIRY_ALERT_EMAIL_MARKETING_COMMUNITY" => "community-desk@ambros-synthetic.example"
-      }
-    )
-
-    expect(result.delivered).to be(true)
-    expect(result.sandbox_rerouted).to be(false)
-    expect(result.to).to eq([ "community-desk@ambros-synthetic.example" ])
-    expect(result.subject).not_to include("[PREVIEW SANDBOX]")
+  describe ".preview_sandbox_mode?" do
+    it "is off only on live production" do
+      expect(described_class.preview_sandbox_mode?(env: { "PLATFORM_MODE" => "production", "EMAIL_DELIVERY_MODE" => "live" })).to be(false)
+      expect(described_class.preview_sandbox_mode?(env: { "PLATFORM_MODE" => "preview" })).to be(true)
+      expect(described_class.preview_sandbox_mode?(env: { "PLATFORM_MODE" => "production", "EMAIL_DELIVERY_MODE" => "sandbox" })).to be(true)
+    end
   end
 end
 

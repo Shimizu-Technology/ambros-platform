@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -91,6 +91,23 @@ function readInitialFilters() {
     individualTeamOnly: params.get("inq_team_only") === "true",
     page: parsedPage,
   };
+}
+
+/**
+ * The inquiry an alert email (or the "Who gets emails" problem list) links to: `?inquiry=<id>`.
+ * Read once; the screen opens that inquiry and drops the parameter from the address.
+ */
+function readDeepLinkId(): number | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("inquiry")?.trim() ?? "";
+  return /^\d+$/.test(raw) ? Number.parseInt(raw, 10) : null;
+}
+
+function dropDeepLinkParam() {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete("inquiry");
+  window.history.replaceState(window.history.state, "", url);
 }
 
 function syncFiltersToUrl(filters: {
@@ -275,12 +292,50 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
     void loadInquiries();
   }, [loadInquiries]);
 
+  // A link from an alert email: open that inquiry once the first page has loaded, fetching it on
+  // its own when it isn't on this page.
+  const deepLinkId = useRef<number | null>(readDeepLinkId());
+  useEffect(() => {
+    const id = deepLinkId.current;
+    if (id === null || loading) return;
+    deepLinkId.current = null;
+    dropDeepLinkParam();
+    const show = (inquiry: AdminInquiry) => {
+      openRow(inquiry);
+      window.requestAnimationFrame(() => {
+        const row = document.querySelector<HTMLElement>(
+          `[data-testid="inquiry-row-${inquiry.id}"]`,
+        );
+        if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "start" });
+      });
+    };
+    const onPage = inquiries.find((item) => item.id === id);
+    if (onPage) {
+      show(onPage);
+      return;
+    }
+    Promise.resolve()
+      .then(() => api.getInquiry(id))
+      .then(({ inquiry }) => {
+        setInquiries((prev) => [inquiry, ...prev.filter((item) => item.id !== inquiry.id)]);
+        show(inquiry);
+      })
+      .catch(() =>
+        setLoadError(
+          "That inquiry couldn't be opened. It may have been removed, or it's for an island you can't see.",
+        ),
+      );
+  }, [api, loading, inquiries]);
+
   function handleToggleExpand(inquiry: AdminInquiry) {
     if (expandedId === inquiry.id) {
       setExpandedId(null);
       return;
     }
+    openRow(inquiry);
+  }
 
+  function openRow(inquiry: AdminInquiry) {
     setExpandedId(inquiry.id);
     setRowDrafts((prev) => ({
       ...prev,

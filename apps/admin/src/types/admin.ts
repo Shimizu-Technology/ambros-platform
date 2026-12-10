@@ -20,7 +20,8 @@ export type AdminSectionId =
   | "rewards_qr"
   | "rewards_shop"
   | "rewards_pickup"
-  | "media";
+  | "media"
+  | "notifications";
 
 /** A permission key from the API's code catalog, e.g. "ambros.brands" or "inquiries". */
 export type PermissionKey = string;
@@ -141,7 +142,54 @@ export type OverviewCountKey =
   | "pickups_today"
   | "photos_to_clear"
   | "announcements_ending_soon"
-  | "low_stock_items";
+  | "low_stock_items"
+  | "failed_alerts";
+
+/** The staff alert emails an Owner chooses recipients for (slice N1a). */
+export type NotificationAlertKind = "new_inquiry" | "new_application";
+
+/** One address on the "Who gets emails" screen. Null team or island means "every". */
+export interface NotificationRecipient {
+  id: number;
+  alert_kind: NotificationAlertKind;
+  team: string | null;
+  team_label: string | null;
+  branch_id: number | null;
+  branch_name: string | null;
+  email: string;
+  created_at: string;
+}
+
+/** An alert email that failed (or never left the queue) in the last week. */
+export interface NotificationProblem {
+  id: number;
+  alert_kind: NotificationAlertKind;
+  subject_id: number;
+  reference: string | null;
+  branch_name: string | null;
+  problem_code: string;
+  /** Plain words from the API: what happened and what to do. */
+  problem: string;
+  attempts: number;
+  created_at: string;
+}
+
+export interface NotificationRecipientsResponse {
+  recipients: NotificationRecipient[];
+  branches: Array<{ id: number; name: string; has_contact_email: boolean }>;
+  teams: Array<{ key: string; label: string }>;
+  problems: NotificationProblem[];
+  last_delivered_at: Partial<Record<NotificationAlertKind, string>>;
+  /** The test site sends every email to the test inbox instead. */
+  test_site: boolean;
+}
+
+export interface NotificationRecipientInput {
+  alert_kind: NotificationAlertKind;
+  team: string | null;
+  branch_id: number | null;
+  email: string;
+}
 
 export interface AdminOverviewResponse {
   counts: Partial<Record<OverviewCountKey, number>>;
