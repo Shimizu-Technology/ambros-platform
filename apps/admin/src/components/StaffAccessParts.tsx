@@ -103,27 +103,22 @@ export function AssignmentsEditor({
     }
   }
 
+  // Owner always works everywhere: the other choices are hidden (with a note), not greyed out.
   const scopeOptions = (isOwner: boolean) => [
     { value: "all" as const, label: "Everywhere" },
     {
       value: "branch" as const,
       label: "One island",
-      disabled: isOwner || branches.length === 0,
-      disabledReason: isOwner
-        ? undefined
-        : branches.length === 0
-          ? "No islands set up yet."
-          : undefined,
+      hidden: isOwner,
+      disabled: branches.length === 0,
+      disabledReason: "No islands set up yet.",
     },
     {
       value: "store" as const,
       label: "One pickup store",
-      disabled: isOwner || pickupStores.length === 0,
-      disabledReason: isOwner
-        ? undefined
-        : pickupStores.length === 0
-          ? "No pickup stores set up yet."
-          : undefined,
+      hidden: isOwner,
+      disabled: pickupStores.length === 0,
+      disabledReason: "No pickup stores set up yet.",
     },
   ];
 

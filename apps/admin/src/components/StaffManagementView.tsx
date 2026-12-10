@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useRef, useState } from "react";
 import { Mail, ShieldCheck, UserCheck, UserPlus, Users, UserX, X } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import { assignmentLabel } from "../lib/permissions";
@@ -64,6 +64,7 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
   const [personId, setPersonId] = useState<number | null>(null);
   // The person whose editor is open now; a response for someone else never touches this draft.
   const openPersonIdRef = useRef<number | null>(null);
+  const personCloseRef = useRef<HTMLButtonElement | null>(null);
   const [personDraft, setPersonDraft] = useState<RoleAssignmentInput[]>([]);
   const [personBusy, setPersonBusy] = useState(false);
   const [personError, setPersonError] = useState<string | null>(null);
@@ -296,6 +297,7 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
         title={person?.full_name ?? ""}
         ariaLabel={person ? `Person: ${person.full_name}` : undefined}
         closeLabel="Close person"
+        initialFocusRef={personCloseRef}
         header={
           person ? (
             <div className="flex items-start justify-between gap-3 border-b border-hairline px-5 py-4 sm:px-6">
@@ -304,7 +306,7 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
                 <p className="truncate text-[15px] text-neutral-600">{person.email}</p>
                 <StatusPill status={person.status} />
               </div>
-              <PersonCloseButton onClose={closePerson} />
+              <PersonCloseButton ref={personCloseRef} onClose={closePerson} />
             </div>
           ) : undefined
         }
@@ -528,15 +530,18 @@ function inviteEmailError(message: string | null): string | null {
   return message === INVALID_EMAIL_MESSAGE ? message : null;
 }
 
-function PersonCloseButton({ onClose }: { onClose: () => void }) {
-  return (
-    <IconButton
-      label="Close person"
-      icon={<X className="h-5 w-5" aria-hidden="true" />}
-      onClick={onClose}
-    />
-  );
-}
+const PersonCloseButton = forwardRef<HTMLButtonElement, { onClose: () => void }>(
+  function PersonCloseButton({ onClose }, ref) {
+    return (
+      <IconButton
+        ref={ref}
+        label="Close person"
+        icon={<X className="h-5 w-5" aria-hidden="true" />}
+        onClick={onClose}
+      />
+    );
+  },
+);
 
 function StatusPill({ status }: { status: StaffUser["status"] }) {
   const tone = status === "active" ? "success" : status === "invited" ? "warning" : "neutral";

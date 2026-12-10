@@ -290,6 +290,38 @@ describe("StaffManagementView", () => {
       expect(document.activeElement).toBe(row);
     });
 
+    it("puts focus on Close person when the Person dialog opens", async () => {
+      render(<StaffManagementView api={staffApi()} currentStaffUserId={1} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Open Person D" }));
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close person" }));
+    });
+
+    it("hides the island and pickup store choices for an Owner role, with a note", async () => {
+      const owner = person({
+        id: 42,
+        full_name: "Person O",
+        clerk_user_id: "user_o",
+        roles: [OWNER],
+      });
+      const api = {
+        listStaffUsers: vi.fn().mockResolvedValue({
+          ...listWith([owner]),
+          branches: [{ id: 2, slug: "saipan", name: "Saipan Branch" }],
+        }),
+      } as unknown as AdminApiClient;
+      render(<StaffManagementView api={api} currentStaffUserId={1} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Open Person O" }));
+      const dialog = screen.getByRole("dialog", { name: "Person: Person O" });
+      const where = within(dialog).getByRole("radiogroup", { name: "Where can they work?" });
+      expect(
+        within(where)
+          .getAllByRole("radio")
+          .map((radio) => radio.textContent),
+      ).toEqual(["Everywhere"]);
+      expect(within(dialog).getByText("Owner always works everywhere.")).toBeTruthy();
+      expect(within(dialog).queryByTestId("segment-reasons")).toBeNull();
+    });
+
     it("closes only the deactivate confirm on Escape, leaving the Person dialog open", async () => {
       const api = staffApi();
       render(<StaffManagementView api={api} currentStaffUserId={1} />);

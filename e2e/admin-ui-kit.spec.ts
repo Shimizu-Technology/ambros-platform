@@ -79,6 +79,47 @@ test.describe("Roles", () => {
     });
   }
 
+  test("at 390px each level control shows None/View/Edit in full or becomes a clean select", async ({
+    page,
+  }) => {
+    await openSection(page, "roles", 390);
+    const result = await page.evaluate(() => {
+      const rows = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-testid="permission-row"]'),
+      );
+      const problems: string[] = [];
+      for (const row of rows) {
+        const rowBox = row.getBoundingClientRect();
+        const select = row.querySelector<HTMLSelectElement>("select[data-segmented-select]");
+        const radios = Array.from(row.querySelectorAll<HTMLElement>('[role="radio"]'));
+        if (select) {
+          const options = Array.from(select.options).map((o) => o.textContent);
+          if (radios.length > 0)
+            problems.push(`${row.textContent}: select and segments both shown`);
+          if (!options.every((o) => ["None", "View", "Edit"].includes(o ?? "")))
+            problems.push(`${row.textContent}: select options ${options.join("/")}`);
+          const box = select.getBoundingClientRect();
+          if (box.right > rowBox.right + 0.5 || box.height < 44 - 0.5)
+            problems.push(`${row.textContent}: select outside row or under 44px`);
+          continue;
+        }
+        if (radios.length === 0) problems.push(`${row.textContent}: no control`);
+        for (const radio of radios) {
+          const box = radio.getBoundingClientRect();
+          if (radio.scrollWidth > radio.clientWidth)
+            problems.push(
+              `${radio.textContent} clipped (${radio.scrollWidth} > ${radio.clientWidth})`,
+            );
+          if (box.right > rowBox.right + 0.5 || box.left < rowBox.left - 0.5)
+            problems.push(`${radio.textContent} outside its row`);
+        }
+      }
+      return { rows: rows.length, problems };
+    });
+    expect(result.rows).toBe(22);
+    expect(result.problems).toEqual([]);
+  });
+
   for (const width of [390, 640, 1024, 1440]) {
     test(`keeps "New role" on one line at ${width}px`, async ({ page }) => {
       await openSection(page, "roles", width);

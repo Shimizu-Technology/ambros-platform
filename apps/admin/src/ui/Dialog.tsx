@@ -16,6 +16,20 @@ import { cx } from "./cx";
 // opened over the Person dialog closes alone.
 const openStack: string[] = [];
 
+// The page stays locked while any dialog is open: the first to open saves the page's own
+// overflow and the last to close restores it, whatever order they close in.
+let scrollLocks = 0;
+let savedOverflow = "";
+function lockScroll() {
+  if (scrollLocks === 0) savedOverflow = document.body.style.overflow;
+  scrollLocks += 1;
+  document.body.style.overflow = "hidden";
+}
+function unlockScroll() {
+  scrollLocks = Math.max(0, scrollLocks - 1);
+  if (scrollLocks === 0) document.body.style.overflow = savedOverflow;
+}
+
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -97,14 +111,13 @@ export function Dialog({
     openStack.push(id);
     const target = initialFocusRef?.current ?? closeRef.current ?? panelRef.current;
     target?.focus();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lockScroll();
     const opener = openerRef.current;
     const returnTo = returnFocusRef;
     return () => {
       const index = openStack.lastIndexOf(id);
       if (index >= 0) openStack.splice(index, 1);
-      document.body.style.overflow = previousOverflow;
+      unlockScroll();
       const back = returnTo?.current ?? opener;
       if (back && back.isConnected) back.focus();
     };
