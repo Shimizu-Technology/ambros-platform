@@ -36,7 +36,11 @@ export function fakeGetPhotoPicker(
   bySlot: Partial<Record<MediaSlotKey, PhotoPickerOption[]>> = {},
   access?: PhotoPickerResponse["access"],
 ) {
-  return vi.fn(async (query: PhotoPickerQuery) =>
-    pickerResponse(bySlot[query.slot] ?? options, query.slot, access),
-  );
+  // Like the API, `q` narrows the list by description.
+  return vi.fn(async (query: PhotoPickerQuery) => {
+    const words = query.q?.trim().toLowerCase();
+    const all = bySlot[query.slot] ?? options;
+    const shown = words ? all.filter((o) => o.alt_text.toLowerCase().includes(words)) : all;
+    return pickerResponse(shown, query.slot, access);
+  });
 }

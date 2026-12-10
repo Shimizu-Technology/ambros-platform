@@ -446,6 +446,9 @@ export interface AdminBranch {
   external_consumer_label: string | null;
   crest_media_id: number | null;
   hero_media_id: number | null;
+  /** The saved photos, as the islands API returns them (view-only staff see these). */
+  crest_media?: AdminMosaicMediaRef | null;
+  hero_media?: AdminMosaicMediaRef | null;
   description: string | null;
   sort_order: number;
   active: boolean;

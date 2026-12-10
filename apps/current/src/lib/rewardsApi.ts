@@ -248,6 +248,8 @@ export interface ApiRedemption {
     kind: string;
     points_cost?: number;
     image_path?: string | null;
+    /** The chosen photo's address (an item with a media photo instead of a typed path). */
+    image_url?: string | null;
     image_alt?: string | null;
   };
   selected_size: string | null;

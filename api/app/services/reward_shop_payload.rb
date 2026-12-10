@@ -75,7 +75,10 @@ module RewardShopPayload
       # Enough to show a pending pickup even after the item leaves the public catalog.
       item: { id: item.slug, title: item.title, short_name: item.short_name, kind: item.kind,
               points_cost: item.points_cost, image_path: media_blocked ? nil : item.image_path,
-              image_alt: item.image_alt || item.title },
+              # A chosen photo (media_id) is the photo now that the typed path is cleared, so a
+              # pending pickup keeps showing it after the item leaves the catalog.
+              image_url: media_blocked ? nil : item.media&.resolved_url,
+              image_alt: item.image_alt || item.media&.alt_text || item.title },
       selected_size: redemption.selected_size,
       entries: redemption.entries,
       points_spent: redemption.points_spent,

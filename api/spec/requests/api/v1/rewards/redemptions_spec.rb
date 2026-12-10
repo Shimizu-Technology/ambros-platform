@@ -284,6 +284,20 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
       allow(PlatformMode).to receive(:current).and_return("production")
       get "/api/v1/rewards/redemptions", headers: headers
       expect(response.parsed_body["redemptions"].first.dig("item", "image_path")).to be_nil
+      expect(response.parsed_body["redemptions"].first.dig("item", "image_url")).to be_nil
+    end
+
+    it "carries a chosen photo's address, so a pending pickup keeps its photo after the item leaves the catalog" do
+      photo = MediaAsset.create!(object_key: "rewards/spec-cap.jpg", public_url: "https://media.shimizu-technology.com/rewards/spec-cap.jpg",
+                                 alt_text: "Synthetic cap", license_status: "licensed", usage_scope: "current_guam")
+      hat.update!(media: photo, image_path: nil)
+      redeem(pickup_params(hat, store))
+      hat.update!(active: false)
+      get "/api/v1/rewards/redemptions", headers: headers
+      item = response.parsed_body["redemptions"].first["item"]
+      expect(item["image_path"]).to be_nil
+      expect(item["image_url"]).to eq(photo.resolved_url)
+      expect(item["image_url"]).to be_present
     end
   end
 

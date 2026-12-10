@@ -1,5 +1,5 @@
 import { ImagePlus, ShieldAlert, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AdminApiClient } from "../lib/api";
 import { Button, IconButton, ReorderableList } from "../ui";
 import type { AdminMosaicMediaRef, PhotoPickerOption } from "../types/admin";
@@ -78,6 +78,19 @@ function labelFor(media: AdminMosaicMediaRef | PhotoPickerOption | null, fallbac
   return media.alt_text || ("object_key" in media ? media.object_key : `Photo #${fallbackId}`);
 }
 
+/** A saved photo for the field to show without the picker, with the server's verdict kept. */
+function savedFallback(saved: AdminMosaicMediaRef | null | undefined) {
+  if (!saved) return null;
+  const reasons = mosaicBlockers(saved).map((reason) => `${reason}.`);
+  return {
+    id: saved.id,
+    alt_text: saved.alt_text,
+    url: saved.url,
+    eligible: saved.open_page_safe === false ? false : reasons.length === 0,
+    reasons,
+  };
+}
+
 function tileImage(media: AdminMosaicMediaRef | PhotoPickerOption | null) {
   if (!media) return null;
   return isPickerPhoto(media) ? (media.thumb_url ?? media.url) : media.url;
@@ -103,6 +116,7 @@ export function HeroMosaicEditor({
   onCaptionChange,
 }: HeroMosaicEditorProps) {
   const [adding, setAdding] = useState(false);
+  const addRef = useRef<HTMLButtonElement | null>(null);
   const usedIds = new Set(tiles.map((tile) => tile.media_asset_id));
 
   const addTile = (photo: PhotoPickerOption) => {
@@ -137,7 +151,7 @@ export function HeroMosaicEditor({
         label="Hero photo (the mosaic settles here)"
         noneText="No hero photo (the headline shows on paper)"
         value={targetMediaId}
-        fallback={targetSaved}
+        fallback={savedFallback(targetSaved)}
         onChange={(id) => onTargetChange(id)}
         disabled={!canEdit}
         testId="homepage-hero-photo"
@@ -177,7 +191,7 @@ export function HeroMosaicEditor({
               label={slot.label}
               help={slot.help}
               value={slot.value}
-              fallback={slot.saved ?? null}
+              fallback={savedFallback(slot.saved)}
               onChange={(id) => onSlotChange?.(slot.key, id)}
               disabled={!canEdit}
               testId={`homepage-${slot.key.replace(/_media_id$/, "").replace(/_/g, "-")}`}
@@ -294,6 +308,7 @@ export function HeroMosaicEditor({
 
         {canEdit && (
           <Button
+            ref={addRef}
             variant="secondary"
             icon={<ImagePlus className="h-4 w-4" aria-hidden="true" />}
             onClick={() => setAdding(true)}
@@ -310,6 +325,7 @@ export function HeroMosaicEditor({
           label="A mosaic photo"
           excludeIds={usedIds}
           onPick={addTile}
+          returnFocusRef={addRef}
         />
       </div>
     </section>

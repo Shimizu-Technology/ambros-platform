@@ -76,6 +76,9 @@ export function MediaDetailDialog({
 
   // Each load gets a ticket; a slow answer for an earlier photo (or an earlier load) is dropped.
   const ticketRef = useRef(0);
+  // A focus-point save belongs to the photo shown when it started: bumped only when the photo
+  // changes (or is reloaded after a replacement), not by the reload a Save changes does.
+  const focalTicketRef = useRef(0);
   const load = useCallback(async () => {
     const ticket = ++ticketRef.current;
     if (photoId === null) return;
@@ -98,6 +101,7 @@ export function MediaDetailDialog({
     setDetail(null);
     setAnswers(null);
     // A save or its error for the photo shown before never carries over to this one.
+    focalTicketRef.current += 1;
     setFocalSaving(false);
     setFocalError(null);
     void load();
@@ -139,12 +143,12 @@ export function MediaDetailDialog({
     if (!photo || !focal) return;
     setFocalSaving(true);
     setFocalError(null);
-    // Another photo (or a fresh load) since the save began: its answer must not land there.
-    const ticket = ticketRef.current;
+    // Another photo since the save began: its answer must not land there.
+    const ticket = focalTicketRef.current;
     try {
       // Only the photo and its focus point change: answers being edited stay as they are.
       const saved = await api.updateLibraryPhoto(photo.id, { focal_point: focal });
-      if (ticket !== ticketRef.current) {
+      if (ticket !== focalTicketRef.current) {
         onChanged("Focus point saved.");
         return;
       }
@@ -156,10 +160,10 @@ export function MediaDetailDialog({
       setFocal(saved.media_asset.focal_point);
       onChanged("Focus point saved.");
     } catch (error) {
-      if (ticket === ticketRef.current) setFocalError(error);
+      if (ticket === focalTicketRef.current) setFocalError(error);
     } finally {
-      // A newer photo (or load) owns the saving state now; this late answer leaves it alone.
-      if (ticket === ticketRef.current) setFocalSaving(false);
+      // A newer photo owns the saving state now; this late answer leaves it alone.
+      if (ticket === focalTicketRef.current) setFocalSaving(false);
     }
   }
 

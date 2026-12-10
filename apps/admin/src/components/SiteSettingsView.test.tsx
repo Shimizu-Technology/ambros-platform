@@ -264,3 +264,32 @@ describe("SiteSettingsView read-only homepage", () => {
     expect(screen.getByTestId("mosaic-tile-3")).toBeTruthy();
   });
 });
+
+describe("SiteSettingsView photo review fixes (#80)", () => {
+  afterEach(() => cleanup());
+
+  it("keeps the server's verdict on a saved photo for read-only staff", async () => {
+    const api = mockApi();
+    const flagged = {
+      ...SETTINGS,
+      team_media: media(5, {
+        alt_text: "Synthetic saved team",
+        shows_minors: true,
+        open_page_safe: false,
+      }),
+    };
+    (api.getHomepage as ReturnType<typeof vi.fn>).mockResolvedValue({ homepage: flagged });
+    render(<SiteSettingsView api={api} canEdit={false} />);
+    const team = await screen.findByTestId("homepage-team");
+    expect(within(team).getByTestId("homepage-team-warning").textContent).toContain("Shows minors");
+    expect(api.getPhotoPicker).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to Add a photo to the mosaic after choosing one", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} />);
+    await waitFor(() => expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy());
+    await choosePhoto(screen.getByTestId("homepage-mosaic-add"), "Synthetic photo 4");
+    expect(document.activeElement).toBe(screen.getByTestId("homepage-mosaic-add"));
+  });
+});

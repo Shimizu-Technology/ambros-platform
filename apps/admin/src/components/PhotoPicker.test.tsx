@@ -206,25 +206,43 @@ describe("PhotoPicker", () => {
     );
   });
 
-  it("searches both lists by what's in the photo", async () => {
-    const api = makeApi();
+  it("searches on the server, so a match outside the first page is found", async () => {
+    const OLD = pickerOption(400, { alt_text: "Synthetic old dock crane" });
+    // The first page (no words) doesn't reach the old photo; the server finds it by its words.
+    const getPhotoPicker = vi.fn(async (query: PhotoPickerQuery) => {
+      const words = query.q?.toLowerCase();
+      if (!words) return pickerResponse([HARBOR, LAGER], query.slot);
+      return pickerResponse(
+        [HARBOR, CREW, LAGER, OLD].filter((o) => o.alt_text.toLowerCase().includes(words)),
+        query.slot,
+      );
+    });
+    const api = makeApi(getPhotoPicker);
     render(<Harness api={api} />);
     expect(screen.getByTestId("photo-picker-current").textContent).toBe("No photo");
     const dialog = await openPicker();
+    expect(within(dialog).queryByText("Synthetic old dock crane")).toBeNull();
     fireEvent.change(within(dialog).getByTestId("photo-picker-search"), {
       target: { value: "DOCK" },
     });
-    expect(
-      within(within(dialog).getByTestId("photo-picker-grid"))
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual(["Synthetic crew at the dock"]);
+    await waitFor(() =>
+      expect(
+        within(within(dialog).getByTestId("photo-picker-grid"))
+          .getAllByRole("button")
+          .map((b) => b.textContent),
+      ).toEqual(["Synthetic crew at the dock", "Synthetic old dock crane"]),
+    );
+    expect(getPhotoPicker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slot: "homepage", q: "DOCK" }),
+    );
     expect(within(dialog).queryByText(/Can't be used here/)).toBeNull();
 
     fireEvent.change(within(dialog).getByTestId("photo-picker-search"), {
       target: { value: "nothing like this" },
     });
-    expect(within(dialog).getByText("No photos that fit here match your search.")).toBeTruthy();
+    expect(
+      await within(dialog).findByText("No photos that fit here match your search."),
+    ).toBeTruthy();
   });
 
   it("uploads a new photo for the slot and chooses it once it's ready", async () => {
@@ -433,5 +451,356 @@ describe("PhotoPicker", () => {
     expect(screen.getByTestId("photo-picker-current").textContent).toBe("Synthetic saved team");
     expect(screen.queryByTestId("photo-picker-choose")).toBeNull();
     expect(api.getPhotoPicker).not.toHaveBeenCalled();
+  });
+});
+
+/** A promise the test settles when it chooses. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** An event form: the slot follows the 21+ box, and the record can be switched. */
+function EventForm({
+  api,
+  initial = { record: 1, value: 3 as number | null, adults: true },
+  onChange = () => undefined,
+}: {
+  api: AdminApiClient;
+  initial?: { record: number; value: number | null; adults: boolean };
+  onChange?: (id: number | null) => void;
+}) {
+  const [adults, setAdults] = useState(initial.adults);
+  const [record, setRecord] = useState(initial);
+  const [value, setValue] = useState<number | null>(initial.value);
+  return (
+    <>
+      <button type="button" onClick={() => setAdults((a) => !a)}>
+        Toggle 21+
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          // Another saved record opens: its own photo and setting, no rule change.
+          setRecord({ record: 2, value: 3, adults: false });
+          setAdults(false);
+          setValue(3);
+        }}
+      >
+        Open record 2
+      </button>
+      <PhotoPicker
+        api={api}
+        slot={adults ? "event_21" : "event"}
+        label="Photo"
+        value={value}
+        recordKey={record.record}
+        onChange={(id) => {
+          setValue(id);
+          onChange(id);
+        }}
+      />
+    </>
+  );
+}
+
+describe("PhotoPicker review fixes (Gemini and CodeRabbit on #80)", () => {
+  it("never lets an upload that finishes after another photo was chosen replace that choice", async () => {
+    const api = makeApi(
+      vi.fn(async (query: PhotoPickerQuery) =>
+        pickerResponse(
+          query.includeId === 50 ? [pickerOption(50), HARBOR, CREW] : [HARBOR, CREW],
+          query.slot,
+        ),
+      ),
+    );
+    let ready = false;
+    api.getMediaUpload.mockImplementation(async () => ({
+      media_upload: {
+        id: "up-1",
+        purpose: "create",
+        status: ready ? "ready" : "processing",
+        refusal_reason: null,
+        media_asset_id: 50,
+      },
+      media_asset: libraryPhoto(50, "Synthetic new crew photo"),
+    }));
+    const onChange = vi.fn();
+    render(<Harness api={api} onChange={onChange} />);
+    await openPicker();
+    const upload = await uploadNewPhoto();
+    await within(upload).findByText("Getting your photo ready…");
+    // Close the upload while it's still getting ready, then choose an existing photo.
+    // The footer's Close (the header's X is labelled Close too).
+    const closes = within(upload).getAllByRole("button", { name: "Close" });
+    fireEvent.click(closes[closes.length - 1]!);
+    await waitFor(() => expect(screen.queryByTestId("media-upload-dialog")).toBeNull());
+    const grid = screen.getByTestId("photo-picker-grid");
+    fireEvent.click(within(grid).getByRole("button", { name: /Synthetic crew at the dock/ }));
+    expect(onChange).toHaveBeenLastCalledWith(2);
+
+    const polls = api.getMediaUpload.mock.calls.length;
+    ready = true;
+    await waitFor(() => expect(api.getMediaUpload.mock.calls.length).toBeGreaterThan(polls));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onChange).toHaveBeenLastCalledWith(2);
+    expect(api.getPhotoPicker).not.toHaveBeenCalledWith(expect.objectContaining({ includeId: 50 }));
+    expect(screen.getByTestId("photo-picker-current").textContent).toBe(
+      "Synthetic crew at the dock",
+    );
+  });
+
+  it("keeps a new upload whose check failed, and checks it again instead of calling it ineligible", async () => {
+    let fail = true;
+    const api = makeApi(
+      vi.fn(async (query: PhotoPickerQuery) => {
+        if (query.includeId === 50 && fail) throw new Error("offline");
+        return pickerResponse(
+          query.includeId === 50
+            ? [pickerOption(50, { alt_text: "Synthetic new" }), HARBOR]
+            : [HARBOR],
+          query.slot,
+        );
+      }),
+    );
+    const onChange = vi.fn();
+    render(<Harness api={api} onChange={onChange} />);
+    const dialog = await openPicker();
+    await uploadNewPhoto();
+    const unchecked = await within(dialog).findByTestId("photo-picker-upload-unchecked");
+    expect(within(dialog).queryByTestId("photo-picker-upload-note")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    fail = false;
+    fireEvent.click(within(unchecked).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(50));
+  });
+
+  it("never clears a photo when the check after a rule change fails, and holds Save until it works", async () => {
+    let fail = true;
+    const getPhotoPicker = vi.fn(async (query: PhotoPickerQuery) => {
+      if (query.slot === "event" && fail) throw new Error("offline");
+      return pickerResponse(
+        query.slot === "event_21"
+          ? [pickerOption(3, { alt_text: "Synthetic lager pour" })]
+          : [{ ...LAGER }],
+        query.slot,
+      );
+    });
+    const api = makeApi(getPhotoPicker);
+    const onChange = vi.fn();
+    const checking = vi.fn();
+    function Form() {
+      const [adults, setAdults] = useState(true);
+      const [value, setValue] = useState<number | null>(3);
+      return (
+        <>
+          <button type="button" onClick={() => setAdults((a) => !a)}>
+            Toggle 21+
+          </button>
+          <PhotoPicker
+            api={api}
+            slot={adults ? "event_21" : "event"}
+            label="Photo"
+            value={value}
+            onCheckingChange={checking}
+            onChange={(id) => {
+              setValue(id);
+              onChange(id);
+            }}
+          />
+        </>
+      );
+    }
+    render(<Form />);
+    await screen.findByText("Synthetic lager pour");
+    fireEvent.click(screen.getByRole("button", { name: "Toggle 21+" }));
+    const failed = await screen.findByTestId("photo-picker-check-failed");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(checking).toHaveBeenLastCalledWith(true);
+
+    fail = false;
+    fireEvent.click(within(failed).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByTestId("photo-picker-cleared")).toBeTruthy();
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(checking).toHaveBeenLastCalledWith(false);
+  });
+
+  it("checks against a rule changed while the first lookup was still out", async () => {
+    const first = deferred<ReturnType<typeof pickerResponse>>();
+    const getPhotoPicker = vi.fn(async (query: PhotoPickerQuery) => {
+      if (query.slot === "event_21") return first.promise;
+      return pickerResponse([{ ...LAGER }], query.slot);
+    });
+    const onChange = vi.fn();
+    render(<EventForm api={makeApi(getPhotoPicker)} onChange={onChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "Toggle 21+" }));
+    expect(await screen.findByTestId("photo-picker-cleared")).toBeTruthy();
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    first.resolve(pickerResponse([pickerOption(3)], "event_21"));
+  });
+
+  it("takes off a photo the new rule doesn't even list for this person, and says so", async () => {
+    const getPhotoPicker = vi.fn(async (query: PhotoPickerQuery) =>
+      query.slot === "event_21"
+        ? pickerResponse([pickerOption(3, { alt_text: "Synthetic lager pour" })], query.slot)
+        : { ...pickerResponse([HARBOR], query.slot), label: "Event" },
+    );
+    const onChange = vi.fn();
+    render(<EventForm api={makeApi(getPhotoPicker)} onChange={onChange} />);
+    await screen.findByText("Synthetic lager pour");
+    fireEvent.click(screen.getByRole("button", { name: "Toggle 21+" }));
+    const cleared = await screen.findByTestId("photo-picker-cleared");
+    expect(cleared.textContent).toContain("Synthetic lager pour");
+    expect(cleared.textContent).toContain("It can't be used for event.");
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("keeps another record's saved photo, with a warning, when that record opens", async () => {
+    const getPhotoPicker = vi.fn(async (query: PhotoPickerQuery) =>
+      pickerResponse(
+        query.slot === "event_21"
+          ? [pickerOption(3, { alt_text: "Synthetic lager pour" })]
+          : [{ ...LAGER }],
+        query.slot,
+      ),
+    );
+    const onChange = vi.fn();
+    render(<EventForm api={makeApi(getPhotoPicker)} onChange={onChange} />);
+    await screen.findByText("Synthetic lager pour");
+    fireEvent.click(screen.getByRole("button", { name: "Open record 2" }));
+    expect(await screen.findByTestId("photo-picker-warning")).toBeTruthy();
+    expect(screen.queryByTestId("photo-picker-cleared")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("drops a check still out when the form closes, so it can't clear the next form's photo", async () => {
+    const pending = deferred<ReturnType<typeof pickerResponse>>();
+    let first = true;
+    const getPhotoPicker = vi.fn(async (query: PhotoPickerQuery) => {
+      if (query.slot === "event" && first) {
+        first = false;
+        return pending.promise;
+      }
+      return pickerResponse(
+        [pickerOption(3, { alt_text: "Synthetic lager pour" }), HARBOR],
+        query.slot,
+      );
+    });
+    const api = makeApi(getPhotoPicker);
+    const oldChange = vi.fn();
+    const { unmount } = render(<EventForm api={api} onChange={oldChange} />);
+    await screen.findByText("Synthetic lager pour");
+    fireEvent.click(screen.getByRole("button", { name: "Toggle 21+" }));
+    unmount();
+    pending.resolve(pickerResponse([{ ...LAGER }], "event"));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(oldChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps a focus-point save with the photo that started it", async () => {
+    const save = deferred<{ media_asset: LibraryPhoto }>();
+    const api = makeApi(
+      fakeGetPhotoPicker(
+        [pickerOption(1, { focal_point: "50% 50%" }), CREW],
+        {},
+        {
+          manage_library: true,
+          clear_rights: false,
+        },
+      ),
+    );
+    api.updateLibraryPhoto.mockImplementation(() => save.promise);
+    render(<Harness api={api} initial={1} />);
+    const area = await screen.findByRole("slider", { name: "Focus point" });
+    area.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100 }) as DOMRect;
+    fireEvent.click(area, { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByTestId("photo-picker-save-focus"));
+    expect(screen.getByTestId("photo-picker-save-focus").textContent).toContain("Saving");
+
+    // Another photo is chosen while the save is out: it isn't busy, and A's answer stays off it.
+    const dialog = await openPicker();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Synthetic crew at the dock/ }));
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+    expect(screen.getByTestId("photo-picker-save-focus").textContent).not.toContain("Saving");
+    save.resolve({ media_asset: { ...libraryPhoto(1, "A"), focal_point: "10% 10%" } });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByText("Focus point saved.")).toBeNull();
+  });
+
+  it("keeps a failed focus-point save's error with the photo that started it", async () => {
+    const save = deferred<{ media_asset: LibraryPhoto }>();
+    const api = makeApi(
+      fakeGetPhotoPicker(
+        [pickerOption(1), CREW],
+        {},
+        { manage_library: true, clear_rights: false },
+      ),
+    );
+    api.updateLibraryPhoto.mockImplementation(() => save.promise);
+    render(<Harness api={api} initial={1} />);
+    const area = await screen.findByRole("slider", { name: "Focus point" });
+    fireEvent.keyDown(area, { key: "ArrowRight" });
+    fireEvent.click(screen.getByTestId("photo-picker-save-focus"));
+    const dialog = await openPicker();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Synthetic crew at the dock/ }));
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+    save.reject(new Error("offline"));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByText("The focus point didn't save. Try again.")).toBeNull();
+  });
+
+  it("edits the focus point on the whole, uncropped photo", async () => {
+    const api = makeApi(
+      fakeGetPhotoPicker([pickerOption(1)], {}, { manage_library: true, clear_rights: false }),
+    );
+    render(<Harness api={api} initial={1} />);
+    const area = await screen.findByRole("slider", { name: "Focus point" });
+    const img = area.querySelector("img")!;
+    expect(img.className).not.toMatch(/object-cover|aspect-/);
+  });
+
+  it("never asks the picker for view-only staff, with or without a saved photo to show", async () => {
+    const api = makeApi();
+    render(
+      <PhotoPicker
+        api={api}
+        slot="island_hero"
+        label="Main photo"
+        value={9}
+        onChange={vi.fn()}
+        disabled
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.getByTestId("photo-picker-current").textContent).toBe("A photo is chosen.");
+    expect(api.getPhotoPicker).not.toHaveBeenCalled();
+  });
+
+  it("keeps the server's verdict on a saved photo shown without the picker", () => {
+    const api = makeApi();
+    render(
+      <PhotoPicker
+        api={api}
+        slot="homepage"
+        label="Team photo"
+        value={9}
+        onChange={vi.fn()}
+        disabled
+        fallback={{
+          id: 9,
+          alt_text: "Synthetic saved team",
+          url: null,
+          eligible: false,
+          reasons: ["Shows minors"],
+        }}
+      />,
+    );
+    expect(screen.getByTestId("photo-picker-warning").textContent).toContain("Shows minors");
   });
 });

@@ -530,13 +530,13 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
                   label="Photo"
                   help="Nobody under 21. Alcohol only in alcohol brand or Current Guam photos."
                   value={form.mediaId}
-                  onChange={(id) => set({ mediaId: id })}
+                  // A chosen (or removed) photo replaces the older typed file for good.
+                  onChange={(id) => set({ mediaId: id, imagePath: "" })}
                   testId="reward-item-photo"
                 />
                 {form.mediaId === null && form.imagePath.trim() && (
                   <p className="text-sm text-neutral-700" data-testid="reward-item-legacy-photo">
-                    This item still uses an older photo file ({form.imagePath.trim()}). Choosing a
-                    photo replaces it.{" "}
+                    This item still uses an older photo. Choosing a new photo replaces it.{" "}
                     <button
                       type="button"
                       className="inline-flex min-h-11 items-center font-semibold underline"

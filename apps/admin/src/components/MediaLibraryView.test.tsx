@@ -1132,6 +1132,31 @@ describe("MediaDetailDialog (review fixes)", () => {
     lockScroll();
     unlockScroll();
   });
+  it("doesn't leave the focus point stuck saving when Save changes reloads the same photo", async () => {
+    let settle: (value: { media_asset: LibraryPhoto }) => void = () => undefined;
+    const focal = {
+      promise: new Promise<{ media_asset: LibraryPhoto }>((resolve) => (settle = resolve)),
+      resolve: (value: { media_asset: LibraryPhoto }) => settle(value),
+    };
+    const api = makeApi(OWNER_ACCESS, [photo(1)]);
+    api.updateLibraryPhoto
+      .mockImplementationOnce(() => focal.promise)
+      .mockResolvedValue({ media_asset: photo(1) });
+    const panel = await openPhoto(api);
+    fireEvent.click(focusArea(panel), { clientX: 50, clientY: 25 });
+    fireEvent.click(within(panel).getByRole("button", { name: "Save focus point" }));
+    fireEvent.change(
+      within(panel).getByLabelText("Describe the photo for people who can't see it"),
+      { target: { value: "Synthetic newer words" } },
+    );
+    fireEvent.click(within(panel).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.getLibraryPhoto).toHaveBeenCalledTimes(2));
+    focal.resolve({ media_asset: photo(1, { focal_point: "25% 25%" }) });
+    await waitFor(() =>
+      expect(within(panel).queryByRole("button", { name: "Saving…" })).toBeNull(),
+    );
+    expect(within(panel).getByRole("button", { name: "Save focus point" })).toBeTruthy();
+  });
 });
 
 describe("MediaUploadDialog session state (re-review fixes)", () => {

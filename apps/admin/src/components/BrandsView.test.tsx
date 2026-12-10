@@ -506,3 +506,43 @@ describe("BrandsView Staff Admin CRUD & Compliance", () => {
     );
   });
 });
+
+describe("Brand photos: Save waits for the check against a new kind (#80)", () => {
+  it("holds Save while a chosen photo is checked against the new kind, and while that check failed", async () => {
+    const api = buildMockApi();
+    let failNonBeer = true;
+    (api as unknown as { getPhotoPicker: ReturnType<typeof vi.fn> }).getPhotoPicker = vi.fn(
+      async (query: PhotoPickerQuery) => {
+        if (query.brandCategoryId !== 1 && query.includeId && failNonBeer)
+          throw new Error("offline");
+        return pickerResponse([OPEN_LOGO, LAGER_BOTTLE], "brand");
+      },
+    );
+    render(<BrandsView api={api} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("admin-brand-row-synthetic-na-beer-01")).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Add Brand/i }));
+    const form = screen.getByTestId("create-brand-form");
+    fireEvent.change(within(form).getByLabelText("Division"), { target: { value: "1" } });
+    fireEvent.click(
+      within(within(form).getByTestId("brand-logo")).getByRole("button", { name: /Choose photo/ }),
+    );
+    const grid = await screen.findByTestId("photo-picker-grid");
+    fireEvent.click(within(grid).getByRole("button", { name: /Synthetic Lager Bottle/ }));
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+    const save = within(form).getByRole("button", { name: /Create Brand/ }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+
+    fireEvent.change(within(form).getByLabelText("Division"), { target: { value: "4" } });
+    expect(save.disabled).toBe(true);
+    const failed = await within(form).findByTestId("brand-logo-check-failed");
+    expect(save.disabled).toBe(true);
+    expect(within(form).getByTestId("brand-logo-current").textContent).toBe(
+      "Synthetic Lager Bottle",
+    );
+    failNonBeer = false;
+    fireEvent.click(within(failed).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(save.disabled).toBe(false));
+  });
+});

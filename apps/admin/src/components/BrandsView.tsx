@@ -131,6 +131,8 @@ function brandToFormState(brand: AdminBrand): BrandFormState {
 
 interface BrandEditorFormProps {
   api: AdminApiClient;
+  /** The brand as saved (edit mode): its photos show while the picker loads. */
+  savedBrand?: AdminBrand | null;
   mode: "create" | "edit";
   form: BrandFormState;
   setForm: React.Dispatch<React.SetStateAction<BrandFormState>>;
@@ -146,6 +148,7 @@ interface BrandEditorFormProps {
 
 function BrandEditorForm({
   api,
+  savedBrand = null,
   mode,
   form,
   setForm,
@@ -183,6 +186,12 @@ function BrandEditorForm({
   }
 
   const categoryId = form.brand_category_id ? Number(form.brand_category_id) : null;
+  // Save waits while either photo is checked against a new kind (or that check failed), so an
+  // incompatible photo is never sent.
+  const [checking, setChecking] = useState<Record<string, boolean>>({});
+  const photosChecking = Object.values(checking).some(Boolean);
+  const setFieldChecking = (field: string) => (busy: boolean) =>
+    setChecking((prev) => (prev[field] === busy ? prev : { ...prev, [field]: busy }));
 
   function toggleTerritory(slug: string) {
     setForm((prev) => {
@@ -210,7 +219,13 @@ function BrandEditorForm({
 
   return (
     <form
-      onSubmit={onSubmit}
+      onSubmit={(event) => {
+        if (photosChecking) {
+          event.preventDefault();
+          return;
+        }
+        onSubmit(event);
+      }}
       data-testid={mode === "create" ? "create-brand-form" : `inline-edit-brand-form-${form.id}`}
       className={
         mode === "create"
@@ -384,9 +399,11 @@ function BrandEditorForm({
             label="Logo"
             noneText="No logo"
             value={form.logo_media_asset_id}
+            fallback={savedBrand?.logo_media ?? null}
             onChange={(id) => setForm((prev) => ({ ...prev, logo_media_asset_id: id }))}
             brandId={form.id}
             brandCategoryId={categoryId}
+            onCheckingChange={setFieldChecking("logo")}
             testId="brand-logo"
           />
           <PhotoPicker
@@ -395,9 +412,11 @@ function BrandEditorForm({
             label="Main photo"
             noneText="No main photo"
             value={form.hero_media_asset_id}
+            fallback={savedBrand?.hero_media ?? null}
             onChange={(id) => setForm((prev) => ({ ...prev, hero_media_asset_id: id }))}
             brandId={form.id}
             brandCategoryId={categoryId}
+            onCheckingChange={setFieldChecking("hero")}
             testId="brand-hero"
           />
         </div>
@@ -488,7 +507,7 @@ function BrandEditorForm({
         </button>
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || photosChecking}
           className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-60"
         >
           <Save className="h-4 w-4" aria-hidden="true" />
@@ -1012,6 +1031,7 @@ export function BrandsView({ api }: BrandsViewProps) {
                 {isEditingThis && (
                   <BrandEditorForm
                     api={api}
+                    savedBrand={brand}
                     mode="edit"
                     form={brandForm}
                     setForm={setBrandForm}

@@ -90,6 +90,8 @@ export interface MemberRedemption {
   itemShortName: string;
   itemPoints: number;
   imagePath: string | null;
+  /** The item's media photo, only on the media host (never an arbitrary address). */
+  imageUrl: string | null;
   imageAlt: string;
   size: string | null;
   entries: number;
@@ -305,7 +307,10 @@ export async function fetchLiveCatalog(
   }
 }
 
-export function redemptionFromApi(row: ApiRedemption): MemberRedemption {
+export function redemptionFromApi(
+  row: ApiRedemption,
+  mediaBase: string = getMediaBaseUrl(),
+): MemberRedemption {
   return {
     code: row.confirmation_code,
     kind: row.kind,
@@ -315,6 +320,7 @@ export function redemptionFromApi(row: ApiRedemption): MemberRedemption {
     itemShortName: row.item.short_name,
     itemPoints: typeof row.item.points_cost === "number" ? row.item.points_cost : row.points_spent,
     imagePath: row.item.image_path ?? null,
+    imageUrl: mediaOriginUrl(row.item.image_url, mediaBase),
     imageAlt: row.item.image_alt ?? row.item.title,
     size: row.selected_size,
     entries: row.entries,
@@ -465,8 +471,8 @@ export function createShopClients(
       async listRedemptions() {
         const res = await api.redemptions();
         return {
-          redemptions: (Array.isArray(res.redemptions) ? res.redemptions : []).map(
-            redemptionFromApi,
+          redemptions: (Array.isArray(res.redemptions) ? res.redemptions : []).map((row) =>
+            redemptionFromApi(row),
           ),
           balance: typeof res.points_balance === "number" ? res.points_balance : null,
         };

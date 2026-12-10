@@ -103,6 +103,9 @@ function eligibility(p: LibraryPhoto): MediaPlaceEligibility[] {
   });
 }
 
+/** The harness's beer, wine and liquor brand categories (screenFixtures.ts). */
+const ALCOHOL_BRAND_CATEGORY_IDS: ReadonlySet<number> = new Set([1]);
+
 /** Which "Can be used on" rule each picker slot follows here (the API's MediaSlots table). */
 const PICKER_PLACE: Record<MediaSlotKey, string> = {
   homepage: "homepage",
@@ -254,7 +257,15 @@ export function createMediaMock({
     // plus the photo a form already shows.
     getPhotoPicker: async (query) => {
       await wait(60);
-      const place = PICKER_PLACE[query.slot];
+      // A brand follows the kind the form chose: beer (id 1 in the harness) may use alcohol
+      // brand photos, as the API's brand rule allows.
+      const place =
+        query.slot === "brand" &&
+        query.brandCategoryId !== undefined &&
+        query.brandCategoryId !== null &&
+        ALCOHOL_BRAND_CATEGORY_IDS.has(query.brandCategoryId)
+          ? "brand_alcohol"
+          : PICKER_PLACE[query.slot];
       const verdict = (p: LibraryPhoto) => eligibility(p).find((e) => e.key === place)!;
       const option = (p: LibraryPhoto) => ({
         id: p.id,
@@ -267,8 +278,15 @@ export function createMediaMock({
         eligible: verdict(p).allowed,
         reasons: verdict(p).reasons,
       });
+      const words = query.q?.trim().toLowerCase();
       const ready = [...photos]
         .filter((p) => p.status === "ready" || p.id === query.includeId)
+        .filter(
+          (p) =>
+            !words ||
+            p.id === query.includeId ||
+            `${p.alt_text} ${p.credit ?? ""}`.toLowerCase().includes(words),
+        )
         .sort((a, b) => b.id - a.id);
       const options = ready.map(option);
       return {

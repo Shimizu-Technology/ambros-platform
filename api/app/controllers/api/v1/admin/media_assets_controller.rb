@@ -86,7 +86,7 @@ module Api
           end
           others = others.limit([ PICKER_LIMIT - eligible.size, PICKER_INELIGIBLE_LIMIT ].max).to_a
           assets = eligible + others
-          included = picker_included_asset(assets)
+          included = picker_included_asset(assets, slot_key, brand)
           assets << included if included
 
           options = assets.map { |asset| picker_option(asset, slot_key, brand) }
@@ -274,21 +274,54 @@ module Api
           category = BrandCategory.find_by(id: params[:brand_category_id])
           return brand if category.nil?
 
-          Brand.new(brand_category: category, is_tobacco_corporate_only: brand&.is_tobacco_corporate_only? || false)
+          # The kind decides the tobacco flag, as Brand#validate_tobacco_compliance does: a brand moved
+          # out of tobacco is no longer a corporate-only listing.
+          Brand.new(brand_category: category, is_tobacco_corporate_only: category.tobacco?)
         end
 
         # The photo a form already shows (`include_id`, slice M3), so the picker can show its
-        # thumbnail even when the list leaves it out. Only a photo the person could already see: one
-        # in the library they view, their own upload, or one in use on a page.
-        def picker_included_asset(listed)
+        # thumbnail even when the list leaves it out. Never a way to look photos up by id: only a
+        # photo this person could already see here, which is one of
+        # - any photo, for people who view the media library;
+        # - their own upload;
+        # - a finished photo this picker would list for them anyway (it fits the slot, or it's in a
+        #   scope the slot can take);
+        # - a photo attached to a record they manage (the island for island photos, the event's
+        #   site for events), so a form can show its current photo even when it no longer fits.
+        def picker_included_asset(listed, slot_key, brand)
           id = StaffAbility.strict_id(params[:include_id])
           return nil if id.nil? || listed.any? { |asset| asset.id == id }
 
           asset = MediaAsset.find_by(id: id)
           return nil if asset.nil?
-          return asset if library_viewer? || asset.uploaded_by_staff_user_id == current_staff_user.id || MediaSlots.used?(asset)
+          return asset if library_viewer? || asset.uploaded_by_staff_user_id == current_staff_user.id
+          return asset if asset.status == "ready" &&
+                          (MediaSlots.eligible?(asset, slot_key, brand: brand) ||
+                           MediaSlots.relevant_scopes(slot_key).include?(asset.usage_scope))
+          return asset if attached_to_managed_record?(asset)
 
           nil
+        end
+
+        def attached_to_managed_record?(asset)
+          MediaSlots::ATTACHMENTS.any? do |attachment|
+            attachment.model.constantize.where(attachment.column => asset.id).any? do |record|
+              manages_attached_record?(attachment, record)
+            end
+          end
+        end
+
+        def manages_attached_record?(attachment, record)
+          case record
+          when Branch
+            slot = attachment.slot
+            MediaSlots.manageable?(current_ability, slot, branch_id: record.id)
+          when CuratedEvent
+            permissions = CuratedEventsController::SCOPE_PERMISSIONS.fetch(record.site_scope, [])
+            permissions.any? && permissions.all? { |permission| current_ability.can?(permission, :manage) }
+          else
+            MediaSlots.manageable?(current_ability, attachment.slot)
+          end
         end
 
         def picker_option(asset, slot_key, brand)

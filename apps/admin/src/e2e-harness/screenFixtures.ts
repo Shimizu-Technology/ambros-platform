@@ -456,6 +456,15 @@ const EVENT: AdminCuratedEvent = {
 export function screenReaders(): Partial<AdminApiClient> {
   const brandCategories: AdminBrandCategory[] = [
     {
+      id: 1,
+      slug: "beer",
+      name: "Beer",
+      description: null,
+      regulated_category: true,
+      sort_order: 10,
+      active: true,
+    },
+    {
       id: 4,
       slug: "non-alcoholic",
       name: "Non-Alcoholic Beverages",

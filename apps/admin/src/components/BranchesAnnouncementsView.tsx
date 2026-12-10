@@ -661,6 +661,7 @@ function BranchesAnnouncementsViewBody({
                     label="Main photo"
                     help="The big photo at the top of the island's page."
                     value={branchHeroMediaId}
+                    fallback={selectedBranch.hero_media ?? null}
                     onChange={(id) => setBranchHeroMediaId(id)}
                     testId="island-hero"
                     disabled={!canForBranch(me, "ambros.branches", "manage", selectedBranch.id)}
@@ -672,6 +673,7 @@ function BranchesAnnouncementsViewBody({
                     label="Crest"
                     help="The island's crest or emblem. Only photos safe for open pages."
                     value={branchCrestMediaId}
+                    fallback={selectedBranch.crest_media ?? null}
                     onChange={(id) => setBranchCrestMediaId(id)}
                     testId="island-crest"
                     disabled={!canForBranch(me, "ambros.branches", "manage", selectedBranch.id)}

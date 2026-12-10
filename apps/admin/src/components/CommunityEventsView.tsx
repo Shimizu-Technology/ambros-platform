@@ -155,6 +155,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [branches, setBranches] = useState<BranchRef[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // True while the event photo is checked against a changed 21+ setting: Save waits for it.
+  const [eventPhotoChecking, setEventPhotoChecking] = useState(false);
 
   const [statusMessage, setStatusMessage] = useState<{
     kind: "success" | "error";
@@ -399,6 +401,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   async function handleSaveEvent(e: FormEvent) {
     e.preventDefault();
+    if (eventPhotoChecking) return;
     setSaving(true);
     setStatusMessage(null);
 
@@ -574,6 +577,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           label="Photo"
           help="Optional. No alcohol or tobacco, nobody under 21."
           value={initiativeForm.media_id}
+          recordKey={initiativeForm.id ?? "new"}
           onChange={(id) => setInitiativeForm((prev) => ({ ...prev, media_id: id }))}
           testId="initiative-photo"
         />
@@ -839,6 +843,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               : "Optional. All-ages events: no alcohol or tobacco, nobody under 21."
           }
           value={eventForm.media_id}
+          recordKey={eventForm.id ?? "new"}
+          onCheckingChange={setEventPhotoChecking}
           onChange={(id) => setEventForm((prev) => ({ ...prev, media_id: id }))}
           testId="event-photo"
         />
@@ -882,7 +888,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || eventPhotoChecking}
             className="rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50"
           >
             {saving ? "Saving..." : "Save Event"}

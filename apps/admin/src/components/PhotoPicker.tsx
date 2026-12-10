@@ -67,6 +67,8 @@ export interface PhotoPickerDialogProps extends PhotoPickerTarget {
   uploadPollMs?: number;
   /** Where focus goes back on close (Safari never focuses a clicked button). */
   returnFocusRef?: RefObject<HTMLElement | null>;
+  /** How long search waits for typing to stop before asking the server. */
+  searchDelayMs?: number;
 }
 
 /**
@@ -90,6 +92,7 @@ export function PhotoPickerDialog({
   brandCategoryId = null,
   uploadPollMs,
   returnFocusRef,
+  searchDelayMs = 250,
 }: PhotoPickerDialogProps) {
   const [data, setData] = useState<PhotoPickerResponse | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -98,10 +101,18 @@ export function PhotoPickerDialog({
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadNote, setUploadNote] = useState<{ alt: string; reasons: string[] } | null>(null);
   const [checkingUpload, setCheckingUpload] = useState(false);
+  // A new photo that's ready but whose check against this spot didn't get an answer.
+  const [uncheckedUpload, setUncheckedUpload] = useState<{ id: number; alt: string } | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const gridRef = useRef<HTMLUListElement | null>(null);
   const ineligibleId = useId();
   const ticketRef = useRef(0);
+  // One picker session: bumped when the dialog opens or closes and when a photo is chosen. An
+  // upload belongs to the session it started in, so one finishing after the dialog closed, or
+  // after another photo was chosen, never replaces that choice.
+  const sessionRef = useRef(0);
+  const uploadSessionRef = useRef(-1);
+  const searchTextRef = useRef("");
   const target = useMemo(
     () => ({ branchId, brandId, brandCategoryId }),
     [branchId, brandId, brandCategoryId],
@@ -111,7 +122,11 @@ export function PhotoPickerDialog({
     const ticket = ++ticketRef.current;
     setLoadError(null);
     try {
-      const next = await api.getPhotoPicker(query(slot, target, includeId ?? value));
+      const q = searchTextRef.current.trim();
+      const next = await api.getPhotoPicker({
+        ...query(slot, target, includeId ?? value),
+        ...(q ? { q } : {}),
+      });
       if (ticket !== ticketRef.current) return null;
       setData(next);
       onLoaded?.(next);
@@ -125,26 +140,39 @@ export function PhotoPickerDialog({
 
   // A fresh list each time the dialog opens (photos may have been added meanwhile).
   useEffect(() => {
+    sessionRef.current += 1;
     if (!open) {
       ticketRef.current += 1;
       return;
     }
     setData(null);
     setSearch("");
+    searchTextRef.current = "";
     setShowIneligible(false);
     setUploadNote(null);
+    setUncheckedUpload(null);
     void load();
     // Loads once per opening, for the slot and target it opened with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, slot, target]);
 
-  const needle = search.trim().toLowerCase();
-  const matches = (option: PhotoPickerOption) =>
-    !needle || option.alt_text.toLowerCase().includes(needle);
+  // Search asks the server once typing stops, so a match outside the first page is found too.
+  // A slower answer for older words is dropped by the load ticket.
+  useEffect(() => {
+    if (!open || search === searchTextRef.current) return;
+    const timer = window.setTimeout(() => {
+      searchTextRef.current = search;
+      void load();
+    }, searchDelayMs);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, open, searchDelayMs]);
+
   const eligible = (data?.options ?? []).filter(
-    (option) => option.eligible && !excludeIds?.has(option.id) && matches(option),
+    (option) => option.eligible && !excludeIds?.has(option.id),
   );
-  const ineligible = (data?.options ?? []).filter((option) => !option.eligible && matches(option));
+  const ineligible = (data?.options ?? []).filter((option) => !option.eligible);
+  const searching = search.trim() !== "";
 
   const uploadAccess: MediaLibraryAccess = {
     view_library: false,
@@ -155,22 +183,39 @@ export function PhotoPickerDialog({
     places: [],
   };
 
-  async function uploaded(photo: LibraryPhoto | null) {
-    // Refused, slow or stopped: the upload dialog says so and stays open.
-    if (!photo || photo.status !== "ready") return;
+  function choose(option: PhotoPickerOption) {
+    sessionRef.current += 1;
+    onPick(option);
+  }
+
+  /** Checks a new photo against this spot: chosen if it fits, explained if not. */
+  async function checkUpload(id: number, alt: string) {
+    const session = sessionRef.current;
     setCheckingUpload(true);
-    const next = await load(photo.id);
+    setUncheckedUpload(null);
+    const next = await load(id);
+    if (session !== sessionRef.current) return;
     setCheckingUpload(false);
     setUploadOpen(false);
-    const option = next?.options.find((o) => o.id === photo.id) ?? null;
-    if (option?.eligible) {
-      onPick(option);
+    if (!next) {
+      // No answer is not a "no": keep the photo so the check can run again.
+      setUncheckedUpload({ id, alt });
       return;
     }
-    setUploadNote({
-      alt: photo.alt_text,
-      reasons: option?.reasons ?? [],
-    });
+    const option = next.options.find((o) => o.id === id) ?? null;
+    if (option?.eligible) {
+      choose(option);
+      return;
+    }
+    setUploadNote({ alt, reasons: option?.reasons ?? [] });
+  }
+
+  function uploaded(photo: LibraryPhoto | null) {
+    // Refused, slow or stopped: the upload dialog says so and stays open.
+    if (!photo || photo.status !== "ready") return;
+    // The picker closed, or another photo was chosen, since this upload started.
+    if (uploadSessionRef.current !== sessionRef.current) return;
+    void checkUpload(photo.id, photo.alt_text);
   }
 
   // Arrow keys move between photos in the grid, like a list; Enter or Space chooses one.
@@ -243,6 +288,8 @@ export function PhotoPickerDialog({
             icon={<ImagePlus className="h-4 w-4" aria-hidden="true" />}
             onClick={() => {
               setUploadNote(null);
+              setUncheckedUpload(null);
+              uploadSessionRef.current = sessionRef.current;
               setUploadOpen(true);
             }}
             disabled={!data}
@@ -257,6 +304,22 @@ export function PhotoPickerDialog({
           <p className="text-[15px] text-neutral-600" role="status">
             Checking your new photo…
           </p>
+        )}
+        {uncheckedUpload && (
+          <InlineStatus
+            tone="error"
+            data-testid="photo-picker-upload-unchecked"
+            action={
+              <Button
+                variant="secondary"
+                onClick={() => void checkUpload(uncheckedUpload.id, uncheckedUpload.alt)}
+              >
+                Check again
+              </Button>
+            }
+          >
+            Your photo is ready, but we couldn't check whether it fits here. Check again.
+          </InlineStatus>
         )}
         {uploadNote && (
           <InlineStatus tone="warning" data-testid="photo-picker-upload-note">
@@ -289,7 +352,7 @@ export function PhotoPickerDialog({
           <>
             {eligible.length === 0 ? (
               <p className="rounded-lg border border-dashed border-neutral-300 p-4 text-[15px] text-neutral-700">
-                {needle
+                {searching
                   ? "No photos that fit here match your search."
                   : "No photos fit here yet. Upload a new photo."}
               </p>
@@ -308,7 +371,7 @@ export function PhotoPickerDialog({
                       <ChoiceTile
                         data-photo-id={option.id}
                         selected={chosen}
-                        onClick={() => onPick(option)}
+                        onClick={() => choose(option)}
                       >
                         {option.thumb_url ? (
                           <img
@@ -392,7 +455,7 @@ export function PhotoPickerDialog({
         access={uploadAccess}
         presetSlot={{ key: slot, label: data?.label ?? label, branchId, brandId }}
         presetAnswers={presetAnswersFor(slot)}
-        onFinished={(photo) => void uploaded(photo)}
+        onFinished={uploaded}
         {...(uploadPollMs !== undefined ? { pollMs: uploadPollMs, maxPollMs: uploadPollMs } : {})}
       />
     </>
@@ -418,7 +481,25 @@ export interface PhotoPickerProps extends PhotoPickerTarget {
    * The saved photo as the section's own API returned it: shown when the picker can't be asked
    * (read only, or it failed), so view-only staff still see the photo.
    */
-  fallback?: { id: number; alt_text: string; url: string | null } | null;
+  fallback?: {
+    id: number;
+    alt_text: string;
+    url: string | null;
+    /** The server's verdict on the saved photo, when the section's API gives one. */
+    eligible?: boolean;
+    reasons?: string[];
+  } | null;
+  /**
+   * True while a photo is being checked against a changed rule (or that check failed), so the
+   * form can hold Save until it knows whether the photo still fits.
+   */
+  onCheckingChange?: (checking: boolean) => void;
+  /**
+   * Which record the form is editing (an event's id, or "new"). Islands and brands are told apart
+   * by `branchId` and `brandId` already. A new record is never a rule change: only the slot or the
+   * brand's kind changing under the same record and photo clears a photo that no longer fits.
+   */
+  recordKey?: string | number | null;
   /** For tests and the e2e harness: `${testId}`, `${testId}-choose`, … */
   testId?: string;
   uploadPollMs?: number;
@@ -443,6 +524,8 @@ export function PhotoPicker({
   noneText = "No photo",
   disabled = false,
   fallback = null,
+  recordKey = null,
+  onCheckingChange,
   testId = "photo-picker",
   branchId = null,
   brandId = null,
@@ -461,7 +544,29 @@ export function PhotoPicker({
   const [focalSaving, setFocalSaving] = useState(false);
   const [focalError, setFocalError] = useState<unknown>(null);
   const [focalSaved, setFocalSaved] = useState(false);
+  // A check against a changed rule that hasn't answered yet (pending, or failed: "Check again").
+  const [ruleCheck, setRuleCheck] = useState<"idle" | "checking" | "failed">("idle");
+  const [recheck, setRecheck] = useState(0);
+  const ruleCheckPendingRef = useRef(false);
   const ticketRef = useRef(0);
+  // Leaving the form (it closes, another record opens) drops every answer still out, so an old
+  // check can never clear the photo of the form that's open now.
+  const onCheckingRef = useRef(onCheckingChange);
+  useEffect(() => {
+    onCheckingRef.current = onCheckingChange;
+  });
+  useEffect(
+    () => () => {
+      ticketRef.current += 1;
+      focalTicketRef.current += 1;
+      // A form that closes mid-check doesn't stay blocked.
+      onCheckingRef.current?.(false);
+    },
+    [],
+  );
+  useEffect(() => {
+    onCheckingRef.current?.(ruleCheck !== "idle");
+  }, [ruleCheck]);
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -470,41 +575,84 @@ export function PhotoPicker({
     () => ({ branchId, brandId, brandCategoryId }),
     [branchId, brandId, brandCategoryId],
   );
-  // The slot the shown photo was last checked against: a change means the rule changed.
-  const checkedSlotRef = useRef<string | null>(null);
-  const slotKey = `${slot}|${branchId ?? ""}|${brandId ?? ""}|${brandCategoryId ?? ""}`;
+  // What the field last saw: the rule (slot and brand kind), the record and the photo. Only the
+  // rule changing under the same record and photo may take a photo off; a different record or a
+  // photo set from outside (Reset, another island) is shown as it is, with a warning if it no
+  // longer fits.
+  const ruleKey = `${slot}|${brandCategoryId ?? ""}`;
+  const recordId = `${recordKey ?? ""}|${branchId ?? ""}|${brandId ?? ""}`;
+  const seenRef = useRef<{ rule: string; record: string; value: number | null } | null>(null);
+  // Bumped whenever the photo or record changes: a focus-point save for the old one never lands.
+  const focalTicketRef = useRef(0);
+
+  function resetFocal() {
+    focalTicketRef.current += 1;
+    setFocalSaving(false);
+    setFocalError(null);
+    setFocalSaved(false);
+  }
 
   // The chosen photo's thumbnail and verdict for this slot, loaded when the field doesn't
-  // already know it (a saved photo, or the slot changed).
+  // already know it (a saved photo, another record, or the rule changed).
   useEffect(() => {
     const ticket = ++ticketRef.current;
+    const prev = seenRef.current;
+    seenRef.current = { rule: ruleKey, record: recordId, value };
+    const recordChanged = prev !== null && prev.record !== recordId;
+    const fromOutside = prev === null || recordChanged || prev.value !== value;
+    if (fromOutside) {
+      setCleared(null);
+      resetFocal();
+      ruleCheckPendingRef.current = false;
+    } else if (prev.rule !== ruleKey) {
+      // The rule changed under this record and photo, even while an earlier lookup was still
+      // out: the photo must be checked against the new rule before the form can trust it.
+      ruleCheckPendingRef.current = true;
+    }
+    const mustCheck = ruleCheckPendingRef.current && value !== null && !disabled;
+    setRuleCheck(mustCheck ? "checking" : "idle");
     if (value === null) {
+      ruleCheckPendingRef.current = false;
       setCurrent(null);
       setPreviewError(false);
-      checkedSlotRef.current = slotKey;
       return;
     }
-    const slotChanged = checkedSlotRef.current !== null && checkedSlotRef.current !== slotKey;
-    if (current?.id === value && !slotChanged) return;
+    if (current?.id === value && !mustCheck && !recordChanged) return;
     setPreviewError(false);
-    // View-only staff can't ask the picker (it's for people who manage the section).
-    if (disabled && fallback?.id === value) {
+    // View-only staff never ask the picker (it's for people who manage the section): the field
+    // shows the saved photo it was given, or says a photo is chosen.
+    if (disabled) {
       setCurrent(null);
       return;
     }
+    const clear = (alt: string, reasons: string[]) => {
+      setCleared({ alt, reasons });
+      setCurrent(null);
+      ruleCheckPendingRef.current = false;
+      setRuleCheck("idle");
+      seenRef.current = { rule: ruleKey, record: recordId, value: null };
+      onChangeRef.current(null, null);
+    };
     void api
       .getPhotoPicker(query(slot, target, value))
       .then((answer) => {
         if (ticket !== ticketRef.current) return;
         setManage(answer.access.manage_library);
         const option = answer.options.find((o) => o.id === value) ?? null;
-        checkedSlotRef.current = slotKey;
-        if (slotChanged && option && !option.eligible) {
-          // The spot's rule changed under this photo: clear it and say why.
-          setCleared({ alt: option.alt_text, reasons: option.reasons });
-          setCurrent(null);
-          onChangeRef.current(null, null);
-          return;
+        if (mustCheck) {
+          if (!option) {
+            // The new rule's list doesn't even show this photo to this person: it can't stay.
+            clear(current?.alt_text ?? "the photo", [
+              `It can't be used for ${answer.label.toLowerCase()}.`,
+            ]);
+            return;
+          }
+          if (!option.eligible) {
+            clear(option.alt_text, option.reasons);
+            return;
+          }
+          ruleCheckPendingRef.current = false;
+          setRuleCheck("idle");
         }
         setCurrent(option);
         setFocal(option?.focal_point ?? null);
@@ -512,19 +660,22 @@ export function PhotoPicker({
       })
       .catch(() => {
         if (ticket !== ticketRef.current) return;
+        // No answer is not a "no": the photo stays, and the form waits for a check that works.
+        if (mustCheck) setRuleCheck("failed");
         setPreviewError(true);
       });
     // `current` is read to skip a load the field doesn't need; it never triggers one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, value, slot, slotKey, target, disabled]);
+  }, [api, value, slot, ruleKey, recordId, target, disabled, recheck]);
 
   function pick(option: PhotoPickerOption) {
     ticketRef.current += 1;
-    checkedSlotRef.current = slotKey;
+    ruleCheckPendingRef.current = false;
+    setRuleCheck("idle");
+    seenRef.current = { rule: ruleKey, record: recordId, value: option.id };
+    resetFocal();
     setCurrent(option);
     setFocal(option.focal_point);
-    setFocalError(null);
-    setFocalSaved(false);
     setPreviewError(false);
     setCleared(null);
     setOpen(false);
@@ -532,9 +683,12 @@ export function PhotoPicker({
   }
 
   function remove() {
+    ticketRef.current += 1;
+    ruleCheckPendingRef.current = false;
+    setRuleCheck("idle");
+    seenRef.current = { rule: ruleKey, record: recordId, value: null };
+    resetFocal();
     setCleared(null);
-    setFocalError(null);
-    setFocalSaved(false);
     onChange(null, null);
     chooseRef.current?.focus();
   }
@@ -542,19 +696,22 @@ export function PhotoPicker({
   async function saveFocal() {
     if (!current || !focal) return;
     const id = current.id;
+    const ticket = focalTicketRef.current;
     setFocalSaving(true);
     setFocalError(null);
     setFocalSaved(false);
     try {
       const saved = await api.updateLibraryPhoto(id, { focal_point: focal });
+      // Another photo or record since the save began: its answer doesn't belong here.
+      if (ticket !== focalTicketRef.current) return;
       setCurrent((shown) =>
         shown && shown.id === id ? { ...shown, focal_point: saved.media_asset.focal_point } : shown,
       );
       setFocalSaved(true);
     } catch (error) {
-      setFocalError(error);
+      if (ticket === focalTicketRef.current) setFocalError(error);
     } finally {
-      setFocalSaving(false);
+      if (ticket === focalTicketRef.current) setFocalSaving(false);
     }
   }
 
@@ -568,8 +725,8 @@ export function PhotoPicker({
           focal_point: null,
           width: null,
           height: null,
-          eligible: true,
-          reasons: [],
+          eligible: fallback.eligible ?? true,
+          reasons: fallback.reasons ?? [],
         }
       : null;
   const shown = value !== null && current?.id === value ? current : fromFallback;
@@ -606,7 +763,8 @@ export function PhotoPicker({
                 setFocalSaved(false);
               }}
               showReadOnlyDot={Boolean(shown!.focal_point)}
-              imageClassName="block aspect-[4/3] w-full object-cover"
+              // The whole photo, uncropped, so a click lands where it looks like it does.
+              imageClassName="block h-auto w-full"
               testId={`${testId}-focal`}
             />
           ) : (
@@ -621,9 +779,11 @@ export function PhotoPicker({
               ? noneText
               : shown
                 ? shown.alt_text
-                : previewError
-                  ? "A photo is chosen (its preview didn't load)."
-                  : "Loading the photo…"}
+                : disabled
+                  ? "A photo is chosen."
+                  : previewError
+                    ? "A photo is chosen (its preview didn't load)."
+                    : "Loading the photo…"}
           </p>
           {shown && !shown.eligible && (
             <p className="text-sm font-medium text-amber-800" data-testid={`${testId}-warning`}>
@@ -658,6 +818,24 @@ export function PhotoPicker({
         </div>
       </div>
 
+      {ruleCheck === "checking" && (
+        <p className="text-sm text-neutral-600" role="status" data-testid={`${testId}-checking`}>
+          Checking the photo still fits…
+        </p>
+      )}
+      {ruleCheck === "failed" && (
+        <InlineStatus
+          tone="error"
+          data-testid={`${testId}-check-failed`}
+          action={
+            <Button variant="secondary" onClick={() => setRecheck((n) => n + 1)}>
+              Check again
+            </Button>
+          }
+        >
+          We couldn't check whether this photo still fits. Check again before you save.
+        </InlineStatus>
+      )}
       {cleared && (
         <InlineStatus tone="warning" data-testid={`${testId}-cleared`}>
           We took off “{cleared.alt}”: {reasonsText(cleared.reasons)} Choose another photo.

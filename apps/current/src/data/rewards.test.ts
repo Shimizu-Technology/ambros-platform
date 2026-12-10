@@ -3,6 +3,7 @@ import { RewardsApiError, type RewardsApi } from "../lib/rewardsApi";
 import {
   catalogFromApi,
   createShopClients,
+  redemptionFromApi,
   replayedBookingMessage,
   type ApiCatalog,
   type ApiCatalogItem,
@@ -342,5 +343,40 @@ describe("replayedBookingMessage", () => {
     expect(replayedBookingMessage("cancelled")).toContain(
       "has since been cancelled. Your points came back.",
     );
+  });
+});
+
+describe("redemptionFromApi: the chosen photo (M3)", () => {
+  const row = (image_url: string | null) => ({
+    confirmation_code: "CG-PHOTO2",
+    kind: "pickup" as const,
+    status: "pending_pickup" as const,
+    item: {
+      id: "cap",
+      title: "Cap",
+      short_name: "cap",
+      kind: "merch",
+      image_path: null,
+      image_url,
+    },
+    selected_size: null,
+    entries: 1,
+    points_spent: 90,
+    pickup_store: null,
+    pickup_date: null,
+    pickup_window: null,
+    pickup_window_label: null,
+    expires_at: null,
+  });
+
+  it("keeps a media photo on the media host and drops any other address", () => {
+    const base = "https://media.example.test";
+    expect(redemptionFromApi(row(`${base}/media/cap.webp`) as never, base).imageUrl).toBe(
+      `${base}/media/cap.webp`,
+    );
+    expect(
+      redemptionFromApi(row("https://elsewhere.example.test/x.webp") as never, base).imageUrl,
+    ).toBeNull();
+    expect(redemptionFromApi(row(null) as never, base).imageUrl).toBeNull();
   });
 });

@@ -208,6 +208,28 @@ for (const width of WIDTHS) {
       await expect(field.getByTestId("event-photo-current")).toHaveText("No photo");
     });
 
+    test("a brand's photos follow its kind: beer may use an alcohol photo, a change of kind takes it off", async ({
+      page,
+    }) => {
+      await open(page, width, "brands");
+      await page.getByRole("button", { name: "Add Brand" }).click();
+      const form = page.getByTestId("create-brand-form");
+      await form.getByLabel("Division").selectOption({ label: "Beer" });
+      const logo = form.getByTestId("brand-logo");
+      const dialog = await openPicker(logo);
+      await dialog
+        .getByTestId("photo-picker-grid")
+        .getByRole("button", { name: /Synthetic island lager bottles on ice/ })
+        .click();
+      await expect(logo.getByTestId("brand-logo-current")).toHaveText(
+        "Synthetic island lager bottles on ice",
+      );
+      await form.getByLabel("Division").selectOption({ label: "Non-Alcoholic Beverages" });
+      await expect(logo.getByTestId("brand-logo-cleared")).toBeVisible();
+      await expect(logo.getByTestId("brand-logo-current")).toHaveText("No logo");
+      expect(await sideways(page)).toBe(0);
+    });
+
     test("library staff click the photo to set its focus point", async ({ page }) => {
       await open(page, width, "leadership");
       await page.getByRole("button", { name: "Add a leader" }).click();
