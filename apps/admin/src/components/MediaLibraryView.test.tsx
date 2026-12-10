@@ -14,6 +14,7 @@ import type {
   MediaPhotoDetail,
 } from "../types/admin";
 import { MediaLibraryView } from "./MediaLibraryView";
+import { MediaUploadDialog } from "./MediaUploadDialog";
 
 afterEach(() => {
   cleanup();
@@ -1235,6 +1236,40 @@ describe("MediaUploadDialog session state (re-review fixes)", () => {
     expect(screen.getByTestId("media-upload-dialog")).toBe(dialog);
     finalize.resolve(PROCESSING as MediaUploadPollResponse);
     expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
+  });
+
+  it("uploads again after it was closed while the answers were still with the server", async () => {
+    const finalize = deferred<MediaUploadPollResponse>();
+    const api = makeApi(OWNER_ACCESS, [], {
+      finalizeMediaUpload: vi.fn().mockImplementationOnce(() => finalize.promise),
+    });
+    const dialog = (open: boolean) => (
+      <MediaUploadDialog
+        api={api}
+        open={open}
+        onClose={() => undefined}
+        access={OWNER_ACCESS}
+        onFinished={() => undefined}
+        pollMs={5}
+      />
+    );
+    const { rerender } = render(dialog(true));
+    let shown = screen.getByTestId("media-upload-dialog");
+    chooseFile();
+    answerAll(shown);
+    fireEvent.click(within(shown).getByRole("button", { name: "Upload photo" }));
+    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(1));
+    // The screen closes it (the person left) while finalize hasn't answered, then opens it again.
+    rerender(dialog(false));
+    rerender(dialog(true));
+    shown = await screen.findByTestId("media-upload-dialog");
+    chooseFile("pier.jpg");
+    answerAll(shown);
+    fireEvent.click(within(shown).getByRole("button", { name: "Upload photo" }));
+    await waitFor(() => expect(api.startMediaUpload).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2));
+    // The first finalize answering late changes nothing on the new upload.
+    finalize.resolve(PROCESSING as MediaUploadPollResponse);
   });
 
   it("keeps a request from an earlier opening out of the next one", async () => {

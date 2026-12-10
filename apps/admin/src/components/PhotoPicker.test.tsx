@@ -901,6 +901,7 @@ describe("PhotoPicker upload: know before you upload (slice M-Q0)", () => {
         slot: "reward_item",
         answers: { shows_minors: true, usage_scope: "current_guam" },
       }),
+      expect.any(AbortSignal),
     );
     expect(within(upload).getByTestId("upload-slot-conflict")).toBeTruthy();
     // No plain "Upload photo": only the explicit Photos-only choice, or a different photo.
@@ -1043,6 +1044,7 @@ describe("PhotoPicker upload: the site question", () => {
     await waitFor(() =>
       expect(api.checkMediaUpload).toHaveBeenLastCalledWith(
         expect.objectContaining({ slot: "event", answers: { shows_minors: false } }),
+        expect.any(AbortSignal),
       ),
     );
     answer("Does this photo show alcohol?", "No", upload);
@@ -1052,6 +1054,7 @@ describe("PhotoPicker upload: the site question", () => {
           slot: "event",
           answers: expect.objectContaining({ usage_scope: "open_corporate" }),
         }),
+        expect.any(AbortSignal),
       ),
     );
   });
@@ -1159,6 +1162,26 @@ describe("PhotoPicker upload: the check's timing and failures (M-Q0 review)", ()
     await within(upload).findByText(/You chose a different photo, so nothing was uploaded/);
     expect(api.startMediaUpload).not.toHaveBeenCalled();
     expect(upload.textContent).toContain("canopy-b.jpg");
+  });
+
+  it("says only what's wrong with a file that can't be used, chosen mid-check", async () => {
+    const api = makeApi();
+    const pending = deferred<{ slot: string; conflicts: unknown[] }>();
+    api.checkMediaUpload.mockResolvedValue({ slot: "reward_item", conflicts: [] });
+    const upload = await openUpload(api);
+    answerRest(upload);
+    await waitFor(() => expect(api.checkMediaUpload).toHaveBeenCalled());
+    api.checkMediaUpload.mockImplementationOnce(() => pending.promise);
+    fireEvent.click(within(upload).getByRole("button", { name: "Upload photo" }));
+    await within(upload).findByRole("button", { name: /Checking/ });
+    fireEvent.change(within(upload).getByTestId("photo-file-input"), {
+      target: { files: [new File(["x"], "notes.txt", { type: "text/plain" })] },
+    });
+    pending.resolve({ slot: "reward_item", conflicts: [] });
+    await waitFor(() => expect(within(upload).getByRole("button", { name: "Upload photo" })));
+    expect(upload.textContent).toContain("Upload a JPG, PNG, WebP or HEIC photo.");
+    expect(upload.textContent).not.toContain("You chose a different photo");
+    expect(api.startMediaUpload).not.toHaveBeenCalled();
   });
 
   it("keeps the server's refusal on screen: the same answers aren't checked over it", async () => {

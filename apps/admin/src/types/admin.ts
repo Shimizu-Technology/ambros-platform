@@ -692,6 +692,8 @@ export interface MediaUploadStartInput {
   slot?: string;
   branchId?: number;
   brandId?: number;
+  /** The kind staff are giving the brand (new, or changing), pinned for the upload check. */
+  brandCategoryId?: number;
   mediaAssetId?: number;
 }
 
@@ -721,8 +723,6 @@ export interface MediaUploadCheckResponse {
 /** Extra finalize choices: keep a photo that can't go in its spot in Photos only (slice M-Q0). */
 export interface MediaUploadFinalizeOptions {
   keepInPhotos?: boolean;
-  /** A new brand's kind, so the server checks the right brand rule. */
-  brandCategoryId?: number | null;
 }
 
 /** The presigned POST: the form fields go first, the file last. */

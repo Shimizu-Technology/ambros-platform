@@ -234,6 +234,7 @@ class MediaSlots
     # checked against a beer, wine or liquor brand, the kind that accepts the most photos.
     def answer_conflicts(key, attributes, brand: nil, mode: PlatformMode.current)
       slot = fetch(key)
+      where = slot.rule == :brand_page ? (brand ? "this brand's page" : "brand pages") : slot.phrase
       brand ||= any_brand if slot.rule == :brand_page
       answers = attributes.to_h.stringify_keys.slice(*CHECKED_ATTRIBUTES).reject { |_, value| value.nil? || value == "" }
       scope_known = answers.key?("usage_scope")
@@ -247,7 +248,7 @@ class MediaSlots
       reasons.select { |r| always.include?(reason_field(r)) }
              .group_by { |r| conflict_question(r, asset, scope_known: scope_known) }
              .map do |question, grouped|
-        { question: question, message: conflict_message(slot, question, grouped, brand), reasons: grouped.map { |r| sentence(r) } }
+        { question: question, message: conflict_message(slot, where, question, grouped, brand), reasons: grouped.map { |r| sentence(r) } }
       end
     end
 
@@ -275,8 +276,7 @@ class MediaSlots
       end
     end
 
-    def conflict_message(slot, question, reasons, brand)
-      where = slot.rule == :brand_page ? "this brand's page" : slot.phrase
+    def conflict_message(slot, where, question, reasons, brand)
       case question
       when "minors" then "Photos for #{where} can't show anyone who might be under 21."
       when "site" then "Photos for #{where} must be for the Ambros website, not Current Guam."

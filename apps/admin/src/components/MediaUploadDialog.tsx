@@ -146,11 +146,11 @@ export function MediaUploadDialog({
   const checkTicketRef = useRef(0);
   const checkedKeyRef = useRef("");
   const inputRef = useRef<HTMLInputElement | null>(null);
-  // The upload in flight, so Cancel, closing and unmounting can stop it.
+  // The upload in flight, so Cancel, closing and unmounting can stop it. It is also the one lock
+  // on submit: set from the press of the button until that upload ends, and cleared when the
+  // dialog closes, so a reopened dialog never waits on an upload from before.
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
-  // True from the press of the button until the upload ends: a second press does nothing.
-  const submittingRef = useRef(false);
 
   const needsSlot = !access.manage_library && !replacing && !presetSlot;
   // The file is on its way: it can't be swapped. While the answers are only being checked, a
@@ -206,11 +206,16 @@ export function MediaUploadDialog({
       return;
     }
     // Still the answers this request was about, and no newer request has started since.
+    // A check the answers (or an upload) have moved on from is stopped, not just ignored.
+    const controller = new AbortController();
     const current = () =>
-      ticket === checkTicketRef.current && latestKeyRef.current === checkKey && mountedRef.current;
+      !controller.signal.aborted &&
+      ticket === checkTicketRef.current &&
+      latestKeyRef.current === checkKey &&
+      mountedRef.current;
     const timer = window.setTimeout(async () => {
       try {
-        const answer = await api.checkMediaUpload(checkInput);
+        const answer = await api.checkMediaUpload(checkInput, controller.signal);
         if (!current()) return;
         checkedKeyRef.current = checkKey;
         setConflicts(answer.conflicts);
@@ -223,7 +228,10 @@ export function MediaUploadDialog({
         setCheckNote(CHECK_FAILED_NOTE);
       }
     }, checkDelayMs);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
     // checkKey is checkInput as text: a new object with the same answers isn't a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, phase, checkKey, checkDelayMs, api]);
@@ -234,6 +242,7 @@ export function MediaUploadDialog({
     return () => {
       mountedRef.current = false;
       abortRef.current?.abort();
+      abortRef.current = null;
     };
   }, []);
 
@@ -253,7 +262,10 @@ export function MediaUploadDialog({
     const opening = open && !wasOpen.current;
     if (open !== wasOpen.current) sessionRef.current += 1;
     wasOpen.current = open;
-    if (!open) abortRef.current?.abort();
+    if (!open) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    }
     if (!opening) return;
     setPhase("form");
     fileRef.current = null;
@@ -354,8 +366,10 @@ export function MediaUploadDialog({
     if (!next || sending) return;
     const checked = checkPhotoFile(next);
     if ("error" in checked) {
+      // The stored file was the old photo's: it isn't reused for whatever is chosen next.
       fileRef.current = null;
       setFile(null);
+      setStored(null);
       setFileError(checked.error);
       return;
     }
@@ -386,7 +400,9 @@ export function MediaUploadDialog({
    * answers mean it can't go in its spot; without it, a conflict stops the upload before it starts.
    */
   async function submit(keepInPhotos = false) {
-    if (submittingRef.current) return;
+    if (abortRef.current) return;
+    // A check still out for earlier answers can't change the warnings from here on.
+    checkTicketRef.current += 1;
     setApiError(null);
     setNotice(null);
     const nextErrors = answerErrors(answers);
@@ -398,7 +414,6 @@ export function MediaUploadDialog({
     if (!file) setFileError("Choose a photo first.");
     if (!file || missingSlot || Object.keys(nextErrors).length > 0) return;
 
-    submittingRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
     const session = sessionRef.current;
@@ -431,9 +446,10 @@ export function MediaUploadDialog({
         }
         if (!stillWanted()) return stopped();
         // A different photo was chosen while the answers were checked: nothing is sent.
+        // (A file that couldn't be used already says why, so no second message then.)
         if (fileRef.current !== file) {
           setPhase("form");
-          setNotice(PHOTO_CHANGED_MESSAGE);
+          if (fileRef.current) setNotice(PHOTO_CHANGED_MESSAGE);
           return;
         }
         if (found) {
@@ -463,6 +479,7 @@ export function MediaUploadDialog({
                 ? (branchId ?? undefined)
                 : undefined,
             brandId: presetSlot?.brandId ?? undefined,
+            brandCategoryId: presetSlot?.brandCategoryId ?? undefined,
             mediaAssetId: replacing?.id,
           },
           controller.signal,
@@ -482,10 +499,7 @@ export function MediaUploadDialog({
         ? changedAttributes(replacing, answers, access.clear_rights)
         : attributesFromAnswers(answers, access.clear_rights);
       keptInPhotosRef.current = keepInPhotos;
-      await api.finalizeMediaUpload(current.id, attributes, {
-        keepInPhotos,
-        brandCategoryId: presetSlot?.brandCategoryId ?? null,
-      });
+      await api.finalizeMediaUpload(current.id, attributes, { keepInPhotos });
       if (!live()) {
         // The server took it before the person left: the list shows it once it's ready.
         onFinishedRef.current(null);
@@ -519,7 +533,6 @@ export function MediaUploadDialog({
       setPhase("form");
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
-      submittingRef.current = false;
     }
   }
 
@@ -635,6 +648,7 @@ export function MediaUploadDialog({
         if (phase === "finishing") return;
         // Escape, the X or the backdrop: stop anything in flight, then close.
         abortRef.current?.abort();
+        abortRef.current = null;
         onClose();
       }}
       title={title}
@@ -642,7 +656,9 @@ export function MediaUploadDialog({
         replacing
           ? "The new photo takes this one's place everywhere it's used. Check the answers below still fit the new photo."
           : presetSlot
-            ? `Where it goes: ${presetSlot.label}. Once it's ready, it's chosen for you.`
+            ? blocked
+              ? `Where it goes: ${presetSlot.label}.`
+              : `Where it goes: ${presetSlot.label}. Once it's ready, it's chosen for you.`
             : undefined
       }
       onSubmit={done || waiting || blocked ? undefined : () => void submit()}
@@ -717,7 +733,7 @@ export function MediaUploadDialog({
           <div
             onDragOver={(event) => {
               event.preventDefault();
-              if (!busy) setDragging(true);
+              if (!sending) setDragging(true);
             }}
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}

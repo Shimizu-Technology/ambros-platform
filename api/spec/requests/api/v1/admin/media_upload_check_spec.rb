@@ -157,6 +157,8 @@ RSpec.describe "Admin media upload check", type: :request do
     expect(conflicts).to eq([])
     check(site_editor, slot: "brand", answers: { usage_scope: "gated_alcohol", shows_minors: true })
     expect(questions).to eq([ "minors" ])
+    # No brand yet: the sentence talks about brand pages, not "this brand".
+    expect(conflicts.first["message"]).to eq("Photos for brand pages can't show anyone who might be under 21.")
   end
 
   # The production rule for rights and supplier approval, for every slot and every rights answer:
@@ -303,8 +305,31 @@ RSpec.describe "Admin media upload check", type: :request do
       expect(response.parsed_body["details"].keys).to eq([ "site" ])
     end
 
+    # Staff change a saved brand's kind and upload before saving: the picker and the check follow
+    # the new kind, and so does finalize, from the kind pinned when the upload started.
+    it "follows a saved brand's new kind, pinned at presign, in both directions" do
+      to_beer = upload!(site_editor, slot: "brand", brand_id: juice.id, brand_category_id: lager.brand_category.id)
+      finalize(site_editor, to_beer, usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true)
+      expect(response).to have_http_status(:accepted), response.body
+
+      to_juice = upload!(site_editor, slot: "brand", brand_id: lager.id, brand_category_id: juice.brand_category.id)
+      expect do
+        finalize(site_editor, to_juice, usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true)
+      end.not_to change(MediaAsset, :count)
+      expect(response.parsed_body["code"]).to eq("slot_conflict")
+      expect(response.parsed_body["details"].keys).to eq([ "alcohol" ])
+
+      # The check gives the same answers for the same brand and kind.
+      check(site_editor, slot: "brand", brand_id: juice.id, brand_category_id: lager.brand_category.id,
+                         answers: { usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true })
+      expect(conflicts).to eq([])
+      check(site_editor, slot: "brand", brand_id: lager.id, brand_category_id: juice.brand_category.id,
+                         answers: { usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true })
+      expect(questions).to eq([ "alcohol" ])
+    end
+
     it "keeps the brand fixed when the upload started, and checks a brand not saved yet" do
-      # A kind sent at finalize can't loosen the rule of the brand the upload was started for.
+      # A kind sent only at finalize changes nothing: the brand and kind are pinned at presign.
       upload_id = upload!(site_editor, slot: "brand", brand_id: juice.id)
       post "/api/v1/admin/media_uploads/#{upload_id}/finalize",
            params: { brand_category_id: lager.brand_category.id,

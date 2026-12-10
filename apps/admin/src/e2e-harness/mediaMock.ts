@@ -134,6 +134,17 @@ function placeFor(slot: MediaSlotKey, brandCategoryId?: number | null): string {
     : PICKER_PLACE[slot];
 }
 
+/**
+ * The place the upload check and finalize use. As on the API (answer_conflicts), a brand whose
+ * kind isn't known yet is checked against the rules every brand shares: an alcohol brand's.
+ */
+function checkPlaceFor(slot: MediaSlotKey, brandCategoryId?: number | null): string {
+  if (slot === "brand" && (brandCategoryId === undefined || brandCategoryId === null)) {
+    return "brand_alcohol";
+  }
+  return placeFor(slot, brandCategoryId);
+}
+
 /** What a harness reason is about (the API's GUARD_REASON_FIELDS). */
 function reasonKind(reason: string): string {
   if (reason.includes("under 21")) return "minors";
@@ -195,7 +206,7 @@ function slotConflicts(
 ): MediaSlotConflict[] {
   const license = answers.license_status ?? "licensed";
   const scopeKnown = answers.usage_scope !== undefined;
-  const place = placeFor(slot, brandCategoryId);
+  const place = checkPlaceFor(slot, brandCategoryId);
   const checks = (scopeKnown ? [answers.usage_scope!] : SCOPES).map((scope) => {
     const p = photo(0, "check", {
       usage_scope: scope,
@@ -300,10 +311,11 @@ export function createMediaMock({
       photoId: number | null;
       replaceId: number | null;
       slot: MediaSlotKey | null;
+      brandCategoryId: number | null;
     }
   >();
   const placeLabel = (slot: MediaSlotKey, brandCategoryId?: number | null) =>
-    PLACES.find((p) => p.key === placeFor(slot, brandCategoryId))?.label ?? "Photo";
+    PLACES.find((p) => p.key === checkPlaceFor(slot, brandCategoryId))?.label ?? "Photo";
   let nextId = 100;
 
   const find = (id: number) => {
@@ -481,6 +493,7 @@ export function createMediaMock({
         photoId: null,
         replaceId: input.purpose === "replace" ? (input.mediaAssetId ?? null) : null,
         slot: (input.slot as MediaSlotKey | undefined) ?? null,
+        brandCategoryId: input.brandCategoryId ?? null,
       });
       return {
         media_upload: {
@@ -525,8 +538,8 @@ export function createMediaMock({
       const upload = uploads.get(uploadId)!;
       // The API's own check: a spot's upload that can't go there needs "Save to Photos only".
       if (upload.slot && upload.replaceId === null && !options.keepInPhotos) {
-        const label = placeLabel(upload.slot, options.brandCategoryId);
-        const found = slotConflicts(upload.slot, options.brandCategoryId, answers, label);
+        const label = placeLabel(upload.slot, upload.brandCategoryId);
+        const found = slotConflicts(upload.slot, upload.brandCategoryId, answers, label);
         if (found.length > 0) {
           const details: Record<string, string[]> = {};
           for (const c of found) (details[c.question ?? "photo"] ??= []).push(c.message);

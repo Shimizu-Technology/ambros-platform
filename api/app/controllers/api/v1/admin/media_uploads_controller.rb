@@ -47,7 +47,8 @@ module Api
             original_filename: params[:filename], declared_content_type: params[:content_type],
             declared_byte_size: params[:byte_size].to_s.match?(/\A\d+\z/) ? params[:byte_size].to_i : nil,
             slot: params[:slot].presence, branch_id: StaffAbility.strict_id(params[:branch_id]),
-            brand_id: StaffAbility.strict_id(params[:brand_id])
+            brand_id: StaffAbility.strict_id(params[:brand_id]),
+            brand_category_id: StaffAbility.strict_id(params[:brand_category_id])
           )
           return render_upload_invalid(upload) unless upload.valid?
 
@@ -139,16 +140,14 @@ module Api
 
         # The slot this upload was presigned for, checked against the answers it's finalized with,
         # so a photo meant for a spot it can't fill is never created or processed by accident. The
-        # brand fixed when the upload started wins; the kind sent now (`brand_category_id`) is
-        # used only for a brand that isn't saved yet. With neither, the rules every brand shares
-        # still apply (answer_conflicts).
+        # brand and the kind staff were giving it (a brand being created, or one whose kind is being
+        # changed) are both pinned when the upload starts and read the same way as the picker and
+        # the check (slot_brand), so all three agree and nothing sent at finalize can change them.
+        # With neither, the rules every brand shares still apply (answer_conflicts).
         def slot_conflicts(answers)
           return [] if @upload.slot.blank?
 
-          brand = nil
-          if MediaSlots.fetch(@upload.slot).target == :brand
-            brand = @upload.brand_id ? slot_brand(@upload.brand_id, nil) : slot_brand(nil, params[:brand_category_id])
-          end
+          brand = MediaSlots.fetch(@upload.slot).target == :brand ? slot_brand(@upload.brand_id, @upload.brand_category_id) : nil
           attributes = MediaAsset.new(answers).attributes.slice(*MediaSlots::CHECKED_ATTRIBUTES)
           MediaSlots.answer_conflicts(@upload.slot, attributes, brand: brand)
         end

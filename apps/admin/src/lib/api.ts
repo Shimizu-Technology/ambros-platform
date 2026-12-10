@@ -883,6 +883,7 @@ export function createAdminApiClient(
           slot: input.slot,
           branch_id: input.branchId,
           brand_id: input.brandId,
+          brand_category_id: input.brandCategoryId,
           media_asset_id: input.mediaAssetId,
         }),
       }),
@@ -896,7 +897,6 @@ export function createAdminApiClient(
           body: JSON.stringify({
             media_asset: answers,
             ...(options.keepInPhotos ? { keep_in_photos: true } : {}),
-            ...(options.brandCategoryId ? { brand_category_id: options.brandCategoryId } : {}),
           }),
         },
       ),
