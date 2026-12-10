@@ -4,7 +4,12 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/eventDateTime";
 import { fillComplianceTemplate, naAlcoholConflicts } from "../lib/promotions";
 import { slugify } from "../lib/slug";
-import type { AdminPromotion, AdminPromotionInput, AdminPromotionsResponse } from "../types/admin";
+import type {
+  AdminPromotion,
+  AdminPromotionBrand,
+  AdminPromotionInput,
+  AdminPromotionsResponse,
+} from "../types/admin";
 
 interface PromotionsViewProps {
   api: AdminApiClient;
@@ -97,6 +102,13 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  // Brands on the promotion being edited that are no longer offered (deactivated since). They
+  // stay listed while selected so staff can remove them, but are never offered to add.
+  const [retiredBrands, setRetiredBrands] = useState<AdminPromotionBrand[]>([]);
+  // Each new, opened or reset editor is a new session. A save or delete only touches the editor
+  // if it is still the session (or the promotion) the request started from.
+  const editorSession = useRef(0);
+  const editingIdRef = useRef<number | null>(null);
 
   const latestLoad = useRef(0);
   const load = useCallback(async () => {
@@ -122,12 +134,22 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
   // The server decides; this only hides controls a view-only person can't use.
   const writable = canManage && data?.can_manage !== false;
   const brands = useMemo(() => data?.eligible_brands ?? [], [data]);
+  const brandOptions = useMemo(() => {
+    const offered = new Set(brands.map((b) => b.id));
+    const stillSelected = retiredBrands.filter(
+      (b) => !offered.has(b.id) && form.brandIds.includes(b.id),
+    );
+    return [
+      ...brands.map((brand) => ({ brand, retired: false })),
+      ...stillSelected.map((brand) => ({ brand, retired: true })),
+    ];
+  }, [brands, retiredBrands, form.brandIds]);
   const selectedBrands = useMemo(
     () =>
       form.brandIds
-        .map((id) => brands.find((b) => b.id === id))
-        .filter((b): b is NonNullable<typeof b> => Boolean(b)),
-    [brands, form.brandIds],
+        .map((id) => brandOptions.find((o) => o.brand.id === id)?.brand)
+        .filter((b): b is AdminPromotionBrand => Boolean(b)),
+    [brandOptions, form.brandIds],
   );
   const conflicts = useMemo(() => naAlcoholConflicts(selectedBrands), [selectedBrands]);
   const hero = data?.hero_media_options.find((m) => String(m.id) === form.heroMediaId) ?? null;
@@ -161,14 +183,20 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
   }
 
   function startEdit(promotion: AdminPromotion) {
+    editorSession.current += 1;
+    editingIdRef.current = promotion.id;
     setEditingId(promotion.id);
+    setRetiredBrands(promotion.brands);
     setForm(formFor(promotion));
     setFormError(null);
     setNotice(null);
   }
 
   function resetForm() {
+    editorSession.current += 1;
+    editingIdRef.current = null;
     setEditingId(null);
+    setRetiredBrands([]);
     setForm(emptyForm());
     setFormError(null);
   }
@@ -203,6 +231,7 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
       active: form.active,
       brand_ids: form.brandIds,
     };
+    const session = editorSession.current;
     setSaving(true);
     try {
       const saved = editingId
@@ -213,9 +242,11 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
           ? `“${saved.promotion.title}” is live on the Current Guam Drop tab.`
           : `Saved “${saved.promotion.title}” (${saved.promotion.status}).`,
       );
-      resetForm();
+      // Staff may have opened another promotion meanwhile: leave that editor alone.
+      if (editorSession.current === session) resetForm();
       void load();
     } catch (err) {
+      if (editorSession.current !== session) return;
       setFormError(err instanceof AdminApiError ? err.message : "Unable to save the promotion.");
     } finally {
       setSaving(false);
@@ -227,7 +258,8 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
     try {
       await api.deletePromotion(promotion.id);
       setConfirmDeleteId(null);
-      if (editingId === promotion.id) resetForm();
+      // Reset only if the editor still shows the deleted promotion when the delete finishes.
+      if (editingIdRef.current === promotion.id) resetForm();
       await load();
     } catch (err) {
       setLoadError(err instanceof AdminApiError ? err.message : "Unable to delete the promotion.");
@@ -342,7 +374,7 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
           <fieldset className="space-y-2">
             <legend className="text-sm font-semibold text-neutral-800">Brands</legend>
             <div className="grid max-h-56 gap-1 overflow-y-auto rounded-lg border border-neutral-200 p-2 sm:grid-cols-2">
-              {brands.map((brand) => (
+              {brandOptions.map(({ brand, retired }) => (
                 <label
                   key={brand.id}
                   className="flex min-h-10 items-center gap-2 rounded-md px-2 text-sm text-neutral-900 hover:bg-neutral-50"
@@ -352,7 +384,10 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                     checked={form.brandIds.includes(brand.id)}
                     onChange={() => toggleBrand(brand.id)}
                   />
-                  <span className="min-w-0 truncate">{brand.name}</span>
+                  <span className="min-w-0 truncate">
+                    {brand.name}
+                    {retired ? " (inactive: uncheck to remove)" : ""}
+                  </span>
                 </label>
               ))}
             </div>
@@ -378,7 +413,9 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                   setForm((prev) => ({
                     ...prev,
                     heroMediaId: e.target.value,
-                    ogImageApproved: e.target.value ? prev.ogImageApproved : false,
+                    // A different photo needs its own approval as the share image.
+                    ogImageApproved:
+                      e.target.value === prev.heroMediaId ? prev.ogImageApproved : false,
                   }))
                 }
                 className={INPUT}

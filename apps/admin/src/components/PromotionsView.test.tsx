@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { fillComplianceTemplate, naAlcoholConflicts } from "../lib/promotions";
@@ -188,6 +188,138 @@ describe("PromotionsView", () => {
     expect(api.deletePromotion).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Delete promotion" }));
     await waitFor(() => expect(api.deletePromotion).toHaveBeenCalledWith(9));
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+const retired: AdminPromotionBrand = {
+  id: 4,
+  name: "Synthetic Retired",
+  slug: "synthetic-retired",
+  category_slug: "beer",
+  brand_family_id: null,
+};
+
+const second: AdminPromotion = {
+  ...promotion,
+  id: 11,
+  slug: "synthetic-spin-night",
+  title: "Synthetic Spin Night",
+  brand_ids: [3],
+  brands: [light],
+};
+
+describe("PromotionsView review fixes", () => {
+  it("keeps a since-deactivated brand visible while selected so it can be removed, never offering it to add", async () => {
+    const withRetired = { ...promotion, brand_ids: [1, 4], brands: [lager, retired] };
+    const api = makeApi({
+      listPromotions: vi.fn().mockResolvedValue({ ...listResponse(), promotions: [withRetired] }),
+    });
+    render(<PromotionsView api={api} canManage />);
+    await screen.findByText("Synthetic Watch Party");
+    const brands = screen.getByRole("group", { name: "Brands" });
+    expect(within(brands).queryByLabelText(/Synthetic Retired/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Watch Party" }));
+    const box = within(brands).getByLabelText(/Synthetic Retired \(inactive/) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    expect(within(brands).queryByLabelText(/Synthetic Retired/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(api.updatePromotion).toHaveBeenCalledWith(
+        9,
+        expect.objectContaining({ brand_ids: [1] }),
+      ),
+    );
+  });
+
+  it("a save that finishes after another promotion was opened leaves that editor alone", async () => {
+    const pending = deferred<{ promotion: AdminPromotion }>();
+    const api = makeApi({
+      listPromotions: vi
+        .fn()
+        .mockResolvedValue({ ...listResponse(), promotions: [promotion, second] }),
+      updatePromotion: vi.fn().mockReturnValue(pending.promise),
+    });
+    render(<PromotionsView api={api} canManage />);
+    await screen.findByText("Synthetic Spin Night");
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Watch Party" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.updatePromotion).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Spin Night" }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Spin Night, edited" } });
+
+    await act(async () => {
+      pending.resolve({ promotion });
+    });
+    expect(screen.getByRole("form", { name: "Edit promotion" })).toBeTruthy();
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Spin Night, edited");
+  });
+
+  it("a delete that finishes after another promotion was opened leaves that editor alone", async () => {
+    const pending = deferred<{ deleted: boolean; id: number }>();
+    const api = makeApi({
+      listPromotions: vi
+        .fn()
+        .mockResolvedValue({ ...listResponse(), promotions: [promotion, second] }),
+      deletePromotion: vi.fn().mockReturnValue(pending.promise),
+    });
+    render(<PromotionsView api={api} canManage />);
+    await screen.findByText("Synthetic Spin Night");
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Watch Party" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Synthetic Watch Party" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete promotion" }));
+    await waitFor(() => expect(api.deletePromotion).toHaveBeenCalledWith(9));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Spin Night" }));
+
+    await act(async () => {
+      pending.resolve({ deleted: true, id: 9 });
+    });
+    expect(screen.getByRole("form", { name: "Edit promotion" })).toBeTruthy();
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Synthetic Spin Night");
+  });
+
+  it("clears the share-image approval whenever the hero photo changes", async () => {
+    const media = (id: number) => ({
+      id,
+      alt_text: `Synthetic hero ${id}`,
+      usage_scope: "current_guam",
+      license_status: "licensed",
+      depicts_alcohol_or_tobacco: false,
+      needs_supplier_clearance: false,
+      url: null,
+    });
+    const api = makeApi({
+      listPromotions: vi
+        .fn()
+        .mockResolvedValue({ ...listResponse(), hero_media_options: [media(21), media(22)] }),
+    });
+    render(<PromotionsView api={api} canManage />);
+    await screen.findByText("Synthetic Watch Party");
+    const hero = screen.getByLabelText("Hero photo (optional)");
+    const approved = () =>
+      (screen.getByLabelText("Approved as the share image") as HTMLInputElement).checked;
+
+    fireEvent.change(hero, { target: { value: "21" } });
+    fireEvent.click(screen.getByLabelText("Approved as the share image"));
+    expect(approved()).toBe(true);
+    fireEvent.change(hero, { target: { value: "22" } });
+    expect(approved()).toBe(false);
+
+    fireEvent.click(screen.getByLabelText("Approved as the share image"));
+    fireEvent.change(hero, { target: { value: "21" } });
+    expect(approved()).toBe(false);
   });
 });
 
