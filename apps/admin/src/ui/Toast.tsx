@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, X, XCircle } from "lucide-react";
-import { IconButton } from "./Button";
+import { Button, IconButton } from "./Button";
 import { cx } from "./cx";
 
 export interface ToastProps {
@@ -11,13 +11,21 @@ export interface ToastProps {
   onDismiss: () => void;
   /** Hides itself after this long; 0 keeps it until dismissed. Errors stay until dismissed. */
   durationMs?: number;
+  /** One follow-up button inside the toast, such as Undo. */
+  action?: { label: string; onClick: () => void };
 }
 
 /**
  * A short confirmation ("Saved.") over the layout at the top center, so it never pushes the page
  * around (UI-07). Success hides after 5 seconds; errors stay until dismissed.
  */
-export function Toast({ message, tone = "success", onDismiss, durationMs = 5000 }: ToastProps) {
+export function Toast({
+  message,
+  tone = "success",
+  onDismiss,
+  durationMs = 5000,
+  action,
+}: ToastProps) {
   const dismissRef = useRef(onDismiss);
   useEffect(() => {
     dismissRef.current = onDismiss;
@@ -50,6 +58,15 @@ export function Toast({ message, tone = "success", onDismiss, durationMs = 5000 
         >
           <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 py-2">{message}</span>
+          {action && (
+            <Button
+              variant="quiet"
+              className="underline underline-offset-2"
+              onClick={action.onClick}
+            >
+              {action.label}
+            </Button>
+          )}
           <IconButton
             label="Dismiss"
             icon={<X className="h-4 w-4" aria-hidden="true" />}

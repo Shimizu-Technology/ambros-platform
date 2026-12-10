@@ -13,6 +13,8 @@ const BY_CODE: Record<string, string> = {
   duplicate_record: "Someone with that email is already on the staff list.",
   staff_not_found: "We couldn't find that person. Refresh the page and try again.",
   missing_staff_token: "Your sign-in has ended. Sign in again to continue.",
+  list_changed:
+    "Someone else changed this list at the same time. We reloaded it, so check the order and try again.",
 };
 
 const BY_STATUS: Array<[(status: number) => boolean, string]> = [
