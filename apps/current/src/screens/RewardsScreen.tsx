@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { IconChevron, IconScan } from "../components/Icons";
 import { ItemPhoto } from "../components/Media";
 import { ScreenState } from "../components/ScreenState";
@@ -19,6 +20,11 @@ function PointsHeader() {
   const app = useAppState();
   const { goal } = useDrop();
   const openJoin = useOpenJoin();
+  // The CGR- code store staff can look a member up by. Read it out at the counter or on a call.
+  const memberCode =
+    app.session.status === "member" && app.session.kind === "live"
+      ? app.session.account.public_reference
+      : null;
   if (!app.isMember) {
     return (
       <div className="slim" data-testid="rewards-pitch">
@@ -61,6 +67,11 @@ function PointsHeader() {
             No points yet. Scan the code inside a 12-pack to get your first 10.
           </p>
         ) : null}
+        {memberCode ? (
+          <p className="member-code" data-testid="member-code">
+            Member code <b className="num">{memberCode}</b>
+          </p>
+        ) : null}
       </div>
       <Link className="btn btn-primary btn-sm" to="/scan">
         <IconScan /> Scan
@@ -74,12 +85,30 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
   const app = useAppState();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // One tap opens the question; only "Cancel pickup" in it cancels.
+  const [confirming, setConfirming] = useState(false);
+  const rowRef = useRef<HTMLLIElement | null>(null);
+  const cancelButton = useRef<HTMLButtonElement | null>(null);
   async function cancel() {
     if (busy) return;
+    // Where focus goes once this row is gone: the next pickup's Cancel, else the previous one's,
+    // else the "Your pickups" heading, else the page heading. Never left on <body>.
+    const li = rowRef.current;
+    const candidates = [
+      (li?.nextElementSibling as HTMLElement | null)?.querySelector<HTMLElement>(".order-x"),
+      (li?.previousElementSibling as HTMLElement | null)?.querySelector<HTMLElement>(".order-x"),
+    ];
     setBusy(true);
     setError("");
     try {
       await app.cancelOrder(order.code);
+      window.setTimeout(() => {
+        const next =
+          candidates.find((el) => el?.isConnected) ??
+          document.getElementById("h-pk") ??
+          document.getElementById("h-ladder");
+        next?.focus({ preventScroll: true });
+      }, 0);
     } catch (err) {
       if (err instanceof RewardsApiError && err.status === 401) app.endSession();
       setError(
@@ -88,10 +117,12 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
           : "We couldn’t cancel that pickup. Try again.",
       );
       setBusy(false);
+      // Back on this row's Cancel (enabled again), next to the message.
+      window.setTimeout(() => cancelButton.current?.focus({ preventScroll: true }), 0);
     }
   }
   return (
-    <li>
+    <li ref={rowRef}>
       <div className="draw order" data-testid={`order-${order.code}`}>
         <ItemPhoto item={order.item} className="draw-ph" />
         <span className="draw-m">
@@ -111,16 +142,32 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
         <span className="num order-code">{order.code}</span>
         {order.cancellable ? (
           <button
+            ref={cancelButton}
             type="button"
             className="order-x"
-            onClick={() => void cancel()}
+            onClick={() => setConfirming(true)}
             disabled={busy}
             aria-label={`Cancel pickup ${order.code}`}
+            aria-haspopup="dialog"
           >
             Cancel
           </button>
         ) : null}
       </div>
+      {confirming ? (
+        <ConfirmDialog
+          title="Cancel this pickup?"
+          message={`Your ${order.item.name}${order.size ? ` (${order.size})` : ""} goes back to the shop and your points come back. If you still want it, you’ll need to redeem it again.`}
+          confirmLabel="Cancel pickup"
+          cancelLabel="Keep my pickup"
+          // The question closes on yes; the row's Cancel shows the wait and any error.
+          onConfirm={() => {
+            setConfirming(false);
+            void cancel();
+          }}
+          onCancel={() => setConfirming(false)}
+        />
+      ) : null}
     </li>
   );
 }
@@ -186,7 +233,9 @@ export function RewardsScreen() {
   return (
     <div className="wrap rew rew-a">
       <header className="rew-hd">
-        <h1 className="dh">The ladder</h1>
+        <h1 className="dh" id="h-ladder" tabIndex={-1}>
+          The ladder
+        </h1>
         <p className="line">Every rung is real merch. Climb at your own pace.</p>
         <PointsHeader />
       </header>
@@ -222,7 +271,6 @@ export function RewardsScreen() {
             <h2 className="sh" id="h-dr">
               Raffles
             </h2>
-            <span className="k">20 pts an entry</span>
           </div>
           <ul className="draws">
             {raffles.map((item) => {
@@ -279,7 +327,7 @@ export function RewardsScreen() {
           {app.orders.length ? (
             <section className="rs" aria-labelledby="h-pk">
               <div className="sh-row">
-                <h2 className="sh" id="h-pk">
+                <h2 className="sh" id="h-pk" tabIndex={-1}>
                   Your pickups
                 </h2>
               </div>

@@ -64,8 +64,11 @@ for (const width of [390, 1280]) {
     });
 
     test("a prize drawing shows per entry with its demo notice", async ({ page }) => {
-      const preview = await openEditor(page, width);
-      await page.getByLabel("Type", { exact: true }).selectOption("raffle");
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${HARNESS}?section=rewards_shop`);
+      await page.getByRole("button", { name: "Add prize drawing" }).click();
+      const preview = page.getByTestId("reward-item-preview");
+      await page.getByLabel("Points per entry").fill("120");
       await page.getByLabel("Draw date").fill("2026-12-19");
       await expect(preview.getByTestId("reward-item-preview-tile")).toContainText(
         "120 pts an entry",

@@ -121,6 +121,7 @@ for (const width of [390, 1280]) {
       await tee.getByRole("button", { name: "Restock Synthetic holiday tee" }).click();
       const form = tee.getByTestId("restock-form");
       await form.getByLabel("How many to add").fill("10");
+      await form.getByLabel("Why?").selectOption("shipment_received");
       await form.getByRole("button", { name: "Update stock" }).click();
       await expect(tee.getByText("Added 10. Now 13 in stock.")).toBeVisible();
       await expect(tee).not.toHaveAttribute("data-low-stock", "true");
@@ -129,11 +130,46 @@ for (const width of [390, 1280]) {
       await tee.getByRole("button", { name: "Restock Synthetic holiday tee" }).click();
       await form.getByRole("radio", { name: "Take away" }).click();
       await form.getByLabel("How many to take away").fill("20");
+      await form.getByLabel("Why?").selectOption("damaged");
       await form.getByRole("button", { name: "Update stock" }).click();
       await expect(
         form.getByText("There are only 13 in stock, so you can take away at most 13."),
       ).toBeVisible();
       expect(await undersized(page, "[data-testid='restock-form']")).toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+
+    test("two add buttons start a merch item or a prize drawing, and the type is plain text", async ({
+      page,
+    }) => {
+      await open(page, width);
+      const addMerch = page.getByRole("button", { name: "Add merch item" });
+      const addDrawing = page.getByRole("button", { name: "Add prize drawing" });
+      await expect(addMerch).toBeVisible();
+      await expect(addDrawing).toBeVisible();
+
+      await addDrawing.click();
+      const editor = page.getByTestId("reward-item-editor");
+      await expect(editor.getByTestId("reward-item-type")).toContainText("Prize drawing");
+      await expect(editor.getByTestId("reward-item-type")).toContainText(
+        "The type can’t change after the item is made.",
+      );
+      // Never a dropdown.
+      await expect(editor.getByRole("combobox", { name: "Type", exact: true })).toHaveCount(0);
+      await editor.getByLabel("Name", { exact: true }).fill("Synthetic cooler drawing");
+      await editor.getByLabel("Short name").fill("cooler");
+      await editor.getByRole("button", { name: "Save item" }).click();
+      await expect(editor.getByText("Pick the day the winners are drawn.")).toBeVisible();
+      await editor.getByLabel("Draw date").fill("2027-02-14");
+      await editor.getByRole("button", { name: "Save item" }).click();
+      await expect(editor).toHaveCount(0);
+      const drawing = rowFor(page, "Synthetic cooler drawing");
+      await expect(drawing).toContainText("Prize drawing");
+
+      await addMerch.click();
+      await expect(editor.getByTestId("reward-item-type")).toContainText("Merch item");
+      await expect(editor.getByLabel("Category")).toBeVisible();
+      expect(await undersized(page, "[data-testid='reward-items-panel']")).toEqual([]);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     });
 

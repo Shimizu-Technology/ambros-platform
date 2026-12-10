@@ -1498,7 +1498,8 @@ export interface AdminRewardItem {
   category: "hats" | "shirts" | "outdoor" | "holiday" | "raffle";
   also_in: string[];
   brand_id: number | null;
-  brand: { id: number; name: string; slug: string } | null;
+  /** `active` false: the brand was turned off since; the editor still offers it, marked inactive. */
+  brand: { id: number; name: string; slug: string; active?: boolean } | null;
   points_cost: number;
   sizes: string[];
   stock_qty: number;
@@ -1566,10 +1567,18 @@ export interface AdminRewardItemRestockResponse {
   replayed?: boolean;
 }
 
+/** Why a restock moved the stock (the API's fixed list); "other" needs a note. */
+export interface AdminRestockReason {
+  reason: string;
+  note?: string;
+}
+
 export interface AdminRewardItemsResponse {
   reward_items: AdminRewardItem[];
   eligible_brands: { id: number; name: string; slug: string }[];
   categories: { id: string; label: string }[];
+  /** The restock form's "Why?" choices, in order. */
+  restock_reasons?: { id: string; label: string }[];
   raffle_notice: string;
   /** The Overview's "running low" number: items at or under it are highlighted. */
   low_stock_at?: number;

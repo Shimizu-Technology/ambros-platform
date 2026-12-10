@@ -24,6 +24,8 @@ class RewardRedemptionRefund
 
   BEFORE_LOCK_EVENT = "before_lock.reward_redemption_refund".freeze
   LOCKED_EVENT = "locked.reward_redemption_refund".freeze
+  # Fired once the item's stock is back, while its row lock is still held (the race specs use it).
+  STOCK_RETURNED_EVENT = "stock_returned.reward_redemption_refund".freeze
 
   def self.cancel!(redemption:, source:, staff_user: nil, request_id: nil, now: nil)
     raise ArgumentError, "source must be consumer or staff" unless %w[consumer staff].include?(source.to_s)
@@ -109,6 +111,8 @@ class RewardRedemptionRefund
     raise RewardRedemptionError.new(:not_pending) unless moved == 1
 
     RewardItem.where(id: locked.reward_item_id).update_all([ "stock_qty = stock_qty + 1, updated_at = ?", at ])
+    ActiveSupport::Notifications.instrument(STOCK_RETURNED_EVENT, reward_item_id: locked.reward_item_id,
+                                                                  reward_redemption_id: locked.id)
     Result.new(
       redemption: locked.reload,
       refund_entry: entry,

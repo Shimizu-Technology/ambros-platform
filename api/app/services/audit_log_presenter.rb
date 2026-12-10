@@ -140,7 +140,7 @@ class AuditLogPresenter
         "#{e.parenthetical(e.batch_reference)}"
     },
     "reward_qr_batch.voided" => ->(e) { "cancelled the unclaimed cards in #{e.batch_reference || "a Rewards card batch"}" },
-    "consumer.account_closed" => ->(_e) { "closed their account" },
+    "consumer.account_closed" => ->(e) { "closed their account#{e.closure_pickup_words}" },
     "pickup_store.created" => ->(e) { "added #{e.the("pickup store", quoted: false)}" },
     "pickup_store.updated" => ->(e) { "edited #{e.the("pickup store", quoted: false)}#{e.fields_parenthetical}" },
     "pickup_store.deleted" => ->(e) { "removed #{e.the("pickup store", quoted: false, deleted: true)}" },
@@ -591,7 +591,26 @@ class AuditLogPresenter
       change = meta["change"].to_i
       item = the("Rewards shop item", "title")
       now = meta["stock_after"].is_a?(Integer) ? " (now #{meta["stock_after"]})" : ""
-      change.negative? ? "took #{-change} off the stock of #{item}#{now}" : "added #{change} to the stock of #{item}#{now}"
+      words = change.negative? ? "took #{-change} off the stock of #{item}#{now}" : "added #{change} to the stock of #{item}#{now}"
+      "#{words}#{restock_reason_words}"
+    end
+
+    # " and cancelled 2 waiting pickups (points returned)"; nothing when there were none.
+    def closure_pickup_words
+      count = meta["cancelled_pickups"].to_i
+      return "" unless count.positive?
+
+      " and cancelled #{count} waiting #{count == 1 ? "pickup" : "pickups"} (points returned)"
+    end
+
+    # ". Reason: Damaged" or ". Reason: Other (“box was short”)"; nothing for a restock saved
+    # before reasons were asked.
+    def restock_reason_words
+      label = RewardItem::RESTOCK_REASONS[meta["reason"].to_s]
+      return "" unless label
+
+      note = meta["note"].to_s.squish.presence
+      ". Reason: #{label}#{note ? " (#{quote(note)})" : ""}"
     end
 
     def reward_item_words

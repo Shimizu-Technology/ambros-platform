@@ -99,7 +99,7 @@ RSpec.describe "Rewards shop database constraints" do
   end
 
   describe "official rules link" do
-    let!(:raffle) { shop_item!(slug: "spec-rules-raffle", kind: "raffle") }
+    let!(:raffle) { shop_item!(slug: "spec-rules-raffle", kind: "raffle", draw_at: 10.days.from_now) }
 
     it "refuses a port a browser can't open, and a stored one never opens production entries" do
       expect(raffle.update(official_rules_url: "https://example.test:65536/rules")).to be(false)
@@ -147,6 +147,20 @@ RSpec.describe "Rewards shop database constraints" do
       )
       expect { savepoint { connection.execute(sql) } }
         .to raise_error(ActiveRecord::StatementInvalid, /reward_redemptions_pickup_shape/)
+    end
+
+    # Slice R6: validated (no longer NOT VALID), so it holds for every row, old ones included.
+    it "refuses a handed-over pickup with no ID check recorded, and the check is validated" do
+      connection.execute(insert_redemption_sql(expires_offset: "7 days"))
+      id = connection.select_value("SELECT id FROM reward_redemptions WHERE confirmation_code = 'CG-RAW234'")
+      expect { savepoint { connection.execute("UPDATE reward_redemptions SET status = 'fulfilled' WHERE id = #{Integer(id)}") } }
+        .to raise_error(ActiveRecord::StatementInvalid, /reward_redemptions_fulfilled_id_checked/)
+      connection.execute("UPDATE reward_redemptions SET status = 'fulfilled', id_checked_at = now() WHERE id = #{Integer(id)}")
+
+      validated = connection.select_value(
+        "SELECT convalidated FROM pg_constraint WHERE conname = 'reward_redemptions_fulfilled_id_checked'"
+      )
+      expect(validated).to be(true)
     end
 
     def insert_redemption_sql(expires_offset:)
