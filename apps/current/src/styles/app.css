@@ -2797,3 +2797,75 @@ button.promo > svg {
   color: var(--ink);
   background: #fff;
 }
+
+/* p2.06 Rewards shop: out-of-stock, zero-balance and pickup states. */
+.mk-out {
+  background: var(--ink-2, #3a3a3a);
+  color: #fff;
+}
+.p-mat {
+  position: relative;
+}
+.p-mat .mk-out {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+}
+/* Only the photo dims: labels and the marker keep full contrast. */
+.rc.out .rc-ph img,
+.tile.out .tile-ph img {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.zero-note {
+  margin: 10px 0 0;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.order-x {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r-btn);
+  border: 1.5px solid var(--line-2);
+  background: transparent;
+  font-weight: 600;
+  color: var(--ink);
+  flex: none;
+}
+.order-x[disabled] {
+  opacity: 0.5;
+}
+.receipt-input {
+  width: 100%;
+  height: 52px;
+  padding: 0 14px;
+  border-radius: var(--r-btn);
+  border: 1.5px solid var(--line-2);
+  font-size: 17px;
+  background: #fff;
+}
+.receipt-input:focus {
+  outline: 0;
+  border-color: var(--teal-ink);
+  box-shadow: 0 0 0 3px rgba(10, 106, 99, 0.18);
+}
+.raffle-legal {
+  margin: 10px 0 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.raffle-legal p {
+  margin: 0 0 6px;
+}
+.raffle-legal a {
+  color: var(--teal-ink);
+  font-weight: 600;
+  text-decoration: underline;
+}
+.ph-empty {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  aspect-ratio: 1;
+  background: var(--sand, #f1ede6);
+}

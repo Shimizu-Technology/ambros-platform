@@ -68,9 +68,8 @@ module Api
           render json: { staff_user: serialize_staff_user(reloaded(staff_user), include_access: true) }, status: :created
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
-        rescue ActiveRecord::RecordNotUnique
-          render json: { error: "validation_failed", code: "duplicate_record", message: "A staff user with that email or duplicate role assignment already exists." },
-                 status: :unprocessable_content
+        rescue ActiveRecord::RecordNotUnique => e
+          render_duplicate(e)
         rescue ClerkInvitationClient::DeliveryError => e
           render_invitation_failure(e)
         end
@@ -113,9 +112,8 @@ module Api
           render json: { staff_user: serialize_staff_user(reloaded(@staff_user), include_access: true) }
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
-        rescue ActiveRecord::RecordNotUnique
-          render json: { error: "validation_failed", code: "duplicate_record", message: "Duplicate role assignment is not permitted." },
-                 status: :unprocessable_content
+        rescue ActiveRecord::RecordNotUnique => e
+          render_duplicate(e)
         end
 
         # The target is loaded and checked inside the Owner lock (a revoked Owner gets 403 before
@@ -217,6 +215,20 @@ module Api
           @staff_user = StaffUser.with_access.find(params[:id])
         rescue ActiveRecord::RecordNotFound
           render json: { error: "not_found", code: "staff_not_found", message: "Staff user not found." }, status: :not_found
+        end
+
+        # A unique index refused the write: the email is taken, or the same role is listed twice for
+        # the same place. Each gets its own code and a plain sentence.
+        def render_duplicate(error)
+          if error.message.include?("index_staff_users_on_email")
+            render json: { error: "validation_failed", code: "duplicate_staff_email",
+                           message: "Someone with that email is already on the staff list." },
+                   status: :unprocessable_content
+          else
+            render json: { error: "validation_failed", code: "duplicate_role_assignment",
+                           message: "That role is listed twice for the same place. Remove one of them." },
+                   status: :unprocessable_content
+          end
         end
 
         # Staff see a plain sentence; the technical Clerk detail goes to the log only. A mistyped

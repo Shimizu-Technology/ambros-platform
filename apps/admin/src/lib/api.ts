@@ -50,6 +50,14 @@ import type {
   AdminPromotion,
   AdminPromotionInput,
   AdminPromotionsResponse,
+  AdminPickupStore,
+  AdminPickupStoreInput,
+  AdminPickupStoresResponse,
+  AdminRewardItem,
+  AdminRewardItemInput,
+  AdminRewardItemsResponse,
+  AdminRewardRedemption,
+  AdminRewardRedemptionsResponse,
   AdminHomepageSettings,
   AdminHomepageUpdateInput,
   AdminLegalSettings,
@@ -305,6 +313,27 @@ export interface AdminApiClient {
     payload: Partial<AdminPromotionInput>,
   ) => Promise<{ promotion: AdminPromotion }>;
   deletePromotion: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listRewardItems: () => Promise<AdminRewardItemsResponse>;
+  createRewardItem: (payload: AdminRewardItemInput) => Promise<{ reward_item: AdminRewardItem }>;
+  updateRewardItem: (
+    id: number,
+    payload: Partial<AdminRewardItemInput>,
+  ) => Promise<{ reward_item: AdminRewardItem }>;
+  deleteRewardItem: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listPickupStores: () => Promise<AdminPickupStoresResponse>;
+  createPickupStore: (
+    payload: AdminPickupStoreInput,
+  ) => Promise<{ pickup_store: AdminPickupStore }>;
+  updatePickupStore: (
+    id: number,
+    payload: Partial<AdminPickupStoreInput>,
+  ) => Promise<{ pickup_store: AdminPickupStore }>;
+  deletePickupStore: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listRewardRedemptions: (filters?: {
+    status?: string;
+    q?: string;
+  }) => Promise<AdminRewardRedemptionsResponse>;
+  cancelRewardRedemption: (id: number) => Promise<{ reward_redemption: AdminRewardRedemption }>;
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -865,5 +894,49 @@ export function createAdminApiClient(
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/promotions/${id}`, {
         method: "DELETE",
       }),
+    listRewardItems: () => request<AdminRewardItemsResponse>("/api/v1/admin/reward_items"),
+    createRewardItem: (payload) =>
+      request<{ reward_item: AdminRewardItem }>("/api/v1/admin/reward_items", {
+        method: "POST",
+        body: JSON.stringify({ reward_item: payload }),
+      }),
+    updateRewardItem: (id, payload) =>
+      request<{ reward_item: AdminRewardItem }>(`/api/v1/admin/reward_items/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ reward_item: payload }),
+      }),
+    deleteRewardItem: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/reward_items/${id}`, {
+        method: "DELETE",
+      }),
+    listPickupStores: () => request<AdminPickupStoresResponse>("/api/v1/admin/pickup_stores"),
+    createPickupStore: (payload) =>
+      request<{ pickup_store: AdminPickupStore }>("/api/v1/admin/pickup_stores", {
+        method: "POST",
+        body: JSON.stringify({ pickup_store: payload }),
+      }),
+    updatePickupStore: (id, payload) =>
+      request<{ pickup_store: AdminPickupStore }>(`/api/v1/admin/pickup_stores/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ pickup_store: payload }),
+      }),
+    deletePickupStore: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/pickup_stores/${id}`, {
+        method: "DELETE",
+      }),
+    listRewardRedemptions: (filters = {}) => {
+      const params = new URLSearchParams();
+      if (filters.status) params.set("status", filters.status);
+      if (filters.q) params.set("q", filters.q);
+      const query = params.toString();
+      return request<AdminRewardRedemptionsResponse>(
+        `/api/v1/admin/reward_redemptions${query ? `?${query}` : ""}`,
+      );
+    },
+    cancelRewardRedemption: (id) =>
+      request<{ reward_redemption: AdminRewardRedemption }>(
+        `/api/v1/admin/reward_redemptions/${id}/cancel`,
+        { method: "POST" },
+      ),
   };
 }

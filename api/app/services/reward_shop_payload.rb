@@ -1,0 +1,120 @@
+# JSON shapes for the Rewards shop, shared by the public catalog, the member's redemptions and the
+# admin screens. Staff shapes carry a masked member reference only: never a phone, email or date of
+# birth (spec §3a "No permission exposes a consumer's phone, email or bulk consumer lists").
+module RewardShopPayload
+  module_function
+
+  # `publishable_media_ids`: the ids RewardItem.publishable_media_ids allows (looked up when nil).
+  # An item whose attached asset is no longer publishable shows no photo at all: no URL and no
+  # path fallback.
+  def item(item, publishable_media_ids: nil)
+    publishable_media_ids ||= RewardItem.publishable_media_ids([ item.media_id ])
+    media_blocked = item.media_id.present? && !publishable_media_ids.include?(item.media_id)
+    media_url = media_blocked ? nil : item.media&.resolved_url
+    {
+      id: item.slug,
+      numeric_id: item.id,
+      title: item.title,
+      short_name: item.short_name,
+      description: item.description,
+      kind: item.kind,
+      category: item.category,
+      also_in: item.also_in_categories,
+      points_cost: item.points_cost,
+      sizes: item.sizes,
+      stock_qty: item.merch? ? item.stock_qty : nil,
+      out_of_stock: item.out_of_stock?,
+      per_member_limit: item.per_member_limit,
+      draw_at: item.draw_at&.iso8601,
+      is_new: item.is_new,
+      on_ladder: item.on_ladder,
+      image: {
+        path: media_blocked ? nil : item.image_path,
+        url: media_url,
+        alt: item.image_alt || item.media&.alt_text || item.title,
+        framed: item.image_framed
+      },
+      raffle_notice: item.raffle_notice,
+      official_rules_url: item.raffle? ? item.official_rules_url : nil,
+      sase_amoe_instructions: item.raffle? ? item.sase_amoe_instructions : nil,
+      entries_open: item.raffle? ? item.raffle_entries_open? : nil,
+      # Why entries are closed: "draw_passed" (it's over) or "rules_required" (not launched yet).
+      entries_closed_reason: item.raffle? ? item.raffle_entries_closed_reason : nil
+    }
+  end
+
+  def store(store)
+    {
+      id: store.slug,
+      numeric_id: store.id,
+      name: store.name,
+      village: store.village,
+      address: store.address,
+      hours_text: store.hours_text,
+      pickup_weekdays: store.pickup_weekdays
+    }
+  end
+
+  def pickup_windows
+    RewardRedemption::PICKUP_WINDOWS.map do |id, (starts, ends, label)|
+      { id: id, label: label, starts_hour: starts, ends_hour: ends }
+    end
+  end
+
+  # The member's own view of a redemption.
+  def consumer_redemption(redemption, publishable_media_ids: nil)
+    item = redemption.reward_item
+    publishable_media_ids ||= RewardItem.publishable_media_ids([ item.media_id ])
+    # Same rule as the catalog: an attached asset that lost its clearance shows no photo at all.
+    media_blocked = item.media_id.present? && !publishable_media_ids.include?(item.media_id)
+    store = redemption.pickup_store
+    {
+      confirmation_code: redemption.confirmation_code,
+      kind: redemption.kind,
+      status: redemption.status,
+      # Enough to show a pending pickup even after the item leaves the public catalog.
+      item: { id: item.slug, title: item.title, short_name: item.short_name, kind: item.kind,
+              points_cost: item.points_cost, image_path: media_blocked ? nil : item.image_path,
+              image_alt: item.image_alt || item.title },
+      selected_size: redemption.selected_size,
+      entries: redemption.entries,
+      points_spent: redemption.points_spent,
+      pickup_store: store && { id: store.slug, name: store.name, village: store.village, address: store.address },
+      pickup_date: redemption.pickup_date&.iso8601,
+      pickup_window: redemption.pickup_window,
+      pickup_window_label: redemption.window_label,
+      pickup_window_ends_at: redemption.pickup_window_ends_at&.iso8601,
+      expires_at: redemption.expires_at&.iso8601,
+      cancelled_at: redemption.cancelled_at&.iso8601,
+      expired_at: redemption.expired_at&.iso8601,
+      cancellable: redemption.pickup? && redemption.pending_pickup?,
+      created_at: redemption.created_at.iso8601
+    }
+  end
+
+  # Staff oversight view (current.redemptions). The member is a masked reference only.
+  def staff_redemption(redemption)
+    item = redemption.reward_item
+    store = redemption.pickup_store
+    {
+      id: redemption.id,
+      confirmation_code: redemption.confirmation_code,
+      kind: redemption.kind,
+      status: redemption.status,
+      member_reference: redemption.masked_member_reference,
+      item: { id: item.id, slug: item.slug, title: item.title },
+      selected_size: redemption.selected_size,
+      entries: redemption.entries,
+      points_spent: redemption.points_spent,
+      pickup_store: store && { id: store.id, name: store.name },
+      pickup_date: redemption.pickup_date&.iso8601,
+      pickup_window: redemption.pickup_window,
+      pickup_window_label: redemption.window_label,
+      expires_at: redemption.expires_at&.iso8601,
+      cancelled_at: redemption.cancelled_at&.iso8601,
+      cancel_source: redemption.cancel_source,
+      expired_at: redemption.expired_at&.iso8601,
+      created_at: redemption.created_at.iso8601
+    }
+  end
+end

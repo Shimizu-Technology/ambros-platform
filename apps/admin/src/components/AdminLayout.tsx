@@ -17,6 +17,7 @@ import {
   Package,
   PhoneCall,
   QrCode,
+  ShoppingBag,
   Ticket,
   ScrollText,
   Settings,
@@ -55,6 +56,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { id: "this_week", label: "This Week on Guam", icon: Ticket },
   { id: "promotions", label: "Promotions", icon: Megaphone },
   { id: "rewards_qr", label: "QR Batches", icon: QrCode },
+  { id: "rewards_shop", label: "Rewards Shop", icon: ShoppingBag },
   { id: "rewards_pickup", label: "Rewards Pickup", icon: Gift },
 ];
 

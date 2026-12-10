@@ -11,7 +11,12 @@ import {
 import { createFixtureScanClient, type ScanClient } from "../data/claims";
 import type { ClaimResult } from "../data/types";
 import { createFixtureClients, type DataClients } from "../data/clients";
-import { DEMO_MEMBER_POINTS } from "../data/fixtures";
+import { DEMO_MEMBER_POINTS, PICKUP_WINDOWS } from "../data/fixtures";
+import {
+  createFixturePickupClient,
+  type MemberRedemption,
+  type PickupClient,
+} from "../data/rewards";
 import type {
   Catalog,
   CurrentEvent,
@@ -22,6 +27,7 @@ import type {
 import type { DropPhase } from "../lib/dropState";
 import {
   createRewardsApi,
+  RewardsApiError,
   tokenStore,
   type ConsumerSummary,
   type RewardsApi,
@@ -35,6 +41,9 @@ export interface PickupOrder {
   storeName: string;
   dayLabel: string;
   windowLabel: string;
+  /** Live pickups only: the server's status, and whether it can still be cancelled. */
+  status?: MemberRedemption["status"];
+  cancellable?: boolean;
 }
 
 export type Session =
@@ -87,6 +96,23 @@ interface AppStateValue {
   clients: DataClients;
   /** The claim client for this session: live for members, the fixture for the demo member. */
   scanClient: ScanClient;
+  /** Bookings for this session: live for members, the local fixture for the demo member. */
+  pickupClient: PickupClient;
+  /** Sets the balance from a server answer (a booking, entry or cancel). */
+  setBalance: (balance: number) => void;
+  /** Cancels a pending pickup: points back, the order leaves the list. */
+  cancelOrder: (code: string) => Promise<void>;
+  /** Re-reads the catalog (stock) without a loading screen, after a booking or cancel. */
+  refreshCatalog: () => void;
+  /**
+   * True when a balance reconcile (/me after overlapping changes) failed: the header may be out
+   * of date, and `refreshBalance` retries it.
+   */
+  balanceStale: boolean;
+  refreshBalance: () => void;
+  /** The member's pickups list from the server: "error" offers a retry, keeping what showed. */
+  ordersStatus: "idle" | "loading" | "ready" | "error";
+  retryOrders: () => void;
   rewardsApi: RewardsApi;
   data: AppData;
   reload: () => void;
@@ -127,7 +153,8 @@ interface AppStateValue {
   orders: PickupOrder[];
   addOrder: (order: PickupOrder) => void;
   entries: Record<string, number>;
-  addEntries: (itemId: string, n: number) => void;
+  /** Raffle entries just made, by confirmation code (so the server's copy never doubles them). */
+  addEntries: (itemId: string, n: number, code: string) => void;
   dropOverride: DropPhase | null;
   setDropOverride: (phase: DropPhase | null) => void;
   itemById: (id: string) => RewardItem | undefined;
@@ -179,7 +206,12 @@ export function AppStateProvider({
   );
   const [notified, setNotifiedState] = useState<Set<string>>(() => new Set());
   const [orders, setOrders] = useState<PickupOrder[]>([]);
-  const [entries, setEntries] = useState<Record<string, number>>({});
+  const [entries, setEntries] = useState<{ code: string; itemId: string; n: number }[]>([]);
+  const [ordersStatus, setOrdersStatus] = useState<AppStateValue["ordersStatus"]>("idle");
+  const [ordersAttempt, setOrdersAttempt] = useState(0);
+  // The member's own pickups and entries from the server (live members), mapped to orders below
+  // once the catalog is in.
+  const [serverRedemptions, setServerRedemptions] = useState<MemberRedemption[] | null>(null);
   const [dropOverride, setDropOverride] = useState<DropPhase | null>(initialDropOverride);
 
   // Each balance write bumps this, so a `/me` response that left before a claim can't roll the
@@ -205,30 +237,47 @@ export function AppStateProvider({
     balanceVersion.current += 1;
     setPoints(Math.max(0, balance));
   }, []);
-  const loadBalance = useCallback(() => {
-    const version = balanceVersion.current;
-    const generation = sessionGen.current;
-    Promise.resolve()
-      .then(() => rewardsApi.me())
-      .then((account) => {
-        if (
-          typeof account?.points_balance === "number" &&
-          balanceVersion.current === version &&
-          sessionGen.current === generation
-        ) {
-          applyBalance(account.points_balance);
-        }
-      })
-      .catch(() => {
-        // The header keeps its last number; the next claim brings the real balance.
-      });
-  }, [rewardsApi, applyBalance]);
+  const [balanceStale, setBalanceStale] = useState(false);
+  /**
+   * Reloads the ledger balance. A reconcile (`reconcile`) that fails leaves `balanceStale` set,
+   * so the member gets a Refresh instead of a header stuck on an older answer.
+   */
+  const loadBalance = useCallback(
+    (reconcile = false) => {
+      const version = balanceVersion.current;
+      const generation = sessionGen.current;
+      Promise.resolve()
+        .then(() => rewardsApi.me())
+        .then((account) => {
+          if (sessionGen.current !== generation) return;
+          // Only a read that applies clears the warning: an older, obsolete read must not hide
+          // a newer reconcile's failure.
+          if (typeof account?.points_balance === "number" && balanceVersion.current === version) {
+            applyBalance(account.points_balance);
+            setBalanceStale(false);
+          }
+        })
+        .catch(() => {
+          // The header keeps its last number; a reconcile that failed offers a retry.
+          if (reconcile && sessionGen.current === generation) setBalanceStale(true);
+        });
+    },
+    [rewardsApi, applyBalance],
+  );
+
+  // Catalog reads (the first load and every quiet refresh) are numbered: an older answer that
+  // arrives late never replaces a snapshot from a newer read.
+  const catalogRead = useRef(0);
+  const catalogShown = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    const read = ++catalogRead.current;
     Promise.all([clients.catalog.getCatalog(), clients.pickup.listStores()])
       .then(([catalog, stores]) => {
-        if (!cancelled) setData((prev) => ({ ...prev, status: "ready", catalog, stores }));
+        if (cancelled || read < catalogShown.current) return;
+        catalogShown.current = read;
+        setData((prev) => ({ ...prev, status: "ready", catalog, stores }));
       })
       .catch(() => {
         if (!cancelled) setData((prev) => ({ ...prev, status: "error" }));
@@ -294,7 +343,9 @@ export function AppStateProvider({
     liveMember.current = false;
     setNotifiedState(new Set());
     setOrders([]);
-    setEntries({});
+    setEntries([]);
+    setServerRedemptions(null);
+    setOrdersStatus("idle");
   }, []);
 
   /** The server ended the session: clear both tokens and go back to visitor. */
@@ -304,6 +355,52 @@ export function AppStateProvider({
     setSession({ status: "visitor" });
     setPoints(0);
   }, [resetMemberState]);
+
+  // A live member's pickups and raffle entries come from the server (they survive a reload).
+  const liveAccountRef =
+    session.status === "member" && session.kind === "live"
+      ? session.account.public_reference
+      : null;
+  useEffect(() => {
+    if (!liveAccountRef || clients.pickup.source !== "live") return;
+    let cancelled = false;
+    const generation = sessionGen.current;
+    setOrdersStatus("loading");
+    clients.pickup.listRedemptions().then(
+      (res) => {
+        if (cancelled || sessionGen.current !== generation) return;
+        setServerRedemptions(res.redemptions);
+        setOrdersStatus("ready");
+      },
+      () => {
+        // Whatever showed stays; the Rewards tab offers a retry.
+        if (!cancelled && sessionGen.current === generation) setOrdersStatus("error");
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [liveAccountRef, clients, ordersAttempt]);
+
+  // Stock changes with every booking and cancel: re-read the catalog quietly (no loading state).
+  const refreshCatalogNow = useCallback(() => {
+    const read = ++catalogRead.current;
+    Promise.all([clients.catalog.getCatalog(), clients.pickup.listStores()]).then(
+      ([catalog, stores]) => {
+        if (read < catalogShown.current) return;
+        catalogShown.current = read;
+        setData((prev) => ({ ...prev, catalog, stores }));
+      },
+      () => {
+        // Keep what's showing; the server still refuses an oversell.
+      },
+    );
+  }, [clients]);
+
+  const demoPickup = useMemo(
+    () => createFixturePickupClient(data.stores, clients.pickup.windows() ?? PICKUP_WINDOWS),
+    [data.stores, clients],
+  );
 
   const startClaim = useCallback((): ClaimTicket => {
     claimSeq.current += 1;
@@ -327,7 +424,7 @@ export function AppStateProvider({
       // Overlapping claims can answer in a different order than the server ran them, so the
       // ordering check may have kept an older number. The ledger is the truth: reload it.
       // loadBalance ignores the answer if the member changes meanwhile.
-      if (liveMember.current) loadBalance();
+      if (liveMember.current) loadBalance(true);
     },
     [loadBalance],
   );
@@ -350,6 +447,72 @@ export function AppStateProvider({
         clients.scan.source === "live"
           ? demoScan
           : clients.scan,
+      // The demo member books locally when the shop is live (never on the ledger).
+      pickupClient:
+        session.status === "member" && session.kind === "demo" && clients.pickup.source === "live"
+          ? demoPickup
+          : clients.pickup,
+      setBalance: (balance) => applyBalance(balance),
+      cancelOrder: async (code) => {
+        const demo =
+          session.status === "member" &&
+          session.kind === "demo" &&
+          clients.pickup.source === "live";
+        // A balance ticket, like a claim: an answer for a member who has since signed out changes
+        // nothing, and overlapping balance changes reload /me once they all settle.
+        const ticket = startClaim();
+        try {
+          let res: { balance: number | null };
+          try {
+            res = await (demo ? demoPickup : clients.pickup).cancelPickup(code);
+          } catch (error) {
+            // An answer for a member who has since signed out (a late 401 included) is dropped:
+            // it must never end the next member's session.
+            if (ticket.session !== sessionGen.current) return;
+            if (error instanceof RewardsApiError && error.code === "not_pending") {
+              // Staff or the expiry already settled it: the local copy goes (the server list is the truth now), and reload the
+              // list and the balance (no local refund for a terminal refusal).
+              setOrders((prev) => prev.filter((o) => o.code !== code));
+              setServerRedemptions((prev) =>
+                prev ? prev.map((r) => (r.code === code ? { ...r, cancellable: false } : r)) : prev,
+              );
+              setOrdersAttempt((n) => n + 1);
+              if (liveMember.current) loadBalance();
+            }
+            throw error;
+          }
+          if (ticket.session !== sessionGen.current) return;
+          if (res.balance !== null) {
+            if (ticket.seq >= claimApplied.current) {
+              claimApplied.current = ticket.seq;
+              applyBalance(res.balance);
+            }
+          } else {
+            const order = orders.find((o) => o.code === code);
+            if (order) setPoints((p) => p + order.item.points);
+          }
+        } finally {
+          finishClaim(ticket);
+        }
+        refreshCatalogNow();
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.code === code ? { ...o, status: "cancelled", cancellable: false } : o,
+          ),
+        );
+        setServerRedemptions((prev) =>
+          prev
+            ? prev.map((r) =>
+                r.code === code ? { ...r, status: "cancelled", cancellable: false } : r,
+              )
+            : prev,
+        );
+      },
+      refreshCatalog: refreshCatalogNow,
+      balanceStale,
+      refreshBalance: () => loadBalance(true),
+      ordersStatus,
+      retryOrders: () => setOrdersAttempt((n) => n + 1),
       rewardsApi,
       data,
       reload: () => {
@@ -448,11 +611,13 @@ export function AppStateProvider({
           else next.delete(dropId);
           return next;
         }),
-      orders,
+      orders: mergeOrders(orders, serverRedemptions, data.catalog.items),
       addOrder: (order) => setOrders((prev) => [order, ...prev]),
-      entries,
-      addEntries: (itemId, n) =>
-        setEntries((prev) => ({ ...prev, [itemId]: (prev[itemId] ?? 0) + n })),
+      entries: mergeEntries(entries, serverRedemptions),
+      addEntries: (itemId, n, code) =>
+        setEntries((prev) =>
+          prev.some((e) => e.code === code) ? prev : [...prev, { code, itemId, n }],
+        ),
       dropOverride,
       setDropOverride,
       itemById: (id) => data.catalog.items.find((i) => i.id === id),
@@ -474,8 +639,76 @@ export function AppStateProvider({
     notified,
     orders,
     entries,
+    serverRedemptions,
+    ordersStatus,
+    refreshCatalogNow,
+    balanceStale,
+    demoPickup,
     dropOverride,
   ]);
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
+}
+
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Fri Dec 18" for a Guam calendar date (YYYY-MM-DD), without any time zone shift. */
+function dayLabel(iso: string | null): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return `${DOW[wd]} ${MONTHS[m - 1]} ${d}`;
+}
+
+/**
+ * This session's bookings first, then the server's pickups that aren't already listed. Only
+ * pickups still pending show; cancelled and expired ones drop off the list.
+ */
+function mergeOrders(
+  local: PickupOrder[],
+  server: MemberRedemption[] | null,
+  items: RewardItem[],
+): PickupOrder[] {
+  const seen = new Set(local.map((o) => o.code));
+  const fromServer: PickupOrder[] = [];
+  for (const r of server ?? []) {
+    if (r.kind !== "pickup" || seen.has(r.code) || r.status !== "pending_pickup") continue;
+    // An item that left the public catalog still shows, from the redemption's own fields.
+    const item: RewardItem = items.find((i) => i.id === r.itemId) ?? {
+      id: r.itemId,
+      name: r.itemName,
+      shortName: r.itemShortName,
+      points: r.itemPoints,
+      category: "hats",
+      image: { path: r.imagePath ?? "", alt: r.imageAlt },
+    };
+    fromServer.push({
+      code: r.code,
+      item,
+      size: r.size,
+      storeName: r.storeName ?? "",
+      dayLabel: dayLabel(r.day),
+      windowLabel: r.windowLabel ?? "",
+      status: r.status,
+      cancellable: r.cancellable,
+    });
+  }
+  return [...local.filter((o) => o.status !== "cancelled"), ...fromServer];
+}
+
+/** Raffle entries per item, one count per confirmation code (the server's and this session's). */
+function mergeEntries(
+  local: { code: string; itemId: string; n: number }[],
+  server: MemberRedemption[] | null,
+): Record<string, number> {
+  const byCode = new Map<string, { itemId: string; n: number }>();
+  for (const r of server ?? []) {
+    if (r.kind === "raffle_entry") byCode.set(r.code, { itemId: r.itemId, n: r.entries });
+  }
+  for (const e of local) if (!byCode.has(e.code)) byCode.set(e.code, e);
+  const out: Record<string, number> = {};
+  for (const { itemId, n } of byCode.values()) out[itemId] = (out[itemId] ?? 0) + n;
+  return out;
 }

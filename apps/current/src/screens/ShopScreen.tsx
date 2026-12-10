@@ -53,11 +53,17 @@ export function ShopScreen() {
             <button
               key={i.id}
               type="button"
-              className="tile"
+              className={`tile${i.soldOut ? " out" : ""}`}
               onClick={() => sheet.open(<ItemFlow itemId={i.id} />, i.name)}
+              data-testid={`tile-${i.id}`}
+              data-sold-out={i.soldOut ? "true" : undefined}
             >
               <ItemPhoto item={i} className="tile-ph">
-                {i.isNew ? <span className="mk mk-free">New</span> : null}
+                {i.soldOut ? (
+                  <span className="mk mk-out">Out of stock</span>
+                ) : i.isNew ? (
+                  <span className="mk mk-free">New</span>
+                ) : null}
               </ItemPhoto>
               <span className="tile-n">{i.name}</span>
               <span className="tile-p">

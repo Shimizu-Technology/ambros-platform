@@ -14,6 +14,7 @@ import { InquiriesView } from "./components/InquiriesView";
 import { LeadershipView } from "./components/LeadershipView";
 import { PromotionsView } from "./components/PromotionsView";
 import { RewardQrBatchesView } from "./components/RewardQrBatchesView";
+import { RewardsShopView } from "./components/RewardsShopView";
 import { RolesView } from "./components/RolesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
@@ -64,6 +65,7 @@ const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId
   "applications",
   "promotions",
   "rewards_qr",
+  "rewards_shop",
   "rewards_pickup",
 ]);
 
@@ -303,6 +305,14 @@ export function AdminShell({
         <PromotionsView api={api} canManage={canAny(me, "current.promotions", "manage")} />
       ) : activeSection === "rewards_qr" && me.permitted_sections.includes("rewards_qr") ? (
         <RewardQrBatchesView api={api} />
+      ) : activeSection === "rewards_shop" && me.permitted_sections.includes("rewards_shop") ? (
+        <RewardsShopView
+          api={api}
+          canViewCatalog={canAny(me, "current.rewards_catalog", "view")}
+          canManageCatalog={canAny(me, "current.rewards_catalog", "manage")}
+          canViewRedemptions={canAny(me, "current.redemptions", "view")}
+          canManageRedemptions={canAny(me, "current.redemptions", "manage")}
+        />
       ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (
         <CareersView api={api} me={me} initialTab="postings" resetNonce={sectionSelectTick} />
       ) : activeSection === "applications" && me.permitted_sections.includes("applications") ? (
