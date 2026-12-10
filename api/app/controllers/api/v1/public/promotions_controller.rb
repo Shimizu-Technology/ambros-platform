@@ -1,0 +1,62 @@
+module Api
+  module V1
+    module Public
+      # Current Guam promotions for the Drop tab (p2.03). Only active promotions that haven't ended
+      # are listed; sample rows drop out in production. Every payload carries the share advisory
+      # and the social card: an approved, cleared hero, or the default "21+ · Enjoy responsibly"
+      # card (`og.default_card: true`, which the app serves as /og-default.png).
+      class PromotionsController < ApplicationController
+        LIMIT = 50
+
+        def index
+          promotions = base_scope.not_ended.order(starts_at: :desc, id: :desc).limit(LIMIT)
+
+          response.headers["Cache-Control"] = "public, max-age=60"
+          render json: { promotions: promotions.map { |promotion| serialize(promotion) } }
+        end
+
+        def show
+          promotion = base_scope.find_by(slug: params[:slug].to_s.strip.downcase)
+          if promotion.nil?
+            render json: { error: "not_found", code: "promotion_not_found", message: "Promotion not found." },
+                   status: :not_found
+            return
+          end
+
+          response.headers["Cache-Control"] = "public, max-age=60"
+          render json: { promotion: serialize(promotion) }
+        end
+
+        private
+
+        def base_scope
+          Promotion.publicly_visible.includes(:hero_media, promotion_brands: { brand: :brand_category })
+        end
+
+        def serialize(promotion)
+          hero = promotion.hero_payload
+          {
+            id: promotion.id,
+            slug: promotion.slug,
+            title: promotion.title,
+            summary: promotion.summary,
+            kicker: promotion.kicker,
+            brands: promotion.ordered_brands.map { |brand| { name: brand.name, slug: brand.slug } },
+            starts_at: promotion.starts_at.iso8601,
+            ends_at: promotion.ends_at.iso8601,
+            timezone: promotion.timezone,
+            hero: hero && { url: hero[:url], alt_text: hero[:alt_text] },
+            official_rules_markdown: promotion.official_rules_markdown,
+            sase_amoe_instructions: promotion.sase_amoe_instructions,
+            is_raffle_demo: promotion.is_raffle_demo,
+            raffle_demo_notice: promotion.is_raffle_demo ? Promotion::RAFFLE_DEMO_NOTICE : nil,
+            eligibility_note: Promotion::ELIGIBILITY_NOTE,
+            share_advisory: Promotion::SHARE_ADVISORY,
+            is_sample: promotion.is_sample,
+            og: promotion.og_metadata
+          }
+        end
+      end
+    end
+  end
+end

@@ -13,6 +13,7 @@ class Brand < ApplicationRecord
   belongs_to :logo_media_asset, class_name: "MediaAsset", optional: true
   belongs_to :hero_media_asset, class_name: "MediaAsset", optional: true
   has_many :reward_qr_batches, dependent: :restrict_with_error
+  has_many :promotion_brands, dependent: :restrict_with_error
 
   ALCOHOL_CATEGORY_SLUGS = %w[beer wine liquor].freeze
 
@@ -41,6 +42,8 @@ class Brand < ApplicationRecord
   validate :validate_brand_category_exists
   validate :validate_tobacco_compliance
   validate :refuse_tobacco_reclassification_of_reward_brand
+  validate :refuse_tobacco_reclassification_of_promoted_brand
+  validate :refuse_na_alcohol_pairing_on_promotions
   validate :validate_external_url
   validate :validate_territory_slugs
   validate :validate_service_market_ids
@@ -196,6 +199,37 @@ class Brand < ApplicationRecord
     return unless RewardQrBatch.exists?(brand_id: id)
 
     errors.add(:brand_category_id, "cannot move to tobacco while the brand is on Rewards QR batches")
+  end
+
+  # Mirrors the prevent_promotion_brand_tobacco_reclassification trigger: a brand on any Current
+  # Guam promotion can never become tobacco.
+  def refuse_tobacco_reclassification_of_promoted_brand
+    return if new_record?
+    return unless will_save_change_to_brand_category_id? || will_save_change_to_is_tobacco_corporate_only?
+    return unless brand_category&.tobacco? || is_tobacco_corporate_only?
+    return unless PromotionBrand.exists?(brand_id: id)
+
+    errors.add(:brand_category_id, "cannot move to tobacco while the brand is on a Current Guam promotion")
+  end
+
+  # Beer Institute §4.k: a beer-branded NA line and its alcohol variant never share a promotion.
+  # Promotion validates its own brand set; this catches the other way in, a brand edit (family or
+  # division) that would create that pair on a promotion it is already on.
+  def refuse_na_alcohol_pairing_on_promotions
+    return if new_record?
+    return unless will_save_change_to_brand_family_id? || will_save_change_to_brand_category_id?
+
+    PromotionBrand.where(brand_id: id).distinct.pluck(:promotion_id).each do |promotion_id|
+      siblings = Brand.includes(:brand_category)
+                      .joins(:promotion_brands)
+                      .where(promotion_brands: { promotion_id: promotion_id })
+                      .where.not(id: id)
+                      .to_a
+      next if Promotion.na_alcohol_conflicts(siblings + [ self ]).empty?
+
+      errors.add(:brand_family_id, "would pair a non-alcoholic line with its alcohol variant on a Current Guam promotion")
+      break
+    end
   end
 
   def validate_tobacco_compliance

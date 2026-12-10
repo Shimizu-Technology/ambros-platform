@@ -43,6 +43,40 @@ $$;
 
 
 --
+-- Name: enforce_promotion_brand_not_tobacco(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.enforce_promotion_brand_not_tobacco() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  category_id bigint;
+  category_slug text;
+  corporate_only boolean;
+BEGIN
+  SELECT brand_category_id, is_tobacco_corporate_only
+    INTO category_id, corporate_only
+    FROM public.brands
+   WHERE id = NEW.brand_id
+     FOR SHARE;
+  IF NOT FOUND THEN
+    RETURN NEW; -- the brand_id foreign key reports a missing brand
+  END IF;
+
+  SELECT slug INTO category_slug FROM public.brand_categories WHERE id = category_id FOR KEY SHARE;
+
+  IF category_slug IS NULL OR category_slug = 'tobacco' OR corporate_only IS NOT FALSE THEN
+    RAISE EXCEPTION 'promotion_brands cannot reference a tobacco brand'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: enforce_reward_qr_batch_brand_not_tobacco(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -128,6 +162,53 @@ BEGIN
   IF NEW.platform_environment IS DISTINCT FROM OLD.platform_environment THEN
     RAISE EXCEPTION 'platform_runtime_markers.platform_environment is immutable';
   END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: prevent_promotion_brand_tobacco_reclassification(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_promotion_brand_tobacco_reclassification() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  category_slug text;
+BEGIN
+  SELECT slug INTO category_slug FROM public.brand_categories WHERE id = NEW.brand_category_id FOR KEY SHARE;
+
+  IF (category_slug = 'tobacco' OR NEW.is_tobacco_corporate_only IS TRUE)
+     AND EXISTS (SELECT 1 FROM public.promotion_brands WHERE brand_id = NEW.id) THEN
+    RAISE EXCEPTION 'brand % is referenced by promotion_brands and cannot be reclassified as tobacco', NEW.id
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: prevent_promotion_category_tobacco_reclassification(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_promotion_category_tobacco_reclassification() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF NEW.slug = 'tobacco' AND OLD.slug IS DISTINCT FROM 'tobacco' AND EXISTS (
+    SELECT 1 FROM public.promotion_brands AS link
+    JOIN public.brands AS brand ON brand.id = link.brand_id
+    WHERE brand.brand_category_id = NEW.id
+  ) THEN
+    RAISE EXCEPTION 'brand category % holds brands referenced by promotion_brands and cannot become tobacco', NEW.id
+      USING ERRCODE = '23514';
+  END IF;
+
   RETURN NEW;
 END;
 $$;
@@ -1502,6 +1583,90 @@ ALTER SEQUENCE public.platform_runtime_markers_id_seq OWNED BY public.platform_r
 
 
 --
+-- Name: promotion_brands; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.promotion_brands (
+    id bigint NOT NULL,
+    promotion_id bigint NOT NULL,
+    brand_id bigint NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT promotion_brands_non_negative_position CHECK (("position" >= 0))
+);
+
+
+--
+-- Name: promotion_brands_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.promotion_brands_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: promotion_brands_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.promotion_brands_id_seq OWNED BY public.promotion_brands.id;
+
+
+--
+-- Name: promotions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.promotions (
+    id bigint NOT NULL,
+    slug character varying NOT NULL,
+    title character varying NOT NULL,
+    summary character varying NOT NULL,
+    timezone character varying DEFAULT 'Pacific/Guam'::character varying NOT NULL,
+    hero_media_id bigint,
+    starts_at timestamp(6) without time zone NOT NULL,
+    ends_at timestamp(6) without time zone NOT NULL,
+    official_rules_markdown text NOT NULL,
+    sase_amoe_instructions text NOT NULL,
+    og_image_approved boolean DEFAULT false NOT NULL,
+    is_raffle_demo boolean DEFAULT false NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    is_sample boolean DEFAULT false NOT NULL,
+    created_by_staff_user_id bigint,
+    updated_by_staff_user_id bigint,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT promotions_ends_after_start CHECK ((ends_at > starts_at)),
+    CONSTRAINT promotions_official_rules_present CHECK ((char_length(btrim(official_rules_markdown)) > 0)),
+    CONSTRAINT promotions_sase_amoe_present CHECK ((char_length(btrim(sase_amoe_instructions)) > 0)),
+    CONSTRAINT promotions_summary_length CHECK (((char_length((summary)::text) >= 1) AND (char_length((summary)::text) <= 160))),
+    CONSTRAINT promotions_title_length CHECK (((char_length((title)::text) >= 1) AND (char_length((title)::text) <= 120)))
+);
+
+
+--
+-- Name: promotions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.promotions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: promotions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.promotions_id_seq OWNED BY public.promotions.id;
+
+
+--
 -- Name: reward_ledger_entries; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2507,6 +2672,20 @@ ALTER TABLE ONLY public.platform_runtime_markers ALTER COLUMN id SET DEFAULT nex
 
 
 --
+-- Name: promotion_brands id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotion_brands ALTER COLUMN id SET DEFAULT nextval('public.promotion_brands_id_seq'::regclass);
+
+
+--
+-- Name: promotions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotions ALTER COLUMN id SET DEFAULT nextval('public.promotions_id_seq'::regclass);
+
+
+--
 -- Name: reward_ledger_entries id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2890,6 +3069,22 @@ ALTER TABLE ONLY public.pickup_stores
 
 ALTER TABLE ONLY public.platform_runtime_markers
     ADD CONSTRAINT platform_runtime_markers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: promotion_brands promotion_brands_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotion_brands
+    ADD CONSTRAINT promotion_brands_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: promotions promotions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotions
+    ADD CONSTRAINT promotions_pkey PRIMARY KEY (id);
 
 
 --
@@ -3735,6 +3930,55 @@ CREATE UNIQUE INDEX index_platform_runtime_markers_on_singleton_guard ON public.
 
 
 --
+-- Name: index_promotion_brands_on_brand_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_promotion_brands_on_brand_id ON public.promotion_brands USING btree (brand_id);
+
+
+--
+-- Name: index_promotion_brands_on_promotion_id_and_brand_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_promotion_brands_on_promotion_id_and_brand_id ON public.promotion_brands USING btree (promotion_id, brand_id);
+
+
+--
+-- Name: index_promotions_on_active_and_ends_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_promotions_on_active_and_ends_at ON public.promotions USING btree (active, ends_at);
+
+
+--
+-- Name: index_promotions_on_created_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_promotions_on_created_by_staff_user_id ON public.promotions USING btree (created_by_staff_user_id);
+
+
+--
+-- Name: index_promotions_on_hero_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_promotions_on_hero_media_id ON public.promotions USING btree (hero_media_id);
+
+
+--
+-- Name: index_promotions_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_promotions_on_slug ON public.promotions USING btree (slug);
+
+
+--
+-- Name: index_promotions_on_updated_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_promotions_on_updated_by_staff_user_id ON public.promotions USING btree (updated_by_staff_user_id);
+
+
+--
 -- Name: index_reward_ledger_entries_on_consumer_account_id_and_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4218,6 +4462,13 @@ CREATE TRIGGER enforce_brand_category_compliance BEFORE INSERT OR UPDATE ON publ
 
 
 --
+-- Name: promotion_brands enforce_promotion_brand_not_tobacco; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER enforce_promotion_brand_not_tobacco BEFORE INSERT OR UPDATE OF brand_id ON public.promotion_brands FOR EACH ROW EXECUTE FUNCTION public.enforce_promotion_brand_not_tobacco();
+
+
+--
 -- Name: reward_qr_batches enforce_reward_qr_batch_brand_not_tobacco; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -4243,6 +4494,20 @@ CREATE TRIGGER platform_runtime_markers_no_delete_trigger BEFORE DELETE ON publi
 --
 
 CREATE TRIGGER platform_runtime_markers_no_truncate_trigger BEFORE TRUNCATE ON public.platform_runtime_markers FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_protected_platform_marker_truncate();
+
+
+--
+-- Name: brands prevent_promotion_brand_tobacco_reclassification; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER prevent_promotion_brand_tobacco_reclassification BEFORE UPDATE OF brand_category_id, is_tobacco_corporate_only ON public.brands FOR EACH ROW EXECUTE FUNCTION public.prevent_promotion_brand_tobacco_reclassification();
+
+
+--
+-- Name: brand_categories prevent_promotion_category_tobacco_reclassification; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER prevent_promotion_category_tobacco_reclassification BEFORE UPDATE OF slug ON public.brand_categories FOR EACH ROW EXECUTE FUNCTION public.prevent_promotion_category_tobacco_reclassification();
 
 
 --
@@ -4358,6 +4623,14 @@ ALTER TABLE ONLY public.reward_ledger_entries
 
 
 --
+-- Name: promotion_brands fk_rails_276ee80771; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotion_brands
+    ADD CONSTRAINT fk_rails_276ee80771 FOREIGN KEY (promotion_id) REFERENCES public.promotions(id) ON DELETE CASCADE;
+
+
+--
 -- Name: pending_uploads fk_rails_2b9e6eedc7; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4438,6 +4711,14 @@ ALTER TABLE ONLY public.solid_queue_blocked_executions
 
 
 --
+-- Name: promotions fk_rails_569bb5fae5; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotions
+    ADD CONSTRAINT fk_rails_569bb5fae5 FOREIGN KEY (updated_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: site_settings fk_rails_6ab47449c7; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4475,6 +4756,14 @@ ALTER TABLE ONLY public.community_initiatives
 
 ALTER TABLE ONLY public.solid_queue_batch_executions
     ADD CONSTRAINT fk_rails_7c5e073422 FOREIGN KEY (batch_id) REFERENCES public.solid_queue_batches(id) ON DELETE CASCADE;
+
+
+--
+-- Name: promotions fk_rails_7d0b5ecb07; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotions
+    ADD CONSTRAINT fk_rails_7d0b5ecb07 FOREIGN KEY (hero_media_id) REFERENCES public.media_assets(id) ON DELETE RESTRICT;
 
 
 --
@@ -4587,6 +4876,14 @@ ALTER TABLE ONLY public.reward_ledger_entries
 
 ALTER TABLE ONLY public.history_milestones
     ADD CONSTRAINT fk_rails_a3eea501de FOREIGN KEY (photo_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: promotions fk_rails_a61e4d5b8c; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotions
+    ADD CONSTRAINT fk_rails_a61e4d5b8c FOREIGN KEY (created_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
 
 
 --
@@ -4750,6 +5047,14 @@ ALTER TABLE ONLY public.job_applications
 
 
 --
+-- Name: promotion_brands fk_rails_f5cd2eb344; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotion_brands
+    ADD CONSTRAINT fk_rails_f5cd2eb344 FOREIGN KEY (brand_id) REFERENCES public.brands(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: job_applications fk_rails_f6b29a5025; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4772,6 +5077,7 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211010000'),
 ('20261211000000'),
 ('20261210110001'),
 ('20261210110000'),
