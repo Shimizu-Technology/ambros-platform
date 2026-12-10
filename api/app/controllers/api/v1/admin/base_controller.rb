@@ -41,9 +41,9 @@ module Api
           render_auth_error(:unauthorized, error: "unauthorized", code: "invalid_staff_token", message: e.message)
         end
 
-        # Spec §3a: two-step sign-in for the whole session, on every admin request, whenever the
-        # person's effective access (after scope) includes Owner or any sensitive permission at
-        # view or manage. Computed from the rows loaded for this request and checked against this
+        # Spec §3a: two-step sign-in for the whole session, on every admin request, while an Owner
+        # has "Require two-step sign-in" on and the person's effective access (after scope)
+        # includes Owner or any sensitive permission at view or manage (StaffAbility#mfa_required?). Computed from the rows loaded for this request and checked against this
         # request's token only, so a role edited mid-session applies on the next request.
         def enforce_staff_mfa!
           return unless current_staff_user && current_ability.mfa_required?
@@ -51,6 +51,12 @@ module Api
 
           render_auth_error(:forbidden, error: "mfa_required", code: "staff_mfa_required",
                                         message: "Two-step sign-in is required for your staff access.")
+        end
+
+        # The Owner switch, read once per request through current_ability and passed to every other
+        # ability this request builds (staff list rows, Preview as role).
+        def staff_mfa_enforced?
+          current_ability.mfa_enforced?
         end
 
         def staff_mfa_verified?
@@ -141,7 +147,7 @@ module Api
             status: staff_user.deactivated? ? "deactivated" : (staff_user.clerk_user_id.present? ? "active" : "invited"),
             clerk_invitation_id: staff_user.clerk_invitation_id,
             invited_at: staff_user.invited_at&.iso8601,
-            mfa_required: staff_user.mfa_required?,
+            mfa_required: staff_user.mfa_required?(mfa_enforced: staff_mfa_enforced?),
             mfa_verified_at: staff_user.mfa_verified_at&.iso8601,
             deactivated_at: staff_user.deactivated_at&.iso8601,
             is_owner: staff_user.owner_assignment?,
@@ -149,7 +155,9 @@ module Api
             created_at: staff_user.created_at.iso8601,
             updated_at: staff_user.updated_at.iso8601
           }
-          payload[:access_summary] = StaffAccessSummary.for_staff_user(staff_user) if include_access
+          if include_access
+            payload[:access_summary] = StaffAccessSummary.for_staff_user(staff_user, mfa_enforced: staff_mfa_enforced?)
+          end
           payload
         end
 

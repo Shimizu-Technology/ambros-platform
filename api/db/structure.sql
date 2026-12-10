@@ -2438,6 +2438,40 @@ ALTER SEQUENCE public.staff_roles_id_seq OWNED BY public.staff_roles.id;
 
 
 --
+-- Name: staff_security_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.staff_security_settings (
+    id bigint NOT NULL,
+    singleton_guard boolean DEFAULT true NOT NULL,
+    require_staff_mfa boolean DEFAULT false NOT NULL,
+    updated_by_staff_user_id bigint,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT staff_security_settings_singleton_guard_true CHECK ((singleton_guard = true))
+);
+
+
+--
+-- Name: staff_security_settings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.staff_security_settings_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: staff_security_settings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.staff_security_settings_id_seq OWNED BY public.staff_security_settings.id;
+
+
+--
 -- Name: staff_users; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2830,6 +2864,13 @@ ALTER TABLE ONLY public.staff_role_permissions ALTER COLUMN id SET DEFAULT nextv
 --
 
 ALTER TABLE ONLY public.staff_roles ALTER COLUMN id SET DEFAULT nextval('public.staff_roles_id_seq'::regclass);
+
+
+--
+-- Name: staff_security_settings id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.staff_security_settings ALTER COLUMN id SET DEFAULT nextval('public.staff_security_settings_id_seq'::regclass);
 
 
 --
@@ -3261,6 +3302,14 @@ ALTER TABLE ONLY public.staff_role_permissions
 
 ALTER TABLE ONLY public.staff_roles
     ADD CONSTRAINT staff_roles_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: staff_security_settings staff_security_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.staff_security_settings
+    ADD CONSTRAINT staff_security_settings_pkey PRIMARY KEY (id);
 
 
 --
@@ -4413,6 +4462,20 @@ CREATE UNIQUE INDEX index_staff_roles_single_owner ON public.staff_roles USING b
 
 
 --
+-- Name: index_staff_security_settings_on_singleton_guard; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_staff_security_settings_on_singleton_guard ON public.staff_security_settings USING btree (singleton_guard);
+
+
+--
+-- Name: index_staff_security_settings_on_updated_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_staff_security_settings_on_updated_by_staff_user_id ON public.staff_security_settings USING btree (updated_by_staff_user_id);
+
+
+--
 -- Name: index_staff_users_on_clerk_invitation_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4684,6 +4747,14 @@ ALTER TABLE ONLY public.staff_role_assignments
 
 ALTER TABLE ONLY public.staff_role_assignments
     ADD CONSTRAINT fk_rails_405f7ef357 FOREIGN KEY (pickup_store_id) REFERENCES public.pickup_stores(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: staff_security_settings fk_rails_42b62636e9; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.staff_security_settings
+    ADD CONSTRAINT fk_rails_42b62636e9 FOREIGN KEY (updated_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
 
 
 --
@@ -5077,6 +5148,7 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211020000'),
 ('20261211010000'),
 ('20261211000000'),
 ('20261210110001'),

@@ -36,6 +36,13 @@ export function OwnerCountWarning({ count }: { count: number | undefined }) {
 /** "Can edit Current Guam events and promotions. Can't see the Ambros site or HR." */
 export function AccessSummaryList({ summary }: { summary: AccessSummary | undefined }) {
   if (!summary) return null;
+  // The API words the two-step sentence (required, or turned off by the Owner switch).
+  const mfaNote =
+    summary.mfa_note !== undefined
+      ? summary.mfa_note
+      : summary.mfa_required
+        ? "Needs two-step sign-in for every session."
+        : null;
   return (
     <ul className="space-y-1.5 text-sm text-neutral-800" data-testid="access-summary">
       {summary.sentences.map((sentence) => (
@@ -43,9 +50,9 @@ export function AccessSummaryList({ summary }: { summary: AccessSummary | undefi
           {sentence}
         </li>
       ))}
-      {summary.mfa_required && (
-        <li className="text-xs font-medium text-neutral-600">
-          Needs two-step sign-in for every session.
+      {mfaNote && (
+        <li className="text-xs font-medium text-neutral-600" data-testid="access-summary-mfa">
+          {mfaNote}
         </li>
       )}
     </ul>

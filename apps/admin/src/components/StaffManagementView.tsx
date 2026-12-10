@@ -8,9 +8,11 @@ import type {
   PickupStoreRef,
   RoleAssignmentInput,
   StaffRoleOption,
+  StaffSecuritySettings,
   StaffUser,
 } from "../types/admin";
 import { AccessSummaryList, AssignmentsEditor, OwnerCountWarning } from "./StaffAccessParts";
+import { StaffSecurityPanel } from "./StaffSecurityPanel";
 
 interface StaffManagementViewProps {
   api: AdminApiClient;
@@ -42,6 +44,7 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
   const [branches, setBranches] = useState<BranchRef[]>([]);
   const [pickupStores, setPickupStores] = useState<PickupStoreRef[]>([]);
   const [activeOwnerCount, setActiveOwnerCount] = useState<number | undefined>(undefined);
+  const [staffSecurity, setStaffSecurity] = useState<StaffSecuritySettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -72,6 +75,7 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
       setBranches(response.branches);
       setPickupStores(response.pickup_stores);
       setActiveOwnerCount(response.active_owner_count);
+      setStaffSecurity(response.staff_security ?? null);
     } catch (err) {
       setErrorMessage(
         err instanceof AdminApiError ? err.message : "Unable to load staff accounts.",
@@ -182,6 +186,23 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
       </div>
 
       <OwnerCountWarning count={activeOwnerCount} />
+
+      {staffSecurity && (
+        <StaffSecurityPanel
+          api={api}
+          settings={staffSecurity}
+          onSaved={(saved) => {
+            setStaffSecurity(saved);
+            setToastMessage(
+              saved.require_staff_mfa
+                ? "Two-step sign-in is now required."
+                : "Two-step sign-in is turned off.",
+            );
+            // Every person's two-step badge and summary follow the switch.
+            void loadStaff();
+          }}
+        />
+      )}
 
       <div className="min-h-[44px]" aria-live="polite">
         {toastMessage && (

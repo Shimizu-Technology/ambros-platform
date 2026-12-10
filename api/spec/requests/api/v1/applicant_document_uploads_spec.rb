@@ -492,7 +492,8 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
       expect(AuditLog.where(action: "careers.document_downloaded").count).to eq(0)
     end
 
-    it "returns 403 when hr_manager lacks MFA verification" do
+    it "returns 403 when hr_manager lacks MFA verification (switch on)" do
+      require_staff_mfa!
       get download_path, headers: auth_headers_for(global_hr, mfa_verified: false)
       expect(response).to have_http_status(:forbidden)
       expect(JSON.parse(response.body)["code"]).to eq("staff_mfa_required")

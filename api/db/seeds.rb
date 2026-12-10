@@ -3,6 +3,8 @@
 
 PlatformRuntimeMarker.ensure!(PlatformMode.current)
 SiteSetting.ensure_defaults!
+# Two-step sign-in for staff starts off; an Owner turns it on from the Staff screen.
+StaffSecuritySetting.ensure_defaults!
 
 SYNTHETIC_BRANCHES = [
   {

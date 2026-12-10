@@ -197,7 +197,9 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
     end
   end
 
-  describe "server-side MFA enforcement for super_admin and hr_manager" do
+  describe "server-side MFA enforcement for super_admin and hr_manager (switch on)" do
+    before { require_staff_mfa! }
+
     it "returns 403 staff_mfa_required for super_admin without MFA claim or mfa_verified_at" do
       unverified_token = build_staff_jwt(sub: super_admin.clerk_user_id, fva: [ 1, -1 ])
 

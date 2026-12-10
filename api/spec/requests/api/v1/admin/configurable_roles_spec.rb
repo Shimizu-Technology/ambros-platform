@@ -38,7 +38,9 @@ RSpec.describe "Admin configurable staff roles", type: :request do
           [ :patch, "/api/v1/admin/staff_roles/#{role.id}", { name: "Renamed" } ],
           [ :post, "/api/v1/admin/staff_roles/#{role.id}/reset", nil ],
           [ :delete, "/api/v1/admin/staff_roles/#{role.id}", nil ],
-          [ :get, "/api/v1/admin/staff_roles/#{role.id}/preview", nil ]
+          [ :get, "/api/v1/admin/staff_roles/#{role.id}/preview", nil ],
+          [ :get, "/api/v1/admin/staff_security_settings", nil ],
+          [ :patch, "/api/v1/admin/staff_security_settings", { require_staff_mfa: true } ]
         ]
         requests.each do |method, path, params|
           send(method, path, params: params&.to_json, headers: json_headers(headers))
@@ -420,7 +422,9 @@ RSpec.describe "Admin configurable staff roles", type: :request do
     end
   end
 
-  describe "MFA for the whole session" do
+  describe "MFA for the whole session (switch on)" do
+    before { require_staff_mfa! }
+
     it "requires two-step sign-in for view-level sensitive access on every admin request" do
       viewer = staff_with_roles!(custom_role!("Applicant viewer", "careers.applications" => "view", "ambros.brands" => "view"))
       [ "/api/v1/admin/me", "/api/v1/admin/brands", "/api/v1/admin/job_applications" ].each do |path|

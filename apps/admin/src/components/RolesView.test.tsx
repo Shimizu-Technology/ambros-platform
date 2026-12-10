@@ -100,11 +100,12 @@ const CUSTOM = role({
   permissions: { "current.events": "manage" },
 });
 
-function mockApi(): AdminApiClient {
+function mockApi({ mfaOn = true }: { mfaOn?: boolean } = {}): AdminApiClient {
   return {
     listStaffRoles: vi.fn().mockResolvedValue({
       staff_roles: [OWNER, CG, CUSTOM],
       catalog: CATALOG,
+      staff_security: { require_staff_mfa: mfaOn },
       branches: [{ id: 2, slug: "saipan", name: "Saipan Branch" }],
       pickup_stores: [{ id: 1, slug: "store", name: "Tamuning Store" }],
     }),
@@ -165,6 +166,13 @@ describe("RolesView", () => {
       "Synthetic Marketer · Everything",
     );
     expect(screen.queryByTestId("owner-count-warning")).toBeNull();
+  });
+
+  it("only says sensitive permissions need two-step sign-in while the Owner switch is on", async () => {
+    render(<RolesView api={mockApi({ mfaOn: false })} activeOwnerCount={2} />);
+    const checklist = await screen.findByTestId("role-checklist");
+    expect(within(checklist).queryByText("Needs two-step sign-in")).toBeNull();
+    expect(within(checklist).getByText("Sensitive")).toBeTruthy();
   });
 
   it("saves a role without the rewards shop, copies it and resets a built-in to default", async () => {

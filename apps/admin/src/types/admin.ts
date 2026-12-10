@@ -69,6 +69,19 @@ export interface AccessSummary {
   can_view: AccessSummaryEntry[];
   hidden_areas: string[];
   mfa_required: boolean;
+  /** The Owner's "Require two-step sign-in" switch at the time of the response. */
+  mfa_enforced?: boolean;
+  /** The one sentence about two-step sign-in (required, turned off, or none). */
+  mfa_note?: string | null;
+}
+
+/** Owner-only staff security switches (one row). */
+export interface StaffSecuritySettings {
+  require_staff_mfa: boolean;
+  updated_at: string | null;
+  updated_by: { id: number; full_name: string } | null;
+  /** The permissions the catalog marks sensitive; Owner is always covered too. */
+  sensitive_permissions: { key: PermissionKey; label: string; noun: string }[];
 }
 
 export interface StaffUser {
@@ -132,6 +145,8 @@ export interface StaffUsersListResponse {
   roles: StaffRoleOption[];
   catalog?: PermissionCatalog;
   active_owner_count: number;
+  /** Owners only: the "Require two-step sign-in" switch. */
+  staff_security?: StaffSecuritySettings;
   branches: BranchRef[];
   pickup_stores: PickupStoreRef[];
 }
@@ -170,6 +185,8 @@ export interface AdminStaffRole extends StaffRoleOption {
 export interface StaffRolesResponse {
   staff_roles: AdminStaffRole[];
   catalog: PermissionCatalog;
+  /** Whether two-step sign-in is on; while it's off, sensitive permissions don't need it. */
+  staff_security?: { require_staff_mfa: boolean };
   branches: { id: number; slug: string; name: string }[];
   pickup_stores: { id: number; slug: string; name: string }[];
 }

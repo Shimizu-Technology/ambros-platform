@@ -137,7 +137,9 @@ RSpec.describe StaffAbility, "configurable roles" do
     end
   end
 
-  describe "MFA trigger (effective access after scope)" do
+  describe "MFA trigger (effective access after scope, switch on)" do
+    before { require_staff_mfa! }
+
     it "is required for Owner and for any sensitive permission at view or manage" do
       expect(ability_for(staff_with_roles!("owner")).mfa_required?).to be(true)
       expect(ability_for(staff_with_roles!("hr")).mfa_required?).to be(true)

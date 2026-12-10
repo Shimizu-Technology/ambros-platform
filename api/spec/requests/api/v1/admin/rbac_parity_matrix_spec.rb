@@ -101,6 +101,9 @@ RSpec.describe "Admin RBAC request-matrix parity", type: :request do
   before do
     configure_test_clerk_jwks!
     PrivateDocumentStorage.adapter = storage
+    # The golden matrix was recorded while two-step sign-in was always enforced; the Owner switch
+    # (off by default since staff_security_settings) is turned on so the baseline still holds.
+    require_staff_mfa!
   end
 
   def create_event(slug, scope)

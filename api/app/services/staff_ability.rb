@@ -55,14 +55,17 @@ class StaffAbility
 
   # Preview-as-role: an ability built from a role definition and a sample scope, held only in
   # memory. Nothing is saved and no request's current_ability changes.
-  def self.for_role_preview(role, branch_id: nil, pickup_store_id: nil)
+  def self.for_role_preview(role, branch_id: nil, pickup_store_id: nil, mfa_enforced: nil)
     assignment = StaffRoleAssignment.new(staff_role: role, branch_id: branch_id, pickup_store_id: pickup_store_id)
-    new(nil, assignments: [ assignment ], active: true)
+    new(nil, assignments: [ assignment ], active: true, mfa_enforced: mfa_enforced)
   end
 
-  def initialize(staff_user, assignments: nil, active: nil)
+  # mfa_enforced: the Owner's "Require two-step sign-in" switch, when the caller already read it
+  # this request (the staff list builds one ability per person); nil reads it on first use.
+  def initialize(staff_user, assignments: nil, active: nil, mfa_enforced: nil)
     @staff_user = staff_user
     @active_override = active
+    @mfa_enforced = mfa_enforced
     source = assignments || (staff_user ? staff_user.staff_role_assignments.to_a : [])
     @grants = source.filter_map { |assignment| build_grant(assignment) }.freeze
   end
@@ -116,9 +119,24 @@ class StaffAbility
     active? && owner_grant?
   end
 
+  # The one place the two-step rule lives: required only while an Owner has the switch on
+  # (staff_security_settings.require_staff_mfa, off by default), and then for the access below.
+  # /admin/me, the staff list, Preview as role, StaffAccessSummary and the request gate all ask
+  # this method.
+  def mfa_required?
+    mfa_enforced? && sensitive_access?
+  end
+
+  # The Owner switch, read at most once per ability. No settings row means off.
+  def mfa_enforced?
+    @mfa_enforced = StaffSecuritySetting.require_staff_mfa? if @mfa_enforced.nil?
+    @mfa_enforced
+  end
+
   # Effective access after scope filtering includes Owner or any sensitive permission (view or
   # manage). Computed from the rows loaded for this request; deactivation is checked separately.
-  def mfa_required?
+  # This is who two-step sign-in applies to once the switch is on.
+  def sensitive_access?
     return true if owner_grant?
 
     StaffPermissionCatalog.all.select(&:sensitive).any? do |permission|

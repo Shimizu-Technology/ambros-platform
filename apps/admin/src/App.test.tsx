@@ -111,6 +111,14 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
         updated_at: "2026-12-08T01:00:00Z",
       },
     ],
+    staff_security: {
+      require_staff_mfa: false,
+      updated_at: null,
+      updated_by: null,
+      sensitive_permissions: [
+        { key: "careers.applications", label: "Applicants", noun: "applicants and résumés" },
+      ],
+    },
     roles: [
       {
         id: 1,
@@ -407,6 +415,12 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     getMe: vi.fn().mockResolvedValue(defaultMe),
     listStaffUsers: vi.fn().mockResolvedValue(defaultStaffList),
     reactivateStaffUser: vi.fn().mockResolvedValue({ staff_user: defaultStaffList.staff_users[1] }),
+    getStaffSecuritySettings: vi
+      .fn()
+      .mockResolvedValue({ staff_security_settings: defaultStaffList.staff_security }),
+    updateStaffSecuritySettings: vi
+      .fn()
+      .mockResolvedValue({ staff_security_settings: defaultStaffList.staff_security }),
     listStaffRoles: vi.fn().mockResolvedValue({
       staff_roles: [],
       catalog: { areas: [], permissions: [] },
@@ -1148,6 +1162,10 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(screen.getByText("Staff Accounts")).toBeTruthy();
       expect(screen.getByText("Synthetic Branch Manager")).toBeTruthy();
     });
+    // The Owner-only "Require two-step sign-in" switch sits on the Staff screen, off by default.
+    expect(
+      screen.getByRole("switch", { name: "Require two-step sign-in" }).getAttribute("aria-checked"),
+    ).toBe("false");
     // Fewer than two active Owners: a warning, not a block.
     expect(screen.getByTestId("owner-count-warning").textContent).toContain(
       "only one active Owner",
@@ -1265,6 +1283,8 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.queryByRole("button", { name: "Audit Logs" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Community & Events" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Applications" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Require two-step sign-in" })).toBeNull();
+    expect(api.listStaffUsers).not.toHaveBeenCalled();
   });
 
   it("saves the homepage and legal copy on separate screens, each sending only its own fields", async () => {

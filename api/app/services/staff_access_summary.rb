@@ -11,8 +11,11 @@ class StaffAccessSummary
     "admin" => "admin settings"
   }.freeze
 
-  def self.for_staff_user(staff_user)
-    new(StaffAbility.new(staff_user, active: true)).to_h
+  MFA_REQUIRED_NOTE = "Needs two-step sign-in for every session."
+  MFA_OFF_NOTE = "Two-step sign-in is turned off for staff, so this access doesn't need it right now."
+
+  def self.for_staff_user(staff_user, mfa_enforced: nil)
+    new(StaffAbility.new(staff_user, active: true, mfa_enforced: mfa_enforced)).to_h
   end
 
   def self.for_ability(ability)
@@ -53,9 +56,8 @@ class StaffAccessSummary
       sentences: sentences,
       can_edit: edit.map { |permission, scope| { key: permission.key, label: permission.label, scope: scope_label(scope) } },
       can_view: view.map { |permission, scope| { key: permission.key, label: permission.label, scope: scope_label(scope) } },
-      hidden_areas: hidden_areas,
-      mfa_required: @ability.mfa_required?
-    }
+      hidden_areas: hidden_areas
+    }.merge(mfa_fields)
   end
 
   private
@@ -66,9 +68,21 @@ class StaffAccessSummary
       sentences: [ "Can do everything, including staff, roles and assignments." ],
       can_edit: [],
       can_view: [],
-      hidden_areas: [],
-      mfa_required: true
-    }
+      hidden_areas: []
+    }.merge(mfa_fields)
+  end
+
+  # mfa_note is the one sentence about two-step sign-in: required while the Owner switch is on,
+  # "turned off" for access it would cover while the switch is off, and nothing otherwise.
+  def mfa_fields
+    required = @ability.mfa_required?
+    note =
+      if required
+        MFA_REQUIRED_NOTE
+      elsif !@ability.mfa_enforced? && @ability.sensitive_access?
+        MFA_OFF_NOTE
+      end
+    { mfa_required: required, mfa_enforced: @ability.mfa_enforced?, mfa_note: note }
   end
 
   # One sentence per distinct scope: "Can edit customer inquiries (Saipan only)."
