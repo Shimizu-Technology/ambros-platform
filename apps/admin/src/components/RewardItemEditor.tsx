@@ -4,6 +4,7 @@ import type { AdminApiClient } from "../lib/api";
 import {
   DEFAULT_DESCRIPTION_MAX,
   drawAtOf,
+  ITEM_TYPES,
   MERCH_CATEGORIES,
   type ItemForm,
   type ItemFormErrors,
@@ -138,10 +139,10 @@ export function RewardItemEditor({
   const descriptionLength = form.description.trim().length;
   const countId = useId();
   const otherCategories = MERCH_CATEGORIES.filter((c) => c.id !== form.category);
+  // The item's saved brand stays a choice for the whole edit, even after staff pick another one
+  // and want it back, though it's no longer in the eligible list (turned off, say).
   const brandGone =
-    editingBrand &&
-    String(editingBrand.id) === form.brandId &&
-    !(data?.eligible_brands ?? []).some((b) => b.id === editingBrand.id);
+    editingBrand && !(data?.eligible_brands ?? []).some((b) => b.id === editingBrand.id);
   const errorCount = Object.keys(errors).length;
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -205,23 +206,14 @@ export function RewardItemEditor({
               >
                 {descriptionLength} of {descriptionMax} characters
               </p>
-              <Field label="Type">
-                <Select
-                  value={form.kind}
-                  onChange={(e) => {
-                    const kind = e.target.value as ItemForm["kind"];
-                    // Merch can't keep the drawings category: fall back to a merch one.
-                    onChange(
-                      kind === "merch" && !MERCH_CATEGORIES.some((c) => c.id === form.category)
-                        ? { kind, category: "hats" }
-                        : { kind },
-                    );
-                  }}
-                >
-                  <option value="merch">Merch (picked up at a store)</option>
-                  <option value="raffle">Prize drawing entry</option>
-                </Select>
-              </Field>
+              {/* Plain text, never a choice: the type is picked by the button that started the item. */}
+              <div className="space-y-1" data-testid="reward-item-type">
+                <p className="text-sm font-semibold text-neutral-800">Type</p>
+                <p className="text-sm font-semibold text-neutral-950">
+                  {ITEM_TYPES[form.kind].name}
+                </p>
+                <p className="text-sm text-neutral-600">{ITEM_TYPES[form.kind].explain}</p>
+              </div>
               {!drawing ? (
                 <Field label="Category">
                   <Select
@@ -241,7 +233,7 @@ export function RewardItemEditor({
                   </Select>
                 </Field>
               ) : (
-                <Field label="Draw date" help="Drawn at 7 PM Guam time.">
+                <Field label="Draw date" help="Drawn at 7 PM Guam time." error={errors.drawOn}>
                   <TextInput
                     type="date"
                     value={form.drawOn}
@@ -280,7 +272,8 @@ export function RewardItemEditor({
                   <option value="">No brand</option>
                   {brandGone ? (
                     <option value={editingBrand!.id}>
-                      {optionLabel(editingBrand!.name, 40)} (no longer eligible)
+                      {optionLabel(editingBrand!.name, 40)}
+                      {editingBrand!.active === false ? " (inactive)" : " (no longer eligible)"}
                     </option>
                   ) : null}
                   <OptionList

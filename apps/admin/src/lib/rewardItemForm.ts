@@ -87,6 +87,31 @@ export const EMPTY_ITEM: ItemForm = {
   attested: false,
 };
 
+/**
+ * The two built-in types. Each changes how the server treats a redemption (stock and store pickup,
+ * or entries and a draw), so the type is picked once, by the button that starts the item, and the
+ * editor only names it.
+ */
+export const ITEM_TYPES = {
+  merch: {
+    name: "Merch item",
+    explain:
+      "Members pick it up at a store with a 21+ photo ID. The type can’t change after the item is made.",
+  },
+  raffle: {
+    name: "Prize drawing",
+    explain:
+      "Members spend points for a chance to win. The type can’t change after the item is made.",
+  },
+} as const;
+
+/** A blank form for a new item of one type. */
+export function newItemForm(kind: ItemForm["kind"]): ItemForm {
+  return kind === "raffle"
+    ? { ...EMPTY_ITEM, kind: "raffle", category: "raffle", stock: "1", points: "20" }
+    : { ...EMPTY_ITEM };
+}
+
 /** The Guam calendar date (YYYY-MM-DD) of an instant. */
 export function guamDateOf(iso: string): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -221,6 +246,8 @@ export function validateItemForm(
     if (sizes.length > MAX_SIZES || !sizes.every((s) => SIZE_FORMAT.test(s)))
       errors.sizes = "List up to 8 short sizes, separated by commas, like “S, M, L”.";
   } else {
+    // A drawing with no date would take entries forever, so the API asks for one too.
+    if (!form.drawOn) errors.drawOn = "Pick the day the winners are drawn.";
     if (form.rulesUrl.trim() && !openableRulesUrl(form.rulesUrl))
       errors.rulesUrl = "The rules link must start with https://";
   }

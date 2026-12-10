@@ -163,7 +163,9 @@ describe("RewardsShopView", () => {
       "Out of stock",
     );
     expect(within(items).getAllByText(NOTICE).length).toBeGreaterThan(0);
-    expect(within(items).queryByRole("button", { name: /New item|Edit|Delete/ })).toBeNull();
+    expect(
+      within(items).queryByRole("button", { name: /Add merch item|Add prize drawing|Edit|Delete/ }),
+    ).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Pickup stores" }));
     const stores = await screen.findByTestId("pickup-stores-panel");
@@ -182,7 +184,8 @@ describe("RewardsShopView", () => {
     renderView(api, true);
     const items = await screen.findByTestId("reward-items-panel");
     await within(items).findByText("Synthetic Hat");
-    expect(within(items).getByRole("button", { name: /New item/ })).toBeTruthy();
+    expect(within(items).getByRole("button", { name: "Add merch item" })).toBeTruthy();
+    expect(within(items).getByRole("button", { name: "Add prize drawing" })).toBeTruthy();
     fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[0]!);
     fireEvent.change(screen.getByLabelText("In stock"), { target: { value: "12" } });
     fireEvent.click(screen.getByRole("button", { name: "Save item" }));
@@ -207,7 +210,9 @@ describe("RewardsShopView", () => {
     renderView(api, true);
     const items = await screen.findByTestId("reward-items-panel");
     await within(items).findByText("Synthetic Canopy");
-    expect(within(items).getByText(/Needs official rules and free mail-in entry/)).toBeTruthy();
+    expect(
+      within(items).getByText(/Needs a draw date, official rules and free mail-in entry/),
+    ).toBeTruthy();
     fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[1]!);
     fireEvent.change(screen.getByLabelText("Official rules link (https)"), {
       target: { value: "https://example.test/rules" },
@@ -215,6 +220,11 @@ describe("RewardsShopView", () => {
     fireEvent.change(screen.getByLabelText("Free mail-in entry instructions"), {
       target: { value: "Mail a 3 x 5 card with a SASE." },
     });
+    // This older drawing has no draw date yet: the editor asks for one (slice R6).
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    expect(screen.getByText("Pick the day the winners are drawn.")).toBeTruthy();
+    expect(api.updateRewardItem).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Draw date"), { target: { value: "2027-01-10" } });
     fireEvent.click(screen.getByRole("button", { name: "Save item" }));
     await waitFor(() =>
       expect(api.updateRewardItem).toHaveBeenCalledWith(
@@ -255,21 +265,15 @@ describe("RewardsShopView", () => {
     );
   });
 
-  it("moves a raffle switched to merch onto a merch category", async () => {
+  it("never offers to switch a saved drawing to merch (slice R6)", async () => {
     const api = makeApi(true);
     renderView(api, true);
     const items = await screen.findByTestId("reward-items-panel");
     await within(items).findByText("Synthetic Canopy");
     fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[1]!);
-    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "merch" } });
-    expect((screen.getByLabelText("Category") as HTMLSelectElement).value).toBe("hats");
-    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
-    await waitFor(() =>
-      expect(api.updateRewardItem).toHaveBeenCalledWith(
-        2,
-        expect.objectContaining({ kind: "merch", category: "hats" }),
-      ),
-    );
+    expect(screen.queryByRole("combobox", { name: "Type" })).toBeNull();
+    expect(screen.queryByLabelText("Category")).toBeNull();
+    expect(screen.getByTestId("reward-item-type").textContent).toContain("Prize drawing");
   });
 
   it("won't switch editors while a save is out", async () => {
@@ -687,8 +691,12 @@ describe("How members will see it (slice R1a)", () => {
 
   it("shows a prize drawing per entry with its demo notice, and the chosen photo", async () => {
     const api = makeApi(true);
-    const preview = await editHat(api);
-    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "raffle" } });
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Hat");
+    fireEvent.click(within(items).getByRole("button", { name: "Add prize drawing" }));
+    const preview = screen.getByTestId("reward-item-preview");
+    fireEvent.change(screen.getByLabelText("Points per entry"), { target: { value: "80" } });
     fireEvent.change(screen.getByLabelText("Draw date"), { target: { value: "2026-12-19" } });
     const sheet = within(preview).getByTestId("reward-item-preview-sheet");
     expect(within(preview).getByTestId("reward-item-preview-tile").textContent).toContain(
@@ -734,7 +742,7 @@ describe("How members will see it (slice R1a)", () => {
     });
     const preview = await editHat(api);
     const sheet = within(preview).getByTestId("reward-item-preview-sheet");
-    expect(sheet.textContent).toContain("Pick it up at a store with a photo ID");
+    expect(sheet.textContent).toContain("Pick it up at a store. Bring a valid 21+ photo ID");
     expect(sheet.textContent).not.toContain("Pickup isn’t available");
     const calls = (api.listRewardItems as ReturnType<typeof vi.fn>).mock.calls.length;
     (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValue({
