@@ -13,7 +13,7 @@ class CmsContentPromoter
   # ALL PII/staff/transactional/operational tables (consumer_accounts, reward_redemptions,
   # reward_ledger_entries, reward_qr_batches, reward_qr_codes and the ones below)
   # (staff_users, staff_roles, staff_role_permissions, staff_role_assignments, job_applications,
-  # job_application_documents, pending_uploads,
+  # job_application_documents, pending_uploads, media_uploads,
   # inquiries, audit_logs, platform_runtime_markers) are strictly excluded. contact_desks (POC demo
   # numbers) and leadership_profiles (every name and photo needs Ambros's okay first) are also left
   # out: production gets them from Ambros directly, through admin.
@@ -56,7 +56,8 @@ class CmsContentPromoter
     flagged_unpromoted_media = []
 
     all_media = MediaAsset.order(:object_key, :id).to_a
-    promoted_media = all_media.select(&:serveable_in_production?)
+    # Only finished photos travel: one still processing, refused or archived has nothing to serve.
+    promoted_media = all_media.select { |asset| asset.ready? && asset.serveable_in_production? }
     promoted_media_by_id = promoted_media.index_by(&:id)
 
     branches_by_id = Branch.includes(:crest_media, :hero_media).order(:sort_order, :id).index_by(&:id)
@@ -119,7 +120,12 @@ class CmsContentPromoter
         "usage_scope" => asset.usage_scope,
         "depicts_alcohol_or_tobacco" => asset.depicts_alcohol_or_tobacco?,
         "needs_supplier_clearance" => asset.needs_supplier_clearance?,
-        "shows_minors" => asset.shows_minors?
+        "shows_minors" => asset.shows_minors?,
+        # Upload fields (slice M1): the WebP sizes' keys, the crop focus and the kind, so promoted
+        # photos keep their sizes. Production serves these keys from its own MEDIA_CDN_BASE_URL.
+        "kind" => asset.kind,
+        "variants" => asset.variants.presence || {},
+        "focal_point" => asset.focal_point
       }
     end
 

@@ -11,6 +11,7 @@ class MediaAsset < ApplicationRecord
     license_status
     public_url
     object_key
+    status
   ].freeze
   LICENSE_STATUSES = %w[placeholder needs_rights licensed ambros_official].freeze
   UNSERVEABLE_PRODUCTION_LICENSE_STATUSES = %w[placeholder needs_rights].freeze
@@ -18,11 +19,31 @@ class MediaAsset < ApplicationRecord
   OPEN_CORPORATE_HERO_SCOPES = %w[open_corporate archival_corporate].freeze
   DEV_FALLBACK_MEDIA_HOSTS = %w[media.shimizu-technology.com media.ambrosguam.com].freeze
   DEV_FALLBACK_S3_HOST_REGEX = /\A[a-z0-9][a-z0-9.-]*\.s3\.ap-southeast-1\.amazonaws\.com\z/
+  # Upload lifecycle (slice M1). Rows that predate uploads are `ready`. Only `ready` photos reach a
+  # picker or a public page; `archived` ones stay in the table for the record.
+  STATUSES = %w[processing ready refused archived].freeze
+  KINDS = %w[image document].freeze
+  VARIANT_NAMES = %w[thumb medium large].freeze
+  FOCAL_POINT_FORMAT = HeroMosaicTile::FOCAL_POINT_FORMAT
+  ALT_TEXT_MAX = 250
+  NOT_READY_MESSAGE = "must be a finished photo (still processing, refused or archived)".freeze
+  # What staff answer about a photo (alt text and the plain classification questions). Uploads,
+  # edits and replacements accept exactly these.
+  CLASSIFICATION_ATTRIBUTES = %w[
+    alt_text license_status usage_scope depicts_alcohol_or_tobacco needs_supplier_clearance shows_minors
+    focal_point credit
+  ].freeze
+
+  belongs_to :uploaded_by_staff_user, class_name: "StaffUser", optional: true
 
   before_validation :normalize_fields
 
   validates :object_key, presence: true, uniqueness: true
-  validates :alt_text, presence: true
+  validates :alt_text, presence: true, length: { maximum: ALT_TEXT_MAX }
+  validates :status, inclusion: { in: STATUSES }
+  validates :kind, inclusion: { in: KINDS }
+  validates :focal_point, format: { with: FOCAL_POINT_FORMAT, message: "must look like \"50% 40%\"" }, allow_nil: true
+  validates :credit, length: { maximum: 200 }, allow_nil: true
   validates :license_status, presence: true, inclusion: { in: LICENSE_STATUSES }
   validates :usage_scope, presence: true, inclusion: { in: USAGE_SCOPES }
   validates :depicts_alcohol_or_tobacco, inclusion: { in: [ true, false ] }
@@ -35,8 +56,10 @@ class MediaAsset < ApplicationRecord
 
   after_commit :trigger_open_page_rebuild, on: %i[create update destroy]
 
+  scope :ready, -> { where(status: "ready") }
+
   scope :open_corporate_eligible, lambda { |mode: PlatformMode.current|
-    relation = where(usage_scope: OPEN_CORPORATE_HERO_SCOPES, depicts_alcohol_or_tobacco: false)
+    relation = ready.where(usage_scope: OPEN_CORPORATE_HERO_SCOPES, depicts_alcohol_or_tobacco: false)
     if mode.to_s == "production"
       relation = relation
         .where.not(license_status: UNSERVEABLE_PRODUCTION_LICENSE_STATUSES)
@@ -57,7 +80,7 @@ class MediaAsset < ApplicationRecord
   MOSAIC_REFUSAL_FLAGS = OPEN_PAGE_REFUSAL_FLAGS
 
   scope :open_page_safe, lambda { |mode: PlatformMode.current|
-    relation = where(
+    relation = ready.where(
       usage_scope: OPEN_CORPORATE_HERO_SCOPES,
       depicts_alcohol_or_tobacco: false,
       needs_supplier_clearance: false,
@@ -69,7 +92,7 @@ class MediaAsset < ApplicationRecord
   scope :mosaic_safe, ->(mode: PlatformMode.current) { open_page_safe(mode: mode) }
 
   def open_page_refusal_reasons
-    reasons = []
+    reasons = status_refusal_reasons
     unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
       reasons << "must use open_corporate or archival_corporate usage_scope"
     end
@@ -98,7 +121,7 @@ class MediaAsset < ApplicationRecord
   # and every OG image). Minors never show on an open page; supplier-clearance photos stay
   # visible in preview only, as items on the pre-production sign-off list (spec §2 item 6).
   def open_corporate_refusal_reasons
-    reasons = []
+    reasons = status_refusal_reasons
     unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
       reasons << "must use open_corporate or archival_corporate usage_scope"
     end
@@ -133,7 +156,7 @@ class MediaAsset < ApplicationRecord
   def brand_page_refusal_reasons(brand)
     return [ "cannot be shown on a tobacco listing (tobacco stays text-only)" ] if brand.nil? || brand.tobacco_listing?
 
-    reasons = []
+    reasons = status_refusal_reasons
     reasons << "cannot show minors" if shows_minors?
     if brand.alcohol_brand? && BRAND_PAGE_ALCOHOL_SCOPES.include?(usage_scope)
       return reasons
@@ -186,7 +209,91 @@ class MediaAsset < ApplicationRecord
     "#{cdn_base.chomp('/')}/#{object_key.delete_prefix('/')}"
   end
 
+  def ready?
+    status == "ready"
+  end
+
+  # Anything other than a finished, unarchived photo is refused by every slot rule.
+  def status_refusal_reasons
+    ready? ? [] : [ "must be a finished photo (status is #{status})" ]
+  end
+
+  def variant_key(name)
+    variants.is_a?(Hash) ? variants[name.to_s].to_s.presence : nil
+  end
+
+  # URL of a processed size, or the original file for photos that predate uploads.
+  def variant_url(name)
+    key = variant_key(name)
+    return resolved_url if key.nil?
+
+    cdn_base = ENV["MEDIA_CDN_BASE_URL"].to_s.strip
+    cdn_base.empty? ? nil : "#{cdn_base.chomp('/')}/#{key}"
+  end
+
+  # Plain sentences for staff, one per problem; never Rails's "Field message" form. Errors added as
+  # whole sentences (`plain: true`) pass through as they are.
+  PLAIN_ERRORS = {
+    alt_text: { blank: "Describe the photo for someone who can't see it.",
+                too_long: "Keep the photo description under #{ALT_TEXT_MAX} characters." },
+    license_status: "Choose where the photo came from.",
+    usage_scope: "Choose where the photo will be used.",
+    depicts_alcohol_or_tobacco: "A photo that shows alcohol or tobacco can't be marked for open Ambros pages. " \
+                                "Mark it as an alcohol brand photo or Current Guam creative instead.",
+    needs_supplier_clearance: "Answer whether a supplier sent the photo.",
+    shows_minors: "Answer whether anyone in the photo could be under 21.",
+    focal_point: "Set the focus point as two percentages, like \"50% 40%\".",
+    credit: "Keep the photo credit under 200 characters."
+  }.freeze
+  PLAIN_ERROR_FALLBACK = "This photo couldn't be saved. Check its answers and try again.".freeze
+
+  def plain_error_messages
+    errors.map do |error|
+      next error.message if error.options[:plain]
+
+      words = PLAIN_ERRORS[error.attribute]
+      words = words[error.type] || words.values.first if words.is_a?(Hash)
+      words || PLAIN_ERROR_FALLBACK
+    end.uniq
+  end
+
+  def admin_payload
+    {
+      id: id,
+      status: status,
+      kind: kind,
+      object_key: object_key,
+      public_url: public_url,
+      url: ready? ? resolved_url : nil,
+      thumb_url: ready? ? variant_url("thumb") : nil,
+      variants: VARIANT_NAMES.to_h { |name| [ name, ready? && variant_key(name) ? variant_url(name) : nil ] },
+      alt_text: alt_text,
+      focal_point: focal_point,
+      credit: credit,
+      original_filename: original_filename,
+      content_type: content_type,
+      byte_size: byte_size,
+      width: width,
+      height: height,
+      refusal_reason: refusal_reason,
+      license_status: license_status,
+      depicts_alcohol_or_tobacco: depicts_alcohol_or_tobacco,
+      needs_supplier_clearance: needs_supplier_clearance,
+      shows_minors: shows_minors,
+      usage_scope: usage_scope,
+      serveable_in_current_mode: serveable_in_current_mode?,
+      mosaic_safe: open_page_safe?,
+      open_page_safe: open_page_safe?,
+      processed_at: processed_at&.iso8601,
+      replaced_at: replaced_at&.iso8601,
+      archived_at: archived_at&.iso8601,
+      created_at: created_at&.iso8601,
+      updated_at: updated_at&.iso8601
+    }
+  end
+
   def public_payload(mode: PlatformMode.current, for_open_corporate: false)
+    return nil unless ready?
     return nil unless serveable_in_current_mode?(mode: mode)
     return nil if for_open_corporate && !open_corporate_hero_eligible?
 
@@ -215,6 +322,8 @@ class MediaAsset < ApplicationRecord
     self.alt_text = alt_text.to_s.strip
     self.license_status = license_status.to_s.strip if license_status.present?
     self.usage_scope = usage_scope.to_s.strip if usage_scope.present?
+    self.focal_point = focal_point.to_s.strip.presence
+    self.credit = credit.to_s.strip.presence
   end
 
   def validate_public_url
@@ -254,7 +363,7 @@ class MediaAsset < ApplicationRecord
 
     bucket = ENV["AWS_S3_MEDIA_BUCKET"].to_s.strip
     if bucket.present?
-      region = ENV.fetch("AWS_REGION", "ap-southeast-1").to_s.strip.presence || "ap-southeast-1"
+      region = ENV["AWS_S3_MEDIA_REGION"].to_s.strip.presence || ENV["AWS_REGION"].to_s.strip.presence || "ap-southeast-1"
       hosts << "#{bucket}.s3.#{region}.amazonaws.com".downcase
       hosts << "#{bucket}.s3.amazonaws.com".downcase
     end

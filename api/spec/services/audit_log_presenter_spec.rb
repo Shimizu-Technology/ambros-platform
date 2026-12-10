@@ -20,6 +20,10 @@ RSpec.describe AuditLogPresenter do
     Announcement.create!(title: "Holiday hours", body: "Closed on the 25th.", timezone: "Pacific/Saipan",
                          starts_at: Time.current, branch: saipan, active: true)
   end
+  let!(:photo) do
+    MediaAsset.create!(object_key: "media/2026/spec-harmon-large.webp", alt_text: "Harmon warehouse",
+                       license_status: "licensed", usage_scope: "open_corporate")
+  end
   let(:island_manager) { StaffRoleDefaults.role!("island-manager") }
   let(:hr) { StaffRoleDefaults.role!("hr") }
 
@@ -130,6 +134,15 @@ RSpec.describe AuditLogPresenter do
                                  "Sam Example added a photo" ],
       "media_asset.updated" => [ "MediaAsset", 999_011, { updated_fields: [ "depicts_alcohol_or_tobacco" ], depicts_alcohol_or_tobacco: true }, :staff,
                                  "Sam Example marked a photo as showing alcohol or tobacco" ],
+      "media_upload.created" => [ "MediaUpload", "00000000-0000-4000-8000-000000000001",
+                                  { purpose: "create", declared_content_type: "image/jpeg" }, :staff,
+                                  "Sam Example started uploading a photo" ],
+      "media_asset.uploaded" => [ "MediaAsset", photo.id, { usage_scope: "open_corporate" }, :staff,
+                                  "Sam Example uploaded the photo “Harmon warehouse”" ],
+      "media_asset.ready" => [ "MediaAsset", photo.id, { width: 2400, height: 1600 }, :system,
+                               "The photo “Harmon warehouse” finished processing and is ready to use" ],
+      "media_asset.upload_refused" => [ "MediaAsset", 999_013, { refusal_code: "hidden_content" }, :system,
+                                        "The upload of a photo was refused (something besides a photo was hidden inside it)" ],
       "event_candidate.promoted" => [ "ExternalEventSnapshot", 999_012, { source: "hafapass", external_id: "e1", slug: "night-market" }, :staff,
                                       "Sam Example put the HåfaPass event “Night Market” on This Week" ],
       "event_candidate.ignored" => [ "ExternalEventSnapshot", 999_012, { source: "hafapass", external_id: "e1" }, :staff,
@@ -208,10 +221,10 @@ RSpec.describe AuditLogPresenter do
   end
 
   describe "coverage" do
-    # The audit counted 60; the call sites hold 59, plus 8 from the Rewards shop (#64) and 3 from
-    # the pickup desk (p2.07).
-    it "finds every recorded action (70 today)" do
-      expect(recorded_actions.size).to be >= 70
+    # The audit counted 60; the call sites hold 59, plus 8 from the Rewards shop (#64), 3 from the
+    # pickup desk (p2.07) and 4 from photo uploads (slice M1a).
+    it "finds every recorded action (74 today)" do
+      expect(recorded_actions.size).to be >= 74
       expect(recorded_actions).to include("staff.invited", "cms.seed_bundle_loaded", "careers.retention_purge", "homepage.updated")
     end
 

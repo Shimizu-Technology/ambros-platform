@@ -64,6 +64,10 @@ Rails.application.routes.draw do
           patch :reorder, on: :collection
         end
         resources :media_assets, only: %i[index create update]
+        # Staff photo uploads (slice M1a): presign, finalize, status poll.
+        resources :media_uploads, only: %i[create show] do
+          post :finalize, on: :member
+        end
         resources :community_initiatives, only: %i[index create update destroy] do
           patch :reorder, on: :collection
         end

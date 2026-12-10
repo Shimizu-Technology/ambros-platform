@@ -79,7 +79,7 @@ class Promotion < ApplicationRecord
   # Media a promotion hero may use, filtered in SQL so a result limit never drops an eligible photo
   # behind ineligible ones. Same rule as #hero_refusal_reasons plus the production license check.
   def self.eligible_hero_media(mode: PlatformMode.current)
-    rel = MediaAsset.where(shows_minors: false)
+    rel = MediaAsset.ready.where(shows_minors: false)
                     .where("media_assets.depicts_alcohol_or_tobacco = FALSE OR media_assets.usage_scope IN (?)",
                            ALCOHOL_IMAGERY_SCOPES)
     if mode.to_s == "production"
@@ -145,7 +145,7 @@ class Promotion < ApplicationRecord
   end
 
   def hero_refusal_reasons(asset)
-    reasons = []
+    reasons = asset.status_refusal_reasons
     reasons << "cannot show minors" if asset.shows_minors?
     if asset.depicts_alcohol_or_tobacco? && !ALCOHOL_IMAGERY_SCOPES.include?(asset.usage_scope)
       reasons << "can depict alcohol only with the gated_alcohol or current_guam usage_scope (tobacco imagery is refused everywhere)"

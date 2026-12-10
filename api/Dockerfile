@@ -1,9 +1,11 @@
 # syntax=docker/dockerfile:1
 # check=error=true
 
-# This Dockerfile is designed for production, not development. Use with Kamal or build'n'run by hand:
-# docker build -t api .
-# docker run -d -p 80:80 -e RAILS_MASTER_KEY=<value from config/master.key> --name api api
+# The production image for the Render `ambros-api` service (render.yaml, runtime: docker). Render's
+# native Ruby runtime ships an old libvips, so the API runs from this image, which installs Debian's
+# libvips for photo processing (MediaImageProcessor). Build and run by hand:
+# docker build -t ambros-api .
+# docker run -p 3000:3000 -e SECRET_KEY_BASE=... -e DATABASE_URL=... ambros-api
 
 # For a containerized dev environment, see Dev Containers: https://guides.rubyonrails.org/getting_started_with_devcontainer.html
 
@@ -16,7 +18,7 @@ WORKDIR /rails
 
 # Install base packages
 RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y curl libjemalloc2 postgresql-client && \
+    apt-get install --no-install-recommends -y curl libjemalloc2 libvips42 postgresql-client && \
     ln -s /usr/lib/$(uname -m)-linux-gnu/libjemalloc.so.2 /usr/local/lib/libjemalloc.so && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
@@ -24,8 +26,11 @@ RUN apt-get update -qq && \
 ENV RAILS_ENV="production" \
     BUNDLE_DEPLOYMENT="1" \
     BUNDLE_PATH="/usr/local/bundle" \
-    BUNDLE_WITHOUT="development" \
+    BUNDLE_WITHOUT="development:test" \
     LD_PRELOAD="/usr/local/lib/libjemalloc.so"
+
+# One libvips worker thread: photo processing shares a 512 MB Starter instance with Puma.
+ENV VIPS_CONCURRENCY="1"
 
 # Throw-away build stage to reduce size of final image
 FROM base AS build
@@ -69,6 +74,7 @@ COPY --chown=rails:rails --from=build /rails /rails
 # Entrypoint prepares the database.
 ENTRYPOINT ["/rails/bin/docker-entrypoint"]
 
-# Start server via Thruster by default, this can be overwritten at runtime
-EXPOSE 80
-CMD ["./bin/thrust", "./bin/rails", "server"]
+# Puma listens on $PORT (Render sets it; 3000 by default) and runs Solid Queue in-process
+# (config/puma.rb). render.yaml sets the same command as dockerCommand.
+EXPOSE 3000
+CMD ["bundle", "exec", "puma", "-C", "config/puma.rb"]

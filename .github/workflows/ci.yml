@@ -46,6 +46,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Photo processing specs run real libvips (MediaImageProcessor). Ubuntu 24.04 names the
+      # package libvips42t64; older images call it libvips42.
+      - name: Install libvips
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libvips42t64 || sudo apt-get install -y --no-install-recommends libvips42
+
       - name: Set up Ruby 3.3
         uses: ruby/setup-ruby@v1
         with:

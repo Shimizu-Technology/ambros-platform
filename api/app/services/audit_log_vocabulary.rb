@@ -10,7 +10,8 @@ module AuditLogVocabulary
              prefixes: %w[staff. staff_role. staff_security.]),
     Area.new(key: "ambros", label: "Ambros site", phrase: "the Ambros site",
              prefixes: %w[homepage. site_settings. branch. announcement. brand. brand_category. history_milestone.
-                          leadership_profile. contact_desk. community_initiative. curated_event. media_asset.]),
+                          leadership_profile. contact_desk. community_initiative. curated_event. media_asset.
+                          media_upload.]),
     Area.new(key: "current", label: "Current Guam", phrase: "Current Guam",
              prefixes: %w[event_candidate. promotion.]),
     Area.new(key: "careers", label: "HR & careers", phrase: "HR & careers", prefixes: %w[careers.]),
@@ -57,7 +58,7 @@ module AuditLogVocabulary
     "alt_text" => "photo description", "license_status" => "photo rights",
     "depicts_alcohol_or_tobacco" => "alcohol or tobacco marker", "needs_supplier_clearance" => "supplier clearance",
     "usage_scope" => "where it can be used", "shows_minors" => "minors marker", "object_key" => "file",
-    "public_url" => "file link",
+    "public_url" => "file link", "focal_point" => "focus point", "credit" => "credit",
     # Promotions and Rewards
     "official_rules_markdown" => "official rules", "sase_amoe_instructions" => "free-entry instructions",
     "og_image_approved" => "sharing image approval", "is_raffle_demo" => "raffle demo setting",

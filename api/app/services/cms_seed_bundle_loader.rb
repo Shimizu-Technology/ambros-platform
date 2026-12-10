@@ -280,6 +280,10 @@ class CmsSeedBundleLoader
         needs_supplier_clearance: boolean_attr(attrs, "needs_supplier_clearance", default: clearance_default),
         shows_minors: boolean_attr(attrs, "shows_minors", default: minors_default)
       )
+      # Upload fields (slice M1), carried by CmsContentPromoter. Older bundles leave them as they are.
+      record.kind = attrs["kind"] if attrs.key?("kind")
+      record.variants = attrs["variants"].is_a?(Hash) ? attrs["variants"].slice(*MediaAsset::VARIANT_NAMES) : {} if attrs.key?("variants")
+      record.focal_point = attrs["focal_point"] if attrs.key?("focal_point")
       record.save!
       media_by_key[record.object_key] = record
       counts["media_assets"] += 1
