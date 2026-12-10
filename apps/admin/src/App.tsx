@@ -17,6 +17,7 @@ import { RolesView } from "./components/RolesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
+import { ThisWeekView } from "./components/ThisWeekView";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "./lib/api";
 import { STAFF_SIGN_IN_APPEARANCE } from "./lib/clerkAppearance";
 import { canAny } from "./lib/permissions";
@@ -56,6 +57,7 @@ const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId
   "leadership",
   "contact_desks",
   "events",
+  "this_week",
   "careers",
   "applications",
   "promotions",
@@ -281,6 +283,8 @@ export function AdminShell({
         <AuditLogsView api={api} />
       ) : activeSection === "events" && me.permitted_sections.includes("events") ? (
         <CommunityEventsView api={api} me={me} />
+      ) : activeSection === "this_week" && me.permitted_sections.includes("this_week") ? (
+        <ThisWeekView api={api} canManage={canAny(me, "current.events", "manage")} />
       ) : activeSection === "rewards_qr" && me.permitted_sections.includes("rewards_qr") ? (
         <RewardQrBatchesView api={api} />
       ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (

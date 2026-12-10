@@ -84,6 +84,7 @@ interface EventFormState {
   partner_link_url: string;
   source_kind: EventSourceKind;
   age_gate_21: boolean;
+  giveaway: boolean;
   branch_id: string;
   active: boolean;
 }
@@ -112,6 +113,7 @@ const EMPTY_EVENT_FORM: EventFormState = {
   partner_link_url: "",
   source_kind: "curated",
   age_gate_21: false,
+  giveaway: false,
   branch_id: "",
   active: true,
 };
@@ -354,6 +356,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       partner_link_url: item.partner_link_url ?? "",
       source_kind: item.source_kind,
       age_gate_21: item.age_gate_21,
+      giveaway: item.giveaway ?? false,
       branch_id: item.branch_id ? String(item.branch_id) : "",
       active: item.active,
     });
@@ -380,6 +383,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       partner_link_url: eventForm.partner_link_url.trim() || null,
       source_kind: eventForm.source_kind,
       age_gate_21: eventForm.age_gate_21,
+      giveaway: eventForm.giveaway,
       branch_id: eventForm.branch_id ? Number.parseInt(eventForm.branch_id, 10) : null,
       active: eventForm.active,
     };
@@ -801,6 +805,15 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               onChange={(e) => setEventForm((prev) => ({ ...prev, age_gate_21: e.target.checked }))}
             />
             <span>Adults 21 and over only (who may attend; the Ambros site has no age gate)</span>
+          </label>
+
+          <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
+            <input
+              type="checkbox"
+              checked={eventForm.giveaway}
+              onChange={(e) => setEventForm((prev) => ({ ...prev, giveaway: e.target.checked }))}
+            />
+            <span>Has a giveaway (listed under Giveaways on Current Guam)</span>
           </label>
 
           <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">

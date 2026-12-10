@@ -13,6 +13,7 @@ export type AdminSectionId =
   | "leadership"
   | "contact_desks"
   | "events"
+  | "this_week"
   | "careers"
   | "applications"
   | "promotions"
@@ -636,6 +637,7 @@ export interface AdminCuratedEvent {
   media_id: number | null;
   is_sample: boolean;
   active: boolean;
+  giveaway?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -657,11 +659,70 @@ export interface AdminCuratedEventInput {
   media_id?: number | null;
   is_sample?: boolean;
   active?: boolean;
+  giveaway?: boolean;
 }
 
 export interface AdminCuratedEventsResponse {
   curated_events: AdminCuratedEvent[];
   branches: BranchRef[];
+}
+
+/** A polled HåfaPass event waiting for curation (p2.02). Never public until promoted. */
+export type EventCandidateStatus = "candidate" | "ignored" | "promoted";
+
+export interface AdminEventCandidate {
+  id: number;
+  source: "hafapass";
+  external_id: string;
+  status: EventCandidateStatus;
+  title: string | null;
+  slug: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  venue: string | null;
+  summary: string | null;
+  category_label: string | null;
+  organizer_name: string | null;
+  price_from_cents: number | null;
+  age_restriction: string | null;
+  adults_only: boolean;
+  hafapass_url: string | null;
+  synced_at: string;
+  decided_at: string | null;
+  curated_event: {
+    id: number;
+    slug: string;
+    active: boolean;
+    partner_link_url: string | null;
+  } | null;
+}
+
+export interface AdminEventCandidatesResponse {
+  event_candidates: AdminEventCandidate[];
+  counts: Partial<Record<EventCandidateStatus, number>>;
+  feed: { configured: boolean; web_base_url: string | null; last_synced_at: string | null };
+  can_manage: boolean;
+}
+
+export interface AdminEventCandidatePromoteInput {
+  /** A pasted HåfaPass `/go/:code` link; blank uses the event page with UTM tags. */
+  partner_link_url?: string;
+  age_gate_21?: boolean;
+  giveaway?: boolean;
+}
+
+export interface AdminOutboundClickRow {
+  curated_event_id: number;
+  title: string;
+  slug: string;
+  source_kind: EventSourceKind;
+  starts_at: string;
+  active: boolean;
+  is_sample: boolean;
+  destination_url: string | null;
+  clicks_total: number;
+  clicks_last_7_days: number;
+  last_clicked_at: string | null;
 }
 
 export type BrandDivisionSlug =
