@@ -15,7 +15,7 @@ RSpec.describe AuditLogPresenter do
       category.sort_order = 10
     end
   end
-  let!(:lager) { Brand.create!(brand_category: beer, slug: "island-lager", name: "Island Lager", territory_slugs: [ "guam-hq" ]) }
+  let!(:lager) { Brand.create!(brand_category: beer, slug: "island-lager", name: "Island Lager") }
   let!(:announcement) do
     Announcement.create!(title: "Holiday hours", body: "Closed on the 25th.", timezone: "Pacific/Saipan",
                          starts_at: Time.current, branch: saipan, active: true)
