@@ -25,6 +25,7 @@ import type {
   InquiryStatus,
   AdminMeResponse,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 interface InquiriesViewProps {
   api: AdminApiClient;
@@ -356,7 +357,8 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
 
   return (
     <section className="space-y-6" data-testid="admin-inquiries-view">
-      {/* Header & Summary Counts */}
+      <ScreenHeader section="inquiries" />
+      {/* Summary counts */}
       <div
         className="rounded-xl border p-5 sm:p-6 space-y-5"
         style={{
@@ -365,15 +367,7 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
         }}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1">
-            <h2 className="text-xl font-bold tracking-tight text-neutral-950">
-              Routed Inquiry Queue
-            </h2>
-            <p className="text-sm text-neutral-600">
-              Encrypted inquiries, sorted by reason and island company. All status and assignment
-              updates write non-PII entries to the audit log.
-            </p>
-          </div>
+          <p className="text-sm text-neutral-600">Sorted by reason and island company.</p>
           <button
             type="button"
             onClick={() => void loadInquiries()}

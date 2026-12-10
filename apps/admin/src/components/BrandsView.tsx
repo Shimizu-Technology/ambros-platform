@@ -26,6 +26,7 @@ import type {
   AdminMediaAsset,
   BranchRef,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 interface BrandsViewProps {
   api: AdminApiClient;
@@ -783,35 +784,29 @@ export function BrandsView({ api }: BrandsViewProps) {
 
   return (
     <div className="space-y-6" data-testid="admin-brands-view">
-      {/* Header + Action Bar */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-xl font-bold tracking-tight text-neutral-950">Brand Portfolio</h2>
-          <p className="text-sm text-neutral-600">
-            Manage Ambros Inc.&apos;s 7 divisions, territory availability, Guam New Arrival dates,
-            and the text-only tobacco listings.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void loadAll()}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            <span>Refresh</span>
-          </button>
-          <button
-            type="button"
-            onClick={openCreateForm}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Add Brand</span>
-          </button>
-        </div>
-      </div>
+      <ScreenHeader
+        section="brands"
+        actions={
+          <div className="flex flex-nowrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={openCreateForm}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Add Brand</span>
+            </button>
+          </div>
+        }
+      />
 
       {/* Reserved feedback slot (UI-07 — never shifts controls above/below) */}
       <div className="min-h-[44px]" aria-live="polite">

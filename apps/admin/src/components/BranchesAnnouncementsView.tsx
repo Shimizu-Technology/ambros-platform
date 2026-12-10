@@ -15,6 +15,7 @@ import type {
   BranchRef,
   HoursRow,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 interface BranchesAnnouncementsViewProps {
   api: AdminApiClient;
@@ -42,7 +43,7 @@ function statusBadgeClasses(status: AdminAnnouncement["status"]): string {
   }
 }
 
-export function BranchesAnnouncementsView({
+function BranchesAnnouncementsViewBody({
   api,
   me,
   mode = "branches_and_announcements",
@@ -459,19 +460,8 @@ export function BranchesAnnouncementsView({
 
   return (
     <div className="space-y-8" data-testid="branches-announcements-view">
-      {/* Intro & Scope Banner */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-xl font-bold tracking-tight text-neutral-950">
-            {canManageBranches ? "Branches & Announcements" : "Announcements"}
-          </h2>
-          <p className="text-sm text-neutral-600">
-            {canManageBranches
-              ? "Update island company profiles, warehouse/office schedules, and live auto-expiring service banners."
-              : "Publish and schedule live auto-expiring global or island-specific service banners."}
-          </p>
-        </div>
-        {isBranchManagerOnly && (selectedBranch || branchOptions[0]) && (
+      {isBranchManagerOnly && (selectedBranch || branchOptions[0]) && (
+        <div className="flex flex-wrap items-start gap-4">
           <span
             data-testid="branch-manager-scope-badge"
             className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800"
@@ -479,8 +469,8 @@ export function BranchesAnnouncementsView({
             <Building2 className="h-3.5 w-3.5 text-[#E22526]" aria-hidden="true" />
             <span>Scoped to {(selectedBranch ?? branchOptions[0])!.name}</span>
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Section 1: Branch Profile & Hours Editor (ambros.branches) */}
       {canManageBranches && (
@@ -1080,6 +1070,16 @@ export function BranchesAnnouncementsView({
           </div>
         </section>
       )}
+    </div>
+  );
+}
+
+/** The screen: its one header, then the editor (which may still be loading). */
+export function BranchesAnnouncementsView(props: BranchesAnnouncementsViewProps) {
+  return (
+    <div className="space-y-6">
+      <ScreenHeader section={props.mode === "announcements_only" ? "announcements" : "branches"} />
+      <BranchesAnnouncementsViewBody {...props} />
     </div>
   );
 }

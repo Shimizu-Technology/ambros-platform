@@ -7,6 +7,7 @@ import type {
   AdminRewardQrBatchCreateResponse,
   AdminRewardQrBatchesResponse,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 interface RewardQrBatchesViewProps {
   api: AdminApiClient;
@@ -143,24 +144,26 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
 
   return (
     <section className="space-y-6" data-testid="reward-qr-batches-view">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-2xl font-bold text-neutral-950">Current Guam QR batches</h2>
-          <p className="max-w-2xl text-sm text-neutral-600">
-            Print a sheet of Rewards cards for one brand. Each card can be claimed once. The PDF
-            downloads when you create the batch and can't be downloaded again later, so save or
-            print it right away. Tobacco brands can't be used.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
-        >
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          Refresh
-        </button>
-      </header>
+      <ScreenHeader
+        section="rewards_qr"
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Refresh
+            </button>
+          </>
+        }
+      />
+      <p className="max-w-2xl text-sm text-neutral-600">
+        Print a sheet of Rewards cards for one brand. Each card can be claimed once. The PDF
+        downloads when you create the batch and can't be downloaded again later, so save or print it
+        right away. Tobacco brands can't be used.
+      </p>
 
       <form
         onSubmit={(event) => void handleSubmit(event)}

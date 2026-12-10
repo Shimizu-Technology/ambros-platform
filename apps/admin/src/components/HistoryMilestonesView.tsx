@@ -23,6 +23,7 @@ import type {
   AdminMilestoneMedia,
   AdminOpenPagePhoto,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 interface HistoryMilestonesViewProps {
   api: AdminApiClient;
@@ -707,8 +708,9 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   };
 
   return (
-    <section className="space-y-6" aria-labelledby="history-milestones-heading">
-      {/* Header Card */}
+    <section className="space-y-6">
+      <ScreenHeader section="history" />
+      {/* Toolbar card */}
       <div
         className="rounded-xl border p-6 space-y-4"
         style={{
@@ -717,18 +719,9 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
         }}
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <h2
-              id="history-milestones-heading"
-              className="text-xl font-bold tracking-tight text-neutral-950"
-            >
-              Heritage Road Timeline Milestones
-            </h2>
-            <p className="text-sm text-neutral-600">
-              Manage the route stops shown on the Ambros Inc. homepage and About page. Only
-              non-alcohol open or archival corporate media assets may be attached.
-            </p>
-          </div>
+          <p className="max-w-prose text-sm text-neutral-600">
+            Only open or archival company photos with no alcohol can be attached.
+          </p>
 
           <div className="flex items-center gap-2">
             <button

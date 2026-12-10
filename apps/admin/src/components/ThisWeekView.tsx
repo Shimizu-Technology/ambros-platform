@@ -7,6 +7,7 @@ import type {
   AdminOutboundClickRow,
   EventCandidateStatus,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 /**
  * Current Guam "This Week on Guam" (p2.02): the HåfaPass curation queue and partner link clicks.
@@ -191,24 +192,26 @@ export function ThisWeekView({ api, canManage }: ThisWeekViewProps) {
 
   return (
     <section className="space-y-6" data-testid="this-week-view">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-2xl font-bold text-neutral-950">This Week on Guam</h2>
-          <p className="max-w-2xl text-sm text-neutral-600">
-            HåfaPass events wait here until someone on the Current Guam team promotes them. Nothing
-            from HåfaPass shows on Current Guam on its own. If HåfaPass is down, the events you
-            already promoted stay live.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
-        >
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          Refresh
-        </button>
-      </header>
+      <ScreenHeader
+        section="this_week"
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Refresh
+            </button>
+          </>
+        }
+      />
+      <p className="max-w-2xl text-sm text-neutral-600">
+        HåfaPass events wait here until someone on the Current Guam team promotes them. Nothing from
+        HåfaPass shows on Current Guam on its own. If HåfaPass is down, the events you already
+        promoted stay live.
+      </p>
 
       {feed ? (
         <p className="text-sm text-neutral-700" data-testid="feed-status">

@@ -19,7 +19,6 @@ import {
   Field,
   IconButton,
   InlineStatus,
-  PageHeader,
   SegmentedControl,
   Select,
   StatusSlot,
@@ -31,6 +30,7 @@ import {
   useUnsavedChangesWarning,
   type SegmentOption,
 } from "../ui";
+import { ScreenHeader } from "./ScreenHeader";
 import { AccessSummaryList, OwnerCountWarning } from "./StaffAccessParts";
 
 interface RolesViewProps {
@@ -291,9 +291,8 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
 
   return (
     <section className="space-y-6">
-      <PageHeader
-        title="Roles"
-        description="A role is a checklist of what someone can see and change. Give people roles on the Staff screen, everywhere or for one island or pickup store."
+      <ScreenHeader
+        section="roles"
         actions={
           <Button
             variant="primary"

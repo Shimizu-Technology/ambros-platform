@@ -12,6 +12,7 @@ import type {
   EventSiteScope,
   EventSourceKind,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 interface CommunityEventsViewProps {
   api: AdminApiClient;
@@ -856,15 +857,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h2 className="text-xl font-bold tracking-tight text-neutral-950">
-          Community &amp; Events
-        </h2>
-        <p className="mt-1 text-sm text-neutral-600">
-          Manage open corporate community initiatives and curated signature events.
-        </p>
-      </div>
+      <ScreenHeader section="events" />
 
       {/* Reserved Status Feedback Area (UI-07: never shifts layout on feedback) */}
       <div className="min-h-[44px]" aria-live="polite">

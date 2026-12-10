@@ -11,6 +11,7 @@ import type {
   AdminRewardRedemption,
   AdminRewardRedemptionsResponse,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 /**
  * Current Guam Rewards shop (p2.06). Items and pickup stores need `current.rewards_catalog`;
@@ -1193,13 +1194,7 @@ export function RewardsShopView({
 
   return (
     <section className="space-y-6" data-testid="rewards-shop-view">
-      <header className="space-y-1">
-        <h2 className="text-2xl font-bold text-neutral-950">Current Guam Rewards shop</h2>
-        <p className="max-w-2xl text-sm text-neutral-600">
-          The merch and raffle catalog members redeem points for, the 7 pickup stores, and pickups
-          waiting to be collected.
-        </p>
-      </header>
+      <ScreenHeader section="rewards_shop" />
       {/* Plain buttons (normal Tab and Enter), not an ARIA tablist that would promise arrow keys. */}
       <div role="group" aria-label="Rewards shop sections" className="flex flex-wrap gap-2">
         {tabs.map((t) => (

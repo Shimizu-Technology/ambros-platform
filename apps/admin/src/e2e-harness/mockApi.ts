@@ -1,5 +1,7 @@
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { guamDayKey } from "../lib/activityLog";
+import { OWNER_PERMISSIONS, permissionMap, EVERYWHERE } from "../test/roleFixtures";
+import { screenReaders } from "./screenFixtures";
 import type {
   AccessSummary,
   AdminLeadershipProfile,
@@ -438,31 +440,52 @@ export function createHarnessApi(): AdminApiClient {
   };
   if (typeof window !== "undefined") window.__ambrosHarness = hooks;
 
-  const me: AdminMeResponse = {
-    staff_user: STAFF[0]!,
-    mfa_required: false,
-    mfa_verified: true,
-    is_owner: true,
-    permitted_sections: [
-      "dashboard",
-      "staff",
-      "roles",
-      "site_settings",
-      "leadership",
-      "audit_logs",
-    ],
-    permissions: {
-      "admin.site_settings": {
-        view: { all: true, branch_ids: [], pickup_store_ids: [] },
-        manage: { all: true, branch_ids: [], pickup_store_ids: [] },
-      },
-      "ambros.leadership": {
-        view: { all: true, branch_ids: [], pickup_store_ids: [] },
-        manage: { all: true, branch_ids: [], pickup_store_ids: [] },
-      },
-    },
-    active_owner_count: 1,
-  };
+  // `?as=pickup` signs in as pickup-only staff; `?platform=preview` is the test site.
+  const params = new URLSearchParams(window.location.search);
+  const pickupOnly = params.get("as") === "pickup";
+  const platformMode = params.get("platform") === "preview" ? "preview" : "production";
+  const me: AdminMeResponse = pickupOnly
+    ? {
+        staff_user: { ...STAFF[2]!, full_name: "Synthetic Pickup Clerk" },
+        mfa_required: false,
+        mfa_verified: false,
+        is_owner: false,
+        permitted_sections: ["dashboard", "rewards_pickup"],
+        permissions: permissionMap({ "pickup.fulfill": EVERYWHERE }),
+        platform_mode: platformMode,
+      }
+    : {
+        staff_user: STAFF[0]!,
+        mfa_required: false,
+        mfa_verified: true,
+        is_owner: true,
+        permitted_sections: [
+          "dashboard",
+          "staff",
+          "roles",
+          "homepage",
+          "site_settings",
+          "audit_logs",
+          "branches",
+          "announcements",
+          "inquiries",
+          "brands",
+          "history",
+          "leadership",
+          "contact_desks",
+          "events",
+          "this_week",
+          "careers",
+          "applications",
+          "promotions",
+          "rewards_qr",
+          "rewards_shop",
+          "rewards_pickup",
+        ],
+        permissions: OWNER_PERMISSIONS,
+        active_owner_count: 1,
+        platform_mode: platformMode,
+      };
   const staffList = (): StaffUsersListResponse => ({
     staff_users: STAFF,
     roles: OPTIONS,
@@ -482,13 +505,13 @@ export function createHarnessApi(): AdminApiClient {
   });
 
   const api: Partial<AdminApiClient> = {
+    ...screenReaders(),
     getMe: async () => me,
     // A real network wait, so a reload after list_changed can't hide behind a microtask.
     listLeadershipProfiles: async () => {
       await new Promise((resolve) => setTimeout(resolve, 150));
       return { leadership_profiles: [...leaders] };
     },
-    listMediaAssets: async () => ({ media_assets: [] }),
     // Mirrors the API: the order the screen showed must still be the stored one.
     reorderLeadershipProfiles: async (ids, expectedIds) => {
       hooks.reorderRequests.push({ ids, expectedIds });

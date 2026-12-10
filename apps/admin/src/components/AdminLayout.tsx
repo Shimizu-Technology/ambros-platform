@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Bell,
   Briefcase,
   Building2,
   CalendarDays,
-  FileText,
+  ChevronDown,
   Gift,
   History,
   Home,
@@ -17,11 +17,10 @@ import {
   Package,
   PhoneCall,
   QrCode,
-  ShoppingBag,
-  Ticket,
   ScrollText,
   Settings,
-  ShieldCheck,
+  ShoppingBag,
+  Ticket,
   UserRound,
   Users,
   X,
@@ -29,36 +28,65 @@ import {
 } from "lucide-react";
 import type { AdminMeResponse, AdminSectionId } from "../types/admin";
 import { assignmentLabel } from "../lib/permissions";
+import { SECTIONS, navItemFor, targetFor, visibleNavGroups } from "../lib/sections";
+import { lockScroll, unlockScroll } from "../ui";
+import { cx } from "../ui/cx";
 
-interface NavItem {
-  id: AdminSectionId;
-  label: string;
-  icon: LucideIcon;
+const ICONS: Partial<Record<AdminSectionId, LucideIcon>> = {
+  dashboard: LayoutDashboard,
+  homepage: Home,
+  brands: Package,
+  history: History,
+  leadership: UserRound,
+  events: CalendarDays,
+  branches: Building2,
+  announcements: Bell,
+  contact_desks: PhoneCall,
+  this_week: Ticket,
+  promotions: Megaphone,
+  rewards_qr: QrCode,
+  rewards_shop: ShoppingBag,
+  rewards_pickup: Gift,
+  inquiries: Inbox,
+  careers: Briefcase,
+  staff: Users,
+  roles: KeyRound,
+  site_settings: Settings,
+  audit_logs: ScrollText,
+};
+
+const SETTINGS_OPEN_KEY = "ambros-admin.settings-open";
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Settings starts open; someone who folds it away finds it folded next time. */
+function readSettingsOpen(): boolean {
+  try {
+    return window.localStorage.getItem(SETTINGS_OPEN_KEY) !== "0";
+  } catch {
+    return true;
+  }
 }
 
-const ALL_NAV_ITEMS: NavItem[] = [
-  { id: "dashboard", label: "Overview", icon: LayoutDashboard },
-  { id: "staff", label: "Staff", icon: Users },
-  { id: "roles", label: "Roles", icon: KeyRound },
-  { id: "homepage", label: "Homepage", icon: Home },
-  { id: "site_settings", label: "Legal pages", icon: Settings },
-  { id: "audit_logs", label: "Activity log", icon: ScrollText },
-  { id: "branches", label: "Branches", icon: Building2 },
-  { id: "announcements", label: "Announcements", icon: Bell },
-  { id: "inquiries", label: "Inquiries", icon: Inbox },
-  { id: "brands", label: "Brands", icon: Package },
-  { id: "history", label: "History Timeline", icon: History },
-  { id: "leadership", label: "Leadership", icon: UserRound },
-  { id: "contact_desks", label: "Contact Desks", icon: PhoneCall },
-  { id: "events", label: "Community & Events", icon: CalendarDays },
-  { id: "careers", label: "Careers", icon: Briefcase },
-  { id: "applications", label: "Applications", icon: FileText },
-  { id: "this_week", label: "This Week on Guam", icon: Ticket },
-  { id: "promotions", label: "Promotions", icon: Megaphone },
-  { id: "rewards_qr", label: "QR Batches", icon: QrCode },
-  { id: "rewards_shop", label: "Rewards Shop", icon: ShoppingBag },
-  { id: "rewards_pickup", label: "Rewards Pickup", icon: Gift },
-];
+function writeSettingsOpen(open: boolean) {
+  try {
+    window.localStorage.setItem(SETTINGS_OPEN_KEY, open ? "1" : "0");
+  } catch {
+    // Private windows can refuse storage; the group just starts open next time.
+  }
+}
+
+/** The small amber label that says this is the test site, never the live one. */
+function TestSiteLabel() {
+  return (
+    <span
+      data-testid="test-site-label"
+      className="inline-flex shrink-0 items-center rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900"
+    >
+      Test site
+    </span>
+  );
+}
 
 interface AdminLayoutProps {
   me: AdminMeResponse;
@@ -75,191 +103,322 @@ export function AdminLayout({
   onSignOut,
   children,
 }: AdminLayoutProps) {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const groups = visibleNavGroups(me);
+  const activeItem = navItemFor(activeSection);
+  const isTestSite = me.platform_mode === "preview";
 
-  const visibleNav = ALL_NAV_ITEMS.filter((item) => me.permitted_sections.includes(item.id));
-  const currentNav = visibleNav.find((item) => item.id === activeSection) ?? visibleNav[0];
+  const settingsHasActive = groups.some(
+    (group) => group.collapsible && group.items.includes(activeItem),
+  );
+  const [settingsOpen, setSettingsOpen] = useState(() => readSettingsOpen());
+  const showSettings = settingsOpen || settingsHasActive;
+
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const drawerTitleId = useId();
+
+  // Phone menu: the page behind can't scroll or take focus, Tab stays inside, Escape closes it,
+  // and focus goes back to the Menu button.
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    lockScroll();
+    const current = drawerRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    (current ?? closeButtonRef.current)?.focus();
+    // The current row in view when the list is long.
+    current?.scrollIntoView?.({ block: "nearest" });
+    const opener = menuButtonRef.current;
+    return () => {
+      unlockScroll();
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
-    if (!mobileMenuOpen) return;
-    function handleKeyDown(event: KeyboardEvent) {
+    if (!menuOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setMobileMenuOpen(false);
+        event.preventDefault();
+        setMenuOpen(false);
+        return;
+      }
+      if (event.key !== "Tab" || !drawerRef.current) return;
+      const nodes = Array.from(drawerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (nodes.length === 0) return;
+      const first = nodes[0]!;
+      const last = nodes[nodes.length - 1]!;
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !drawerRef.current.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !drawerRef.current.contains(active))) {
+        event.preventDefault();
+        first.focus();
       }
     }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mobileMenuOpen]);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
 
-  function handleNavClick(sectionId: AdminSectionId) {
-    onSelectSection(sectionId);
-    setMobileMenuOpen(false);
+  // The phone menu is only for phones: widening the window past it closes it.
+  useEffect(() => {
+    if (!menuOpen || typeof window.matchMedia !== "function") return;
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const onChange = () => {
+      if (wide.matches) setMenuOpen(false);
+    };
+    wide.addEventListener?.("change", onChange);
+    return () => wide.removeEventListener?.("change", onChange);
+  }, [menuOpen]);
+
+  function go(item: AdminSectionId) {
+    onSelectSection(targetFor(me, item));
+    setMenuOpen(false);
   }
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col justify-between">
-      <div className="space-y-6">
-        <div className="px-4 pt-5 pb-4 border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
-          <p
-            className="text-[11px] font-bold uppercase tracking-[0.2em]"
-            style={{ color: "var(--ambros-crimson)" }}
-          >
-            Ambros Platform
-          </p>
-          <p className="mt-0.5 text-base font-bold tracking-tight text-neutral-950">Staff Admin</p>
-        </div>
+  function toggleSettings() {
+    const next = !showSettings;
+    setSettingsOpen(next);
+    writeSettingsOpen(next);
+  }
 
-        <nav aria-label="Admin sections" className="px-3 space-y-1">
-          {visibleNav.map((item) => {
-            const Icon = item.icon;
-            const isActive = item.id === activeSection;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNavClick(item.id)}
-                aria-current={isActive ? "page" : undefined}
-                className={`flex w-full min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ${
-                  isActive
-                    ? "bg-neutral-950 text-white"
-                    : "text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950"
-                }`}
-              >
-                <Icon
-                  className="h-4 w-4 shrink-0"
-                  style={isActive ? { color: "var(--ambros-crimson)" } : undefined}
-                  aria-hidden="true"
-                />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </div>
-
-      <div className="border-t p-4 space-y-3" style={{ borderColor: "var(--ambros-hairline)" }}>
-        <div className="space-y-1">
-          <p className="truncate text-sm font-semibold text-neutral-950">
-            {me.staff_user.full_name}
-          </p>
-          <p className="truncate text-xs text-neutral-600">{me.staff_user.email}</p>
-          <div className="flex flex-wrap gap-1 pt-1">
-            {me.staff_user.roles.map((r, idx) => (
-              <span
-                key={`${r.role_slug}-${r.branch_id ?? "all"}-${r.pickup_store_id ?? "all"}-${idx}`}
-                className="inline-flex items-center rounded-md bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-800"
-              >
-                {assignmentLabel(r)}
-              </span>
-            ))}
-          </div>
-          {me.mfa_verified && (
-            <p className="inline-flex items-center gap-1 pt-1 text-[11px] font-medium text-emerald-700">
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              MFA Verified
-            </p>
-          )}
-        </div>
-
+  function renderRow(item: AdminSectionId) {
+    const Icon = ICONS[item] ?? LayoutDashboard;
+    const isActive = item === activeItem;
+    return (
+      <li key={item}>
         <button
           type="button"
-          onClick={onSignOut}
-          className="flex w-full min-h-10 items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50 transition-transform duration-150 active:scale-[0.97]"
+          data-nav-item={item}
+          onClick={() => go(item)}
+          aria-current={isActive ? "page" : undefined}
+          className={cx(
+            "flex w-full min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-left text-[15px] font-medium",
+            "transition-colors duration-150 motion-reduce:transition-none",
+            isActive
+              ? "bg-neutral-950 text-white"
+              : "text-neutral-800 hover:bg-neutral-100 hover:text-neutral-950",
+          )}
         >
-          <LogOut className="h-4 w-4" aria-hidden="true" />
-          Sign Out
+          <Icon
+            className="h-[18px] w-[18px] shrink-0"
+            style={isActive ? { color: "var(--ambros-crimson)" } : undefined}
+            aria-hidden="true"
+          />
+          <span className="min-w-0">{SECTIONS[item].label}</span>
         </button>
+      </li>
+    );
+  }
+
+  function renderNav(idPrefix: string) {
+    return (
+      <nav aria-label="Admin sections" className="space-y-5 px-3 py-4">
+        {groups.map((group) => {
+          if (!group.label) {
+            return (
+              <ul key="top" className="space-y-1">
+                {group.items.map(renderRow)}
+              </ul>
+            );
+          }
+          const headingId = `${idPrefix}-${group.label.replace(/\W+/g, "-").toLowerCase()}`;
+          if (group.collapsible) {
+            return (
+              <div key={group.label} className="border-t border-hairline pt-3">
+                <button
+                  type="button"
+                  id={headingId}
+                  data-testid="nav-group-heading"
+                  aria-expanded={showSettings}
+                  aria-controls={`${headingId}-list`}
+                  onClick={toggleSettings}
+                  className="flex w-full min-h-11 items-center justify-between rounded-lg px-3 text-left text-[13px] font-semibold uppercase tracking-wider text-neutral-600 hover:bg-neutral-100"
+                >
+                  {group.label}
+                  <ChevronDown
+                    className={cx(
+                      "h-4 w-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                      showSettings && "rotate-180",
+                    )}
+                    aria-hidden="true"
+                  />
+                </button>
+                {showSettings && (
+                  <ul
+                    id={`${headingId}-list`}
+                    aria-labelledby={headingId}
+                    className="mt-1 space-y-1"
+                  >
+                    {group.items.map(renderRow)}
+                  </ul>
+                )}
+              </div>
+            );
+          }
+          return (
+            <div key={group.label}>
+              <p
+                id={headingId}
+                data-testid="nav-group-heading"
+                className="px-3 pb-1 text-[13px] font-semibold uppercase tracking-wider text-neutral-600"
+              >
+                {group.label}
+              </p>
+              <ul aria-labelledby={headingId} className="space-y-1">
+                {group.items.map(renderRow)}
+              </ul>
+            </div>
+          );
+        })}
+      </nav>
+    );
+  }
+
+  const account = (
+    <div className="shrink-0 border-t border-hairline p-4 space-y-3">
+      <div className="min-w-0 space-y-1">
+        <p className="truncate text-sm font-semibold text-neutral-950">{me.staff_user.full_name}</p>
+        <p className="truncate text-xs text-neutral-600">{me.staff_user.email}</p>
+        <div className="flex flex-wrap gap-1 pt-1">
+          {me.staff_user.roles.map((r, idx) => (
+            <span
+              key={`${r.role_slug}-${r.branch_id ?? "all"}-${r.pickup_store_id ?? "all"}-${idx}`}
+              className="inline-flex max-w-full items-center rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-800"
+            >
+              <span className="truncate">{assignmentLabel(r)}</span>
+            </span>
+          ))}
+        </div>
       </div>
+      <button
+        type="button"
+        onClick={onSignOut}
+        className="flex w-full min-h-11 items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
+      >
+        <LogOut className="h-4 w-4" aria-hidden="true" />
+        Sign out
+      </button>
+    </div>
+  );
+
+  const brand = (
+    <div className="min-w-0">
+      <p
+        className="text-[11px] font-bold uppercase tracking-[0.2em]"
+        style={{ color: "var(--ambros-crimson)" }}
+      >
+        Ambros
+      </p>
+      <p className="text-base font-bold tracking-tight text-neutral-950">Staff admin</p>
     </div>
   );
 
   return (
     <div
-      className="min-h-svh lg:flex"
+      className="min-h-svh min-w-0 lg:flex"
       style={{ backgroundColor: "var(--ambros-stone)", color: "var(--ambros-black)" }}
     >
-      {/* Desktop Sidebar */}
-      <aside
-        className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col border-r"
-        style={{
-          backgroundColor: "var(--ambros-white)",
-          borderColor: "var(--ambros-hairline)",
-        }}
+      <a
+        href="#admin-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-lg focus:bg-white focus:px-4 focus:text-sm focus:font-semibold focus:text-neutral-950 focus:shadow-lg"
       >
-        {sidebarContent}
+        Skip to main content
+      </a>
+
+      {/* Desktop sidebar: the list scrolls on its own, the account stays at the bottom. */}
+      <aside
+        className="hidden border-r border-hairline lg:sticky lg:top-0 lg:flex lg:h-svh lg:w-64 lg:shrink-0 lg:flex-col"
+        style={{ backgroundColor: "var(--ambros-white)" }}
+        data-testid="desktop-sidebar"
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-4 py-4">
+          {brand}
+          {isTestSite && <TestSiteLabel />}
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{renderNav("side")}</div>
+        {account}
       </aside>
 
-      {/* Mobile Navigation Drawer */}
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-40 lg:hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Navigation menu"
-        >
+      {/* Phone menu */}
+      {menuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
           <div
-            className="fixed inset-0 bg-black/40"
-            onClick={() => setMobileMenuOpen(false)}
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setMenuOpen(false)}
             aria-hidden="true"
           />
           <div
-            className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] shadow-xl motion-safe-transition"
+            ref={drawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={drawerTitleId}
+            data-testid="nav-drawer"
+            className="absolute inset-y-0 left-0 flex h-full w-80 max-w-[85vw] flex-col shadow-xl transition-transform duration-200 ease-out starting:-translate-x-4 motion-reduce:transition-none"
             style={{ backgroundColor: "var(--ambros-white)" }}
           >
-            <div className="absolute right-3 top-3">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline py-3 pl-4 pr-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <h2 id={drawerTitleId} className="sr-only">
+                  Menu
+                </h2>
+                {brand}
+                {isTestSite && <TestSiteLabel />}
+              </div>
               <button
+                ref={closeButtonRef}
                 type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                aria-label="Close navigation menu"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-neutral-700 hover:bg-neutral-100"
+                onClick={() => setMenuOpen(false)}
+                aria-label="Close menu"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-neutral-700 hover:bg-neutral-100"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
-            {sidebarContent}
+            <div
+              data-testid="nav-drawer-scroll"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+            >
+              {renderNav("drawer")}
+            </div>
+            {account}
           </div>
         </div>
       )}
 
-      {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      {/* Main column: never wider than the screen (min-w-0), so a phone never zooms out. */}
+      <div className="flex min-w-0 flex-1 flex-col" inert={menuOpen || undefined}>
         <header
-          className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b px-4 sm:px-6 lg:px-8"
-          style={{
-            backgroundColor: "var(--ambros-white)",
-            borderColor: "var(--ambros-hairline)",
-          }}
+          className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-hairline px-4 sm:px-6 lg:hidden"
+          style={{ backgroundColor: "var(--ambros-white)" }}
         >
-          <div className="flex min-w-0 items-center gap-3">
-            {/* Single nav toggle on mobile (UI-04) */}
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation menu"
-              aria-expanded={mobileMenuOpen}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 text-neutral-800 hover:bg-neutral-100 lg:hidden"
-            >
-              <Menu className="h-5 w-5" aria-hidden="true" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="truncate text-lg font-bold tracking-tight text-neutral-950">
-                {currentNav?.label ?? "Staff Admin"}
-              </h1>
-            </div>
-          </div>
-
-          <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-neutral-600">
-            <span
-              className="h-2 w-2 rounded-full"
-              style={{ backgroundColor: "var(--ambros-crimson)" }}
-              aria-hidden="true"
-            />
-            <span>Preview Admin</span>
-          </div>
+          <button
+            ref={menuButtonRef}
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-expanded={menuOpen}
+            aria-haspopup="dialog"
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-neutral-300 px-3 text-sm font-semibold text-neutral-900 hover:bg-neutral-100"
+          >
+            <Menu className="h-5 w-5" aria-hidden="true" />
+            Menu
+          </button>
+          <p className="min-w-0 truncate text-base font-bold tracking-tight text-neutral-950">
+            Ambros staff admin
+          </p>
+          {isTestSite && (
+            <span className="ml-auto">
+              <TestSiteLabel />
+            </span>
+          )}
         </header>
 
-        {/* Consistent top gap below header across all screens (UI-08) */}
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main
+          id="admin-main"
+          tabIndex={-1}
+          className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8"
+        >
           {children}
         </main>
       </div>

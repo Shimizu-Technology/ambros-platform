@@ -22,11 +22,11 @@ import {
   Card,
   EmptyState,
   Field,
-  PageHeader,
   Select,
   TextInput,
   Toggle,
 } from "../ui";
+import { ScreenHeader } from "./ScreenHeader";
 import { cx } from "../ui/cx";
 
 interface AuditLogsViewProps {
@@ -122,9 +122,8 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
 
   return (
     <section className="space-y-6">
-      <PageHeader
-        title="Activity log"
-        description="Who changed what, and when. Times are Guam time."
+      <ScreenHeader
+        section="audit_logs"
         actions={
           <Button
             icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}

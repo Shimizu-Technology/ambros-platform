@@ -10,6 +10,7 @@ import type {
   AdminContactDesksResponse,
   AdminMeResponse,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 interface ContactDesksViewProps {
   api: AdminApiClient;
@@ -557,40 +558,39 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
 
   return (
     <section className="space-y-6" data-testid="contact-desks-view">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-2xl font-bold text-neutral-950">Who to contact for what</h2>
-          <p className="max-w-2xl text-sm text-neutral-600">
-            Role-based desks shown on /contact and under the matching /brands divisions. Desks are
-            text only.
-            {data && !data.can_manage_all_branches
-              ? " You can manage your own branch's desks."
-              : ""}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            Refresh
-          </button>
-          {manageableBranches.length > 0 && (
-            <button
-              type="button"
-              onClick={openCreate}
-              disabled={saving}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
-              style={{ backgroundColor: "var(--ambros-crimson)" }}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              New desk
-            </button>
-          )}
-        </div>
-      </header>
+      <ScreenHeader
+        section="contact_desks"
+        actions={
+          <>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void load()}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium"
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                Refresh
+              </button>
+              {manageableBranches.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openCreate}
+                  disabled={saving}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  style={{ backgroundColor: "var(--ambros-crimson)" }}
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  New desk
+                </button>
+              )}
+            </div>
+          </>
+        }
+      />
+      <p className="max-w-2xl text-sm text-neutral-600">
+        Desks show on the Contact page and under the matching Brands sections, as text only.
+        {data && !data.can_manage_all_branches ? " You can manage your own branch's desks." : ""}
+      </p>
 
       {/* Reserved height so the list never shifts when a message appears (UI-07). */}
       <div className="min-h-10" aria-live="polite">

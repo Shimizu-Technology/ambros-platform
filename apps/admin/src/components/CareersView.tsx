@@ -35,6 +35,7 @@ import type {
   JobPostingStatus,
   PermissionKey,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 type CareersTabId = "postings" | "applications" | "templates";
 
@@ -898,6 +899,7 @@ export function CareersView({
 
   return (
     <section className="space-y-6">
+      <ScreenHeader section="careers" />
       {/* Sub-Tabs for the permitted tabs when there's more than one (UI-01 single horizontal scroll row) */}
       {permittedTabs.length > 1 ? (
         <div
@@ -908,9 +910,9 @@ export function CareersView({
         >
           {(
             [
-              { id: "postings", label: "Job Postings", icon: Briefcase },
-              { id: "applications", label: "Applicant Inbox", icon: FileText },
-              { id: "templates", label: "Form Templates", icon: SlidersHorizontal },
+              { id: "postings", label: "Jobs", icon: Briefcase },
+              { id: "applications", label: "Applications", icon: FileText },
+              { id: "templates", label: "Form templates", icon: SlidersHorizontal },
             ] as const
           )
             .filter((tab) => permittedTabs.includes(tab.id))
@@ -952,7 +954,7 @@ export function CareersView({
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold tracking-tight text-neutral-950">Job Postings</h2>
+              <h2 className="text-lg font-bold tracking-tight text-neutral-950">Jobs</h2>
               <p className="text-sm text-neutral-600">
                 Toggle positions between Draft, Open, and Closed or add role-specific screening
                 questions.
@@ -1416,9 +1418,7 @@ export function CareersView({
       {canApplications && activeTab === "applications" && (
         <div className="space-y-5" data-testid="hr-applicant-inbox">
           <div className="space-y-2">
-            <h2 className="text-lg font-bold tracking-tight text-neutral-950">
-              HR Applicant Inbox
-            </h2>
+            <h2 className="text-lg font-bold tracking-tight text-neutral-950">Applications</h2>
             <p className="text-sm text-neutral-600">
               Encrypted applicant records with preserved question snapshots and 12-month automatic
               retention.
@@ -1804,9 +1804,7 @@ export function CareersView({
       {canTemplates && activeTab === "templates" && (
         <div className="space-y-5" data-testid="hr-form-templates">
           <div className="space-y-1">
-            <h2 className="text-lg font-bold tracking-tight text-neutral-950">
-              Application Form Templates
-            </h2>
+            <h2 className="text-lg font-bold tracking-tight text-neutral-950">Form templates</h2>
             <p className="text-sm text-neutral-600">
               Reusable screening question sets attached to job postings. Existing applications keep
               their original submitted question snapshots.

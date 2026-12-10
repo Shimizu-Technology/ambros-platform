@@ -10,6 +10,7 @@ import type {
   AdminMediaAsset,
   AdminMeResponse,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
 
 interface LeadershipViewProps {
   api: AdminApiClient;
@@ -318,25 +319,26 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
 
   return (
     <section className="space-y-6" data-testid="leadership-view">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-2xl font-bold text-neutral-950">Leadership today</h2>
-          <p className="max-w-2xl text-sm text-neutral-600">
-            The ruled row after the founder story on the homepage. Use titles as published, and get
-            Ambros's okay on every name and photo before production.
-          </p>
-        </div>
-        {canManage && (
-          <Button
-            variant="primary"
-            onClick={openCreate}
-            disabled={saving}
-            icon={<Plus className="h-4 w-4" aria-hidden="true" />}
-          >
-            Add a leader
-          </Button>
-        )}
-      </header>
+      <ScreenHeader
+        section="leadership"
+        actions={
+          <>
+            {canManage && (
+              <Button
+                variant="primary"
+                onClick={openCreate}
+                disabled={saving}
+                icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+              >
+                Add a leader
+              </Button>
+            )}
+          </>
+        }
+      />
+      <p className="max-w-2xl text-sm text-neutral-600">
+        Use titles as published, and get Ambros's okay on every name and photo before production.
+      </p>
 
       {/* Reserved height so the list never shifts when a message appears (UI-07). */}
       <div className="min-h-10" aria-live="polite">
