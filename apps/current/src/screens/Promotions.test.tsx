@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { createFixtureClients, type DataClients } from "../data/clients";
 import type { Promotion } from "../data/types";
-import { rulesParagraphs } from "../flows/PromoSheet";
 import type { RewardsApi } from "../lib/rewardsApi";
 
 afterEach(() => {
@@ -128,17 +127,26 @@ describe("Promotions on the Drop tab (p2.03)", () => {
 });
 
 describe("promotion review fixes", () => {
-  it("splits rules into paragraphs in linear time, even across very long whitespace", () => {
-    expect(rulesParagraphs("  **Rules.**  \n  line two \n\n\n  Second   \n")).toEqual([
-      "**Rules.** line two",
-      "Second",
+  it("renders the admin's formatted rules: headings, lists and safe links only", async () => {
+    const appClients = clients([
+      {
+        ...livePromo(),
+        rules:
+          "# How to enter\n\n**No purchase necessary.**\n\n- Scan a code\n- Or mail a card\n\n[Full rules](https://example.com/rules) and [bad](javascript:alert(1)) <img src=x onerror=alert(1)>",
+      },
     ]);
-    // The old backtracking regex took about 4.5s on this input; the linear split takes ~0ms.
-    const spaces = " ".repeat(30_000);
-    const started = performance.now();
-    const out = rulesParagraphs(`a${spaces}b\n${spaces}\n${spaces}c${spaces}`);
-    expect(performance.now() - started).toBeLessThan(250);
-    expect(out).toEqual([`a${spaces}b`, "c"]);
+    renderAt("/", appClients);
+    fireEvent.click(await screen.findByTestId("promo-row"));
+    const rules = within(await screen.findByTestId("promo-sheet")).getByTestId("promo-rules");
+    // The sheet's "Official rules" is an h3, so a stored heading renders as h4 under it.
+    expect(within(rules).getByRole("heading", { level: 4, name: "How to enter" })).toBeTruthy();
+    expect(rules.querySelectorAll("li")).toHaveLength(2);
+    expect(within(rules).getByRole("link", { name: "Full rules" }).getAttribute("target")).toBe(
+      "_blank",
+    );
+    expect(within(rules).queryByRole("link", { name: "bad" })).toBeNull();
+    expect(rules.querySelector("img")).toBeNull();
+    expect(rules.textContent).not.toMatch(/#|\*\*/);
   });
 
   it("shows the promo's own link to copy when share and copy both fail, starting from the Drop tab", async () => {

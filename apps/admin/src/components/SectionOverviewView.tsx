@@ -27,8 +27,8 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
     summary: "Edit the Ambros homepage hero, mosaic, photos and footer copy.",
   },
   site_settings: {
-    title: "Site Settings",
-    summary: "Manage the Current Guam age-gate copy version and legal notices.",
+    title: "Legal pages",
+    summary: "Edit the Terms of use, the Privacy policy and the applicant privacy notice.",
   },
   audit_logs: {
     title: "Activity log",

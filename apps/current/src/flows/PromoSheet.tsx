@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import { RichText } from "@ambros/rich-text";
 import { IconClock, IconShare, IconTicket } from "../components/Icons";
 import { Photo } from "../components/Media";
 import type { Promotion } from "../data/types";
@@ -13,50 +14,6 @@ import {
 import { dropWhenLong } from "../lib/time";
 
 const ELIGIBILITY = "Rewards are for Guam residents 21 and older.";
-
-/** **bold** and _italic_ inside one paragraph, as React nodes (never raw HTML). */
-function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*|_[^_]+_)/g).map((part, i) => {
-    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith("_") && part.endsWith("_") && part.length > 2) {
-      return <em key={i}>{part.slice(1, -1)}</em>;
-    }
-    return <Fragment key={i}>{part}</Fragment>;
-  });
-}
-
-/**
- * Simple Markdown: blank lines split paragraphs, other line breaks become spaces. Linear: one
- * split on "\n", each line trimmed once (no backtracking regex over long whitespace).
- */
-export function rulesParagraphs(text: string): string[] {
-  const paragraphs: string[] = [];
-  let current: string[] = [];
-  for (const raw of text.split("\n")) {
-    const line = raw.trim();
-    if (line) {
-      current.push(line);
-    } else if (current.length) {
-      paragraphs.push(current.join(" "));
-      current = [];
-    }
-  }
-  if (current.length) paragraphs.push(current.join(" "));
-  return paragraphs;
-}
-
-export function RulesText({ text, testId }: { text: string; testId?: string }) {
-  const paragraphs = rulesParagraphs(text);
-  return (
-    <div className="rules" data-testid={testId}>
-      {paragraphs.map((p, i) => (
-        <p key={i}>{inline(p)}</p>
-      ))}
-    </div>
-  );
-}
 
 const SHARE_NOTE: Partial<Record<ShareOutcome, string>> = {
   copied: "Link copied.",
@@ -122,7 +79,13 @@ export function PromoSheet({ promo }: { promo: Promotion }) {
             <h3 className="k" id="h-promo-rules">
               Official rules
             </h3>
-            <RulesText text={promo.rules} testId="promo-rules" />
+            <RichText
+              markdown={promo.rules}
+              preset="full"
+              topHeading={4}
+              className="rules"
+              data-testid="promo-rules"
+            />
           </section>
         ) : null}
         {promo.freeEntry ? (
@@ -130,7 +93,12 @@ export function PromoSheet({ promo }: { promo: Promotion }) {
             <h3 className="k" id="h-promo-free">
               Free entry by mail
             </h3>
-            <RulesText text={promo.freeEntry} testId="promo-free-entry" />
+            <RichText
+              markdown={promo.freeEntry}
+              preset="body"
+              className="rules"
+              data-testid="promo-free-entry"
+            />
           </section>
         ) : null}
       </div>

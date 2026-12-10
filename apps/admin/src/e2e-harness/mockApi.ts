@@ -2,6 +2,7 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { guamDayKey } from "../lib/activityLog";
 import type {
   AccessSummary,
+  AdminLegalSettings,
   AdminMeResponse,
   AdminStaffRole,
   AuditLogEntry,
@@ -343,14 +344,62 @@ function listActivity(query: AuditLogQuery = {}): AuditLogsResponse {
   };
 }
 
-/** In-memory admin API: just enough for the shell, Staff, Roles and Activity log screens. */
+// The seeded legal text, exactly as api/app/models/site_setting.rb stores it, so the Playwright
+// checks can prove it opens and saves back unchanged.
+const SEED_LEGAL: AdminLegalSettings = {
+  id: 1,
+  age_gate_copy_version: 1,
+  age_gate_last_asked_at: null,
+  responsible_drinking_notice: "21+ · Enjoy responsibly",
+  terms_markdown: `# Terms of Use
+
+These unified Terms of Use govern access to the Ambros Inc. corporate web experience and the Current Guam consumer platform.
+
+## Responsible Beverage Marketing (21+)
+
+Beverage alcohol content is intended strictly for adults aged 21 and older in Guam, Saipan, Palau and American Samoa. Ambros Inc. follows the DISCUS Digital Code, the Beer Institute Advertising & Marketing Code, and International Alliance for Responsible Drinking (IARD) digital guiding principles.
+
+## Tobacco Corporate Information
+
+Tobacco and nicotine products are for adults 21+. Sale to anyone under 21 is prohibited in Guam (11 GCA Ch. 6). Corporate manufacturer listings are informational only and never eligible for consumer promotions or rewards.`,
+  privacy_markdown: `# Privacy Policy
+
+Ambros Inc. collects only the information needed to respond to wholesale inquiries, review job applications, and operate authorized 21+ consumer programs.
+
+## Age Verification Cookies
+
+The Ambros Inc. site has no age verification and sets no age cookie. Current Guam stores its age verification status in a host-only cookie (\`cg_age\`) without retaining your date of birth.`,
+  applicant_privacy_notice:
+    "Information submitted through Ambros Inc. employment applications is encrypted at rest, accessible only to authorized Human Resources staff, and retained in accordance with applicable employment recordkeeping requirements.",
+  updated_by_staff_user_id: 1,
+  created_at: "2026-12-08T00:00:00Z",
+  updated_at: "2026-12-08T00:00:00Z",
+};
+
+// Saved legal settings and every PATCH body, kept in sessionStorage so a page reload reads back
+// what was saved (the "save, reload, identical" check) and the spec can read the exact payloads.
+export const LEGAL_STORE_KEY = "harness.legal";
+export const LEGAL_PATCHES_KEY = "harness.legalPatches";
+
+function readLegal(): AdminLegalSettings {
+  const raw = window.sessionStorage.getItem(LEGAL_STORE_KEY);
+  return raw ? (JSON.parse(raw) as AdminLegalSettings) : SEED_LEGAL;
+}
+
+/** In-memory admin API: just enough for the shell, Staff, Roles, Legal pages and Activity log. */
 export function createHarnessApi(): AdminApiClient {
   const me: AdminMeResponse = {
     staff_user: STAFF[0]!,
     mfa_required: false,
     mfa_verified: true,
     is_owner: true,
-    permitted_sections: ["dashboard", "staff", "roles", "audit_logs"],
+    permitted_sections: ["dashboard", "staff", "roles", "site_settings", "audit_logs"],
+    permissions: {
+      "admin.site_settings": {
+        view: { all: true, branch_ids: [], pickup_store_ids: [] },
+        manage: { all: true, branch_ids: [], pickup_store_ids: [] },
+      },
+    },
     active_owner_count: 1,
   };
   const staffList = (): StaffUsersListResponse => ({
@@ -374,6 +423,22 @@ export function createHarnessApi(): AdminApiClient {
   const api: Partial<AdminApiClient> = {
     getMe: async () => me,
     listAuditLogs: async (query) => listActivity(query),
+    getSiteSettings: async () => ({ site_settings: readLegal() }),
+    updateSiteSettings: async (payload) => {
+      const patches = JSON.parse(window.sessionStorage.getItem(LEGAL_PATCHES_KEY) ?? "[]");
+      window.sessionStorage.setItem(LEGAL_PATCHES_KEY, JSON.stringify([...patches, payload]));
+      const current = readLegal();
+      const next: AdminLegalSettings = {
+        ...current,
+        ...payload,
+        ...(payload.age_gate_copy_version !== undefined &&
+        payload.age_gate_copy_version !== current.age_gate_copy_version
+          ? { age_gate_last_asked_at: "2026-12-10T05:00:00Z" }
+          : {}),
+      };
+      window.sessionStorage.setItem(LEGAL_STORE_KEY, JSON.stringify(next));
+      return { site_settings: next };
+    },
     subscribeMfaRequired: () => () => {},
     listStaffUsers: async () => staffList(),
     listStaffRoles: async () => ({

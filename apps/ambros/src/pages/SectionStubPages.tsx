@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { RichText } from "@ambros/rich-text";
 import { AwardPlaque } from "../components/ArchivalMediaFrame";
 import { FounderStorySection } from "../components/FounderStorySection";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
@@ -218,9 +219,12 @@ export function TermsPage({ siteSettings }: { siteSettings: PublicSiteSettings }
       title="Terms of Use"
       summary={siteSettings.responsible_drinking_notice}
     >
-      <div className="whitespace-pre-line rounded-[10px] border border-line bg-mat p-6 text-[15.5px] leading-[1.65] text-ink">
-        {siteSettings.terms_markdown}
-      </div>
+      <RichText
+        markdown={siteSettings.terms_markdown}
+        preset="full"
+        className="rich-text rounded-[10px] border border-line bg-mat p-6 text-[15.5px] leading-[1.65] text-ink"
+        data-testid="terms-body"
+      />
     </SubpageShell>
   );
 }

@@ -69,7 +69,7 @@ describe("SiteSettingsView homepage mosaic", () => {
 
   it("loads open-safe photos only, flags photos the public site now hides, and saves the ordered list", async () => {
     const api = mockApi();
-    render(<SiteSettingsView api={api} mode="homepage" />);
+    render(<SiteSettingsView api={api} />);
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Homepage Mosaic/ })).toBeTruthy();
@@ -111,7 +111,7 @@ describe("SiteSettingsView homepage mosaic", () => {
 
   it("does not resend unchanged mosaic tiles when only other settings change", async () => {
     const api = mockApi();
-    render(<SiteSettingsView api={api} mode="homepage" />);
+    render(<SiteSettingsView api={api} />);
     await waitFor(() => {
       expect(screen.getByLabelText("Footer Greeting")).toBeTruthy();
     });
@@ -129,7 +129,7 @@ describe("SiteSettingsView homepage mosaic", () => {
 
   it("re-checks a pending add after Reset so the same photo is never added twice", async () => {
     const api = mockApi();
-    render(<SiteSettingsView api={api} mode="homepage" />);
+    render(<SiteSettingsView api={api} />);
     await waitFor(() => {
       expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy();
     });
@@ -152,7 +152,7 @@ describe("SiteSettingsView homepage mosaic", () => {
     (api.listMediaAssets as ReturnType<typeof vi.fn>)
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce({ media_assets: [media(1), media(2), media(4)] });
-    render(<SiteSettingsView api={api} mode="homepage" />);
+    render(<SiteSettingsView api={api} />);
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Retry photos/i })).toBeTruthy();
     });
@@ -169,7 +169,7 @@ describe("SiteSettingsView homepage mosaic", () => {
 
   it("refuses to save a malformed focal point", async () => {
     const api = mockApi();
-    render(<SiteSettingsView api={api} mode="homepage" />);
+    render(<SiteSettingsView api={api} />);
     await waitFor(() => {
       expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy();
     });
@@ -184,44 +184,15 @@ describe("SiteSettingsView homepage mosaic", () => {
   });
 });
 
-describe("SiteSettingsView legal copy (admin.site_settings)", () => {
+describe("SiteSettingsView read-only homepage", () => {
   afterEach(() => cleanup());
-
-  it("loads only /site_settings, shows no homepage fields, and sends only legal fields", async () => {
-    const api = mockApi();
-    render(<SiteSettingsView api={api} mode="legal" />);
-    await waitFor(() => {
-      expect(screen.getByLabelText("Current Guam Age Gate Copy Version")).toBeTruthy();
-    });
-    expect(api.getHomepage).not.toHaveBeenCalled();
-    expect(api.listMediaAssets).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText("Hero Headline")).toBeNull();
-    expect(screen.queryByLabelText("Footer Greeting")).toBeNull();
-
-    fireEvent.change(screen.getByLabelText("Terms of Use Markdown (IARD)"), {
-      target: { value: "# Updated terms" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Save Site Settings/i }));
-    await waitFor(() => {
-      expect(api.updateSiteSettings).toHaveBeenCalledTimes(1);
-    });
-    const payload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
-    expect(Object.keys(payload).sort()).toEqual([
-      "age_gate_copy_version",
-      "applicant_privacy_notice",
-      "privacy_markdown",
-      "responsible_drinking_notice",
-      "terms_markdown",
-    ]);
-    expect(payload.terms_markdown).toBe("# Updated terms");
-  });
 
   it("keeps Retry photos usable for read-only staff when the photo list fails", async () => {
     const api = mockApi();
     (api.listMediaAssets as ReturnType<typeof vi.fn>)
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce({ media_assets: [media(1)] });
-    render(<SiteSettingsView api={api} mode="homepage" canEdit={false} />);
+    render(<SiteSettingsView api={api} canEdit={false} />);
 
     const retries = await screen.findAllByRole("button", { name: /Retry photos/ });
     expect(retries).toHaveLength(1);
@@ -234,7 +205,7 @@ describe("SiteSettingsView legal copy (admin.site_settings)", () => {
 
   it("is read-only for view-level access: inputs disabled and no save button", async () => {
     const api = mockApi();
-    render(<SiteSettingsView api={api} mode="homepage" canEdit={false} />);
+    render(<SiteSettingsView api={api} canEdit={false} />);
     await waitFor(() => {
       expect(screen.getByText("You can view this page but not change it.")).toBeTruthy();
     });

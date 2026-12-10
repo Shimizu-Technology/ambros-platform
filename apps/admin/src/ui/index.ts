@@ -18,3 +18,5 @@ export { friendlyApiError, INVALID_EMAIL_MESSAGE } from "./apiErrors";
 export { useUnsavedChangesWarning } from "./useUnsavedChanges";
 export { TabRow } from "./TabRow";
 export type { TabRowItem } from "./TabRow";
+export { RichTextEditor } from "./RichTextEditor";
+export type { RichTextEditorProps } from "./RichTextEditor";

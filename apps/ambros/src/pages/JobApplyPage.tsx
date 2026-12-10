@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { RichText } from "@ambros/rich-text";
 import { Link, useParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -1147,9 +1148,13 @@ export function JobApplyPage({
                       />
                       <span>Applicant privacy notice</span>
                     </p>
+                    <RichText
+                      markdown={applicantPrivacyNotice}
+                      preset="body"
+                      className="rich-text text-[13.5px] leading-[1.55] text-ink-2"
+                    />
                     <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
-                      {applicantPrivacyNotice} Applications are retained for 12 months unless a
-                      legal hold applies.{" "}
+                      Applications are retained for 12 months unless a legal hold applies.{" "}
                       <Link
                         to="/privacy"
                         className="font-semibold text-ink underline underline-offset-4"

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "./test/editorDom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminShell, App } from "./App";
@@ -1319,7 +1320,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.queryByRole("button", { name: "Staff" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Roles" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Homepage" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Site Settings" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Legal pages" })).toBeNull();
     expect(screen.queryByRole("button", { name: "History Timeline" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Activity log" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Community & Events" })).toBeNull();
@@ -1363,24 +1364,28 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(homepagePayload).not.toHaveProperty("age_gate_copy_version");
     expect(homepagePayload).not.toHaveProperty("terms_markdown");
 
-    fireEvent.click(screen.getByRole("button", { name: "Site Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Legal pages" }));
     await waitFor(() => {
-      expect(screen.getByLabelText("Current Guam Age Gate Copy Version")).toBeTruthy();
+      expect(screen.getByRole("textbox", { name: "Terms of use text" })).toBeTruthy();
     });
     expect(screen.queryByLabelText("Hero Headline")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Current Guam Age Gate Copy Version"), {
-      target: { value: "2" },
+    fireEvent.change(screen.getByLabelText("Notice"), {
+      target: { value: "21+ · Enjoy responsibly, always." },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Save Site Settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save legal pages" }));
 
     await waitFor(() => {
       expect(api.updateSiteSettings).toHaveBeenCalledWith(
-        expect.objectContaining({ age_gate_copy_version: 2 }),
+        expect.objectContaining({
+          responsible_drinking_notice: "21+ · Enjoy responsibly, always.",
+        }),
       );
-      expect(screen.getByText("Site settings saved and recorded in the audit log.")).toBeTruthy();
+      expect(screen.getByText("Legal pages saved.")).toBeTruthy();
     });
     const legalPayload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
     expect(legalPayload).not.toHaveProperty("hero_headline");
+    // The age check is its own confirmed action, never part of an ordinary save.
+    expect(legalPayload).not.toHaveProperty("age_gate_copy_version");
   });
 
   it("scopes BranchesAnnouncementsView to the assigned branch for branch_manager and locks announcement scope", async () => {
