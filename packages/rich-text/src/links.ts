@@ -29,6 +29,8 @@ export function safeHref(raw: string | null | undefined): string | null {
 
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(compact)?.[1]?.toLowerCase();
   if (!scheme || !ALLOWED_SCHEMES.has(scheme)) return null;
+  // The scheme must be spelled exactly as stored ("mail to:" is not mailto:).
+  if (!new RegExp(`^${scheme}:`, "i").test(href)) return null;
   if (scheme === "https") {
     // Only the full form: "https:evil.com" would also reach evil.com, but isExternalHref (and so
     // the new-tab rel="noopener") reads the plain "https://" prefix.

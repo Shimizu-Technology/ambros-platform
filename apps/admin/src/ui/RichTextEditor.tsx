@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { EditorState } from "@tiptap/pm/state";
 import {
   Bold,
   Heading1,
@@ -147,6 +148,13 @@ export function RichTextEditor({
     if (!editor || value === lastValue.current) return;
     lastValue.current = value;
     editor.commands.setContent(value, { contentType: "markdown", emitUpdate: false });
+    // A new value from outside starts a new editing session: Undo must never bring back the
+    // previous record's text (open promotion A, edit, open promotion B, Undo).
+    editor.view.updateState(
+      EditorState.create({ doc: editor.state.doc, plugins: editor.state.plugins }),
+    );
+    // Tell the toolbar (Undo and Redo are now disabled) without recording a change.
+    editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
   }, [editor, value]);
 
   useEffect(() => {
@@ -304,7 +312,8 @@ export function RichTextEditor({
         <div
           ref={toolbarRef}
           role="toolbar"
-          aria-label="Formatting"
+          // Named after its field, so pages with several editors have distinguishable toolbars.
+          aria-label={typeof label === "string" ? `${label} formatting` : "Formatting"}
           onKeyDown={onToolbarKeyDown}
           // Phones: an even two-column grid, never a ragged wrap. Wider: one row.
           className="grid grid-cols-2 gap-2 border-b border-neutral-200 bg-neutral-50 p-2 sm:flex sm:flex-wrap"
@@ -324,6 +333,9 @@ export function RichTextEditor({
                 onClick={button.onClick}
                 className={cx(
                   "px-2 sm:px-3",
+                  // Every preset has an odd number of formatting buttons ending with Link, so on
+                  // phones Link takes a full row and Undo and Redo share the last one.
+                  button.key === "link" && "col-span-2 sm:col-span-auto",
                   active && "border-neutral-900! bg-neutral-900! text-white! hover:bg-neutral-800!",
                 )}
               >

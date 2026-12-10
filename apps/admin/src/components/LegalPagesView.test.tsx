@@ -121,7 +121,7 @@ describe("LegalPagesView", () => {
     const api = mockApi();
     render(<LegalPagesView api={api} />);
     await screen.findByRole("textbox", { name: "Terms of use text" });
-    const toolbar = screen.getAllByRole("toolbar", { name: "Formatting" })[0]!;
+    const toolbar = screen.getByRole("toolbar", { name: "Terms of use text formatting" });
     fireEvent.click(within(toolbar).getByRole("button", { name: "Link" }));
     const dialog = await screen.findByRole("dialog", { name: "Add a link" });
     fireEvent.change(within(dialog).getByLabelText("Web address"), {

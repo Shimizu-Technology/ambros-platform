@@ -126,6 +126,11 @@ describe("RichText", () => {
     expect(short.querySelector("span > strong")?.textContent).toBe("hours");
     cleanup();
 
+    const lineBreak = html(<RichText preset="short" inline markdown={"Line one\\\nLine two"} />);
+    expect(lineBreak.querySelector("br")).toBeNull();
+    expect(lineBreak.textContent?.replace(/\s+/g, " ").trim()).toBe("Line one Line two");
+    cleanup();
+
     const twoLines = html(<RichText preset="short" inline markdown={"Line one\n\nLine two"} />);
     // Paragraphs are separated by whitespace (never "Line oneLine two"); the banner shows it as
     // one space.
@@ -200,6 +205,8 @@ describe("safeHref", () => {
       "/careers\u0000",
       "https:evil.com",
       "https:/evil.com",
+      "mail to:a@b.co",
+      "te l:+16714771826",
     ]) {
       expect(safeHref(bad)).toBeNull();
     }

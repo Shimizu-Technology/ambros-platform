@@ -209,7 +209,7 @@ RSpec.describe "Current Guam promotions", type: :request do
 
       create_promo(marketer, sase_amoe_instructions: "Mail a card.<br>")
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["message"]).to start_with("Free entry instructions has formatting pasted as code")
+      expect(response.parsed_body["message"]).to start_with("Free mail-in entry has formatting pasted as code")
       expect(Promotion.count).to eq(0)
 
       create_promo(marketer, official_rules_markdown: "# Rules\n\n- one\n- [Full rules](https://example.com)")

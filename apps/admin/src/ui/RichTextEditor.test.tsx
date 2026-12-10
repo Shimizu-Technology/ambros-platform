@@ -194,6 +194,9 @@ describe("rich text editor: pasted Word and web content", () => {
     expect(editorMarkdown(editor)).toBe("Title *item* [link](https://ambros.com)");
     paste(editor, "<p>Line one</p><p>Line two</p>");
     expect(editorMarkdown(editor)).toBe("Line one Line two");
+    // A pasted line break becomes a space too: short text is one line.
+    paste(editor, "<p>Line one<br>Line two</p>");
+    expect(editorMarkdown(editor)).toBe("Line one Line two");
   });
 });
 
@@ -256,7 +259,7 @@ describe("RichTextEditor", () => {
 
   it("shows the preset's labeled buttons as one keyboard toolbar", () => {
     render(<RichTextEditor label="Rules" value="" onChange={() => {}} />);
-    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
+    const toolbar = screen.getByRole("toolbar", { name: "Rules formatting" });
     const names = within(toolbar)
       .getAllByRole("button")
       .map((b) => b.textContent);
@@ -319,6 +322,67 @@ describe("RichTextEditor", () => {
     await waitFor(() => expect(redo.disabled).toBe(false));
     fireEvent.click(redo);
     await waitFor(() => expect(onChange.mock.calls.at(-1)![0]).toContain("https://ambros.com"));
+  });
+
+  it("starts a fresh Undo history when a new value comes from outside (another record)", async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <RichTextEditor label="Official rules" value="Promotion A rules" onChange={onChange} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Link" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a link" });
+    fireEvent.change(within(dialog).getByLabelText("Web address"), {
+      target: { value: "ambros.com" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add link" }));
+    const undo = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    await waitFor(() => expect(undo.disabled).toBe(false));
+    onChange.mockClear();
+
+    rerender(
+      <RichTextEditor label="Official rules" value="Promotion B rules" onChange={onChange} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Official rules" }).textContent).toBe(
+        "Promotion B rules",
+      ),
+    );
+    await waitFor(() => expect(undo.disabled).toBe(true));
+    // Even the shortcut can't bring promotion A's text back into promotion B.
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Official rules" }), {
+      key: "z",
+      ctrlKey: true,
+    });
+    await act(async () => {});
+    expect(screen.getByRole("textbox", { name: "Official rules" }).textContent).toBe(
+      "Promotion B rules",
+    );
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("turns a stored line break in short text into a space when it opens", async () => {
+    const onChange = vi.fn();
+    render(
+      <RichTextEditor
+        label="Message"
+        preset="short"
+        value={"Line one\\\nLine two"}
+        onChange={onChange}
+      />,
+    );
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(onChange.mock.calls.at(-1)![0]).toBe("Line one Line two");
+  });
+
+  it("names each toolbar after its field", () => {
+    render(
+      <>
+        <RichTextEditor label="Terms of use text" value="" onChange={() => {}} />
+        <RichTextEditor label="Privacy policy text" value="" onChange={() => {}} />
+      </>,
+    );
+    expect(screen.getByRole("toolbar", { name: "Terms of use text formatting" })).toBeTruthy();
+    expect(screen.getByRole("toolbar", { name: "Privacy policy text formatting" })).toBeTruthy();
   });
 
   it("never opens the link box from Ctrl+K on read-only text", async () => {

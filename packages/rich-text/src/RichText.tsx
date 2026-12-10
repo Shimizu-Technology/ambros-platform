@@ -77,6 +77,8 @@ function components(preset: RichTextPreset, inline: boolean, top: 2 | 3 | 4): Co
     h4: headingAs(small),
     h5: headingAs(small),
     h6: headingAs(small),
+    // Short text is one line: a stored line break reads as a space, never a <br>.
+    ...(preset === "short" ? { br: () => <> </> } : {}),
     ...(inline
       ? {
           p: ({ children }: { children?: ReactNode }) => <>{children}</>,

@@ -95,16 +95,22 @@ export function sanitizeDocument(
   }
 
   if (preset === "short") {
+    let hasBreak = false;
+    doc.descendants((node) => {
+      if (node.type.name === "hardBreak") hasBreak = true;
+    });
     const single = doc.childCount === 1 && doc.firstChild?.type === paragraph;
-    if (!single) {
-      // One paragraph only: every line, list item or heading (typed or pasted) joins into one
-      // paragraph with a space between, keeping bold, italic and links.
+    if (!single || hasBreak) {
+      // One line only: every line, list item, heading or line break (typed or pasted) joins
+      // into one paragraph with a space between, keeping bold, italic and links.
       const parts: PMNode[] = [];
       tr.doc.descendants((node) => {
         if (node.isTextblock) {
           if (node.content.size > 0) {
             if (parts.length) parts.push(schema.text(" "));
-            node.content.forEach((child) => parts.push(child));
+            node.content.forEach((child) =>
+              parts.push(child.type.name === "hardBreak" ? schema.text(" ") : child),
+            );
           }
           return false;
         }

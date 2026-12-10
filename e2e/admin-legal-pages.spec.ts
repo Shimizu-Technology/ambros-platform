@@ -95,7 +95,7 @@ for (const width of [390, 1280]) {
       const text = await page.locator("main").innerText();
       expect(text).not.toMatch(/markdown|copy version|#|\*\*/i);
 
-      const toolbar = page.getByRole("toolbar", { name: "Formatting" }).first();
+      const toolbar = page.getByRole("toolbar", { name: "Terms of use text formatting" }).first();
       for (const name of [
         "Bold",
         "Italic",
@@ -104,9 +104,19 @@ for (const width of [390, 1280]) {
         "Bulleted list",
         "Numbered list",
         "Link",
+        "Undo",
+        "Redo",
       ]) {
         await expect(toolbar.getByRole("button", { name, exact: true })).toBeVisible();
       }
+      // Undo and Redo sit side by side on one row, phones included.
+      const undoBox = await toolbar
+        .getByRole("button", { name: "Undo", exact: true })
+        .boundingBox();
+      const redoBox = await toolbar
+        .getByRole("button", { name: "Redo", exact: true })
+        .boundingBox();
+      expect(undoBox!.y).toBe(redoBox!.y);
       expect(await undersized(page, "main")).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     });
@@ -127,7 +137,7 @@ for (const width of [390, 1280]) {
     }) => {
       await open(page, width);
       const editor = terms(page);
-      const toolbar = page.getByRole("toolbar", { name: "Formatting" }).first();
+      const toolbar = page.getByRole("toolbar", { name: "Terms of use text formatting" }).first();
       await editor.click();
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.press("Delete");
@@ -237,7 +247,7 @@ for (const width of [390, 1280]) {
       await terms(page).click();
       await page.keyboard.press("End");
       await page
-        .getByRole("toolbar", { name: "Formatting" })
+        .getByRole("toolbar", { name: "Terms of use text formatting" })
         .first()
         .getByRole("button", { name: "Link", exact: true })
         .click();
