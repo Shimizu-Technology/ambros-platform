@@ -48,6 +48,13 @@ export interface MediaUploadDialogProps {
   access: MediaLibraryAccess;
   /** A photo to replace (the same flow, keeping the photo and everywhere it's used). */
   replacing?: LibraryPhoto | null;
+  /**
+   * The spot the photo is for, already known (a PhotoPicker's slot, slice M3): the "Where will
+   * this photo go?" question is skipped and the upload is checked against that spot.
+   */
+  presetSlot?: { key: string; label: string; branchId?: number | null; brandId?: number | null };
+  /** Answers filled in up front (the slot's site, for example); staff can still change them. */
+  presetAnswers?: Partial<PhotoAnswers>;
   /** Called when a photo finished (ready or refused) or may have, so the list can refresh. */
   onFinished: (photo: LibraryPhoto | null) => void;
   /** The first status check waits this long; each later one waits longer, up to `maxPollMs`. */
@@ -69,6 +76,8 @@ export function MediaUploadDialog({
   onClose,
   access,
   replacing = null,
+  presetSlot,
+  presetAnswers,
   onFinished,
   pollMs = 1500,
   maxPollMs = 10_000,
@@ -97,7 +106,7 @@ export function MediaUploadDialog({
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
 
-  const needsSlot = !access.manage_library && !replacing;
+  const needsSlot = !access.manage_library && !replacing && !presetSlot;
   const busy = phase === "sending" || phase === "finishing";
   // The latest callback, so a parent re-render never restarts the status poll.
   const onFinishedRef = useRef(onFinished);
@@ -115,6 +124,12 @@ export function MediaUploadDialog({
     };
   }, []);
 
+  // Read when the dialog opens only: a parent re-render with a new object never resets the form.
+  const presetAnswersRef = useRef(presetAnswers);
+  useEffect(() => {
+    presetAnswersRef.current = presetAnswers;
+  });
+
   // A fresh form every time the dialog opens (and only then: the list refreshing behind it, with
   // a new access object, must not reset a finished upload). Closing stops an upload in flight.
   const wasOpen = useRef(false);
@@ -130,7 +145,9 @@ export function MediaUploadDialog({
     setPhase("form");
     setFile(null);
     setFileError(null);
-    setAnswers(replacing ? answersFromPhoto(replacing) : EMPTY_ANSWERS);
+    setAnswers(
+      replacing ? answersFromPhoto(replacing) : { ...EMPTY_ANSWERS, ...presetAnswersRef.current },
+    );
     setErrors({});
     const only = access.upload_slots.length === 1 ? access.upload_slots[0]! : null;
     setSlotKey(only?.key ?? "");
@@ -282,8 +299,13 @@ export function MediaUploadDialog({
             filename: file.name,
             contentType,
             byteSize: file.size,
-            slot: needsSlot ? slot!.key : undefined,
-            branchId: needsSlot && slot?.branches ? (branchId ?? undefined) : undefined,
+            slot: presetSlot ? presetSlot.key : needsSlot ? slot!.key : undefined,
+            branchId: presetSlot
+              ? (presetSlot.branchId ?? undefined)
+              : needsSlot && slot?.branches
+                ? (branchId ?? undefined)
+                : undefined,
+            brandId: presetSlot?.brandId ?? undefined,
             mediaAssetId: replacing?.id,
           },
           controller.signal,
@@ -401,7 +423,9 @@ export function MediaUploadDialog({
       description={
         replacing
           ? "The new photo takes this one's place everywhere it's used. Check the answers below still fit the new photo."
-          : undefined
+          : presetSlot
+            ? `Where it goes: ${presetSlot.label}. Once it's ready, it's chosen for you.`
+            : undefined
       }
       onSubmit={done || waiting ? undefined : () => void submit()}
       footer={footer}

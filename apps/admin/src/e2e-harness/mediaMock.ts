@@ -3,6 +3,7 @@ import type {
   LibraryPhoto,
   MediaAnswersInput,
   MediaLibraryAccess,
+  MediaSlotKey,
   MediaPlaceEligibility,
   MediaUploadPollResponse,
   MediaUsage,
@@ -101,6 +102,22 @@ function eligibility(p: LibraryPhoto): MediaPlaceEligibility[] {
     return { key: place.key, label: place.label, allowed: reasons.length === 0, reasons };
   });
 }
+
+/** Which "Can be used on" rule each picker slot follows here (the API's MediaSlots table). */
+const PICKER_PLACE: Record<MediaSlotKey, string> = {
+  homepage: "homepage",
+  leadership: "leadership",
+  history: "history",
+  history_photo: "homepage",
+  community: "community",
+  event: "event",
+  event_21: "event_21",
+  island_hero: "island_hero",
+  island_crest: "homepage",
+  brand: "brand_other",
+  promotion_hero: "promotion_hero",
+  reward_item: "reward_item",
+};
 
 // One "still processing" answer, then the result (the screen polls every 1.5 seconds).
 const PROCESSING_POLLS = 1;
@@ -233,6 +250,34 @@ export function createMediaMock({
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   return {
+    // The PhotoPicker (slice M3): one slot's photos, eligible first, then the rest with reasons,
+    // plus the photo a form already shows.
+    getPhotoPicker: async (query) => {
+      await wait(60);
+      const place = PICKER_PLACE[query.slot];
+      const verdict = (p: LibraryPhoto) => eligibility(p).find((e) => e.key === place)!;
+      const option = (p: LibraryPhoto) => ({
+        id: p.id,
+        alt_text: p.alt_text,
+        thumb_url: p.thumb_url,
+        url: p.variants.medium ?? p.url,
+        focal_point: p.focal_point,
+        width: p.width,
+        height: p.height,
+        eligible: verdict(p).allowed,
+        reasons: verdict(p).reasons,
+      });
+      const ready = [...photos]
+        .filter((p) => p.status === "ready" || p.id === query.includeId)
+        .sort((a, b) => b.id - a.id);
+      const options = ready.map(option);
+      return {
+        slot: query.slot,
+        label: PLACES.find((p) => p.key === place)?.label ?? "Photo",
+        options: [...options.filter((o) => o.eligible), ...options.filter((o) => !o.eligible)],
+        access: { manage_library: access.manage_library, clear_rights: access.clear_rights },
+      };
+    },
     listLibraryPhotos: async (query) => {
       await wait(60);
       let rows = photos.filter((p) => access.view_library || p.id >= 100);

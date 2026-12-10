@@ -5,11 +5,23 @@ import { CommunityEventsView } from "./CommunityEventsView";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type { AdminCuratedEvent } from "../types/admin";
 import { EVERYWHERE, permissionMap } from "../test/roleFixtures";
+import { fakeGetPhotoPicker, pickerOption } from "../test/photoPicker";
+import { scrollLockCount, unlockScroll } from "../ui";
 
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, "", "/");
+  while (scrollLockCount() > 0) unlockScroll();
 });
+
+/** Opens the picker in `field` and chooses a photo by its description. */
+async function choosePhoto(field: HTMLElement, alt: string) {
+  fireEvent.click(within(field).getByRole("button", { name: /Choose photo|Change photo/ }));
+  const dialog = await screen.findByTestId("photo-picker-dialog");
+  const grid = await within(dialog).findByTestId("photo-picker-grid");
+  fireEvent.click(within(grid).getByRole("button", { name: new RegExp(alt) }));
+  await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+}
 
 function mockApi(): AdminApiClient {
   return {
@@ -424,6 +436,99 @@ describe("Community late replies (CodeRabbit round 2)", () => {
     await waitFor(() => expect(listCommunityInitiatives).toHaveBeenCalledTimes(3));
     await waitFor(() =>
       expect(rows()).toEqual(["initiative-row-2", "initiative-row-1", "initiative-row-3"]),
+    );
+  });
+});
+
+describe("Community and event photos (slice M3)", () => {
+  const LAGER = pickerOption(61, { alt_text: "Synthetic lager toast" });
+
+  it("chooses an event photo from the event or 21+ event slot, clearing one the new setting can't use", async () => {
+    const getPhotoPicker = fakeGetPhotoPicker([], {
+      event_21: [LAGER, pickerOption(62, { alt_text: "Synthetic crowd" })],
+      event: [
+        pickerOption(62, { alt_text: "Synthetic crowd" }),
+        { ...LAGER, eligible: false, reasons: ["It shows alcohol or tobacco."] },
+      ],
+    });
+    const createCuratedEvent = vi.fn(async (payload: Record<string, unknown>) => ({
+      curated_event: { id: 90, ...payload },
+    }));
+    const api = {
+      listCommunityInitiatives: vi.fn().mockResolvedValue({ community_initiatives: [] }),
+      listCuratedEvents: vi.fn().mockResolvedValue({ curated_events: [], branches: [] }),
+      createCuratedEvent,
+      getPhotoPicker,
+    } as unknown as AdminApiClient;
+    render(
+      <CommunityEventsView
+        api={api}
+        me={{ permissions: permissionMap({ "current.events": EVERYWHERE }) }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /New Event/ }));
+    const field = screen.getByTestId("event-photo");
+    const adults = screen.getByRole("checkbox", { name: /Adults 21 and over only/ });
+
+    // All ages: the plain event slot.
+    fireEvent.click(within(field).getByRole("button", { name: /Choose photo/ }));
+    await screen.findByTestId("photo-picker-grid");
+    expect(getPhotoPicker).toHaveBeenLastCalledWith(expect.objectContaining({ slot: "event" }));
+    fireEvent.click(
+      within(screen.getByTestId("photo-picker-dialog")).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+
+    // 21+: the event_21 slot offers the alcohol photo.
+    fireEvent.click(adults);
+    await choosePhoto(field, "Synthetic lager toast");
+    expect(getPhotoPicker).toHaveBeenCalledWith(expect.objectContaining({ slot: "event_21" }));
+    expect(within(field).getByTestId("event-photo-current").textContent).toBe(
+      "Synthetic lager toast",
+    );
+
+    // Back to all ages: the photo can't stay, and the form says why.
+    fireEvent.click(adults);
+    const cleared = await within(field).findByTestId("event-photo-cleared");
+    expect(cleared.textContent).toContain("It shows alcohol or tobacco.");
+    expect(within(field).getByTestId("event-photo-current").textContent).toBe("No photo");
+    expect(getPhotoPicker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slot: "event", includeId: 61 }),
+    );
+  });
+
+  it("saves a community initiative's photo from the community slot", async () => {
+    const getPhotoPicker = fakeGetPhotoPicker([
+      pickerOption(71, { alt_text: "Synthetic cleanup" }),
+    ]);
+    const createCommunityInitiative = vi.fn(async (payload: Record<string, unknown>) => ({
+      community_initiative: { id: 5, sort_order: 10, ...payload },
+    }));
+    const api = {
+      listCommunityInitiatives: vi.fn().mockResolvedValue({ community_initiatives: [] }),
+      listCuratedEvents: vi.fn().mockResolvedValue({ curated_events: [], branches: [] }),
+      createCommunityInitiative,
+      getPhotoPicker,
+    } as unknown as AdminApiClient;
+    render(
+      <CommunityEventsView
+        api={api}
+        me={{ permissions: permissionMap({ "ambros.community": EVERYWHERE }) }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /New Initiative/ }));
+    const form = screen.getByTestId("initiative-create-form");
+    await choosePhoto(within(form).getByTestId("initiative-photo"), "Synthetic cleanup");
+    expect(getPhotoPicker).toHaveBeenCalledWith(expect.objectContaining({ slot: "community" }));
+    fireEvent.change(within(form).getByLabelText(/Title/), { target: { value: "Cleanup" } });
+    fireEvent.change(within(form).getByLabelText(/Body|Story|Description/), {
+      target: { value: "Synthetic body." },
+    });
+    fireEvent.submit(form);
+    await waitFor(() =>
+      expect(createCommunityInitiative).toHaveBeenCalledWith(
+        expect.objectContaining({ media_id: 71 }),
+      ),
     );
   });
 });

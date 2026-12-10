@@ -479,7 +479,6 @@ export function screenReaders(): Partial<AdminApiClient> {
       ending_soon_days: 7,
       low_stock_at: 5,
     }),
-    listMediaAssets: async () => ({ media_assets: MEDIA }),
     getHomepage: async () => ({ homepage: HOMEPAGE }),
     listBranches: async () => ({
       branches: [branch(1, "Ambros Inc. · Guam Headquarters"), branch(2, "MarPac Inc. · Saipan")],

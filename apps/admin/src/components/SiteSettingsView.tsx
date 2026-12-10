@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Eye, RefreshCw, Save } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import type {
-  AdminHomepageSettings,
-  AdminHomepageUpdateInput,
-  AdminMediaAsset,
-} from "../types/admin";
+import type { AdminHomepageSettings, AdminHomepageUpdateInput } from "../types/admin";
 import { HeroMosaicEditor, isValidFocalPoint, type MosaicTileDraft } from "./HeroMosaicEditor";
 import { WEBSITE_UPDATE_NOTE } from "../lib/siteLinks";
 import { ScreenHeader } from "./ScreenHeader";
@@ -31,6 +27,8 @@ interface FormState {
   hero_now_label: string;
   current_guam_bridge_copy: string;
   footer_greeting: string;
+  hero_then_media_id: number | null;
+  hero_now_media_id: number | null;
   hero_mosaic_target_media_id: number | null;
   hero_mosaic_tiles: MosaicTileDraft[];
   brands_door_media_id: number | null;
@@ -60,6 +58,8 @@ function toFormState(settings: AnySettings): FormState {
     hero_now_label: settings.hero_now_label ?? "",
     current_guam_bridge_copy: settings.current_guam_bridge_copy ?? "",
     footer_greeting: settings.footer_greeting ?? "",
+    hero_then_media_id: settings.hero_then_media_id ?? null,
+    hero_now_media_id: settings.hero_now_media_id ?? null,
     hero_mosaic_target_media_id: settings.hero_mosaic_target_media_id ?? null,
     hero_mosaic_tiles: (settings.hero_mosaic_tiles ?? []).map((tile) => ({
       media_asset_id: tile.media_asset_id,
@@ -95,30 +95,10 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
     message: "",
   });
 
-  const [mosaicMedia, setMosaicMedia] = useState<AdminMediaAsset[]>([]);
-  const [mosaicMediaStatus, setMosaicMediaStatus] = useState<"loading" | "ready" | "error">(
-    "loading",
-  );
-
-  // Loads only the open-safe photo list, so a retry keeps any unsaved homepage edits.
-  const loadMosaicMedia = useCallback(() => {
-    setMosaicMediaStatus("loading");
-    void api
-      .listMediaAssets({ eligibleFor: "open_page" })
-      .then((result) => {
-        setMosaicMedia(result.media_assets ?? []);
-        setMosaicMediaStatus("ready");
-      })
-      .catch(() => {
-        setMosaicMediaStatus("error");
-      });
-  }, [api]);
-
   const loadSettings = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      loadMosaicMedia();
       const record: AnySettings = (await api.getHomepage()).homepage;
       setSavedRecord(record);
       setForm(toFormState(record));
@@ -127,7 +107,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
     } finally {
       setLoading(false);
     }
-  }, [api, loadMosaicMedia, copy.loadError]);
+  }, [api, copy.loadError]);
 
   useEffect(() => {
     void loadSettings();
@@ -164,6 +144,14 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
       hero_mosaic_caption: current.hero_mosaic_caption.trim() || null,
       team_media_caption: current.team_media_caption.trim() || null,
     };
+    // The then and now photos go only when they changed, like the mosaic below.
+    const saved = savedRecord ? toFormState(savedRecord) : null;
+    if (current.hero_then_media_id !== (saved?.hero_then_media_id ?? null)) {
+      payload.hero_then_media_id = current.hero_then_media_id;
+    }
+    if (current.hero_now_media_id !== (saved?.hero_now_media_id ?? null)) {
+      payload.hero_now_media_id = current.hero_now_media_id;
+    }
     // Only resend the mosaic when it changed, so editing other fields never fails because a
     // saved photo was flagged later (the public site already hides it at read time).
     const savedTiles = savedRecord ? toFormState(savedRecord).hero_mosaic_tiles : [];
@@ -247,21 +235,6 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
           <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
           You can view this page but not change it.
         </p>
-      )}
-      {/* Reloading photos isn't an edit, so read-only staff keep the retry outside the
-          disabled fieldset. */}
-      {!canEdit && mosaicMediaStatus === "error" && (
-        <div role="alert" className="flex flex-wrap items-center gap-3">
-          <p className="m-0 text-sm font-medium text-red-700">Unable to load open-safe photos.</p>
-          <button
-            type="button"
-            onClick={() => void loadMosaicMedia()}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 text-sm font-semibold text-neutral-900 hover:bg-neutral-50"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            Retry photos
-          </button>
-        </div>
       )}
       <fieldset disabled={!canEdit} className="space-y-6 min-w-0">
         <>
@@ -371,27 +344,38 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
           </section>
 
           <HeroMosaicEditor
+            api={api}
             targetMediaId={form.hero_mosaic_target_media_id}
-            targetMedia={savedRecord?.hero_mosaic_target_media ?? null}
+            targetSaved={savedRecord?.hero_mosaic_target_media ?? null}
             tiles={form.hero_mosaic_tiles}
-            eligibleMedia={mosaicMedia}
-            mediaStatus={mosaicMediaStatus}
-            onRetryMedia={loadMosaicMedia}
-            showMediaRetry={canEdit}
             canEdit={canEdit}
             saving={saving}
             onTargetChange={(id) => updateField("hero_mosaic_target_media_id", id)}
             onTilesChange={(tiles) => updateField("hero_mosaic_tiles", tiles)}
             slots={[
               {
+                key: "hero_then_media_id",
+                label: "Then photo",
+                help: "The older photo on the left of Then / Now.",
+                value: form.hero_then_media_id,
+                saved: savedRecord?.hero_then_media ?? null,
+              },
+              {
+                key: "hero_now_media_id",
+                label: "Now photo",
+                help: "Today's photo on the right of Then / Now.",
+                value: form.hero_now_media_id,
+                saved: savedRecord?.hero_now_media ?? null,
+              },
+              {
                 key: "brands_door_media_id",
-                label: "Brands Door Photo",
+                label: "Brands door photo",
                 value: form.brands_door_media_id,
                 saved: savedRecord?.brands_door_media ?? null,
               },
               {
                 key: "team_media_id",
-                label: "Team Band Photo",
+                label: "Team band photo",
                 value: form.team_media_id,
                 saved: savedRecord?.team_media ?? null,
               },

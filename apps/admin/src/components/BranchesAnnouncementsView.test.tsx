@@ -5,6 +5,8 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type { AdminAnnouncement, AdminBranch, AdminMeResponse } from "../types/admin";
 import { BranchesAnnouncementsView } from "./BranchesAnnouncementsView";
 import { EVERYWHERE, branchScope, fixtureAssignment, permissionMap } from "../test/roleFixtures";
+import { fakeGetPhotoPicker, pickerOption } from "../test/photoPicker";
+import { scrollLockCount, unlockScroll } from "../ui";
 
 const GUAM_BRANCH: AdminBranch = {
   id: 1,
@@ -66,6 +68,7 @@ function buildMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  while (scrollLockCount() > 0) unlockScroll();
 });
 
 describe("BranchesAnnouncementsView announcements permission", () => {
@@ -256,3 +259,46 @@ function announcement(id: number, branchId: number): AdminAnnouncement {
     updated_at: "2026-12-08T00:00:00Z",
   };
 }
+
+describe("Island photos (slice M3)", () => {
+  it("asks for the island hero and crest slots for this island and saves both", async () => {
+    const getPhotoPicker = fakeGetPhotoPicker([], {
+      island_hero: [pickerOption(31, { alt_text: "Synthetic harbor wide" })],
+      island_crest: [pickerOption(32, { alt_text: "Synthetic crest" })],
+    });
+    const updateBranch = vi.fn(async () => ({ branch: { ...GUAM_BRANCH, hero_media_id: 31 } }));
+    const api = buildMockApi({ getPhotoPicker, updateBranch } as Partial<AdminApiClient>);
+    render(
+      <BranchesAnnouncementsView
+        api={api}
+        me={buildMe(permissionMap({ "ambros.branches": branchScope(1) }))}
+      />,
+    );
+    const choose = async (testId: string, alt: string) => {
+      fireEvent.click(
+        within(await screen.findByTestId(testId)).getByRole("button", { name: /Choose photo/ }),
+      );
+      const dialog = await screen.findByTestId("photo-picker-dialog");
+      const grid = await within(dialog).findByTestId("photo-picker-grid");
+      fireEvent.click(within(grid).getByRole("button", { name: new RegExp(alt) }));
+      await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+    };
+
+    await choose("island-hero", "Synthetic harbor wide");
+    expect(getPhotoPicker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slot: "island_hero", branchId: 1 }),
+    );
+    await choose("island-crest", "Synthetic crest");
+    expect(getPhotoPicker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slot: "island_crest", branchId: 1 }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Save Branch Profile/ }));
+    await waitFor(() =>
+      expect(updateBranch).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ hero_media_id: 31, crest_media_id: 32 }),
+      ),
+    );
+  });
+});

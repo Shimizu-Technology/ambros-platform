@@ -285,6 +285,52 @@ RSpec.describe "Admin media library", type: :request do
     end
   end
 
+  describe "GET picker for the PhotoPicker (slice M3)" do
+    it "says what the picker may offer: managing the library (focus point) and clearing rights" do
+      get "/api/v1/admin/media_assets/picker", params: { slot: "homepage" }, headers: staff_headers(owner)
+      expect(response.parsed_body["access"]).to eq("manage_library" => true, "clear_rights" => true)
+
+      get "/api/v1/admin/media_assets/picker", params: { slot: "island_crest", branch_id: guam.id }, headers: staff_headers(island_manager)
+      expect(response.parsed_body["access"]).to eq("manage_library" => false, "clear_rights" => false)
+    end
+
+    it "includes the photo a form already shows when the person could already see it" do
+      branch_hero = photo("in-use", alt_text: "Synthetic in use", usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true)
+      unused = photo("unused", alt_text: "Synthetic unused", usage_scope: "current_guam")
+      SiteSetting.current.update_columns(team_media_id: branch_hero.id) # in use on a page
+      params = { slot: "island_crest", branch_id: guam.id }
+
+      get "/api/v1/admin/media_assets/picker", params: params.merge(include_id: branch_hero.id), headers: staff_headers(island_manager)
+      included = response.parsed_body["options"].find { |o| o["id"] == branch_hero.id }
+      expect(included).to include("eligible" => false, "alt_text" => "Synthetic in use")
+      expect(included["reasons"]).to include("It shows alcohol or tobacco.")
+
+      # Not in use, not theirs, outside the library: never revealed by id.
+      get "/api/v1/admin/media_assets/picker", params: params.merge(include_id: unused.id), headers: staff_headers(island_manager)
+      expect(response.parsed_body["options"].map { |o| o["id"] }).not_to include(unused.id)
+      get "/api/v1/admin/media_assets/picker", params: params.merge(include_id: "#{unused.id}abc"), headers: staff_headers(site_editor)
+      expect(response).to have_http_status(:ok)
+
+      # A library viewer sees any photo by id, archived ones with the reason.
+      get "/api/v1/admin/media_assets/picker", params: params.merge(include_id: old_photo.id), headers: staff_headers(site_editor)
+      expect(response.parsed_body["options"].find { |o| o["id"] == old_photo.id }["reasons"]).to eq([ "It's archived." ])
+    end
+
+    it "uses the chosen kind of brand while staff create a brand or change its kind" do
+      soda = reward_brand(slug: "spec-lib-soda", category_slug: "non-alcoholic")
+      beer = reward_category("beer")
+      get "/api/v1/admin/media_assets/picker", params: { slot: "brand", brand_id: soda.id }, headers: staff_headers(owner)
+      expect(response.parsed_body["options"].select { |o| o["eligible"] }.map { |o| o["id"] }).not_to include(lager_shot.id)
+
+      get "/api/v1/admin/media_assets/picker", params: { slot: "brand", brand_id: soda.id, brand_category_id: beer.id }, headers: staff_headers(owner)
+      expect(response.parsed_body["options"].select { |o| o["eligible"] }.map { |o| o["id"] }).to include(lager_shot.id)
+
+      get "/api/v1/admin/media_assets/picker", params: { slot: "brand", brand_category_id: beer.id }, headers: staff_headers(owner)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["options"].select { |o| o["eligible"] }.map { |o| o["id"] }).to include(lager_shot.id, harbor.id)
+    end
+  end
+
   describe "PATCH update (alt text, answers, focal point)" do
     it "saves alt text, focal point and credit, and records it" do
       patch "/api/v1/admin/media_assets/#{harbor.id}", params: { alt_text: "Synthetic harbor, wider", focal_point: "30% 70%", credit: "Synthetic Co" },

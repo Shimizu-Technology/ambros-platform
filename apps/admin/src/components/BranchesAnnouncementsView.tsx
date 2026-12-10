@@ -17,6 +17,7 @@ import type {
 } from "../types/admin";
 import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
+import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
 
 interface BranchesAnnouncementsViewProps {
@@ -79,6 +80,8 @@ function BranchesAnnouncementsViewBody({
   const [branchDescription, setBranchDescription] = useState("");
   const [branchExternalUrl, setBranchExternalUrl] = useState("");
   const [branchExternalLabel, setBranchExternalLabel] = useState("");
+  const [branchHeroMediaId, setBranchHeroMediaId] = useState<number | null>(null);
+  const [branchCrestMediaId, setBranchCrestMediaId] = useState<number | null>(null);
   const [warehouseRows, setWarehouseRows] = useState<HoursRow[]>([]);
   const [officeRows, setOfficeRows] = useState<HoursRow[]>([]);
   const [savingBranch, setSavingBranch] = useState(false);
@@ -118,6 +121,8 @@ function BranchesAnnouncementsViewBody({
     setBranchDescription(branch.description ?? "");
     setBranchExternalUrl(branch.external_consumer_url ?? "");
     setBranchExternalLabel(branch.external_consumer_label ?? "");
+    setBranchHeroMediaId(branch.hero_media_id ?? null);
+    setBranchCrestMediaId(branch.crest_media_id ?? null);
     setWarehouseRows(
       Array.isArray(branch.hours_json?.warehouse) ? branch.hours_json.warehouse : [],
     );
@@ -291,6 +296,8 @@ function BranchesAnnouncementsViewBody({
         description: branchDescription.trim() || null,
         external_consumer_url: branchExternalUrl.trim() || null,
         external_consumer_label: branchExternalLabel.trim() || null,
+        hero_media_id: branchHeroMediaId,
+        crest_media_id: branchCrestMediaId,
         hours_json: {
           warehouse: cleanedWarehouse,
           office: cleanedOffice,
@@ -645,6 +652,31 @@ function BranchesAnnouncementsViewBody({
                     className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
                   />
                 </label>
+
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                  <PhotoPicker
+                    api={api}
+                    slot="island_hero"
+                    branchId={selectedBranch.id}
+                    label="Main photo"
+                    help="The big photo at the top of the island's page."
+                    value={branchHeroMediaId}
+                    onChange={(id) => setBranchHeroMediaId(id)}
+                    testId="island-hero"
+                    disabled={!canForBranch(me, "ambros.branches", "manage", selectedBranch.id)}
+                  />
+                  <PhotoPicker
+                    api={api}
+                    slot="island_crest"
+                    branchId={selectedBranch.id}
+                    label="Crest"
+                    help="The island's crest or emblem. Only photos safe for open pages."
+                    value={branchCrestMediaId}
+                    onChange={(id) => setBranchCrestMediaId(id)}
+                    testId="island-crest"
+                    disabled={!canForBranch(me, "ambros.branches", "manage", selectedBranch.id)}
+                  />
+                </div>
 
                 {/* Structured Hours Editors */}
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

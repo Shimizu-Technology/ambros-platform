@@ -7,13 +7,16 @@ import type {
   AdminBrand,
   AdminBrandCategory,
   AdminBrandsResponse,
-  AdminMediaAsset,
+  PhotoPickerQuery,
 } from "../types/admin";
+import { pickerOption, pickerResponse } from "../test/photoPicker";
+import { scrollLockCount, unlockScroll } from "../ui";
 
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, "", "/");
   vi.restoreAllMocks();
+  while (scrollLockCount() > 0) unlockScroll();
 });
 
 const SAMPLE_CATEGORIES: AdminBrandCategory[] = [
@@ -107,36 +110,28 @@ const SAMPLE_BRANDS: AdminBrand[] = [
   },
 ];
 
-const SAMPLE_MEDIA: AdminMediaAsset[] = [
-  {
-    id: 50,
-    object_key: "brands/open-tea-logo.jpg",
-    public_url: "https://media.shimizu-technology.com/brands/open-tea-logo.jpg",
-    url: "https://media.shimizu-technology.com/brands/open-tea-logo.jpg",
-    alt_text: "Synthetic Open Tea Logo",
-    license_status: "ambros_official",
-    depicts_alcohol_or_tobacco: false,
-    needs_supplier_clearance: false,
-    usage_scope: "open_corporate",
-    serveable_in_current_mode: true,
-    created_at: "2026-12-09T00:00:00Z",
-    updated_at: "2026-12-09T00:00:00Z",
-  },
-  {
-    id: 51,
-    object_key: "brands/synthetic-lager-bottle.jpg",
-    public_url: "https://media.shimizu-technology.com/brands/synthetic-lager-bottle.jpg",
-    url: "https://media.shimizu-technology.com/brands/synthetic-lager-bottle.jpg",
-    alt_text: "Synthetic Lager Bottle",
-    license_status: "licensed",
-    depicts_alcohol_or_tobacco: true,
-    needs_supplier_clearance: false,
-    usage_scope: "gated_alcohol",
-    serveable_in_current_mode: true,
-    created_at: "2026-12-09T00:00:00Z",
-    updated_at: "2026-12-09T00:00:00Z",
-  },
-];
+const OPEN_LOGO = pickerOption(50, { alt_text: "Synthetic Open Tea Logo" });
+const LAGER_BOTTLE = pickerOption(51, { alt_text: "Synthetic Lager Bottle" });
+
+/** The brand slot's rule, as the API applies it: alcohol brand photos only for beer (1). */
+const brandPicker = () =>
+  vi.fn(async (query: PhotoPickerQuery) =>
+    pickerResponse(
+      query.brandCategoryId === 1
+        ? [OPEN_LOGO, LAGER_BOTTLE]
+        : [
+            OPEN_LOGO,
+            {
+              ...LAGER_BOTTLE,
+              eligible: false,
+              reasons: [
+                "It shows alcohol or tobacco without being marked as an alcohol brand photo.",
+              ],
+            },
+          ],
+      "brand",
+    ),
+  );
 
 function buildMockApi(): AdminApiClient {
   const response: AdminBrandsResponse = {
@@ -164,7 +159,7 @@ function buildMockApi(): AdminApiClient {
 
   return {
     listBrands: vi.fn().mockResolvedValue(response),
-    listMediaAssets: vi.fn().mockResolvedValue({ media_assets: SAMPLE_MEDIA }),
+    getPhotoPicker: brandPicker(),
     createBrand: vi.fn().mockImplementation(async (payload) => ({
       brand: {
         ...SAMPLE_BRANDS[0]!,
@@ -449,7 +444,7 @@ describe("BrandsView Staff Admin CRUD & Compliance", () => {
     });
   });
 
-  it("offers alcohol imagery only on beer, wine and liquor brands and hides media pickers for Tobacco", async () => {
+  it("asks the brand picker with the chosen kind, clears photos a new kind can't use, and hides pickers for Tobacco", async () => {
     const api = buildMockApi();
     render(<BrandsView api={api} />);
 
@@ -461,32 +456,45 @@ describe("BrandsView Staff Admin CRUD & Compliance", () => {
     const form = screen.getByTestId("create-brand-form");
 
     const divisionSelect = within(form).getByLabelText("Division");
-    const logoOptions = () =>
-      Array.from(
-        (within(form).getByLabelText("Logo Media Asset") as HTMLSelectElement).options,
-      ).map((option) => option.textContent);
+    const choose = async (field: string, alt: string) => {
+      fireEvent.click(
+        within(within(form).getByTestId(field)).getByRole("button", {
+          name: /Choose photo|Change photo/,
+        }),
+      );
+      const dialog = await screen.findByTestId("photo-picker-dialog");
+      const grid = await within(dialog).findByTestId("photo-picker-grid");
+      const tile = within(grid).queryByRole("button", { name: new RegExp(alt) });
+      if (tile) fireEvent.click(tile);
+      else fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+      return tile !== null;
+    };
 
-    // Non-alcohol division: open media only.
+    // Non-alcohol division: the picker asks the API with that kind; no alcohol imagery offered.
     fireEvent.change(divisionSelect, { target: { value: "4" } });
     expect(within(form).getByTestId("brand-media-pickers")).toBeTruthy();
-    expect(logoOptions()).toContain("Synthetic Open Tea Logo (open_corporate)");
-    expect(logoOptions()).not.toContain("Synthetic Lager Bottle (gated_alcohol)");
+    expect(await choose("brand-logo", "Synthetic Lager Bottle")).toBe(false);
+    expect(api.getPhotoPicker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slot: "brand", brandCategoryId: 4 }),
+    );
 
     // Beer division: alcohol brand imagery is offered too.
     fireEvent.change(divisionSelect, { target: { value: "1" } });
-    expect(logoOptions()).toContain("Synthetic Lager Bottle (gated_alcohol)");
-    expect(within(form).getByTestId("brand-media-rule").textContent).toContain("gated_alcohol");
+    expect(within(form).getByTestId("brand-media-rule").textContent).toContain(
+      "alcohol brand photos",
+    );
+    expect(await choose("brand-logo", "Synthetic Lager Bottle")).toBe(true);
+    expect(await choose("brand-hero", "Synthetic Open Tea Logo")).toBe(true);
 
-    // Picking alcohol imagery on beer, then moving to a non-alcohol division clears it;
-    // an open logo stays.
-    const logoSelect = within(form).getByLabelText("Logo Media Asset") as HTMLSelectElement;
-    const heroSelect = within(form).getByLabelText("Hero Media Asset") as HTMLSelectElement;
-    fireEvent.change(logoSelect, { target: { value: "51" } });
-    fireEvent.change(heroSelect, { target: { value: "50" } });
-    expect(logoSelect.value).toBe("51");
+    // Moving to a non-alcohol division takes off the alcohol logo and says why; the open photo stays.
     fireEvent.change(divisionSelect, { target: { value: "4" } });
-    expect((within(form).getByLabelText("Logo Media Asset") as HTMLSelectElement).value).toBe("");
-    expect((within(form).getByLabelText("Hero Media Asset") as HTMLSelectElement).value).toBe("50");
+    const cleared = await within(form).findByTestId("brand-logo-cleared");
+    expect(cleared.textContent).toContain("Synthetic Lager Bottle");
+    expect(within(form).getByTestId("brand-logo-current").textContent).toBe("No logo");
+    expect(within(form).getByTestId("brand-hero-current").textContent).toBe(
+      "Synthetic Open Tea Logo",
+    );
     fireEvent.change(divisionSelect, { target: { value: "1" } });
 
     // Switching to Tobacco hides media pickers and displays statutory 21 CFR / 11 GCA Ch. 6 notice

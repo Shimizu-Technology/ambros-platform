@@ -1,4 +1,6 @@
 export { Button, IconButton } from "./Button";
+export { ChoiceTile } from "./ChoiceTile";
+export type { ChoiceTileProps } from "./ChoiceTile";
 export type { ButtonProps, IconButtonProps } from "./Button";
 export { buttonClasses } from "./buttonStyles";
 export type { ButtonSize, ButtonVariant } from "./buttonStyles";

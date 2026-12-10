@@ -73,7 +73,7 @@ module Api
 
           brand = nil
           if slot.target == :brand
-            brand = Brand.includes(:brand_category).find_by(id: params[:brand_id])
+            brand = picker_brand
             return render_plain_error(:unprocessable_content, "brand_required", "Choose the brand first.") if brand.nil?
           end
 
@@ -85,9 +85,16 @@ module Api
                            .or(others.where(uploaded_by_staff_user_id: current_staff_user.id))
           end
           others = others.limit([ PICKER_LIMIT - eligible.size, PICKER_INELIGIBLE_LIMIT ].max).to_a
+          assets = eligible + others
+          included = picker_included_asset(assets)
+          assets << included if included
 
-          options = (eligible + others).map { |asset| picker_option(asset, slot_key, brand) }
-          render json: { slot: slot_key, label: slot.label, options: options.partition { |o| o[:eligible] }.flatten }
+          options = assets.map { |asset| picker_option(asset, slot_key, brand) }
+          render json: {
+            slot: slot_key, label: slot.label, options: options.partition { |o| o[:eligible] }.flatten,
+            # What the picker may offer (slice M3); the API checks every request again.
+            access: { manage_library: current_ability.can?("media.assets", :manage), clear_rights: can_clear_rights? }
+          }
         end
 
         def create
@@ -255,6 +262,33 @@ module Api
 
         def truthy?(key)
           ActiveModel::Type::Boolean.new.cast(params[key]) == true
+        end
+
+        # The brand whose rule applies (slice M3): a saved brand, or, while staff create a brand or
+        # change its kind, an unsaved one of the chosen category (the rule only reads the category
+        # and the tobacco flag).
+        def picker_brand
+          brand = Brand.includes(:brand_category).find_by(id: params[:brand_id]) if params[:brand_id].present?
+          return brand if params[:brand_category_id].blank?
+
+          category = BrandCategory.find_by(id: params[:brand_category_id])
+          return brand if category.nil?
+
+          Brand.new(brand_category: category, is_tobacco_corporate_only: brand&.is_tobacco_corporate_only? || false)
+        end
+
+        # The photo a form already shows (`include_id`, slice M3), so the picker can show its
+        # thumbnail even when the list leaves it out. Only a photo the person could already see: one
+        # in the library they view, their own upload, or one in use on a page.
+        def picker_included_asset(listed)
+          id = StaffAbility.strict_id(params[:include_id])
+          return nil if id.nil? || listed.any? { |asset| asset.id == id }
+
+          asset = MediaAsset.find_by(id: id)
+          return nil if asset.nil?
+          return asset if library_viewer? || asset.uploaded_by_staff_user_id == current_staff_user.id || MediaSlots.used?(asset)
+
+          nil
         end
 
         def picker_option(asset, slot_key, brand)

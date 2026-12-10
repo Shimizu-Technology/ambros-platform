@@ -6,8 +6,13 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { fillComplianceTemplate, naAlcoholConflicts } from "../lib/promotions";
 import type { AdminPromotion, AdminPromotionBrand, AdminPromotionsResponse } from "../types/admin";
 import { PromotionsView } from "./PromotionsView";
+import { fakeGetPhotoPicker, pickerOption } from "../test/photoPicker";
+import { scrollLockCount, unlockScroll } from "../ui";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  while (scrollLockCount() > 0) unlockScroll();
+});
 
 const lager: AdminPromotionBrand = {
   id: 1,
@@ -300,34 +305,38 @@ describe("PromotionsView review fixes", () => {
   });
 
   it("clears the share-image approval whenever the hero photo changes", async () => {
-    const media = (id: number) => ({
-      id,
-      alt_text: `Synthetic hero ${id}`,
-      usage_scope: "current_guam",
-      license_status: "licensed",
-      depicts_alcohol_or_tobacco: false,
-      needs_supplier_clearance: false,
-      url: null,
-    });
-    const api = makeApi({
-      listPromotions: vi
-        .fn()
-        .mockResolvedValue({ ...listResponse(), hero_media_options: [media(21), media(22)] }),
-    });
+    const getPhotoPicker = fakeGetPhotoPicker([
+      pickerOption(21, { alt_text: "Synthetic hero 21" }),
+      pickerOption(22, { alt_text: "Synthetic hero 22" }),
+    ]);
+    const api = makeApi({ getPhotoPicker });
     render(<PromotionsView api={api} canManage />);
     await screen.findByText("Synthetic Watch Party");
-    const hero = screen.getByLabelText("Hero photo (optional)");
     const approved = () =>
       (screen.getByLabelText("Approved as the share image") as HTMLInputElement).checked;
+    const choose = async (alt: string) => {
+      fireEvent.click(
+        within(screen.getByTestId("promotion-hero")).getByRole("button", {
+          name: /Choose photo|Change photo/,
+        }),
+      );
+      const dialog = await screen.findByTestId("photo-picker-dialog");
+      const grid = await within(dialog).findByTestId("photo-picker-grid");
+      fireEvent.click(within(grid).getByRole("button", { name: new RegExp(alt) }));
+      await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+    };
 
-    fireEvent.change(hero, { target: { value: "21" } });
+    await choose("Synthetic hero 21");
+    expect(getPhotoPicker).toHaveBeenCalledWith(
+      expect.objectContaining({ slot: "promotion_hero" }),
+    );
     fireEvent.click(screen.getByLabelText("Approved as the share image"));
     expect(approved()).toBe(true);
-    fireEvent.change(hero, { target: { value: "22" } });
+    await choose("Synthetic hero 22");
     expect(approved()).toBe(false);
 
     fireEvent.click(screen.getByLabelText("Approved as the share image"));
-    fireEvent.change(hero, { target: { value: "21" } });
+    await choose("Synthetic hero 21");
     expect(approved()).toBe(false);
   });
 });

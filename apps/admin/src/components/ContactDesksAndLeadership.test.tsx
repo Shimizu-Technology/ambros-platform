@@ -13,8 +13,22 @@ import { LeadershipView } from "./LeadershipView";
 import { CommunityEventsView } from "./CommunityEventsView";
 import { uniqueSlug } from "../lib/slug";
 import { EVERYWHERE, branchScope } from "../test/roleFixtures";
+import { fakeGetPhotoPicker, pickerOption } from "../test/photoPicker";
+import { scrollLockCount, unlockScroll } from "../ui";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  while (scrollLockCount() > 0) unlockScroll();
+});
+
+/** Opens a picker inside `scope` and chooses a photo by its description. */
+async function choosePhoto(scope: HTMLElement, alt: string) {
+  fireEvent.click(within(scope).getByRole("button", { name: /Choose photo|Change photo/ }));
+  const dialog = await screen.findByTestId("photo-picker-dialog");
+  const grid = await within(dialog).findByTestId("photo-picker-grid");
+  fireEvent.click(within(grid).getByRole("button", { name: new RegExp(alt) }));
+  await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+}
 
 describe("uniqueSlug", () => {
   it("keeps a long duplicate within 80 characters including its suffix", () => {
@@ -26,66 +40,40 @@ describe("uniqueSlug", () => {
   });
 });
 
-describe("HistoryMilestonesView photo library", () => {
-  it("shows a photo-load error with a retry that keeps the draft", async () => {
-    const milestone = {
-      id: 1,
-      year_label: "1974",
-      era_slug: "synthetic-stop",
-      stop_location: "Synthetic Hub",
-      title: "Synthetic stop",
-      body: "Synthetic body.",
-      media_id: null,
-      media: null,
-      photo_media_id: null,
-      photo: null,
-      facts: [],
-      sort_order: 10,
-      active: true,
-      created_at: "2026-12-09T00:00:00Z",
-      updated_at: "2026-12-09T00:00:00Z",
-    };
-    const photo = {
-      id: 42,
-      object_key: "poc-v1/synthetic/photo.jpg",
-      public_url: null,
-      url: null,
-      alt_text: "Synthetic open-safe photo",
-      license_status: "needs_rights" as const,
-      depicts_alcohol_or_tobacco: false,
-      needs_supplier_clearance: false,
-      shows_minors: false,
-      usage_scope: "open_corporate" as const,
-      serveable_in_current_mode: true,
-      created_at: "2026-12-09T00:00:00Z",
-      updated_at: "2026-12-09T00:00:00Z",
-    };
-    let photoCalls = 0;
+describe("HistoryMilestonesView photos (slice M3)", () => {
+  it("chooses the main and small photos from their own slots and keeps the draft", async () => {
+    const stop = milestone(1, "Synthetic stop", { media_id: 41 });
+    const getPhotoPicker = fakeGetPhotoPicker([], {
+      history: [pickerOption(41, { alt_text: "Synthetic archival plate" })],
+      history_photo: [pickerOption(42, { alt_text: "Synthetic open-safe photo" })],
+    });
     const api = {
-      listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: [milestone] }),
-      listMediaAssets: vi.fn(async (options?: { eligibleFor?: string }) => {
-        if (options?.eligibleFor !== "open_page") return { media_assets: [] };
-        photoCalls += 1;
-        if (photoCalls === 1) throw new Error("offline");
-        return { media_assets: [photo] };
-      }),
+      listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: [stop] }),
+      updateHistoryMilestone: vi.fn().mockResolvedValue({ history_milestone: stop }),
+      getPhotoPicker,
     } as unknown as AdminApiClient;
 
     render(<HistoryMilestonesView api={api} />);
     fireEvent.click(await screen.findByRole("button", { name: "Edit Synthetic stop" }));
     const form = screen.getByTestId("inline-edit-milestone-form");
-    const error = within(form).getByTestId("milestone-photo-load-error");
-    expect(error.textContent).toMatch(/draft is kept/);
+    expect(await within(form).findByText("Synthetic archival plate")).toBeTruthy();
+    expect(getPhotoPicker).toHaveBeenCalledWith(
+      expect.objectContaining({ slot: "history", includeId: 41 }),
+    );
 
     const title = within(form).getByPlaceholderText("Concise milestone headline");
     fireEvent.change(title, { target: { value: "Draft title in progress" } });
-    fireEvent.click(within(error).getByRole("button", { name: "Retry photos" }));
-
-    await waitFor(() =>
-      expect(within(form).queryByTestId("milestone-photo-load-error")).toBeNull(),
-    );
+    await choosePhoto(within(form).getByTestId("history-small-photo"), "Synthetic open-safe photo");
+    expect(getPhotoPicker).toHaveBeenCalledWith(expect.objectContaining({ slot: "history_photo" }));
     expect((title as HTMLInputElement).value).toBe("Draft title in progress");
-    expect(within(form).getByRole("option", { name: /Synthetic open-safe photo/ })).toBeTruthy();
+
+    fireEvent.submit(form);
+    await waitFor(() =>
+      expect(api.updateHistoryMilestone).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ media_id: 41, photo_media_id: 42 }),
+      ),
+    );
   });
 });
 
@@ -210,7 +198,7 @@ describe("LeadershipView", () => {
   it("offers only open-safe portraits and surfaces a 422 refusal", async () => {
     const api = {
       listLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: [] }),
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
+      getPhotoPicker: fakeGetPhotoPicker([pickerOption(7, { alt_text: "Synthetic portrait" })]),
       createLeadershipProfile: vi.fn().mockRejectedValue(
         new AdminApiError({
           status: 422,
@@ -221,12 +209,12 @@ describe("LeadershipView", () => {
       ),
     } as unknown as AdminApiClient;
     render(<LeadershipView api={api} />);
-    await waitFor(() =>
-      expect(api.listMediaAssets).toHaveBeenCalledWith({ eligibleFor: "open_page" }),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: /Add a leader/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add a leader/ }));
     const form = screen.getByTestId("leadership-form");
+    await choosePhoto(within(form).getByTestId("leadership-portrait"), "Synthetic portrait");
+    expect(api.getPhotoPicker).toHaveBeenCalledWith(
+      expect.objectContaining({ slot: "leadership" }),
+    );
     const inputs = within(form).getAllByRole("textbox");
     fireEvent.change(inputs[0]!, { target: { value: "Synthetic Leader" } });
     fireEvent.change(inputs[1]!, { target: { value: "General Manager" } });
@@ -235,11 +223,11 @@ describe("LeadershipView", () => {
       "cannot show minors",
     );
     expect(api.createLeadershipProfile).toHaveBeenCalledWith(
-      expect.objectContaining({ slug: "synthetic-leader", photo_media_id: null }),
+      expect.objectContaining({ slug: "synthetic-leader", photo_media_id: 7 }),
     );
   });
 
-  it("gives a second leader with the same name a unique slug, and offers a photo retry", async () => {
+  it("gives a second leader with the same name a unique slug", async () => {
     const existing = {
       id: 1,
       slug: "synthetic-leader",
@@ -253,22 +241,14 @@ describe("LeadershipView", () => {
       created_at: "2026-12-09T00:00:00Z",
       updated_at: "2026-12-09T00:00:00Z",
     };
-    const listMediaAssets = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValue({ media_assets: [] });
     const api = {
       listLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: [existing] }),
-      listMediaAssets,
       createLeadershipProfile: vi.fn().mockResolvedValue({ leadership_profile: existing }),
     } as unknown as AdminApiClient;
     render(<LeadershipView api={api} />);
     await screen.findByTestId("admin-leader-synthetic-leader");
 
     fireEvent.click(screen.getByRole("button", { name: /Add a leader/ }));
-    const error = await screen.findByTestId("leadership-media-error");
-    fireEvent.click(within(error).getByRole("button", { name: "Retry photos" }));
-    await waitFor(() => expect(screen.queryByTestId("leadership-media-error")).toBeNull());
 
     const form = screen.getByTestId("leadership-form");
     const inputs = within(form).getAllByRole("textbox");
@@ -302,7 +282,6 @@ describe("reordering instead of number fields (admin UX slice 1d)", () => {
   it("Leadership has no Position field and saves a move with one reorder request", async () => {
     const api = {
       listLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: LEADERS }),
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
       reorderLeadershipProfiles: vi.fn().mockResolvedValue({
         leadership_profiles: [LEADERS[1], LEADERS[0]],
       }),
@@ -348,7 +327,6 @@ describe("reordering instead of number fields (admin UX slice 1d)", () => {
       .mockImplementation(() => new Promise((resolve) => (finishReload = resolve)));
     const api = {
       listLeadershipProfiles,
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
       reorderLeadershipProfiles: vi.fn().mockRejectedValue(CONFLICT),
     } as unknown as AdminApiClient;
     render(<LeadershipView api={api} />);
@@ -382,7 +360,6 @@ describe("reordering instead of number fields (admin UX slice 1d)", () => {
           milestone(2, "Synthetic Second Stop"),
         ],
       }),
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
     } as unknown as AdminApiClient;
     const none = { all: false, branch_ids: [], pickup_store_ids: [] };
     render(
@@ -523,7 +500,6 @@ describe("list_changed on every reorderable screen keeps the message after the r
     );
     const api = {
       listHistoryMilestones,
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
       reorderHistoryMilestones: vi.fn().mockRejectedValue(CONFLICT),
     } as unknown as AdminApiClient;
     render(<HistoryMilestonesView api={api} />);
@@ -592,7 +568,6 @@ describe("a reorder reply never undoes a change made while it was out", () => {
         .fn()
         .mockResolvedValueOnce({ leadership_profiles: LEADERS })
         .mockResolvedValue({ leadership_profiles: [LEADERS[1]] }),
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
       reorderLeadershipProfiles: vi.fn(() => reply.promise),
       deleteLeadershipProfile: vi.fn().mockResolvedValue({ deleted: true, id: 1 }),
     } as unknown as AdminApiClient;
@@ -721,7 +696,6 @@ describe("a reorder reply never undoes a change made while it was out", () => {
     const move = deferred<{ history_milestones: (typeof a)[] }>();
     const api = {
       listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: [a, b] }),
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
       updateHistoryMilestone: vi.fn(() => hide.promise),
       reorderHistoryMilestones: vi.fn(() => move.promise),
     } as unknown as AdminApiClient;
@@ -761,7 +735,6 @@ describe("second review round", () => {
     const edit = deferred<{ history_milestone: typeof a }>();
     const api = {
       listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: [a, b] }),
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
       updateHistoryMilestone: vi.fn(() => edit.promise),
       reorderHistoryMilestones: vi.fn(),
     } as unknown as AdminApiClient;
@@ -781,7 +754,6 @@ describe("second review round", () => {
     const move = deferred<{ history_milestones: (typeof a)[] }>();
     const api = {
       listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: [a, b] }),
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
       updateHistoryMilestone: vi.fn(),
       reorderHistoryMilestones: vi.fn(() => move.promise),
     } as unknown as AdminApiClient;
@@ -869,7 +841,6 @@ describe("CodeRabbit round 2", () => {
         .fn()
         .mockResolvedValueOnce({ leadership_profiles: LEADERS })
         .mockResolvedValue({ leadership_profiles: [] }),
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
       reorderLeadershipProfiles: vi.fn().mockRejectedValue(CONFLICT),
     } as unknown as AdminApiClient;
     render(<LeadershipView api={api} />);
@@ -913,7 +884,6 @@ describe("CodeRabbit round 2", () => {
           history_milestones: [milestone(1, "Synthetic First"), milestone(2, "Synthetic Second")],
         })
         .mockResolvedValue({ history_milestones: [] }),
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
       reorderHistoryMilestones: vi.fn().mockRejectedValue(CONFLICT),
     } as unknown as AdminApiClient;
     render(<HistoryMilestonesView api={api} />);
@@ -934,7 +904,6 @@ describe("CodeRabbit round 2", () => {
       .mockImplementationOnce(() => retry.promise);
     const api = {
       listHistoryMilestones,
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
       reorderHistoryMilestones: vi.fn().mockRejectedValue(CONFLICT),
       updateHistoryMilestone: vi
         .fn()
@@ -1221,7 +1190,6 @@ describe("Edit buttons say whose they are", () => {
   it("Leadership and Contact desks name the person or desk", async () => {
     const api = {
       listLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: LEADERS }),
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
     } as unknown as AdminApiClient;
     render(<LeadershipView api={api} />);
     expect(await screen.findByRole("button", { name: "Edit Synthetic Ana" })).toBeTruthy();
@@ -1286,7 +1254,6 @@ describe("view-only access to desks and leadership", () => {
           },
         ],
       }),
-      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
     } as unknown as AdminApiClient;
     render(
       <LeadershipView

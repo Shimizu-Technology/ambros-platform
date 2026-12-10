@@ -316,6 +316,8 @@ export interface AdminHomepageSettings {
   hero_now_label: string;
   hero_then_media_id: number | null;
   hero_now_media_id: number | null;
+  hero_then_media?: AdminMosaicMediaRef | null;
+  hero_now_media?: AdminMosaicMediaRef | null;
   hero_mosaic_target_media_id?: number | null;
   hero_mosaic_target_media?: AdminMosaicMediaRef | null;
   hero_mosaic_tiles?: AdminHeroMosaicTile[];
@@ -333,6 +335,8 @@ export interface AdminHomepageSettings {
 }
 
 export interface AdminHomepageUpdateInput {
+  hero_then_media_id?: number | null;
+  hero_now_media_id?: number | null;
   hero_mosaic_target_media_id?: number | null;
   hero_mosaic_tiles?: AdminHeroMosaicTileInput[];
   brands_door_media_id?: number | null;
@@ -466,6 +470,8 @@ export interface AdminBranchUpdateInput {
   external_consumer_url?: string | null;
   external_consumer_label?: string | null;
   description?: string | null;
+  hero_media_id?: number | null;
+  crest_media_id?: number | null;
 }
 
 export interface AdminAnnouncement {
@@ -529,10 +535,6 @@ export interface AdminMediaAsset {
   updated_at: string;
 }
 
-export interface AdminMediaAssetsResponse {
-  media_assets: AdminMediaAsset[];
-}
-
 /** A photo as the Photos screen reads it (slice M2): the library row with its upload state. */
 export type MediaStatus = "processing" | "ready" | "refused" | "archived";
 
@@ -548,6 +550,53 @@ export interface LibraryPhoto extends AdminMediaAsset {
   shows_minors: boolean;
   cleared_for_live: boolean;
   archived_at: string | null;
+}
+
+/** Every photo spot the API knows (MediaSlots): the PhotoPicker asks for one of them. */
+export type MediaSlotKey =
+  | "homepage"
+  | "leadership"
+  | "history"
+  | "history_photo"
+  | "community"
+  | "event"
+  | "event_21"
+  | "island_hero"
+  | "island_crest"
+  | "brand"
+  | "promotion_hero"
+  | "reward_item";
+
+export interface PhotoPickerQuery {
+  slot: MediaSlotKey;
+  /** Island slots: the island the photo is for (its manager may choose). */
+  branchId?: number | null;
+  /** Brand slot: the saved brand, and the kind the form has chosen (it may differ, or be new). */
+  brandId?: number | null;
+  brandCategoryId?: number | null;
+  /** The photo the form already shows, so its thumbnail comes back even when the list leaves it out. */
+  includeId?: number | null;
+  q?: string;
+}
+
+/** One photo in a picker: eligible for the slot, or not, with its plain reasons. */
+export interface PhotoPickerOption {
+  id: number;
+  alt_text: string;
+  thumb_url: string | null;
+  url: string | null;
+  focal_point: string | null;
+  width: number | null;
+  height: number | null;
+  eligible: boolean;
+  reasons: string[];
+}
+
+export interface PhotoPickerResponse {
+  slot: MediaSlotKey;
+  label: string;
+  options: PhotoPickerOption[];
+  access: { manage_library: boolean; clear_rights: boolean };
 }
 
 /** A spot this person may upload into when they don't manage the library (island slots list islands). */
@@ -639,6 +688,7 @@ export interface MediaUploadStartInput {
   byteSize: number;
   slot?: string;
   branchId?: number;
+  brandId?: number;
   mediaAssetId?: number;
 }
 
@@ -1453,6 +1503,7 @@ export interface AdminRewardItemInput {
   official_rules_url: string | null;
   sase_amoe_instructions: string | null;
   image_path: string | null;
+  media_id?: number | null;
   image_alt: string | null;
   /** The item's updated_at when the form opened; a stale save gets 409 stale_item. */
   expected_updated_at?: string;

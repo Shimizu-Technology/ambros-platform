@@ -7,12 +7,10 @@ import { slugify, uniqueSlug } from "../lib/slug";
 import type {
   AdminLeadershipProfile,
   AdminLeadershipProfileInput,
-  AdminMediaAsset,
   AdminMeResponse,
 } from "../types/admin";
+import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
-import { optionLabel } from "../ui/optionLabel";
-import { OptionList } from "../ui/OptionList";
 
 interface LeadershipViewProps {
   api: AdminApiClient;
@@ -25,7 +23,7 @@ interface ProfileFormState {
   slug: string;
   title: string;
   generation_label: string;
-  photo_media_id: string;
+  photo_media_id: number | null;
   active: boolean;
 }
 
@@ -40,7 +38,7 @@ function emptyForm(): ProfileFormState {
     slug: "",
     title: "",
     generation_label: "",
-    photo_media_id: "",
+    photo_media_id: null,
     active: true,
   };
 }
@@ -51,7 +49,7 @@ function toForm(profile: AdminLeadershipProfile): ProfileFormState {
     slug: profile.slug,
     title: profile.title,
     generation_label: profile.generation_label ?? "",
-    photo_media_id: profile.photo_media_id === null ? "" : String(profile.photo_media_id),
+    photo_media_id: profile.photo_media_id,
     active: profile.active,
   };
 }
@@ -65,8 +63,6 @@ function toForm(profile: AdminLeadershipProfile): ProfileFormState {
 export function LeadershipView({ api, me }: LeadershipViewProps) {
   const canManage = !me?.permissions || canAny(me, "ambros.leadership", "manage");
   const [profiles, setProfiles] = useState<AdminLeadershipProfile[]>([]);
-  const [media, setMedia] = useState<AdminMediaAsset[]>([]);
-  const [mediaError, setMediaError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
@@ -82,32 +78,14 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
-    const result = await replies.loadLatest("*", () =>
-      Promise.allSettled([
-        api.listLeadershipProfiles(),
-        api.listMediaAssets({ eligibleFor: "open_page" }),
-      ]),
-    );
+    const result = await replies.loadLatest("*", () => api.listLeadershipProfiles());
     // A newer load owns the list (and its loading state).
     if (result === null) return;
-    if (!result.ok) {
-      setLoadError("Unable to load leadership.");
-      setLoading(false);
-      return;
-    }
-    const [profilesResult, mediaResult] = result.value;
-    if (profilesResult.status === "fulfilled") {
-      setProfiles(profilesResult.value.leadership_profiles);
+    if (result.ok) {
+      setProfiles(result.value.leadership_profiles);
     } else {
-      const err = profilesResult.reason;
+      const err = result.error;
       setLoadError(err instanceof AdminApiError ? err.message : "Unable to load leadership.");
-    }
-    if (mediaResult.status === "fulfilled") {
-      setMedia(mediaResult.value.media_assets);
-      setMediaError(null);
-    } else {
-      const err = mediaResult.reason;
-      setMediaError(err instanceof AdminApiError ? err.message : "The photo library did not load.");
     }
     setLoading(false);
   }, [api, replies]);
@@ -129,17 +107,6 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
     [api, replies],
   );
 
-  // Retry only the photo library, keeping any open draft.
-  const reloadMedia = async () => {
-    try {
-      const res = await api.listMediaAssets({ eligibleFor: "open_page" });
-      setMedia(res.media_assets);
-      setMediaError(null);
-    } catch (err) {
-      setMediaError(err instanceof AdminApiError ? err.message : "The photo library did not load.");
-    }
-  };
-
   // New leaders go to the end of the row (the API places them); staff reorder with the arrows.
   const openCreate = () => {
     setForm(emptyForm());
@@ -151,7 +118,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
-    const photoId = form.photo_media_id ? Number.parseInt(form.photo_media_id, 10) : null;
+    const photoId = form.photo_media_id;
     const payload: AdminLeadershipProfileInput = {
       name: form.name.trim(),
       slug: (form.slug.trim() || uniqueSlug(slugify(form.name), profiles)).toLowerCase(),
@@ -194,8 +161,6 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
 
   const editing = typeof editingId === "number" ? profiles.find((p) => p.id === editingId) : null;
   const attachedPhoto = editing?.photo ?? null;
-  const photoMissingFromList =
-    attachedPhoto && !media.some((asset) => asset.id === attachedPhoto.id) ? attachedPhoto : null;
 
   const formEl = (
     <form
@@ -244,37 +209,18 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             className={INPUT}
           />
         </label>
-        <label className="space-y-1.5 text-sm sm:col-span-2">
-          <span className="font-semibold text-neutral-800">Portrait (open-safe photos only)</span>
-          <select
-            aria-label="Portrait"
+        <div className="sm:col-span-2">
+          <PhotoPicker
+            api={api}
+            slot="leadership"
+            label="Portrait"
+            help="Only photos that are safe for open pages: no alcohol or tobacco, nobody under 21."
+            noneText="No photo (name and title only)"
             value={form.photo_media_id}
-            onChange={(e) => setForm((p) => ({ ...p, photo_media_id: e.target.value }))}
-            className={INPUT}
-          >
-            <option value="">No photo (name and title only)</option>
-            {photoMissingFromList ? (
-              <option value={String(photoMissingFromList.id)}>
-                {optionLabel(photoMissingFromList.alt_text, 30)} (currently attached
-                {photoMissingFromList.open_page_safe ? "" : ", hidden: no longer open-safe"})
-              </option>
-            ) : null}
-            <OptionList
-              items={media}
-              getId={(asset) => asset.id}
-              getText={(asset) => asset.alt_text}
-            />
-          </select>
-        </label>
-        {mediaError ? (
-          <p
-            className="flex flex-wrap items-center gap-2 text-xs text-amber-800 sm:col-span-2"
-            data-testid="leadership-media-error"
-          >
-            <span>Could not load the photo library ({mediaError}). Your draft is kept.</span>
-            <Button onClick={() => void reloadMedia()}>Retry photos</Button>
-          </p>
-        ) : null}
+            onChange={(id) => setForm((p) => ({ ...p, photo_media_id: id }))}
+            testId="leadership-portrait"
+          />
+        </div>
         {attachedPhoto && !attachedPhoto.open_page_safe ? (
           <p
             className="text-xs text-amber-800 sm:col-span-2"
