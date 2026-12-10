@@ -124,6 +124,36 @@ async function phoneProblems(page: Page) {
         const text = option.textContent ?? "";
         if (text.length > 80) problems.push(`option ${text.length} chars: ${text.slice(0, 40)}`);
       }
+      // No control is cut off by a box that hides its overflow (a list's overflow-hidden, say):
+      // the page-width check can't see those, because nothing sticks out of the page. A box that
+      // scrolls is fine (the control can be scrolled to), and a fully collapsed panel isn't
+      // measured (it doesn't overlap the control vertically).
+      for (const el of Array.from(
+        document.querySelectorAll<HTMLElement>(
+          "main button, main a[href], main input, main select, main textarea, main [role='tab'], [role='dialog'] button",
+        ),
+      )) {
+        const box = el.getBoundingClientRect();
+        if (box.width <= 1 || box.height <= 1) continue;
+        for (
+          let node = el.parentElement;
+          node && node !== document.body;
+          node = node.parentElement
+        ) {
+          const style = getComputedStyle(node);
+          const overflow = `${style.overflowX} ${style.overflowY}`;
+          if (/auto|scroll/.test(overflow)) break;
+          if (!/hidden|clip/.test(overflow)) continue;
+          const clip = node.getBoundingClientRect();
+          const overlapsVertically = box.bottom > clip.top && box.top < clip.bottom;
+          if (overlapsVertically && (box.right > clip.right + 1 || box.left < clip.left - 1)) {
+            problems.push(
+              `clipped: ${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 30)}" ${Math.round(box.left)}..${Math.round(box.right)} in ${Math.round(clip.left)}..${Math.round(clip.right)}`,
+            );
+            break;
+          }
+        }
+      }
       // Header buttons are 44px.
       for (const button of Array.from(
         document.querySelectorAll<HTMLElement>('[data-testid="page-header"] button'),

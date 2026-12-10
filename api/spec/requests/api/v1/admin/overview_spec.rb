@@ -148,6 +148,14 @@ RSpec.describe "Admin overview counts", type: :request do
       end
     end
 
+    it "counts photos to clear only for people who can also open the media library" do
+      rights_only = custom_role!("Spec rights only", "media.rights" => "manage")
+      expect(overview_as(staff_with_roles!(rights_only))["counts"]).to eq({})
+
+      rights_and_library = custom_role!("Spec rights and library", "media.rights" => "manage", "media.assets" => "view")
+      expect(overview_as(staff_with_roles!(rights_and_library))["counts"]).to eq("photos_to_clear" => 2)
+    end
+
     it "returns no counts to someone whose role covers none of these lists" do
       role = custom_role!("Spec brands only", "ambros.brands" => "manage")
       expect(overview_as(staff_with_roles!(role))["counts"]).to eq({})

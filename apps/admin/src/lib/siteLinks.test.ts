@@ -74,43 +74,33 @@ describe("screen pages (each matches a public route)", () => {
   });
 });
 
-describe("record pages", () => {
+describe("record pages (the API says whether the public sees the record)", () => {
   const href = (page: Parameters<typeof siteHref>[0]) => siteHref(page, BASES);
 
-  it("links a shown brand to its own page, and a hidden one to nothing", () => {
-    expect(href(recordPages.brand({ slug: "island-water", active: true }))).toBe(
+  it("links a brand the public sees to its page, and nothing otherwise", () => {
+    expect(href(recordPages.brand({ slug: "island-water", publicly_visible: true }))).toBe(
       "https://ambros.example.test/brands/island-water",
     );
-    expect(recordPages.brand({ slug: "island-water", active: false })).toBeNull();
+    // Hidden brand, hidden category, or a sample in production: the API says false.
+    expect(recordPages.brand({ slug: "island-water", publicly_visible: false })).toBeNull();
+    // An older API response without the flag never produces a link.
+    expect(recordPages.brand({ slug: "island-water" })).toBeNull();
   });
 
-  it("links an upcoming Ambros event to its page, and a Current-only one to Current's Events tab", () => {
-    const now = new Date("2026-12-10T00:00:00Z");
-    const event = {
-      slug: "harvest-fest",
-      active: true,
-      site_scope: "both",
-      starts_at: "2026-12-20T00:00:00Z",
-      ends_at: null,
-    };
-    expect(href(recordPages.event(event, now))).toBe(
+  it("links an event to Ambros's page when Ambros shows it, else to Current's Events list", () => {
+    const slug = "harvest-fest";
+    expect(href(recordPages.event({ slug, public_on: { ambros: true, current: true } }))).toBe(
       "https://ambros.example.test/events/harvest-fest",
     );
-    expect(href(recordPages.event({ ...event, site_scope: "ambros" }, now))).toBe(
+    // An ongoing multi-day event: Ambros still shows it, Current's list has dropped it.
+    expect(href(recordPages.event({ slug, public_on: { ambros: true, current: false } }))).toBe(
       "https://ambros.example.test/events/harvest-fest",
     );
-    expect(href(recordPages.event({ ...event, site_scope: "current" }, now))).toBe(
+    expect(href(recordPages.event({ slug, public_on: { ambros: false, current: true } }))).toBe(
       "https://current.example.test/events",
     );
-    expect(recordPages.event({ ...event, active: false }, now)).toBeNull();
-    // Past events leave the website; a multi-day event stays until it ends.
-    expect(recordPages.event({ ...event, starts_at: "2026-12-01T00:00:00Z" }, now)).toBeNull();
-    expect(
-      recordPages.event(
-        { ...event, starts_at: "2026-12-01T00:00:00Z", ends_at: "2026-12-11T00:00:00Z" },
-        now,
-      ),
-    ).not.toBeNull();
+    expect(recordPages.event({ slug, public_on: { ambros: false, current: false } })).toBeNull();
+    expect(recordPages.event({ slug })).toBeNull();
   });
 
   it("links a shown community program to the Community page", () => {
@@ -120,12 +110,12 @@ describe("record pages", () => {
     expect(recordPages.communityProgram({ active: false })).toBeNull();
   });
 
-  it("links only open jobs, to their apply page", () => {
-    expect(href(recordPages.job({ slug: "warehouse-associate", status: "open" }))).toBe(
+  it("links a job only while it's open on the website, to its apply page", () => {
+    expect(href(recordPages.job({ slug: "warehouse-associate", publicly_visible: true }))).toBe(
       "https://ambros.example.test/careers/warehouse-associate/apply",
     );
-    expect(recordPages.job({ slug: "warehouse-associate", status: "draft" })).toBeNull();
-    expect(recordPages.job({ slug: "warehouse-associate", status: "closed" })).toBeNull();
+    // Draft, closed, or past its closing date: the API says false.
+    expect(recordPages.job({ slug: "warehouse-associate", publicly_visible: false })).toBeNull();
   });
 
   it("links an island to its hub page", () => {
@@ -135,31 +125,27 @@ describe("record pages", () => {
     expect(recordPages.island({ slug: "saipan", active: false })).toBeNull();
   });
 
-  it("links a live announcement to its island's page, or the homepage when it's for every island", () => {
-    expect(href(recordPages.announcement({ status: "live", branch_slug: "guam" }))).toBe(
+  it("links a shown announcement to its island's page, or the homepage when it's for every island", () => {
+    expect(href(recordPages.announcement({ branch_slug: "guam", publicly_visible: true }))).toBe(
       "https://ambros.example.test/oceania/guam",
     );
-    expect(href(recordPages.announcement({ status: "live", branch_slug: null }))).toBe(
+    expect(href(recordPages.announcement({ branch_slug: null, publicly_visible: true }))).toBe(
       "https://ambros.example.test/",
     );
-    for (const status of ["scheduled", "expired", "inactive"]) {
-      expect(recordPages.announcement({ status, branch_slug: "guam" })).toBeNull();
-    }
+    // Not live, or its island is hidden: the API says false.
+    expect(recordPages.announcement({ branch_slug: "guam", publicly_visible: false })).toBeNull();
   });
 
-  it("links a running or upcoming promotion to its Current Guam drop page", () => {
-    expect(href(recordPages.promotion({ slug: "holiday-drop", status: "live" }))).toBe(
+  it("links a running promotion to its Current Guam page", () => {
+    expect(href(recordPages.promotion({ slug: "holiday-drop", publicly_visible: true }))).toBe(
       "https://current.example.test/promos/holiday-drop",
     );
-    expect(href(recordPages.promotion({ slug: "holiday-drop", status: "scheduled" }))).toBe(
-      "https://current.example.test/promos/holiday-drop",
-    );
-    expect(recordPages.promotion({ slug: "holiday-drop", status: "ended" })).toBeNull();
-    expect(recordPages.promotion({ slug: "holiday-drop", status: "inactive" })).toBeNull();
+    // Scheduled, ended or hidden: the API says false.
+    expect(recordPages.promotion({ slug: "holiday-drop", publicly_visible: false })).toBeNull();
   });
 
   it("escapes a slug so it can't change the path", () => {
-    expect(href(recordPages.brand({ slug: "a/b?c", active: true }))).toBe(
+    expect(href(recordPages.brand({ slug: "a/b?c", publicly_visible: true }))).toBe(
       "https://ambros.example.test/brands/a%2Fb%3Fc",
     );
   });

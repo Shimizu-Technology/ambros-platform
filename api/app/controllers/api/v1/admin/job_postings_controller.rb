@@ -10,6 +10,9 @@ module Api
           branches = scoped_branch_refs.ordered
           templates = available_template_refs.ordered
 
+          postings = postings.to_a
+          @public_posting_ids = PublicVisibility.job_posting_ids(postings.map(&:id))
+
           render json: {
             job_postings: postings.map { |posting| serialize_posting(posting) },
             branches: branches.map { |b| serialize_branch_ref(b) },
@@ -265,9 +268,17 @@ module Api
           }
         end
 
+        # "See it on the website" (PublicVisibility): one query for the whole list on index, or one
+        # for the single record a create or update returns.
+        def publicly_visible_posting?(record)
+          ids = @public_posting_ids || PublicVisibility.job_posting_ids([ record.id ])
+          ids.include?(record.id)
+        end
+
         def serialize_posting(posting)
           {
             id: posting.id,
+            publicly_visible: publicly_visible_posting?(posting),
             branch_id: posting.branch_id,
             branch_slug: posting.branch.slug,
             branch_name: posting.branch.name,

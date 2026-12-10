@@ -132,6 +132,26 @@ const ANNOUNCEMENTS: AdminAnnouncement[] = [
     ends_at: "2026-12-20T00:00:00Z",
     active: true,
     status: "live",
+    publicly_visible: true,
+    created_at: T,
+    updated_at: T,
+  },
+  // One island's notice, so its row links to that island's page.
+  {
+    id: 51,
+    title: "Guam warehouse inventory count closes the loading dock early on Thursday",
+    body: "Synthetic body: deliveries resume Friday morning.",
+    cta_label: null,
+    cta_url: null,
+    branch_id: 1,
+    branch_slug: "guam",
+    branch_name: "Guam Branch",
+    timezone: "Pacific/Guam",
+    starts_at: T,
+    ends_at: "2099-12-20T00:00:00Z",
+    active: true,
+    status: "live",
+    publicly_visible: true,
     created_at: T,
     updated_at: T,
   },
@@ -165,6 +185,7 @@ const INQUIRY: AdminInquiry = {
 };
 
 const BRAND: AdminBrand = {
+  publicly_visible: true,
   id: 1,
   brand_category_id: 4,
   category_slug: "non-alcoholic",
@@ -232,6 +253,7 @@ const DESK: AdminContactDesk = {
 };
 
 const POSTING: AdminJobPosting = {
+  publicly_visible: true,
   id: 1,
   branch_id: 1,
   branch_slug: "guam",
@@ -297,6 +319,7 @@ const PROMO_BRAND = {
 };
 
 const PROMOTION: AdminPromotion = {
+  publicly_visible: true,
   id: 1,
   slug: "synthetic-holiday-twelve-pack-drop",
   title: "Synthetic holiday twelve-pack drop for every island store this season",
@@ -384,6 +407,7 @@ const REWARD_ITEM: AdminRewardItem = {
 /** Read endpoints for every screen beyond Staff, Roles, Legal pages, Leadership and Activity log. */
 // An upcoming event on both sites, so its row links to its Ambros event page.
 const EVENT: AdminCuratedEvent = {
+  public_on: { ambros: true, current: true },
   id: 1,
   slug: "synthetic-harvest-festival",
   title: "Synthetic harvest festival at the village park",
@@ -481,6 +505,19 @@ export function screenReaders(): Partial<AdminApiClient> {
           media_id: null,
           sort_order: 10,
           active: true,
+          created_at: T,
+          updated_at: T,
+        },
+        // A hidden program: no website link, so its row has only the staff buttons.
+        {
+          id: 2,
+          slug: "synthetic-reef-cleanup",
+          title: "Synthetic reef cleanup with volunteers from every island branch",
+          metric_highlight: null,
+          body: "Synthetic body.",
+          media_id: null,
+          sort_order: 20,
+          active: false,
           created_at: T,
           updated_at: T,
         },

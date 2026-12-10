@@ -5,7 +5,8 @@ module Api
         before_action :require_announcement_access!
 
         def index
-          announcements = scoped_announcements.includes(:branch).order(starts_at: :desc, id: :desc)
+          announcements = scoped_announcements.includes(:branch).order(starts_at: :desc, id: :desc).to_a
+          @public_announcement_ids = PublicVisibility.announcement_ids(announcements.map(&:id))
           branches = scoped_branch_refs.ordered
 
           render json: {
@@ -232,9 +233,17 @@ module Api
           )
         end
 
+        # "See it on the website" (PublicVisibility): one query for the whole list on index, or one
+        # for the single record a create or update returns.
+        def publicly_visible_announcement?(record)
+          ids = @public_announcement_ids || PublicVisibility.announcement_ids([ record.id ])
+          ids.include?(record.id)
+        end
+
         def serialize_admin_announcement(announcement)
           {
             id: announcement.id,
+            publicly_visible: publicly_visible_announcement?(announcement),
             title: announcement.title,
             body: announcement.body,
             cta_label: announcement.cta_label,

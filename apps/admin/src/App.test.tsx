@@ -1415,11 +1415,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
           responsible_drinking_notice: "21+ · Enjoy responsibly, always.",
         }),
       );
-      expect(
-        screen.getByText(
-          /^Legal pages saved\. Your changes show on the website within about 2 minutes/,
-        ),
-      ).toBeTruthy();
+      expect(screen.getByText("Legal pages saved. They're on the website now.")).toBeTruthy();
     });
     const legalPayload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
     expect(legalPayload).not.toHaveProperty("hero_headline");

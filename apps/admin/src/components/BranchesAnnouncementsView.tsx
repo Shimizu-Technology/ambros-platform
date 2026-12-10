@@ -1017,7 +1017,8 @@ function BranchesAnnouncementsViewBody({
                     </p>
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {/* min-w-0, not shrink-0: narrow screens wrap the buttons instead of cutting them off. */}
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <OpenOnSite page={recordPages.announcement(item)} name={item.title} />
                     {(item.branch_id === null
                       ? canManageGlobal

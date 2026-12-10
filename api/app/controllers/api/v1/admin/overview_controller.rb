@@ -11,7 +11,8 @@ module Api
       #   new_inquiries              inquiries (view), their islands
       #   new_applications           careers.applications (view), their islands
       #   pickups_today              pickup.fulfill (manage), pending pickups due today (Guam) at their stores
-      #   photos_to_clear            media.rights (manage), finished photos not yet cleared for the live site
+      #   photos_to_clear            media.rights (manage) and media.assets (view), finished photos not yet
+      #                              cleared for the live site
       #   announcements_ending_soon  ambros.announcements (view), live ones ending within ENDING_SOON_DAYS
       #   low_stock_items            current.rewards_catalog (view), shown prize items with LOW_STOCK_AT or fewer left
       #
@@ -41,12 +42,18 @@ module Api
             out[:new_applications] = in_branches(JobApplication.where(status: "new"), "careers.applications").count
           end
           out[:pickups_today] = pickups_today.count if current_ability.can_any?("pickup.fulfill", :manage)
-          out[:photos_to_clear] = photos_to_clear.count if current_ability.can?("media.rights", :manage)
+          out[:photos_to_clear] = photos_to_clear.count if can_clear_photos?
           if current_ability.can_any?("ambros.announcements", :view)
             out[:announcements_ending_soon] = in_branches(announcements_ending_soon, "ambros.announcements").count
           end
           out[:low_stock_items] = low_stock_items.count if current_ability.can_any?("current.rewards_catalog", :view)
           out
+        end
+
+        # Clearing happens in the media library, which needs media.assets (view); a custom role with
+        # media.rights alone couldn't open the list the number points to.
+        def can_clear_photos?
+          current_ability.can?("media.rights", :manage) && current_ability.can?("media.assets", :view)
         end
 
         # The same island filter the matching list screen applies (nil branch ids = every island).

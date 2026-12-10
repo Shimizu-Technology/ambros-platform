@@ -49,7 +49,7 @@ export function siteHref(page: SitePage | null, bases: SiteBaseUrls = readSiteBa
 }
 
 /**
- * After a homepage or legal-pages save. The Ambros site is prerendered: a save queues a Netlify
+ * After a homepage save. The Ambros homepage is prerendered: a save queues a Netlify
  * rebuild 60 seconds later (NetlifyRebuildHookService debounce), and the build itself takes about
  * a minute, so the page as first loaded catches up in about 2 minutes.
  */
@@ -78,57 +78,48 @@ export const SECTION_PAGES: Partial<Record<AdminSectionId, SitePage>> = {
 };
 
 /**
- * One record's own public page. Each returns null when the public can't see the record (hidden,
- * draft, ended), so staff are never sent to a "not found" page.
+ * One record's own public page, or null when the public site wouldn't show it, so staff never
+ * land on a "not found" page. Whether it's shown comes from the API (`publicly_visible`,
+ * `public_on`), computed with the same scopes the public controllers use (PublicVisibility):
+ * hidden, draft, closed or past-deadline, ended, not started, a hidden brand category or island,
+ * and sample records in production. A record without the flag gets no link.
  */
 export const recordPages = {
-  brand: (b: { slug: string; active: boolean }): SitePage | null =>
-    b.active && b.slug ? { site: "ambros", path: `/brands/${seg(b.slug)}` } : null,
+  brand: (b: { slug: string; publicly_visible?: boolean }): SitePage | null =>
+    b.publicly_visible && b.slug ? { site: "ambros", path: `/brands/${seg(b.slug)}` } : null,
 
-  /**
-   * Upcoming events only (past ones leave the website). Ambros events have their own page;
-   * Current-only events are listed on Current's Events tab.
-   */
-  event: (
-    e: {
-      slug: string;
-      active: boolean;
-      site_scope: string;
-      starts_at: string;
-      ends_at: string | null;
-    },
-    now: Date = new Date(),
-  ): SitePage | null => {
-    if (!e.active || !e.slug) return null;
-    const last = Date.parse(e.ends_at ?? e.starts_at);
-    if (Number.isFinite(last) && last < now.getTime()) return null;
-    if (e.site_scope === "current") return { site: "current", path: "/events" };
-    return { site: "ambros", path: `/events/${seg(e.slug)}` };
+  /** Ambros's own event page when Ambros shows it; otherwise Current's Events list. */
+  event: (e: {
+    slug: string;
+    public_on?: { ambros: boolean; current: boolean };
+  }): SitePage | null => {
+    if (!e.slug || !e.public_on) return null;
+    if (e.public_on.ambros) return { site: "ambros", path: `/events/${seg(e.slug)}` };
+    if (e.public_on.current) return { site: "current", path: "/events" };
+    return null;
   },
 
   communityProgram: (c: { active: boolean }): SitePage | null =>
     c.active ? { site: "ambros", path: "/community" } : null,
 
-  /** Only open jobs are on the website; drafts and closed jobs aren't. */
-  job: (j: { slug: string; status: string }): SitePage | null =>
-    j.status === "open" && j.slug
-      ? { site: "ambros", path: `/careers/${seg(j.slug)}/apply` }
-      : null,
+  job: (j: { slug: string; publicly_visible?: boolean }): SitePage | null =>
+    j.publicly_visible && j.slug ? { site: "ambros", path: `/careers/${seg(j.slug)}/apply` } : null,
 
   island: (b: { slug: string; active: boolean }): SitePage | null =>
     b.active && b.slug ? { site: "ambros", path: `/oceania/${seg(b.slug)}` } : null,
 
-  /** A live notice: on its island's page, or on every page (the homepage) when it's for all. */
-  announcement: (a: { status: string; branch_slug: string | null }): SitePage | null => {
-    if (a.status !== "live") return null;
+  /** A shown notice: on its island's page, or on every page (the homepage) when it's for all. */
+  announcement: (a: {
+    branch_slug: string | null;
+    publicly_visible?: boolean;
+  }): SitePage | null => {
+    if (!a.publicly_visible) return null;
     return a.branch_slug
       ? { site: "ambros", path: `/oceania/${seg(a.branch_slug)}` }
       : { site: "ambros", path: "/" };
   },
 
-  /** Current Guam shows running and upcoming promotions at /promos/:slug. */
-  promotion: (p: { slug: string; status: string }): SitePage | null =>
-    (p.status === "live" || p.status === "scheduled") && p.slug
-      ? { site: "current", path: `/promos/${seg(p.slug)}` }
-      : null,
+  /** Only a running promotion opens at /promos/:slug (Current's PromoLanding). */
+  promotion: (p: { slug: string; publicly_visible?: boolean }): SitePage | null =>
+    p.publicly_visible && p.slug ? { site: "current", path: `/promos/${seg(p.slug)}` } : null,
 };
