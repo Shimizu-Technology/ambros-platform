@@ -359,3 +359,147 @@ describe("errorCodeFor", () => {
     });
   });
 });
+
+describe("member calls are bound to their session (p2.06)", () => {
+  it("refreshes once on a 401 and retries within the same session", async () => {
+    tokenStore.set("access-a", "refresh-a");
+    const calls: string[] = [];
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push(
+        `${url.replace(BASE, "")} ${(init.headers as Record<string, string>).Authorization ?? ""}`,
+      );
+      if (url.endsWith("/token/refresh")) {
+        return new Response(
+          JSON.stringify({ session: { access_token: "access-a2", refresh_token: "refresh-a2" } }),
+          { status: 200 },
+        );
+      }
+      if (calls.filter((c) => c.startsWith("/api/v1/rewards/redemptions")).length === 1) {
+        return new Response(JSON.stringify({ code: "invalid_consumer_token" }), { status: 401 });
+      }
+      return new Response(
+        JSON.stringify({ redemption: { confirmation_code: "CG-AAA234" }, points_balance: 5 }),
+        { status: 201 },
+      );
+    });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    const res = await api.redeem({ itemId: "hat", entries: 1 });
+    expect(res.points_balance).toBe(5);
+    expect(calls).toEqual([
+      "/api/v1/rewards/redemptions Bearer access-a",
+      "/api/v1/rewards/token/refresh ",
+      "/api/v1/rewards/redemptions Bearer access-a2",
+    ]);
+  });
+
+  it("never retries one member's redemption with the next member's token", async () => {
+    tokenStore.set("access-a", "refresh-a");
+    const sent: string[] = [];
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      sent.push(
+        `${url.replace(BASE, "")} ${(init.headers as Record<string, string>).Authorization ?? ""}`,
+      );
+      if (url.endsWith("/redemptions")) {
+        // Member B signs in while A's request is out; A's answer is a late 401.
+        tokenStore.set("access-b", "refresh-b");
+        return new Response(JSON.stringify({ code: "invalid_consumer_token" }), { status: 401 });
+      }
+      return new Response(
+        JSON.stringify({ session: { access_token: "access-b2", refresh_token: "refresh-b2" } }),
+        { status: 200 },
+      );
+    });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    await expect(api.redeem({ itemId: "hat", entries: 1 })).rejects.toMatchObject({
+      code: "session_changed",
+      status: 0,
+    });
+    expect(sent).toEqual(["/api/v1/rewards/redemptions Bearer access-a"]);
+    expect(tokenStore.access).toBe("access-b");
+  });
+});
+
+describe("member calls when a session ends or changes (p2.06 round 2)", () => {
+  it("reports an expired session (401) when the refresh is refused, not a session change", async () => {
+    tokenStore.set("access-a", "refresh-a");
+    const fetchImpl = vi.fn(async (url: string) =>
+      url.endsWith("/token/refresh")
+        ? new Response(JSON.stringify({ code: "invalid_refresh_token" }), { status: 401 })
+        : new Response(JSON.stringify({ code: "invalid_consumer_token" }), { status: 401 }),
+    );
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    await expect(api.redeem({ itemId: "hat", entries: 1 })).rejects.toMatchObject({
+      code: "invalid_consumer_token",
+      status: 401,
+    });
+    expect(tokenStore.access).toBeNull();
+  });
+
+  it("turns a late 401 on the retry into session_changed once another member signed in", async () => {
+    tokenStore.set("access-a", "refresh-a");
+    let posts = 0;
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.endsWith("/token/refresh")) {
+        return new Response(
+          JSON.stringify({ session: { access_token: "access-a2", refresh_token: "refresh-a2" } }),
+          { status: 200 },
+        );
+      }
+      posts += 1;
+      // The retry is in flight when member B signs in; its answer is a 401 for A's revoked session.
+      if (posts === 2) tokenStore.set("access-b", "refresh-b");
+      return new Response(JSON.stringify({ code: "invalid_consumer_token" }), { status: 401 });
+    });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    await expect(api.cancelRedemption("CG-AAA234")).rejects.toMatchObject({
+      code: "session_changed",
+      status: 0,
+    });
+    expect(tokenStore.access).toBe("access-b");
+  });
+
+  it("sends the confirmed kind, total and intent key", async () => {
+    tokenStore.set("access-a", "refresh-a");
+    const fetchImpl = reply(201, {
+      redemption: { confirmation_code: "CG-AAA234" },
+      points_balance: 5,
+    });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    await api.redeem({
+      itemId: "hat",
+      kind: "pickup",
+      expectedPoints: 80,
+      requestKey: "test-request-key",
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      reward_item_id: "hat",
+      kind: "pickup",
+      expected_points: 80,
+      request_key: "test-request-key",
+    });
+  });
+});
+
+describe("the balance read renews an expired token (p2.06 round 3)", () => {
+  it("refreshes once on a 401 from /me and returns the balance", async () => {
+    tokenStore.set("access-old", "refresh-a");
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/token/refresh")) {
+        return new Response(
+          JSON.stringify({ session: { access_token: "access-new", refresh_token: "refresh-b" } }),
+          { status: 200 },
+        );
+      }
+      const auth = (init.headers as Record<string, string>).Authorization;
+      return auth === "Bearer access-new"
+        ? new Response(
+            JSON.stringify({ consumer: { public_reference: "CGR-X" }, points_balance: 120 }),
+            { status: 200 },
+          )
+        : new Response(JSON.stringify({ code: "invalid_consumer_token" }), { status: 401 });
+    });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    expect((await api.me()).points_balance).toBe(120);
+  });
+});

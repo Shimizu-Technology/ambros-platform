@@ -18,6 +18,7 @@ export type AdminSectionId =
   | "applications"
   | "promotions"
   | "rewards_qr"
+  | "rewards_shop"
   | "rewards_pickup";
 
 /** A permission key from the API's code catalog, e.g. "ambros.brands" or "inquiries". */
@@ -1226,4 +1227,117 @@ export interface AdminPromotionInput {
   is_raffle_demo: boolean;
   active: boolean;
   brand_ids: number[];
+}
+
+/** p2.06 Rewards shop (current.rewards_catalog). */
+export interface AdminRewardItem {
+  id: number;
+  slug: string;
+  title: string;
+  short_name: string;
+  description: string | null;
+  kind: "merch" | "raffle";
+  category: "hats" | "shirts" | "outdoor" | "holiday" | "raffle";
+  also_in: string[];
+  brand_id: number | null;
+  brand: { id: number; name: string; slug: string } | null;
+  points_cost: number;
+  sizes: string[];
+  stock_qty: number;
+  out_of_stock: boolean;
+  per_member_limit: number | null;
+  draw_at: string | null;
+  official_rules_url: string | null;
+  sase_amoe_instructions: string | null;
+  entries_open: boolean | null;
+  is_new: boolean;
+  on_ladder: boolean;
+  image_path: string | null;
+  image_alt: string | null;
+  media_id: number | null;
+  position: number;
+  active: boolean;
+  is_sample: boolean;
+  raffle_notice: string | null;
+  updated_at: string;
+}
+
+export interface AdminRewardItemInput {
+  slug: string;
+  title: string;
+  short_name: string;
+  description: string | null;
+  kind: "merch" | "raffle";
+  category: string;
+  brand_id: number | null;
+  points_cost: number;
+  stock_qty: number;
+  per_member_limit: number | null;
+  sizes: string[];
+  draw_at: string | null;
+  official_rules_url: string | null;
+  sase_amoe_instructions: string | null;
+  image_path: string | null;
+  image_alt: string | null;
+  /** The item's updated_at when the form opened; a stale save gets 409 stale_item. */
+  expected_updated_at?: string;
+  is_new: boolean;
+  on_ladder: boolean;
+  active: boolean;
+}
+
+export interface AdminRewardItemsResponse {
+  reward_items: AdminRewardItem[];
+  eligible_brands: { id: number; name: string; slug: string }[];
+  categories: { id: string; label: string }[];
+  raffle_notice: string;
+  can_manage: boolean;
+}
+
+export interface AdminPickupStore {
+  id: number;
+  slug: string;
+  name: string;
+  village: string;
+  address: string | null;
+  hours_text: string | null;
+  pickup_weekdays: number[];
+  sort_order: number;
+  active: boolean;
+}
+
+export type AdminPickupStoreInput = Pick<
+  AdminPickupStore,
+  "slug" | "name" | "village" | "address" | "hours_text" | "pickup_weekdays" | "active"
+>;
+
+export interface AdminPickupStoresResponse {
+  pickup_stores: AdminPickupStore[];
+  can_manage: boolean;
+}
+
+/** current.redemptions oversight: a masked member reference only, never phone or email. */
+export interface AdminRewardRedemption {
+  id: number;
+  confirmation_code: string;
+  kind: "pickup" | "raffle_entry";
+  status: "pending_pickup" | "fulfilled" | "cancelled" | "expired" | "entered";
+  member_reference: string;
+  item: { id: number; slug: string; title: string };
+  selected_size: string | null;
+  entries: number;
+  points_spent: number;
+  pickup_store: { id: number; name: string } | null;
+  pickup_date: string | null;
+  pickup_window_label: string | null;
+  expires_at: string | null;
+  cancelled_at: string | null;
+  cancel_source: string | null;
+  expired_at: string | null;
+  created_at: string;
+}
+
+export interface AdminRewardRedemptionsResponse {
+  reward_redemptions: AdminRewardRedemption[];
+  can_manage: boolean;
 }

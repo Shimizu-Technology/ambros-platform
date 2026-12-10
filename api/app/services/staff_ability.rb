@@ -179,6 +179,8 @@ class StaffAbility
     [ "applications", ->(a) { a.can_any?("careers.applications", :view) } ],
     [ "promotions", ->(a) { a.can_any?("current.promotions", :view) } ],
     [ "rewards_qr", ->(a) { a.can_any?("current.qr_batches", :view) } ],
+    # Current Guam Rewards shop (p2.06): catalog and pickup stores, plus redemption oversight.
+    [ "rewards_shop", ->(a) { %w[current.rewards_catalog current.redemptions].any? { |k| a.can_any?(k, :view) } } ],
     [ "rewards_pickup", ->(a) { a.can_any?("pickup.fulfill", :manage) } ]
   ].freeze
 

@@ -1,0 +1,78 @@
+require "securerandom"
+
+# One Rewards shop redemption (spec §3 reward_redemptions): a merch pickup at a store, or raffle
+# entries. Every state change runs through a service under the member's lock:
+#   RewardRedemptionCreator  spends points, takes one from stock_qty (pickups);
+#   RewardRedemptionRefund   cancel (member or staff) and the 7-day auto-expiry: one refund ledger
+#                            entry and stock_qty + 1, only while status = 'pending_pickup'.
+# A pickup is held until expires_at = the end of its pickup window + 7 days (CHECK in the DB).
+# Never stores ID numbers or ID images.
+class RewardRedemption < ApplicationRecord
+  KINDS = %w[pickup raffle_entry].freeze
+  STATUSES = %w[pending_pickup fulfilled cancelled expired entered].freeze
+  HOLD_AFTER_WINDOW = 7.days
+  GUAM_TIMEZONE = "Pacific/Guam".freeze
+  # Pickup windows in Pacific/Guam: id => [start hour, end hour, label].
+  PICKUP_WINDOWS = {
+    "am" => [ 10, 12, "10 AM – 12 PM" ],
+    "mid" => [ 13, 15, "1 – 3 PM" ],
+    "pm" => [ 16, 18, "4 – 6 PM" ]
+  }.freeze
+  # Bookable days: from tomorrow (Guam) up to this many days ahead.
+  BOOKING_HORIZON_DAYS = 21
+  CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".chars.freeze
+  MAX_RAFFLE_ENTRIES = 10
+
+  belongs_to :consumer_account
+  belongs_to :reward_item
+  belongs_to :pickup_store, optional: true
+  belongs_to :id_checked_by_staff_user, class_name: "StaffUser", optional: true
+  belongs_to :cancelled_by_staff_user, class_name: "StaffUser", optional: true
+  belongs_to :refunded_ledger_entry, class_name: "RewardLedgerEntry", optional: true
+  has_many :reward_ledger_entries, dependent: :restrict_with_exception
+
+  validates :confirmation_code, presence: true, uniqueness: true
+  validates :kind, inclusion: { in: KINDS }
+  validates :status, inclusion: { in: STATUSES }
+  validates :points_spent, numericality: { only_integer: true, greater_than: 0 }
+  validates :entries, numericality: { only_integer: true, in: 1..MAX_RAFFLE_ENTRIES }
+  validates :pickup_window, inclusion: { in: PICKUP_WINDOWS.keys }, allow_nil: true
+
+  scope :pending_pickup, -> { where(status: "pending_pickup") }
+  scope :due_to_expire, ->(at: Time.current) { pending_pickup.where(expires_at: ..at) }
+  scope :holding_stock_or_fulfilled, -> { where(status: %w[pending_pickup fulfilled]) }
+
+  def self.generate_confirmation_code
+    "CG-#{Array.new(6) { CODE_ALPHABET[SecureRandom.random_number(CODE_ALPHABET.size)] }.join}"
+  end
+
+  # The end of a window on a Guam calendar date.
+  def self.window_ends_at(date, window)
+    _start, finish, _label = PICKUP_WINDOWS.fetch(window)
+    ActiveSupport::TimeZone[GUAM_TIMEZONE].local(date.year, date.month, date.day, finish)
+  end
+
+  def self.window_label(window)
+    PICKUP_WINDOWS[window]&.last
+  end
+
+  def pickup?
+    kind == "pickup"
+  end
+
+  def pending_pickup?
+    status == "pending_pickup"
+  end
+
+  def window_label
+    self.class.window_label(pickup_window)
+  end
+
+  # "CGR-•••••3XQ": enough for staff to tell members apart, never the phone or email.
+  def masked_member_reference
+    reference = consumer_account&.public_reference.to_s
+    return "•••" if reference.length < 4
+
+    "#{reference[0, 4]}•••••#{reference[-3..]}"
+  end
+end

@@ -1,0 +1,39 @@
+# A refused Rewards shop redemption or cancel, rendered as { error, code, message } with its HTTP
+# status. Messages never echo an email address.
+class RewardRedemptionError < StandardError
+  REFUSALS = {
+    item_not_found: [ :not_found, "not_found", "That item isn't in the Rewards shop." ],
+    item_unavailable: [ :unprocessable_content, "item_unavailable", "That item isn't available right now." ],
+    out_of_stock: [ :conflict, "out_of_stock", "That item is out of stock." ],
+    insufficient_points: [ :unprocessable_content, "insufficient_points", "You don't have enough points for that yet." ],
+    per_member_limit: [ :conflict, "per_member_limit", "You've already redeemed the most this item allows per member." ],
+    size_required: [ :unprocessable_content, "size_required", "Pick a size." ],
+    invalid_pickup_store: [ :unprocessable_content, "invalid_pickup_store", "Pick one of the pickup stores." ],
+    invalid_pickup_day: [ :unprocessable_content, "invalid_pickup_day", "Pick a pickup day that store is open for pickups." ],
+    invalid_pickup_window: [ :unprocessable_content, "invalid_pickup_window", "Pick one of the pickup times." ],
+    raffle_rules_required: [ :unprocessable_content, "raffle_rules_required",
+                             "Raffle entries open once the official rules and free-entry (AMOE) method are published." ],
+    raffle_closed: [ :unprocessable_content, "raffle_closed", "This draw has closed." ],
+    item_changed: [ :conflict, "item_changed", "This item changed since you opened it. Refresh and try again." ],
+    price_changed: [ :conflict, "price_changed", "The points price changed since you confirmed. Check the new price." ],
+    request_key_reused: [ :conflict, "request_key_reused", "That request was already used for a different item." ],
+    invalid_request_key: [ :unprocessable_content, "validation_failed", "The request key is malformed." ],
+    invalid_entries: [ :unprocessable_content, "invalid_entries", "Enter between 1 and 10 entries." ],
+    invalid_email: [ :unprocessable_content, "validation_failed", "Enter a valid email address or leave it blank." ],
+    redemption_not_found: [ :not_found, "not_found", "We couldn't find that pickup." ],
+    not_pending: [ :conflict, "redemption_not_pending", "This pickup was already cancelled, expired or picked up." ],
+    not_cancellable: [ :unprocessable_content, "not_cancellable", "Raffle entries can't be cancelled." ]
+  }.freeze
+
+  attr_reader :status, :error, :code
+
+  def initialize(code)
+    @code = code.to_s
+    @status, @error, message = REFUSALS.fetch(code.to_sym)
+    super(message)
+  end
+
+  def as_json(*)
+    { error: error, code: code, message: message }
+  end
+end

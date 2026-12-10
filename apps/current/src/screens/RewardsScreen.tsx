@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { IconChevron, IconScan } from "../components/Icons";
 import { ItemPhoto } from "../components/Media";
@@ -5,6 +6,7 @@ import { ScreenState } from "../components/ScreenState";
 import { Footer, useOpenJoin } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import { DEMO_RULES_LABEL } from "../data/fixtures";
+import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
 import type { RewardItem } from "../data/types";
 import { ItemFlow } from "../flows/ItemFlow";
 import { isRaffle, progressTo } from "../lib/ladder";
@@ -46,6 +48,19 @@ function PointsHeader() {
             <i style={{ transform: `scaleX(${progressTo(app.points, goal.goal)})` }} />
           </div>
         ) : null}
+        {app.balanceStale ? (
+          <p className="zero-note" data-testid="balance-stale">
+            Your points may be out of date.{" "}
+            <button type="button" className="linkbtn" onClick={app.refreshBalance}>
+              Refresh
+            </button>
+          </p>
+        ) : null}
+        {app.points === 0 ? (
+          <p className="zero-note" data-testid="rewards-zero">
+            No points yet. Scan the code inside a 12-pack to get your first 10.
+          </p>
+        ) : null}
       </div>
       <Link className="btn btn-primary btn-sm" to="/scan">
         <IconScan /> Scan
@@ -54,28 +69,91 @@ function PointsHeader() {
   );
 }
 
+/** "Your pickups": each code, with Cancel while it's still pending (points come back). */
+function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][number] }) {
+  const app = useAppState();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function cancel() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await app.cancelOrder(order.code);
+    } catch (err) {
+      if (err instanceof RewardsApiError && err.status === 401) app.endSession();
+      setError(
+        err instanceof RewardsApiError && err.code === "not_pending"
+          ? ERROR_COPY.not_pending
+          : "We couldn’t cancel that pickup. Try again.",
+      );
+      setBusy(false);
+    }
+  }
+  return (
+    <li>
+      <div className="draw order" data-testid={`order-${order.code}`}>
+        <ItemPhoto item={order.item} className="draw-ph" />
+        <span className="draw-m">
+          <b>
+            {order.item.name}
+            {order.size ? ` · ${order.size}` : ""}
+          </b>
+          <span>
+            {order.storeName} · {order.dayLabel}, {order.windowLabel}
+          </span>
+          {error ? (
+            <span className="msg" role="alert">
+              {error}
+            </span>
+          ) : null}
+        </span>
+        <span className="num order-code">{order.code}</span>
+        {order.cancellable ? (
+          <button
+            type="button"
+            className="order-x"
+            onClick={() => void cancel()}
+            disabled={busy}
+            aria-label={`Cancel pickup ${order.code}`}
+          >
+            Cancel
+          </button>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
 function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null }) {
   const app = useAppState();
   const { goal } = useDrop();
   const sheet = useSheet();
   const raffle = isRaffle(item);
-  const canGet = app.isMember && !raffle && app.points >= item.points;
+  const soldOut = item.soldOut === true;
+  const canGet = app.isMember && !raffle && !soldOut && app.points >= item.points;
   let marker: string | null = null;
   if (dropBadge) marker = dropBadge;
+  else if (soldOut) marker = "Out of stock";
   else if (canGet) marker = "You can get it";
   else if (app.isMember && goal.goal?.id === item.id) marker = `${goal.remaining} to go`;
   return (
     <li>
       <button
         type="button"
-        className={`rc${canGet ? " ok" : ""}`}
+        className={`rc${canGet ? " ok" : ""}${soldOut ? " out" : ""}`}
         onClick={() => sheet.open(<ItemFlow itemId={item.id} />, item.name)}
         data-testid={`rung-${item.id}`}
         data-can-get={canGet ? "true" : "false"}
+        data-sold-out={soldOut ? "true" : undefined}
       >
         <ItemPhoto item={item} className="rc-ph">
           {marker ? (
-            <span className={`mk${dropBadge ? " mk-drop" : canGet ? " mk-ok" : ""}`}>{marker}</span>
+            <span
+              className={`mk${dropBadge ? " mk-drop" : soldOut ? " mk-out" : canGet ? " mk-ok" : ""}`}
+            >
+              {marker}
+            </span>
           ) : null}
         </ItemPhoto>
         <span className="rc-tx">
@@ -177,12 +255,27 @@ export function RewardsScreen() {
               );
             })}
           </ul>
-          <p className="demo-note" data-testid="raffle-rules-note">
-            {DEMO_RULES_LABEL}. Draw dates are demo dates.
-          </p>
+          {raffles.some((r) => r.raffleNotice !== null) ? (
+            <p className="demo-note" data-testid="raffle-rules-note">
+              {DEMO_RULES_LABEL}. Draw dates are demo dates.
+            </p>
+          ) : null}
         </section>
 
         <div>
+          {app.ordersStatus === "loading" && !app.orders.length ? (
+            <p className="fine" role="status" data-testid="pickups-loading">
+              Loading your pickups…
+            </p>
+          ) : null}
+          {app.ordersStatus === "error" ? (
+            <p className="msg" role="alert" data-testid="pickups-error">
+              We couldn’t load your pickups.{" "}
+              <button type="button" className="linkbtn" onClick={app.retryOrders}>
+                Try again
+              </button>
+            </p>
+          ) : null}
           {app.orders.length ? (
             <section className="rs" aria-labelledby="h-pk">
               <div className="sh-row">
@@ -190,23 +283,9 @@ export function RewardsScreen() {
                   Your pickups
                 </h2>
               </div>
-              <ul className="draws">
+              <ul className="draws" data-testid="pickups">
                 {app.orders.map((o) => (
-                  <li key={o.code}>
-                    <div className="draw order">
-                      <ItemPhoto item={o.item} className="draw-ph" />
-                      <span className="draw-m">
-                        <b>
-                          {o.item.name}
-                          {o.size ? ` · ${o.size}` : ""}
-                        </b>
-                        <span>
-                          {o.storeName} · {o.dayLabel}, {o.windowLabel}
-                        </span>
-                      </span>
-                      <span className="num order-code">{o.code}</span>
-                    </div>
-                  </li>
+                  <PickupRow key={o.code} order={o} />
                 ))}
               </ul>
             </section>

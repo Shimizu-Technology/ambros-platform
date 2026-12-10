@@ -47,6 +47,9 @@ const sent = {
 function fakeApi(): RewardsApi {
   return {
     available: true,
+    redemptions: vi.fn(),
+    redeem: vi.fn(),
+    cancelRedemption: vi.fn(),
     signup: vi.fn(async () => sent),
     requestCode: vi.fn(async () => sent),
     verify: vi.fn(),

@@ -90,6 +90,10 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
     title: "Current Guam QR Batches",
     summary: "Create printable Rewards QR card sheets and void batches.",
   },
+  rewards_shop: {
+    title: "Current Guam Rewards Shop",
+    summary: "Manage the merch and raffle catalog, the pickup stores, and pending pickups.",
+  },
   rewards_pickup: {
     title: "Rewards Pickup Fulfillment",
     summary: "21+ ID check confirmation code lookup and fulfillment ship in Phase 2.",

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { stubCatalog } from "./fixtures/current-catalog";
 import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
 import { promotionRow, stubPromotionsFeed, type PromotionRow } from "./fixtures/current-promotions";
 
@@ -46,6 +47,8 @@ async function open(page: Page, path: string, rows: PromotionRow[] | null = FEED
   });
   await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
   await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+  // The Rewards shop catalog (p2.06) is live in this build too.
+  await stubCatalog(page);
   await stubEventsFeed(page, () => relativeFeed());
   if (rows) await stubPromotionsFeed(page, rows);
   await page.goto(path);

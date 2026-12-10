@@ -1,0 +1,290 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+import { catalogBody, catalogItems, stubCatalog } from "./fixtures/current-catalog";
+
+// p2.06: the Rewards shop on the live catalog and redemptions API, stubbed. Hermetic: the build's
+// API and media hosts are `.invalid`, and every API call is stubbed here or aborted by the
+// catch-all. The member, stores and codes are synthetic.
+
+const SESSION = {
+  token_type: "Bearer",
+  access_token: "synthetic-access-1",
+  access_token_expires_at: "2099-01-01T00:00:00Z",
+  expires_in: 900,
+  refresh_token: "cgr_synthetic",
+  refresh_token_expires_at: "2099-01-01T00:00:00Z",
+};
+
+const CONSUMER = {
+  public_reference: "CGR-SYNTHETIC1",
+  status: "active",
+  phone_masked: "•••-•••-0000",
+  age_verified: true,
+  sms_marketing_opt_in: false,
+};
+
+const VIEWPORTS = [
+  { name: "phone", width: 390, height: 844 },
+  { name: "desktop", width: 1280, height: 900 },
+] as const;
+
+function json(route: Route, status: number, body: unknown) {
+  return route.fulfill({
+    status,
+    contentType: "application/json",
+    headers: { "Cache-Control": "no-store" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** A member signed in earlier in this tab, with `balance` points and these redemptions. */
+async function signedIn(page: Page, balance: number, redemptions: unknown[] = []) {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("cg_rewards_refresh_v1")) {
+      sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_stub");
+    }
+  });
+  await page.route("**/api/v1/rewards/token/refresh", (route) =>
+    json(route, 200, { session: SESSION }),
+  );
+  await page.route("**/api/v1/rewards/me", (route) =>
+    json(route, 200, { consumer: CONSUMER, age_verified: true, points_balance: balance }),
+  );
+  await page.route("**/api/v1/rewards/redemptions", (route) => {
+    if (route.request().method() === "GET") {
+      return json(route, 200, { redemptions, points_balance: balance });
+    }
+    return route.fallback();
+  });
+}
+
+function redemption(overrides: Record<string, unknown> = {}) {
+  return {
+    confirmation_code: "CG-SYN234",
+    kind: "pickup",
+    status: "pending_pickup",
+    item: {
+      id: "bl-trucker",
+      title: "Bud Light Trucker Hat",
+      short_name: "trucker hat",
+      kind: "merch",
+    },
+    selected_size: null,
+    entries: 1,
+    points_spent: 80,
+    pickup_store: {
+      id: "synthetic-tamuning",
+      name: "Tamuning Pickup Point",
+      village: "Tamuning",
+      address: null,
+    },
+    pickup_date: "2027-01-04",
+    pickup_window: "mid",
+    pickup_window_label: "1 – 3 PM",
+    pickup_window_ends_at: "2027-01-04T05:00:00Z",
+    expires_at: "2027-01-11T05:00:00Z",
+    cancelled_at: null,
+    expired_at: null,
+    cancellable: true,
+    created_at: "2026-12-10T00:00:00Z",
+    ...overrides,
+  };
+}
+
+/** No sideways scroll at this width (UX-05). */
+async function expectNoSidewaysScroll(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+async function sheetSettled(page: Page) {
+  const sheet = page.getByTestId("sheet");
+  await expect(sheet).toHaveClass(/open/);
+  await expect
+    .poll(() => sheet.evaluate((el) => getComputedStyle(el).transform))
+    .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
+  // Catch-all: any API call a test doesn't stub fails fast. Later routes take precedence.
+  await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+});
+
+test("a member books a pickup in four steps and gets a confirmation code", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCatalog(page);
+  await signedIn(page, 200);
+  const sent: unknown[] = [];
+  await page.route("**/api/v1/rewards/redemptions", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent.push(route.request().postDataJSON());
+    expect(route.request().headers().authorization).toBe(`Bearer ${SESSION.access_token}`);
+    return json(route, 201, {
+      redemption: redemption({ confirmation_code: "CG-NEW234" }),
+      points_balance: 120,
+      receipt_queued: true,
+      preview_mode: true,
+    });
+  });
+
+  await page.goto("/rewards");
+  await expect(page.getByTestId("rewards-points").locator(".slim-n")).toHaveText("200");
+  await page.getByTestId("rung-bl-trucker").click();
+  await sheetSettled(page);
+  await page
+    .getByTestId("item-detail")
+    .getByRole("button", { name: /Redeem · 80 pts/ })
+    .click();
+
+  const storeStep = page.getByTestId("pickup-store");
+  await expect(storeStep.getByText("Step 1 of 4")).toBeVisible();
+  await storeStep.getByRole("button", { name: /Tamuning Pickup Point/ }).click();
+  await storeStep.getByRole("button", { name: "Continue" }).click();
+
+  const dayStep = page.getByTestId("pickup-day");
+  await expect(dayStep.getByText("Step 2 of 4")).toBeVisible();
+  await dayStep.getByRole("group", { name: "Pickup day" }).getByRole("button").first().click();
+  await dayStep.getByRole("button", { name: "Continue" }).click();
+
+  const windowStep = page.getByTestId("pickup-window");
+  await expect(windowStep.getByText("Step 3 of 4")).toBeVisible();
+  await windowStep.getByRole("button", { name: /1 – 3 PM/ }).click();
+  await windowStep.getByRole("button", { name: "Continue" }).click();
+
+  const review = page.getByTestId("pickup-review");
+  await expect(review.getByText("Step 4 of 4")).toBeVisible();
+  await review.getByTestId("receipt-email").fill("member@example.test");
+  await review.getByRole("button", { name: "Confirm pickup" }).click();
+
+  const done = page.getByTestId("pickup-done");
+  await expect(done.getByText("CG-NEW234")).toBeVisible();
+  await expect(done.getByTestId("receipt-note")).toContainText("Do not forward to anyone under 21");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({
+    reward_item_id: "bl-trucker",
+    pickup_store_id: "synthetic-tamuning",
+    pickup_window: "mid",
+    receipt_email: "member@example.test",
+  });
+  expect((sent[0] as { pickup_date: string }).pickup_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  // The balance comes from the server's answer.
+  await done.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByTestId("rewards-points").locator(".slim-n")).toHaveText("120");
+  await expect(page.getByTestId("order-CG-NEW234")).toBeVisible();
+});
+
+test("a member cancels a pending pickup and gets the points back", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCatalog(page);
+  await signedIn(page, 40, [redemption()]);
+  await page.route("**/api/v1/rewards/redemptions/CG-SYN234/cancel", (route) =>
+    json(route, 200, {
+      redemption: redemption({ status: "cancelled", cancellable: false }),
+      points_balance: 120,
+      refunded_points: 80,
+    }),
+  );
+  await page.goto("/rewards");
+  const order = page.getByTestId("order-CG-SYN234");
+  await expect(order).toContainText("Tamuning Pickup Point");
+  await order.getByRole("button", { name: "Cancel pickup CG-SYN234" }).click();
+  await expect(order).toHaveCount(0);
+  await expect(page.getByTestId("rewards-points").locator(".slim-n")).toHaveText("120");
+});
+
+test("a sold-out answer from the server is explained and spends nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCatalog(page);
+  await signedIn(page, 200);
+  await page.route("**/api/v1/rewards/redemptions", (route) =>
+    route.request().method() === "POST"
+      ? json(route, 409, {
+          error: "out_of_stock",
+          code: "out_of_stock",
+          message: "That item is out of stock.",
+        })
+      : route.fallback(),
+  );
+  await page.goto("/rewards");
+  await page.getByTestId("rung-fokai-towel").click();
+  await sheetSettled(page);
+  await page
+    .getByTestId("item-detail")
+    .getByRole("button", { name: /Redeem/ })
+    .click();
+  await page
+    .getByTestId("pickup-store")
+    .getByRole("button", { name: /Dededo/ })
+    .click();
+  await page.getByTestId("pickup-store").getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("pickup-day").getByRole("group").getByRole("button").first().click();
+  await page.getByTestId("pickup-day").getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("pickup-window").getByRole("button", { name: /10 AM/ }).click();
+  await page.getByTestId("pickup-window").getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("pickup-review").getByRole("button", { name: "Confirm pickup" }).click();
+  await expect(page.getByTestId("pickup-review").getByRole("alert")).toHaveText(
+    "That one just ran out. Your points weren’t used.",
+  );
+  await expect(page.getByTestId("pickup-done")).toHaveCount(0);
+});
+
+for (const vp of VIEWPORTS) {
+  test.describe(`at ${vp.width}px (${vp.name})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+    });
+
+    test("a zero-balance member sees how to start, and redeem stays off", async ({ page }) => {
+      await stubCatalog(page);
+      await signedIn(page, 0);
+      await page.goto("/rewards");
+      await expect(page.getByTestId("rewards-points").locator(".slim-n")).toHaveText("0");
+      await expect(page.getByTestId("rewards-zero")).toBeVisible();
+      await expect(page.getByTestId("rewards-zero")).toContainText("No points yet");
+      await expect(page.locator('[data-can-get="true"]')).toHaveCount(0);
+      await expectNoSidewaysScroll(page);
+
+      await page.getByTestId("rung-fokai-towel").click();
+      await sheetSettled(page);
+      const detail = page.getByTestId("item-detail");
+      await expect(detail.getByTestId("item-short")).toBeDisabled();
+      await expect(detail).toContainText("You have 0 points so far");
+      await expect(detail.getByTestId("item-short")).toBeInViewport();
+    });
+
+    test("out-of-stock items are marked on the ladder and in Shop all, and can't be redeemed", async ({
+      page,
+    }) => {
+      const items = catalogItems().map((item) =>
+        item.id === "bl-trucker" ? { ...item, stock_qty: 0, out_of_stock: true } : item,
+      );
+      await stubCatalog(page, () => catalogBody(items));
+      await signedIn(page, 500);
+      await page.goto("/rewards");
+      const rung = page.getByTestId("rung-bl-trucker");
+      await expect(rung).toHaveAttribute("data-sold-out", "true");
+      await expect(rung).toHaveAttribute("data-can-get", "false");
+      await expect(rung.getByText("Out of stock")).toBeVisible();
+      await expectNoSidewaysScroll(page);
+
+      await page.goto("/rewards/shop/shirts");
+      const tile = page.getByTestId("tile-bud-henley");
+      await expect(tile).toHaveAttribute("data-sold-out", "true");
+      await expect(tile.getByText("Out of stock")).toBeVisible();
+      // Only the photo dims; the name, points and marker keep full contrast.
+      expect(await tile.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+      expect(
+        Number(await tile.locator("img").evaluate((el) => getComputedStyle(el).opacity)),
+      ).toBeLessThan(1);
+      await expectNoSidewaysScroll(page);
+      await tile.click();
+      await sheetSettled(page);
+      const detail = page.getByTestId("item-detail");
+      await expect(detail.getByTestId("item-sold-out")).toBeDisabled();
+      await expect(detail.getByTestId("item-sold-out")).toBeInViewport();
+      await expect(detail.getByRole("button", { name: /Redeem/ })).toHaveCount(0);
+    });
+  });
+}

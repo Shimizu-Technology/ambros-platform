@@ -109,6 +109,16 @@ RSpec.describe "Solid Queue recurring schedule" do
     end
   end
 
+  it "expires uncollected Rewards pickups hourly in both modes (p2.06)" do
+    %w[preview production].each do |mode|
+      expiry = production_tasks(platform_mode: mode).fetch("reward_redemption_expiry")
+      expect(expiry).to have_attributes(class_name: "RewardRedemptionExpiryJob", queue_name: "default",
+                                        schedule: "every hour at minute 20")
+      expect(expiry).to be_valid
+      expect(expiry.next_time_after(Time.utc(2027, 1, 1, 12, 30))).to eq(Time.utc(2027, 1, 1, 13, 20))
+    end
+  end
+
   it "schedules the preview purge only under PLATFORM_MODE=preview" do
     expect(production_tasks(platform_mode: "preview").keys).to include("preview_pii_purge")
 

@@ -4,6 +4,8 @@
 #   and platform_runtime_markers.platform_environment='preview').
 # - consumer_auth_retention: daily prune of revoked/expired Rewards sessions (+ refresh tokens), old
 #   OTP challenges and idle per-number guards. Production-safe; never touches accounts or live sessions.
+# - reward_redemption_expiry: hourly; a Rewards pickup still pending 7 days after its window ended
+#   expires, refunding its points and restoring stock_qty (+1). Production-safe and idempotent.
 production:
   careers_retention_purge:
     class: CareersRetentionPurgeJob
@@ -34,3 +36,9 @@ production:
     class: HafapassPollJob
     queue: default
     schedule: every 15 minutes
+  # p2.06: expires uncollected Rewards pickups (expires_at = pickup window end + 7 days), refunding
+  # the points once and putting the item back in stock. Every mode.
+  reward_redemption_expiry:
+    class: RewardRedemptionExpiryJob
+    queue: default
+    schedule: every hour at minute 20

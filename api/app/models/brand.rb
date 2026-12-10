@@ -14,6 +14,7 @@ class Brand < ApplicationRecord
   belongs_to :hero_media_asset, class_name: "MediaAsset", optional: true
   has_many :reward_qr_batches, dependent: :restrict_with_error
   has_many :promotion_brands, dependent: :restrict_with_error
+  has_many :reward_items, dependent: :restrict_with_error
 
   ALCOHOL_CATEGORY_SLUGS = %w[beer wine liquor].freeze
   # The columns the NA/alcohol pairing rule reads (family, and the division that makes a brand NA
@@ -46,6 +47,7 @@ class Brand < ApplicationRecord
   validate :validate_tobacco_compliance
   validate :refuse_tobacco_reclassification_of_reward_brand
   validate :refuse_tobacco_reclassification_of_promoted_brand
+  validate :refuse_tobacco_reclassification_of_reward_item_brand
   validate :refuse_na_alcohol_pairing_on_promotions
   validate :validate_external_url
   validate :validate_territory_slugs
@@ -213,6 +215,17 @@ class Brand < ApplicationRecord
     return unless PromotionBrand.exists?(brand_id: id)
 
     errors.add(:brand_category_id, "cannot move to tobacco while the brand is on a Current Guam promotion")
+  end
+
+  # Mirrors the prevent_reward_item_brand_tobacco_reclassification trigger: a brand on any Rewards
+  # shop item can never become tobacco.
+  def refuse_tobacco_reclassification_of_reward_item_brand
+    return if new_record?
+    return unless will_save_change_to_brand_category_id? || will_save_change_to_is_tobacco_corporate_only?
+    return unless brand_category&.tobacco? || is_tobacco_corporate_only?
+    return unless RewardItem.exists?(brand_id: id)
+
+    errors.add(:brand_category_id, "cannot move to tobacco while the brand is on a Rewards shop item")
   end
 
   # Beer Institute §4.k: a beer-branded NA line and its alcohol variant never share a promotion.
