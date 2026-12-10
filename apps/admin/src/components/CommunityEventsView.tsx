@@ -12,6 +12,8 @@ import type {
   EventSiteScope,
   EventSourceKind,
 } from "../types/admin";
+import { OpenOnSite } from "./OpenOnSite";
+import { recordPages } from "../lib/siteLinks";
 import { ScreenHeader } from "./ScreenHeader";
 
 interface CommunityEventsViewProps {
@@ -1020,7 +1022,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                       <p className="text-sm text-neutral-600">{item.body}</p>
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {/* min-w-0, not shrink-0: at phone width the buttons wrap instead of being cut off. */}
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <OpenOnSite page={recordPages.communityProgram(item)} name={item.title} />
                       {confirmDeleteInitiativeId === item.id ? (
                         <div
                           role="group"
@@ -1156,7 +1160,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                       <p className="text-sm text-neutral-600">{item.summary}</p>
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {/* min-w-0, not shrink-0: at phone width the buttons wrap instead of overflowing. */}
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <OpenOnSite page={recordPages.event(item)} name={item.title} />
                       {confirmDeleteEventId === item.id ? (
                         <div
                           role="group"

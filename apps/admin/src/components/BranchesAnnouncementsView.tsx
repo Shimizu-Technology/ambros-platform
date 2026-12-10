@@ -15,6 +15,8 @@ import type {
   BranchRef,
   HoursRow,
 } from "../types/admin";
+import { OpenOnSite } from "./OpenOnSite";
+import { recordPages } from "../lib/siteLinks";
 import { ScreenHeader } from "./ScreenHeader";
 
 interface BranchesAnnouncementsViewProps {
@@ -518,6 +520,7 @@ function BranchesAnnouncementsViewBody({
 
           {selectedBranch ? (
             <form onSubmit={(e) => void handleSaveBranch(e)} className="space-y-5">
+              <OpenOnSite page={recordPages.island(selectedBranch)} name={selectedBranch.name} />
               <fieldset
                 disabled={!canForBranch(me, "ambros.branches", "manage", selectedBranch.id)}
                 data-testid="branch-editor-fields"
@@ -988,7 +991,8 @@ function BranchesAnnouncementsViewBody({
                   data-testid={`announcement-row-${item.id}`}
                   className="flex flex-col justify-between gap-3 rounded-lg border border-neutral-200 p-4 sm:flex-row sm:items-start"
                 >
-                  <div className="space-y-1.5">
+                  {/* The text takes the room that's left, so a long notice never squeezes the buttons. */}
+                  <div className="min-w-0 space-y-1.5 sm:flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${statusBadgeClasses(
@@ -1014,56 +1018,60 @@ function BranchesAnnouncementsViewBody({
                     </p>
                   </div>
 
-                  {(item.branch_id === null
-                    ? canManageGlobal
-                    : canForBranch(me, "ambros.announcements", "manage", item.branch_id)) && (
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleEditAnnouncement(item)}
-                        className="inline-flex min-h-9 items-center rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                      >
-                        Edit
-                      </button>
-
-                      {confirmDeleteId === item.id ? (
-                        <div
-                          role="group"
-                          aria-label={`Confirm delete ${item.title}`}
-                          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5"
-                        >
-                          <span className="text-xs font-medium text-red-900">
-                            Delete this announcement?
-                          </span>
-                          <button
-                            type="button"
-                            disabled={deletingAnnouncementId === item.id}
-                            onClick={() => void handleConfirmDeleteAnnouncement(item.id)}
-                            className="inline-flex min-h-8 items-center rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-60"
-                          >
-                            {deletingAnnouncementId === item.id ? "Deleting…" : "Confirm"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={deletingAnnouncementId === item.id}
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="inline-flex min-h-8 items-center rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
+                  {/* min-w-0, not shrink-0: narrow screens wrap the buttons instead of cutting them off. */}
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <OpenOnSite page={recordPages.announcement(item)} name={item.title} />
+                    {(item.branch_id === null
+                      ? canManageGlobal
+                      : canForBranch(me, "ambros.announcements", "manage", item.branch_id)) && (
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteId(item.id)}
-                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                          onClick={() => handleEditAnnouncement(item)}
+                          className="inline-flex min-h-9 items-center rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
                         >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Delete</span>
+                          Edit
                         </button>
-                      )}
-                    </div>
-                  )}
+
+                        {confirmDeleteId === item.id ? (
+                          <div
+                            role="group"
+                            aria-label={`Confirm delete ${item.title}`}
+                            className="flex flex-wrap items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5"
+                          >
+                            <span className="text-xs font-medium text-red-900">
+                              Delete this announcement?
+                            </span>
+                            <button
+                              type="button"
+                              disabled={deletingAnnouncementId === item.id}
+                              onClick={() => void handleConfirmDeleteAnnouncement(item.id)}
+                              className="inline-flex min-h-8 items-center rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+                            >
+                              {deletingAnnouncementId === item.id ? "Deleting…" : "Confirm"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingAnnouncementId === item.id}
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="inline-flex min-h-8 items-center rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(item.id)}
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Delete</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               ))
             )}

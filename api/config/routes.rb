@@ -52,6 +52,8 @@ Rails.application.routes.draw do
 
       namespace :admin do
         get :me, to: "me#show"
+        # The Overview's task counts (slice F0), only the ones this person may see.
+        get :overview, to: "overview#show"
         resource :site_settings, only: %i[show update]
         resource :homepage, only: %i[show update], controller: "homepage"
         resources :history_milestones, only: %i[index create update destroy] do

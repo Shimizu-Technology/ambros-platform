@@ -53,7 +53,7 @@ async function patches(page: Page): Promise<Patch[]> {
 async function save(page: Page) {
   const before = (await patches(page)).length;
   await page.getByRole("button", { name: "Save legal pages" }).click();
-  await expect(page.getByText("Legal pages saved.")).toBeVisible();
+  await expect(page.getByText("Legal pages saved. They're on the website now.")).toBeVisible();
   const all = await patches(page);
   expect(all).toHaveLength(before + 1);
   return all[all.length - 1]!;

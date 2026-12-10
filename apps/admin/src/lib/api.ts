@@ -18,6 +18,7 @@ import type {
   AdminContactDeskInput,
   AdminContactDesksResponse,
   AdminLeadershipProfile,
+  AdminOverviewResponse,
   AdminLeadershipProfileInput,
   AdminCuratedEvent,
   AdminCuratedEventInput,
@@ -120,6 +121,8 @@ export interface AdminApiClient {
    */
   subscribeMfaRequired?: (listener: MfaRequiredListener) => () => void;
   getMe: () => Promise<AdminMeResponse>;
+  /** The Overview's task counts: only the ones this person may see (slice F0). */
+  getOverview: () => Promise<AdminOverviewResponse>;
   listStaffUsers: () => Promise<StaffUsersListResponse>;
   /** `expectedAssignments` are the roles the Owner confirmed; the API refuses if they changed. */
   reactivateStaffUser: (
@@ -539,6 +542,7 @@ export function createAdminApiClient(
       authGeneration += 1;
       return me;
     },
+    getOverview: () => request<AdminOverviewResponse>("/api/v1/admin/overview"),
     listStaffUsers: () => request<StaffUsersListResponse>("/api/v1/admin/staff_users"),
     reactivateStaffUser: (id, expectedAssignments) =>
       request<{ staff_user: StaffUser }>(`/api/v1/admin/staff_users/${id}/reactivate`, {

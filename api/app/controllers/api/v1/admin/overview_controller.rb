@@ -1,0 +1,89 @@
+module Api
+  module V1
+    module Admin
+      # The Overview's numbers (slice F0): one cheap request instead of fetching whole lists.
+      #
+      #   GET /api/v1/admin/overview
+      #
+      # `counts` holds only the numbers this person may see, each under the same scope as the
+      # screen it links to, so a key is missing (not zero) when they can't see that list:
+      #
+      #   new_inquiries              inquiries (view), their islands
+      #   new_applications           careers.applications (view), their islands
+      #   pickups_today              pickup.fulfill (manage), pending pickups due today (Guam) at their stores
+      #   photos_to_clear            media.rights (manage) and media.assets (view), finished photos not yet
+      #                              cleared for the live site
+      #   announcements_ending_soon  ambros.announcements (view), live ones ending within ENDING_SOON_DAYS
+      #   low_stock_items            current.rewards_catalog (view), shown prize items with LOW_STOCK_AT or fewer left
+      #
+      # One COUNT per number, no rows loaded, and the ability reads the assignments the sign-in
+      # already loaded, so the query count is fixed whatever the data.
+      class OverviewController < BaseController
+        ENDING_SOON_DAYS = 7
+        LOW_STOCK_AT = 5
+
+        def show
+          response.headers["Cache-Control"] = "no-store"
+          render json: {
+            counts: counts,
+            ending_soon_days: ENDING_SOON_DAYS,
+            low_stock_at: LOW_STOCK_AT
+          }
+        end
+
+        private
+
+        def counts
+          out = {}
+          if current_ability.can_any?("inquiries", :view)
+            out[:new_inquiries] = in_branches(Inquiry.where(status: "new"), "inquiries").count
+          end
+          if current_ability.can_any?("careers.applications", :view)
+            out[:new_applications] = in_branches(JobApplication.where(status: "new"), "careers.applications").count
+          end
+          out[:pickups_today] = pickups_today.count if current_ability.can_any?("pickup.fulfill", :manage)
+          out[:photos_to_clear] = photos_to_clear.count if can_clear_photos?
+          if current_ability.can_any?("ambros.announcements", :view)
+            out[:announcements_ending_soon] = in_branches(announcements_ending_soon, "ambros.announcements").count
+          end
+          out[:low_stock_items] = low_stock_items.count if current_ability.can_any?("current.rewards_catalog", :view)
+          out
+        end
+
+        # Clearing happens in the media library, which needs media.assets (view); a custom role with
+        # media.rights alone couldn't open the list the number points to.
+        def can_clear_photos?
+          current_ability.can?("media.rights", :manage) && current_ability.can?("media.assets", :view)
+        end
+
+        # The same island filter the matching list screen applies (nil branch ids = every island).
+        def in_branches(relation, key)
+          branch_ids = current_ability.branch_ids_for(key, :view)
+          branch_ids.nil? ? relation : relation.where(branch_id: branch_ids)
+        end
+
+        def pickups_today
+          today = Time.current.in_time_zone(RewardRedemption::GUAM_TIMEZONE).to_date
+          scope = current_ability.scope("pickup.fulfill", :manage)
+          relation = RewardRedemption.where(kind: "pickup", status: "pending_pickup", pickup_date: today)
+          scope.all ? relation : relation.where(pickup_store_id: scope.pickup_store_ids)
+        end
+
+        # MediaAsset#cleared_for_live? as SQL, over finished photos only.
+        def photos_to_clear
+          MediaAsset.ready.where(license_status: MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES)
+                    .or(MediaAsset.ready.where(needs_supplier_clearance: true))
+        end
+
+        def announcements_ending_soon
+          now = Time.current
+          Announcement.currently_live(now).where(ends_at: ..(now + ENDING_SOON_DAYS.days))
+        end
+
+        def low_stock_items
+          RewardItem.active.where(kind: "merch").where(stock_qty: ..LOW_STOCK_AT)
+        end
+      end
+    end
+  end
+end

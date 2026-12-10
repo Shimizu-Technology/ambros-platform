@@ -519,6 +519,16 @@ export function createHarnessApi(): AdminApiClient {
   const api: Partial<AdminApiClient> = {
     ...screenReaders(),
     getMe: async () => me,
+    // Pickup-only staff see only their store's pickups due today.
+    ...(pickupOnly
+      ? {
+          getOverview: async () => ({
+            counts: { pickups_today: 2 },
+            ending_soon_days: 7,
+            low_stock_at: 5,
+          }),
+        }
+      : {}),
     ...desk,
     // A real network wait, so a reload after list_changed can't hide behind a microtask.
     listLeadershipProfiles: async () => {

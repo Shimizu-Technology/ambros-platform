@@ -8,6 +8,9 @@
   SITE_INDEXABLE = "false"
   SITE_URL = "https://admin-ambros.shimizu-technology.com"
   VITE_API_BASE_URL = "https://ambros-api.shimizu-technology.com"
+  # "See it on the website" links (slice F0). Leave one unset to hide that site's links.
+  VITE_AMBROS_SITE_URL = "https://ambros.shimizu-technology.com"
+  VITE_CURRENT_SITE_URL = "https://current.shimizu-technology.com"
 
 [[redirects]]
   from = "/*"

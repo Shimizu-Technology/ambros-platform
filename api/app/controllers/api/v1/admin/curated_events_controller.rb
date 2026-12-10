@@ -20,7 +20,8 @@ module Api
         before_action :set_curated_event, only: %i[update destroy]
 
         def index
-          events = CuratedEvent.includes(:branch, :media).where(site_scope: viewable_site_scopes).order(:starts_at, :id)
+          events = CuratedEvent.includes(:branch, :media).where(site_scope: viewable_site_scopes).order(:starts_at, :id).to_a
+          @public_event_ids = PublicVisibility.event_ids(events.map(&:id))
           branches = Branch.where(active: true).order(:id)
           render json: {
             curated_events: events.map { |event| serialize_event(event) },
@@ -237,8 +238,11 @@ module Api
         end
 
         def serialize_event(event)
+          public_ids = @public_event_ids || PublicVisibility.event_ids([ event.id ])
           {
             id: event.id,
+            # Where "See it on the website" may point: Ambros's event page, Current's Events list.
+            public_on: { ambros: public_ids[:ambros].include?(event.id), current: public_ids[:current].include?(event.id) },
             slug: event.slug,
             title: event.title,
             site_scope: event.site_scope,

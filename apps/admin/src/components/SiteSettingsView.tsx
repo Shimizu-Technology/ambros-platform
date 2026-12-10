@@ -7,6 +7,7 @@ import type {
   AdminMediaAsset,
 } from "../types/admin";
 import { HeroMosaicEditor, isValidFocalPoint, type MosaicTileDraft } from "./HeroMosaicEditor";
+import { WEBSITE_UPDATE_NOTE } from "../lib/siteLinks";
 import { ScreenHeader } from "./ScreenHeader";
 
 /**
@@ -41,7 +42,7 @@ interface FormState {
 const COPY = {
   title: "Homepage",
   save: "Save Homepage",
-  saved: "Homepage saved and recorded in the audit log.",
+  saved: `Homepage saved. ${WEBSITE_UPDATE_NOTE}`,
   loadError: "Unable to load the homepage settings right now. Please retry.",
 };
 
