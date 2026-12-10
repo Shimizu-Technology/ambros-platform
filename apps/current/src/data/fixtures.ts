@@ -241,6 +241,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       area: "Tumon",
       priceLabel: "Free",
       adultOnly: true,
+      isGiveaway: true,
       photo: { path: "photos/promo-team.jpg", alt: "The Current Guam promo team at a bar night" },
       body: "The Current Guam promo team is in the house. Bring your 12-pack codes, scan them with us, and spin for merch.",
       link: { type: "calendar", label: "Add to calendar" },
@@ -309,6 +310,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       venue: "Hagåtña",
       priceLabel: "Free",
       adultOnly: true,
+      isGiveaway: true,
       isFree: true,
       body: "A local pairing afternoon: wines with fresh pastries. Taste, then enter the giveaway at the table.",
       link: { type: "calendar", label: "Add to calendar" },
@@ -338,6 +340,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       venue: "Tamuning",
       priceLabel: "Free",
       adultOnly: true,
+      isGiveaway: true,
       photo: {
         path: "photos/nfl-winners.jpg",
         alt: "Winners holding a Bud Light Guam to NFL Game ticket",

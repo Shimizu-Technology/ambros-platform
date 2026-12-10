@@ -39,13 +39,24 @@ export function EventSheet({ event }: { event: CurrentEvent }) {
             <IconPin />
             <span>{eventWhere(event)}</span>
           </li>
-          <li>
-            <IconTicket />
-            <span>
-              {event.priceLabel}
-              {event.link.type === "hafapass" ? " · tickets on HåfaPass" : ""}
-            </span>
-          </li>
+          {event.priceLabel || event.link.type !== "calendar" ? (
+            <li>
+              <IconTicket />
+              <span>
+                {[
+                  event.priceLabel,
+                  event.link.type === "hafapass"
+                    ? "tickets on HåfaPass"
+                    : event.link.type === "hafagolf"
+                      ? "registration on HafaGolf"
+                      : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+                  .replace(/^./, (c) => c.toUpperCase())}
+              </span>
+            </li>
+          ) : null}
         </ul>
         {event.adultOnly ? (
           <p className="note21">

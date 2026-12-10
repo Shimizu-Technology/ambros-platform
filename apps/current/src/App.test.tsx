@@ -62,7 +62,7 @@ describe("events in Pacific/Guam", () => {
   const now = guamTime(2026, 12, 9, 12);
   const { events } = buildDemoFixtures(now);
 
-  it("Tonight is today's Guam date, This weekend is Fri–Sun, All week is seven days", () => {
+  it("Tonight is today’s Guam date, This weekend is Fri–Sun, All is every upcoming day", () => {
     expect(filterEvents(events, "tonight", now).map((e) => e.id)).toEqual(["promo-night"]);
     expect(filterEvents(events, "weekend", now).map((e) => e.id)).toEqual([
       "oak-smoke",
@@ -72,7 +72,7 @@ describe("events in Pacific/Guam", () => {
       "wine-bakery",
       "cleanup",
     ]);
-    expect(filterEvents(events, "week", now)).toHaveLength(events.length);
+    expect(filterEvents(events, "all", now)).toHaveLength(events.length);
   });
 
   it("marks alcohol events 21+", () => {

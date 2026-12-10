@@ -302,11 +302,13 @@ export function DropScreen() {
             <h2 className="sh" id="h-wk">
               This weekend
             </h2>
-            <Link className="more" to="/events?when=weekend">
+            <Link className="more" to="/events?filter=weekend">
               All events <IconChevron />
             </Link>
           </div>
-          {weekend.length ? (
+          {data.eventsStatus === "error" ? (
+            <p className="empty">This weekend’s list didn’t load. Check back in a bit.</p>
+          ) : weekend.length ? (
             <ul className="evs">
               {weekend.map((e) => (
                 <EventRow key={e.id} event={e} now={now} />

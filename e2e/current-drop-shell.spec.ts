@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
 
 // p2.01: Current Guam "Drop" shell. Hermetic: the build's API and media hosts are `.invalid`, and
 // every Rewards API call is stubbed here. No real phone numbers or birth dates of real people.
@@ -59,6 +60,8 @@ test.beforeEach(async ({ page }) => {
   // Catch-all: any API call a test doesn't stub fails fast instead of waiting on DNS. Routes added
   // later in a test take precedence over this one.
   await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+  // The events feed (p2.02) is live in this build: serve a small synthetic list.
+  await stubEventsFeed(page, () => relativeFeed());
 });
 
 test.describe("open browsing, no age gate", () => {
@@ -78,8 +81,8 @@ test.describe("open browsing, no age gate", () => {
   }
 
   test("alcohol events carry the 21+ event marker", async ({ page }) => {
-    await page.goto("/events?when=week");
-    await page.getByTestId("event-row-friday-out").click();
+    await page.goto("/events");
+    await page.getByTestId("event-row-201").click();
     const sheet = page.getByTestId("sheet");
     await expect(sheet.getByText("21+ event. Bring a valid photo ID.")).toBeVisible();
   });
@@ -144,12 +147,12 @@ test.describe("shell at phone and desktop widths", () => {
     )) {
       expect(h).toBeGreaterThanOrEqual(44);
     }
-    await row.getByRole("button", { name: "All week" }).click();
-    await expect(row.getByRole("button", { name: "All week" })).toHaveAttribute(
+    await row.getByRole("button", { name: "This Weekend" }).click();
+    await expect(row.getByRole("button", { name: "This Weekend" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    await expect(page).toHaveURL(/when=week/);
+    await expect(page).toHaveURL(/filter=weekend/);
   });
 
   test("shop categories scroll in one row on a phone", async ({ page }) => {
@@ -167,15 +170,16 @@ test.describe("shell at phone and desktop widths", () => {
 test.describe("sheets", () => {
   test("open, then close by Escape, the close button and a swipe down", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/events?when=week");
+    await page.goto("/events");
     const sheet = page.getByTestId("sheet");
-    const row = page.getByTestId("event-row-golf");
+    const row = page.getByTestId("event-row-202");
 
     await row.click();
     await expect(sheet).toHaveClass(/open/);
+    // The link goes through the API's click counter, which redirects to HafaGolf.
     await expect(sheet.getByRole("link", { name: /Register on HafaGolf/ })).toHaveAttribute(
       "href",
-      "https://golf.shimizu-technology.com",
+      "https://api.current-e2e.invalid/api/v1/public/outbound/events/202",
     );
     await page.keyboard.press("Escape");
     await expect(sheet).not.toHaveClass(/open/);

@@ -1,27 +1,19 @@
 /**
- * One small client interface per domain. The scan claim is live (p2.05); the rest are still
- * fixture-backed (`source: "demo"`), and the ticket that ships each API replaces only its factory:
- *   EventsClient     → p2.02 (GET /api/v1/current/events)
+ * One small client interface per domain. Events (p2.02) and the scan claim (p2.05) are live; the
+ * rest are still fixture-backed (`source: "demo"`), and the ticket that ships each API replaces
+ * only its factory:
+ *   EventsClient     → live since p2.02 (GET /api/v1/public/current_events), in data/events.ts
  *   PromotionsClient → p2.03 (featured drop, promotions, past drops, Notify me interest)
  *   ScanClient       → live since p2.05 (POST /api/v1/rewards/claims), in data/claims.ts
  *   CatalogClient + PickupClient → p2.06 (catalog, stores, redemptions)
  * Screens only see these interfaces, so swapping a factory changes no UI.
  */
 import { createScanClient, type ScanClient } from "./claims";
+import { createEventsClient, type EventsClient } from "./events";
 import { buildDemoFixtures, PICKUP_WINDOWS } from "./fixtures";
-import type {
-  Catalog,
-  CurrentEvent,
-  DataSource,
-  PickupStore,
-  PickupWindow,
-  PromotionsPayload,
-} from "./types";
+import type { Catalog, DataSource, PickupStore, PickupWindow, PromotionsPayload } from "./types";
 
-export interface EventsClient {
-  readonly source: DataSource;
-  listEvents(): Promise<CurrentEvent[]>;
-}
+export type { EventsClient };
 
 export interface PromotionsClient {
   readonly source: DataSource;
@@ -72,7 +64,7 @@ export function createFixtureClients(now: number = Date.now()): DataClients {
   const resolve = <T>(value: T) => Promise.resolve(structuredClone(value));
 
   return {
-    events: { source: "demo", listEvents: () => resolve(fx.events) },
+    events: createEventsClient(fx.events),
     promotions: {
       source: "demo",
       getPromotions: () => resolve(fx.promotions),

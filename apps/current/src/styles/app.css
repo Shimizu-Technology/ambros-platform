@@ -2214,6 +2214,16 @@ body[data-view="scan"] .tab[aria-current="page"] {
   margin-top: 18px;
   margin-bottom: 18px;
 }
+/* Events empty and couldn't-load states: calm, one line and one way forward (UX-02). */
+.ev-state {
+  margin: 14px 0 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--ink);
+  color: var(--muted);
+}
+.ev-state p {
+  margin: 0 0 12px;
+}
 
 /* Loading / error */
 .state {

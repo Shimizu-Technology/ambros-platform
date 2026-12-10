@@ -24,11 +24,16 @@ export function EventRow({ event, now }: { event: CurrentEvent; now: number }) {
         <span className="ev-m">
           <b>{event.title}</b>
           <span>
-            {eventWhere(event)} · {event.priceLabel}
+            {eventWhere(event)}
+            {event.priceLabel ? ` · ${event.priceLabel}` : ""}
           </span>
           {event.link.type === "hafapass" ? (
             <span className="ev-hp">
               Tickets on HåfaPass <IconOut />
+            </span>
+          ) : event.link.type === "hafagolf" ? (
+            <span className="ev-hp">
+              Register on HafaGolf <IconOut />
             </span>
           ) : null}
         </span>

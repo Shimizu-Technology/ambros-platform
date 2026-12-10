@@ -54,6 +54,11 @@ export interface ClaimTicket {
 
 export interface AppData {
   status: "loading" | "ready" | "error";
+  /**
+   * Events load on their own: if the events feed can't be reached, the other tabs still work and
+   * the Events screen shows a calm "couldn't load" state with a retry (UX-02).
+   */
+  eventsStatus: "ready" | "error";
   events: CurrentEvent[];
   promotions: PromotionsPayload;
   catalog: Catalog;
@@ -62,6 +67,7 @@ export interface AppData {
 
 const EMPTY: AppData = {
   status: "loading",
+  eventsStatus: "ready",
   events: [],
   promotions: { drops: [], promotions: [], pastDrops: [] },
   catalog: { items: [], ladderIds: [], raffleIds: [], categories: [] },
@@ -214,13 +220,25 @@ export function AppStateProvider({
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      clients.events.listEvents(),
+      clients.events.listEvents().then(
+        (events) => ({ ok: true as const, events }),
+        () => ({ ok: false as const, events: [] as CurrentEvent[] }),
+      ),
       clients.promotions.getPromotions(),
       clients.catalog.getCatalog(),
       clients.pickup.listStores(),
     ])
-      .then(([events, promotions, catalog, stores]) => {
-        if (!cancelled) setData({ status: "ready", events, promotions, catalog, stores });
+      .then(([feed, promotions, catalog, stores]) => {
+        if (!cancelled) {
+          setData({
+            status: "ready",
+            eventsStatus: feed.ok ? "ready" : "error",
+            events: feed.events,
+            promotions,
+            catalog,
+            stores,
+          });
+        }
       })
       .catch(() => {
         if (!cancelled) setData((prev) => ({ ...prev, status: "error" }));

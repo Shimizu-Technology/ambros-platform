@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  createLiveEventsClient,
+  eventFromApi,
+  timeRangeLabel,
+  type ApiCurrentEvent,
+} from "./events";
+import { guamTime } from "../lib/time";
+
+const BASE = "https://api.example.invalid";
+
+function row(overrides: Partial<ApiCurrentEvent> = {}): ApiCurrentEvent {
+  return {
+    id: 7,
+    slug: "hafapass-oak-smoke",
+    title: "Oak & Smoke",
+    starts_at: new Date(guamTime(2026, 12, 11, 18)).toISOString(),
+    ends_at: new Date(guamTime(2026, 12, 11, 21)).toISOString(),
+    timezone: "Pacific/Guam",
+    venue: "Synthetic Hall, Tumon",
+    summary: "Bourbon pairings.",
+    source_kind: "hafapass",
+    age_gate_21: true,
+    giveaway: false,
+    is_sample: false,
+    outbound_path: "/api/v1/public/outbound/events/7",
+    ...overrides,
+  };
+}
+
+describe("live events client", () => {
+  it("reads the curated feed and sends partner links through the click counter", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            events: [
+              row(),
+              row({ id: 8, source_kind: "curated", outbound_path: null, giveaway: true }),
+            ],
+          }),
+          {
+            status: 200,
+          },
+        ),
+    );
+    const events = await createLiveEventsClient(
+      BASE,
+      fetchImpl as unknown as typeof fetch,
+    ).listEvents();
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      `${BASE}/api/v1/public/current_events`,
+      expect.anything(),
+    );
+    expect(events[0]).toMatchObject({
+      id: "7",
+      adultOnly: true,
+      venue: "Synthetic Hall, Tumon",
+      timeLabel: "6 PM – 9 PM",
+      link: {
+        type: "hafapass",
+        label: "Get tickets on HåfaPass",
+        url: `${BASE}/api/v1/public/outbound/events/7`,
+      },
+    });
+    expect(events[1]).toMatchObject({ id: "8", isGiveaway: true, link: { type: "calendar" } });
+    expect(events[1]!.link.url).toBeUndefined();
+  });
+
+  it("fails (so the screen shows its calm state) on a non-2xx answer or a bad payload", async () => {
+    const down = vi.fn(async () => new Response("nope", { status: 503 }));
+    await expect(
+      createLiveEventsClient(BASE, down as unknown as typeof fetch).listEvents(),
+    ).rejects.toThrow();
+    const odd = vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200 }));
+    await expect(
+      createLiveEventsClient(BASE, odd as unknown as typeof fetch).listEvents(),
+    ).rejects.toThrow();
+  });
+
+  it("never links anywhere but the API's own outbound path", () => {
+    expect(
+      eventFromApi(row({ outbound_path: "https://evil.example.invalid/x" }), BASE).link,
+    ).toEqual({
+      type: "calendar",
+      label: "Add to calendar",
+    });
+    expect(
+      eventFromApi(
+        row({ source_kind: "hafagolf", outbound_path: "/api/v1/public/outbound/events/7" }),
+        BASE,
+      ).link,
+    ).toMatchObject({ type: "hafagolf", label: "Register on HafaGolf" });
+  });
+
+  it("labels a one-day range, else just the start", () => {
+    expect(timeRangeLabel(guamTime(2026, 12, 11, 19), guamTime(2026, 12, 11, 22))).toBe(
+      "7 PM – 10 PM",
+    );
+    expect(timeRangeLabel(guamTime(2026, 12, 11, 21), guamTime(2026, 12, 12, 2))).toBe("9 PM");
+    expect(timeRangeLabel(guamTime(2026, 12, 11, 7, 30), null)).toBe("7:30 AM");
+  });
+});
