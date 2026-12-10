@@ -5,6 +5,13 @@ module Api
       # `age_gate_21` stays in the table as data only (the model keeps it true for regulated
       # categories, which the database still requires); staff can neither read nor set it.
       class BrandsController < BaseController
+        # The tables whose brand_id foreign key keeps a brand from being deleted: model, plain words.
+        IN_USE = {
+          "promotion_brands" => [ "PromotionBrand", "promotions" ],
+          "reward_items" => [ "RewardItem", "Rewards shop items" ],
+          "reward_qr_batches" => [ "RewardQrBatch", "Rewards QR batches" ]
+        }.freeze
+
         before_action :require_brands_access!
         before_action :set_brand, only: %i[show update destroy]
 
@@ -179,13 +186,13 @@ module Api
 
           render json: { deleted: true, id: deleted_id }
         rescue ActiveRecord::RecordNotDestroyed
-          # A brand printed on Rewards QR batches keeps its row (the batches reference it).
+          # A brand on a promotion, a Rewards shop item or a Rewards QR batch keeps its row.
           render_brand_in_use
         rescue ActiveRecord::InvalidForeignKey => e
-          # A batch committed after the restrict check but before the DELETE: the foreign key
-          # still refuses it. Only that constraint maps to brand_in_use; any other FK error is
-          # re-raised as itself.
-          raise unless e.message.include?('on table "reward_qr_batches"')
+          # One of those rows committed after the restrict check but before the DELETE: the
+          # foreign key still refuses it. Only those three constraints map to brand_in_use; any
+          # other FK error is re-raised as itself.
+          raise unless IN_USE.keys.any? { |table| e.message.include?(%(on table "#{table}")) }
 
           render_brand_in_use
         end
@@ -193,11 +200,20 @@ module Api
         private
 
         def render_brand_in_use
+          places = brand_in_use_places
+          where = places.empty? ? "other records" : places.to_sentence
           render json: {
             error: "validation_failed",
             code: "brand_in_use",
-            message: "This brand is on Rewards QR batches and can't be deleted. Set it inactive instead."
+            message: "This brand is used on #{where}, so it can't be deleted. Hide it instead."
           }, status: :unprocessable_content
+        end
+
+        # Read after the failed delete rolled back, so a row that won the race is named too.
+        def brand_in_use_places
+          IN_USE.filter_map do |_table, (model, words)|
+            words if model.constantize.where(brand_id: @brand.id).exists?
+          end
         end
 
         def require_brands_access!
@@ -305,6 +321,7 @@ module Api
             id: asset.id,
             object_key: asset.object_key,
             url: asset.resolved_url,
+            thumb_url: asset.list_thumb_url,
             alt_text: asset.alt_text,
             license_status: asset.license_status,
             usage_scope: asset.usage_scope,

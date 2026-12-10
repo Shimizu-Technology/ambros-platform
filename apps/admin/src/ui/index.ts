@@ -10,6 +10,7 @@ export { Toggle } from "./Toggle";
 export { Field, Select, TextArea, TextInput } from "./Field";
 export { Card, PageHeader, Section } from "./Card";
 export { ListRow } from "./ListRow";
+export { ListThumb } from "./ListThumb";
 export { Badge } from "./Badge";
 export { Dialog, ConfirmDialog } from "./Dialog";
 export { Toast } from "./Toast";

@@ -1,7 +1,27 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CalendarDays, HeartHandshake, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import { applyOrder, ReorderableList, useReplyOrder } from "../ui";
+import {
+  applyOrder,
+  Badge,
+  Button,
+  ListThumb,
+  ReorderableList,
+  TabRow,
+  useReplyOrder,
+} from "../ui";
+import {
+  EVENT_TABS,
+  eventTab,
+  eventWhen,
+  openTab,
+  readListParam,
+  SITE_LABEL,
+  tabsWithCounts,
+  thumbSrc,
+  writeListParam,
+  type EventListTab,
+} from "../lib/contentLists";
 import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/eventDateTime";
 import { canAny } from "../lib/permissions";
 import type {
@@ -57,6 +77,12 @@ function eventAccess(me?: Pick<AdminMeResponse, "permissions">) {
 }
 
 type ActiveTab = "initiatives" | "events";
+
+const EVENT_TAB_EMPTY: Record<EventListTab, string> = {
+  upcoming: "No upcoming events. Select “New Event” to add one.",
+  past: "No past events yet.",
+  hidden: "No hidden events.",
+};
 
 const EVENT_TIMEZONES = [
   "Pacific/Guam",
@@ -172,6 +198,26 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [eventForm, setEventForm] = useState<EventFormState>(emptyEventForm);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<number | null>(null);
+
+  // Upcoming, Past and Hidden (slice W1). Until someone picks a tab, the first one with events
+  // opens. The event being edited stays in view even after its changes move it to another tab.
+  const [chosenEventTab, setChosenEventTab] = useState<EventListTab | null>(() =>
+    readListParam("event_list", ["upcoming", "past", "hidden"] as const),
+  );
+  const now = Date.now();
+  const eventTabs = tabsWithCounts(events, (event) => eventTab(event, now), EVENT_TABS);
+  const shownEventTab = openTab(eventTabs, chosenEventTab);
+  const inShownTab = events.filter(
+    (event) => eventTab(event, now) === shownEventTab || event.id === editingEventId,
+  );
+  // Past events read newest first; the others soonest first (the API's order).
+  const shownEvents = shownEventTab === "past" ? [...inShownTab].reverse() : inShownTab;
+
+  function selectEventTab(next: EventListTab) {
+    setChosenEventTab(next);
+    writeListParam("event_list", next);
+    setConfirmDeleteEventId(null);
+  }
 
   // After a list_changed answer: reload only the initiatives, without the loading state, so the
   // conflict message and the rest of the screen stay up. A
@@ -981,7 +1027,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                 <button
                   type="button"
                   onClick={openCreateInitiative}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>New Initiative</span>
@@ -1036,31 +1082,30 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                 }
                 renderItem={(item) => (
                   <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-base font-bold text-neutral-950">{item.title}</h2>
-                        <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
-                          {item.slug}
-                        </span>
-                        <span
-                          className={`rounded px-2 py-0.5 text-xs font-semibold ${
-                            item.active
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-neutral-200 text-neutral-700"
-                          }`}
-                        >
-                          {item.active ? "Active" : "Hidden"}
-                        </span>
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <ListThumb
+                        src={thumbSrc(item.media)}
+                        data-testid={`initiative-thumb-${item.id}`}
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-bold text-neutral-950 [overflow-wrap:anywhere]">
+                            {item.title}
+                          </h2>
+                          <Badge tone={item.active ? "success" : "neutral"}>
+                            {item.active ? "Showing" : "Hidden"}
+                          </Badge>
+                        </div>
+                        {item.metric_highlight ? (
+                          <p
+                            className="text-xs font-semibold uppercase tracking-wide"
+                            style={{ color: "var(--ambros-crimson)" }}
+                          >
+                            {item.metric_highlight}
+                          </p>
+                        ) : null}
+                        <p className="line-clamp-2 text-sm text-neutral-600">{item.body}</p>
                       </div>
-                      {item.metric_highlight ? (
-                        <p
-                          className="text-xs font-semibold uppercase tracking-wide"
-                          style={{ color: "var(--ambros-crimson)" }}
-                        >
-                          {item.metric_highlight}
-                        </p>
-                      ) : null}
-                      <p className="text-sm text-neutral-600">{item.body}</p>
                     </div>
 
                     {/* min-w-0, not shrink-0: at phone width the buttons wrap instead of being cut off. */}
@@ -1070,51 +1115,37 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                         <div
                           role="group"
                           aria-label={`Confirm deletion of ${item.title}`}
-                          className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs"
+                          className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm"
                         >
                           <span className="font-semibold text-red-900">Delete this item?</span>
-                          <button
-                            type="button"
+                          <Button
+                            variant="danger"
                             onClick={() => void handleDeleteInitiative(item)}
-                            className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800"
                           >
                             Confirm delete
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteInitiativeId(null)}
-                            className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                          >
-                            Cancel
-                          </button>
+                          </Button>
+                          <Button onClick={() => setConfirmDeleteInitiativeId(null)}>Cancel</Button>
                         </div>
                       ) : access.manageInitiatives ? (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleInitiativeActive(item)}
-                            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                          >
+                          <Button onClick={() => void handleToggleInitiativeActive(item)}>
                             {item.active ? "Hide" : "Activate"}
-                          </button>
-                          <button
-                            type="button"
+                          </Button>
+                          <Button
                             onClick={() => openEditInitiative(item)}
                             aria-label={`Edit ${item.title}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                            icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
                           >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
+                            Edit
+                          </Button>
+                          <Button
                             onClick={() => setConfirmDeleteInitiativeId(item.id)}
                             aria-label={`Delete ${item.title}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+                            className="text-red-800"
+                            icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Delete</span>
-                          </button>
+                            Delete
+                          </Button>
                         </>
                       ) : (
                         <span
@@ -1145,7 +1176,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                 <button
                   type="button"
                   onClick={openCreateEvent}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>New Event</span>
@@ -1167,38 +1198,66 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
             </div>
           ) : (
             <div className="space-y-3" data-testid="events-list">
-              {events.map((item) => (
+              <TabRow
+                label="Which events"
+                items={eventTabs.map((tab) => ({
+                  value: tab.value,
+                  label: tab.label,
+                  meta: `(${tab.count})`,
+                }))}
+                value={shownEventTab}
+                onSelect={selectEventTab}
+              />
+              {shownEvents.length === 0 ? (
+                <div
+                  className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600"
+                  data-testid="events-tab-empty"
+                >
+                  {EVENT_TAB_EMPTY[shownEventTab]}
+                </div>
+              ) : null}
+              {shownEvents.map((item) => (
                 <div key={item.id} data-testid={`event-row-${item.id}`} className="space-y-3">
                   <div
-                    className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-white p-5"
+                    className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-white p-4 sm:p-5"
                     style={{ borderColor: "var(--ambros-hairline)" }}
                   >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-base font-bold text-neutral-950">{item.title}</h2>
-                        <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
-                          {item.slug}
-                        </span>
-                        <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase text-neutral-700">
-                          {item.site_scope}
-                        </span>
-                        {item.age_gate_21 ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-neutral-950 px-2 py-0.5 text-xs font-semibold text-white">
-                            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                            <span>21+</span>
-                          </span>
-                        ) : null}
-                        <span
-                          className={`rounded px-2 py-0.5 text-xs font-semibold ${
-                            item.active
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-neutral-200 text-neutral-700"
-                          }`}
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <ListThumb
+                        src={thumbSrc(item.media)}
+                        data-testid={`event-thumb-${item.id}`}
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-bold text-neutral-950 [overflow-wrap:anywhere]">
+                            {item.title}
+                          </h2>
+                          {item.age_gate_21 ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-neutral-950 px-2 py-0.5 text-xs font-semibold text-white">
+                              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                              <span>21+</span>
+                            </span>
+                          ) : null}
+                          {item.active ? null : <Badge>Hidden</Badge>}
+                          {item.active && eventTab(item) === "past" ? <Badge>Past</Badge> : null}
+                        </div>
+                        <p
+                          className="text-sm font-semibold text-neutral-900 tabular-nums"
+                          data-testid={`event-when-${item.id}`}
                         >
-                          {item.active ? "Active" : "Hidden"}
-                        </span>
+                          {eventWhen(item).date}
+                          {eventWhen(item).time ? ` · ${eventWhen(item).time}` : ""}
+                        </p>
+                        <p className="text-sm text-neutral-600 [overflow-wrap:anywhere]">
+                          {[
+                            item.branch_name ?? "All islands",
+                            item.venue,
+                            `Shows on the ${SITE_LABEL[item.site_scope] ?? "website"}`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
                       </div>
-                      <p className="text-sm text-neutral-600">{item.summary}</p>
                     </div>
 
                     {/* min-w-0, not shrink-0: at phone width the buttons wrap instead of overflowing. */}
@@ -1208,58 +1267,37 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                         <div
                           role="group"
                           aria-label={`Confirm deletion of ${item.title}`}
-                          className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs"
+                          className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm"
                         >
                           <span className="font-semibold text-red-900">Delete this item?</span>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteEvent(item)}
-                            className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800"
-                          >
+                          <Button variant="danger" onClick={() => void handleDeleteEvent(item)}>
                             Confirm delete
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteEventId(null)}
-                            className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                          >
-                            Cancel
-                          </button>
+                          </Button>
+                          <Button onClick={() => setConfirmDeleteEventId(null)}>Cancel</Button>
                         </div>
                       ) : access.scopes.includes(item.site_scope) ? (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleEventField(item, "age_gate_21")}
-                            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                          >
+                          <Button onClick={() => void handleToggleEventField(item, "age_gate_21")}>
                             {item.age_gate_21 ? "Mark all ages" : "Mark adults 21+"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleEventField(item, "active")}
-                            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                          >
+                          </Button>
+                          <Button onClick={() => void handleToggleEventField(item, "active")}>
                             {item.active ? "Hide" : "Activate"}
-                          </button>
-                          <button
-                            type="button"
+                          </Button>
+                          <Button
                             onClick={() => openEditEvent(item)}
                             aria-label={`Edit ${item.title}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                            icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
                           >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
+                            Edit
+                          </Button>
+                          <Button
                             onClick={() => setConfirmDeleteEventId(item.id)}
                             aria-label={`Delete ${item.title}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+                            className="text-red-800"
+                            icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Delete</span>
-                          </button>
+                            Delete
+                          </Button>
                         </>
                       ) : (
                         <span

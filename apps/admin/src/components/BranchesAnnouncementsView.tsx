@@ -2,11 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Building2, Clock, Megaphone, Plus, Save, Trash2 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canAny, canEverywhere, canForBranch } from "../lib/permissions";
-import {
-  formatIsoForDisplayInTimeZone,
-  formatIsoForTimeZoneInput,
-  parseTimeZoneInputToIso,
-} from "../lib/timezone";
+import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/timezone";
 import type {
   AdminAnnouncement,
   AdminBranch,
@@ -15,6 +11,18 @@ import type {
   BranchRef,
   HoursRow,
 } from "../types/admin";
+import { Button, TabRow } from "../ui";
+import {
+  ANNOUNCEMENT_STATUS_LABEL,
+  ANNOUNCEMENT_TABS,
+  announcementTab,
+  openTab,
+  plainWhen,
+  readListParam,
+  tabsWithCounts,
+  writeListParam,
+  type AnnouncementListTab,
+} from "../lib/contentLists";
 import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
 import { PhotoPicker } from "./PhotoPicker";
@@ -32,6 +40,13 @@ const ISLAND_TIMEZONE_OPTIONS = [
   "Pacific/Palau",
   "Pacific/Pago_Pago",
 ] as const;
+
+const ANNOUNCEMENT_TAB_EMPTY: Record<AnnouncementListTab, string> = {
+  live: "Nothing is showing on the site right now.",
+  scheduled: "No announcements are waiting to start.",
+  ended: "No announcements have ended yet.",
+  hidden: "No hidden announcements.",
+};
 
 function statusBadgeClasses(status: AdminAnnouncement["status"]): string {
   switch (status) {
@@ -94,6 +109,24 @@ function BranchesAnnouncementsViewBody({
   const [editingAnnouncementId, setEditingAnnouncementId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingAnnouncementId, setDeletingAnnouncementId] = useState<number | null>(null);
+
+  // Live, Scheduled, Ended and Hidden (slice W1). Until someone picks a tab, the first one with
+  // announcements opens. The one being edited stays in view.
+  const [chosenAnnouncementTab, setChosenAnnouncementTab] = useState<AnnouncementListTab | null>(
+    () => readListParam("notice_list", ["live", "scheduled", "ended", "hidden"] as const),
+  );
+  const announcementTabs = tabsWithCounts(announcements, announcementTab, ANNOUNCEMENT_TABS);
+  const shownAnnouncementTab = openTab(announcementTabs, chosenAnnouncementTab);
+  const shownAnnouncements = announcements.filter(
+    (item) => announcementTab(item) === shownAnnouncementTab || item.id === editingAnnouncementId,
+  );
+
+  function selectAnnouncementTab(next: AnnouncementListTab) {
+    setChosenAnnouncementTab(next);
+    writeListParam("notice_list", next);
+    setConfirmDeleteId(null);
+  }
+
   const [annTitle, setAnnTitle] = useState("");
   const [annBody, setAnnBody] = useState("");
   const [annCtaLabel, setAnnCtaLabel] = useState("");
@@ -1019,95 +1052,107 @@ function BranchesAnnouncementsViewBody({
                 service notice.
               </div>
             ) : (
-              announcements.map((item) => (
-                <div
-                  key={item.id}
-                  data-testid={`announcement-row-${item.id}`}
-                  className="flex flex-col justify-between gap-3 rounded-lg border border-neutral-200 p-4 sm:flex-row sm:items-start"
-                >
-                  {/* The text takes the room that's left, so a long notice never squeezes the buttons. */}
-                  <div className="min-w-0 space-y-1.5 sm:flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${statusBadgeClasses(
-                          item.status,
-                        )}`}
-                      >
-                        {item.status}
-                      </span>
-                      <span className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-800">
-                        {item.branch_name ?? "Global (all four island companies)"}
-                      </span>
-                      <span className="inline-flex items-center rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
-                        {item.timezone}
-                      </span>
-                    </div>
-                    <p className="text-sm font-bold text-neutral-950">{item.title}</p>
-                    <p className="text-sm text-neutral-700">{item.body}</p>
-                    <p className="text-xs text-neutral-500 tabular-nums">
-                      Starts: {formatIsoForDisplayInTimeZone(item.starts_at, item.timezone)}
-                      {item.ends_at
-                        ? ` · Ends: ${formatIsoForDisplayInTimeZone(item.ends_at, item.timezone)}`
-                        : " · No expiry"}
-                    </p>
+              <>
+                <TabRow
+                  label="Which announcements"
+                  items={announcementTabs.map((tab) => ({
+                    value: tab.value,
+                    label: tab.label,
+                    meta: `(${tab.count})`,
+                  }))}
+                  value={shownAnnouncementTab}
+                  onSelect={selectAnnouncementTab}
+                />
+                {shownAnnouncements.length === 0 ? (
+                  <div
+                    className="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-600"
+                    data-testid="announcements-tab-empty"
+                  >
+                    {ANNOUNCEMENT_TAB_EMPTY[shownAnnouncementTab]}
                   </div>
-
-                  {/* min-w-0, not shrink-0: narrow screens wrap the buttons instead of cutting them off. */}
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <OpenOnSite page={recordPages.announcement(item)} name={item.title} />
-                    {(item.branch_id === null
-                      ? canManageGlobal
-                      : canForBranch(me, "ambros.announcements", "manage", item.branch_id)) && (
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleEditAnnouncement(item)}
-                          className="inline-flex min-h-9 items-center rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                ) : null}
+                {shownAnnouncements.map((item) => (
+                  <div
+                    key={item.id}
+                    data-testid={`announcement-row-${item.id}`}
+                    className="flex flex-col justify-between gap-3 rounded-lg border border-neutral-200 p-4 sm:flex-row sm:items-start"
+                  >
+                    {/* The text takes the room that's left, so a long notice never squeezes the buttons. */}
+                    <div className="min-w-0 space-y-1.5 sm:flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${statusBadgeClasses(
+                            item.status,
+                          )}`}
+                          data-testid={`announcement-status-${item.id}`}
                         >
-                          Edit
-                        </button>
-
-                        {confirmDeleteId === item.id ? (
-                          <div
-                            role="group"
-                            aria-label={`Confirm delete ${item.title}`}
-                            className="flex flex-wrap items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5"
-                          >
-                            <span className="text-xs font-medium text-red-900">
-                              Delete this announcement?
-                            </span>
-                            <button
-                              type="button"
-                              disabled={deletingAnnouncementId === item.id}
-                              onClick={() => void handleConfirmDeleteAnnouncement(item.id)}
-                              className="inline-flex min-h-8 items-center rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-60"
-                            >
-                              {deletingAnnouncementId === item.id ? "Deleting…" : "Confirm"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={deletingAnnouncementId === item.id}
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="inline-flex min-h-8 items-center rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(item.id)}
-                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Delete</span>
-                          </button>
-                        )}
+                          {ANNOUNCEMENT_STATUS_LABEL[announcementTab(item)]}
+                        </span>
+                        <span className="inline-flex items-center rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-800">
+                          {item.branch_name ?? "All islands"}
+                        </span>
                       </div>
-                    )}
+                      <p className="text-sm font-bold text-neutral-950 [overflow-wrap:anywhere]">
+                        {item.title}
+                      </p>
+                      <p className="text-sm text-neutral-700 [overflow-wrap:anywhere]">
+                        {item.body}
+                      </p>
+                      <p className="text-sm text-neutral-600 tabular-nums">
+                        Starts {plainWhen(item.starts_at, item.timezone)}
+                        {item.ends_at
+                          ? ` · Ends ${plainWhen(item.ends_at, item.timezone)}`
+                          : " · Stays up until someone ends it"}
+                      </p>
+                    </div>
+
+                    {/* min-w-0, not shrink-0: narrow screens wrap the buttons instead of cutting them off. */}
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <OpenOnSite page={recordPages.announcement(item)} name={item.title} />
+                      {(item.branch_id === null
+                        ? canManageGlobal
+                        : canForBranch(me, "ambros.announcements", "manage", item.branch_id)) && (
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <Button onClick={() => handleEditAnnouncement(item)}>Edit</Button>
+
+                          {confirmDeleteId === item.id ? (
+                            <div
+                              role="group"
+                              aria-label={`Confirm delete ${item.title}`}
+                              className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5"
+                            >
+                              <span className="text-sm font-medium text-red-900">
+                                Delete this announcement?
+                              </span>
+                              <Button
+                                variant="danger"
+                                disabled={deletingAnnouncementId === item.id}
+                                onClick={() => void handleConfirmDeleteAnnouncement(item.id)}
+                              >
+                                {deletingAnnouncementId === item.id ? "Deleting…" : "Confirm"}
+                              </Button>
+                              <Button
+                                disabled={deletingAnnouncementId === item.id}
+                                onClick={() => setConfirmDeleteId(null)}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              onClick={() => setConfirmDeleteId(item.id)}
+                              className="text-red-800"
+                              icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                            >
+                              Delete
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))
+                ))}
+              </>
             )}
           </div>
         </section>

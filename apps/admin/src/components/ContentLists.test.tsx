@@ -1,0 +1,472 @@
+// @vitest-environment jsdom
+import "../test/editorDom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { AdminApiClient } from "../lib/api";
+import type {
+  AdminAnnouncement,
+  AdminBrand,
+  AdminCommunityInitiative,
+  AdminContactDesk,
+  AdminCuratedEvent,
+  AdminMeResponse,
+  AdminPromotion,
+} from "../types/admin";
+import { BrandsView } from "./BrandsView";
+import { CommunityEventsView } from "./CommunityEventsView";
+import { PromotionsView } from "./PromotionsView";
+import { BranchesAnnouncementsView } from "./BranchesAnnouncementsView";
+import { ContactDesksView } from "./ContactDesksView";
+import { EVERYWHERE, fixtureAssignment, permissionMap } from "../test/roleFixtures";
+import { scrollLockCount, unlockScroll } from "../ui";
+
+// Slice W1: each content list shows what matters without opening Edit: a thumbnail (or a "no
+// photo" placeholder), plain status words and island names, and the filter tabs.
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+  vi.restoreAllMocks();
+  while (scrollLockCount() > 0) unlockScroll();
+});
+
+const T = "2026-12-09T00:00:00Z";
+const PHOTO = "https://media.example.test/w1-thumb.webp";
+const BRANCHES = [
+  {
+    id: 1,
+    slug: "guam-hq",
+    name: "Guam Headquarters",
+    territory_code: "GU",
+    timezone: "Pacific/Guam",
+  },
+  {
+    id: 2,
+    slug: "saipan-marpac",
+    name: "Saipan Branch",
+    territory_code: "MP",
+    timezone: "Pacific/Saipan",
+  },
+];
+
+function thumbImg(testId: string): HTMLImageElement | null {
+  return screen.getByTestId(testId).querySelector("img");
+}
+
+describe("Brands list", () => {
+  function brand(id: number, overrides: Partial<AdminBrand> = {}): AdminBrand {
+    return {
+      id,
+      brand_category_id: 4,
+      category_slug: "non-alcoholic",
+      category_name: "Non-Alcoholic Beverages",
+      regulated_category: false,
+      slug: `synthetic-brand-${id}`,
+      name: `Synthetic Brand ${id}`,
+      supplier_name: "Synthetic Supplier",
+      brand_family_id: null,
+      summary: null,
+      tasting_notes: null,
+      is_tobacco_corporate_only: false,
+      logo_media_asset_id: null,
+      logo_media: null,
+      hero_media_asset_id: null,
+      hero_media: null,
+      new_until: null,
+      is_new_arrival: false,
+      territory_slugs: ["guam-hq", "saipan-marpac"],
+      service_market_ids: [],
+      external_url: null,
+      featured: false,
+      sort_order: id,
+      active: true,
+      is_sample: true,
+      created_at: T,
+      updated_at: T,
+      ...overrides,
+    };
+  }
+
+  const withLogo = brand(1, {
+    logo_media_asset_id: 50,
+    logo_media: {
+      id: 50,
+      object_key: "media/w1-logo.webp",
+      url: "https://media.example.test/w1-logo.webp",
+      thumb_url: PHOTO,
+      alt_text: "Synthetic logo",
+      license_status: "ambros_official",
+      usage_scope: "open_corporate",
+      depicts_alcohol_or_tobacco: false,
+    },
+  });
+  const noLogo = brand(2);
+  const tobacco = brand(3, {
+    category_slug: "tobacco",
+    category_name: "Tobacco (Corporate)",
+    is_tobacco_corporate_only: true,
+  });
+
+  function api(): AdminApiClient {
+    return {
+      listBrands: vi.fn().mockResolvedValue({
+        brands: [withLogo, noLogo, tobacco],
+        brand_categories: [],
+        branches: BRANCHES,
+        service_markets: [],
+        guam_date: "2026-12-09",
+      }),
+    } as unknown as AdminApiClient;
+  }
+
+  it("shows the logo thumbnail, a placeholder without one, and island names instead of slugs", async () => {
+    render(<BrandsView api={api()} />);
+    const row = await screen.findByTestId("admin-brand-row-synthetic-brand-1");
+    expect(thumbImg("brand-thumb-1")?.getAttribute("src")).toBe(PHOTO);
+    expect(thumbImg("brand-thumb-2")).toBeNull();
+    expect(screen.getByTestId("brand-thumb-2").textContent).toContain("No logo yet");
+    expect(row.textContent).toContain("Islands: Guam Headquarters, Saipan Branch");
+    expect(row.textContent).not.toContain("guam-hq");
+    expect(row.textContent).not.toContain("/synthetic-brand-1");
+  });
+
+  it("filters to brands missing a logo, never counting text-only tobacco listings", async () => {
+    render(<BrandsView api={api()} />);
+    await screen.findByTestId("admin-brand-row-synthetic-brand-1");
+    const filter = screen.getByTestId("brands-missing-logo-filter");
+    expect(filter.textContent).toContain("Missing logo (1)");
+    fireEvent.click(filter);
+    expect(filter.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByTestId("admin-brand-row-synthetic-brand-1")).toBeNull();
+    expect(screen.queryByTestId("admin-brand-row-synthetic-brand-3")).toBeNull();
+    expect(
+      within(screen.getByTestId("admin-brand-row-synthetic-brand-2")).getByText("No logo yet", {
+        selector: "span.rounded-md",
+      }),
+    ).toBeTruthy();
+    expect(window.location.search).toContain("brand_logo=missing");
+  });
+});
+
+describe("Events and community programs lists", () => {
+  function event(id: number, overrides: Partial<AdminCuratedEvent> = {}): AdminCuratedEvent {
+    return {
+      id,
+      slug: `synthetic-event-${id}`,
+      title: `Synthetic event ${id}`,
+      site_scope: "both",
+      timezone: "Pacific/Guam",
+      starts_at: "2099-08-15T08:00:00Z",
+      ends_at: "2099-08-15T11:00:00Z",
+      venue: "Synthetic Beach Park",
+      summary: "Synthetic summary.",
+      rules_pdf_url: null,
+      partner_link_url: null,
+      source_kind: "curated",
+      age_gate_21: false,
+      branch_id: 2,
+      branch_name: "Saipan Branch",
+      media_id: null,
+      media: null,
+      is_sample: true,
+      active: true,
+      created_at: T,
+      updated_at: T,
+      ...overrides,
+    };
+  }
+
+  const upcoming = event(1, {
+    media_id: 7,
+    media: { id: 7, url: "https://media.example.test/full.webp", thumb_url: PHOTO, alt_text: "x" },
+  });
+  const pastOlder = event(2, { starts_at: "2020-01-01T08:00:00Z", ends_at: null });
+  const pastNewer = event(3, { starts_at: "2021-01-01T08:00:00Z", ends_at: null });
+  const hidden = event(4, { active: false, branch_id: null, branch_name: null });
+
+  const program: AdminCommunityInitiative = {
+    id: 1,
+    slug: "synthetic-reef",
+    title: "Synthetic reef cleanup",
+    metric_highlight: null,
+    body: "Synthetic body.",
+    media_id: 7,
+    media: { id: 7, url: null, thumb_url: PHOTO, alt_text: "x" },
+    sort_order: 10,
+    active: true,
+    created_at: T,
+    updated_at: T,
+  };
+
+  function api(): AdminApiClient {
+    return {
+      listCommunityInitiatives: vi.fn().mockResolvedValue({ community_initiatives: [program] }),
+      listCuratedEvents: vi.fn().mockResolvedValue({
+        curated_events: [upcoming, pastOlder, pastNewer, hidden],
+        branches: BRANCHES,
+      }),
+    } as unknown as AdminApiClient;
+  }
+
+  it("shows a program's thumbnail and plain status, with no slug", async () => {
+    render(<CommunityEventsView api={api()} />);
+    const row = await screen.findByTestId("initiative-row-1");
+    expect(thumbImg("initiative-thumb-1")?.getAttribute("src")).toBe(PHOTO);
+    expect(row.textContent).toContain("Showing");
+    expect(row.textContent).not.toContain("synthetic-reef");
+  });
+
+  it("splits events into Upcoming, Past and Hidden with date, time, island and site in words", async () => {
+    window.history.replaceState(null, "", "/?tab=events");
+    render(<CommunityEventsView api={api()} />);
+    const upcomingTab = await screen.findByRole("tab", { name: /Upcoming/ });
+    expect(upcomingTab.getAttribute("aria-selected")).toBe("true");
+    expect(upcomingTab.textContent).toContain("(1)");
+    expect(screen.getByRole("tab", { name: /Past/ }).textContent).toContain("(2)");
+    expect(screen.getByRole("tab", { name: /Hidden/ }).textContent).toContain("(1)");
+
+    const row = screen.getByTestId("event-row-1");
+    expect(screen.getByTestId("event-when-1").textContent).toBe(
+      "Sat, Aug 15, 2099 · 6:00 PM – 9:00 PM Guam time",
+    );
+    expect(row.textContent).toContain("Saipan Branch");
+    expect(row.textContent).toContain("Ambros website and Current Guam app");
+    expect(row.textContent).not.toContain("both");
+    expect(row.textContent).not.toContain("synthetic-event-1");
+    expect(thumbImg("event-thumb-1")?.getAttribute("src")).toBe(PHOTO);
+    expect(screen.queryByTestId("event-row-2")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Past/ }));
+    const rows = screen.getAllByTestId(/^event-row-/).map((node) => node.dataset.testid);
+    // Newest past event first.
+    expect(rows).toEqual(["event-row-3", "event-row-2"]);
+    expect(thumbImg("event-thumb-2")).toBeNull();
+    expect(window.location.search).toContain("event_list=past");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Hidden/ }));
+    const hiddenRow = screen.getByTestId("event-row-4");
+    expect(hiddenRow.textContent).toContain("All islands");
+    expect(hiddenRow.textContent).toContain("Hidden");
+  });
+
+  it("opens the first tab that has events when nothing is upcoming", async () => {
+    window.history.replaceState(null, "", "/?tab=events");
+    const onlyPast = {
+      listCommunityInitiatives: vi.fn().mockResolvedValue({ community_initiatives: [] }),
+      listCuratedEvents: vi
+        .fn()
+        .mockResolvedValue({ curated_events: [pastOlder], branches: BRANCHES }),
+    } as unknown as AdminApiClient;
+    render(<CommunityEventsView api={onlyPast} />);
+    const pastTab = await screen.findByRole("tab", { name: /Past/ });
+    expect(pastTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("event-row-2")).toBeTruthy();
+  });
+});
+
+describe("Promotions list", () => {
+  function promotion(id: number, status: AdminPromotion["status"], hero = false): AdminPromotion {
+    return {
+      id,
+      slug: `synthetic-promo-${id}`,
+      title: `Synthetic promo ${id}`,
+      summary: "Synthetic.",
+      kicker: "Synthetic",
+      timezone: "Pacific/Guam",
+      starts_at: "2026-12-01T00:00:00Z",
+      ends_at: "2027-01-01T00:00:00Z",
+      status,
+      hero_media_id: hero ? 4 : null,
+      hero_media: hero
+        ? {
+            id: 4,
+            alt_text: "x",
+            usage_scope: "current_guam",
+            license_status: "licensed",
+            depicts_alcohol_or_tobacco: false,
+            needs_supplier_clearance: false,
+            url: "https://media.example.test/full.webp",
+            thumb_url: PHOTO,
+          }
+        : null,
+      official_rules_markdown: "Rules",
+      sase_amoe_instructions: "SASE",
+      og_image_approved: false,
+      og: { title: "t", description: "d", image_url: null, image_alt: "", default_card: true },
+      is_raffle_demo: false,
+      active: status !== "inactive",
+      is_sample: true,
+      brand_ids: [1],
+      brands: [
+        {
+          id: 1,
+          name: "Synthetic Lager",
+          slug: "synthetic-lager",
+          category_slug: "beer",
+          brand_family_id: null,
+        },
+      ],
+      created_at: T,
+      updated_at: T,
+    };
+  }
+
+  it("shows Running, Scheduled, Ended and Hidden tabs with plain status, brands and thumbnails", async () => {
+    const api = {
+      listPromotions: vi.fn().mockResolvedValue({
+        promotions: [
+          promotion(1, "live", true),
+          promotion(2, "scheduled"),
+          promotion(3, "ended"),
+          promotion(4, "ended"),
+          promotion(5, "inactive"),
+        ],
+        eligible_brands: [],
+        hero_media_options: [],
+        compliance_template: {
+          version: "t",
+          placeholders: [],
+          mailing_address_placeholder: "",
+          official_rules_markdown: "",
+          sase_amoe_instructions: "",
+        },
+        can_manage: true,
+      }),
+    } as unknown as AdminApiClient;
+    render(<PromotionsView api={api} canManage />);
+    const running = await screen.findByRole("tab", { name: /Running/ });
+    expect(running.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: /Ended/ }).textContent).toContain("(2)");
+    expect(screen.getAllByTestId("promotion-row")).toHaveLength(1);
+    expect(screen.getByTestId("promotion-status-1").textContent).toBe("Running");
+    expect(thumbImg("promotion-thumb-1")?.getAttribute("src")).toBe(PHOTO);
+    expect(screen.getByTestId("promotion-row").textContent).toContain("Synthetic Lager");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Ended/ }));
+    expect(screen.getAllByTestId("promotion-row")).toHaveLength(2);
+    expect(screen.getByTestId("promotion-status-3").textContent).toBe("Ended");
+    expect(thumbImg("promotion-thumb-3")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Hidden/ }));
+    expect(screen.getByTestId("promotion-status-5").textContent).toBe("Hidden");
+    expect(screen.queryByText(/^live$|^inactive$/i)).toBeNull();
+  });
+});
+
+describe("Announcements list", () => {
+  function notice(id: number, status: AdminAnnouncement["status"], branchId: number | null) {
+    return {
+      id,
+      title: `Synthetic notice ${id}`,
+      body: "Synthetic.",
+      cta_label: null,
+      cta_url: null,
+      branch_id: branchId,
+      branch_slug: branchId ? "guam-hq" : null,
+      branch_name: branchId ? "Guam Headquarters" : null,
+      timezone: "Pacific/Guam",
+      starts_at: "2026-12-10T00:00:00Z",
+      ends_at: null,
+      active: status !== "inactive",
+      status,
+      created_at: T,
+      updated_at: T,
+    } satisfies AdminAnnouncement;
+  }
+
+  it("shows Live, Scheduled, Ended and Hidden tabs with plain status and island names", async () => {
+    const me: AdminMeResponse = {
+      staff_user: {
+        id: 1,
+        clerk_user_id: "user_w1",
+        email: "w1@example.test",
+        full_name: "Synthetic Owner",
+        active: true,
+        status: "active",
+        invited_at: null,
+        mfa_required: false,
+        mfa_verified_at: null,
+        deactivated_at: null,
+        roles: [fixtureAssignment("owner", { id: 1 })],
+        created_at: T,
+        updated_at: T,
+      },
+      mfa_required: false,
+      mfa_verified: false,
+      permissions: permissionMap({ "ambros.announcements": EVERYWHERE }),
+      permitted_sections: ["dashboard", "announcements"],
+    };
+    const api = {
+      listAnnouncements: vi.fn().mockResolvedValue({
+        announcements: [
+          notice(1, "live", null),
+          notice(2, "scheduled", 1),
+          notice(3, "expired", 1),
+          notice(4, "inactive", 1),
+        ],
+        branches: BRANCHES,
+        manageable_branches: BRANCHES,
+        can_manage_global: true,
+      }),
+    } as unknown as AdminApiClient;
+    render(<BranchesAnnouncementsView api={api} me={me} mode="announcements_only" />);
+
+    const live = await screen.findByRole("tab", { name: /Live/ });
+    expect(live.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("announcement-status-1").textContent).toBe("Live now");
+    expect(screen.getByTestId("announcement-row-1").textContent).toContain("All islands");
+    expect(screen.queryByTestId("announcement-row-3")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Ended/ }));
+    expect(screen.getByTestId("announcement-status-3").textContent).toBe("Ended");
+    expect(screen.getByTestId("announcement-row-3").textContent).toContain("Guam Headquarters");
+    expect(screen.getByTestId("announcement-row-3").textContent).not.toContain("Pacific/Guam");
+    expect(screen.queryByText(/^expired$/i)).toBeNull();
+  });
+});
+
+describe("Contact desks list", () => {
+  const desk: AdminContactDesk = {
+    id: 5,
+    slug: "synthetic-desk",
+    name: "Synthetic wholesale desk",
+    branch_id: 1,
+    branch: { slug: "guam-hq", name: "Guam Headquarters", territory_code: "GU" },
+    brand_category_slugs: ["non-alcoholic"],
+    description: null,
+    hours_text: null,
+    phone: "+1 (671) 000-0202",
+    whatsapp_e164: null,
+    email: "wholesale@example.test",
+    uses_main_line: false,
+    main_line_phone: null,
+    display_contact_name: null,
+    is_demo_placeholder: false,
+    position: 1,
+    active: false,
+    created_at: T,
+    updated_at: T,
+  };
+
+  it("makes the phone and email tap-to-call and tap-to-email, with division names", async () => {
+    const api = {
+      listContactDesks: vi.fn().mockResolvedValue({
+        contact_desks: [desk],
+        branches: [{ id: 1, slug: "guam-hq", name: "Guam Headquarters", phone: null }],
+        brand_categories: [
+          { slug: "non-alcoholic", name: "Non-Alcoholic Beverages", regulated_category: false },
+        ],
+        can_manage_all_branches: true,
+      }),
+    } as unknown as AdminApiClient;
+    render(<ContactDesksView api={api} />);
+    const row = await screen.findByTestId("admin-desk-synthetic-desk");
+    const call = within(row).getByRole("link", { name: /Call Synthetic wholesale desk/ });
+    expect(call.getAttribute("href")).toBe("tel:+16710000202");
+    const email = within(row).getByRole("link", { name: /Email Synthetic wholesale desk/ });
+    expect(email.getAttribute("href")).toBe("mailto:wholesale@example.test");
+    expect(row.textContent).toContain("Non-Alcoholic Beverages");
+    expect(row.textContent).not.toContain("non-alcoholic");
+    expect(row.textContent).toContain("Hidden");
+  });
+});

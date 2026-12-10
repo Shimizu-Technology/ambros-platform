@@ -151,7 +151,7 @@ describe("ContactDesksView", () => {
     const api = deskApi();
     render(<ContactDesksView api={api} />);
     const row = await screen.findByTestId("admin-desk-synthetic-desk");
-    expect(row.textContent).toContain("demo number");
+    expect(row.textContent).toContain("Demo number");
     expect(row.textContent).toContain("Main line +1 (670) 000-1974");
     expect(screen.getByText(/manage your own island's desks/)).toBeTruthy();
 

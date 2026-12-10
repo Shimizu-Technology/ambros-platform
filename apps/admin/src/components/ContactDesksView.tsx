@@ -1,8 +1,20 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, Pencil, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Mail,
+  Pencil,
+  Phone,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { namesForSlugs, telHref } from "../lib/contentLists";
 import { canForBranch } from "../lib/permissions";
-import { applyOrder, Button, ReorderableList, useReplyOrder } from "../ui";
+import { applyOrder, Badge, Button, ReorderableList, useReplyOrder } from "../ui";
 import { slugify } from "../lib/slug";
 import type {
   AdminContactDesk,
@@ -115,16 +127,68 @@ function replaceIsland(
   return [...others.slice(0, insertAt), ...desks, ...others.slice(insertAt)];
 }
 
-function channelSummary(desk: AdminContactDesk): string {
-  const parts = [
-    desk.phone ? `Call ${desk.phone}` : null,
-    desk.whatsapp_e164 ? `WhatsApp ${desk.whatsapp_e164}` : null,
-    desk.email ? `Email ${desk.email}` : null,
-    desk.uses_main_line
-      ? `Main line${desk.main_line_phone ? ` ${desk.main_line_phone}` : " (branch has no phone)"}`
-      : null,
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : "No channels set (the desk shows text only)";
+const CHANNEL_LINK =
+  "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-sm font-semibold text-neutral-900 underline decoration-neutral-300 underline-offset-4 hover:decoration-neutral-900 [overflow-wrap:anywhere]";
+
+/** One tap to call or write: the phone, main line and email as tel: and mailto: links (W1). */
+function DeskChannels({ desk }: { desk: AdminContactDesk }) {
+  const phoneHref = desk.phone ? telHref(desk.phone) : null;
+  const mainHref =
+    desk.uses_main_line && desk.main_line_phone ? telHref(desk.main_line_phone) : null;
+  const hasAny = desk.phone || desk.whatsapp_e164 || desk.email || desk.uses_main_line;
+  if (!hasAny) {
+    return (
+      <p className="text-sm text-neutral-600">No phone or email yet (the desk shows text only).</p>
+    );
+  }
+  return (
+    <div
+      className="flex min-w-0 flex-wrap items-center gap-x-3"
+      data-testid={`desk-channels-${desk.id}`}
+    >
+      {desk.phone ? (
+        phoneHref ? (
+          <a
+            href={phoneHref}
+            className={CHANNEL_LINK}
+            aria-label={`Call ${desk.name}: ${desk.phone}`}
+          >
+            <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {desk.phone}
+          </a>
+        ) : (
+          <span className="text-sm text-neutral-700">Phone: {desk.phone}</span>
+        )
+      ) : null}
+      {desk.uses_main_line ? (
+        mainHref ? (
+          <a
+            href={mainHref}
+            className={CHANNEL_LINK}
+            aria-label={`Call the main line for ${desk.name}: ${desk.main_line_phone}`}
+          >
+            <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Main line {desk.main_line_phone}
+          </a>
+        ) : (
+          <span className="text-sm text-neutral-700">Main line (the island has no phone yet)</span>
+        )
+      ) : null}
+      {desk.email ? (
+        <a
+          href={`mailto:${desk.email}`}
+          className={CHANNEL_LINK}
+          aria-label={`Email ${desk.name}: ${desk.email}`}
+        >
+          <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {desk.email}
+        </a>
+      ) : null}
+      {desk.whatsapp_e164 ? (
+        <span className="text-sm text-neutral-700">WhatsApp {desk.whatsapp_e164}</span>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -661,19 +725,30 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
                 }
                 renderItem={(desk) => (
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <p className="font-semibold text-neutral-950">
-                        {desk.name}
-                        {desk.is_demo_placeholder ? " · demo number" : ""}
-                        {desk.active ? "" : " · hidden"}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold text-neutral-950 [overflow-wrap:anywhere]">
+                          {desk.name}
+                        </p>
+                        {desk.is_demo_placeholder ? (
+                          <Badge tone="warning">Demo number</Badge>
+                        ) : null}
+                        {desk.active ? null : <Badge>Hidden</Badge>}
+                      </div>
+                      <p className="text-sm text-neutral-600">
+                        {[
+                          desk.branch?.name ?? "Island not set",
+                          desk.brand_category_slugs.length > 0
+                            ? namesForSlugs(
+                                desk.brand_category_slugs,
+                                data?.brand_categories ?? [],
+                              ).join(", ")
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </p>
-                      <p className="text-xs text-neutral-600">
-                        {desk.branch?.name ?? "Unknown branch"}
-                        {desk.brand_category_slugs.length > 0
-                          ? ` · ${desk.brand_category_slugs.join(", ")}`
-                          : ""}
-                      </p>
-                      <p className="text-xs text-neutral-700">{channelSummary(desk)}</p>
+                      <DeskChannels desk={desk} />
                     </div>
                     {canManageDesk(desk.branch_id) ? (
                       <div className="flex flex-wrap gap-2">
