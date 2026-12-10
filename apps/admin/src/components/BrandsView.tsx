@@ -52,11 +52,6 @@ interface BrandFormState {
   active: boolean;
 }
 
-/** Featured brands first, then A to Z (the same order as the API and the public directory). */
-function compareBrands(a: Pick<AdminBrand, "featured" | "name" | "id">, b: typeof a): number {
-  if (a.featured !== b.featured) return a.featured ? -1 : 1;
-  return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id - b.id;
-}
 const OPEN_MEDIA_SCOPES = new Set(["open_corporate", "archival_corporate"]);
 // Spec v8 §4.0: beer, wine and liquor brands may show alcohol imagery (gated_alcohol scope)
 // on the brands directory and their detail page. The API enforces the same rule.
@@ -617,22 +612,30 @@ export function BrandsView({ api }: BrandsViewProps) {
     void loadAll();
   }, [loadAll]);
 
+  // Reloads only the brand list after a save, without the loading state. If it fails, the
+  // saved brand stays where it is until the next load.
+  const refreshBrandOrder = useCallback(async () => {
+    try {
+      setBrands((await api.listBrands()).brands);
+    } catch {
+      // Keep the list as it is.
+    }
+  }, [api]);
+
   useEffect(() => {
     writeUrlState({ tab: activeTab, category: categoryFilter, q: searchQuery });
   }, [activeTab, categoryFilter, searchQuery]);
 
   const filteredBrands = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return brands
-      .filter((brand) => {
-        if (categoryFilter && brand.category_slug !== categoryFilter) return false;
-        if (q) {
-          const hay = `${brand.name} ${brand.slug} ${brand.supplier_name ?? ""}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort(compareBrands);
+    return brands.filter((brand) => {
+      if (categoryFilter && brand.category_slug !== categoryFilter) return false;
+      if (q) {
+        const hay = `${brand.name} ${brand.slug} ${brand.supplier_name ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
   }, [brands, categoryFilter, searchQuery]);
 
   function openCreateForm() {
@@ -707,6 +710,9 @@ export function BrandsView({ api }: BrandsViewProps) {
         setStatusMessage({ kind: "success", text: `"${res.brand.name}" created.` });
       }
       closeForm();
+      // The API owns the order (Featured first, then A to Z in the database's collation), so a
+      // new name or Featured flag takes its place from a fresh list, not a browser-locale sort.
+      void refreshBrandOrder();
     } catch (err) {
       setFormError(err instanceof AdminApiError ? err.message : "Could not save brand.");
     } finally {

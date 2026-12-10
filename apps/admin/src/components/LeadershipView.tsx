@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
-import { Button, IconButton, ReorderableList } from "../ui";
+import { applyOrder, Button, IconButton, ReorderableList } from "../ui";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canAny } from "../lib/permissions";
 import { slugify, uniqueSlug } from "../lib/slug";
@@ -360,7 +360,10 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             canReorder={canManage}
             onReorder={async (ids, previousIds) => {
               const res = await api.reorderLeadershipProfiles(ids, previousIds);
-              setProfiles(res.leadership_profiles);
+              const saved = res.leadership_profiles.map((profile) => profile.id);
+              // Apply the order to the list as it is now: a leader removed or added while the
+              // request was out stays removed or added.
+              setProfiles((prev) => applyOrder(prev, saved, (profile) => profile.id));
             }}
             onListChanged={refreshProfiles}
             itemTestId={(profile) => `admin-leader-${profile.slug}`}

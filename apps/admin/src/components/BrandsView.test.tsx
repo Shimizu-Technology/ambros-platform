@@ -181,63 +181,81 @@ function buildMockApi(): AdminApiClient {
 }
 
 describe("BrandsView Staff Admin CRUD & Compliance", () => {
-  it("lists Featured brands first, then A to Z, and has no Sort Order field (admin UX slice 1d)", async () => {
-    const api = buildMockApi();
-    render(<BrandsView api={api} />);
-    await waitFor(() => {
-      expect(screen.getByTestId("admin-brand-row-synthetic-na-beer-01")).toBeTruthy();
-    });
-    const rows = Array.from(
-      document.querySelectorAll<HTMLElement>("[data-testid^='admin-brand-row-']"),
-    );
-    // The API sent the unfeatured brand first; the featured one is pinned to the top.
-    expect(rows.map((row) => row.dataset.testid)).toEqual([
-      "admin-brand-row-synthetic-beer-01",
-      "admin-brand-row-synthetic-na-beer-01",
-    ]);
-
-    fireEvent.click(
-      within(screen.getByTestId("admin-brand-row-synthetic-na-beer-01")).getByRole("button", {
-        name: "Edit",
-      }),
-    );
-    const form = screen.getByTestId("inline-edit-brand-form-10");
-    expect(form.textContent).not.toMatch(/Sort Order/i);
-    expect(within(form).queryByRole("spinbutton")).toBeNull();
-  });
-
-  it("tells Featured first apart from A to Z: a featured Zeta leads, then the rest A to Z", async () => {
+  it("keeps the API's order (no browser-locale sort) and has no Sort Order field (admin UX slice 1d)", async () => {
     const base = SAMPLE_BRANDS[0]!;
-    const brand = (id: number, name: string, featured: boolean): AdminBrand => ({
+    const brand = (id: number, name: string): AdminBrand => ({
       ...base,
       id,
       slug: `synthetic-order-${id}`,
       name,
-      featured,
+      featured: false,
     });
     const api = buildMockApi();
     const listed = await api.listBrands();
+    // The database's collation put Zebra first; a browser sort in English would put Åland first.
     (api.listBrands as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...listed,
-      // API order on purpose: neither featured-first nor A to Z.
-      brands: [
-        brand(31, "Synthetic Mango", false),
-        brand(32, "synthetic alpha", false),
-        brand(33, "Synthetic Zeta", true),
-      ],
+      brands: [brand(41, "Synthetic Zebra"), brand(42, "Åland Synthetic")],
     });
     render(<BrandsView api={api} />);
     await waitFor(() => {
-      expect(screen.getByTestId("admin-brand-row-synthetic-order-33")).toBeTruthy();
+      expect(screen.getByTestId("admin-brand-row-synthetic-order-41")).toBeTruthy();
     });
     const rows = Array.from(
       document.querySelectorAll<HTMLElement>("[data-testid^='admin-brand-row-']"),
     );
     expect(rows.map((row) => row.dataset.testid)).toEqual([
-      "admin-brand-row-synthetic-order-33",
-      "admin-brand-row-synthetic-order-32",
-      "admin-brand-row-synthetic-order-31",
+      "admin-brand-row-synthetic-order-41",
+      "admin-brand-row-synthetic-order-42",
     ]);
+
+    fireEvent.click(
+      within(screen.getByTestId("admin-brand-row-synthetic-order-41")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    const form = screen.getByTestId("inline-edit-brand-form-41");
+    expect(form.textContent).not.toMatch(/Sort Order/i);
+    expect(within(form).queryByRole("spinbutton")).toBeNull();
+  });
+
+  it("takes a brand's new place from the API after a save (Featured first is the API's rule)", async () => {
+    const base = SAMPLE_BRANDS[0]!;
+    const alpha = {
+      ...base,
+      id: 51,
+      slug: "synthetic-alpha",
+      name: "Synthetic Alpha",
+      featured: false,
+    };
+    const zeta = {
+      ...base,
+      id: 52,
+      slug: "synthetic-zeta",
+      name: "Synthetic Zeta",
+      featured: false,
+    };
+    const api = buildMockApi();
+    const listed = await api.listBrands();
+    (api.listBrands as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ ...listed, brands: [alpha, zeta] })
+      .mockResolvedValue({ ...listed, brands: [{ ...zeta, featured: true }, alpha] });
+    (api.updateBrand as ReturnType<typeof vi.fn>).mockResolvedValue({
+      brand: { ...zeta, featured: true },
+    });
+    render(<BrandsView api={api} />);
+    const row = await screen.findByTestId("admin-brand-row-synthetic-zeta");
+    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    fireEvent.submit(screen.getByTestId("inline-edit-brand-form-52"));
+
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll<HTMLElement>("[data-testid^='admin-brand-row-']")).map(
+          (r) => r.dataset.testid,
+        ),
+      ).toEqual(["admin-brand-row-synthetic-zeta", "admin-brand-row-synthetic-alpha"]),
+    );
+    expect(api.listBrands).toHaveBeenCalledTimes(3);
   });
 
   it("renders single-row division filter chips (UI-01), persists URL params (UX-05), supports inline edit below the edited row (UI-07), and inline delete without window.confirm", async () => {

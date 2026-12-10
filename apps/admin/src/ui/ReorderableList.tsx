@@ -63,6 +63,11 @@ export interface ReorderableListProps<T> {
   onListChanged?: () => Promise<void> | void;
   /** False hides the move controls (view-only staff). */
   canReorder?: boolean;
+  /**
+   * True while something else on the screen is saving (a visibility change, the homepage form):
+   * moves and Undo are ignored, and any offered Undo is withdrawn.
+   */
+  locked?: boolean;
   /** Accessible name of the list, such as "Leadership order". */
   label: string;
   /** Toast after each move (with Undo). Null shows no toast; the move is still announced. */
@@ -235,6 +240,7 @@ export function ReorderableList<T>({
   onReorder,
   onListChanged,
   canReorder = true,
+  locked = false,
   label,
   savedMessage = "Order saved.",
   className,
@@ -250,7 +256,8 @@ export function ReorderableList<T>({
     message: string;
     nonce: number;
   } | null>(null);
-  const [undo, setUndo] = useState<{ ids: number[] } | null>(null);
+  // `after` is the order the move produced: Undo is offered only while the list still shows it.
+  const [undo, setUndo] = useState<{ ids: number[]; after: number[] } | null>(null);
   const focusAfterMove = useRef<{ id: number; dir: "up" | "down" } | null>(null);
   const busyRef = useRef(false);
   const listRef = useRef<HTMLOListElement>(null);
@@ -290,16 +297,17 @@ export function ReorderableList<T>({
       : savedIds;
   const shown = shownIds.map((id) => byId.get(id)!);
 
-  // Undo only makes sense while the list still holds the same items: after one is added or
-  // removed (or the list reloads with other items), the old order can't be put back.
-  const savedKey = [...savedIds].sort((a, b) => a - b).join(",");
-  const undoValid = undo !== null && [...undo.ids].sort((a, b) => a - b).join(",") === savedKey;
+  // Undo only makes sense while the list still shows exactly the order the move produced: after
+  // an item is added or removed, the list reloads, a form Reset puts back another order, or the
+  // screen starts saving something else, the old order must not be put back.
+  const undoValid =
+    undo !== null && !locked && !busy && undo.after.join(",") === savedIds.join(",");
   useEffect(() => {
-    if (undo !== null && !undoValid) {
+    if (undo !== null && !busy && !undoValid) {
       setUndo(null);
       setToastState((current) => (current?.tone === "success" ? null : current));
     }
-  }, [undo, undoValid]);
+  }, [undo, busy, undoValid]);
 
   // Keep focus on the button that was pressed as its row moves (or on the other arrow once the
   // row reaches the top or bottom), so a keyboard user can press it again.
@@ -336,7 +344,7 @@ export function ReorderableList<T>({
           } else {
             setAnnouncement("Order saved.");
           }
-          setUndo({ ids: previousIds });
+          setUndo({ ids: previousIds, after: nextIds });
           if (savedMessage !== null) setToast({ tone: "success", message: savedMessage });
         }
       };
@@ -371,6 +379,17 @@ export function ReorderableList<T>({
       setBusy(true);
       setPendingIds(nextIds);
       void result.then(succeed, fail).finally(() => {
+        // The order on screen may have changed again (old order put back, or a reload): keep
+        // focus on the moved row's usable arrow if it was on one of this list's arrows.
+        const active = document.activeElement;
+        if (
+          movedId !== null &&
+          focusAfterMove.current === null &&
+          (active === document.body || (active && listRef.current?.contains(active)))
+        ) {
+          const dir = active instanceof HTMLElement ? active.dataset.reorderDir : undefined;
+          focusAfterMove.current = { id: movedId, dir: dir === "down" ? "down" : "up" };
+        }
         setPendingIds(null);
         busyRef.current = false;
         setBusy(false);
@@ -380,7 +399,7 @@ export function ReorderableList<T>({
   );
 
   const move = (id: number, delta: -1 | 1) => {
-    if (busyRef.current) return;
+    if (busyRef.current || locked) return;
     const from = shownIds.indexOf(id);
     const to = from + delta;
     if (from < 0 || to < 0 || to >= shownIds.length) return;
@@ -414,7 +433,7 @@ export function ReorderableList<T>({
   };
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (!over || active.id === over.id) return;
+    if (!over || active.id === over.id || locked) return;
     const from = shownIds.indexOf(Number(active.id));
     const to = shownIds.indexOf(Number(over.id));
     if (from < 0 || to < 0) return;
@@ -431,7 +450,7 @@ export function ReorderableList<T>({
         index={index}
         count={shown.length}
         canReorder={canReorder && shown.length > 1}
-        busy={busy}
+        busy={busy || locked}
         reducedMotion={reducedMotion}
         onMove={move}
         below={renderBelow?.(item)}

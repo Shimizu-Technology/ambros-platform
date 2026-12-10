@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CalendarDays, HeartHandshake, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import { ReorderableList } from "../ui";
+import { applyOrder, ReorderableList } from "../ui";
 import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/eventDateTime";
 import { canAny } from "../lib/permissions";
 import type {
@@ -965,7 +965,10 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                 onReorder={async (ids, previousIds) => {
                   setConfirmDeleteInitiativeId(null);
                   const res = await api.reorderCommunityInitiatives(ids, previousIds);
-                  setInitiatives(res.community_initiatives);
+                  const saved = res.community_initiatives.map((item) => item.id);
+                  // Apply the order to the list as it is now (an initiative created or deleted
+                  // while the request was out keeps that change).
+                  setInitiatives((prev) => applyOrder(prev, saved, (item) => item.id));
                 }}
                 onListChanged={refreshInitiatives}
                 itemTestId={(item) => `initiative-row-${item.id}`}

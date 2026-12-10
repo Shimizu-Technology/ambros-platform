@@ -217,6 +217,9 @@ function EditableDraft() {
       >
         Add Dee
       </button>
+      <button type="button" onClick={() => setItems(PEOPLE)}>
+        Reset
+      </button>
       <ReorderableList
         items={items}
         getId={(p) => p.id}
@@ -248,6 +251,57 @@ describe("ReorderableList after the list changes under it", () => {
       expect(screen.queryByTestId("toast")).toBeNull();
     });
   }
+
+  it("drops Undo after a form Reset puts back an older order with the same items", () => {
+    render(<EditableDraft />);
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(order()).toEqual(["row-1", "row-2", "row-3"]);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("puts focus on the moved row's usable arrow when a rejected move and reload leave it at the end", async () => {
+    let items = PEOPLE;
+    function Reloading() {
+      const [list, setList] = useState(items);
+      return (
+        <ReorderableList
+          items={list}
+          getId={(p) => p.id}
+          getLabel={(p) => p.name}
+          label="People order"
+          onReorder={async () => {
+            throw new AdminApiError({
+              status: 409,
+              error: "conflict",
+              code: "list_changed",
+              message: "x",
+            });
+          }}
+          onListChanged={async () => {
+            // Someone else put Ben last.
+            items = [PEOPLE[0]!, PEOPLE[2]!, PEOPLE[1]!];
+            setList(items);
+          }}
+          itemTestId={(p) => `row-${p.id}`}
+          renderItem={(p) => <span>{p.name}</span>}
+        />
+      );
+    }
+    render(<Reloading />);
+    const up = screen.getByRole("button", { name: "Move Synthetic Ben up" });
+    up.focus();
+    fireEvent.click(up);
+    await waitFor(() => expect(order()).toEqual(["row-1", "row-3", "row-2"]));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Move Synthetic Ben up" }),
+      ),
+    );
+  });
 
   it("hides the arrows and drag handle when there is only one item", () => {
     render(

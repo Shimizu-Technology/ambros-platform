@@ -30,6 +30,8 @@ interface HeroMosaicEditorProps {
   showMediaRetry?: boolean;
   /** False for view-only staff: no move arrows or drag handles. */
   canEdit?: boolean;
+  /** True while the homepage saves: moves wait and Undo is withdrawn (the save sends this order). */
+  saving?: boolean;
   onTargetChange: (id: number | null) => void;
   onTilesChange: (tiles: MosaicTileDraft[]) => void;
   slots?: OpenPageSlot[];
@@ -92,6 +94,7 @@ export function HeroMosaicEditor({
   onRetryMedia,
   showMediaRetry = true,
   canEdit = true,
+  saving = false,
   onTargetChange,
   onTilesChange,
   slots = [],
@@ -268,6 +271,7 @@ export function HeroMosaicEditor({
             // The mosaic saves with the homepage form, so a move only changes the draft.
             savedMessage="Order changed. Save the homepage to publish it."
             canReorder={canEdit}
+            locked={saving}
             onReorder={(ids) => {
               // Only ids still in the list (never an undefined tile), then any tile the ids missed.
               const byId = new Map(tiles.map((tile) => [tile.media_asset_id, tile]));

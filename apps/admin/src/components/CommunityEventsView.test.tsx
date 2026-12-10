@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { CommunityEventsView } from "./CommunityEventsView";
 import type { AdminApiClient } from "../lib/api";
 import type { AdminCuratedEvent } from "../types/admin";
@@ -291,10 +291,63 @@ describe("Community initiatives order (admin UX slice 1d)", () => {
     );
     expect(api.reorderCommunityInitiatives).toHaveBeenCalledTimes(1);
     expect(api.updateCommunityInitiative).not.toHaveBeenCalled();
+    // After the save settles, the saved order is still what the list shows.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("list", { name: "Community initiatives order" }).getAttribute("aria-busy"),
+      ).toBeNull(),
+    );
+    expect(screen.getAllByTestId(/^initiative-row-/).map((row) => row.dataset.testid)).toEqual([
+      "initiative-row-2",
+      "initiative-row-1",
+    ]);
 
     fireEvent.click(screen.getByRole("button", { name: /New Initiative/ }));
     const form = screen.getByTestId("initiative-create-form");
     expect(form.textContent).not.toMatch(/Sort Order/i);
     expect(within(form).queryByRole("spinbutton")).toBeNull();
+  });
+});
+
+describe("a Community reorder reply never undoes a create made while it was out", () => {
+  it("keeps an initiative created while the move was saving", async () => {
+    const make = (id: number, title: string) => ({
+      id,
+      slug: `synthetic-${id}`,
+      title,
+      metric_highlight: null,
+      body: "Synthetic body.",
+      media_id: null,
+      sort_order: id * 10,
+      active: true,
+      created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z",
+    });
+    const first = make(1, "Synthetic First");
+    const second = make(2, "Synthetic Second");
+    let finish: (value: unknown) => void = () => {};
+    const api = {
+      ...mockApi(),
+      listCommunityInitiatives: vi
+        .fn()
+        .mockResolvedValue({ community_initiatives: [first, second] }),
+      reorderCommunityInitiatives: vi.fn(() => new Promise((resolve) => (finish = resolve))),
+      createCommunityInitiative: vi
+        .fn()
+        .mockResolvedValue({ community_initiative: make(3, "Synthetic Third") }),
+    } as unknown as AdminApiClient;
+    render(<CommunityEventsView api={api} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Second up" }));
+    fireEvent.click(screen.getByRole("button", { name: /New Initiative/ }));
+    fireEvent.submit(screen.getByTestId("initiative-create-form"));
+    await waitFor(() => expect(screen.getByTestId("initiative-row-3")).toBeTruthy());
+
+    await act(async () => finish({ community_initiatives: [second, first] }));
+    expect(screen.getAllByTestId(/^initiative-row-/).map((row) => row.dataset.testid)).toEqual([
+      "initiative-row-2",
+      "initiative-row-1",
+      "initiative-row-3",
+    ]);
   });
 });

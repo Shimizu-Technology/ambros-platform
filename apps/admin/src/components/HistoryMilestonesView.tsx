@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canAny } from "../lib/permissions";
-import { ReorderableList } from "../ui";
+import { applyOrder, ReorderableList } from "../ui";
 import type {
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
@@ -628,11 +628,27 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   };
 
   // One request per move (admin UX slice 1d); the API refuses a stale list with list_changed.
+  // While it is out, Hide, Edit and Delete wait; while one of those is out, moves wait (the
+  // list is locked), so a reply can never put back a stale order or a stale Active/Hidden.
+  const [reordering, setReordering] = useState(false);
   const saveOrder = async (ids: number[], previousIds: number[]) => {
     setConfirmDeleteId(null);
     setFeedback({ kind: "idle", message: "" });
-    const res = await api.reorderHistoryMilestones(ids, previousIds);
-    setMilestones(sortMilestones(res.history_milestones));
+    setReordering(true);
+    try {
+      const res = await api.reorderHistoryMilestones(ids, previousIds);
+      const saved = new Map(res.history_milestones.map((m) => [m.id, m.sort_order]));
+      setMilestones((prev) =>
+        applyOrder(
+          prev,
+          res.history_milestones.map((m) => m.id),
+          (m) => m.id,
+          (m) => ({ ...m, sort_order: saved.get(m.id) ?? m.sort_order }),
+        ),
+      );
+    } finally {
+      setReordering(false);
+    }
   };
 
   const handleDelete = async (milestone: AdminHistoryMilestone) => {
@@ -788,11 +804,12 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
             getLabel={(milestone) => milestone.title}
             label="Timeline order"
             canReorder={canManage}
+            locked={busyId !== null}
             onReorder={saveOrder}
             onListChanged={refreshMilestones}
             itemTestId={(milestone) => `milestone-row-${milestone.id}`}
             renderItem={(milestone) => {
-              const isBusy = busyId !== null;
+              const isBusy = busyId !== null || reordering;
               const isConfirmingDelete = confirmDeleteId === milestone.id;
               return (
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -877,7 +894,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
               );
             }}
             renderBelow={(milestone) => {
-              const isBusy = busyId !== null;
+              const isBusy = busyId !== null || reordering;
               const isEditing = editingId === milestone.id;
               const isConfirmingDelete = confirmDeleteId === milestone.id;
               if (!isEditing && !isConfirmingDelete) return null;

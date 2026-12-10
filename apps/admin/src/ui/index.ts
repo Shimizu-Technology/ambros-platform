@@ -20,3 +20,4 @@ export { TabRow } from "./TabRow";
 export type { TabRowItem } from "./TabRow";
 export { ReorderableList, LIST_CHANGED_CODE } from "./ReorderableList";
 export type { ReorderableListProps } from "./ReorderableList";
+export { applyOrder } from "./applyOrder";

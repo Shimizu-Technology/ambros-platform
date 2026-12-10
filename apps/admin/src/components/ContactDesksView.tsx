@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { AlertCircle, CheckCircle2, Pencil, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canForBranch } from "../lib/permissions";
-import { Button, ReorderableList } from "../ui";
+import { applyOrder, Button, ReorderableList } from "../ui";
 import { slugify } from "../lib/slug";
 import type {
   AdminContactDesk,
@@ -72,6 +72,18 @@ function toForm(desk: AdminContactDesk): DeskFormState {
   };
 }
 
+/** Puts `desks` in place of one island's desks, where that island's block was. */
+function replaceIsland(
+  all: AdminContactDesk[],
+  branchId: number,
+  desks: AdminContactDesk[],
+): AdminContactDesk[] {
+  const at = all.findIndex((desk) => desk.branch_id === branchId);
+  const others = all.filter((desk) => desk.branch_id !== branchId);
+  const insertAt = at < 0 ? others.length : at;
+  return [...others.slice(0, insertAt), ...desks, ...others.slice(insertAt)];
+}
+
 function channelSummary(desk: AdminContactDesk): string {
   const parts = [
     desk.phone ? `Call ${desk.phone}` : null,
@@ -117,12 +129,27 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
     void load();
   }, [load]);
 
-  // After a list_changed answer: reload only the desks, without the loading state, so the
-  // conflict message and the rest of the screen stay up. A
-  // failed reload is reported by the list.
-  const refreshDesks = useCallback(async () => {
-    setData(await api.listContactDesks());
-  }, [api]);
+  // After a list_changed answer on one island: reload, but take only that island's desks, so
+  // another island's move that is still saving is never overwritten by an older snapshot. No
+  // loading state, so the conflict message stays up; a failed reload is reported by the list.
+  const refreshIsland = useCallback(
+    async (branchId: number) => {
+      const res = await api.listContactDesks();
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              contact_desks: replaceIsland(
+                prev.contact_desks,
+                branchId,
+                res.contact_desks.filter((desk) => desk.branch_id === branchId),
+              ),
+            }
+          : res,
+      );
+    },
+    [api],
+  );
 
   const desks = useMemo(() => data?.contact_desks ?? [], [data]);
   // Desks are ordered per island: one list per island, in the API's island order.
@@ -141,18 +168,19 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
 
   const saveIslandOrder = async (branchId: number, ids: number[], previousIds: number[]) => {
     const res = await api.reorderContactDesks(branchId, ids, previousIds);
+    const saved = res.contact_desks.map((desk) => desk.id);
+    // Apply the order to the island as it is now: a desk moved to another island, added or
+    // deleted while the request was out keeps that change.
     setData((prev) => {
       if (!prev) return prev;
-      const at = prev.contact_desks.findIndex((desk) => desk.branch_id === branchId);
-      const others = prev.contact_desks.filter((desk) => desk.branch_id !== branchId);
-      const insertAt = at < 0 ? others.length : at;
+      const island = prev.contact_desks.filter((desk) => desk.branch_id === branchId);
       return {
         ...prev,
-        contact_desks: [
-          ...others.slice(0, insertAt),
-          ...res.contact_desks,
-          ...others.slice(insertAt),
-        ],
+        contact_desks: replaceIsland(
+          prev.contact_desks,
+          branchId,
+          applyOrder(island, saved, (desk) => desk.id),
+        ),
       };
     });
   };
@@ -547,7 +575,7 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
                 label={`${island.name} desks order`}
                 canReorder={canManageDesk(island.branchId)}
                 onReorder={(ids, previousIds) => saveIslandOrder(island.branchId, ids, previousIds)}
-                onListChanged={refreshDesks}
+                onListChanged={() => refreshIsland(island.branchId)}
                 savedMessage={`${island.name} order saved.`}
                 itemTestId={(desk) => `admin-desk-${desk.slug}`}
                 renderBelow={(desk) =>
