@@ -5,7 +5,7 @@ import { IconBack, IconBell, IconCheck } from "../components/Icons";
 import { itemImageSrc, ItemPhoto } from "../components/Media";
 import { useSheet } from "../components/Sheet";
 import { DEMO_RULES_LABEL } from "../data/fixtures";
-import { randomCode } from "../data/rewards";
+import { randomCode, replayedBookingMessage } from "../data/rewards";
 import type { RewardItem } from "../data/types";
 import { isRaffle } from "../lib/ladder";
 import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
@@ -232,12 +232,10 @@ export function ItemFlow({ itemId }: { itemId: string }) {
       if (!app.claimIsCurrent(ticket)) return;
       intentKey.current = null;
       if (res.status && res.status !== "pending_pickup") {
-        // A retry replayed a booking that has since ended (staff cancel or expiry): say so, apply
-        // the server's balance, and don't show it as a live pickup.
+        // A retry replayed a booking that has since ended (picked up, cancelled, expired or a
+        // no-show): say which, apply the server's balance, and don't show it as a live pickup.
         if (res.balance !== null) app.setClaimBalance(ticket, res.balance);
-        setError(
-          `This pickup was already booked, and it has since been ${res.status === "expired" ? "expired" : "cancelled"}. Your points came back.`,
-        );
+        setError(replayedBookingMessage(res.status));
         return;
       }
       const d = pickupDays(store, now).find((x) => x.iso === day);

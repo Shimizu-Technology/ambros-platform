@@ -2,9 +2,10 @@
 # still-pending pickup gets its points back and its item goes back in stock (spec §3
 # reward_redemptions). Runs in every PLATFORM_MODE, hourly (config/recurring.yml).
 #
-# Each pickup goes through RewardRedemptionRefund.expire!, the same locked path a cancel takes, so
-# a pickup cancelled (or, from p2.07, fulfilled) at the same moment is refunded at most once: the
-# loser sees the new status and is skipped. Safe to run twice; a second run finds nothing due.
+# Each pickup goes through RewardRedemptionRefund.expire!, the same locked path a cancel and the
+# pickup desk (hand-over, no-show) take, so a pickup cancelled, collected or marked no-show at the
+# same moment is refunded at most once, and a collected one never: the loser sees the new status
+# and is skipped. Safe to run twice; a second run finds nothing due.
 class RewardRedemptionExpiryJob < ApplicationJob
   queue_as :default
 

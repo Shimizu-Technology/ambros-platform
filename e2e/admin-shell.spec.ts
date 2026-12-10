@@ -21,6 +21,7 @@ const SCREENS: [section: string, name: string][] = [
   ["promotions", "Promotions"],
   ["rewards_qr", "QR cards"],
   ["rewards_shop", "Rewards shop"],
+  ["rewards_pickup", "Rewards pickup"],
   ["inquiries", "Inquiries"],
   ["careers", "Careers"],
   ["applications", "Careers"],
@@ -385,7 +386,7 @@ test.describe("desktop (1280px)", () => {
       "Inquiries & careers",
       "Settings",
     ]);
-    await expect(nav.getByText("Rewards pickup")).toHaveCount(0);
+    await expect(nav.getByRole("button", { name: "Rewards pickup" })).toBeVisible();
 
     const rows = nav.locator("[data-nav-item]");
     const heights = await rows.evaluateAll((els) =>
@@ -470,12 +471,17 @@ test.describe("desktop (1280px)", () => {
     await expect(page.getByTestId("test-site-label").first()).toHaveText("Test site");
   });
 
-  test("pickup-only staff get a plain Overview, never the unbuilt pickup screen", async ({
+  test("pickup-only staff land on a 'Look up a pickup' tile, and a pickup link opens the desk", async ({
     page,
   }) => {
     await page.goto(`${HARNESS}?section=rewards_pickup&as=pickup`);
+    await expect(title(page)).toHaveText("Rewards pickup");
+    await expect(page.getByTestId("pickup-store-fixed")).toContainText("Synthetic Store A");
+
+    await page.goto(`${HARNESS}?section=dashboard&as=pickup`);
     await expect(title(page)).toHaveText("Overview");
-    await expect(page.getByText("Nothing to do here yet.")).toBeVisible();
-    await expect(page.getByText("Rewards pickup")).toHaveCount(0);
+    await expect(page.getByText("Nothing to do here yet.")).toHaveCount(0);
+    await page.getByRole("button", { name: /^Look up a pickup/ }).click();
+    await expect(title(page)).toHaveText("Rewards pickup");
   });
 });

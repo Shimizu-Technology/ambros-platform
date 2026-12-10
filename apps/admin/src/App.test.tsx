@@ -1004,6 +1004,17 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     deletePickupStore: vi.fn(),
     listRewardRedemptions: vi.fn().mockResolvedValue({ reward_redemptions: [], can_manage: true }),
     cancelRewardRedemption: vi.fn(),
+    getPickupDesk: vi.fn().mockResolvedValue({
+      stores: [{ id: 1, name: "Synthetic Store", village: "Tamuning", active: true }],
+      store_fixed: true,
+      store_id: 1,
+      today: "2026-12-10",
+      pending: [],
+      done_today: [],
+    }),
+    lookupPickups: vi.fn().mockResolvedValue({ pickups: [] }),
+    fulfillPickup: vi.fn(),
+    markPickupNoShow: vi.fn(),
     ...overrides,
   };
 }
@@ -2252,7 +2263,7 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     return within(screen.getByRole("navigation", { name: "Admin sections" }));
   }
 
-  it("groups the Owner's sidebar under plain headings, Settings last, and hides Rewards pickup", async () => {
+  it("groups the Owner's sidebar under plain headings, Settings last, Rewards pickup under Rewards", async () => {
     const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
     render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
     await screen.findByRole("heading", { level: 1, name: "Overview" });
@@ -2286,6 +2297,7 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
       "Promotions",
       "QR cards",
       "Rewards shop",
+      "Rewards pickup",
       "Inquiries",
       "Careers",
       "Staff",
@@ -2293,7 +2305,6 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
       "Legal pages",
       "Activity log",
     ]);
-    expect(screen.queryByText("Rewards pickup")).toBeNull();
     expect(screen.queryByTestId("test-site-label")).toBeNull();
 
     // Settings folds away, and stays folded next time.
@@ -2322,7 +2333,8 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
         "page",
       );
     }
-  });
+    // Opens every screen in turn (20 of them), so it gets more than the default 5 seconds.
+  }, 20_000);
 
   it("hides group headings with nothing in them", async () => {
     const api = createMockApi({
@@ -2363,34 +2375,49 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     expect((await screen.findByTestId("inquiries-count")).textContent).toBe("3 new");
     expect(api.listInquiries).toHaveBeenCalledWith({ status: "new", per_page: 1 });
     expect(screen.queryByText(/Phase 2|upcoming/i)).toBeNull();
-    expect(document.querySelector('[data-task="rewards_pickup"]')).toBeNull();
+    expect(document.querySelector('[data-task="rewards_pickup"]')).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /^Post an announcement/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "Announcements" })).toBeTruthy();
     expect(window.location.search).toContain("section=announcements");
   });
 
-  it("gives pickup-only staff a plain 'Nothing to do here yet' Overview, even from a pickup link", async () => {
-    window.history.replaceState(null, "", "/?section=rewards_pickup");
-    const api = createMockApi({
-      getMe: vi.fn().mockResolvedValue(
-        ownerMe({
-          is_owner: false,
-          staff_user: {
-            ...ownerMe().staff_user,
-            full_name: "Synthetic Pickup Clerk",
-            roles: [fixtureAssignment("pickup-staff", { id: 7 })],
-          },
-          permissions: permissionMap({ "pickup.fulfill": EVERYWHERE }),
-          permitted_sections: ["dashboard", "rewards_pickup"],
-        }),
-      ),
+  it("gives pickup-only staff a 'Look up a pickup' tile, and a pickup link opens the desk", async () => {
+    const pickupMe = ownerMe({
+      is_owner: false,
+      staff_user: {
+        ...ownerMe().staff_user,
+        full_name: "Synthetic Pickup Clerk",
+        roles: [fixtureAssignment("pickup-staff", { id: 7 })],
+      },
+      permissions: permissionMap({ "pickup.fulfill": EVERYWHERE }),
+      permitted_sections: ["dashboard", "rewards_pickup"],
     });
+
+    window.history.replaceState(null, "", "/?section=rewards_pickup");
+    const linked = createMockApi({ getMe: vi.fn().mockResolvedValue(pickupMe) });
+    const first = render(
+      <AdminShell isLoaded={true} isSignedIn={true} api={linked} onSignOut={vi.fn()} />,
+    );
+    expect(await screen.findByRole("heading", { level: 1, name: "Rewards pickup" })).toBeTruthy();
+    expect(
+      sidebar().getByRole("button", { name: "Rewards pickup" }).getAttribute("aria-current"),
+    ).toBe("page");
+    first.unmount();
+
+    window.history.replaceState(null, "", "/");
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(pickupMe) });
     render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
-    expect(await screen.findByText("Nothing to do here yet.")).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 1, name: "Overview" })).toBeTruthy();
-    expect(screen.queryByText("Rewards pickup")).toBeNull();
-    expect(sidebar().queryAllByTestId("nav-group-heading")).toEqual([]);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    expect(screen.queryByText("Nothing to do here yet.")).toBeNull();
+    expect(
+      sidebar()
+        .getAllByTestId("nav-group-heading")
+        .map((h) => h.textContent),
+    ).toEqual(["Rewards"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Look up a pickup/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Rewards pickup" })).toBeTruthy();
+    expect(window.location.search).toContain("section=rewards_pickup");
   });
 
   it("labels the test site only when the API runs in preview mode", async () => {
@@ -2503,7 +2530,10 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
   });
 
   it("marks Overview as current when Back lands on a screen that can't open", async () => {
-    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    const withoutPickup = ownerMe().permitted_sections.filter((id) => id !== "rewards_pickup");
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue(ownerMe({ permitted_sections: withoutPickup })),
+    });
     render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
     await screen.findByRole("heading", { level: 1, name: "Overview" });
     act(() => {

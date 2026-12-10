@@ -3,13 +3,17 @@ require "securerandom"
 # One Rewards shop redemption (spec §3 reward_redemptions): a merch pickup at a store, or raffle
 # entries. Every state change runs through a service under the member's lock:
 #   RewardRedemptionCreator  spends points, takes one from stock_qty (pickups);
-#   RewardRedemptionRefund   cancel (member or staff) and the 7-day auto-expiry: one refund ledger
-#                            entry and stock_qty + 1, only while status = 'pending_pickup'.
+#   RewardRedemptionRefund   cancel (member or staff), a staff no-show and the 7-day auto-expiry:
+#                            one refund ledger entry and stock_qty + 1, only while
+#                            status = 'pending_pickup'.
+#   RewardPickupDesk         the store counter (p2.07): hand-over after a 21+ ID check, and no-show.
 # A pickup is held until expires_at = the end of its pickup window + 7 days (CHECK in the DB).
 # Never stores ID numbers or ID images.
 class RewardRedemption < ApplicationRecord
   KINDS = %w[pickup raffle_entry].freeze
-  STATUSES = %w[pending_pickup fulfilled cancelled expired entered].freeze
+  STATUSES = %w[pending_pickup fulfilled cancelled expired entered no_show].freeze
+  # The pickup desk's idempotency key (and the member app's request_key) format.
+  ACTION_KEY_FORMAT = /\A[A-Za-z0-9_-]{8,64}\z/
   HOLD_AFTER_WINDOW = 7.days
   GUAM_TIMEZONE = "Pacific/Guam".freeze
   # Pickup windows in Pacific/Guam: id => [start hour, end hour, label].
@@ -28,6 +32,7 @@ class RewardRedemption < ApplicationRecord
   belongs_to :pickup_store, optional: true
   belongs_to :id_checked_by_staff_user, class_name: "StaffUser", optional: true
   belongs_to :cancelled_by_staff_user, class_name: "StaffUser", optional: true
+  belongs_to :no_show_by_staff_user, class_name: "StaffUser", optional: true
   belongs_to :refunded_ledger_entry, class_name: "RewardLedgerEntry", optional: true
   has_many :reward_ledger_entries, dependent: :restrict_with_exception
 
@@ -66,6 +71,12 @@ class RewardRedemption < ApplicationRecord
 
   def window_label
     self.class.window_label(pickup_window)
+  end
+
+  # The pickup's own window end, as booked. Read from the row (never recomputed from
+  # PICKUP_WINDOWS), so per-store pickup hours can change the windows without touching this.
+  def window_over?(at = Time.current)
+    pickup_window_ends_at.present? && pickup_window_ends_at <= at
   end
 
   # "CGR-•••••3XQ": enough for staff to tell members apart, never the phone or email.

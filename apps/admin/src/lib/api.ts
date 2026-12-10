@@ -58,6 +58,10 @@ import type {
   AdminRewardItemsResponse,
   AdminRewardRedemption,
   AdminRewardRedemptionsResponse,
+  PickupDeskActionResponse,
+  PickupDeskLookup,
+  PickupDeskPickup,
+  PickupDeskResponse,
   AdminHomepageSettings,
   AdminHomepageUpdateInput,
   AdminLegalSettings,
@@ -334,6 +338,18 @@ export interface AdminApiClient {
     q?: string;
   }) => Promise<AdminRewardRedemptionsResponse>;
   cancelRewardRedemption: (id: number) => Promise<{ reward_redemption: AdminRewardRedemption }>;
+  /** The Rewards pickup desk (p2.07): stores, and that store's pending and done-today pickups. */
+  getPickupDesk: (storeId?: number | null) => Promise<PickupDeskResponse>;
+  /** By pickup code or member reference (`code`), or by phone number (`phone`, never echoed). */
+  lookupPickups: (lookup: PickupDeskLookup) => Promise<{ pickups: PickupDeskPickup[] }>;
+  fulfillPickup: (
+    id: number,
+    input: { idempotencyKey: string; idChecked: boolean },
+  ) => Promise<PickupDeskActionResponse>;
+  markPickupNoShow: (
+    id: number,
+    input: { idempotencyKey: string; overrideWindow: boolean },
+  ) => Promise<PickupDeskActionResponse>;
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -938,5 +954,34 @@ export function createAdminApiClient(
         `/api/v1/admin/reward_redemptions/${id}/cancel`,
         { method: "POST" },
       ),
+    getPickupDesk: (storeId) =>
+      request<PickupDeskResponse>(
+        `/api/v1/admin/pickup_desk${storeId ? `?store_id=${encodeURIComponent(String(storeId))}` : ""}`,
+      ),
+    // A POST, so a typed phone number never lands in a URL or an access log.
+    lookupPickups: (lookup) =>
+      request<{ pickups: PickupDeskPickup[] }>("/api/v1/admin/pickup_desk/lookup", {
+        method: "POST",
+        body: JSON.stringify({
+          ...(lookup.storeId ? { store_id: lookup.storeId } : {}),
+          ...(lookup.phone !== undefined ? { phone: lookup.phone } : { code: lookup.code }),
+        }),
+      }),
+    fulfillPickup: (id, input) =>
+      request<PickupDeskActionResponse>(`/api/v1/admin/pickup_desk/pickups/${id}/fulfill`, {
+        method: "POST",
+        body: JSON.stringify({
+          idempotency_key: input.idempotencyKey,
+          id_checked: input.idChecked,
+        }),
+      }),
+    markPickupNoShow: (id, input) =>
+      request<PickupDeskActionResponse>(`/api/v1/admin/pickup_desk/pickups/${id}/no_show`, {
+        method: "POST",
+        body: JSON.stringify({
+          idempotency_key: input.idempotencyKey,
+          override_window: input.overrideWindow,
+        }),
+      }),
   };
 }
