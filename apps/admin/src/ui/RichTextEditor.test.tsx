@@ -5,7 +5,6 @@ import { Editor } from "@tiptap/core";
 import { RichTextEditor } from "./RichTextEditor";
 import {
   editorMarkdown,
-  installTextEncoding,
   richTextExtensions,
   type RichTextPreset,
 } from "./richTextExtensions";
@@ -59,7 +58,6 @@ function makeEditor(markdown: string, preset: RichTextPreset = "full") {
     enableInputRules: false,
     enablePasteRules: false,
   });
-  installTextEncoding(editor);
   editors.push(editor);
   return editor;
 }
