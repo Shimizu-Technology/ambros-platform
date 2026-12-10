@@ -11,6 +11,10 @@ gem "aws-sdk-s3", "~> 1.178"
 gem "solid_queue", "~> 1.7"
 # QR matrices for the printable Rewards QR card PDF (pure Ruby, no native extensions).
 gem "rqrcode_core", "~> 2.1"
+# Staff photo uploads: decode, autorotate, strip metadata and write WebP variants. Loaded only by
+# MediaImageProcessor, so the API boots without libvips; processing needs it (libvips42 in the
+# Docker image and CI, `brew install vips` locally).
+gem "ruby-vips", "~> 2.2", require: false
 
 group :development, :test do
   gem "debug", platforms: %i[mri windows], require: "debug/prelude"

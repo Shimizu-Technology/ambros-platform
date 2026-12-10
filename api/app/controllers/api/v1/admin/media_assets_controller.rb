@@ -118,24 +118,9 @@ module Api
           )
         end
 
+        # Uploaded photos (slice M1) add status, sizes, focus point and the upload details.
         def serialize_media_asset(asset)
-          {
-            id: asset.id,
-            object_key: asset.object_key,
-            public_url: asset.public_url,
-            url: asset.resolved_url,
-            alt_text: asset.alt_text,
-            license_status: asset.license_status,
-            depicts_alcohol_or_tobacco: asset.depicts_alcohol_or_tobacco,
-            needs_supplier_clearance: asset.needs_supplier_clearance,
-            shows_minors: asset.shows_minors,
-            usage_scope: asset.usage_scope,
-            serveable_in_current_mode: asset.serveable_in_current_mode?,
-            mosaic_safe: asset.open_page_safe?,
-            open_page_safe: asset.open_page_safe?,
-            created_at: asset.created_at.iso8601,
-            updated_at: asset.updated_at.iso8601
-          }
+          asset.admin_payload
         end
 
         def render_validation_error(record)

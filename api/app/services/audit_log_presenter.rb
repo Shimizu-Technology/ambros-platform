@@ -103,6 +103,14 @@ class AuditLogPresenter
     "curated_event.deleted" => ->(e) { "removed #{e.the("event", "title", deleted: true)}" },
     "media_asset.created" => ->(e) { "added #{e.photo_phrase}" },
     "media_asset.updated" => ->(e) { e.photo_updated },
+    # Photo uploads (slice M1). Processing runs in the background, so its outcomes read as whole
+    # sentences with no actor.
+    "media_upload.created" => ->(_e) { "started uploading a photo" },
+    "media_asset.uploaded" => ->(e) { "uploaded #{e.photo_phrase}" },
+    "media_asset.ready" => ->(e) { Whole.new("#{e.photo_phrase} finished processing and is ready to use") },
+    "media_asset.upload_refused" => lambda { |e|
+      Whole.new("The upload of #{e.photo_phrase} was refused#{e.parenthetical(e.refusal_words)}")
+    },
 
     # Current Guam
     "event_candidate.promoted" => ->(e) { "put #{e.candidate_phrase} on This Week" },
@@ -494,6 +502,17 @@ class AuditLogPresenter
     def photo_phrase
       alt = target_record&.alt_text.to_s.strip.presence
       alt ? "the photo #{quote(alt)}" : "a photo"
+    end
+
+    REFUSAL_WORDS = {
+      "not_a_photo" => "it isn't a photo we can use", "type_mismatch" => "it isn't the kind of photo its name says",
+      "hidden_content" => "something besides a photo was hidden inside it", "too_many_pixels" => "it's over 50 megapixels",
+      "too_large_file" => "it's over 25 MB", "unreadable" => "it couldn't be read",
+      "missing_file" => "the file never arrived", "storage_unavailable" => "photo storage couldn't be reached"
+    }.freeze
+
+    def refusal_words
+      REFUSAL_WORDS[meta["refusal_code"]]
     end
 
     def photo_updated

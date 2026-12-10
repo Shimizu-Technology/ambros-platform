@@ -469,7 +469,8 @@ RSpec.describe CmsContentPromoter do
     [ licensed, unlicensed, flagged ].each_with_index do |asset, idx|
       HeroMosaicTile.create!(media_asset: asset, sort_order: idx)
     end
-    flagged.update!(shows_minors: true)
+    # The attachment guard refuses this edit now; write behind it to test the export filter.
+    flagged.update_columns(shows_minors: true)
 
     bundle = described_class.export(s3_key: "promotions/test-mosaic.json", storage_adapter: memory_storage)
     settings = bundle["data"]["site_settings"]
@@ -496,7 +497,8 @@ RSpec.describe CmsContentPromoter do
     door = make.call("racks")
     team = make.call("team", license_status: "needs_rights")
     SiteSetting.ensure_defaults!.update!(hero_mosaic_target_media: target, brands_door_media: door, team_media: team)
-    target.update!(shows_minors: true)
+    # The attachment guard refuses this edit now; write behind it to test the export filter.
+    target.update_columns(shows_minors: true)
 
     bundle = described_class.export(s3_key: "promotions/test-slots.json", storage_adapter: memory_storage)
     settings = bundle["data"]["site_settings"]
@@ -533,7 +535,8 @@ RSpec.describe CmsContentPromoter do
                             timezone: "Pacific/Guam", crest_media: safe)
     palau = Branch.create!(slug: "promote-palau", name: "Synthetic Palau", territory_code: "PW",
                            timezone: "Pacific/Palau", crest_media: flagged)
-    flagged.update!(shows_minors: true)
+    # The attachment guard refuses this edit now; write behind it to test the export filter.
+    flagged.update_columns(shows_minors: true)
 
     bundle = described_class.export(s3_key: "promotions/test-crests.json", storage_adapter: memory_storage)
     rows = bundle["data"]["branches"].index_by { |b| b["slug"] }
@@ -592,7 +595,8 @@ RSpec.describe CmsContentPromoter do
                                              title: "Synthetic", body: "Synthetic.", photo_media: needs_rights)
       minors_stop = HistoryMilestone.create!(year_label: "2014", era_slug: "promote-minors-stop", stop_location: "Hub",
                                              title: "Synthetic", body: "Synthetic.", photo_media: flagged_later)
-      flagged_later.update!(shows_minors: true)
+      # The attachment guard refuses this edit now; write behind it to test the export filter.
+      flagged_later.update_columns(shows_minors: true)
 
       bundle = described_class.export(s3_key: "promotions/test-stops.json", storage_adapter: memory_storage)
       rows = bundle["data"]["history_milestones"].index_by { |m| m["era_slug"] }
@@ -714,6 +718,24 @@ RSpec.describe CmsContentPromoter do
       expect(reasons).to all(include("cannot depict alcohol or tobacco"))
       expect(result[:counts]["site_settings"]).to eq(1)
     end
+  end
+
+  it "carries uploaded photos' sizes, focus point and kind, and leaves unfinished uploads behind" do
+    variants = { "thumb" => "media/2026/spec-promo-thumb.webp", "medium" => "media/2026/spec-promo-medium.webp",
+                 "large" => "media/2026/spec-promo-large.webp" }
+    uploaded = MediaAsset.create!(object_key: variants["large"], alt_text: "Synthetic uploaded photo", license_status: "licensed",
+                                  usage_scope: "open_corporate", variants: variants, focal_point: "35% 60%")
+    MediaAsset.create!(object_key: "processing/spec-unfinished", alt_text: "Synthetic unfinished", license_status: "licensed",
+                       usage_scope: "open_corporate", status: "processing")
+
+    bundle = described_class.export(s3_key: "promotions/test-m1.json", storage_adapter: memory_storage)
+    row = bundle["data"]["media_assets"].find { |m| m["object_key"] == uploaded.object_key }
+    expect(row).to include("kind" => "image", "variants" => variants, "focal_point" => "35% 60%")
+    expect(bundle["data"]["media_assets"].map { |m| m["object_key"] }).not_to include("processing/spec-unfinished")
+
+    uploaded.update_columns(variants: {}, focal_point: nil)
+    described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+    expect(uploaded.reload).to have_attributes(variants: variants, focal_point: "35% 60%", kind: "image")
   end
 
   it "refuses importing a bundle that injects non-evergreen tables" do

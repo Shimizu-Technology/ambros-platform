@@ -1,13 +1,15 @@
 services:
   - type: web
     name: ambros-api
-    runtime: ruby
+    # Docker, not the native Ruby runtime: photo processing needs a current libvips (api/Dockerfile).
+    runtime: docker
     region: singapore
     plan: starter
     rootDir: api
-    buildCommand: bundle install
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     preDeployCommand: bundle exec rails db:migrate platform:init_marker
-    startCommand: bundle exec puma -C config/puma.rb
+    dockerCommand: bundle exec puma -C config/puma.rb
     healthCheckPath: /api/v1/health
     domains:
       - ambros-api.shimizu-technology.com
@@ -66,6 +68,16 @@ services:
       - key: AWS_SECRET_ACCESS_KEY
         sync: false
       - key: AWS_S3_PRIVATE_BUCKET
+        sync: false
+      # Public media bucket for processed photos (WebP sizes), served through CloudFront.
+      - key: AWS_S3_MEDIA_BUCKET
+        sync: false
+      # Only when the media bucket is in a different region from AWS_REGION.
+      - key: AWS_S3_MEDIA_REGION
+        sync: false
+      # CloudFront (or bucket) base URL every photo URL is built from. Required: without it the
+      # admin and public sites get no photo URLs.
+      - key: MEDIA_CDN_BASE_URL
         sync: false
       - key: NETLIFY_AMBROS_BUILD_HOOK_URL
         sync: false

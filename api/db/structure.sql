@@ -1495,8 +1495,26 @@ CREATE TABLE public.media_assets (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     shows_minors boolean DEFAULT false NOT NULL,
+    status character varying DEFAULT 'ready'::character varying NOT NULL,
+    kind character varying DEFAULT 'image'::character varying NOT NULL,
+    original_filename character varying,
+    content_type character varying,
+    byte_size bigint,
+    width integer,
+    height integer,
+    variants jsonb DEFAULT '{}'::jsonb NOT NULL,
+    focal_point character varying,
+    credit character varying,
+    refusal_reason character varying,
+    uploaded_by_staff_user_id bigint,
+    processed_at timestamp(6) without time zone,
+    replaced_at timestamp(6) without time zone,
+    archived_at timestamp(6) without time zone,
+    CONSTRAINT media_assets_focal_point_format CHECK (((focal_point IS NULL) OR ((focal_point)::text ~ '^(100|[1-9]?[0-9])% (100|[1-9]?[0-9])%$'::text))),
     CONSTRAINT media_assets_no_alcohol_in_open_corporate CHECK ((NOT ((depicts_alcohol_or_tobacco = true) AND ((usage_scope)::text = 'open_corporate'::text)))),
+    CONSTRAINT media_assets_valid_kind CHECK (((kind)::text = ANY ((ARRAY['image'::character varying, 'document'::character varying])::text[]))),
     CONSTRAINT media_assets_valid_license_status CHECK (((license_status)::text = ANY ((ARRAY['placeholder'::character varying, 'needs_rights'::character varying, 'licensed'::character varying, 'ambros_official'::character varying])::text[]))),
+    CONSTRAINT media_assets_valid_status CHECK (((status)::text = ANY ((ARRAY['processing'::character varying, 'ready'::character varying, 'refused'::character varying, 'archived'::character varying])::text[]))),
     CONSTRAINT media_assets_valid_usage_scope CHECK (((usage_scope)::text = ANY ((ARRAY['open_corporate'::character varying, 'gated_alcohol'::character varying, 'archival_corporate'::character varying, 'current_guam'::character varying])::text[])))
 );
 
@@ -1522,6 +1540,57 @@ ALTER SEQUENCE public.media_assets_id_seq OWNED BY public.media_assets.id;
 
 --
 -- Name: outbound_clicks; Type: TABLE; Schema: public; Owner: -
+--
+-- Name: media_uploads; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.media_uploads (
+    id bigint NOT NULL,
+    public_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    staff_user_id bigint NOT NULL,
+    media_asset_id bigint,
+    purpose character varying DEFAULT 'create'::character varying NOT NULL,
+    slot character varying,
+    branch_id bigint,
+    brand_id bigint,
+    incoming_object_key character varying NOT NULL,
+    original_filename character varying NOT NULL,
+    declared_content_type character varying NOT NULL,
+    declared_byte_size bigint NOT NULL,
+    status character varying DEFAULT 'pending'::character varying NOT NULL,
+    refusal_reason character varying,
+    pending_attributes jsonb DEFAULT '{}'::jsonb NOT NULL,
+    expires_at timestamp(6) without time zone NOT NULL,
+    consumed_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT media_uploads_allowed_content_type CHECK (((declared_content_type)::text = ANY ((ARRAY['image/jpeg'::character varying, 'image/png'::character varying, 'image/webp'::character varying, 'image/heic'::character varying, 'image/heif'::character varying])::text[]))),
+    CONSTRAINT media_uploads_byte_size_range CHECK (((declared_byte_size >= 1) AND (declared_byte_size <= 26214400))),
+    CONSTRAINT media_uploads_incoming_prefix CHECK (((incoming_object_key)::text ~~ 'incoming/%'::text)),
+    CONSTRAINT media_uploads_valid_purpose CHECK (((purpose)::text = ANY ((ARRAY['create'::character varying, 'replace'::character varying])::text[]))),
+    CONSTRAINT media_uploads_valid_status CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'processing'::character varying, 'ready'::character varying, 'refused'::character varying, 'expired'::character varying])::text[])))
+);
+
+
+--
+-- Name: media_uploads_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.media_uploads_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: media_uploads_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.media_uploads_id_seq OWNED BY public.media_uploads.id;
+
+
 --
 
 CREATE TABLE public.outbound_clicks (
@@ -2906,6 +2975,13 @@ ALTER TABLE ONLY public.media_assets ALTER COLUMN id SET DEFAULT nextval('public
 --
 -- Name: outbound_clicks id; Type: DEFAULT; Schema: public; Owner: -
 --
+-- Name: media_uploads id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_uploads ALTER COLUMN id SET DEFAULT nextval('public.media_uploads_id_seq'::regclass);
+
+
+--
 
 ALTER TABLE ONLY public.outbound_clicks ALTER COLUMN id SET DEFAULT nextval('public.outbound_clicks_id_seq'::regclass);
 
@@ -3322,6 +3398,14 @@ ALTER TABLE ONLY public.media_assets
 
 --
 -- Name: outbound_clicks outbound_clicks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+-- Name: media_uploads media_uploads_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_uploads
+    ADD CONSTRAINT media_uploads_pkey PRIMARY KEY (id);
+
+
 --
 
 ALTER TABLE ONLY public.outbound_clicks
@@ -4196,12 +4280,61 @@ CREATE UNIQUE INDEX index_media_assets_on_object_key ON public.media_assets USIN
 --
 -- Name: index_media_assets_on_usage_scope; Type: INDEX; Schema: public; Owner: -
 --
+-- Name: index_media_assets_on_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_media_assets_on_status ON public.media_assets USING btree (status);
+
+
+--
+-- Name: index_media_assets_on_uploaded_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_media_assets_on_uploaded_by_staff_user_id ON public.media_assets USING btree (uploaded_by_staff_user_id);
+
+
+--
 
 CREATE INDEX index_media_assets_on_usage_scope ON public.media_assets USING btree (usage_scope);
 
 
 --
 -- Name: index_pending_uploads_on_consumed_by_job_application_id; Type: INDEX; Schema: public; Owner: -
+--
+-- Name: index_media_uploads_on_incoming_object_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_media_uploads_on_incoming_object_key ON public.media_uploads USING btree (incoming_object_key);
+
+
+--
+-- Name: index_media_uploads_on_media_asset_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_media_uploads_on_media_asset_id ON public.media_uploads USING btree (media_asset_id);
+
+
+--
+-- Name: index_media_uploads_on_public_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_media_uploads_on_public_id ON public.media_uploads USING btree (public_id);
+
+
+--
+-- Name: index_media_uploads_on_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_media_uploads_on_staff_user_id ON public.media_uploads USING btree (staff_user_id);
+
+
+--
+-- Name: index_media_uploads_on_status_and_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_media_uploads_on_status_and_expires_at ON public.media_uploads USING btree (status, expires_at);
+
+
 --
 
 CREATE INDEX index_pending_uploads_on_consumed_by_job_application_id ON public.pending_uploads USING btree (consumed_by_job_application_id);
@@ -5060,6 +5193,14 @@ ALTER TABLE ONLY public.consumer_otp_challenges
 --
 -- Name: reward_qr_codes fk_rails_11d34c8315; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
+-- Name: media_assets fk_rails_10ef3fdaac; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_assets
+    ADD CONSTRAINT fk_rails_10ef3fdaac FOREIGN KEY (uploaded_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 
 ALTER TABLE ONLY public.reward_qr_codes
     ADD CONSTRAINT fk_rails_11d34c8315 FOREIGN KEY (claimed_by_consumer_id) REFERENCES public.consumer_accounts(id) ON DELETE SET NULL;
@@ -5516,6 +5657,14 @@ ALTER TABLE ONLY public.branches
 --
 -- Name: site_settings fk_rails_d532767f17; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
+-- Name: media_uploads fk_rails_cea7848416; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_uploads
+    ADD CONSTRAINT fk_rails_cea7848416 FOREIGN KEY (media_asset_id) REFERENCES public.media_assets(id) ON DELETE CASCADE;
+
+
+--
 
 ALTER TABLE ONLY public.site_settings
     ADD CONSTRAINT fk_rails_d532767f17 FOREIGN KEY (team_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
@@ -5571,6 +5720,14 @@ ALTER TABLE ONLY public.curated_events
 
 --
 -- Name: reward_qr_batches fk_rails_e8cf9bd8e2; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+-- Name: media_uploads fk_rails_e831dde586; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_uploads
+    ADD CONSTRAINT fk_rails_e831dde586 FOREIGN KEY (staff_user_id) REFERENCES public.staff_users(id) ON DELETE CASCADE;
+
+
 --
 
 ALTER TABLE ONLY public.reward_qr_batches
@@ -5642,6 +5799,7 @@ SET search_path TO "$user", public;
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261211030000'),
 ('20261211020000'),
+('20261211040000'),
 ('20261211010000'),
 ('20261211000000'),
 ('20261210110001'),
