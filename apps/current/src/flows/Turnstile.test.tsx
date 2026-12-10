@@ -126,7 +126,9 @@ describe("Turnstile in Join and Sign in", () => {
     fireEvent.click(within(signin).getByRole("button", { name: "Text me a code" }));
     await screen.findByTestId("join-otp");
     expect(api.requestCode).toHaveBeenCalledWith("+16710000000", "tok-1");
-    expect(removed).toContain("w2");
+    // The widget is removed when the Sign in step unmounts (an effect cleanup), which can land a
+    // moment after the code step appears: wait for it rather than checking at once (CI flake).
+    await waitFor(() => expect(removed).toContain("w2"));
 
     // Resend: back to Sign in with a new widget; the spent token is never reused.
     fireEvent.click(screen.getByRole("button", { name: "Send a new code" }));

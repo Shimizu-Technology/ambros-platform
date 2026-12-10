@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -125,7 +124,10 @@ export function Dialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, id]);
 
-  useEffect(() => {
+  // A layout effect, like the focus move above: the dialog listens for Escape the moment it is on
+  // screen. A passive effect could run after a quick Escape, which was then lost (a flaky
+  // RolesView test in CI; see dialogTiming.test.tsx).
+  useLayoutEffect(() => {
     if (!open) return;
     function onKeyDown(event: KeyboardEvent) {
       if (openStack[openStack.length - 1] !== id) return;
