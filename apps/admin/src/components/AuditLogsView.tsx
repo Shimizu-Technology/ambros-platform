@@ -22,12 +22,13 @@ import {
   Card,
   EmptyState,
   Field,
-  PageHeader,
   Select,
   TextInput,
   Toggle,
 } from "../ui";
+import { ScreenHeader } from "./ScreenHeader";
 import { cx } from "../ui/cx";
+import { OptionList } from "../ui/OptionList";
 
 interface AuditLogsViewProps {
   api: AdminApiClient;
@@ -122,9 +123,8 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
 
   return (
     <section className="space-y-6">
-      <PageHeader
-        title="Activity log"
-        description="Who changed what, and when. Times are Guam time."
+      <ScreenHeader
+        section="audit_logs"
         actions={
           <Button
             icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
@@ -143,11 +143,7 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
               <option value="">Everyone</option>
               <option value="system">Automatic</option>
               <option value="member">Rewards members</option>
-              {people.map((p) => (
-                <option key={p.id} value={String(p.id)}>
-                  {p.name}
-                </option>
-              ))}
+              <OptionList items={people} getId={(p) => p.id} getText={(p) => p.name} />
               {!whoKnown && (
                 <option value={filters.who}>
                   {loading ? "Loading…" : "A person no longer listed"}
@@ -266,12 +262,12 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
           <div className="space-y-6">
             {days.map((day) => (
               <section key={day.key} aria-labelledby={`activity-day-${day.key}`}>
-                <h3
+                <h2
                   id={`activity-day-${day.key}`}
                   className="mb-2 text-sm font-semibold text-neutral-700"
                 >
                   {day.heading}
-                </h3>
+                </h2>
                 <ol className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-white">
                   {day.rows.map((row) => (
                     <ActivityRowItem key={row.entry.id} row={row} />

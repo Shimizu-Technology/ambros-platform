@@ -14,7 +14,7 @@ async function openLog(page: Page, width: number, query = "") {
   await page.clock.setFixedTime(GUAM_NOON);
   await page.setViewportSize({ width, height: 900 });
   await page.goto(`${HARNESS}?section=audit_logs${query}`);
-  await page.getByRole("heading", { name: "Activity log", level: 2 }).waitFor();
+  await page.getByRole("heading", { name: "Activity log", level: 1 }).waitFor();
   await page.getByTestId("activity-row").first().waitFor();
 }
 
@@ -164,7 +164,7 @@ test("brings the filtered log back after visiting another screen and pressing Ba
 
   await page.goBack();
   await expect(page).toHaveURL(/section=audit_logs.*who=1.*area=ambros/);
-  await expect(page.getByRole("heading", { name: "Activity log", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Activity log", level: 1 })).toBeVisible();
   await expect(page.getByLabel("Who")).toHaveValue("1");
   await expect(page.getByLabel("Area")).toHaveValue("ambros");
   await expect(page.getByTestId("activity-row")).toHaveCount(1);

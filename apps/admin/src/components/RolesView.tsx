@@ -19,7 +19,6 @@ import {
   Field,
   IconButton,
   InlineStatus,
-  PageHeader,
   SegmentedControl,
   Select,
   StatusSlot,
@@ -31,7 +30,9 @@ import {
   useUnsavedChangesWarning,
   type SegmentOption,
 } from "../ui";
+import { ScreenHeader } from "./ScreenHeader";
 import { AccessSummaryList, OwnerCountWarning } from "./StaffAccessParts";
+import { OptionList } from "../ui/OptionList";
 
 interface RolesViewProps {
   api: AdminApiClient;
@@ -291,9 +292,8 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
 
   return (
     <section className="space-y-6">
-      <PageHeader
-        title="Roles"
-        description="A role is a checklist of what someone can see and change. Give people roles on the Staff screen, everywhere or for one island or pickup store."
+      <ScreenHeader
+        section="roles"
         actions={
           <Button
             variant="primary"
@@ -525,9 +525,9 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
 
           <aside className="space-y-6">
             <Card className="space-y-3">
-              <h3 className="text-base font-bold text-neutral-950">
+              <h2 className="text-base font-bold text-neutral-950">
                 Who has it ({selected.holders.length})
-              </h3>
+              </h2>
               {selected.holders.length === 0 ? (
                 <p className="text-[15px] text-neutral-600">Nobody yet.</p>
               ) : (
@@ -548,7 +548,7 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
 
             <Card className="space-y-4">
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-neutral-950">Preview as role</h3>
+                <h2 className="text-base font-bold text-neutral-950">Preview as role</h2>
                 <p className="text-sm text-neutral-600">
                   See what someone with this role would see, without signing in as them. Uses the
                   saved role.
@@ -585,11 +585,11 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
                     value={previewTargetId ?? ""}
                     onChange={(e) => setPreviewTargetId(Number(e.target.value))}
                   >
-                    {(previewScope === "branch" ? branches : stores).map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.name}
-                      </option>
-                    ))}
+                    <OptionList
+                      items={previewScope === "branch" ? branches : stores}
+                      getId={(option) => option.id}
+                      getText={(option) => option.name}
+                    />
                   </Select>
                 </Field>
               )}

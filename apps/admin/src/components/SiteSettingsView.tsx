@@ -7,6 +7,7 @@ import type {
   AdminMediaAsset,
 } from "../types/admin";
 import { HeroMosaicEditor, isValidFocalPoint, type MosaicTileDraft } from "./HeroMosaicEditor";
+import { ScreenHeader } from "./ScreenHeader";
 
 /**
  * The Ambros homepage on /admin/homepage (`ambros.homepage`). The same singleton record also
@@ -81,7 +82,7 @@ const SECTION_STYLE = {
   borderColor: "var(--ambros-hairline)",
 };
 
-export function SiteSettingsView({ api, canEdit = true }: SiteSettingsViewProps) {
+function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
   const copy = COPY;
   const [savedRecord, setSavedRecord] = useState<AnySettings | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
@@ -204,7 +205,7 @@ export function SiteSettingsView({ api, canEdit = true }: SiteSettingsViewProps)
     return (
       <section aria-busy="true" className="rounded-xl border p-6 space-y-4" style={SECTION_STYLE}>
         <div className="h-6 w-48 rounded bg-neutral-200" />
-        <div className="h-4 w-80 rounded bg-neutral-100" />
+        <div className="h-4 w-80 max-w-full rounded bg-neutral-100" />
         <div className="grid gap-4 pt-2 sm:grid-cols-2">
           <div className="h-12 rounded bg-neutral-100" />
           <div className="h-12 rounded bg-neutral-100" />
@@ -459,5 +460,15 @@ export function SiteSettingsView({ api, canEdit = true }: SiteSettingsViewProps)
         </div>
       )}
     </form>
+  );
+}
+
+/** The screen: its one header, then the editor (which may still be loading). */
+export function SiteSettingsView(props: SiteSettingsViewProps) {
+  return (
+    <div className="space-y-6">
+      <ScreenHeader section={"homepage"} />
+      <SiteSettingsViewBody {...props} />
+    </div>
   );
 }

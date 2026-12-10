@@ -67,13 +67,13 @@ export function StaffSecurityPanel({ api, settings, onSaved }: StaffSecurityPane
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1">
-          <h3
+          <h2
             id="staff-security-heading"
             className="flex items-center gap-2 text-base font-bold text-neutral-950"
           >
             <ShieldCheck className="h-5 w-5 text-neutral-700" aria-hidden="true" />
             Require two-step sign-in
-          </h3>
+          </h2>
           <p id="staff-security-help" className="text-[15px] text-neutral-600">
             When on, Owners and anyone with access to sensitive areas ({areas}) must use an
             authenticator app.

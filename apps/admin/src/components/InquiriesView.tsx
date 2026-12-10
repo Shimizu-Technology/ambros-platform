@@ -25,6 +25,8 @@ import type {
   InquiryStatus,
   AdminMeResponse,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
+import { OptionList } from "../ui/OptionList";
 
 interface InquiriesViewProps {
   api: AdminApiClient;
@@ -356,7 +358,8 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
 
   return (
     <section className="space-y-6" data-testid="admin-inquiries-view">
-      {/* Header & Summary Counts */}
+      <ScreenHeader section="inquiries" />
+      {/* Summary counts */}
       <div
         className="rounded-xl border p-5 sm:p-6 space-y-5"
         style={{
@@ -365,15 +368,7 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
         }}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1">
-            <h2 className="text-xl font-bold tracking-tight text-neutral-950">
-              Routed Inquiry Queue
-            </h2>
-            <p className="text-sm text-neutral-600">
-              Encrypted inquiries, sorted by reason and island company. All status and assignment
-              updates write non-PII entries to the audit log.
-            </p>
-          </div>
+          <p className="text-sm text-neutral-600">Sorted by reason and island company.</p>
           <button
             type="button"
             onClick={() => void loadInquiries()}
@@ -656,9 +651,9 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                         {/* Encrypted Contact & Message Details */}
                         <div className="rounded-lg border border-neutral-200 bg-white p-4 space-y-3">
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                          <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
                             Contact &amp; Submission Details
-                          </h3>
+                          </h2>
                           <dl className="space-y-2 text-sm">
                             <div className="flex items-center gap-2 text-neutral-900">
                               <Mail
@@ -713,9 +708,9 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                           data-testid={`inquiry-triage-fields-${inquiry.id}`}
                           className="m-0 min-w-0 rounded-lg border border-neutral-200 bg-white p-4 space-y-4"
                         >
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                          <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
                             Triage &amp; Status Update
-                          </h3>
+                          </h2>
 
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
@@ -759,18 +754,18 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                                 className="block w-full min-h-10 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900"
                               >
                                 <option value="">Unassigned</option>
-                                {assignableStaff
-                                  .filter(
-                                    (staff) =>
-                                      staff.can_manage_all_branches !== false ||
-                                      !Array.isArray(staff.branch_ids) ||
-                                      staff.branch_ids.includes(inquiry.branch_id),
-                                  )
-                                  .map((staff) => (
-                                    <option key={staff.id} value={staff.id}>
-                                      {staff.full_name}
-                                    </option>
-                                  ))}
+                                {
+                                  <OptionList
+                                    items={assignableStaff.filter(
+                                      (staff) =>
+                                        staff.can_manage_all_branches !== false ||
+                                        !Array.isArray(staff.branch_ids) ||
+                                        staff.branch_ids.includes(inquiry.branch_id),
+                                    )}
+                                    getId={(staff) => staff.id}
+                                    getText={(staff) => staff.full_name}
+                                  />
+                                }
                               </select>
                             </div>
                           </div>
