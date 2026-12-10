@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { sendToStorage } from "./api";
+import {
+  EMPTY_ANSWERS,
+  TOBACCO_REFUSAL,
+  answerErrors,
+  answersFromPhoto,
+  attributesFromAnswers,
+  changedAttributes,
+  checkPhotoFile,
+  focalPointFrom,
+  parseFocalPoint,
+  photoStatus,
+  type PhotoAnswers,
+} from "./mediaAnswers";
+import type { LibraryPhoto } from "../types/admin";
+
+function photo(overrides: Partial<LibraryPhoto> = {}): LibraryPhoto {
+  return {
+    id: 1,
+    object_key: "media/2026/synthetic-large.webp",
+    public_url: null,
+    url: null,
+    thumb_url: null,
+    variants: { thumb: null, medium: null, large: null },
+    alt_text: "Synthetic harbor",
+    credit: null,
+    focal_point: null,
+    width: 10,
+    height: 10,
+    status: "ready",
+    refusal_reason: null,
+    license_status: "licensed",
+    usage_scope: "open_corporate",
+    depicts_alcohol_or_tobacco: false,
+    needs_supplier_clearance: false,
+    shows_minors: false,
+    serveable_in_current_mode: true,
+    cleared_for_live: true,
+    archived_at: null,
+    created_at: "2026-12-10T00:00:00Z",
+    updated_at: "2026-12-10T00:00:00Z",
+    ...overrides,
+  };
+}
+
+const ANSWERED: PhotoAnswers = {
+  ...EMPTY_ANSWERS,
+  altText: "Synthetic crew at the dock",
+  site: "ambros",
+  oldPhoto: "no",
+  alcohol: "no",
+  tobacco: "no",
+  minors: "no",
+  owner: "not_sure",
+};
+
+describe("photo answers", () => {
+  it("works out where a photo may go from the plain answers", () => {
+    expect(attributesFromAnswers(ANSWERED, false)).toEqual({
+      alt_text: "Synthetic crew at the dock",
+      credit: null,
+      license_status: "needs_rights",
+      usage_scope: "open_corporate",
+      depicts_alcohol_or_tobacco: false,
+      needs_supplier_clearance: false,
+      shows_minors: false,
+    });
+    expect(attributesFromAnswers({ ...ANSWERED, alcohol: "yes" }, false)).toMatchObject({
+      usage_scope: "gated_alcohol",
+      depicts_alcohol_or_tobacco: true,
+    });
+    expect(attributesFromAnswers({ ...ANSWERED, oldPhoto: "yes" }, false).usage_scope).toBe(
+      "archival_corporate",
+    );
+    expect(attributesFromAnswers({ ...ANSWERED, site: "current" }, false).usage_scope).toBe(
+      "current_guam",
+    );
+    // "Not sure" about under-21s counts as yes.
+    expect(attributesFromAnswers({ ...ANSWERED, minors: "not_sure" }, false).shows_minors).toBe(
+      true,
+    );
+  });
+
+  it("only clears a photo for someone who holds the rights permission", () => {
+    expect(attributesFromAnswers({ ...ANSWERED, owner: "supplier" }, false)).toMatchObject({
+      license_status: "needs_rights",
+      needs_supplier_clearance: true,
+    });
+    expect(attributesFromAnswers({ ...ANSWERED, owner: "supplier" }, true)).toMatchObject({
+      license_status: "licensed",
+      needs_supplier_clearance: true,
+    });
+    expect(attributesFromAnswers({ ...ANSWERED, owner: "ambros" }, true).license_status).toBe(
+      "ambros_official",
+    );
+  });
+
+  it("sends only what an edit changed, never an untouched rights answer", () => {
+    const saved = photo({ license_status: "placeholder" });
+    const answers = answersFromPhoto(saved);
+    expect(answers.owner).toBe("not_sure");
+    expect(
+      changedAttributes(saved, { ...answers, altText: "Synthetic wider harbor" }, false),
+    ).toEqual({ alt_text: "Synthetic wider harbor" });
+    expect(changedAttributes(saved, { ...answers, owner: "supplier" }, false)).toEqual({
+      license_status: "needs_rights",
+      needs_supplier_clearance: true,
+    });
+    const gated = photo({ usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true });
+    expect(answersFromPhoto(gated)).toMatchObject({ site: "ambros", alcohol: "yes" });
+    expect(changedAttributes(gated, answersFromPhoto(gated), false)).toEqual({});
+  });
+
+  it("asks every question, refuses file names and tobacco", () => {
+    const errors = answerErrors(EMPTY_ANSWERS);
+    expect(Object.keys(errors).sort()).toEqual(
+      ["alcohol", "altText", "minors", "owner", "site", "tobacco"].sort(),
+    );
+    expect(answerErrors({ ...ANSWERED, altText: "IMG_2231.jpg" }).altText).toBe(
+      "Describe what's in the photo, not its file name.",
+    );
+    expect(answerErrors({ ...ANSWERED, tobacco: "yes" }).tobacco).toBe(TOBACCO_REFUSAL);
+    expect(answerErrors(ANSWERED)).toEqual({});
+  });
+
+  it("names the status in plain words", () => {
+    expect(photoStatus(photo()).label).toBe("Ready");
+    expect(photoStatus(photo({ cleared_for_live: false })).label).toBe(
+      "Not cleared for the live site",
+    );
+    expect(photoStatus(photo({ status: "processing" })).label).toBe("Processing");
+    expect(photoStatus(photo({ status: "refused" })).label).toBe("Refused");
+    expect(photoStatus(photo({ status: "archived" })).label).toBe("Archived");
+  });
+
+  it("accepts iPhone photos without a type and refuses other files plainly", () => {
+    expect(checkPhotoFile({ name: "IMG_1.HEIC", type: "", size: 10 })).toEqual({
+      contentType: "image/heic",
+    });
+    expect(checkPhotoFile({ name: "notes.pdf", type: "application/pdf", size: 10 })).toEqual({
+      error: "Upload a JPG, PNG, WebP or HEIC photo.",
+    });
+    expect(checkPhotoFile({ name: "big.jpg", type: "image/jpeg", size: 30_000_000 })).toEqual({
+      error: "Photos can be up to 25 MB.",
+    });
+  });
+
+  it("turns a click into a focus point and back", () => {
+    expect(focalPointFrom(30, 75, 200, 100)).toBe("15% 75%");
+    expect(focalPointFrom(-5, 120, 200, 100)).toBe("0% 100%");
+    expect(parseFocalPoint("15% 75%")).toEqual([15, 75]);
+    expect(parseFocalPoint(null)).toEqual([50, 50]);
+  });
+});
+
+describe("sendToStorage (the presigned POST)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function fakeXhr(status: number) {
+    const sent: { method?: string; url?: string; body?: FormData } = {};
+    class FakeXhr {
+      status = 0;
+      upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+      open(method: string, url: string) {
+        sent.method = method;
+        sent.url = url;
+      }
+      send(body: FormData) {
+        sent.body = body;
+        this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 } as ProgressEvent);
+        this.status = status;
+        this.onload?.();
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    return sent;
+  }
+
+  it("posts the fields first and the file last, straight to storage, with progress", async () => {
+    const sent = fakeXhr(204);
+    const progress: number[] = [];
+    const file = new File(["abc"], "harbor.jpg", { type: "image/jpeg" });
+    await sendToStorage(
+      { url: "https://storage.example.test/", fields: { key: "incoming/x", policy: "p" } },
+      file,
+      (fraction) => progress.push(fraction),
+    );
+    expect(sent.method).toBe("POST");
+    expect(sent.url).toBe("https://storage.example.test/");
+    expect([...sent.body!.keys()]).toEqual(["key", "policy", "file"]);
+    expect(progress).toEqual([0.5, 1]);
+  });
+
+  it("says plainly when storage refuses the file", async () => {
+    fakeXhr(403);
+    await expect(
+      sendToStorage(
+        { url: "https://storage.example.test/", fields: {} },
+        new File(["a"], "a.jpg"),
+        () => {},
+      ),
+    ).rejects.toMatchObject({
+      message: "The photo didn't finish uploading. Check your connection and try again.",
+    });
+  });
+});

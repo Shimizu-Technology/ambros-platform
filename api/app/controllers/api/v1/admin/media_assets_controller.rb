@@ -5,6 +5,8 @@ module Api
       #
       # media.assets view:   GET index (library list and search; `eligible_for` keeps the existing
       #                      screens' lists), GET show, GET usages ("Where it's used").
+      # A slot uploader:     the same three, limited to the photos they uploaded (slice M2: the Photos
+      #                      screen for staff outside the library).
       # media.assets manage: POST create (a row for a file already in the bucket, the developer
       #                      path), PATCH update (alt text, classification, focal point, credit),
       #                      POST archive. Replacing a file goes through MediaUploadsController.
@@ -34,6 +36,7 @@ module Api
           end
 
           assets = library_filter(assets)
+          assets = assets.where(uploaded_by_staff_user_id: current_staff_user.id) unless library_viewer?
           total = assets.count
           # The existing screens (Brands among them) call this with no page and need every photo.
           paginated = params[:page].present? || params[:per_page].present?
@@ -41,12 +44,14 @@ module Api
           page = paginated ? [ params[:page].to_i, 1 ].max : 1
           render json: {
             media_assets: assets.offset((page - 1) * per_page).limit(per_page).map(&:admin_payload),
-            meta: { page: page, per_page: per_page, total: total }
+            meta: { page: page, per_page: per_page, total: total },
+            access: library_access
           }
         end
 
         def show
-          render json: { media_asset: @media_asset.admin_payload, usages: usages_payload(@media_asset) }
+          render json: { media_asset: @media_asset.admin_payload, usages: usages_payload(@media_asset),
+                         can_be_used_on: MediaSlots.library_eligibility(@media_asset) }
         end
 
         def usages
@@ -167,6 +172,9 @@ module Api
 
         def require_media_access!
           return if current_ability.can?("media.assets", required_level)
+          # Staff who can upload into a section's photo spot see their own uploads, read only. The
+          # existing screens' `eligible_for` lists stay with the library (they list everyone's).
+          return if read_action? && params[:eligible_for].blank? && MediaSlots.uploader?(current_ability)
 
           render_auth_error(
             :forbidden,
@@ -182,6 +190,9 @@ module Api
 
         def set_media_asset
           @media_asset = MediaAsset.find(params[:id])
+          return if library_viewer? || @media_asset.uploaded_by_staff_user_id == current_staff_user.id
+
+          render_plain_error(:not_found, "media_asset_not_found", "That photo doesn't exist.")
         rescue ActiveRecord::RecordNotFound
           render_plain_error(:not_found, "media_asset_not_found", "That photo doesn't exist.")
         end
@@ -192,17 +203,44 @@ module Api
           source.permit(:object_key, :public_url, *MediaAsset::CLASSIFICATION_ATTRIBUTES)
         end
 
+        def library_viewer?
+          current_ability.can?("media.assets", :view)
+        end
+
+        # What the Photos screen may offer this person (the API still checks every request).
+        def library_access
+          manage = current_ability.can?("media.assets", :manage)
+          slots = manage ? [] : MediaSlots.upload_options(current_ability)
+          {
+            view_library: library_viewer?,
+            manage_library: manage,
+            clear_rights: can_clear_rights?,
+            can_upload: manage || slots.any?,
+            upload_slots: slots,
+            places: MediaSlots::LIBRARY_PLACES.values.map { |place| { key: place.key, label: place.label } }
+          }
+        end
+
         def library_filter(assets)
           # Finished photos by default, which is what every existing screen picks from; the library
-          # screen asks for the others by status, or "all".
+          # screen asks for the others by status, "current" (everything not archived) or "all".
           status = params[:status].to_s
           assets =
             if MediaAsset::STATUSES.include?(status) then assets.where(status: status)
             elsif status == "all" then assets
+            elsif status == "current" then assets.where.not(status: "archived")
             else assets.ready
             end
-          assets = assets.where(license_status: MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES) if truthy?(:not_cleared)
+          # Not cleared for the live site: rights not cleared, or still waiting on the supplier.
+          if truthy?(:not_cleared)
+            assets = assets.where(license_status: MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES)
+                           .or(assets.where(needs_supplier_clearance: true))
+          end
           assets = assets.where(needs_supplier_clearance: true) if truthy?(:waiting_on_supplier)
+          assets = assets.where(depicts_alcohol_or_tobacco: true) if truthy?(:shows_alcohol)
+          assets = assets.where(uploaded_by_staff_user_id: current_staff_user.id) if truthy?(:mine)
+          place = params[:place].to_s
+          assets = assets.where(id: MediaSlots.library_place_scope(place).select(:id)) if MediaSlots::LIBRARY_PLACES.key?(place)
           search(assets)
         end
 

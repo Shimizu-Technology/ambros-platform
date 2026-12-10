@@ -9,15 +9,21 @@ module ParityStaff
   # Current Guam curation queue; it reads current.events, which the legacy roles already covered
   # through curated events, so it changes no allow/deny answer. rewards_shop (p2.06) is the
   # Rewards catalog, pickup stores and redemption oversight (current.rewards_catalog,
-  # current.redemptions); its endpoints are new, so no legacy row covered them.
-  NEW_SECTIONS = %w[roles homepage this_week rewards_shop].freeze
+  # current.redemptions); its endpoints are new, so no legacy row covered them. media (slice M2) is
+  # the Photos screen: the media library, or a slot uploader's own uploads.
+  NEW_SECTIONS = %w[roles homepage this_week rewards_shop media].freeze
 
   # The one intended difference (spec §3a): migrated marketing, through Ambros site editor, gains
-  # ambros.homepage on the new /admin/homepage. Legal copy stays Owner-only.
+  # ambros.homepage on the new /admin/homepage. Legal copy stays Owner-only. Slice M2 adds one more:
+  # an island manager, who may upload island photos (MediaSlots option (a)), lists their own uploads
+  # on the Photos screen (none in the fixture, so an empty list).
   INTENDED_DIFFERENCES = {
     "marketing" => {
       "homepage.show" => { "status" => 200 },
       "homepage.update" => { "status" => 200 }
+    },
+    "branch_manager_saipan" => {
+      "media_assets.index" => { "status" => 200, "fingerprint" => 0 }
     }
   }.freeze
 
@@ -72,6 +78,7 @@ module ParityStaff
       sections += %w[homepage] if persona == "marketing"
       sections += %w[this_week] if %w[super_admin marketing].include?(persona)
       sections += %w[rewards_shop] if %w[super_admin marketing].include?(persona)
+      sections += %w[media] if %w[super_admin marketing].include?(persona) || persona.start_with?("branch_manager")
       expected["permitted_sections"] = sections.sort
     end
     expected

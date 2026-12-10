@@ -54,6 +54,26 @@ const TASKS: Task[] = [
     count: "applications",
   },
   {
+    // Library staff and anyone who can upload into a section's photo spot (island managers too).
+    section: "media",
+    title: "Add a photo",
+    viewTitle: "See photos",
+    hint: "Upload a photo, describe it, and see where it can be used.",
+    manageKeys: [
+      "media.assets",
+      "ambros.homepage",
+      "ambros.leadership",
+      "ambros.history",
+      "ambros.community",
+      "ambros.events",
+      "current.events",
+      "ambros.branches",
+      "ambros.brands",
+      "current.promotions",
+      "current.rewards_catalog",
+    ],
+  },
+  {
     section: "homepage",
     title: "Edit the homepage",
     viewTitle: "See the homepage settings",

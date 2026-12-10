@@ -73,10 +73,94 @@ RSpec.describe "Admin media library", type: :request do
       expect(ids).to contain_exactly(harbor.id, crate.id)
     end
 
-    it "is for people with the media library permission" do
-      get "/api/v1/admin/media_assets", headers: staff_headers(island_manager)
+    it "is for people with the media library permission, or a photo spot to upload into" do
+      get "/api/v1/admin/media_assets", headers: staff_headers(hr)
       expect(response).to have_http_status(:forbidden)
       expect(response.parsed_body["message"]).to eq("You don't have access to the media library.")
+    end
+
+    # Slice M2: the Photos screen's filters and what it may offer.
+    it "filters by where a photo can be used, alcohol, supplier, rights and uploader" do
+      mine = photo("mine", alt_text: "Synthetic my upload", uploaded_by_staff_user: site_editor)
+      get "/api/v1/admin/media_assets", params: { place: "homepage", page: 1 }, headers: staff_headers(site_editor)
+      expect(ids).to eq([ mine.id, harbor.id ])
+      get "/api/v1/admin/media_assets", params: { place: "brand_alcohol", page: 1 }, headers: staff_headers(site_editor)
+      expect(ids).to eq([ mine.id, lager_shot.id, crate.id, harbor.id ])
+      get "/api/v1/admin/media_assets", params: { shows_alcohol: true, page: 1 }, headers: staff_headers(site_editor)
+      expect(ids).to eq([ lager_shot.id ])
+      get "/api/v1/admin/media_assets", params: { mine: true, page: 1 }, headers: staff_headers(site_editor)
+      expect(ids).to eq([ mine.id ])
+      get "/api/v1/admin/media_assets", params: { status: "current", page: 1 }, headers: staff_headers(site_editor)
+      expect(ids).to eq([ mine, pending_photo, lager_shot, crate, harbor ].map(&:id))
+
+      # Not cleared for the live site: rights not cleared, or still waiting on the supplier.
+      harbor.update!(needs_supplier_clearance: true)
+      get "/api/v1/admin/media_assets", params: { not_cleared: true, page: 1 }, headers: staff_headers(site_editor)
+      expect(ids).to eq([ crate.id, harbor.id ])
+      expect(response.parsed_body["media_assets"].map { |a| a["cleared_for_live"] }).to eq([ false, false ])
+    end
+
+    it "says what the screen may offer: library, management, clearing and upload spots" do
+      get "/api/v1/admin/media_assets", params: { page: 1 }, headers: staff_headers(site_editor)
+      expect(response.parsed_body["access"]).to include(
+        "view_library" => true, "manage_library" => true, "clear_rights" => false, "can_upload" => true, "upload_slots" => []
+      )
+      expect(response.parsed_body.dig("access", "places").map { |p| p["label"] })
+        .to include("Homepage", "Beer, wine and liquor brand pages", "Other brand pages", "Rewards item")
+
+      get "/api/v1/admin/media_assets", params: { page: 1 }, headers: staff_headers(marketing)
+      expect(response.parsed_body["access"]).to include("manage_library" => true, "clear_rights" => true)
+
+      get "/api/v1/admin/media_assets", params: { page: 1 }, headers: staff_headers(staff_with_roles!("read-only"))
+      expect(response.parsed_body["access"]).to include("view_library" => true, "manage_library" => false, "can_upload" => false)
+    end
+
+    it "shows staff outside the library only their own uploads, with the spots they can upload into" do
+      own = photo("island-own", alt_text: "Synthetic island upload", uploaded_by_staff_user: island_manager)
+      get "/api/v1/admin/media_assets", params: { status: "all", page: 1 }, headers: staff_headers(island_manager)
+      expect(response).to have_http_status(:ok)
+      expect(ids).to eq([ own.id ])
+      expect(response.parsed_body["access"]).to include("view_library" => false, "manage_library" => false, "can_upload" => true)
+      expect(response.parsed_body.dig("access", "upload_slots")).to eq([
+        { "key" => "island_hero", "label" => "Island main photo", "branches" => [ { "id" => guam.id, "name" => "Synthetic Guam" } ] },
+        { "key" => "island_crest", "label" => "Island crest", "branches" => [ { "id" => guam.id, "name" => "Synthetic Guam" } ] }
+      ])
+
+      # The existing screens' eligible_for lists (everyone's photos) stay with the library.
+      get "/api/v1/admin/media_assets", params: { eligible_for: "open_corporate" }, headers: staff_headers(island_manager)
+      expect(response).to have_http_status(:forbidden)
+
+      get "/api/v1/admin/media_assets/#{own.id}", headers: staff_headers(island_manager)
+      expect(response).to have_http_status(:ok)
+      get "/api/v1/admin/media_assets/#{harbor.id}", headers: staff_headers(island_manager)
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body["message"]).to eq("That photo doesn't exist.")
+      patch "/api/v1/admin/media_assets/#{own.id}", params: { alt_text: "Synthetic edit" }, as: :json, headers: staff_headers(island_manager)
+      expect(response).to have_http_status(:forbidden)
+      post "/api/v1/admin/media_assets/#{own.id}/archive", headers: staff_headers(island_manager)
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "opens the Photos screen for library staff and slot uploaders only" do
+      get "/api/v1/admin/me", headers: staff_headers(island_manager)
+      expect(response.parsed_body["permitted_sections"]).to include("media")
+      get "/api/v1/admin/me", headers: staff_headers(staff_with_roles!("read-only"))
+      expect(response.parsed_body["permitted_sections"]).to include("media")
+      get "/api/v1/admin/me", headers: staff_headers(hr)
+      expect(response.parsed_body["permitted_sections"]).not_to include("media")
+    end
+  end
+
+  describe "GET show (Can be used on)" do
+    it "lists every place, with a tick or the plain reasons" do
+      get "/api/v1/admin/media_assets/#{lager_shot.id}", headers: staff_headers(site_editor)
+      places = response.parsed_body["can_be_used_on"].index_by { |p| p["key"] }
+      expect(places["homepage"]).to include("label" => "Homepage", "allowed" => false,
+                                            "reasons" => [ "It's marked for alcohol brand photos, not open pages.", "It shows alcohol or tobacco." ])
+      expect(places["brand_alcohol"]).to include("allowed" => true, "reasons" => [])
+      expect(places["brand_other"]).to include("allowed" => false)
+      expect(places["promotion_hero"]).to include("allowed" => true)
+      expect(places.keys).not_to include("brand")
     end
   end
 
@@ -282,6 +366,8 @@ RSpec.describe "Admin media library", type: :request do
 
     it "keeps usages and archive to the library permission" do
       get "/api/v1/admin/media_assets/#{harbor.id}/usages", headers: staff_headers(island_manager)
+      expect(response).to have_http_status(:not_found)
+      get "/api/v1/admin/media_assets/#{harbor.id}/usages", headers: staff_headers(hr)
       expect(response).to have_http_status(:forbidden)
       read_only = staff_with_roles!("read-only")
       get "/api/v1/admin/media_assets/#{harbor.id}/usages", headers: staff_headers(read_only)

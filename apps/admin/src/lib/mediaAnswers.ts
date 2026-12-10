@@ -1,0 +1,221 @@
+import type {
+  LibraryPhoto,
+  MediaAnswersInput,
+  MediaLicenseStatus,
+  MediaUsageScope,
+} from "../types/admin";
+
+/**
+ * The plain questions staff answer about a photo (slice M2), and how they map onto the fields the
+ * API's safety rules read. Staff never see the field names; the API checks every answer again.
+ */
+export type YesNo = "yes" | "no" | "";
+export type MinorsAnswer = "yes" | "no" | "not_sure" | "";
+export type SiteAnswer = "ambros" | "current" | "";
+export type OwnerAnswer = "ambros" | "permission" | "supplier" | "not_sure" | "";
+
+export interface PhotoAnswers {
+  altText: string;
+  credit: string;
+  site: SiteAnswer;
+  oldPhoto: YesNo;
+  alcohol: YesNo;
+  tobacco: YesNo;
+  minors: MinorsAnswer;
+  owner: OwnerAnswer;
+}
+
+export const EMPTY_ANSWERS: PhotoAnswers = {
+  altText: "",
+  credit: "",
+  site: "",
+  oldPhoto: "",
+  alcohol: "",
+  tobacco: "",
+  minors: "",
+  owner: "",
+};
+
+export const ALT_TEXT_MAX = 250;
+export const CREDIT_MAX = 200;
+
+export const TOBACCO_REFUSAL =
+  "We can't use photos that show tobacco or vaping on our websites. Choose a different photo.";
+export const RIGHTS_ONLY_REASON =
+  "Only the Owner or a marketing lead can choose this, because it clears the photo for the live site.";
+
+/** Owner answers that clear a photo for the live site: only media.rights may choose them. */
+export const CLEARING_OWNER_ANSWERS: ReadonlySet<OwnerAnswer> = new Set(["ambros", "permission"]);
+
+/** What the saved fields say, as answers (a photo staff open again shows what they chose). */
+export function answersFromPhoto(photo: LibraryPhoto): PhotoAnswers {
+  const supplier = photo.needs_supplier_clearance;
+  const owner: OwnerAnswer = supplier
+    ? "supplier"
+    : photo.license_status === "ambros_official"
+      ? "ambros"
+      : photo.license_status === "licensed"
+        ? "permission"
+        : "not_sure";
+  return {
+    altText: photo.alt_text ?? "",
+    credit: photo.credit ?? "",
+    site: photo.usage_scope === "current_guam" ? "current" : "ambros",
+    oldPhoto: photo.usage_scope === "archival_corporate" ? "yes" : "no",
+    alcohol:
+      photo.depicts_alcohol_or_tobacco || photo.usage_scope === "gated_alcohol" ? "yes" : "no",
+    tobacco: "no",
+    minors: photo.shows_minors ? "yes" : "no",
+    owner,
+  };
+}
+
+/** Where the photo may be used, worked out from the answers (never asked directly). */
+export function usageScopeFor(answers: PhotoAnswers): MediaUsageScope {
+  if (answers.site === "current") return "current_guam";
+  if (answers.alcohol === "yes") return "gated_alcohol";
+  if (answers.oldPhoto === "yes") return "archival_corporate";
+  return "open_corporate";
+}
+
+/**
+ * The license field for an owner answer. A supplier photo is "licensed" when someone who can
+ * clear photos files it (the supplier's approval is still pending), otherwise "needs rights".
+ */
+export function licenseFor(owner: OwnerAnswer, canClearRights: boolean): MediaLicenseStatus {
+  if (owner === "ambros") return "ambros_official";
+  if (owner === "permission") return "licensed";
+  if (owner === "supplier") return canClearRights ? "licensed" : "needs_rights";
+  return "needs_rights";
+}
+
+/** Every field the answers set, for a new photo. */
+export function attributesFromAnswers(
+  answers: PhotoAnswers,
+  canClearRights: boolean,
+): Required<Omit<MediaAnswersInput, "focal_point">> {
+  return {
+    alt_text: answers.altText.trim(),
+    credit: answers.credit.trim() || null,
+    license_status: licenseFor(answers.owner, canClearRights),
+    usage_scope: usageScopeFor(answers),
+    depicts_alcohol_or_tobacco: answers.alcohol === "yes" || answers.tobacco === "yes",
+    needs_supplier_clearance: answers.owner === "supplier",
+    // "Not sure" counts as yes: the photo stays off every open page.
+    shows_minors: answers.minors !== "no",
+  };
+}
+
+/**
+ * Only the fields an edit changes, so saving a description never re-sends (or re-checks) a rights
+ * answer nobody touched. A placeholder photo staff leave on "Not sure" stays a placeholder.
+ */
+export function changedAttributes(
+  photo: LibraryPhoto,
+  answers: PhotoAnswers,
+  canClearRights: boolean,
+): MediaAnswersInput {
+  const before = answersFromPhoto(photo);
+  const next = attributesFromAnswers(answers, canClearRights);
+  const out: MediaAnswersInput = {};
+  if (next.alt_text !== (photo.alt_text ?? "")) out.alt_text = next.alt_text;
+  if ((next.credit ?? null) !== (photo.credit ?? null)) out.credit = next.credit;
+  if (next.usage_scope !== photo.usage_scope) out.usage_scope = next.usage_scope;
+  if (next.depicts_alcohol_or_tobacco !== photo.depicts_alcohol_or_tobacco) {
+    out.depicts_alcohol_or_tobacco = next.depicts_alcohol_or_tobacco;
+  }
+  if (next.shows_minors !== Boolean(photo.shows_minors)) out.shows_minors = next.shows_minors;
+  if (answers.owner !== before.owner) {
+    if (next.license_status !== photo.license_status) out.license_status = next.license_status;
+    if (next.needs_supplier_clearance !== photo.needs_supplier_clearance) {
+      out.needs_supplier_clearance = next.needs_supplier_clearance;
+    }
+  }
+  return out;
+}
+
+export type AnswerErrors = Partial<Record<keyof PhotoAnswers, string>>;
+
+const FILE_NAME = /(\.(jpe?g|png|webp|heic|heif|gif)$)|(^(img|dsc|pxl|photo)[_-]?\d+)/i;
+
+/** Plain problems with the answers, one per question; empty when they can be sent. */
+export function answerErrors(answers: PhotoAnswers): AnswerErrors {
+  const errors: AnswerErrors = {};
+  const alt = answers.altText.trim();
+  if (!alt) errors.altText = "Describe the photo for someone who can't see it.";
+  else if (alt.length > ALT_TEXT_MAX) {
+    errors.altText = `Keep the description under ${ALT_TEXT_MAX} characters.`;
+  } else if (FILE_NAME.test(alt)) {
+    errors.altText = "Describe what's in the photo, not its file name.";
+  }
+  if (answers.credit.trim().length > CREDIT_MAX) {
+    errors.credit = `Keep the credit under ${CREDIT_MAX} characters.`;
+  }
+  if (!answers.site) errors.site = "Choose which website the photo is for.";
+  if (answers.site === "ambros" && !answers.oldPhoto) errors.oldPhoto = "Answer this question.";
+  if (!answers.alcohol) errors.alcohol = "Answer this question.";
+  if (!answers.tobacco) errors.tobacco = "Answer this question.";
+  else if (answers.tobacco === "yes") errors.tobacco = TOBACCO_REFUSAL;
+  if (!answers.minors) errors.minors = "Answer this question.";
+  if (!answers.owner) errors.owner = "Choose who owns the photo.";
+  return errors;
+}
+
+export type StatusTone = "neutral" | "success" | "warning" | "danger";
+
+/** The one status chip a photo shows, in plain words. */
+export function photoStatus(photo: LibraryPhoto): { label: string; tone: StatusTone } {
+  switch (photo.status) {
+    case "processing":
+      return { label: "Processing", tone: "neutral" };
+    case "refused":
+      return { label: "Refused", tone: "danger" };
+    case "archived":
+      return { label: "Archived", tone: "neutral" };
+    default:
+      return photo.cleared_for_live
+        ? { label: "Ready", tone: "success" }
+        : { label: "Not cleared for the live site", tone: "warning" };
+  }
+}
+
+/** The accept list for the file picker, and the types the API takes. */
+export const PHOTO_TYPES: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+};
+export const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
+export const MAX_PHOTO_BYTES = 26_214_400;
+
+/**
+ * The file's type as the API expects it, or a plain reason it can't be sent. Some browsers give
+ * iPhone (HEIC) photos no type, so the name decides then.
+ */
+export function checkPhotoFile(
+  file: Pick<File, "name" | "type" | "size">,
+): { contentType: string } | { error: string } {
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const allowed = new Set(Object.values(PHOTO_TYPES));
+  const contentType = allowed.has(file.type) ? file.type : (PHOTO_TYPES[extension] ?? "");
+  if (!contentType) return { error: "Upload a JPG, PNG, WebP or HEIC photo." };
+  if (file.size <= 0) return { error: "This file is empty. Choose the photo again." };
+  if (file.size > MAX_PHOTO_BYTES) return { error: "Photos can be up to 25 MB." };
+  return { contentType };
+}
+
+/** "50% 40%" from a click inside an element, rounded to whole percents. */
+export function focalPointFrom(x: number, y: number, width: number, height: number): string {
+  const clamp = (value: number) => Math.min(100, Math.max(0, Math.round(value)));
+  return `${clamp((x / width) * 100)}% ${clamp((y / height) * 100)}%`;
+}
+
+/** [x, y] percents from a stored focal point, or the middle. */
+export function parseFocalPoint(value: string | null | undefined): [number, number] {
+  const match = /^(\d{1,3})% (\d{1,3})%$/.exec(value ?? "");
+  if (!match) return [50, 50];
+  return [Number(match[1]), Number(match[2])];
+}

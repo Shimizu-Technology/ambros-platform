@@ -19,7 +19,8 @@ export type AdminSectionId =
   | "promotions"
   | "rewards_qr"
   | "rewards_shop"
-  | "rewards_pickup";
+  | "rewards_pickup"
+  | "media";
 
 /** A permission key from the API's code catalog, e.g. "ambros.brands" or "inquiries". */
 export type PermissionKey = string;
@@ -513,6 +514,129 @@ export interface AdminMediaAsset {
 
 export interface AdminMediaAssetsResponse {
   media_assets: AdminMediaAsset[];
+}
+
+/** A photo as the Photos screen reads it (slice M2): the library row with its upload state. */
+export type MediaStatus = "processing" | "ready" | "refused" | "archived";
+
+export interface LibraryPhoto extends AdminMediaAsset {
+  status: MediaStatus;
+  thumb_url: string | null;
+  variants: { thumb: string | null; medium: string | null; large: string | null };
+  focal_point: string | null;
+  credit: string | null;
+  width: number | null;
+  height: number | null;
+  refusal_reason: string | null;
+  shows_minors: boolean;
+  cleared_for_live: boolean;
+  archived_at: string | null;
+}
+
+/** A spot this person may upload into when they don't manage the library (island slots list islands). */
+export interface MediaUploadSlot {
+  key: string;
+  label: string;
+  branches?: { id: number; name: string }[];
+}
+
+/** What the Photos screen may offer this person. The API checks every request again. */
+export interface MediaLibraryAccess {
+  view_library: boolean;
+  manage_library: boolean;
+  clear_rights: boolean;
+  can_upload: boolean;
+  upload_slots: MediaUploadSlot[];
+  /** "Can be used on" places, for the filter. */
+  places: { key: string; label: string }[];
+}
+
+export interface MediaLibraryQuery {
+  page?: number;
+  perPage?: number;
+  q?: string;
+  /** "current" (not archived), "all", one status, or "not_cleared" (ready, not cleared). */
+  status?: MediaStatus | "current" | "all" | "not_cleared";
+  place?: string;
+  showsAlcohol?: boolean;
+  waitingOnSupplier?: boolean;
+  mine?: boolean;
+}
+
+export interface MediaLibraryResponse {
+  media_assets: LibraryPhoto[];
+  meta: { page: number; per_page: number; total: number };
+  access: MediaLibraryAccess;
+}
+
+export interface MediaUsage {
+  slot: string;
+  label: string;
+  section: string;
+  record_type: string;
+  record_id: number;
+  allowed: boolean;
+}
+
+export interface MediaPlaceEligibility {
+  key: string;
+  label: string;
+  allowed: boolean;
+  reasons: string[];
+}
+
+export interface MediaPhotoDetail {
+  media_asset: LibraryPhoto;
+  usages: MediaUsage[];
+  can_be_used_on: MediaPlaceEligibility[];
+}
+
+/** The answers a photo carries (alt text and the classification questions). */
+export interface MediaAnswersInput {
+  alt_text?: string;
+  credit?: string | null;
+  focal_point?: string | null;
+  license_status?: MediaLicenseStatus;
+  usage_scope?: MediaUsageScope;
+  depicts_alcohol_or_tobacco?: boolean;
+  needs_supplier_clearance?: boolean;
+  shows_minors?: boolean;
+}
+
+export type MediaUploadStatus = "pending" | "processing" | "ready" | "refused" | "expired";
+
+export interface MediaUploadState {
+  id: string;
+  purpose: "create" | "replace";
+  status: MediaUploadStatus;
+  refusal_reason: string | null;
+  media_asset_id: number | null;
+}
+
+export interface MediaUploadStartInput {
+  purpose: "create" | "replace";
+  filename: string;
+  contentType: string;
+  byteSize: number;
+  slot?: string;
+  branchId?: number;
+  mediaAssetId?: number;
+}
+
+/** The presigned POST: the form fields go first, the file last. */
+export interface MediaStorageTarget {
+  url: string;
+  fields: Record<string, string>;
+}
+
+export interface MediaUploadStartResponse {
+  media_upload: MediaUploadState;
+  upload: MediaStorageTarget;
+}
+
+export interface MediaUploadPollResponse {
+  media_upload: MediaUploadState;
+  media_asset: LibraryPhoto | null;
 }
 
 export interface AdminMilestoneMedia {

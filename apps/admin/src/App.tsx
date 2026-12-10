@@ -12,6 +12,7 @@ import { ContactDesksView } from "./components/ContactDesksView";
 import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
 import { InquiriesView } from "./components/InquiriesView";
 import { LeadershipView } from "./components/LeadershipView";
+import { MediaLibraryView } from "./components/MediaLibraryView";
 import { PromotionsView } from "./components/PromotionsView";
 import { RewardQrBatchesView } from "./components/RewardQrBatchesView";
 import { RewardsPickupView } from "./components/RewardsPickupView";
@@ -71,6 +72,7 @@ const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId
   "rewards_qr",
   "rewards_shop",
   "rewards_pickup",
+  "media",
 ]);
 
 function parseSectionFromUrl(): AdminSectionId {
@@ -328,6 +330,8 @@ export function AdminShell({
         />
       ) : activeSection === "rewards_pickup" && me.permitted_sections.includes("rewards_pickup") ? (
         <RewardsPickupView api={api} />
+      ) : activeSection === "media" && me.permitted_sections.includes("media") ? (
+        <MediaLibraryView api={api} me={me} onNavigate={handleSelectSection} />
       ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (
         <CareersView api={api} me={me} initialTab="postings" resetNonce={sectionSelectTick} />
       ) : activeSection === "applications" && me.permitted_sections.includes("applications") ? (

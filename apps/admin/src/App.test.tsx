@@ -540,6 +540,14 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     listOutboundClicks: vi.fn().mockResolvedValue({ outbound_clicks: [] }),
     listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: defaultMilestones }),
     listMediaAssets: vi.fn().mockResolvedValue({ media_assets: defaultMediaAssets }),
+    listLibraryPhotos: vi.fn(),
+    getLibraryPhoto: vi.fn(),
+    updateLibraryPhoto: vi.fn(),
+    archiveLibraryPhoto: vi.fn(),
+    startMediaUpload: vi.fn(),
+    sendFileToStorage: vi.fn(),
+    finalizeMediaUpload: vi.fn(),
+    getMediaUpload: vi.fn(),
     createHistoryMilestone: vi.fn().mockImplementation(async (payload) => {
       const matchedMedia =
         payload.media_id != null

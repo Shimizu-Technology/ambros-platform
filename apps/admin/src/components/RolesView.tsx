@@ -51,6 +51,7 @@ const LEVEL_SPOKEN: Record<LevelChoice, string> = {
 
 const SECTION_LABELS: Record<string, string> = {
   dashboard: "Overview",
+  media: "Photos",
   staff: "Staff",
   roles: "Roles",
   homepage: "Homepage",

@@ -67,6 +67,18 @@ class MediaSlots
     "open_corporate" => "Ambros pages", "archival_corporate" => "history pages"
   }.freeze
 
+  # The places the media library screen lists under "Can be used on" and offers as a filter (slice
+  # M2): every slot, with the brand slot split by the kind of brand, because its rule depends on it.
+  Place = Data.define(:key, :label, :slot, :brand_category)
+  LIBRARY_PLACES = SLOTS.values.flat_map do |slot|
+    next [ Place.new(key: slot.key, label: slot.label, slot: slot.key, brand_category: nil) ] unless slot.target == :brand
+
+    [
+      Place.new(key: "brand_alcohol", label: "Beer, wine and liquor brand pages", slot: slot.key, brand_category: "beer"),
+      Place.new(key: "brand_other", label: "Other brand pages", slot: slot.key, brand_category: "other")
+    ]
+  end.index_by(&:key).freeze
+
   class UnknownSlot < ArgumentError; end
 
   class << self
@@ -161,7 +173,53 @@ class MediaSlots
       asset.persisted? && ATTACHMENTS.any? { |a| a.model.constantize.exists?(a.column => asset.id) }
     end
 
+    # Can this person upload into at least one slot (option (a))? Opens the Photos screen for staff
+    # outside the media library.
+    def uploader?(ability)
+      SLOTS.values.any? { |slot| slot.permissions.any? { |permission| ability.can_any?(permission, :manage) } }
+    end
+
+    # The slots this person may upload into, for the upload dialog's "Where will this photo go?"
+    # question; island slots list the islands they manage. Same answers as #manageable?.
+    def upload_options(ability)
+      SLOTS.values.filter_map do |slot|
+        if slot.target == :branch
+          scopes = slot.permissions.map { |permission| ability.scope(permission, :manage) }
+          branches = scopes.any?(&:all) ? Branch.all : Branch.where(id: scopes.flat_map(&:branch_ids))
+          branches = branches.order(:name).map { |branch| { id: branch.id, name: branch.name } }
+          { key: slot.key, label: slot.label, branches: branches } if branches.any?
+        elsif slot.permissions.any? { |permission| ability.can?(permission, :manage) }
+          { key: slot.key, label: slot.label }
+        end
+      end
+    end
+
+    # "Can be used on" for the library screen: every place, with its plain reasons.
+    def library_eligibility(asset)
+      LIBRARY_PLACES.values.map do |place|
+        reasons = refusal_reasons(asset, place.slot, brand: sample_brand(place))
+        { key: place.key, label: place.label, allowed: reasons.empty?, reasons: reasons.map { |r| sentence(r) } }
+      end
+    end
+
+    # The photos that fit one library place right now, as SQL (the "Can be used on" filter).
+    def library_place_scope(key)
+      place = LIBRARY_PLACES.fetch(key.to_s)
+      eligible_scope(place.slot, brand: sample_brand(place))
+    end
+
+    def sentence(reason)
+      "#{reason[0].upcase}#{reason[1..]}."
+    end
+
     private
+
+    # An unsaved brand of the place's kind: the brand rule only reads its category.
+    def sample_brand(place)
+      return nil if place.brand_category.nil?
+
+      Brand.new(brand_category: BrandCategory.new(slug: place.brand_category, name: place.label))
+    end
 
     def usage_for(attachment, record)
       slot = attachment.slot.respond_to?(:call) ? attachment.slot.call(record) : attachment.slot
