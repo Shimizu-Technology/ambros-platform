@@ -12,6 +12,7 @@ import { ContactDesksView } from "./components/ContactDesksView";
 import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
 import { InquiriesView } from "./components/InquiriesView";
 import { LeadershipView } from "./components/LeadershipView";
+import { PromotionsView } from "./components/PromotionsView";
 import { RewardQrBatchesView } from "./components/RewardQrBatchesView";
 import { RolesView } from "./components/RolesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
@@ -285,6 +286,8 @@ export function AdminShell({
         <CommunityEventsView api={api} me={me} />
       ) : activeSection === "this_week" && me.permitted_sections.includes("this_week") ? (
         <ThisWeekView api={api} canManage={canAny(me, "current.events", "manage")} />
+      ) : activeSection === "promotions" && me.permitted_sections.includes("promotions") ? (
+        <PromotionsView api={api} canManage={canAny(me, "current.promotions", "manage")} />
       ) : activeSection === "rewards_qr" && me.permitted_sections.includes("rewards_qr") ? (
         <RewardQrBatchesView api={api} />
       ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (

@@ -9,7 +9,7 @@ class CmsContentPromoter
   DEFAULT_S3_KEY = "promotions/ambros-evergreen-latest.json".freeze
 
   # Strict allowlist of evergreen CMS tables eligible for preview -> production promotion.
-  # Campaign tables (announcements, curated_events) and ALL PII/staff/transactional/operational tables
+  # Campaign tables (announcements, curated_events, promotions, promotion_brands) and ALL PII/staff/transactional/operational tables
   # (staff_users, staff_roles, staff_role_permissions, staff_role_assignments, job_applications,
   # job_application_documents, pending_uploads,
   # inquiries, audit_logs, platform_runtime_markers) are strictly excluded. contact_desks (POC demo

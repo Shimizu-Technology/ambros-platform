@@ -2742,3 +2742,58 @@ body[data-view="scan"] .tab[aria-current="page"] {
     transition: none !important;
   }
 }
+
+/* Promotions (p2.03): tappable promo rows, the promo sheet's rules and the hero's details link. */
+button.promo {
+  width: 100%;
+  grid-template-columns: 64px minmax(0, 1fr) 20px;
+  min-height: 64px;
+  margin: 0;
+  background: none;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.promo > svg {
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+.promo-ph-blank {
+  display: grid;
+  place-items: center;
+  font: 600 18px/1 var(--fl);
+  color: var(--teal-ink);
+}
+.hero-more {
+  margin-top: 14px;
+  min-height: 44px;
+}
+.p-sec {
+  margin: 18px 0 6px;
+}
+.p-sec h3 {
+  margin: 0 0 6px;
+}
+.rules p {
+  margin: 0 0 10px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.share-url {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+  background: #fff;
+}

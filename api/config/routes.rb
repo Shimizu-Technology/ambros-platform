@@ -14,6 +14,8 @@ Rails.application.routes.draw do
         resources :events, only: %i[index show], param: :slug
         # Current Guam "This Week on Guam" (p2.02): curated events only, plus the counted partner link.
         resources :current_events, only: %i[index]
+        # Current Guam promotions for the Drop tab (p2.03).
+        resources :promotions, only: %i[index show], param: :slug
         get "outbound/events/:id", to: "outbound_clicks#show", as: :outbound_event
         resources :branches, only: %i[index show], param: :slug
         resources :announcements, only: %i[index]
@@ -92,6 +94,9 @@ Rails.application.routes.draw do
         end
 
         resources :audit_logs, only: %i[index]
+
+        # Current Guam multi-brand promotions (current.promotions, p2.03).
+        resources :promotions, only: %i[index create update destroy]
 
         resources :reward_qr_batches, only: %i[index create] do
           member do

@@ -11,6 +11,11 @@ export type DataSource = "live" | "demo";
 /** A media path under the Current Guam media prefix, e.g. "merch/bl-trucker.webp". */
 export interface MediaRef {
   path: string;
+  /**
+   * An absolute URL on the media origin (API-served promo heroes). Wins over `path`; anything
+   * off the media origin is dropped before it gets here, so the CSP never blocks a shown image.
+   */
+  url?: string;
   alt: string;
   /** Lifestyle photo that fills its tile (cover) instead of a cut-out on a flat tile (contain). */
   framed?: boolean;
@@ -91,15 +96,35 @@ export interface DropPromotion {
   perMemberLimit: number;
 }
 
+/** The social card a shared promo link unfurls with (p2.03). */
+export interface PromotionOg {
+  title: string;
+  description: string;
+  /** The approved hero, or null for the default "21+ · Enjoy responsibly" card. */
+  imageUrl: string | null;
+  imageAlt: string;
+  defaultCard: boolean;
+}
+
 export interface Promotion {
   id: string;
   kind: "promotion";
+  /** Link name for /promos/:slug. Demo rows without one aren't shareable. */
+  slug?: string;
   kicker: string;
   title: string;
   line: string;
   startsAt: string;
   endsAt: string;
   photo?: MediaRef;
+  brands?: string[];
+  /** Official rules (simple Markdown: paragraphs, **bold**, _italic_). */
+  rules?: string;
+  /** Free entry by mail: the no-purchase-necessary (SASE/AMOE) instructions. */
+  freeEntry?: string;
+  /** "Demo — Official Rules / AMOE required before live launch" on demo raffles. */
+  raffleNotice?: string | null;
+  og?: PromotionOg;
 }
 
 export interface PastDrop {

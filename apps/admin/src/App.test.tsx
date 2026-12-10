@@ -936,6 +936,22 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     }),
     createRewardQrBatch: vi.fn(),
     voidRewardQrBatch: vi.fn(),
+    listPromotions: vi.fn().mockResolvedValue({
+      promotions: [],
+      eligible_brands: [],
+      hero_media_options: [],
+      compliance_template: {
+        version: "test",
+        placeholders: [],
+        mailing_address_placeholder: "[address]",
+        official_rules_markdown: "Rules",
+        sase_amoe_instructions: "SASE",
+      },
+      can_manage: true,
+    }),
+    createPromotion: vi.fn(),
+    updatePromotion: vi.fn(),
+    deletePromotion: vi.fn(),
     ...overrides,
   };
 }
@@ -2043,5 +2059,53 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(screen.getByTestId("admin-job-row-synthetic-warehouse-associate-guam")).toBeTruthy();
     });
     expect(window.location.search).toBe("?section=careers");
+  });
+
+  it("opens Promotions with write controls only for staff who can manage current.promotions", async () => {
+    const NONE = { all: false, branch_ids: [], pickup_store_ids: [] };
+    const meFor = (role: "read-only" | "current-guam-marketing", manage: boolean) => ({
+      staff_user: {
+        id: 7,
+        clerk_user_id: `user_${role}`,
+        email: `${role}@example.test`,
+        full_name: "Synthetic Promotions Staff",
+        active: true,
+        status: "active",
+        invited_at: null,
+        mfa_required: false,
+        mfa_verified_at: null,
+        deactivated_at: null,
+        roles: [fixtureAssignment(role, { id: 7 })],
+        created_at: "2026-12-08T01:00:00Z",
+        updated_at: "2026-12-08T01:00:00Z",
+      },
+      mfa_required: false,
+      mfa_verified: false,
+      permissions: {
+        "current.promotions": { view: EVERYWHERE, manage: manage ? EVERYWHERE : NONE },
+      },
+      permitted_sections: ["dashboard", "promotions"],
+    });
+
+    for (const [role, manage] of [
+      ["read-only", false],
+      ["current-guam-marketing", true],
+    ] as const) {
+      window.history.replaceState(null, "", "/?section=promotions");
+      const api = createMockApi({
+        getMe: vi.fn().mockResolvedValue(meFor(role, manage)),
+      });
+      render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+      await waitFor(() => expect(screen.getByTestId("promotions-view")).toBeTruthy());
+      await waitFor(() => expect(api.listPromotions).toHaveBeenCalledTimes(1));
+      if (manage) {
+        expect(await screen.findByRole("form", { name: "New promotion" })).toBeTruthy();
+        expect(screen.queryByTestId("promotions-view-only")).toBeNull();
+      } else {
+        expect(await screen.findByTestId("promotions-view-only")).toBeTruthy();
+        expect(screen.queryByRole("form", { name: "New promotion" })).toBeNull();
+      }
+      cleanup();
+    }
   });
 });

@@ -1124,3 +1124,87 @@ export interface AdminRewardQrBatchCreateResponse {
   reward_qr_batch: AdminRewardQrBatch;
   pdf: { filename: string; content_type: "application/pdf"; base64: string };
 }
+
+/** Current Guam promotions (p2.03). */
+export interface AdminPromotionBrand {
+  id: number;
+  name: string;
+  slug: string;
+  category_slug: string | null;
+  brand_family_id: string | null;
+}
+
+export interface AdminPromotionMedia {
+  id: number;
+  alt_text: string;
+  usage_scope: string;
+  license_status: string;
+  depicts_alcohol_or_tobacco: boolean;
+  needs_supplier_clearance: boolean;
+  url: string | null;
+}
+
+export interface AdminPromotionOg {
+  title: string;
+  description: string;
+  image_url: string | null;
+  image_alt: string;
+  default_card: boolean;
+}
+
+export interface AdminPromotion {
+  id: number;
+  slug: string;
+  title: string;
+  summary: string;
+  kicker: string;
+  timezone: string;
+  starts_at: string;
+  ends_at: string;
+  status: "live" | "scheduled" | "ended" | "inactive";
+  hero_media_id: number | null;
+  hero_media: AdminPromotionMedia | null;
+  official_rules_markdown: string;
+  sase_amoe_instructions: string;
+  og_image_approved: boolean;
+  og: AdminPromotionOg;
+  is_raffle_demo: boolean;
+  active: boolean;
+  is_sample: boolean;
+  brand_ids: number[];
+  brands: AdminPromotionBrand[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminPromotionComplianceTemplate {
+  version: string;
+  placeholders: string[];
+  mailing_address_placeholder: string;
+  official_rules_markdown: string;
+  sase_amoe_instructions: string;
+}
+
+export interface AdminPromotionsResponse {
+  promotions: AdminPromotion[];
+  eligible_brands: AdminPromotionBrand[];
+  hero_media_options: AdminPromotionMedia[];
+  compliance_template: AdminPromotionComplianceTemplate;
+  can_manage: boolean;
+}
+
+export interface AdminPromotionInput {
+  slug: string;
+  title: string;
+  summary: string;
+  timezone: string;
+  starts_at: string;
+  ends_at: string;
+  hero_media_id: number | null;
+  official_rules_markdown: string;
+  sase_amoe_instructions: string;
+  og_image_approved: boolean;
+  is_raffle_demo: boolean;
+  active: boolean;
+  brand_ids: number[];
+}

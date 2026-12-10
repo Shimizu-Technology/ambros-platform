@@ -47,6 +47,9 @@ import type {
   AdminRewardQrBatchCreateResponse,
   AdminRewardQrBatchesResponse,
   AdminRewardQrBatchInput,
+  AdminPromotion,
+  AdminPromotionInput,
+  AdminPromotionsResponse,
   AdminHomepageSettings,
   AdminHomepageUpdateInput,
   AdminLegalSettings,
@@ -267,6 +270,13 @@ export interface AdminApiClient {
     payload: AdminRewardQrBatchInput,
   ) => Promise<AdminRewardQrBatchCreateResponse>;
   voidRewardQrBatch: (id: number) => Promise<{ reward_qr_batch: AdminRewardQrBatch }>;
+  listPromotions: () => Promise<AdminPromotionsResponse>;
+  createPromotion: (payload: AdminPromotionInput) => Promise<{ promotion: AdminPromotion }>;
+  updatePromotion: (
+    id: number,
+    payload: Partial<AdminPromotionInput>,
+  ) => Promise<{ promotion: AdminPromotion }>;
+  deletePromotion: (id: number) => Promise<{ deleted: boolean; id: number }>;
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -767,5 +777,20 @@ export function createAdminApiClient(
         `/api/v1/admin/reward_qr_batches/${id}/void`,
         { method: "POST" },
       ),
+    listPromotions: () => request<AdminPromotionsResponse>("/api/v1/admin/promotions"),
+    createPromotion: (payload) =>
+      request<{ promotion: AdminPromotion }>("/api/v1/admin/promotions", {
+        method: "POST",
+        body: JSON.stringify({ promotion: payload }),
+      }),
+    updatePromotion: (id, payload) =>
+      request<{ promotion: AdminPromotion }>(`/api/v1/admin/promotions/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ promotion: payload }),
+      }),
+    deletePromotion: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/promotions/${id}`, {
+        method: "DELETE",
+      }),
   };
 }

@@ -3,24 +3,19 @@
  * rest are still fixture-backed (`source: "demo"`), and the ticket that ships each API replaces
  * only its factory:
  *   EventsClient     → live since p2.02 (GET /api/v1/public/current_events), in data/events.ts
- *   PromotionsClient → p2.03 (featured drop, promotions, past drops, Notify me interest)
+ *   PromotionsClient → live since p2.03 (GET /api/v1/public/promotions), in data/promotions.ts;
+ *                      drops stay demo until the p2.06 catalog
  *   ScanClient       → live since p2.05 (POST /api/v1/rewards/claims), in data/claims.ts
  *   CatalogClient + PickupClient → p2.06 (catalog, stores, redemptions)
  * Screens only see these interfaces, so swapping a factory changes no UI.
  */
 import { createScanClient, type ScanClient } from "./claims";
 import { createEventsClient, type EventsClient } from "./events";
+import { createPromotionsClient, type PromotionsClient } from "./promotions";
 import { buildDemoFixtures, PICKUP_WINDOWS } from "./fixtures";
-import type { Catalog, DataSource, PickupStore, PickupWindow, PromotionsPayload } from "./types";
+import type { Catalog, DataSource, PickupStore, PickupWindow } from "./types";
 
-export type { EventsClient };
-
-export interface PromotionsClient {
-  readonly source: DataSource;
-  getPromotions(): Promise<PromotionsPayload>;
-  /** Records Notify me interest for a member. The POC sends nothing. */
-  requestDropNotify(dropId: string, wanted: boolean): Promise<{ status: "recorded" | "removed" }>;
-}
+export type { EventsClient, PromotionsClient };
 
 export interface CatalogClient {
   readonly source: DataSource;
@@ -65,12 +60,7 @@ export function createFixtureClients(now: number = Date.now()): DataClients {
 
   return {
     events: createEventsClient(fx.events),
-    promotions: {
-      source: "demo",
-      getPromotions: () => resolve(fx.promotions),
-      requestDropNotify: (_dropId, wanted) =>
-        Promise.resolve({ status: wanted ? ("recorded" as const) : ("removed" as const) }),
-    },
+    promotions: createPromotionsClient(fx.promotions),
     catalog: { source: "demo", getCatalog: () => resolve(fx.catalog) },
     scan: createScanClient(),
     pickup: {
