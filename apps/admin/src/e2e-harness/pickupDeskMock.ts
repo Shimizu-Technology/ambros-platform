@@ -2,7 +2,7 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type { PickupDeskPickup, PickupDeskResponse, PickupDeskStore } from "../types/admin";
 
 // The Rewards pickup desk on synthetic data, for e2e/admin-pickup-desk.spec.ts. It mirrors the
-// API's answers: store scope (403 naming the store), the 21+ check, idempotent hand-over and
+// API's answers: store scope (a plain 403 that never names the store), the 21+ check, idempotent hand-over and
 // no-show (the same key replays), and 409 "Already collected at … by …" for a second device.
 
 /** Every desk action the screen sent, for the Playwright checks. */

@@ -23,9 +23,10 @@ module Api
         REFERENCE_FORMAT = /\ACGR-[A-Z0-9]{10}\z/
         GUAM = RewardRedemption::GUAM_TIMEZONE
 
-        before_action :no_store
+        # Prepended, so the base controller's sign-in, deactivation and two-step refusals send
+        # no-store as well.
+        prepend_before_action :no_store
         before_action :require_desk_access!
-
 
         rescue_from RewardRedemptionError do |error|
           render json: error.as_json, status: error.status
@@ -127,7 +128,8 @@ module Api
 
         # A confirmation code (with or without "CG-", any case, stray spaces) finds that pickup in
         # any state, so the desk can say "Already collected" or "Expired". A member reference finds
-        # that member's pending pickups at this store. Another store's pickup is a 403 naming it.
+        # that member's pending pickups at this store. Another store's pickup is a plain 403 that
+        # never says which store.
         def code_lookup(raw, store)
           text = raw.upcase.gsub(/[\s–—]/, "").tr("_", "-")
           if REFERENCE_FORMAT.match?(text)

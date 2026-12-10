@@ -39,6 +39,8 @@ interface RewardsPickupViewProps {
 
 const STORE_KEY = "ambros.pickupDesk.store";
 const BIG = "min-h-14 text-base";
+/** The longest a background refresh (timer or page coming back) waits after the last load. */
+const MAX_REFRESH_GAP_MS = 10_000;
 
 function readSavedStore(): number | null {
   try {
@@ -56,6 +58,17 @@ function saveStore(id: number) {
   } catch {
     // Private windows can refuse storage; the picker still works for this visit.
   }
+}
+
+/**
+ * The newer of two answers about one pickup. A closed pickup never reopens, so an answer that
+ * still says "waiting" (a list or lookup that started before the hand-over) never replaces one
+ * that says how it ended.
+ */
+function newer(current: PickupDeskPickup, incoming: PickupDeskPickup) {
+  return current.status !== "pending_pickup" && incoming.status === "pending_pickup"
+    ? current
+    : incoming;
 }
 
 function errorText(err: unknown, fallback: string) {
@@ -277,9 +290,17 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
   const loadSeq = useRef(0);
   const resultsRef = useRef<HTMLDivElement | null>(null);
 
+  // When the desk was last asked for, so background refreshes don't pile up.
+  const lastLoadedAt = useRef(0);
+  // The open cards and the refresher for one card, read from inside loadDesk.
+  const resultsMirror = useRef<PickupDeskPickup[] | null>(null);
+  resultsMirror.current = results;
+  const refreshPickupRef = useRef<(pickup: PickupDeskPickup) => Promise<void>>(async () => {});
+
   const loadDesk = useCallback(
     async (id: number | null) => {
       const seq = ++loadSeq.current;
+      lastLoadedAt.current = Date.now();
       try {
         const res = await api.getPickupDesk(id);
         if (seq !== loadSeq.current) return;
@@ -290,7 +311,34 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
         const fresh = new Map(
           [...(res.pending ?? []), ...(res.done_today ?? [])].map((p) => [p.id, p]),
         );
-        setResults((prev) => (prev ? prev.map((p) => fresh.get(p.id) ?? p) : prev));
+        setResults((prev) =>
+          prev
+            ? prev.map((p) => {
+                const incoming = fresh.get(p.id);
+                return incoming ? newer(p, incoming) : p;
+              })
+            : prev,
+        );
+        // A waiting card that left both lists (cancelled, expired, a no-show before today, or
+        // past the done list's length) is looked up again, so it shows how it ended.
+        for (const open of resultsMirror.current ?? []) {
+          const now = fresh.get(open.id);
+          if (now && now.status !== "pending_pickup") {
+            setCardErrors((prev) => {
+              if (!(open.id in prev)) return prev;
+              const next = { ...prev };
+              delete next[open.id];
+              return next;
+            });
+          } else if (
+            !now &&
+            open.status === "pending_pickup" &&
+            res.store_id !== null &&
+            open.pickup_store?.id === res.store_id
+          ) {
+            void refreshPickupRef.current(open);
+          }
+        }
         if (res.store_id === null && res.stores.length > 1 && id === null) {
           const saved = readSavedStore();
           if (saved && res.stores.some((s) => s.id === saved)) setStoreId(saved);
@@ -313,22 +361,23 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
 
   // "Today at my store" stays fresh on a counter tablet left open all day: every minute while
   // the page is showing, and at once when it comes back from the background.
+  // Both share one cooldown: nothing reloads within min(refreshMs, 10s) of the last load, and
+  // nothing at all when refresh is off (refreshMs <= 0).
   useEffect(() => {
     if (storeId === null || refreshMs <= 0) return undefined;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== "hidden") void loadDesk(storeId);
-    }, refreshMs);
-    return () => window.clearInterval(timer);
-  }, [loadDesk, storeId, refreshMs]);
-
-  useEffect(() => {
-    if (storeId === null) return undefined;
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void loadDesk(storeId);
+    const gap = Math.min(refreshMs, MAX_REFRESH_GAP_MS);
+    const backgroundReload = () => {
+      if (document.visibilityState === "hidden") return;
+      if (Date.now() - lastLoadedAt.current < gap) return;
+      void loadDesk(storeId);
     };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [loadDesk, storeId]);
+    const timer = window.setInterval(backgroundReload, refreshMs);
+    document.addEventListener("visibilitychange", backgroundReload);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", backgroundReload);
+    };
+  }, [loadDesk, storeId, refreshMs]);
 
   async function refreshNow() {
     setRefreshing(true);
@@ -396,10 +445,16 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
   }
 
   function replace(updated: PickupDeskPickup) {
-    setResults((prev) => (prev ? prev.map((p) => (p.id === updated.id ? updated : p)) : prev));
+    const apply = (list: PickupDeskPickup[] | null) =>
+      list ? list.map((p) => (p.id === updated.id ? newer(p, updated) : p)) : list;
+    // The mirror too, so a list reload started right after an action sees the new state.
+    resultsMirror.current = apply(resultsMirror.current);
+    setResults(apply);
   }
 
-  // After a refusal, show the pickup as it is now (collected elsewhere, expired, cancelled).
+  // After a refusal, or when a waiting card left the list, show the pickup as it is now
+  // (collected elsewhere, expired, cancelled, a no-show).
+  refreshPickupRef.current = refreshPickup;
   async function refreshPickup(pickup: PickupDeskPickup) {
     try {
       const res = await api.lookupPickups({ storeId, code: pickup.confirmation_code });

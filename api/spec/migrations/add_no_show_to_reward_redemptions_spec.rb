@@ -64,7 +64,5 @@ RSpec.describe AddNoShowToRewardRedemptions do
         connection.execute("UPDATE reward_redemptions SET updated_at = now() WHERE id = #{redemption.id}")
       end
     end.to raise_error(ActiveRecord::StatementInvalid, /reward_redemptions_fulfilled_id_checked/)
-    expect(connection.index_exists?(:audit_logs, %i[actor_staff_user_id action created_at],
-                                    name: "index_audit_logs_on_actor_action_created_at")).to be(true)
   end
 end

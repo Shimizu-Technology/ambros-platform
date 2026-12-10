@@ -23,8 +23,8 @@ class RewardRedemptionError < StandardError
     redemption_not_found: [ :not_found, "not_found", "We couldn't find that pickup." ],
     not_pending: [ :conflict, "redemption_not_pending", "This pickup was already cancelled, expired or picked up." ],
     not_cancellable: [ :unprocessable_content, "not_cancellable", "Raffle entries can't be cancelled." ],
-    # The pickup desk (p2.07). Most of these carry a more specific message (who collected it and
-    # when, which store it's for) from RewardPickupDesk.
+    # The pickup desk (p2.07). already_collected and the closed states carry a more specific
+    # message (who collected it and when) from RewardPickupDesk. wrong_store never names the store.
     already_collected: [ :conflict, "already_collected", "This pickup was already collected." ],
     not_collectable: [ :unprocessable_content, "not_collectable",
                        "This pickup can't be handed over: it was cancelled, expired or marked as a no-show, and the points went back to the member." ],

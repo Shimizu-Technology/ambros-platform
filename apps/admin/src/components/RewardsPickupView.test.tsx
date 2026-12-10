@@ -296,7 +296,7 @@ describe("RewardsPickupView", () => {
     ).toBe(false);
   });
 
-  it("names the other store when a pickup belongs elsewhere, and says when nothing was found", async () => {
+  it("says a pickup belongs to another store without naming it, and says when nothing was found", async () => {
     const wrong = new AdminApiError({
       status: 403,
       error: "forbidden",
@@ -421,12 +421,91 @@ describe("RewardsPickupView", () => {
       state = "visible";
       document.dispatchEvent(new Event("visibilitychange"));
       await waitFor(() => expect(api.getPickupDesk).toHaveBeenCalledTimes(2));
+      // The next tick comes too soon after that load and is skipped; the one after runs.
+      await vi.advanceTimersByTimeAsync(500);
+      expect(api.getPickupDesk).toHaveBeenCalledTimes(2);
       await vi.advanceTimersByTimeAsync(1000);
       await waitFor(() => expect(api.getPickupDesk).toHaveBeenCalledTimes(3));
     } finally {
       spy.mockRestore();
       vi.useRealTimers();
     }
+  });
+
+  it("doesn't reload on every flip of a flapping page, nor at all with refresh off", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let state: DocumentVisibilityState = "visible";
+    const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => state);
+    const flap = async (times: number) => {
+      for (let i = 0; i < times; i += 1) {
+        state = "hidden";
+        document.dispatchEvent(new Event("visibilitychange"));
+        state = "visible";
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(200);
+      }
+    };
+    try {
+      const api = makeApi();
+      render(<RewardsPickupView api={api} refreshMs={60_000} />);
+      await screen.findByTestId("pickup-store-fixed");
+      await flap(20); // 4 seconds of flapping, inside the 10-second cooldown
+      expect(api.getPickupDesk).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(7_000);
+      await flap(20); // the first flip past 10 seconds reloads once, the rest wait again
+      expect(api.getPickupDesk).toHaveBeenCalledTimes(2);
+      cleanup();
+
+      const off = makeApi();
+      render(<RewardsPickupView api={off} refreshMs={0} />);
+      await screen.findByTestId("pickup-store-fixed");
+      await vi.advanceTimersByTimeAsync(20_000);
+      await flap(3);
+      expect(off.getPickupDesk).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("looks a waiting card up again when it drops off both lists, and clears its error", async () => {
+    const getPickupDesk = vi
+      .fn()
+      .mockResolvedValueOnce(deskFor(5, { pending: [pickup()] }))
+      // Cancelled by the member: in neither list now.
+      .mockResolvedValueOnce(deskFor(5, { pending: [], done_today: [] }));
+    const offline = new AdminApiError({
+      status: 0,
+      error: "unavailable",
+      code: "api_unreachable",
+      message: "x",
+    });
+    const lookupPickups = vi
+      .fn()
+      .mockResolvedValueOnce({ pickups: [pickup()] })
+      .mockResolvedValue({
+        pickups: [pickup({ status: "cancelled", cancelled_at: "2026-12-10T03:00:00Z" })],
+      });
+    const api = makeApi({
+      getPickupDesk,
+      lookupPickups,
+      fulfillPickup: vi.fn().mockRejectedValue(offline),
+    });
+    await find(api);
+    const card = await screen.findByTestId("pickup-card");
+    fireEvent.click(within(card).getByLabelText("I checked a photo ID and they are 21 or older"));
+    fireEvent.click(within(card).getByRole("button", { name: "Mark collected" }));
+    expect(
+      await screen.findByText("No connection. Check the store Wi-Fi and try again."),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(lookupPickups).toHaveBeenLastCalledWith({ storeId: 5, code: "CG-ABC234" }),
+    );
+    expect(await screen.findByText("Cancelled. The points went back to the member.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Mark collected" })).toBeNull();
+    expect(screen.queryByText("No connection. Check the store Wi-Fi and try again.")).toBeNull();
   });
 
   it("clears a typed phone number after too many lookups or a server error, but not after a typo", async () => {

@@ -136,6 +136,16 @@ RSpec.describe "Admin pickup desk", type: :request do
       expect(response.headers["Cache-Control"]).to eq("no-store")
       lookup(clerk_a, code: "CG-ZZZZZZ")
       expect(response.headers["Cache-Control"]).to eq("no-store")
+
+      # The base controller's refusals too: a deactivated account and a missing two-step sign-in.
+      gone = staff_with_roles!([ "pickup-staff", { store: store_a } ], deactivated: true)
+      get "/api/v1/admin/pickup_desk", headers: h(gone)
+      expect(response.parsed_body["code"]).to eq("staff_deactivated")
+      expect(response.headers["Cache-Control"]).to eq("no-store")
+      require_staff_mfa!
+      get "/api/v1/admin/pickup_desk", headers: staff_headers(owner, mfa: false)
+      expect(response.parsed_body["code"]).to eq("staff_mfa_required")
+      expect(response.headers["Cache-Control"]).to eq("no-store")
     end
 
     it "403s every role without pickup.fulfill on all desk endpoints" do
@@ -154,6 +164,7 @@ RSpec.describe "Admin pickup desk", type: :request do
           send(method, path, params: params&.to_json, headers: h(user))
           expect(response).to have_http_status(:forbidden), "#{user.primary_role} #{method} #{path} got #{response.status}"
           expect(response.parsed_body["code"]).to eq("insufficient_permission")
+          expect(response.headers["Cache-Control"]).to eq("no-store")
         end
       end
       expect(redemption.reload.status).to eq("pending_pickup")
@@ -181,6 +192,7 @@ RSpec.describe "Admin pickup desk", type: :request do
     it "refuses unauthenticated requests and member tokens (401)" do
       get "/api/v1/admin/pickup_desk"
       expect(response).to have_http_status(:unauthorized)
+      expect(response.headers["Cache-Control"]).to eq("no-store")
       member = create_active_member!(demo_phone(46))
       post "/api/v1/admin/pickup_desk/lookup", params: { code: "CG-ABC234" }.to_json,
                                                headers: bearer(member_access_token(member)).merge("Content-Type" => "application/json")
