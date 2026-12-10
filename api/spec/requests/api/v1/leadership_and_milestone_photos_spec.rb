@@ -102,7 +102,8 @@ RSpec.describe "Leadership profiles and milestone photos (open-safe rule)", type
 
     it "drops a photo at read time once it is flagged, and unrelated edits still save" do
       profile = LeadershipProfile.create!(slug: "flagged-later", name: "Synthetic", title: "Title", photo_media: portrait)
-      portrait.update!(shows_minors: true)
+      # The attachment guard refuses this edit now; write behind it to test the read-time filter.
+      portrait.update_columns(shows_minors: true)
 
       get "/api/v1/public/leadership_profiles"
       expect(response.parsed_body["leadership_profiles"].first["photo"]).to be_nil
@@ -197,7 +198,8 @@ RSpec.describe "Leadership profiles and milestone photos (open-safe rule)", type
 
     it "drops a flagged photo at read time and keeps unrelated edits working" do
       milestone.update!(photo_media: portrait)
-      portrait.update!(needs_supplier_clearance: true)
+      # The attachment guard refuses this edit now; write behind it to test the read-time filter.
+      portrait.update_columns(needs_supplier_clearance: true)
 
       get "/api/v1/public/history_milestones"
       expect(response.parsed_body["history_milestones"].find { |m| m["era_slug"] == milestone.era_slug }["photo"]).to be_nil

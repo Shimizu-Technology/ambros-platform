@@ -43,6 +43,10 @@ class StaffPermissionCatalog
     [ "ambros.contact_desks", "ambros", "Contact desks", "branch", BOTH, false, "Ambros contact desks" ],
     [ "ambros.branches", "ambros", "Branch profiles and hours", "branch", BOTH, false, "branch profiles and hours" ],
     [ "media.assets", "media", "Media library", "global", BOTH, false, "the media library" ],
+    # Who may mark a photo cleared for the live site: "Ambros owns it", "We have permission" or
+    # "Supplier approved". Anyone who can upload still can; their photos stay not cleared.
+    [ "media.rights", "media", "Clear photos for the live site (rights and supplier approval)", "global", %w[manage], false,
+      "photo clearance for the live site" ],
     [ "current.events", "current", "Current Guam events and HåfaPass picks", "global", BOTH, false, "Current Guam events" ],
     [ "current.promotions", "current", "Promotions and drops", "global", BOTH, false, "Current Guam promotions" ],
     [ "current.rewards_catalog", "current", "Rewards shop items and pickup stores", "global", BOTH, false, "the Rewards shop" ],

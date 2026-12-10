@@ -177,11 +177,15 @@ RSpec.describe "Hero mosaic API (open-safe invariant)", type: :request do
       "usage_scope gated_alcohol" => { usage_scope: "gated_alcohol" },
       "usage_scope current_guam" => { usage_scope: "current_guam" }
     }.each do |label, attrs|
-      it "drops a tile immediately once it is flagged #{label} (via the admin media endpoint)" do
+      it "refuses flagging an attached tile #{label}, and drops one flagged behind the model's back" do
         expect(public_mosaic["tiles"].map { |t| t["id"] }).to eq([ warehouse.id, founder.id ])
 
         patch "/api/v1/admin/media_assets/#{founder.id}", params: attrs, as: :json, headers: marketing_headers
-        expect(response).to have_http_status(:ok)
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["message"]).to include("Homepage: mosaic tile uses this photo")
+        expect(public_mosaic["tiles"].map { |t| t["id"] }).to eq([ warehouse.id, founder.id ])
+
+        founder.update_columns(attrs)
 
         expect(public_mosaic["tiles"].map { |t| t["id"] }).to eq([ warehouse.id ])
         # The tile row stays, so clearing the flag brings the photo back without re-editing the list.

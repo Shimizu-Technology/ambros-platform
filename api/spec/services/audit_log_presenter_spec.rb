@@ -135,14 +135,23 @@ RSpec.describe AuditLogPresenter do
       "media_asset.updated" => [ "MediaAsset", 999_011, { updated_fields: [ "depicts_alcohol_or_tobacco" ], depicts_alcohol_or_tobacco: true }, :staff,
                                  "Sam Example marked a photo as showing alcohol or tobacco" ],
       "media_upload.created" => [ "MediaUpload", "00000000-0000-4000-8000-000000000001",
-                                  { purpose: "create", declared_content_type: "image/jpeg" }, :staff,
-                                  "Sam Example started uploading a photo" ],
-      "media_asset.uploaded" => [ "MediaAsset", photo.id, { usage_scope: "open_corporate" }, :staff,
-                                  "Sam Example uploaded the photo “Harmon warehouse”" ],
+                                  { purpose: "create", slot: "island_hero", declared_content_type: "image/jpeg" }, :staff,
+                                  "Sam Example started uploading a photo (for the island main photo)" ],
+      "media_asset.uploaded" => [ "MediaAsset", photo.id, { slot: "reward_item", usage_scope: "open_corporate" }, :staff,
+                                  "Sam Example uploaded the photo “Harmon warehouse” (for the rewards item)" ],
       "media_asset.ready" => [ "MediaAsset", photo.id, { width: 2400, height: 1600 }, :system,
                                "The photo “Harmon warehouse” finished processing and is ready to use" ],
       "media_asset.upload_refused" => [ "MediaAsset", 999_013, { refusal_code: "hidden_content" }, :system,
                                         "The upload of a photo was refused (something besides a photo was hidden inside it)" ],
+      "media_asset.replace_started" => [ "MediaAsset", photo.id, { updated_fields: [] }, :staff,
+                                         "Sam Example started replacing the file for the photo “Harmon warehouse”" ],
+      "media_asset.replaced" => [ "MediaAsset", photo.id, { updated_fields: [] }, :system,
+                                  "The new file for the photo “Harmon warehouse” is ready and replaced the old one" ],
+      "media_asset.replace_refused" => [ "MediaAsset", photo.id, { refusal_code: "slot_rules" }, :system,
+                                         "The new file for the photo “Harmon warehouse” was refused, so the old one stays " \
+                                         "(a page that uses the photo doesn't allow the new answers)" ],
+      "media_asset.archived" => [ "MediaAsset", photo.id, { status_before: "ready" }, :staff,
+                                  "Sam Example archived the photo “Harmon warehouse”" ],
       "event_candidate.promoted" => [ "ExternalEventSnapshot", 999_012, { source: "hafapass", external_id: "e1", slug: "night-market" }, :staff,
                                       "Sam Example put the HåfaPass event “Night Market” on This Week" ],
       "event_candidate.ignored" => [ "ExternalEventSnapshot", 999_012, { source: "hafapass", external_id: "e1" }, :staff,
@@ -213,10 +222,10 @@ RSpec.describe AuditLogPresenter do
   end
 
   describe "coverage" do
-    # The audit counted 60; the call sites hold 59, plus 8 from the Rewards shop (#64) and 4 from
-    # photo uploads (slice M1a).
-    it "finds every recorded action (71 today)" do
-      expect(recorded_actions.size).to be >= 71
+    # The audit counted 60; the call sites hold 59, plus 8 from the Rewards shop (#64) and 8 from
+    # photo uploads (4 in slice M1a, 4 in M1c).
+    it "finds every recorded action (75 today)" do
+      expect(recorded_actions.size).to be >= 75
       expect(recorded_actions).to include("staff.invited", "cms.seed_bundle_loaded", "careers.retention_purge", "homepage.updated")
     end
 

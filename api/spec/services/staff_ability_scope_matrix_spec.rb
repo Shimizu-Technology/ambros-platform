@@ -1,5 +1,6 @@
 require "rails_helper"
 require Rails.root.join("db/migrate/20261210110000_create_configurable_staff_roles")
+require Rails.root.join("db/migrate/20261211050000_grant_media_rights_to_marketing")
 
 # Spec §3a: fail-closed scope matrix, per-assignment (never merged) evaluation, Owner, MFA.
 RSpec.describe StaffAbility, "configurable roles" do
@@ -160,7 +161,14 @@ RSpec.describe StaffAbility, "configurable roles" do
     let(:roles) { StaffRoleDefaults::BY_SLUG }
 
     it "match the frozen copy the migration seeded, and the legacy map matches the spec helper" do
-      expect(StaffRoleDefaults::ROLES).to eq(CreateConfigurableStaffRoles::BUILT_IN_ROLES)
+      with_later_additions = CreateConfigurableStaffRoles::BUILT_IN_ROLES.map do |role|
+        added = StaffRoleDefaults::ADDED_SINCE_SEED.fetch(role[:slug], {})
+        added.empty? ? role : role.merge(permissions: role[:permissions].merge(added))
+      end
+      expect(StaffRoleDefaults::ROLES).to eq(with_later_additions)
+      # The media.rights data migration only touches a marketing role that still has its seeded set.
+      seeded_marketing = CreateConfigurableStaffRoles::BUILT_IN_ROLES.find { |role| role[:slug] == "current-guam-marketing" }
+      expect(GrantMediaRightsToMarketing::MARKETING_SEEDED_PERMISSIONS).to eq(seeded_marketing[:permissions])
       expect(LegacyStaffRoles::MAP).to eq(CreateConfigurableStaffRoles::LEGACY_ROLE_MAP)
     end
 
@@ -169,7 +177,7 @@ RSpec.describe StaffAbility, "configurable roles" do
       expect(roles["ambros-site-editor"][:permissions]).not_to have_key("ambros.branches")
       expect(roles["ambros-site-editor"][:permissions]).to include("ambros.homepage" => "manage", "media.assets" => "manage")
       expect(roles["current-guam-marketing"][:permissions].keys)
-        .to contain_exactly(*StaffPermissionCatalog.all.select { |p| p.area == "current" }.map(&:key), "media.assets")
+        .to contain_exactly(*StaffPermissionCatalog.all.select { |p| p.area == "current" }.map(&:key), "media.assets", "media.rights")
       expect(roles["hr"][:permissions].keys).to contain_exactly("careers.jobs", "careers.templates", "careers.applications")
       expect(roles["island-manager"][:permissions]).not_to have_key("careers.applications")
       expect(roles["inquiries-desk"][:permissions]).to eq("inquiries" => "manage")
@@ -177,7 +185,9 @@ RSpec.describe StaffAbility, "configurable roles" do
 
       read_only = roles["read-only"][:permissions]
       expect(read_only.values.uniq).to eq([ "view" ])
-      expected_keys = StaffPermissionCatalog.all.reject { |p| p.sensitive || %w[inquiries pickup.fulfill].include?(p.key) }.map(&:key)
+      # Read-only gets every non-sensitive key that has a view level (media.rights is manage-only).
+      expected_keys = StaffPermissionCatalog.all.reject { |p| p.sensitive || %w[inquiries pickup.fulfill].include?(p.key) }
+                                            .select { |p| p.allows_level?("view") }.map(&:key)
       expect(read_only.keys).to match_array(expected_keys)
     end
 

@@ -63,8 +63,14 @@ Rails.application.routes.draw do
         resources :contact_desks, only: %i[index create update destroy] do
           patch :reorder, on: :collection
         end
-        resources :media_assets, only: %i[index create update]
-        # Staff photo uploads (slice M1a): presign, finalize, status poll.
+        # Media library and uploads (slice M1).
+        resources :media_assets, only: %i[index show create update] do
+          get :picker, on: :collection
+          member do
+            post :archive
+            get :usages
+          end
+        end
         resources :media_uploads, only: %i[create show] do
           post :finalize, on: :member
         end

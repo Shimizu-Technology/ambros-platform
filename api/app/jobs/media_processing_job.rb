@@ -5,8 +5,11 @@ require "securerandom"
 # the public bucket and marks the photo ready, or refused with a plain reason. The original is
 # deleted either way.
 #
-# The processing row becomes ready with its new keys. (Replacing the file behind an existing photo
-# arrives with the complete attachment guard in slice M1c.)
+# - create: the processing row becomes ready with its new keys.
+# - replace: the ready row keeps serving its old file until the new one is processed, then swaps
+#   keys (and any answers staff changed) in one save, so the attachment guard re-checks every slot
+#   that uses it. If the guard refuses, the new files are deleted and nothing changes. The old
+#   files move under replaced/ (expired by the bucket lifecycle after 30 days).
 #
 # Storage outages retry three times, then refuse; a bad file refuses at once.
 class MediaProcessingJob < ApplicationJob
@@ -31,7 +34,7 @@ class MediaProcessingJob < ApplicationJob
 
     result = MediaImageProcessor.call(object[:bytes], declared_content_type: upload.declared_content_type)
     keys = write_variants(result)
-    publish!(upload, result, keys)
+    upload.replace? ? swap!(upload, result, keys) : publish!(upload, result, keys)
     delete_incoming(upload)
   rescue PrivateDocumentStorage::ObjectTooLargeError
     refuse!(upload, "too_large_file", MediaImageProcessor::MESSAGES.fetch("too_large_file"))
@@ -43,10 +46,10 @@ class MediaProcessingJob < ApplicationJob
     asset = upload.media_asset
     ActiveRecord::Base.transaction do
       upload.update!(status: "refused", refusal_reason: message)
-      asset&.update!(status: "refused", refusal_reason: message)
+      asset.update!(status: "refused", refusal_reason: message) if asset && !upload.replace?
       AuditLog.record!(
         actor: nil, actor_role: "system",
-        action: "media_asset.upload_refused",
+        action: upload.replace? ? "media_asset.replace_refused" : "media_asset.upload_refused",
         target_type: "MediaAsset", target_id: asset&.id,
         metadata: { media_upload_id: upload.public_id, refusal_code: code }
       )
@@ -82,6 +85,29 @@ class MediaProcessingJob < ApplicationJob
                        target_type: "MediaAsset", target_id: asset.id,
                        metadata: { media_upload_id: upload.public_id, width: result.width, height: result.height })
     end
+  end
+
+  def swap!(upload, result, keys)
+    asset = upload.media_asset
+    old_keys = asset.variants.is_a?(Hash) && asset.variants.any? ? asset.variants.values : [ asset.object_key ]
+    asset.assign_attributes(upload.pending_attributes.slice(*MediaAsset::CLASSIFICATION_ATTRIBUTES))
+    asset.assign_attributes(file_attributes(result, keys).merge(replaced_at: Time.current))
+
+    unless asset.valid?
+      keys.each_value { |key| PublicMediaStorage.delete_object(key: key) }
+      asset.restore_attributes
+      return refuse!(upload, "slot_rules", asset.errors.map(&:message).uniq.join(" "))
+    end
+
+    ActiveRecord::Base.transaction do
+      asset.save!
+      upload.update!(status: "ready")
+      AuditLog.record!(actor: nil, actor_role: "system", action: "media_asset.replaced",
+                       target_type: "MediaAsset", target_id: asset.id,
+                       metadata: { media_upload_id: upload.public_id, updated_fields: upload.pending_attributes.keys.sort })
+    end
+    # Only after the new keys are committed: pages keep the old URLs until they rebuild.
+    old_keys.compact.uniq.each { |key| PublicMediaStorage.move_to_replaced(key) }
   end
 
   def delete_incoming(upload)

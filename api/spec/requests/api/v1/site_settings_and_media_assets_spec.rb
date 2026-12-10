@@ -526,7 +526,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
             as: :json,
             headers: sa_headers
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["message"]).to include("open corporate hero slot")
+      expect(response.parsed_body["message"]).to include("Homepage: then photo uses this photo, and it shows alcohol or tobacco")
     end
   end
 end

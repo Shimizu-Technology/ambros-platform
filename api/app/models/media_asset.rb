@@ -24,6 +24,7 @@ class MediaAsset < ApplicationRecord
   STATUSES = %w[processing ready refused archived].freeze
   KINDS = %w[image document].freeze
   VARIANT_NAMES = %w[thumb medium large].freeze
+  CLEARED_LICENSE_STATUSES = %w[licensed ambros_official].freeze
   FOCAL_POINT_FORMAT = HeroMosaicTile::FOCAL_POINT_FORMAT
   ALT_TEXT_MAX = 250
   # What staff answer about a photo (alt text and the plain classification questions). Uploads,
@@ -51,7 +52,7 @@ class MediaAsset < ApplicationRecord
 
   validate :validate_public_url, if: -> { public_url.present? }
   validate :refuse_alcohol_or_tobacco_in_open_corporate
-  validate :refuse_invalidating_attached_open_hero_slots, on: :update
+  validate :refuse_invalidating_attached_slots, on: :update
 
   after_commit :trigger_open_page_rebuild, on: %i[create update destroy]
 
@@ -230,6 +231,16 @@ class MediaAsset < ApplicationRecord
     cdn_base.empty? ? nil : "#{cdn_base.chomp('/')}/#{key}"
   end
 
+  # True when this change marks the photo cleared for the live site: a cleared license, or a
+  # supplier approval (needs_supplier_clearance going from true to false). Only media.rights
+  # (and the Owner) may make it.
+  def clearance_change?
+    license_cleared = CLEARED_LICENSE_STATUSES.include?(license_status) && (new_record? || license_status_changed?)
+    supplier_cleared = persisted? && needs_supplier_clearance_changed? && needs_supplier_clearance_was == true &&
+                       !needs_supplier_clearance?
+    license_cleared || supplier_cleared
+  end
+
   def admin_payload
     {
       id: id,
@@ -350,70 +361,32 @@ class MediaAsset < ApplicationRecord
     errors.add(:depicts_alcohol_or_tobacco, "cannot be true for open_corporate media slots")
   end
 
-  # Blocks an update that would make an attached asset unsafe for a slot it already fills.
-  # Every attachment is checked (an asset can sit on an open slot and a brand at once), and
-  # a license downgrade gets one error naming the first slot found.
-  def refuse_invalidating_attached_open_hero_slots
+  # The attachment guard (slice M1). A classification edit, a status change or a replaced file
+  # must never leave this photo attached where it's no longer allowed. Every one of the 17 foreign
+  # keys is checked with its own slot rule (MediaSlots). Only problems this change introduces are
+  # refused, so a photo that was attached before a rule tightened can still get, say, a better
+  # description. Each error names the place and the reason, and is filed under the field that
+  # caused it so the admin can point at it.
+  GUARD_REASON_FIELDS = {
+    "marked for" => :usage_scope, "alcohol or tobacco" => :depicts_alcohol_or_tobacco,
+    "supplier approval" => :needs_supplier_clearance, "under 21" => :shows_minors,
+    "rights aren't cleared" => :license_status
+  }.freeze
+
+  def refuse_invalidating_attached_slots
     return unless persisted?
+    return unless will_save_change_to_attribute?(:status) ||
+                  (REBUILD_ATTRIBUTES - %w[public_url object_key]).any? { |attr| will_save_change_to_attribute?(attr) }
 
-    license_slot_label = nil
-
-    attached_to_hero = SiteSetting.where(hero_then_media_id: id)
-                                  .or(SiteSetting.where(hero_now_media_id: id))
-                                  .exists?
-    attached_to_branch = Branch.where(crest_media_id: id)
-                               .or(Branch.where(hero_media_id: id))
-                               .exists?
-    attached_to_history = HistoryMilestone.where(media_id: id).exists?
-    attached_to_open_content = CommunityInitiative.where(media_id: id).exists? ||
-                               CuratedEvent.where(media_id: id, age_gate_21: false).exists?
-
-    if attached_to_hero || attached_to_branch || attached_to_history || attached_to_open_content
-      slot_label =
-        if attached_to_hero
-          "an open corporate hero slot"
-        elsif attached_to_branch
-          "an open corporate branch slot"
-        elsif attached_to_history
-          "an open corporate history milestone"
-        else
-          "an open community or event slot"
-        end
-
-      unless OPEN_CORPORATE_HERO_SCOPES.include?(usage_scope)
-        errors.add(:usage_scope, "cannot be changed to a non-open scope while attached to #{slot_label}")
-      end
-
-      if depicts_alcohol_or_tobacco?
-        errors.add(:depicts_alcohol_or_tobacco, "cannot be set to true while attached to #{slot_label}")
-      end
-
-      license_slot_label = slot_label
-    end
-
-    attached_brands = Brand.includes(:brand_category)
-                           .where("logo_media_asset_id = :id OR hero_media_asset_id = :id", id: id)
-                           .to_a
-    attached_brands.each do |brand|
-      brand_page_refusal_reasons(brand).each do |reason|
-        errors.add(:base, "#{reason} while attached to the brand #{brand.slug}")
+    before = dup.tap { |copy| copy.assign_attributes(changed_attributes) }
+    MediaSlots.usages_for(self).each do |usage|
+      introduced = MediaSlots.refusal_reasons(self, usage.slot, brand: usage.brand) -
+                   MediaSlots.refusal_reasons(before, usage.slot, brand: usage.brand)
+      introduced.each do |reason|
+        field = GUARD_REASON_FIELDS.find { |fragment, _| reason.include?(fragment) }&.last || :status
+        errors.add(field, "#{usage.label} uses this photo, and #{reason}. Choose a different photo there first.",
+                   plain: true)
       end
     end
-    license_slot_label ||= "a brand" if attached_brands.any?
-    license_slot_label ||= "a curated event" if CuratedEvent.where(media_id: id).exists?
-
-    # Rewards shop items use the promotion-hero rule: never minors, and alcohol imagery only in
-    # the alcohol or Current Guam scopes (tobacco never).
-    if RewardItem.where(media_id: id).exists?
-      errors.add(:shows_minors, "cannot be set to true while attached to a Rewards shop item") if shows_minors?
-      if depicts_alcohol_or_tobacco? && !Promotion::ALCOHOL_IMAGERY_SCOPES.include?(usage_scope)
-        errors.add(:usage_scope, "can't carry alcohol or tobacco imagery in this scope while attached to a Rewards shop item")
-      end
-      license_slot_label ||= "a Rewards shop item"
-    end
-
-    return if license_slot_label.nil? || serveable_in_current_mode?
-
-    errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to #{license_slot_label}")
   end
 end

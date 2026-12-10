@@ -1,0 +1,184 @@
+# Every place a photo can be attached, in one table (slice M1). Each slot names:
+# - the section permission(s) that may pick and upload for it (option (a): managing a section that
+#   has a photo slot is enough; browsing and editing the whole library stays under media.assets);
+# - its safety rule, worded as plain reasons;
+# - the foreign keys that attach a photo to it (USAGES, all 17 keys into media_assets).
+#
+# The pickers, the upload slot check, "Where it's used", archive and the attachment guard in
+# MediaAsset all read this table, so a slot can't be added in one place and missed in another.
+# The rules mirror the model checks they sit beside (MediaAsset#open_page_refusal_reasons,
+# #open_corporate_refusal_reasons, #brand_page_refusal_reasons, Promotion#hero_refusal_reasons);
+# spec/services/media_slots_spec.rb keeps them in agreement.
+class MediaSlots
+  Slot = Data.define(:key, :label, :permissions, :target, :rule)
+  Usage = Data.define(:slot, :label, :section, :record_type, :record_id, :brand)
+  Attachment = Data.define(:model, :column, :slot, :field_label, :section, :record_label)
+
+  OPEN_SCOPES = MediaAsset::OPEN_CORPORATE_HERO_SCOPES
+  EVENT_PERMISSIONS = %w[ambros.events current.events].freeze
+
+  SLOTS = [
+    Slot.new(key: "homepage", label: "Homepage", permissions: %w[ambros.homepage], target: nil, rule: :open_page),
+    Slot.new(key: "leadership", label: "Leadership portrait", permissions: %w[ambros.leadership], target: nil, rule: :open_page),
+    Slot.new(key: "history", label: "History main photo", permissions: %w[ambros.history], target: nil, rule: :open_corporate),
+    Slot.new(key: "history_photo", label: "History small photo", permissions: %w[ambros.history], target: nil, rule: :open_page),
+    Slot.new(key: "community", label: "Community program", permissions: %w[ambros.community], target: nil, rule: :open_corporate),
+    Slot.new(key: "event", label: "Event", permissions: EVENT_PERMISSIONS, target: nil, rule: :open_corporate),
+    Slot.new(key: "event_21", label: "21+ event", permissions: EVENT_PERMISSIONS, target: nil, rule: :adult_promo),
+    Slot.new(key: "island_hero", label: "Island main photo", permissions: %w[ambros.branches], target: :branch, rule: :open_corporate),
+    Slot.new(key: "island_crest", label: "Island crest", permissions: %w[ambros.branches], target: :branch, rule: :open_page),
+    Slot.new(key: "brand", label: "Brand page", permissions: %w[ambros.brands], target: :brand, rule: :brand_page),
+    Slot.new(key: "promotion_hero", label: "Promotion", permissions: %w[current.promotions], target: nil, rule: :adult_promo),
+    Slot.new(key: "reward_item", label: "Rewards item", permissions: %w[current.rewards_catalog], target: nil, rule: :adult_promo)
+  ].index_by(&:key).freeze
+
+  # The 17 foreign keys into media_assets (structure.sql). A curated event's slot depends on its
+  # 21+ setting, so its `slot` is a lambda.
+  ATTACHMENTS = [
+    Attachment.new(model: "SiteSetting", column: :hero_then_media_id, slot: "homepage", field_label: "then photo", section: "homepage", record_label: nil),
+    Attachment.new(model: "SiteSetting", column: :hero_now_media_id, slot: "homepage", field_label: "now photo", section: "homepage", record_label: nil),
+    Attachment.new(model: "SiteSetting", column: :hero_mosaic_target_media_id, slot: "homepage", field_label: "hero photo", section: "homepage", record_label: nil),
+    Attachment.new(model: "SiteSetting", column: :brands_door_media_id, slot: "homepage", field_label: "brands door photo", section: "homepage", record_label: nil),
+    Attachment.new(model: "SiteSetting", column: :team_media_id, slot: "homepage", field_label: "team photo", section: "homepage", record_label: nil),
+    Attachment.new(model: "HeroMosaicTile", column: :media_asset_id, slot: "homepage", field_label: "mosaic tile", section: "homepage", record_label: nil),
+    Attachment.new(model: "LeadershipProfile", column: :photo_media_id, slot: "leadership", field_label: "portrait", section: "leadership", record_label: :name),
+    Attachment.new(model: "HistoryMilestone", column: :media_id, slot: "history", field_label: "main photo", section: "history", record_label: :title),
+    Attachment.new(model: "HistoryMilestone", column: :photo_media_id, slot: "history_photo", field_label: "small photo", section: "history", record_label: :title),
+    Attachment.new(model: "CommunityInitiative", column: :media_id, slot: "community", field_label: "photo", section: "events", record_label: :title),
+    Attachment.new(model: "CuratedEvent", column: :media_id, slot: ->(event) { event.age_gate_21? ? "event_21" : "event" },
+                   field_label: "photo", section: "events", record_label: :title),
+    Attachment.new(model: "Branch", column: :hero_media_id, slot: "island_hero", field_label: "main photo", section: "branches", record_label: :name),
+    Attachment.new(model: "Branch", column: :crest_media_id, slot: "island_crest", field_label: "crest", section: "branches", record_label: :name),
+    Attachment.new(model: "Brand", column: :logo_media_asset_id, slot: "brand", field_label: "logo", section: "brands", record_label: :name),
+    Attachment.new(model: "Brand", column: :hero_media_asset_id, slot: "brand", field_label: "main photo", section: "brands", record_label: :name),
+    Attachment.new(model: "Promotion", column: :hero_media_id, slot: "promotion_hero", field_label: "main photo", section: "promotions", record_label: :title),
+    Attachment.new(model: "RewardItem", column: :media_id, slot: "reward_item", field_label: "photo", section: "rewards_shop", record_label: :title)
+  ].freeze
+
+  RECORD_WORDS = {
+    "SiteSetting" => "Homepage", "HeroMosaicTile" => "Homepage", "LeadershipProfile" => "Leadership",
+    "HistoryMilestone" => "History", "CommunityInitiative" => "Community", "CuratedEvent" => "Event",
+    "Branch" => "Island", "Brand" => "Brand", "Promotion" => "Promotion", "RewardItem" => "Rewards item"
+  }.freeze
+
+  SCOPE_WORDS = {
+    "gated_alcohol" => "alcohol brand photos", "current_guam" => "Current Guam",
+    "open_corporate" => "Ambros pages", "archival_corporate" => "history pages"
+  }.freeze
+
+  class UnknownSlot < ArgumentError; end
+
+  class << self
+    def fetch(key)
+      SLOTS.fetch(key.to_s) { raise UnknownSlot, "That photo spot doesn't exist." }
+    end
+
+    def key?(key)
+      SLOTS.key?(key.to_s)
+    end
+
+    # Option (a): manage on one of the slot's section permissions, for this branch when the slot
+    # belongs to an island. Brand and global slots ignore branch_id.
+    def manageable?(ability, key, branch_id: nil)
+      slot = fetch(key)
+      target_branch = slot.target == :branch ? branch_id : nil
+      slot.permissions.any? { |permission| ability.can?(permission, :manage, branch_id: target_branch) }
+    end
+
+    # Plain reasons this photo can't go in this slot right now, or [] when it can. Every slot also
+    # needs a finished photo, and production needs cleared rights.
+    def refusal_reasons(asset, key, brand: nil, mode: PlatformMode.current)
+      slot = fetch(key)
+      reasons = status_reasons(asset)
+      reasons.concat(rule_reasons(asset, slot.rule, brand: brand))
+      reasons << "its rights aren't cleared for the live site yet" unless asset.serveable_in_current_mode?(mode: mode)
+      reasons.uniq
+    end
+
+    def eligible?(asset, key, brand: nil, mode: PlatformMode.current)
+      refusal_reasons(asset, key, brand: brand, mode: mode).empty?
+    end
+
+    # Where a photo is attached, one entry per slot it fills.
+    def usages_for(asset)
+      return [] unless asset.persisted?
+
+      ATTACHMENTS.flat_map do |attachment|
+        model = attachment.model.constantize
+        scope = model.where(attachment.column => asset.id)
+        scope = scope.includes(:brand_category) if model == Brand
+        scope.order(:id).map { |record| usage_for(attachment, record) }
+      end
+    end
+
+    def used?(asset)
+      asset.persisted? && ATTACHMENTS.any? { |a| a.model.constantize.exists?(a.column => asset.id) }
+    end
+
+    private
+
+    def usage_for(attachment, record)
+      slot = attachment.slot.respond_to?(:call) ? attachment.slot.call(record) : attachment.slot
+      name = attachment.record_label && record.public_send(attachment.record_label).to_s.strip.presence
+      words = RECORD_WORDS.fetch(attachment.model)
+      label = name ? "#{words}: #{name} (#{attachment.field_label})" : "#{words}: #{attachment.field_label}"
+      Usage.new(slot: slot, label: label, section: attachment.section, record_type: attachment.model,
+                record_id: record.id, brand: record.is_a?(Brand) ? record : nil)
+    end
+
+    def status_reasons(asset)
+      case asset.status
+      when "ready" then []
+      when "archived" then [ "it's archived" ]
+      when "refused" then [ "its upload was refused" ]
+      else [ "it's still processing" ]
+      end
+    end
+
+    def rule_reasons(asset, rule, brand:)
+      case rule
+      when :open_page then open_reasons(asset, supplier: true)
+      when :open_corporate then open_reasons(asset, supplier: false)
+      when :brand_page then brand_reasons(asset, brand)
+      when :adult_promo then adult_promo_reasons(asset)
+      else raise ArgumentError, "unknown media rule #{rule}"
+      end
+    end
+
+    def open_reasons(asset, supplier:)
+      reasons = []
+      reasons << "it's marked for #{scope_words(asset)}, not open pages" unless OPEN_SCOPES.include?(asset.usage_scope)
+      reasons << "it shows alcohol or tobacco" if asset.depicts_alcohol_or_tobacco?
+      reasons << "it's waiting on supplier approval" if supplier && asset.needs_supplier_clearance?
+      reasons << "it may show someone under 21" if asset.shows_minors?
+      reasons
+    end
+
+    def brand_reasons(asset, brand)
+      return [ "tobacco listings never show photos" ] if brand.nil? || brand.tobacco_listing?
+
+      reasons = []
+      reasons << "it may show someone under 21" if asset.shows_minors?
+      return reasons if brand.alcohol_brand? && MediaAsset::BRAND_PAGE_ALCOHOL_SCOPES.include?(asset.usage_scope)
+
+      reasons << "it's marked for #{scope_words(asset)}, not this brand" unless OPEN_SCOPES.include?(asset.usage_scope)
+      reasons << "it shows alcohol or tobacco without being marked as an alcohol brand photo" if asset.depicts_alcohol_or_tobacco?
+      reasons
+    end
+
+    # Promotions, Rewards items and 21+ events: never minors; alcohol imagery only when the photo
+    # is marked as alcohol brand or Current Guam creative (an open photo showing it could be tobacco).
+    def adult_promo_reasons(asset)
+      reasons = []
+      reasons << "it may show someone under 21" if asset.shows_minors?
+      if asset.depicts_alcohol_or_tobacco? && !Promotion::ALCOHOL_IMAGERY_SCOPES.include?(asset.usage_scope)
+        reasons << "it shows alcohol or tobacco without being marked as alcohol brand or Current Guam creative"
+      end
+      reasons
+    end
+
+    def scope_words(asset)
+      SCOPE_WORDS.fetch(asset.usage_scope, "another site")
+    end
+  end
+end

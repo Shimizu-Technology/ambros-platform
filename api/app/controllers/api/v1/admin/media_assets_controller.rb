@@ -1,84 +1,147 @@
 module Api
   module V1
     module Admin
+      # The media library (slice M1).
+      #
+      # media.assets view:   GET index (library list and search; `eligible_for` keeps the existing
+      #                      screens' lists), GET show, GET usages ("Where it's used").
+      # media.assets manage: POST create (a row for a file already in the bucket, the developer
+      #                      path), PATCH update (alt text, classification, focal point, credit),
+      #                      POST archive. Replacing a file goes through MediaUploadsController.
+      # A section's manage:  GET picker?slot=... (option (a)): the photos for one slot, with
+      #                      thumbnails, eligible first and the rest with their reasons.
+      #
+      # Marking a photo cleared for the live site needs media.rights as well (MediaAccess).
       class MediaAssetsController < BaseController
-        before_action :require_media_access!
-        before_action :set_media_asset, only: %i[update]
+        include MediaAccess
+
+        LIBRARY_PER_PAGE = 60
+        LIBRARY_MAX_PER_PAGE = 200
+        PICKER_LIMIT = 300
+
+        before_action :require_media_access!, except: %i[picker]
+        before_action :set_media_asset, only: %i[show update archive usages]
 
         def index
           assets = MediaAsset.order(created_at: :desc, id: :desc)
-          assets = assets.open_corporate_eligible if params[:eligible_for].to_s == "open_corporate"
-          assets = assets.open_page_safe if %w[mosaic open_page].include?(params[:eligible_for].to_s)
+          case params[:eligible_for].to_s
+          when "open_corporate" then return render(json: { media_assets: assets.open_corporate_eligible.map(&:admin_payload) })
+          when "mosaic", "open_page" then return render(json: { media_assets: assets.open_page_safe.map(&:admin_payload) })
+          end
+
+          assets = library_filter(assets)
+          total = assets.count
+          per_page = params[:per_page].to_i.clamp(1, LIBRARY_MAX_PER_PAGE)
+          per_page = LIBRARY_PER_PAGE if params[:per_page].blank?
+          page = [ params[:page].to_i, 1 ].max
           render json: {
-            media_assets: assets.map { |asset| serialize_media_asset(asset) }
+            media_assets: assets.offset((page - 1) * per_page).limit(per_page).map(&:admin_payload),
+            meta: { page: page, per_page: per_page, total: total }
           }
         end
 
-        def create
-          asset = nil
-          ActiveRecord::Base.transaction do
-            asset = MediaAsset.create!(media_asset_params)
+        def show
+          render json: { media_asset: @media_asset.admin_payload, usages: usages_payload(@media_asset) }
+        end
 
+        def usages
+          render json: { usages: usages_payload(@media_asset) }
+        end
+
+        def picker
+          slot_key = params[:slot].to_s
+          return render_plain_error(:unprocessable_content, "unknown_slot", "That photo spot doesn't exist.") unless MediaSlots.key?(slot_key)
+
+          slot = MediaSlots.fetch(slot_key)
+          unless current_ability.can?("media.assets", :manage) ||
+                 MediaSlots.manageable?(current_ability, slot_key, branch_id: params[:branch_id])
+            return render_permission_denied("You can't choose photos for #{slot.label.downcase}.")
+          end
+
+          brand = nil
+          if slot.target == :brand
+            brand = Brand.includes(:brand_category).find_by(id: params[:brand_id])
+            return render_plain_error(:unprocessable_content, "brand_required", "Choose the brand first.") if brand.nil?
+          end
+
+          assets = search(MediaAsset.ready.order(created_at: :desc, id: :desc)).limit(PICKER_LIMIT)
+          options = assets.map { |asset| picker_option(asset, slot_key, brand) }
+          render json: { slot: slot_key, label: slot.label, options: options.partition { |o| o[:eligible] }.flatten }
+        end
+
+        def create
+          asset = MediaAsset.new(create_params)
+          return render_rights_required if asset.clearance_change? && !can_clear_rights?
+
+          ActiveRecord::Base.transaction do
+            asset.save!
             AuditLog.record!(
               actor: current_staff_user,
               action: "media_asset.created",
               target_type: "MediaAsset",
               target_id: asset.id,
-              metadata: {
-                object_key: asset.object_key,
-                license_status: asset.license_status,
-                usage_scope: asset.usage_scope,
-                depicts_alcohol_or_tobacco: asset.depicts_alcohol_or_tobacco,
-                needs_supplier_clearance: asset.needs_supplier_clearance,
-                shows_minors: asset.shows_minors
-              },
+              metadata: classification_metadata(asset).merge(object_key: asset.object_key),
               request_id: request.request_id
             )
           end
 
-          render json: { media_asset: serialize_media_asset(asset) }, status: :created
+          render json: { media_asset: asset.admin_payload }, status: :created
         rescue ActiveRecord::RecordInvalid => e
-          render_validation_error(e.record)
+          render_media_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
-          render json: {
-            error: "validation_failed",
-            code: "duplicate_record",
-            message: "A media asset with that object_key already exists."
-          }, status: :unprocessable_content
+          render_duplicate_key
         end
 
         def update
-          ActiveRecord::Base.transaction do
-            @media_asset.assign_attributes(media_asset_params)
-            changed_fields = @media_asset.changed.sort
-            @media_asset.save!
+          @media_asset.assign_attributes(classification_params)
+          return render_rights_required if @media_asset.clearance_change? && !can_clear_rights?
 
+          changed_fields = @media_asset.changed.sort
+          ActiveRecord::Base.transaction do
+            @media_asset.save!
             AuditLog.record!(
               actor: current_staff_user,
               action: "media_asset.updated",
               target_type: "MediaAsset",
               target_id: @media_asset.id,
-              metadata: {
-                updated_fields: changed_fields,
-                license_status: @media_asset.license_status,
-                usage_scope: @media_asset.usage_scope,
-                depicts_alcohol_or_tobacco: @media_asset.depicts_alcohol_or_tobacco,
-                needs_supplier_clearance: @media_asset.needs_supplier_clearance,
-                shows_minors: @media_asset.shows_minors
-              },
+              metadata: classification_metadata(@media_asset).merge(updated_fields: changed_fields),
               request_id: request.request_id
             )
           end
 
-          render json: { media_asset: serialize_media_asset(@media_asset) }
+          render json: { media_asset: @media_asset.admin_payload }
         rescue ActiveRecord::RecordInvalid => e
-          render_validation_error(e.record)
-        rescue ActiveRecord::RecordNotUnique
-          render json: {
-            error: "validation_failed",
-            code: "duplicate_record",
-            message: "A media asset with that object_key already exists."
-          }, status: :unprocessable_content
+          render_media_validation_error(e.record)
+        end
+
+        # Hides a photo from every picker and public page. Refused while anything uses it, so an
+        # attached photo never disappears from a live page without someone choosing a replacement.
+        def archive
+          if @media_asset.status == "archived"
+            return render_plain_error(:unprocessable_content, "already_archived", "This photo is already archived.")
+          end
+
+          usages = MediaSlots.usages_for(@media_asset)
+          if usages.any?
+            places = usages.map(&:label)
+            return render_plain_error(
+              :conflict, "media_in_use",
+              "This photo is still used in #{places.size == 1 ? 'one place' : "#{places.size} places"}: " \
+              "#{places.join('; ')}. Choose a different photo there first, then archive it.",
+              usages: usages_payload(@media_asset, usages)
+            )
+          end
+
+          previous_status = @media_asset.status
+          ActiveRecord::Base.transaction do
+            @media_asset.update!(status: "archived", archived_at: Time.current)
+            AuditLog.record!(actor: current_staff_user, action: "media_asset.archived", target_type: "MediaAsset",
+                             target_id: @media_asset.id, metadata: { status_before: previous_status },
+                             request_id: request.request_id)
+          end
+          render json: { media_asset: @media_asset.admin_payload }
+        rescue ActiveRecord::RecordInvalid => e
+          render_media_validation_error(e.record)
         end
 
         private
@@ -90,46 +153,77 @@ module Api
             :forbidden,
             error: "forbidden",
             code: "insufficient_permission",
-            message: "You don't have access to media assets."
+            message: "You don't have access to the media library."
           )
+        end
+
+        def read_action?
+          %w[index show usages].include?(action_name)
         end
 
         def set_media_asset
           @media_asset = MediaAsset.find(params[:id])
         rescue ActiveRecord::RecordNotFound
-          render json: {
-            error: "not_found",
-            code: "media_asset_not_found",
-            message: "Media asset not found."
-          }, status: :not_found
+          render_plain_error(:not_found, "media_asset_not_found", "That photo doesn't exist.")
         end
 
-        def media_asset_params
+        # The developer path: a row for a file already in the bucket.
+        def create_params
           source = params[:media_asset].is_a?(ActionController::Parameters) ? params[:media_asset] : params
-          source.permit(
-            :object_key,
-            :public_url,
-            :alt_text,
-            :license_status,
-            :depicts_alcohol_or_tobacco,
-            :needs_supplier_clearance,
-            :shows_minors,
-            :usage_scope
-          )
+          source.permit(:object_key, :public_url, *MediaAsset::CLASSIFICATION_ATTRIBUTES)
         end
 
-        # Uploaded photos (slice M1) add status, sizes, focus point and the upload details.
-        def serialize_media_asset(asset)
-          asset.admin_payload
+        def library_filter(assets)
+          status = params[:status].to_s
+          assets = MediaAsset::STATUSES.include?(status) ? assets.where(status: status) : assets.where.not(status: "archived")
+          assets = assets.where(license_status: MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES) if truthy?(:not_cleared)
+          assets = assets.where(needs_supplier_clearance: true) if truthy?(:waiting_on_supplier)
+          search(assets)
         end
 
-        def render_validation_error(record)
-          render json: {
-            error: "validation_failed",
-            code: "validation_failed",
-            message: record.errors.full_messages.to_sentence,
-            details: record.errors.messages
-          }, status: :unprocessable_content
+        def search(assets)
+          query = params[:q].to_s.strip
+          return assets if query.empty?
+
+          pattern = "%#{MediaAsset.sanitize_sql_like(query.slice(0, 100))}%"
+          assets.where("media_assets.alt_text ILIKE :q OR media_assets.original_filename ILIKE :q OR " \
+                       "media_assets.credit ILIKE :q OR media_assets.object_key ILIKE :q", q: pattern)
+        end
+
+        def truthy?(key)
+          ActiveModel::Type::Boolean.new.cast(params[key]) == true
+        end
+
+        def picker_option(asset, slot_key, brand)
+          reasons = MediaSlots.refusal_reasons(asset, slot_key, brand: brand)
+          {
+            id: asset.id,
+            alt_text: asset.alt_text,
+            thumb_url: asset.variant_url("thumb"),
+            url: asset.variant_url("medium"),
+            focal_point: asset.focal_point,
+            width: asset.width,
+            height: asset.height,
+            eligible: reasons.empty?,
+            reasons: reasons.map { |reason| "#{reason[0].upcase}#{reason[1..]}." }
+          }
+        end
+
+        def usages_payload(asset, usages = MediaSlots.usages_for(asset))
+          usages.map do |usage|
+            {
+              slot: usage.slot,
+              label: usage.label,
+              section: usage.section,
+              record_type: usage.record_type,
+              record_id: usage.record_id,
+              allowed: MediaSlots.eligible?(asset, usage.slot, brand: usage.brand)
+            }
+          end
+        end
+
+        def render_duplicate_key
+          render_plain_error(:unprocessable_content, "duplicate_record", "A photo with that file already exists.")
         end
       end
     end

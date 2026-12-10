@@ -4,7 +4,8 @@
 class StaffRoleDefaults
   OWNER_SLUG = "owner".freeze
 
-  # Same data as the CreateConfigurableStaffRoles migration (a spec keeps them equal).
+  # The CreateConfigurableStaffRoles migration's frozen copy plus ADDED_SINCE_SEED (a spec keeps
+  # them equal).
   ROLES = [
     {
       slug: "owner", name: "Owner", is_owner: true,
@@ -25,7 +26,8 @@ class StaffRoleDefaults
       description: "Runs Current Guam: events, promotions, the rewards catalog, QR batches and redemption oversight, plus the media library.",
       permissions: {
         "current.events" => "manage", "current.promotions" => "manage", "current.rewards_catalog" => "manage",
-        "current.qr_batches" => "manage", "current.redemptions" => "manage", "media.assets" => "manage"
+        "current.qr_batches" => "manage", "current.redemptions" => "manage", "media.assets" => "manage",
+        "media.rights" => "manage"
       }
     },
     {
@@ -64,6 +66,14 @@ class StaffRoleDefaults
       }
     }
   ].map(&:freeze).freeze
+
+  # Permissions granted to a built-in after CreateConfigurableStaffRoles seeded it, with the
+  # migration that adds them to databases where that role is still unedited.
+  #   media.rights: GrantMediaRightsToMarketing. The marketing role is the marketing lead's
+  #   role; the Owner holds everything already. No other built-in role may clear photos.
+  ADDED_SINCE_SEED = {
+    "current-guam-marketing" => { "media.rights" => "manage" }
+  }.freeze
 
   BY_SLUG = ROLES.index_by { |role| role[:slug] }.freeze
 

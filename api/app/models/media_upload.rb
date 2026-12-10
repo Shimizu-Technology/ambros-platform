@@ -1,8 +1,8 @@
 require "securerandom"
 
 # One presigned POST of an original photo to the private bucket's incoming/ prefix (slice M1).
-# Finalize consumes it once: `create` turns it into a new media_assets row (`replace`, swapping the
-# file behind an existing one, arrives in slice M1c). MediaProcessingJob then reads the object, processes it and deletes
+# Finalize consumes it once: `create` turns it into a new media_assets row, `replace` swaps the
+# file behind an existing one. MediaProcessingJob then reads the object, processes it and deletes
 # it; the bucket's 24-hour incoming/ lifecycle rule removes anything never finalized.
 class MediaUpload < ApplicationRecord
   PURPOSES = %w[create replace].freeze
@@ -17,7 +17,7 @@ class MediaUpload < ApplicationRecord
 
   validates :purpose, inclusion: { in: PURPOSES }
   validates :status, inclusion: { in: STATUSES }
-  validates :slot, length: { maximum: 40 }, allow_nil: true
+  validates :slot, inclusion: { in: MediaSlots::SLOTS.keys }, allow_nil: true
   validates :incoming_object_key, presence: true, uniqueness: true, format: { with: %r{\Aincoming/[a-zA-Z0-9._-]+\z} }
   validates :original_filename, presence: true, length: { maximum: 255 }
   validates :declared_content_type, inclusion: { in: ALLOWED_CONTENT_TYPES }
