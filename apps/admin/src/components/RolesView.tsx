@@ -57,6 +57,9 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
   const [catalog, setCatalog] = useState<PermissionCatalog>({ areas: [], permissions: [] });
   const [branches, setBranches] = useState<{ id: number; name: string }[]>([]);
   const [stores, setStores] = useState<{ id: number; name: string }[]>([]);
+  // The Owner's "Require two-step sign-in" switch; off (and missing) means sensitive permissions
+  // are only marked sensitive, never "needs two-step sign-in".
+  const [mfaOn, setMfaOn] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -145,6 +148,7 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
         setCatalog(response.catalog);
         setBranches(response.branches);
         setStores(response.pickup_stores);
+        setMfaOn(response.staff_security?.require_staff_mfa === true);
         const next =
           response.staff_roles.find((role) => role.id === keepId) ??
           response.staff_roles.find((role) => !role.is_owner) ??
@@ -392,11 +396,16 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
                             <div className="min-w-0">
                               <p className="text-sm font-medium text-neutral-900">
                                 {permission.label}
-                                {permission.sensitive && (
-                                  <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">
-                                    Needs two-step sign-in
-                                  </span>
-                                )}
+                                {permission.sensitive &&
+                                  (mfaOn ? (
+                                    <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                                      Needs two-step sign-in
+                                    </span>
+                                  ) : (
+                                    <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-700">
+                                      Sensitive
+                                    </span>
+                                  ))}
                               </p>
                               {SCOPE_TYPE_NOTE[permission.scope] && (
                                 <p className="text-xs text-neutral-500">

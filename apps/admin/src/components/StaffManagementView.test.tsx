@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AdminApiClient } from "../lib/api";
-import type { StaffUser, StaffUsersListResponse } from "../types/admin";
+import type { StaffSecuritySettings, StaffUser, StaffUsersListResponse } from "../types/admin";
 import { StaffManagementView } from "./StaffManagementView";
 import { fixtureAssignment } from "../test/roleFixtures";
 
@@ -143,6 +143,111 @@ describe("StaffManagementView", () => {
       expect(api.reactivateStaffUser).toHaveBeenCalledWith(23, [
         { role_id: READ_ONLY.role_id, branch_id: null, pickup_store_id: null },
       ]);
+    });
+  });
+
+  describe("Require two-step sign-in switch", () => {
+    const SECURITY_OFF: StaffSecuritySettings = {
+      require_staff_mfa: false,
+      updated_at: null,
+      updated_by: null,
+      sensitive_permissions: [
+        { key: "careers.applications", label: "Applicants", noun: "applicants and résumés" },
+        { key: "admin.audit_logs", label: "Audit log", noun: "the audit log" },
+      ],
+    };
+    const SECURITY_ON: StaffSecuritySettings = {
+      ...SECURITY_OFF,
+      require_staff_mfa: true,
+      updated_at: "2026-12-10T02:00:00Z",
+      updated_by: { id: 1, full_name: "Synthetic Owner" },
+    };
+    const hr = person({ id: 31, full_name: "Synthetic HR", clerk_user_id: "user_hr" });
+
+    function apiWith(security: StaffSecuritySettings, mfaRequired: boolean) {
+      return {
+        listStaffUsers: vi.fn().mockResolvedValue({
+          ...listWith([{ ...hr, mfa_required: mfaRequired }]),
+          staff_security: security,
+        }),
+        updateStaffSecuritySettings: vi.fn(),
+      };
+    }
+
+    it("is off by default, lists what the catalog marks sensitive, and hides the two-step badge", async () => {
+      const api = apiWith(SECURITY_OFF, false);
+      render(<StaffManagementView api={api as unknown as AdminApiClient} currentStaffUserId={1} />);
+
+      const toggle = await screen.findByRole("switch", { name: "Require two-step sign-in" });
+      expect(toggle.getAttribute("aria-checked")).toBe("false");
+      expect(screen.getByTestId("staff-security-panel").textContent).toContain(
+        "(applicants and résumés and the audit log) must use an authenticator app.",
+      );
+      expect(screen.getByTestId("staff-security-last-change").textContent).toBe(
+        "Off. Nobody has changed it yet.",
+      );
+      const row = screen.getByRole("button", { name: "Open Synthetic HR" });
+      expect(within(row).queryByText("Two-step sign-in")).toBeNull();
+    });
+
+    it("asks before turning it on, and cancelling saves nothing", async () => {
+      const api = apiWith(SECURITY_OFF, false);
+      api.updateStaffSecuritySettings.mockResolvedValue({ staff_security_settings: SECURITY_ON });
+      api.listStaffUsers
+        .mockResolvedValueOnce({ ...listWith([hr]), staff_security: SECURITY_OFF })
+        .mockResolvedValue({
+          ...listWith([{ ...hr, mfa_required: true }]),
+          staff_security: SECURITY_ON,
+        });
+      render(<StaffManagementView api={api as unknown as AdminApiClient} currentStaffUserId={1} />);
+
+      fireEvent.click(await screen.findByRole("switch", { name: "Require two-step sign-in" }));
+      const confirm = screen.getByRole("alertdialog", { name: "Turn on two-step sign-in?" });
+      expect(confirm.textContent).toContain("will be asked to set one up");
+      fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+      expect(api.updateStaffSecuritySettings).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+
+      fireEvent.click(screen.getByRole("switch", { name: "Require two-step sign-in" }));
+      fireEvent.click(screen.getByRole("button", { name: "Turn on two-step sign-in" }));
+      await waitFor(() => {
+        expect(api.updateStaffSecuritySettings).toHaveBeenCalledWith({ require_staff_mfa: true });
+      });
+      await waitFor(() => {
+        expect(
+          screen
+            .getByRole("switch", { name: "Require two-step sign-in" })
+            .getAttribute("aria-checked"),
+        ).toBe("true");
+      });
+      expect(screen.getByTestId("staff-security-last-change").textContent).toContain(
+        "Turned on by Synthetic Owner",
+      );
+      const row = await screen.findByRole("button", { name: "Open Synthetic HR" });
+      await waitFor(() => {
+        expect(within(row).getByText("Two-step sign-in")).toBeTruthy();
+      });
+    });
+
+    it("turns it off without asking", async () => {
+      const api = apiWith(SECURITY_ON, true);
+      api.updateStaffSecuritySettings.mockResolvedValue({
+        staff_security_settings: { ...SECURITY_ON, require_staff_mfa: false },
+      });
+      render(<StaffManagementView api={api as unknown as AdminApiClient} currentStaffUserId={1} />);
+
+      fireEvent.click(await screen.findByRole("switch", { name: "Require two-step sign-in" }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      await waitFor(() => {
+        expect(api.updateStaffSecuritySettings).toHaveBeenCalledWith({ require_staff_mfa: false });
+      });
+    });
+
+    it("is not shown when the staff list carries no switch (it is Owner-only in the API)", async () => {
+      const api = { listStaffUsers: vi.fn().mockResolvedValue(listWith([hr])) };
+      render(<StaffManagementView api={api as unknown as AdminApiClient} currentStaffUserId={1} />);
+      await screen.findByRole("button", { name: "Open Synthetic HR" });
+      expect(screen.queryByRole("switch", { name: "Require two-step sign-in" })).toBeNull();
     });
   });
 });

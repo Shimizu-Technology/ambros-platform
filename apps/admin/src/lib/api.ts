@@ -60,6 +60,7 @@ import type {
   StaffRoleInput,
   StaffRolePreview,
   StaffRolesResponse,
+  StaffSecuritySettings,
   StaffUser,
   StaffUsersListResponse,
 } from "../types/admin";
@@ -113,6 +114,10 @@ export interface AdminApiClient {
     expectedAssignments: RoleAssignmentInput[],
   ) => Promise<{ staff_user: StaffUser }>;
   listStaffRoles: () => Promise<StaffRolesResponse>;
+  getStaffSecuritySettings: () => Promise<{ staff_security_settings: StaffSecuritySettings }>;
+  updateStaffSecuritySettings: (payload: {
+    require_staff_mfa: boolean;
+  }) => Promise<{ staff_security_settings: StaffSecuritySettings }>;
   createStaffRole: (payload: StaffRoleInput) => Promise<{ staff_role: AdminStaffRole }>;
   updateStaffRole: (id: number, payload: StaffRoleInput) => Promise<{ staff_role: AdminStaffRole }>;
   resetStaffRole: (id: number) => Promise<{ staff_role: AdminStaffRole }>;
@@ -460,6 +465,15 @@ export function createAdminApiClient(
         body: JSON.stringify({ expected_assignments: expectedAssignments }),
       }),
     listStaffRoles: () => request<StaffRolesResponse>("/api/v1/admin/staff_roles"),
+    getStaffSecuritySettings: () =>
+      request<{ staff_security_settings: StaffSecuritySettings }>(
+        "/api/v1/admin/staff_security_settings",
+      ),
+    updateStaffSecuritySettings: (payload) =>
+      request<{ staff_security_settings: StaffSecuritySettings }>(
+        "/api/v1/admin/staff_security_settings",
+        { method: "PATCH", body: JSON.stringify(payload) },
+      ),
     createStaffRole: (payload) =>
       request<{ staff_role: AdminStaffRole }>("/api/v1/admin/staff_roles", {
         method: "POST",
