@@ -1,7 +1,8 @@
+import { ItemTile } from "@ambros/current-cards";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { ChipRow } from "../components/ChipRow";
 import { IconBack } from "../components/Icons";
-import { ItemPhoto } from "../components/Media";
+import { itemCardPhoto } from "../components/Media";
 import { ScreenState } from "../components/ScreenState";
 import { Footer } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
@@ -50,26 +51,17 @@ export function ShopScreen() {
         </ChipRow>
         <div className="grid" data-testid="shop-grid">
           {items.map((i) => (
-            <button
+            <ItemTile
               key={i.id}
-              type="button"
-              className={`tile${i.soldOut ? " out" : ""}`}
+              name={i.name}
+              points={i.points}
+              photo={itemCardPhoto(i)}
+              soldOut={i.soldOut}
+              isNew={i.isNew}
+              drawing={isRaffle(i)}
               onClick={() => sheet.open(<ItemFlow itemId={i.id} />, i.name)}
-              data-testid={`tile-${i.id}`}
-              data-sold-out={i.soldOut ? "true" : undefined}
-            >
-              <ItemPhoto item={i} className="tile-ph">
-                {i.soldOut ? (
-                  <span className="mk mk-out">Out of stock</span>
-                ) : i.isNew ? (
-                  <span className="mk mk-free">New</span>
-                ) : null}
-              </ItemPhoto>
-              <span className="tile-n">{i.name}</span>
-              <span className="tile-p">
-                <b className="num">{i.points}</b> pts{isRaffle(i) ? " an entry" : ""}
-              </span>
-            </button>
+              testId={`tile-${i.id}`}
+            />
           ))}
         </div>
       </div>

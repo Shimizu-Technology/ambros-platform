@@ -44,6 +44,9 @@ importers:
 
   apps/admin:
     dependencies:
+      '@ambros/current-cards':
+        specifier: workspace:*
+        version: link:../../packages/current-cards
       '@ambros/rich-text':
         specifier: workspace:*
         version: link:../../packages/rich-text
@@ -169,18 +172,15 @@ importers:
 
   apps/current:
     dependencies:
+      '@ambros/current-cards':
+        specifier: workspace:*
+        version: link:../../packages/current-cards
       '@ambros/rich-text':
         specifier: workspace:*
         version: link:../../packages/rich-text
       '@ambros/ui-tokens':
         specifier: workspace:*
         version: link:../../packages/ui-tokens
-      '@fontsource-variable/oswald':
-        specifier: ^5.3.1
-        version: 5.3.1
-      '@fontsource-variable/schibsted-grotesk':
-        specifier: ^5.3.1
-        version: 5.3.1
       react:
         specifier: ^19.1.0
         version: 19.3.1
@@ -224,6 +224,34 @@ importers:
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
+
+  packages/current-cards:
+    dependencies:
+      '@fontsource-variable/oswald':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource-variable/schibsted-grotesk':
+        specifier: ^5.3.1
+        version: 5.3.1
+    devDependencies:
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@types/react':
+        specifier: ^19.1.2
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: ^19.1.2
+        version: 19.3.0(@types/react@19.3.3)
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.1.0
+        version: 19.3.1(react@19.3.1)
 
   packages/rich-text:
     dependencies:

@@ -1,0 +1,260 @@
+/* Current Guam's Rewards item cards (@ambros/current-cards): the shop tile, the item photo and
+   the top of the item sheet. Moved as-is from apps/current/src/styles/app.css, in the same order,
+   so Current looks exactly as before. Every rule sits under a `.cg-cards` ancestor through
+   :where(), which adds no specificity: on Current (<body class="cg-cards">) the rules weigh what
+   they always did, and in the admin they only reach the preview frame.
+
+   Colours, type and shapes come from Current's tokens (apps/current :root). The admin preview
+   gets the same values from `.cg-cards-frame` below. */
+
+/* The preview frame (admin): Current's tokens and body type, on a phone-width white sheet. Keep the
+   values in step with apps/current/src/styles/app.css :root. */
+.cg-cards-frame {
+  --ink: #161616;
+  --ink-2: #46423e;
+  --muted: #6c6762;
+  --bg: #ffffff;
+  --line: rgba(22, 22, 22, 0.12);
+  --line-2: rgba(22, 22, 22, 0.3);
+  --teal-ink: #0a6a63;
+  --teal-soft: #d6f3ef;
+  --sand: #f2ece2;
+  --fl: "Oswald", "Arial Narrow", sans-serif;
+  --fs: "Schibsted Grotesk", system-ui, -apple-system, sans-serif;
+  --r-tile: 10px;
+  --r-btn: 6px;
+  --g: 16px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 var(--fs);
+  -webkit-font-smoothing: antialiased;
+}
+.cg-cards-frame *,
+.cg-cards-frame *::before,
+.cg-cards-frame *::after {
+  box-sizing: border-box;
+}
+.cg-cards-frame img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+:where(.cg-cards) .num {
+  font-family: var(--fl);
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.cg-cards) .k {
+  margin: 0;
+  font: 500 12.5px/1.25 var(--fl);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--k-c, var(--teal-ink));
+}
+
+:where(.cg-cards) .mk {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font: 500 12px/1 var(--fl);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: var(--ink);
+  color: #fff;
+  flex: none;
+}
+
+:where(.cg-cards) .mk-free {
+  background: var(--teal-soft);
+  color: var(--teal-ink);
+}
+
+:where(.cg-cards) .tile {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  position: relative;
+  min-width: 0;
+}
+
+:where(.cg-cards) .tile-ph {
+  position: relative;
+  display: block;
+  aspect-ratio: 1/1;
+  border-radius: var(--r-tile);
+  background: var(--sand);
+  padding: 12px;
+  overflow: hidden;
+  transition: box-shadow 160ms ease;
+}
+
+:where(.cg-cards) .tile-ph img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+:where(.cg-cards) .tile-ph.fr {
+  padding: 0;
+}
+
+:where(.cg-cards) .tile-ph.fr img {
+  object-fit: cover;
+}
+
+:where(.cg-cards) .tile-ph .mk {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+}
+
+:where(.cg-cards) .tile-n {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.3;
+  min-height: 2.6em;
+}
+
+:where(.cg-cards) .tile-p {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+:where(.cg-cards) .tile-p b {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+:where(.cg-cards) .tile:active .tile-ph {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+:where(.cg-cards) .demo-note {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--r-btn);
+  border: 1.5px dashed var(--line-2);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+:where(.cg-cards) .p-mat {
+  background: var(--sand);
+  padding: 20px;
+  display: flex;
+  justify-content: center;
+}
+
+:where(.cg-cards) .p-mat img {
+  width: auto;
+  max-width: 100%;
+  max-height: 34dvh;
+  object-fit: contain;
+}
+
+:where(.cg-cards) .p-mat.fr {
+  padding: 0;
+}
+
+:where(.cg-cards) .p-mat.fr img {
+  width: 100%;
+  max-height: 40dvh;
+  object-fit: cover;
+}
+
+:where(.cg-cards) .p-in {
+  padding: 18px var(--g) 8px;
+}
+
+:where(.cg-cards) .p-title {
+  margin: 6px 0 12px;
+  font: 700 34px/0.95 var(--fl);
+  text-transform: uppercase;
+  padding-right: 40px;
+}
+
+:where(.cg-cards) .p-pts {
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+
+:where(.cg-cards) .p-pts b {
+  font: 600 32px/1 var(--fl);
+  color: var(--ink);
+  margin-right: 2px;
+}
+
+:where(.cg-cards) .p-limit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0 0 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font: 500 13px/1.3 var(--fl);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+:where(.cg-cards) .p-text {
+  margin: 12px 0;
+  color: var(--ink-2);
+  font-size: 16.5px;
+}
+
+:where(.cg-cards) .mk-out {
+  background: var(--ink-2, #3a3a3a);
+  color: #fff;
+}
+
+:where(.cg-cards) .p-mat {
+  position: relative;
+}
+
+:where(.cg-cards) .p-mat .mk-out {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+}
+
+:where(.cg-cards) .tile.out .tile-ph img {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+:where(.cg-cards) .raffle-legal {
+  margin: 10px 0 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+:where(.cg-cards) .raffle-legal p {
+  margin: 0 0 6px;
+}
+
+:where(.cg-cards) .raffle-legal a {
+  color: var(--teal-ink);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+:where(.cg-cards) .ph-empty {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  aspect-ratio: 1;
+  background: var(--sand, #f1ede6);
+}

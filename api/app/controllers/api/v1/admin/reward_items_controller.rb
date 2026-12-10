@@ -25,6 +25,11 @@ module Api
                                     .map { |asset| { id: asset.id, alt_text: asset.alt_text, url: asset.resolved_url } },
             categories: RewardItem::SHOP_CATEGORIES,
             raffle_notice: RewardItem::RAFFLE_DEMO_NOTICE,
+            # For the editor's member preview: the stores members can book now ("one of 7
+            # stores"; sample stores count only outside production, as PickupStore.bookable says),
+            # and the mode, which decides whether a drawing with rules and free entry is still a demo.
+            bookable_store_count: PickupStore.bookable.count,
+            platform_mode: PlatformMode.current.to_s,
             can_manage: current_ability.can?("current.rewards_catalog", :manage)
           }
         end

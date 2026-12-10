@@ -70,6 +70,22 @@ RSpec.describe "Admin Rewards shop", type: :request do
       expect(AuditLog.where(action: %w[reward_item.created reward_item.updated reward_item.deleted]).count).to eq(3)
     end
 
+    it "counts the stores members can book for the editor's preview, and says the mode" do
+      shop_store!(slug: "spec-admin-sample-store").update!(is_sample: true)
+      shop_store!(slug: "spec-admin-hidden-store", active: false)
+      allow(PlatformMode).to receive(:current).and_return("preview")
+      get "/api/v1/admin/reward_items", headers: h(marketer)
+      expect(response.parsed_body).to include("bookable_store_count" => PickupStore.bookable.count, "platform_mode" => "preview")
+      preview_count = response.parsed_body["bookable_store_count"]
+
+      allow(PlatformMode).to receive(:current).and_return("production")
+      get "/api/v1/admin/reward_items", headers: h(marketer)
+      # Other sample stores may already exist (seeds), so compare with the scope, not a fixed offset.
+      production_count = PickupStore.active.where(is_sample: false).count
+      expect(response.parsed_body).to include("bookable_store_count" => production_count, "platform_mode" => "production")
+      expect(production_count).to be < preview_count
+    end
+
     it "refuses a tobacco brand on an item (422) and saves nothing" do
       post "/api/v1/admin/reward_items", params: item_payload(brand_id: tobacco_brand.id).to_json, headers: h(owner)
       expect(response).to have_http_status(:unprocessable_content)

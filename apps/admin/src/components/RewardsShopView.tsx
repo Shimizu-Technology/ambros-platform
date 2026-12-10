@@ -15,6 +15,9 @@ import { ScreenHeader } from "./ScreenHeader";
 import { optionLabel } from "../ui/optionLabel";
 import { OptionList } from "../ui/OptionList";
 import { PhotoPicker } from "./PhotoPicker";
+import { RewardItemPreview } from "./RewardItemPreview";
+import { drawingDemoNotice } from "../lib/rewardPreview";
+import { currentMediaUrl } from "../lib/siteLinks";
 
 /**
  * Current Guam Rewards shop (p2.06). Items and pickup stores need `current.rewards_catalog`;
@@ -229,6 +232,15 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
   const [recovering, setRecovering] = useState(false);
   const [editingBrand, setEditingBrand] = useState<AdminRewardItem["brand"]>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  // The preview's photo: the saved one, then whatever staff choose in the picker.
+  const [previewPhoto, setPreviewPhoto] = useState<{ src: string | null; alt: string }>({
+    src: null,
+    alt: "",
+  });
+  const [previewFramed, setPreviewFramed] = useState(false);
+  // The item sheet says "one of N stores": the stores members can book, counted by the API with
+  // the list (PickupStore.bookable). Unknown (null) until the list loads, or when it failed.
+  const storeCount = data ? (data.bookable_store_count ?? null) : null;
 
   // No switching editors while a save is out: its completion belongs to the editor that sent it.
   function startEdit(item: AdminRewardItem | null) {
@@ -238,6 +250,8 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
     setForm(item ? itemToForm(item) : EMPTY_ITEM);
     setOpenedAt(item ? item.updated_at : null);
     setEditingBrand(item?.brand ?? null);
+    setPreviewPhoto({ src: item?.image?.url ?? null, alt: item?.image?.alt ?? "" });
+    setPreviewFramed(item?.image_framed ?? false);
     setStale(false);
   }
 
@@ -254,6 +268,8 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
       setForm(itemToForm(latest));
       setOpenedAt(latest.updated_at);
       setEditingBrand(latest.brand);
+      setPreviewPhoto({ src: latest.image?.url ?? null, alt: latest.image?.alt ?? "" });
+      setPreviewFramed(latest.image_framed ?? false);
       setStale(false);
       setFormError(
         "Loaded the latest version (its stock may have changed). Reapply your edit and save.",
@@ -335,247 +351,288 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
           className="space-y-4 rounded-xl border p-5"
           style={CARD}
         >
-          {/* Locked while a save is out, so nothing typed meanwhile is lost when it closes. */}
-          <fieldset disabled={saving} className="space-y-4" data-testid="item-fields">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="space-y-1.5 text-sm">
-                <span className="font-semibold text-neutral-800">Title</span>
-                <input
-                  required
-                  maxLength={120}
-                  className={INPUT}
-                  value={form.title}
-                  onChange={(e) => set({ title: e.target.value })}
-                />
-              </label>
-              <label className="space-y-1.5 text-sm">
-                <span className="font-semibold text-neutral-800">Slug</span>
-                <input
-                  required
-                  maxLength={80}
-                  pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                  className={INPUT}
-                  value={form.slug}
-                  onChange={(e) => set({ slug: e.target.value })}
-                />
-              </label>
-              <label className="space-y-1.5 text-sm">
-                <span className="font-semibold text-neutral-800">
-                  Short name (in “15 to the …”)
-                </span>
-                <input
-                  required
-                  maxLength={60}
-                  className={INPUT}
-                  value={form.shortName}
-                  onChange={(e) => set({ shortName: e.target.value })}
-                />
-              </label>
-              <label className="space-y-1.5 text-sm">
-                <span className="font-semibold text-neutral-800">Kind</span>
-                <select
-                  className={INPUT}
-                  value={form.kind}
-                  onChange={(e) => {
-                    const kind = e.target.value as ItemForm["kind"];
-                    // Merch can't keep the Raffles category: fall back to a merch one.
-                    set(
-                      kind === "merch" &&
-                        !(CATEGORY_OPTIONS as readonly string[]).includes(form.category)
-                        ? { kind, category: "hats" }
-                        : { kind },
-                    );
-                  }}
-                >
-                  <option value="merch">Merch (store pickup)</option>
-                  <option value="raffle">Raffle entry</option>
-                </select>
-              </label>
-              {!raffle ? (
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+            {/* Locked while a save is out, so nothing typed meanwhile is lost when it closes. */}
+            <fieldset disabled={saving} className="space-y-4" data-testid="item-fields">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">Category</span>
+                  <span className="font-semibold text-neutral-800">Title</span>
+                  <input
+                    required
+                    maxLength={120}
+                    className={INPUT}
+                    value={form.title}
+                    onChange={(e) => set({ title: e.target.value })}
+                  />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-semibold text-neutral-800">Slug</span>
+                  <input
+                    required
+                    maxLength={80}
+                    pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                    className={INPUT}
+                    value={form.slug}
+                    onChange={(e) => set({ slug: e.target.value })}
+                  />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-semibold text-neutral-800">
+                    Short name (in “15 to the …”)
+                  </span>
+                  <input
+                    required
+                    maxLength={60}
+                    className={INPUT}
+                    value={form.shortName}
+                    onChange={(e) => set({ shortName: e.target.value })}
+                  />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-semibold text-neutral-800">Kind</span>
                   <select
                     className={INPUT}
-                    value={form.category}
-                    onChange={(e) => set({ category: e.target.value })}
+                    value={form.kind}
+                    onChange={(e) => {
+                      const kind = e.target.value as ItemForm["kind"];
+                      // Merch can't keep the Raffles category: fall back to a merch one.
+                      set(
+                        kind === "merch" &&
+                          !(CATEGORY_OPTIONS as readonly string[]).includes(form.category)
+                          ? { kind, category: "hats" }
+                          : { kind },
+                      );
+                    }}
                   >
-                    {CATEGORY_OPTIONS.map((c) => (
-                      <option key={c} value={c}>
-                        {c[0]!.toUpperCase() + c.slice(1)}
-                      </option>
-                    ))}
+                    <option value="merch">Merch (store pickup)</option>
+                    <option value="raffle">Raffle entry</option>
                   </select>
                 </label>
-              ) : (
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">Draw date (demo)</span>
-                  <input
-                    type="date"
-                    className={INPUT}
-                    value={form.drawOn}
-                    onChange={(e) => set({ drawOn: e.target.value })}
-                  />
-                </label>
-              )}
-              <label className="space-y-1.5 text-sm">
-                <span className="font-semibold text-neutral-800">Brand (optional)</span>
-                <select
-                  className={INPUT}
-                  value={form.brandId}
-                  onChange={(e) => set({ brandId: e.target.value })}
-                >
-                  <option value="">No brand</option>
-                  {editingBrand &&
-                  String(editingBrand.id) === form.brandId &&
-                  !(data?.eligible_brands ?? []).some((b) => b.id === editingBrand.id) ? (
-                    <option value={editingBrand.id}>
-                      {optionLabel(editingBrand.name, 40)} (no longer eligible)
-                    </option>
-                  ) : null}
-                  <OptionList
-                    items={data?.eligible_brands ?? []}
-                    getId={(brand) => brand.id}
-                    getText={(brand) => brand.name}
-                  />
-                </select>
-              </label>
-              <label className="space-y-1.5 text-sm">
-                <span className="font-semibold text-neutral-800">
-                  Points{raffle ? " per entry" : ""}
-                </span>
-                <input
-                  required
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  className={`${INPUT} tabular-nums`}
-                  value={form.points}
-                  onChange={(e) => set({ points: e.target.value })}
-                />
-              </label>
-              <label className="space-y-1.5 text-sm">
-                <span className="font-semibold text-neutral-800">
-                  {raffle ? "Prizes" : "In stock"}
-                </span>
-                <input
-                  required
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  className={`${INPUT} tabular-nums`}
-                  value={form.stock}
-                  onChange={(e) => set({ stock: e.target.value })}
-                />
-              </label>
-              <label className="space-y-1.5 text-sm">
-                <span className="font-semibold text-neutral-800">Limit per member (optional)</span>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  className={`${INPUT} tabular-nums`}
-                  value={form.limit}
-                  onChange={(e) => set({ limit: e.target.value })}
-                />
-              </label>
-              {!raffle ? (
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">Sizes (comma separated)</span>
-                  <input
-                    className={INPUT}
-                    placeholder="S, M, L, XL"
-                    value={form.sizes}
-                    onChange={(e) => set({ sizes: e.target.value })}
-                  />
-                </label>
-              ) : null}
-              {raffle ? (
-                <>
+                {!raffle ? (
                   <label className="space-y-1.5 text-sm">
-                    <span className="font-semibold text-neutral-800">
-                      Official rules link (https)
-                    </span>
-                    <input
-                      type="url"
-                      inputMode="url"
-                      maxLength={500}
-                      pattern="https://.*"
+                    <span className="font-semibold text-neutral-800">Category</span>
+                    <select
                       className={INPUT}
-                      placeholder="https://…"
-                      value={form.rulesUrl}
-                      onChange={(e) => set({ rulesUrl: e.target.value })}
-                    />
-                  </label>
-                  <label className="space-y-1.5 text-sm sm:col-span-2">
-                    <span className="font-semibold text-neutral-800">
-                      Free entry (SASE/AMOE) instructions
-                    </span>
-                    <textarea
-                      rows={3}
-                      maxLength={4000}
-                      className={INPUT}
-                      value={form.freeEntry}
-                      onChange={(e) => set({ freeEntry: e.target.value })}
-                    />
-                  </label>
-                  <p className="text-xs text-neutral-600 sm:col-span-2">
-                    Production refuses entries until both are filled in. Preview keeps demo entries.
-                  </p>
-                </>
-              ) : null}
-              <div className="space-y-2 sm:col-span-2">
-                <PhotoPicker
-                  api={api}
-                  slot="reward_item"
-                  label="Photo"
-                  help="Nobody under 21. Alcohol only in alcohol brand or Current Guam photos."
-                  value={form.mediaId}
-                  // A chosen (or removed) photo replaces the older typed file for good.
-                  onChange={(id) => set({ mediaId: id, imagePath: "" })}
-                  testId="reward-item-photo"
-                />
-                {form.mediaId === null && form.imagePath.trim() && (
-                  <p className="text-sm text-neutral-700" data-testid="reward-item-legacy-photo">
-                    This item still uses an older photo. Choosing a new photo replaces it.{" "}
-                    <button
-                      type="button"
-                      className="inline-flex min-h-11 items-center font-semibold underline"
-                      onClick={() => set({ imagePath: "" })}
+                      value={form.category}
+                      onChange={(e) => set({ category: e.target.value })}
                     >
-                      Remove the older photo
-                    </button>
-                  </p>
+                      {CATEGORY_OPTIONS.map((c) => (
+                        <option key={c} value={c}>
+                          {c[0]!.toUpperCase() + c.slice(1)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <label className="space-y-1.5 text-sm">
+                    <span className="font-semibold text-neutral-800">Draw date (demo)</span>
+                    <input
+                      type="date"
+                      className={INPUT}
+                      value={form.drawOn}
+                      onChange={(e) => set({ drawOn: e.target.value })}
+                    />
+                  </label>
                 )}
-              </div>
-              <label className="space-y-1.5 text-sm">
-                <span className="font-semibold text-neutral-800">Photo description</span>
-                <input
-                  maxLength={200}
-                  className={INPUT}
-                  value={form.imageAlt}
-                  onChange={(e) => set({ imageAlt: e.target.value })}
-                />
-              </label>
-            </div>
-            <div className="flex flex-wrap gap-4 text-sm">
-              {(
-                [
-                  ["active", "Show in the shop"],
-                  ["onLadder", "On the ladder"],
-                  ["isNew", "New this week"],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key} className="inline-flex min-h-10 items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={form[key]}
-                    onChange={(e) => set({ [key]: e.target.checked } as Partial<ItemForm>)}
-                  />
-                  {label}
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-semibold text-neutral-800">Brand (optional)</span>
+                  <select
+                    className={INPUT}
+                    value={form.brandId}
+                    onChange={(e) => set({ brandId: e.target.value })}
+                  >
+                    <option value="">No brand</option>
+                    {editingBrand &&
+                    String(editingBrand.id) === form.brandId &&
+                    !(data?.eligible_brands ?? []).some((b) => b.id === editingBrand.id) ? (
+                      <option value={editingBrand.id}>
+                        {optionLabel(editingBrand.name, 40)} (no longer eligible)
+                      </option>
+                    ) : null}
+                    <OptionList
+                      items={data?.eligible_brands ?? []}
+                      getId={(brand) => brand.id}
+                      getText={(brand) => brand.name}
+                    />
+                  </select>
                 </label>
-              ))}
-            </div>
-          </fieldset>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-semibold text-neutral-800">
+                    Points{raffle ? " per entry" : ""}
+                  </span>
+                  <input
+                    required
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    className={`${INPUT} tabular-nums`}
+                    value={form.points}
+                    onChange={(e) => set({ points: e.target.value })}
+                  />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-semibold text-neutral-800">
+                    {raffle ? "Prizes" : "In stock"}
+                  </span>
+                  <input
+                    required
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    className={`${INPUT} tabular-nums`}
+                    value={form.stock}
+                    onChange={(e) => set({ stock: e.target.value })}
+                  />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-semibold text-neutral-800">
+                    Limit per member (optional)
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    className={`${INPUT} tabular-nums`}
+                    value={form.limit}
+                    onChange={(e) => set({ limit: e.target.value })}
+                  />
+                </label>
+                {!raffle ? (
+                  <label className="space-y-1.5 text-sm">
+                    <span className="font-semibold text-neutral-800">Sizes (comma separated)</span>
+                    <input
+                      className={INPUT}
+                      placeholder="S, M, L, XL"
+                      value={form.sizes}
+                      onChange={(e) => set({ sizes: e.target.value })}
+                    />
+                  </label>
+                ) : null}
+                {raffle ? (
+                  <>
+                    <label className="space-y-1.5 text-sm">
+                      <span className="font-semibold text-neutral-800">
+                        Official rules link (https)
+                      </span>
+                      <input
+                        type="url"
+                        inputMode="url"
+                        maxLength={500}
+                        pattern="https://.*"
+                        className={INPUT}
+                        placeholder="https://…"
+                        value={form.rulesUrl}
+                        onChange={(e) => set({ rulesUrl: e.target.value })}
+                      />
+                    </label>
+                    <label className="space-y-1.5 text-sm sm:col-span-2">
+                      <span className="font-semibold text-neutral-800">
+                        Free entry (SASE/AMOE) instructions
+                      </span>
+                      <textarea
+                        rows={3}
+                        maxLength={4000}
+                        className={INPUT}
+                        value={form.freeEntry}
+                        onChange={(e) => set({ freeEntry: e.target.value })}
+                      />
+                    </label>
+                    <p className="text-xs text-neutral-600 sm:col-span-2">
+                      Production refuses entries until both are filled in. Preview keeps demo
+                      entries.
+                    </p>
+                  </>
+                ) : null}
+                <div className="space-y-2 sm:col-span-2">
+                  <PhotoPicker
+                    api={api}
+                    slot="reward_item"
+                    label="Photo"
+                    help="Nobody under 21. Alcohol only in alcohol brand or Current Guam photos."
+                    value={form.mediaId}
+                    // A chosen (or removed) photo replaces the older typed file for good.
+                    onChange={(id, photo) => {
+                      set({ mediaId: id, imagePath: "" });
+                      setPreviewPhoto({
+                        src: photo ? (photo.url ?? photo.thumb_url) : null,
+                        alt: photo?.alt_text ?? "",
+                      });
+                    }}
+                    testId="reward-item-photo"
+                  />
+                  {form.mediaId === null && form.imagePath.trim() && (
+                    <p className="text-sm text-neutral-700" data-testid="reward-item-legacy-photo">
+                      This item still uses an older photo. Choosing a new photo replaces it.{" "}
+                      <button
+                        type="button"
+                        className="inline-flex min-h-11 items-center font-semibold underline"
+                        onClick={() => set({ imagePath: "" })}
+                      >
+                        Remove the older photo
+                      </button>
+                    </p>
+                  )}
+                </div>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-semibold text-neutral-800">Photo description</span>
+                  <input
+                    maxLength={200}
+                    className={INPUT}
+                    value={form.imageAlt}
+                    onChange={(e) => set({ imageAlt: e.target.value })}
+                  />
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-4 text-sm">
+                {(
+                  [
+                    ["active", "Show in the shop"],
+                    ["onLadder", "On the ladder"],
+                    ["isNew", "New this week"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="inline-flex min-h-10 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={form[key]}
+                      onChange={(e) => set({ [key]: e.target.checked } as Partial<ItemForm>)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <RewardItemPreview
+              values={{
+                name: form.title,
+                points: form.points.trim() === "" ? null : Number(form.points),
+                description: form.description,
+                drawing: raffle,
+                drawAt: raffle ? formToItem(form).draw_at : null,
+                isNew: form.isNew,
+                stock: form.stock.trim() === "" ? null : Number(form.stock),
+                perMemberLimit: form.limit ? Number(form.limit) : null,
+                photo: {
+                  // A chosen photo, else an older path-only photo where Current shows it from.
+                  src:
+                    form.mediaId !== null
+                      ? previewPhoto.src
+                      : currentMediaUrl(form.imagePath, data?.platform_mode),
+                  alt: form.imageAlt || previewPhoto.alt,
+                  framed: previewFramed,
+                },
+                demoNotice: drawingDemoNotice({
+                  drawing: raffle,
+                  notice: data?.raffle_notice,
+                  platformMode: data?.platform_mode,
+                  rulesUrl: form.rulesUrl,
+                  freeEntry: form.freeEntry,
+                }),
+                storeCount,
+              }}
+              onRetryStores={() => void load()}
+            />
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4">
             <div className="min-w-0 flex-1" aria-live="polite">
               <ErrorLine text={formError} />

@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  ItemSheetTop,
+  LowStockLine,
+  PICKUP_HOLD,
+  shopItemKicker,
+  shopItemText,
+} from "@ambros/current-cards";
 import { Link } from "react-router-dom";
 import { ChipRow } from "../components/ChipRow";
 import { IconBack, IconBell, IconCheck } from "../components/Icons";
-import { itemImageSrc, ItemPhoto } from "../components/Media";
+import { itemCardPhoto, ItemPhoto } from "../components/Media";
 import { useSheet } from "../components/Sheet";
 import { DEMO_RULES_LABEL } from "../data/fixtures";
 import { randomCode, replayedBookingMessage } from "../data/rewards";
@@ -40,9 +47,6 @@ const SHOP_ERRORS = new Set([
  */
 const UNSURE =
   "We couldn’t confirm that went through. Check Your pickups, or try again: a retry won’t charge you twice.";
-/** Spec §3: a pickup is held 7 days past its window; expiry or cancel refunds the points. */
-const PICKUP_HOLD =
-  "We hold it for 7 days after your pickup window. If it expires or you cancel, your points come back.";
 
 /** The pickup scheduler: store → day → time → confirm. */
 const STEP_COUNT = 4;
@@ -426,44 +430,36 @@ export function ItemFlow({ itemId }: { itemId: string }) {
       );
     }
     const drawWhen = item.drawAt ? weekdayMonthDay(Date.parse(item.drawAt)) : "";
+    // Drops keep their own lines; shop items and prize drawings share theirs with the admin
+    // preview (@ambros/current-cards).
     const kicker =
       isLead && drop
         ? `Drop ${drop.number} · ${drop.collab}`
         : isDraw
           ? "Drop · Draw"
-          : raffle
-            ? `Raffle · drawn ${drawWhen}`
-            : item.isNew
-              ? "New this week"
-              : "Rewards";
+          : shopItemKicker({ drawing: raffle, drawWhen, isNew: item.isNew });
     const text = isDraw
-      ? `Only ${item.made ?? 12} were made, so it’s a draw, not a race. Each entry is ${item.points} points. Winners are drawn ${drawWhen}${demoDate}, announced on @currentguam, and pick up at a store with ID.`
-      : raffle
-        ? `One raffle entry. You’re not buying the item. Enter as many times as you like; winners are drawn ${drawWhen}${demoDate} and announced on @currentguam.`
-        : isLead && drop
-          ? `Red camo, double canopy, made for Guam beaches. ${live ? `${drop.stockLeft} of ${drop.stockTotal} left.` : `Goes live ${dropWhenLong(Date.parse(drop.startsAt))}.`} Pick it up at one of 7 stores with a photo ID that matches your account.`
-          : `${item.description ? `${item.description} ` : ""}${noStores ? "Pickup isn’t available right now." : `Pick it up at one of ${app.data.stores.length} stores with a photo ID that matches your account. ${PICKUP_HOLD}`}`;
+      ? `Only ${item.made ?? 12} were made, so it’s a draw, not a race. Each entry is ${item.points} points. Winners are drawn ${drawWhen}${demoDate}, contacted directly, and pick up at a store with ID.`
+      : isLead && drop && !raffle
+        ? `Red camo, double canopy, made for Guam beaches. ${live ? `${drop.stockLeft} of ${drop.stockTotal} left.` : `Goes live ${dropWhenLong(Date.parse(drop.startsAt))}.`} Pick it up at one of 7 stores with a photo ID that matches your account.`
+        : shopItemText({
+            drawing: raffle,
+            description: item.description,
+            drawWhen,
+            demo: demoRaffle,
+            storeCount: app.data.stores.length,
+            perMemberLimit: item.perMemberLimit,
+          });
     return (
       <div data-testid="item-detail">
-        <div className={`p-mat${item.image.framed ? " fr" : ""}`}>
-          {itemImageSrc(item) ? (
-            <img src={itemImageSrc(item)!} alt={item.image.alt} />
-          ) : (
-            <span
-              className="ph-empty"
-              role="img"
-              aria-label={item.image.alt}
-              data-testid="item-photo-placeholder"
-            />
-          )}
-          {soldOut ? <span className="mk mk-out">Out of stock</span> : null}
-        </div>
-        <div className="p-in">
-          <p className="k">{kicker}</p>
-          <h2 className="p-title">{item.name}</h2>
-          <p className="p-pts">
-            <b className="num">{item.points}</b> pts{raffle ? " an entry" : ""}
-          </p>
+        <ItemSheetTop
+          photo={itemCardPhoto(item)}
+          soldOut={soldOut}
+          kicker={kicker}
+          name={item.name}
+          points={item.points}
+          drawing={raffle}
+        >
           {isLead && drop ? (
             <p className="p-limit">
               <span>{drop.perMemberLimit} per member</span>
@@ -473,11 +469,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               </span>
             </p>
           ) : null}
-          {!raffle && !soldOut && typeof item.stockLeft === "number" && item.stockLeft <= 5 ? (
-            <p className="p-limit" data-testid="item-low-stock">
-              <span>Only {item.stockLeft} left</span>
-            </p>
-          ) : null}
+          {!raffle && !soldOut ? <LowStockLine left={item.stockLeft} /> : null}
           {demoRaffle ? <p className="demo-note">{item.raffleNotice ?? DEMO_RULES_LABEL}</p> : null}
           {raffle && (item.officialRulesUrl || item.freeEntry) ? (
             <div className="raffle-legal" data-testid="raffle-legal">
@@ -496,7 +488,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             </div>
           ) : null}
           <p className="p-text">{text}</p>
-        </div>
+        </ItemSheetTop>
         {item.hasSizes ? (
           <>
             <p className="lbl">Size</p>

@@ -1,0 +1,173 @@
+import type { ReactNode } from "react";
+
+/**
+ * Current Guam's Rewards item cards, shared by the member app (apps/current) and the admin's
+ * "How members will see it" preview (apps/admin), so the preview is the real thing: the shop tile,
+ * the item photo, and the top of the item sheet. The styles are in `cards.css`, scoped to a
+ * `.cg-cards` ancestor (Current puts it on <body>; the admin preview frame carries it too).
+ *
+ * No data fetching, routing or app state here: callers pass plain values.
+ */
+
+/** A photo ready to show: `src` is a full URL, or null for the quiet placeholder. */
+export interface CardPhoto {
+  src: string | null;
+  alt: string;
+  /** A lifestyle photo that fills its tile (cover) instead of a cut-out on a flat tile (contain). */
+  framed?: boolean;
+}
+
+/** "Only 5 left" shows at this many or fewer; the admin's low-stock highlight uses the same number. */
+export const LOW_STOCK_AT = 5;
+
+/** An item photo on a flat tile: cut-outs sit inside (contain), framed photos fill (cover). */
+export function ItemPhoto({
+  photo,
+  className,
+  children,
+  decorative = true,
+}: {
+  photo: CardPhoto;
+  className: string;
+  children?: ReactNode;
+  decorative?: boolean;
+}) {
+  return (
+    <span className={`${className}${photo.framed ? " fr" : ""}`}>
+      {photo.src ? (
+        <img src={photo.src} alt={decorative ? "" : photo.alt} loading="lazy" decoding="async" />
+      ) : (
+        // No publishable photo: a quiet placeholder, never a request for the media directory.
+        <span
+          className="ph-empty"
+          role={decorative ? undefined : "img"}
+          aria-label={decorative ? undefined : photo.alt}
+          data-testid="item-photo-placeholder"
+        />
+      )}
+      {children}
+    </span>
+  );
+}
+
+export interface ItemTileProps {
+  name: string;
+  points: number;
+  photo: CardPhoto;
+  soldOut?: boolean;
+  isNew?: boolean;
+  /** A prize drawing: the price is per entry. */
+  drawing?: boolean;
+  /** Opens the item. Without it the tile is a plain block (the admin preview). */
+  onClick?: () => void;
+  testId?: string;
+}
+
+/** The shop tile: photo with its marker, name, and points. */
+export function ItemTile({
+  name,
+  points,
+  photo,
+  soldOut = false,
+  isNew = false,
+  drawing = false,
+  onClick,
+  testId,
+}: ItemTileProps) {
+  const body = (
+    <>
+      <ItemPhoto photo={photo} className="tile-ph">
+        {soldOut ? (
+          <span className="mk mk-out">Out of stock</span>
+        ) : isNew ? (
+          <span className="mk mk-free">New</span>
+        ) : null}
+      </ItemPhoto>
+      <span className="tile-n">{name}</span>
+      <span className="tile-p">
+        <b className="num">{points}</b> pts{drawing ? " an entry" : ""}
+      </span>
+    </>
+  );
+  const className = `tile${soldOut ? " out" : ""}`;
+  if (!onClick) {
+    return (
+      <div className={className} data-testid={testId}>
+        {body}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={onClick}
+      data-testid={testId}
+      data-sold-out={soldOut ? "true" : undefined}
+    >
+      {body}
+    </button>
+  );
+}
+
+export interface ItemSheetTopProps {
+  photo: CardPhoto;
+  soldOut?: boolean;
+  kicker: string;
+  name: string;
+  points: number;
+  drawing?: boolean;
+  /** The rest of the sheet's text block, under the points (limits, notes, the description). */
+  children?: ReactNode;
+}
+
+/** The top of the item sheet: the photo mat, then the kicker, name and points. */
+export function ItemSheetTop({
+  photo,
+  soldOut = false,
+  kicker,
+  name,
+  points,
+  drawing = false,
+  children,
+}: ItemSheetTopProps) {
+  return (
+    <>
+      <div className={`p-mat${photo.framed ? " fr" : ""}`}>
+        {photo.src ? (
+          <img src={photo.src} alt={photo.alt} />
+        ) : (
+          <span
+            className="ph-empty"
+            role="img"
+            aria-label={photo.alt}
+            data-testid="item-photo-placeholder"
+          />
+        )}
+        {soldOut ? <span className="mk mk-out">Out of stock</span> : null}
+      </div>
+      <div className="p-in">
+        <p className="k">{kicker}</p>
+        <h2 className="p-title">{name}</h2>
+        <p className="p-pts">
+          <b className="num">{points}</b> pts{drawing ? " an entry" : ""}
+        </p>
+        {children}
+      </div>
+    </>
+  );
+}
+
+/**
+ * "Only 3 left" at 1 to LOW_STOCK_AT. Nothing for none left (the sold-out marker says that), a
+ * number that isn't a whole one, or more. Callers show it for merch.
+ */
+export function LowStockLine({ left }: { left: number | null | undefined }) {
+  if (typeof left !== "number" || !Number.isInteger(left) || left <= 0 || left > LOW_STOCK_AT)
+    return null;
+  return (
+    <p className="p-limit" data-testid="item-low-stock">
+      <span>Only {left} left</span>
+    </p>
+  );
+}

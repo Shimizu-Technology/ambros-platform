@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
 import { captureScanCodeFromUrl } from "./lib/scanCode";
-import "./styles/fonts.css";
+import "@ambros/current-cards/fonts.css";
 import "./styles/app.css";
 
 // First thing: take a printed-QR code out of the URL (`/scan#code=` or `/s/:code`) and strip it.

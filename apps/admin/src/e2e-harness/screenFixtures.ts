@@ -421,6 +421,8 @@ const REWARD_ITEM: AdminRewardItem = {
   image_path: null,
   image_alt: null,
   media_id: null,
+  image_framed: false,
+  image: { path: null, url: null, alt: "Synthetic embroidered island cap", framed: false },
   position: 10,
   active: true,
   is_sample: false,
@@ -648,6 +650,8 @@ export function screenReaders(): Partial<AdminApiClient> {
       eligible_brands: [{ id: 1, name: PROMO_BRAND.name, slug: PROMO_BRAND.slug }],
       categories: [{ id: "hats", label: "Hats" }],
       raffle_notice: "Synthetic raffle notice",
+      bookable_store_count: 7,
+      platform_mode: "preview",
       can_manage: true,
     }),
     listPickupStores: async () => ({

@@ -1483,6 +1483,10 @@ export interface AdminRewardItem {
   image_path: string | null;
   image_alt: string | null;
   media_id: number | null;
+  /** A lifestyle photo that fills the tile (true) or a cut-out on a flat tile (false). */
+  image_framed: boolean;
+  /** The photo as the member app gets it: `url` is null when there's none it may show. */
+  image: { path: string | null; url: string | null; alt: string; framed: boolean };
   position: number;
   active: boolean;
   is_sample: boolean;
@@ -1520,6 +1524,10 @@ export interface AdminRewardItemsResponse {
   eligible_brands: { id: number; name: string; slug: string }[];
   categories: { id: string; label: string }[];
   raffle_notice: string;
+  /** Stores members can book now (PickupStore.bookable), for the preview's "one of 7 stores". */
+  bookable_store_count?: number;
+  /** "preview" or "production": production drops a drawing's demo notice once its rules are set. */
+  platform_mode?: string;
   can_manage: boolean;
 }
 

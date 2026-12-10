@@ -1,3 +1,4 @@
+import { ItemPhoto as CardItemPhoto, type CardPhoto } from "@ambros/current-cards";
 import type { MediaRef, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
 
@@ -6,6 +7,12 @@ import { mediaUrl } from "../lib/config";
 export function itemImageSrc(item: RewardItem): string | null {
   if (item.image.url) return item.image.url;
   return item.image.path ? mediaUrl(item.image.path) : null;
+}
+
+/** The shared cards' photo (src, alt, framed) for an item. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function itemCardPhoto(item: RewardItem): CardPhoto {
+  return { src: itemImageSrc(item), alt: item.image.alt, framed: item.image.framed };
 }
 
 /** An item photo on a flat tile: cut-outs sit inside (contain), framed photos fill (cover). */
@@ -20,22 +27,10 @@ export function ItemPhoto({
   children?: React.ReactNode;
   decorative?: boolean;
 }) {
-  const src = itemImageSrc(item);
   return (
-    <span className={`${className}${item.image.framed ? " fr" : ""}`}>
-      {src ? (
-        <img src={src} alt={decorative ? "" : item.image.alt} loading="lazy" decoding="async" />
-      ) : (
-        // No publishable photo: a quiet placeholder, never a request for the media directory.
-        <span
-          className="ph-empty"
-          role={decorative ? undefined : "img"}
-          aria-label={decorative ? undefined : item.image.alt}
-          data-testid="item-photo-placeholder"
-        />
-      )}
+    <CardItemPhoto photo={itemCardPhoto(item)} className={className} decorative={decorative}>
       {children}
-    </span>
+    </CardItemPhoto>
   );
 }
 

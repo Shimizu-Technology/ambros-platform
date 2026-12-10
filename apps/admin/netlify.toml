@@ -6,11 +6,15 @@
 [build.environment]
   NODE_VERSION = "22"
   SITE_INDEXABLE = "false"
+  # The test site. vite.config.ts fails closed on anything but "preview" or "production".
+  PLATFORM_MODE = "preview"
   SITE_URL = "https://admin-ambros.shimizu-technology.com"
   VITE_API_BASE_URL = "https://ambros-api.shimizu-technology.com"
   # "See it on the website" links (slice F0). Leave one unset to hide that site's links.
   VITE_AMBROS_SITE_URL = "https://ambros.shimizu-technology.com"
   VITE_CURRENT_SITE_URL = "https://current.shimizu-technology.com"
+  # Older Rewards photos saved as a path: the same media origin as apps/current VITE_MEDIA_BASE_URL.
+  VITE_CURRENT_MEDIA_BASE_URL = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com"
 
 [[redirects]]
   from = "/*"
