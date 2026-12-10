@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Editor } from "@tiptap/core";
+import "../test/editorDom";
 import { RichTextEditor } from "./RichTextEditor";
 import { editorMarkdown, richTextExtensions, type RichTextPreset } from "./richTextExtensions";
 
@@ -28,19 +29,6 @@ The Ambros Inc. site has no age verification and sets no age cookie. Current Gua
 
 const SEED_APPLICANT =
   "Information submitted through Ambros Inc. employment applications is encrypted at rest, accessible only to authorized Human Resources staff, and retained in accordance with applicable employment recordkeeping requirements.";
-
-beforeAll(() => {
-  // jsdom has no layout: ProseMirror asks for rects when it scrolls the cursor into view.
-  const noRects = () => [] as unknown as DOMRectList;
-  const zeroRect = () => new DOMRect(0, 0, 0, 0);
-  Element.prototype.getClientRects ??= noRects;
-  Range.prototype.getClientRects ??= noRects;
-  Range.prototype.getBoundingClientRect ??= zeroRect;
-  // jsdom has no ClipboardEvent; ProseMirror's pasteHTML only needs the constructor.
-  (globalThis as Record<string, unknown>).ClipboardEvent ??= class extends Event {
-    clipboardData = null;
-  };
-});
 
 const editors: Editor[] = [];
 function makeEditor(markdown: string, preset: RichTextPreset = "full") {
