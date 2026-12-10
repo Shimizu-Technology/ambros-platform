@@ -52,6 +52,8 @@ function currentSearch() {
 export function AuditLogsView({ api }: AuditLogsViewProps) {
   const [filters, setFilters] = useState<ActivityFilters>(() => readFilters(currentSearch()));
   const [data, setData] = useState<AuditLogsResponse | null>(null);
+  // The Who choices outlive a failed load, so the picker keeps working while the error shows.
+  const [people, setPeople] = useState<AuditLogsResponse["filters"]["people"]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const autoLabelId = useId();
@@ -65,9 +67,16 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
       setError(null);
       try {
         const response = await api.listAuditLogs(toQuery(next));
-        if (seq === requestSeq.current) setData(response);
+        if (seq === requestSeq.current) {
+          setData(response);
+          setPeople(response.filters.people);
+        }
       } catch (err) {
-        if (seq === requestSeq.current) setError(err);
+        if (seq === requestSeq.current) {
+          // Never leave the last filter's rows (and their pager) under the new filter's controls.
+          setData(null);
+          setError(err);
+        }
       } finally {
         if (seq === requestSeq.current) setLoading(false);
       }
@@ -88,8 +97,12 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
 
   const change = (patch: Partial<ActivityFilters>) => {
     const next = { ...filters, page: 1, ...patch };
+    const nextUrl = writeFilters(window.location.href, next);
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    // Nothing changed (the same choice picked again): no new history entry, no reload.
+    if (nextUrl === currentUrl && next.from === filters.from && next.to === filters.to) return;
     try {
-      window.history.pushState(null, "", writeFilters(window.location.href, next));
+      window.history.pushState(null, "", nextUrl);
     } catch {
       // History can be unavailable in restricted test environments; the screen still filters.
     }
@@ -97,7 +110,6 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
   };
 
   const days = useMemo(() => groupByDay(data?.audit_logs ?? []), [data]);
-  const people = data?.filters.people ?? [];
   const pagination = data?.pagination;
   const automaticChosen = filters.who === "system";
   const filtered = hasActiveFilters(filters);
@@ -138,7 +150,7 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
               ))}
               {!whoKnown && (
                 <option value={filters.who}>
-                  {data ? "A person no longer listed" : "Loading…"}
+                  {loading ? "Loading…" : "A person no longer listed"}
                 </option>
               )}
             </Select>
@@ -245,7 +257,7 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
         ) : days.length === 0 && !error ? (
           <Card>
             <EmptyState icon={<ScrollText aria-hidden="true" />}>
-              {filtered || filters.auto
+              {filtered
                 ? "Nothing matches these filters. Try a wider date range or another person."
                 : "Nothing has been changed yet. Changes staff make will show up here."}
             </EmptyState>
@@ -352,8 +364,13 @@ function targetText(entry: AuditLogEntry) {
 /** For support: the stored action, target and request id. Closed by default. */
 function TechnicalDetails({ entries }: { entries: AuditLogEntry[] }) {
   return (
-    <details className="min-w-0 basis-full text-sm text-neutral-600 sm:basis-auto sm:flex-1">
-      <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-lg text-sm font-medium text-neutral-600 underline-offset-2 hover:underline focus-visible:outline-2">
+    <details className="group min-w-0 basis-full text-sm text-neutral-600 sm:basis-auto sm:flex-1">
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-lg text-sm font-medium text-neutral-700 underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          className="h-4 w-4 shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none"
+          aria-hidden="true"
+          data-testid="details-chevron"
+        />
         Technical details
       </summary>
       <div className="mt-1 space-y-3 rounded-lg border border-hairline bg-white p-3">

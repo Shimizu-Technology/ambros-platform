@@ -24,11 +24,22 @@ module Api
         def serialize(setting)
           {
             age_gate_copy_version: setting.age_gate_copy_version,
+            age_gate_last_asked_at: age_gate_last_asked_at,
             terms_markdown: setting.terms_markdown,
             privacy_markdown: setting.privacy_markdown,
             applicant_privacy_notice: setting.applicant_privacy_notice,
             responsible_drinking_notice: setting.responsible_drinking_notice
           }.merge(common_fields(setting))
+        end
+
+        # When an Owner last asked visitors to confirm their age again: the newest audit entry
+        # that changed the copy version (the audit log is append-only, so this can't drift).
+        def age_gate_last_asked_at
+          AuditLog
+            .where(action: audit_action, target_type: "SiteSetting")
+            .where("metadata_json @> ?", { age_gate_copy_version_changed: true }.to_json)
+            .maximum(:created_at)
+            &.iso8601
         end
       end
     end

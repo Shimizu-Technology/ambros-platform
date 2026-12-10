@@ -6,7 +6,12 @@ import { expect, test, type Page } from "@playwright/test";
 
 const HARNESS = "/e2e-harness.html";
 
+// Guam noon on a fixed day, so the harness's "hours ago" entries never cross a Guam midnight.
+// The fixed clock stays in place across reloads and Back.
+const GUAM_NOON = new Date("2026-12-10T02:00:00Z");
+
 async function openLog(page: Page, width: number, query = "") {
+  await page.clock.setFixedTime(GUAM_NOON);
   await page.setViewportSize({ width, height: 900 });
   await page.goto(`${HARNESS}?section=audit_logs${query}`);
   await page.getByRole("heading", { name: "Activity log", level: 2 }).waitFor();
@@ -77,9 +82,31 @@ test("reads as plain sentences with no ids, Type#id or raw action names by defau
   expect(shown).toContain("Synthetic Owner deleted the brand Island Lager 01");
   expect(shown).not.toMatch(/#\d|[A-Za-z]+#\d|\b[a-z_]+\.[a-z_]+\b|req-\d/);
 
+  // The raw action and target show only once Technical details is opened.
+  const firstRow = page.getByTestId("activity-row").first();
+  await expect(firstRow.getByText("staff.invited")).toBeHidden();
+  await expect(firstRow.getByText("StaffUser 101")).toBeHidden();
+  await firstRow.getByText("Technical details").click();
+  await expect(firstRow.getByText("staff.invited")).toBeVisible();
+  await expect(firstRow.getByText("StaffUser 101")).toBeVisible();
+
   // Automatic repeats sit on one quiet line.
   const automatic = page.locator('[data-testid="activity-row"][data-automatic]');
   await expect(automatic.first()).toContainText("· 2 times");
+});
+
+test("shows the kit focus ring on Technical details from the keyboard", async ({ page }) => {
+  await openLog(page, 1280);
+  const summary = page.getByTestId("activity-row").first().locator("summary");
+  for (let i = 0; i < 40; i += 1) {
+    await page.keyboard.press("Tab");
+    if (await summary.evaluate((node) => node === document.activeElement)) break;
+  }
+  await expect(summary).toBeFocused();
+  const outline = await summary.evaluate((node) => getComputedStyle(node).outlineStyle);
+  expect(outline).toBe("solid");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("activity-row").first().getByText("staff.invited")).toBeVisible();
 });
 
 test("hides automatic entries until switched on", async ({ page }) => {
@@ -120,4 +147,26 @@ test("keeps who, area and date filters through reload and Back", async ({ page }
   await page.goBack();
   await expect(page.getByLabel("Who")).toHaveValue("");
   await expect(page.getByTestId("activity-row")).toHaveCount(all);
+});
+
+test("brings the filtered log back after visiting another screen and pressing Back", async ({
+  page,
+}) => {
+  await openLog(page, 1280);
+  await page.getByLabel("Who").selectOption({ label: "Synthetic Owner" });
+  await page.getByLabel("Area").selectOption({ label: "Ambros site" });
+  await expect(page.getByTestId("activity-row")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Staff", exact: true }).click();
+  await expect(page).toHaveURL(/section=staff/);
+  await expect(page).not.toHaveURL(/who=|area=/);
+  await page.getByRole("button", { name: /^Open Synthetic Owner$/ }).waitFor();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/section=audit_logs.*who=1.*area=ambros/);
+  await expect(page.getByRole("heading", { name: "Activity log", level: 2 })).toBeVisible();
+  await expect(page.getByLabel("Who")).toHaveValue("1");
+  await expect(page.getByLabel("Area")).toHaveValue("ambros");
+  await expect(page.getByTestId("activity-row")).toHaveCount(1);
+  await expect(page.getByTestId("activity-row")).toContainText("deleted the brand Island Lager 01");
 });

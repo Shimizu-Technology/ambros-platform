@@ -1,5 +1,6 @@
 class SiteSetting < ApplicationRecord
   include TriggersNetlifyRebuild
+  include RichTextFields
 
   DEFAULT_ATTRIBUTES = {
     singleton_guard: true,
@@ -70,6 +71,8 @@ class SiteSetting < ApplicationRecord
             presence: true
 
   validates :hero_mosaic_caption, :team_media_caption, length: { maximum: 80 }
+
+  rich_text_fields :terms_markdown, :privacy_markdown, :applicant_privacy_notice
 
   before_validation :normalize_captions
 

@@ -21,3 +21,5 @@ export type { TabRowItem } from "./TabRow";
 export { ReorderableList, LIST_CHANGED_CODE } from "./ReorderableList";
 export type { ReorderableListProps } from "./ReorderableList";
 export { applyOrder } from "./applyOrder";
+export { RichTextEditor } from "./RichTextEditor";
+export type { RichTextEditorProps } from "./RichTextEditor";

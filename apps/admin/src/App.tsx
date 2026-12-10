@@ -17,6 +17,7 @@ import { RewardQrBatchesView } from "./components/RewardQrBatchesView";
 import { RewardsShopView } from "./components/RewardsShopView";
 import { RolesView } from "./components/RolesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
+import { LegalPagesView } from "./components/LegalPagesView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
 import { ThisWeekView } from "./components/ThisWeekView";
@@ -95,7 +96,11 @@ function syncSectionToUrl(section: AdminSectionId, clearSectionParams: boolean) 
     if (clearSectionParams && section !== "audit_logs") {
       ACTIVITY_URL_KEYS.forEach((key) => url.searchParams.delete(key));
     }
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    // A section the person picks is a new history entry, so Back returns to the screen (and the
+    // filters) they left. Re-picking the screen they're on adds nothing.
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next !== current) window.history.pushState(null, "", next);
   } catch {
     // Ignore history errors in restricted test environments
   }
@@ -268,19 +273,9 @@ export function AdminShell({
       ) : activeSection === "roles" && me.permitted_sections.includes("roles") ? (
         <RolesView api={api} activeOwnerCount={me.active_owner_count} />
       ) : activeSection === "homepage" && me.permitted_sections.includes("homepage") ? (
-        <SiteSettingsView
-          key="homepage"
-          api={api}
-          mode="homepage"
-          canEdit={canAny(me, "ambros.homepage", "manage")}
-        />
+        <SiteSettingsView api={api} canEdit={canAny(me, "ambros.homepage", "manage")} />
       ) : activeSection === "site_settings" && me.permitted_sections.includes("site_settings") ? (
-        <SiteSettingsView
-          key="legal"
-          api={api}
-          mode="legal"
-          canEdit={canAny(me, "admin.site_settings", "manage")}
-        />
+        <LegalPagesView api={api} canEdit={canAny(me, "admin.site_settings", "manage")} />
       ) : activeSection === "branches" && me.permitted_sections.includes("branches") ? (
         <BranchesAnnouncementsView api={api} me={me} mode="branches_and_announcements" />
       ) : activeSection === "announcements" && me.permitted_sections.includes("announcements") ? (

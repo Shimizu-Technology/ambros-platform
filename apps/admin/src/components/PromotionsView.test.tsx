@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../test/editorDom";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
@@ -110,13 +111,15 @@ describe("PromotionsView", () => {
     fireEvent.click(within(brands).getByLabelText("Synthetic Light"));
     fireEvent.click(screen.getByRole("button", { name: /compliance template/ }));
 
-    const rules = (screen.getByLabelText("Official rules") as HTMLTextAreaElement).value;
-    expect(rules).toContain("Synthetic Flyaway runs");
-    expect(rules).toContain("with Synthetic Lager, Synthetic Light");
-    expect(rules).not.toContain("{{");
-    expect((screen.getByLabelText(/Free entry by mail/) as HTMLTextAreaElement).value).toContain(
-      "[Mailing address to be confirmed by Ambros before launch]",
-    );
+    // The rules show as formatted text (bold, not asterisks).
+    const rules = await screen.findByRole("textbox", { name: "Official rules" });
+    await waitFor(() => expect(rules.textContent).toContain("Synthetic Flyaway runs"));
+    expect(rules.textContent).toContain("with Synthetic Lager, Synthetic Light");
+    expect(rules.textContent).not.toMatch(/\{\{|\*\*/);
+    expect(rules.querySelector("strong")?.textContent).toBe("NO PURCHASE NECESSARY.");
+    expect(
+      screen.getByRole("textbox", { name: "Free mail-in entry (no purchase needed)" }).textContent,
+    ).toContain("[Mailing address to be confirmed by Ambros before launch]");
 
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(api.createPromotion).toHaveBeenCalledTimes(1));
@@ -129,7 +132,13 @@ describe("PromotionsView", () => {
       og_image_approved: false,
       timezone: "Pacific/Guam",
     });
-    expect(payload.official_rules_markdown).toContain("NO PURCHASE NECESSARY");
+    // Filled in but not retyped: the template's text is saved exactly as filled.
+    expect(payload.official_rules_markdown).toMatch(
+      /^\*\*NO PURCHASE NECESSARY\.\*\* Synthetic Flyaway runs .+ Sponsor: Ambros Inc\., with Synthetic Lager, Synthetic Light\.$/,
+    );
+    expect(payload.sase_amoe_instructions).toContain(
+      "[Mailing address to be confirmed by Ambros before launch]",
+    );
     expect(await screen.findByTestId("promotion-saved")).toBeTruthy();
   });
 

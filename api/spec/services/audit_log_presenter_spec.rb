@@ -15,7 +15,7 @@ RSpec.describe AuditLogPresenter do
       category.sort_order = 10
     end
   end
-  let!(:lager) { Brand.create!(brand_category: beer, slug: "island-lager", name: "Island Lager", territory_slugs: [ "guam-hq" ]) }
+  let!(:lager) { Brand.create!(brand_category: beer, slug: "island-lager", name: "Island Lager") }
   let!(:announcement) do
     Announcement.create!(title: "Holiday hours", body: "Closed on the 25th.", timezone: "Pacific/Saipan",
                          starts_at: Time.current, branch: saipan, active: true)
@@ -200,9 +200,9 @@ RSpec.describe AuditLogPresenter do
   end
 
   describe "coverage" do
-    # The audit counted 60; the call sites hold 59 distinct actions on this branch.
-    it "finds every recorded action (59 today)" do
-      expect(recorded_actions.size).to be >= 59
+    # The audit counted 60; the call sites hold 59, plus 8 from the Rewards shop (#64).
+    it "finds every recorded action (67 today)" do
+      expect(recorded_actions.size).to be >= 67
       expect(recorded_actions).to include("staff.invited", "cms.seed_bundle_loaded", "careers.retention_purge", "homepage.updated")
     end
 
@@ -242,6 +242,37 @@ RSpec.describe AuditLogPresenter do
       closed = record!("inquiry.updated", target_type: "Inquiry", target_id: 999_032,
                                           metadata: { public_reference: "INQ-9", status_from: "assigned", status_to: "closed", updated_fields: [ "status" ] })
       expect(sentence_for(closed)).to eq("Sam Example closed inquiry INQ-9")
+    end
+
+    it "sees a move between two pickup stores that share a name as a role change" do
+      first = PickupStore.create!(slug: "spec-store-north", name: "Synthetic Pickup", village: "Dededo", address: "Synthetic address")
+      second = PickupStore.create!(slug: "spec-store-south", name: "Synthetic Pickup", village: "Agat", address: "Synthetic address")
+      pickup = StaffRoleDefaults.role!("pickup-staff")
+      at = ->(store) { { "role_slug" => pickup.slug, "scope" => "store", "branch_id" => nil, "pickup_store_id" => store.id } }
+      log = record!("staff.updated", target_type: "StaffUser", target_id: person.id,
+                                     metadata: { updated_fields: [ "role_assignments" ], assignments_before: [ at.call(first) ], assignments_after: [ at.call(second) ] })
+      expect(sentence_for(log)).to eq("Sam Example changed Test Person’s roles: added Pickup staff · Synthetic Pickup; removed Pickup staff · Synthetic Pickup")
+    end
+
+    it "words a role rename or description edit as an update, not as no change" do
+      log = record!("staff_role.updated", target_type: "StaffRole", target_id: hr.id,
+                                          metadata: { role_slug: "hr", role_label: "HR", permissions_added: {}, permissions_removed: {}, permissions_changed: {} })
+      expect(sentence_for(log)).to eq("Sam Example updated the role “HR”")
+    end
+
+    it "names the Rewards shop item in a cancelled or expired order while the item exists" do
+      item = shop_item!(slug: "beach-towel")
+      cancelled = record!("reward_redemption.cancelled", target_type: "RewardRedemption", target_id: 999_050,
+                                                         metadata: { refunded_points: 40, reward_item_id: item.id }, by: :member)
+      expired = record!("reward_redemption.expired", target_type: "RewardRedemption", target_id: 999_051,
+                                                     metadata: { refunded_points: 40, reward_item_id: item.id }, by: :system)
+      expect(sentence_for(cancelled)).to eq("A Rewards member cancelled a Rewards order for “Beach Towel” (40 points refunded)")
+      expect(sentence_for(expired)).to eq("Automatic: closed a Rewards pickup for “Beach Towel” nobody collected (40 points refunded)")
+    end
+
+    it "labels the Rewards shop item and pickup store fields in plain words" do
+      labels = %w[on_ladder is_new image_framed also_in_categories pickup_weekdays].map { |field| AuditLogVocabulary.field_label(field) }
+      expect(labels).to eq([ "points ladder", "\"New\" badge", "photo frame", "extra shop categories", "pickup days" ])
     end
 
     it "marks a deactivated actor as no longer active" do

@@ -13,6 +13,8 @@ require "tzinfo"
 #   * only an explicitly approved hero (og_image_approved) becomes the social card. Every other
 #     promotion shares the default "21+ · Enjoy responsibly" card.
 class Promotion < ApplicationRecord
+  include RichTextFields
+
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
   DEFAULT_TIMEZONE = "Pacific/Guam".freeze
   TITLE_MAX = 120
@@ -50,6 +52,7 @@ class Promotion < ApplicationRecord
   validates :starts_at, :ends_at, presence: true
   validates :official_rules_markdown, presence: true
   validates :sase_amoe_instructions, presence: true
+  rich_text_fields :official_rules_markdown, :sase_amoe_instructions
   validates :og_image_approved, :is_raffle_demo, :active, :is_sample, inclusion: { in: [ true, false ] }
 
   validate :validate_timezone

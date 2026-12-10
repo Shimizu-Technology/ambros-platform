@@ -79,8 +79,11 @@ export function writeFilters(href: string, filters: ActivityFilters): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
+/** "Pick dates" with no dates picked yet narrows nothing, so it isn't a filter. */
 export function hasActiveFilters(filters: ActivityFilters): boolean {
-  return Boolean(filters.who || filters.area || filters.when);
+  const when =
+    filters.when === "custom" ? Boolean(filters.from || filters.to) : Boolean(filters.when);
+  return Boolean(filters.who || filters.area || when);
 }
 
 /** The server query for these filters; "Last 7 days" counts today, in Guam. */
@@ -167,7 +170,14 @@ export function groupByDay(entries: AuditLogEntry[], now: Date = new Date()): Ac
       days.push(day);
     }
     const last = day.rows[day.rows.length - 1];
-    if (last && entry.automatic && last.entry.automatic && last.entry.action === entry.action) {
+    // Fold only exact repeats: the headline must stay true for every folded entry.
+    if (
+      last &&
+      entry.automatic &&
+      last.entry.automatic &&
+      last.entry.action === entry.action &&
+      last.entry.summary === entry.summary
+    ) {
       last.repeats.push(entry);
     } else {
       day.rows.push({ entry, repeats: [] });

@@ -106,7 +106,7 @@ describe("AuditLogsView", () => {
     const details = container.querySelector("details")!;
     expect(details.open).toBe(false);
     fireEvent.click(within(details).getByText("Technical details"));
-    details.open = true;
+    expect(details.open).toBe(true);
     expect(visibleText(container)).toMatch(/staff\.invited/);
     expect(within(details).getByText("StaffUser 12")).toBeTruthy();
     expect(within(details).getByText("req-123")).toBeTruthy();
@@ -209,20 +209,75 @@ describe("AuditLogsView", () => {
   });
 
   it("pages older and newer through the URL", async () => {
+    const pageOne = page([entry(1)], { page: 1, total_pages: 3, total_count: 60 });
+    const pageTwo = page([entry(2, { summary: "Ana Example added the brand Island Lager" })], {
+      page: 2,
+      total_pages: 3,
+      total_count: 60,
+    });
+    const { api, listAuditLogs } = mockApi(pageOne);
+    listAuditLogs.mockImplementation(async (query: { page?: number }) =>
+      query.page === 2 ? pageTwo : pageOne,
+    );
+    render(<AuditLogsView api={api} />);
+    await screen.findByText("Page 1 of 3");
+    expect((screen.getByRole("button", { name: "Newer" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Older" }));
+    expect(await screen.findByText("Page 2 of 3")).toBeTruthy();
+    expect(screen.getByText("Ana Example added the brand Island Lager")).toBeTruthy();
+    expect(window.location.search).toContain("page=2");
+
+    fireEvent.click(screen.getByRole("button", { name: "Newer" }));
+    expect(await screen.findByText("Page 1 of 3")).toBeTruthy();
+    expect(listAuditLogs).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }));
+    expect(window.location.search).not.toContain("page=");
+  });
+
+  it("clears the last filter's rows and pager when the new filter fails to load", async () => {
     const { api, listAuditLogs } = mockApi(page([entry(1)], { total_pages: 3, total_count: 60 }));
     render(<AuditLogsView api={api} />);
     await screen.findByText("Page 1 of 3");
-    fireEvent.click(screen.getByRole("button", { name: "Older" }));
-    await waitFor(() =>
-      expect(listAuditLogs).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })),
+
+    listAuditLogs.mockRejectedValueOnce(
+      new AdminApiError({ status: 500, error: "server_error", code: "http_500", message: "x" }),
     );
-    expect(window.location.search).toContain("page=2");
+    fireEvent.change(screen.getByLabelText("Who"), { target: { value: "4" } });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByText(/Sam Example invited/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Older" })).toBeNull();
+    // The Who picker keeps everyone, and the chosen person still reads by name.
+    const who = screen.getByLabelText("Who") as HTMLSelectElement;
+    expect(Array.from(who.options).map((o) => o.text)).toEqual([
+      "Everyone",
+      "Automatic",
+      "Rewards members",
+      "Sam Example",
+      "Ana Example",
+    ]);
+    expect(who.selectedOptions[0]!.text).toBe("Ana Example");
+    expect(screen.queryByText("Loading…")).toBeNull();
   });
 
   it("says plainly when nothing matches, and when the log didn't load", async () => {
     const { api, listAuditLogs } = mockApi(page([]));
     render(<AuditLogsView api={api} />);
     expect(await screen.findByText(/Nothing has been changed yet/)).toBeTruthy();
+
+    // Showing automatic entries is not a filter: an empty log still says nothing has changed.
+    fireEvent.click(screen.getByRole("switch", { name: "Show automatic entries" }));
+    await waitFor(() =>
+      expect(listAuditLogs).toHaveBeenLastCalledWith(
+        expect.objectContaining({ includeAutomatic: true }),
+      ),
+    );
+    expect(await screen.findByText(/Nothing has been changed yet/)).toBeTruthy();
+    expect(screen.queryByText(/Nothing matches these filters/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Area"), { target: { value: "rewards" } });
+    expect(await screen.findByText(/Nothing matches these filters/)).toBeTruthy();
 
     listAuditLogs.mockRejectedValueOnce(
       new AdminApiError({
@@ -235,6 +290,51 @@ describe("AuditLogsView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).not.toMatch(/500|status/);
+  });
+
+  it("marks Technical details as something to open, with a turning chevron", async () => {
+    const { api } = mockApi();
+    const { container } = render(<AuditLogsView api={api} />);
+    await screen.findByText(/Sam Example invited/);
+    const summary = container.querySelector("summary")!;
+    const chevron = within(summary).getByTestId("details-chevron");
+    expect(chevron.getAttribute("aria-hidden")).toBe("true");
+    expect(chevron.getAttribute("class")).toMatch(/group-open:rotate-90/);
+    expect(chevron.getAttribute("class")).toMatch(/motion-reduce:transition-none/);
+    expect(summary.closest("details")!.className).toMatch(/(^|\s)group(\s|$)/);
+  });
+
+  it("adds no history entry and refetches nothing when the same choice is picked again", async () => {
+    setUrl("?section=audit_logs&who=4");
+    const { api, listAuditLogs } = mockApi();
+    render(<AuditLogsView api={api} />);
+    await screen.findByText(/Sam Example invited/);
+    const pushState = vi.spyOn(window.history, "pushState");
+    const calls = listAuditLogs.mock.calls.length;
+
+    fireEvent.change(screen.getByLabelText("Who"), { target: { value: "4" } });
+    expect(pushState).not.toHaveBeenCalled();
+    expect(listAuditLogs.mock.calls.length).toBe(calls);
+
+    fireEvent.change(screen.getByLabelText("Who"), { target: { value: "3" } });
+    expect(pushState).toHaveBeenCalledTimes(1);
+  });
+
+  it("names a person no longer listed plainly, even after a failed load", async () => {
+    setUrl("?section=audit_logs&who=99");
+    const { api, listAuditLogs } = mockApi();
+    render(<AuditLogsView api={api} />);
+    await screen.findByText(/Sam Example invited/);
+    const who = screen.getByLabelText("Who") as HTMLSelectElement;
+    expect(who.selectedOptions[0]!.text).toBe("A person no longer listed");
+
+    listAuditLogs.mockRejectedValueOnce(
+      new AdminApiError({ status: 500, error: "server_error", code: "http_500", message: "x" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(who.selectedOptions[0]!.text).toBe("A person no longer listed");
+    expect(screen.queryByText("Loading…")).toBeNull();
   });
 
   it("keeps every control at 44px or more", async () => {

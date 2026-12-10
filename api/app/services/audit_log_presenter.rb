@@ -1,4 +1,4 @@
-# Words each stored audit entry as one plain sentence for the Activity log ("Leon Shimizu invited
+# Words each stored audit entry as one plain sentence for the Activity log ("Sam Example invited
 # Test Person (Island manager · Saipan Branch)").
 #
 # The log stores no names or other personal details on purpose (AuditLog::PROHIBITED_METADATA_KEYS).
@@ -127,8 +127,10 @@ class AuditLogPresenter
     "reward_item.created" => ->(e) { "added #{e.the("Rewards shop item", "title")}" },
     "reward_item.updated" => ->(e) { "edited #{e.the("Rewards shop item", "title")}#{e.fields_parenthetical}" },
     "reward_item.deleted" => ->(e) { "removed #{e.the("Rewards shop item", "title", deleted: true)}" },
-    "reward_redemption.cancelled" => ->(e) { "cancelled a Rewards order#{e.parenthetical(e.refund_words)}" },
-    "reward_redemption.expired" => ->(e) { "closed a Rewards pickup nobody collected#{e.parenthetical(e.refund_words)}" },
+    "reward_redemption.cancelled" => ->(e) { "cancelled a Rewards order#{e.reward_item_words}#{e.parenthetical(e.refund_words)}" },
+    "reward_redemption.expired" => lambda { |e|
+      "closed a Rewards pickup#{e.reward_item_words} nobody collected#{e.parenthetical(e.refund_words)}"
+    },
 
     # HR & careers
     "careers.job_posting.created" => lambda { |e|
@@ -399,10 +401,15 @@ class AuditLogPresenter
     def staff_updated
       clauses = []
       if meta.key?("assignments_after")
-        before = Array(meta["assignments_before"]).filter_map { |a| assignment_label(a) }
-        after = Array(meta["assignments_after"]).filter_map { |a| assignment_label(a) }
-        added = after - before
-        removed = before - after
+        # Compare by what the assignment is (role, island, store), then word it: two stores can share
+        # a name, and a move between them is still a change.
+        identity = ->(a) { a.is_a?(Hash) ? a.values_at("role_slug", "branch_id", "pickup_store_id") : a }
+        before = Array(meta["assignments_before"]).select { |a| a.is_a?(Hash) }
+        after = Array(meta["assignments_after"]).select { |a| a.is_a?(Hash) }
+        before_ids = before.map(&identity)
+        after_ids = after.map(&identity)
+        added = after.reject { |a| before_ids.include?(identity.call(a)) }.filter_map { |a| assignment_label(a) }
+        removed = before.reject { |a| after_ids.include?(identity.call(a)) }.filter_map { |a| assignment_label(a) }
         changes = []
         changes << "added #{added.join(", ")}" if added.any?
         changes << "removed #{removed.join(", ")}" if removed.any?
@@ -415,7 +422,8 @@ class AuditLogPresenter
     def role_updated
       clauses = permission_clauses
       text = if clauses.empty?
-        "saved #{quote(role_name)} with no changes"
+        # A rename or a new description changes no permissions.
+        "updated the role #{quote(role_name)}"
       else
         shown = clauses.first(CLAUSE_LIMIT)
         rest = clauses.size - shown.size
@@ -519,6 +527,12 @@ class AuditLogPresenter
     def batch_reference
       ref = meta["public_reference"].presence || target_record&.public_reference
       ref ? "batch #{ref}" : nil
+    end
+
+    # " for “Beach Towel”" while the shop item exists; nothing once it's gone.
+    def reward_item_words
+      title = record("RewardItem", meta["reward_item_id"])&.title.to_s.strip.presence
+      title ? " for #{quote(title)}" : ""
     end
 
     def refund_words

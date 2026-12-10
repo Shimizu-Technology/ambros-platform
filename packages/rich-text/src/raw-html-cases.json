@@ -1,0 +1,33 @@
+{
+  "_comment": "One list of cases for both raw-HTML rules: packages/rich-text/src/rawHtml.ts (Vitest) and api/app/models/concerns/rich_text_fields.rb (RSpec). Both must give the same answer for every case.",
+  "rejected": [
+    "a <b>bold</b>",
+    "<img src=\"x\">",
+    "<br/>",
+    "<!-- hidden -->",
+    "<script>alert(1)</script>",
+    "<svg/onload=alert(1)>",
+    "<img/src=x onerror=alert(1)>",
+    "<input/onfocus=alert(1)/autofocus>",
+    "<a/href=\"javascript:alert(1)\">x",
+    "<!DOCTYPE html>",
+    "<?xml version=\"1.0\"?>",
+    "<img alt=\"<\" src=x onerror=alert(1)>",
+    "<svg title=\"<\" onload=alert(1)>",
+    "<iframe src=\"javascript:alert(1)\" title=\"<\">",
+    "<img/alt=\"<\"/onerror=alert(1)>",
+    "<IMG\tSRC=x\nONERROR=alert(1)>",
+    "<div\fclass=x>"
+  ],
+  "accepted": [
+    "<https://ambros.com>",
+    "<https://ambros.com/a/b>",
+    "<hr@example.com>",
+    "1 < 2 and 3 > 2",
+    "a < b > c",
+    "ages 1 < 2",
+    "# Terms\n\n**bold** and [a link](https://ambros.com)",
+    "Ages 1 &lt; 2 & Co.",
+    "<img onerror=alert(1)>"
+  ]
+}

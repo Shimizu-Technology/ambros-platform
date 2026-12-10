@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { RichText } from "@ambros/rich-text";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, Briefcase, Building2, Download, MapPin, ShieldCheck } from "lucide-react";
 import {
@@ -422,9 +423,12 @@ export function CareersPage({
             />
             <span>Applicant privacy &amp; data protection</span>
           </h2>
-          <p className="m-0 text-[15px] leading-[1.6] text-ink-2">
-            {siteSettings.applicant_privacy_notice}
-          </p>
+          <RichText
+            markdown={siteSettings.applicant_privacy_notice}
+            preset="body"
+            className="rich-text text-[15px] leading-[1.6] text-ink-2"
+            data-testid="careers-applicant-notice"
+          />
           <p className="m-0 text-[14px]">
             <Link
               to="/privacy"
