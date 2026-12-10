@@ -5,6 +5,7 @@ import type {
   AdminBrand,
   AdminBrandCategory,
   AdminContactDesk,
+  AdminCuratedEvent,
   AdminEventCandidate,
   AdminPromotion,
   AdminRewardItem,
@@ -381,6 +382,29 @@ const REWARD_ITEM: AdminRewardItem = {
 };
 
 /** Read endpoints for every screen beyond Staff, Roles, Legal pages, Leadership and Activity log. */
+// An upcoming event on both sites, so its row links to its Ambros event page.
+const EVENT: AdminCuratedEvent = {
+  id: 1,
+  slug: "synthetic-harvest-festival",
+  title: "Synthetic harvest festival at the village park",
+  site_scope: "both",
+  timezone: "Pacific/Guam",
+  starts_at: "2099-06-01T08:00:00Z",
+  ends_at: null,
+  venue: "Synthetic Village Park",
+  summary: "Synthetic summary.",
+  rules_pdf_url: null,
+  partner_link_url: null,
+  source_kind: "curated",
+  age_gate_21: false,
+  branch_id: null,
+  media_id: null,
+  is_sample: true,
+  active: true,
+  created_at: T,
+  updated_at: T,
+};
+
 export function screenReaders(): Partial<AdminApiClient> {
   const brandCategories: AdminBrandCategory[] = [
     {
@@ -394,6 +418,19 @@ export function screenReaders(): Partial<AdminApiClient> {
     },
   ];
   return {
+    // The Overview's numbers (GET /admin/overview), as the Owner sees them.
+    getOverview: async () => ({
+      counts: {
+        new_inquiries: 1,
+        new_applications: 1,
+        pickups_today: 2,
+        photos_to_clear: 3,
+        announcements_ending_soon: 1,
+        low_stock_items: 4,
+      },
+      ending_soon_days: 7,
+      low_stock_at: 5,
+    }),
     listMediaAssets: async () => ({ media_assets: MEDIA }),
     getHomepage: async () => ({ homepage: HOMEPAGE }),
     listBranches: async () => ({
@@ -449,7 +486,7 @@ export function screenReaders(): Partial<AdminApiClient> {
         },
       ],
     }),
-    listCuratedEvents: async () => ({ curated_events: [], branches: BRANCH_REFS }),
+    listCuratedEvents: async () => ({ curated_events: [EVENT], branches: BRANCH_REFS }),
     listEventCandidates: async () => ({
       event_candidates: [CANDIDATE],
       counts: { candidate: 1 },

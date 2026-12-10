@@ -15,6 +15,7 @@ import {
   friendlyApiError,
   useUnsavedChangesWarning,
 } from "../ui";
+import { WEBSITE_UPDATE_NOTE } from "../lib/siteLinks";
 import { ScreenHeader } from "./ScreenHeader";
 
 /**
@@ -110,7 +111,7 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
       const record = (await api.updateSiteSettings(payload)).site_settings;
       setSaved(record);
       setDraft(draftFrom(record));
-      setToast("Legal pages saved.");
+      setToast(`Legal pages saved. ${WEBSITE_UPDATE_NOTE}`);
     } catch (err) {
       setError(friendlyApiError(err, "That didn't save. Try again."));
     } finally {

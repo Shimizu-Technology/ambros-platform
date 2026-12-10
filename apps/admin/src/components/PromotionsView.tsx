@@ -11,6 +11,8 @@ import type {
   AdminPromotionInput,
   AdminPromotionsResponse,
 } from "../types/admin";
+import { OpenOnSite } from "./OpenOnSite";
+import { recordPages } from "../lib/siteLinks";
 import { ScreenHeader } from "./ScreenHeader";
 import { OptionList } from "../ui/OptionList";
 
@@ -577,6 +579,7 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                   >
                     {promotion.status}
                   </span>
+                  <OpenOnSite page={recordPages.promotion(promotion)} name={promotion.title} />
                   {writable ? (
                     confirmDeleteId === promotion.id ? (
                       <>

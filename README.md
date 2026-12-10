@@ -22,6 +22,15 @@ Unified full-stack platform powering the **Ambros Inc.** Oceania corporate web e
 
 All preview sites enforce `SITE_INDEXABLE=false`, `X-Robots-Tag: noindex, nofollow, noarchive`, `<meta name="robots" content="noindex,nofollow">`, `Disallow: /` in `robots.txt`, and `Permissions-Policy: camera=()`.
 
+### Staff admin website links
+
+The admin's "See it on the website" links read two build settings. When one is unset (or isn't an `http(s)` address) that site's links are hidden, never shown broken.
+
+| Variable                | Local (`apps/admin/.env.local`) | Preview (`apps/admin/netlify.toml`)      |
+| ----------------------- | ------------------------------- | ---------------------------------------- |
+| `VITE_AMBROS_SITE_URL`  | `http://localhost:5173`         | `https://ambros.shimizu-technology.com`  |
+| `VITE_CURRENT_SITE_URL` | `http://localhost:5175`         | `https://current.shimizu-technology.com` |
+
 ## Public Repository Policy
 
 This repository is public. Never commit credentials, secrets, third-party supplier brand imagery, personal contact details, applicant data, or QA screenshots. All media assets live in object storage and all committed fixtures use synthetic data.

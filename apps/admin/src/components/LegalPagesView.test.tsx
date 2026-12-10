@@ -70,7 +70,11 @@ describe("LegalPagesView", () => {
     expect(payload.terms_markdown).toBe(SETTINGS.terms_markdown);
     expect(payload.privacy_markdown).toBe(SETTINGS.privacy_markdown);
     expect(payload.responsible_drinking_notice).toBe("21+ · Updated");
-    expect(await screen.findByText("Legal pages saved.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /^Legal pages saved\. Your changes show on the website within about 2 minutes/,
+      ),
+    ).toBeTruthy();
   });
 
   it("asks before asking visitors to confirm their age again, then bumps the version only", async () => {
