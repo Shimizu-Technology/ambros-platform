@@ -14,6 +14,10 @@ export function safeHref(raw: string | null | undefined): string | null {
   if (typeof raw !== "string") return null;
   const href = raw.trim();
   if (!href) return null;
+  // Browsers silently drop tabs and newlines inside a URL ("ht\ttps://evil.com" opens
+  // https://evil.com), so a stored link with any control character is refused outright.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(href)) return null;
   const compact = href.replace(IGNORED_IN_SCHEME, "");
 
   // Links inside the site. "//host" would leave the site with the page's scheme, so refuse it;
@@ -26,6 +30,9 @@ export function safeHref(raw: string | null | undefined): string | null {
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(compact)?.[1]?.toLowerCase();
   if (!scheme || !ALLOWED_SCHEMES.has(scheme)) return null;
   if (scheme === "https") {
+    // Only the full form: "https:evil.com" would also reach evil.com, but isExternalHref (and so
+    // the new-tab rel="noopener") reads the plain "https://" prefix.
+    if (!/^https:\/\//i.test(href)) return null;
     try {
       const url = new URL(href);
       if (!url.hostname) return null;

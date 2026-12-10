@@ -53,6 +53,28 @@ RSpec.describe "Admin legal pages rich text", type: :request do
     end
   end
 
+  it "refuses the HTML5 slash forms, doctypes and processing instructions (no whitespace needed)" do
+    [
+      "<svg/onload=alert(1)>",
+      "<img/src=x onerror=alert(1)>",
+      "<input/onfocus=alert(1)/autofocus>",
+      "<a/href=\"javascript:alert(1)\">x",
+      "<!DOCTYPE html>",
+      "<?xml version=\"1.0\"?>"
+    ].each do |value|
+      patch "/api/v1/admin/site_settings", params: { terms_markdown: "Text #{value} more" }, as: :json, headers: headers
+      expect(response).to have_http_status(:unprocessable_content), value
+    end
+  end
+
+  it "still accepts autolinks with paths, email autolinks and comparisons" do
+    markdown = "See <https://ambros.com/a/b> or <hr@example.com>. 1 < 2 and 3 > 2."
+    patch "/api/v1/admin/site_settings", params: { terms_markdown: markdown }, as: :json, headers: headers
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.dig("site_settings", "terms_markdown")).to eq(markdown)
+  end
+
   it "accepts the toolbar's formatting, autolinks and escaped angle brackets" do
     markdown = "# Terms\n\n## Section\n\n**Bold** and *italic* with [a link](https://ambros.com) " \
                "and <https://ambros.com/careers>.\n\n- one\n- two\n\n1. first\n\nAges 1 &lt; 2 & Co."

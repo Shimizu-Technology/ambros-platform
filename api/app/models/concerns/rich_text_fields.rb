@@ -8,7 +8,9 @@
 module RichTextFields
   extend ActiveSupport::Concern
 
-  RAW_HTML = %r{</?[a-z][a-z0-9-]*(\s[^<>]*)?/?>|<!--}i
+  # A tag name followed by whitespace, "/" (HTML5 allows <svg/onload=...>) or ">", or any "<!"
+  # (comments, doctype) or "<?" (processing instructions).
+  RAW_HTML = %r{</?[a-z][a-z0-9-]*(?:[\s/][^<>]*)?>|<!|<\?}i
   MESSAGE = "has formatting pasted as code (text between < and >). " \
             "Use the formatting buttons instead.".freeze
 

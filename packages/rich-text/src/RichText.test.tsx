@@ -141,6 +141,31 @@ describe("RichText", () => {
     expect(root.textContent).toMatch(/^a\s+b[\s\S]*c\s*$/);
   });
 
+  it("renders none of the HTML5 slash or declaration forms", () => {
+    const root = html(
+      <RichText
+        markdown={
+          '<svg/onload=alert(1)> <img/src=x onerror=alert(1)> <a/href="javascript:alert(1)">x</a>\n\n<!DOCTYPE html>\n\n<?xml version="1.0"?>'
+        }
+      />,
+    );
+    const rendered = root.firstElementChild!;
+    expect(rendered.querySelector("svg, img, a, input, [onload], [onerror]")).toBeNull();
+    // At most they show as escaped words; no element or attribute is ever created from them.
+    expect(Array.from(rendered.querySelectorAll("*")).map((el) => el.tagName)).toEqual(
+      Array.from(rendered.querySelectorAll("*")).map(() => "P"),
+    );
+  });
+
+  it("never renders a tab-split or short-form https link (it would lose noopener)", () => {
+    const root = html(
+      <RichText markdown={"[a](<ht\ttps://evil.com>) [b](https:evil.com) [c](https://ok.com)"} />,
+    );
+    const links = Array.from(root.querySelectorAll("a"));
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["https://ok.com"]);
+    expect(links[0]!.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
   it("renders nothing for an empty or missing value", () => {
     expect(html(<RichText markdown={null} />).textContent).toBe("");
   });
@@ -164,6 +189,11 @@ describe("safeHref", () => {
       "http://x.com",
       "ambros.com",
       "",
+      "ht\ttps://evil.com",
+      "https://evil\n.com",
+      "/careers\u0000",
+      "https:evil.com",
+      "https:/evil.com",
     ]) {
       expect(safeHref(bad)).toBeNull();
     }
@@ -203,5 +233,22 @@ describe("containsRawHtml", () => {
     expect(containsRawHtml("<hr@example.com>")).toBe(false);
     expect(containsRawHtml("ages 1 < 2 and 3 > 2")).toBe(false);
     expect(containsRawHtml("# Terms\n\n**bold**")).toBe(false);
+  });
+
+  it.each([
+    "<svg/onload=alert(1)>",
+    "<img/src=x onerror=alert(1)>",
+    "<input/onfocus=alert(1)/autofocus>",
+    '<a/href="javascript:alert(1)">x',
+    "<!DOCTYPE html>",
+    '<?xml version="1.0"?>',
+  ])("spots the HTML5 slash and declaration form %j", (value) => {
+    expect(containsRawHtml(`Text ${value} more`)).toBe(true);
+  });
+
+  it("still accepts autolinks with paths and comparisons", () => {
+    expect(containsRawHtml("<https://ambros.com/a/b>")).toBe(false);
+    expect(containsRawHtml("<hr@example.com>")).toBe(false);
+    expect(containsRawHtml("1 < 2 and 3 > 2")).toBe(false);
   });
 });
