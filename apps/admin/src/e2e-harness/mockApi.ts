@@ -1,9 +1,13 @@
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { guamDayKey } from "../lib/activityLog";
 import type {
   AccessSummary,
   AdminLeadershipProfile,
   AdminMeResponse,
   AdminStaffRole,
+  AuditLogEntry,
+  AuditLogQuery,
+  AuditLogsResponse,
   PermissionCatalog,
   PermissionKey,
   PermissionLevel,
@@ -76,7 +80,7 @@ const CATALOG: PermissionCatalog = {
       ["inquiries", "inquiries", "Customer inquiries", "branch", BOTH, false],
       ["pickup.fulfill", "pickup", "Look up and fulfill pickups", "store", ["manage"], false],
       ["admin.site_settings", "admin", "Legal copy and compliance settings", "global", BOTH, true],
-      ["admin.audit_logs", "admin", "Audit log", "global", ["view"], true],
+      ["admin.audit_logs", "admin", "Activity log", "global", ["view"], true],
     ] as const
   ).map(([key, area, label, scope, levels, sensitive]) => ({
     key,
@@ -243,7 +247,141 @@ declare global {
   }
 }
 
-/** In-memory admin API: just enough for the shell, Staff, Roles and Leadership screens. */
+const HOUR = 3_600_000;
+
+function activity(
+  id: number,
+  hoursAgo: number,
+  action: string,
+  summary: string,
+  area: AuditLogEntry["area"],
+  by: "owner" | "marketer" | "system",
+  metadata: Record<string, unknown> = {},
+): AuditLogEntry {
+  const staffId = by === "owner" ? 1 : by === "marketer" ? 2 : null;
+  return {
+    id,
+    actor_staff_user_id: staffId,
+    actor_role: staffId ? "owner" : "system",
+    action,
+    target_type: action.startsWith("brand") ? "Brand" : "StaffUser",
+    target_id: String(100 + id),
+    metadata_json: metadata,
+    request_id: staffId ? `req-${id}-7f3a9c2e4b1d8f6a` : null,
+    created_at: new Date(Date.now() - hoursAgo * HOUR).toISOString(),
+    summary,
+    actor: staffId
+      ? {
+          kind: "staff",
+          name: staffId === 1 ? "Synthetic Owner" : "Synthetic Marketer With A Long Name",
+          staff_user_id: staffId,
+        }
+      : { kind: "system", name: "Automatic" },
+    area,
+    automatic: !staffId,
+    known_action: true,
+  };
+}
+
+const STAFF_AREA = { key: "staff", label: "Staff & roles" } as const;
+const SITE_AREA = { key: "ambros", label: "Ambros site" } as const;
+const SYSTEM_AREA = { key: "system", label: "System" } as const;
+
+// Synthetic entries with realistic lengths, newest first: today, yesterday and last week.
+const ACTIVITY: AuditLogEntry[] = [
+  activity(
+    1,
+    0.2,
+    "staff.invited",
+    "Synthetic Owner invited Synthetic Invitee (Inquiries desk · American Samoa Branch, Island manager · Saipan Branch)",
+    STAFF_AREA,
+    "owner",
+    { assignments: [{ role_slug: "inquiries-desk", branch_id: 4 }] },
+  ),
+  activity(
+    2,
+    0.5,
+    "preview.pii_purged",
+    "Automatic: removed old test data from the preview site (4 applications, 9 inquiries)",
+    SYSTEM_AREA,
+    "system",
+  ),
+  activity(
+    3,
+    0.6,
+    "preview.pii_purged",
+    "Automatic: removed old test data from the preview site (1 application)",
+    SYSTEM_AREA,
+    "system",
+  ),
+  activity(
+    4,
+    1,
+    "brand.updated",
+    "Synthetic Marketer With A Long Name edited the brand Island Lager Extra Long Seasonal Name (summary, main photo, tasting notes and 2 more)",
+    SITE_AREA,
+    "marketer",
+    { slug: "island-lager-extra-long-seasonal-name", updated_fields: ["summary"] },
+  ),
+  activity(
+    5,
+    26,
+    "staff_role.updated",
+    "Synthetic Owner changed what “Weekend events and promotions helpers” can do: can now edit Promotions and drops; can no longer see Rewards QR batches (affects 3 people)",
+    STAFF_AREA,
+    "owner",
+  ),
+  activity(
+    6,
+    27,
+    "cms.seed_bundle_loaded",
+    "Automatic: loaded starter content into the site",
+    SYSTEM_AREA,
+    "system",
+  ),
+  activity(
+    7,
+    24 * 6,
+    "brand.deleted",
+    "Synthetic Owner deleted the brand Island Lager 01",
+    SITE_AREA,
+    "owner",
+    { slug: "island-lager-01" },
+  ),
+];
+
+function listActivity(query: AuditLogQuery = {}): AuditLogsResponse {
+  const rows = ACTIVITY.filter((entry) => {
+    if (query.actor === "system" && !entry.automatic) return false;
+    if (query.actor === "member" && entry.actor.kind !== "member") return false;
+    if (
+      query.actor &&
+      /^\d+$/.test(query.actor) &&
+      String(entry.actor_staff_user_id) !== query.actor
+    )
+      return false;
+    if (query.area && entry.area.key !== query.area) return false;
+    if (query.includeAutomatic === false && query.actor !== "system" && entry.automatic)
+      return false;
+    const day = guamDayKey(entry.created_at);
+    if (query.from && day < query.from) return false;
+    if (query.to && day > query.to) return false;
+    return true;
+  });
+  return {
+    audit_logs: rows,
+    pagination: { page: 1, per_page: 25, total_count: rows.length, total_pages: 1 },
+    filters: {
+      people: [
+        { id: 2, name: "Synthetic Marketer With A Long Name" },
+        { id: 1, name: "Synthetic Owner" },
+      ],
+      areas: [],
+    },
+  };
+}
+
+/** In-memory admin API: just enough for the shell, Staff, Roles, Leadership and Activity log screens. */
 export function createHarnessApi(): AdminApiClient {
   let leaders = [...LEADERS];
   const hooks: HarnessHooks = {
@@ -259,7 +397,7 @@ export function createHarnessApi(): AdminApiClient {
     mfa_required: false,
     mfa_verified: true,
     is_owner: true,
-    permitted_sections: ["dashboard", "staff", "roles", "leadership"],
+    permitted_sections: ["dashboard", "staff", "roles", "leadership", "audit_logs"],
     active_owner_count: 1,
   };
   const staffList = (): StaffUsersListResponse => ({
@@ -273,7 +411,7 @@ export function createHarnessApi(): AdminApiClient {
       updated_by: null,
       sensitive_permissions: [
         { key: "careers.applications", label: "Applicants", noun: "applicants and résumés" },
-        { key: "admin.audit_logs", label: "Audit log", noun: "the audit log" },
+        { key: "admin.audit_logs", label: "Activity log", noun: "the activity log" },
       ],
     },
     branches: BRANCHES,
@@ -304,6 +442,7 @@ export function createHarnessApi(): AdminApiClient {
       leaders = ids.map((id) => leaders.find((l) => l.id === id)!);
       return { leadership_profiles: [...leaders] };
     },
+    listAuditLogs: async (query) => listActivity(query),
     subscribeMfaRequired: () => () => {},
     listStaffUsers: async () => staffList(),
     listStaffRoles: async () => ({

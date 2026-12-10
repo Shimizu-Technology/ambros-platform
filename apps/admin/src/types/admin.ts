@@ -209,6 +209,10 @@ export interface StaffRolePreview {
   dropped_by_scope: PermissionKey[];
 }
 
+export type AuditAreaKey =
+  "staff" | "ambros" | "current" | "careers" | "inquiries" | "rewards" | "system";
+
+/** One Activity log entry: the stored fields plus the API's plain sentence (read time only). */
 export interface AuditLogEntry {
   id: number;
   actor_staff_user_id: number | null;
@@ -219,6 +223,13 @@ export interface AuditLogEntry {
   metadata_json: Record<string, unknown>;
   request_id: string | null;
   created_at: string;
+  /** "Sam Example added the brand Island Lager". */
+  summary: string;
+  actor: { kind: "staff" | "system" | "member" | "unknown"; name: string; staff_user_id?: number };
+  area: { key: AuditAreaKey; label: string };
+  /** Done by the system on a schedule or during setup, not by a person. */
+  automatic: boolean;
+  known_action: boolean;
 }
 
 export interface AuditLogsResponse {
@@ -229,6 +240,22 @@ export interface AuditLogsResponse {
     total_count: number;
     total_pages: number;
   };
+  filters: {
+    people: { id: number; name: string }[];
+    areas: { key: AuditAreaKey; label: string }[];
+  };
+}
+
+/** Server-side filters for the Activity log. Dates are Guam calendar days (YYYY-MM-DD). */
+export interface AuditLogQuery {
+  page?: number;
+  perPage?: number;
+  /** A staff user id, "system" (Automatic) or "member" (a Rewards member). */
+  actor?: string;
+  area?: AuditAreaKey;
+  from?: string;
+  to?: string;
+  includeAutomatic?: boolean;
 }
 
 export interface RoleAssignmentInput {

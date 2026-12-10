@@ -40,7 +40,6 @@ export default tseslint.config(
     files: ["apps/admin/src/components/**/*.tsx"],
     ignores: [
       "apps/admin/src/components/AdminLayout.tsx",
-      "apps/admin/src/components/AuditLogsView.tsx",
       "apps/admin/src/components/AuthStateScreen.tsx",
       "apps/admin/src/components/BranchesAnnouncementsView.tsx",
       "apps/admin/src/components/BrandsView.tsx",

@@ -31,8 +31,8 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
     summary: "Manage the Current Guam age-gate copy version and legal notices.",
   },
   audit_logs: {
-    title: "Audit Logs",
-    summary: "Review append-only security and compliance activity.",
+    title: "Activity log",
+    summary: "See who changed what, and when.",
   },
   branches: {
     title: "Island Companies",
@@ -160,7 +160,7 @@ export function SectionOverviewView({ me, section, onNavigate }: SectionOverview
               onClick={() => onNavigate("audit_logs")}
               className="min-h-10 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-900 hover:bg-neutral-50"
             >
-              View Audit Logs
+              View the activity log
             </button>
           </div>
         )}

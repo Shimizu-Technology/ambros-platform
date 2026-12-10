@@ -219,6 +219,11 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
         metadata_json: { roles: ["branch_manager"], branch_ids: [2] },
         request_id: "req-abc-123",
         created_at: "2026-12-08T01:00:00Z",
+        summary: "Synthetic Owner invited Synthetic Ops Clerk (Island manager · Saipan Branch)",
+        actor: { kind: "staff", name: "Synthetic Owner", staff_user_id: 1 },
+        area: { key: "staff", label: "Staff & roles" },
+        automatic: false,
+        known_action: true,
       },
     ],
     pagination: {
@@ -227,6 +232,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       total_count: 1,
       total_pages: 1,
     },
+    filters: { people: [{ id: 1, name: "Synthetic Owner" }], areas: [] },
   };
 
   const defaultSiteSettings: AdminSiteSettings = {
@@ -1155,7 +1161,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.getByRole("button", { name: /Sign Out/i })).toBeTruthy();
   });
 
-  it("renders the Owner shell with the Staff and Person screens, invites with a role, and opens Audit Logs", async () => {
+  it("renders the Owner shell with the Staff and Person screens, invites with a role, and opens the Activity log", async () => {
     const api = createMockApi();
     render(
       <AdminShell
@@ -1224,10 +1230,13 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       });
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Audit Logs" }));
+    fireEvent.click(screen.getByRole("button", { name: "Activity log" }));
     await waitFor(() => {
-      expect(screen.getByText("staff.invited")).toBeTruthy();
-      expect(screen.getByText("StaffUser#2")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Synthetic Owner invited Synthetic Ops Clerk (Island manager · Saipan Branch)",
+        ),
+      ).toBeTruthy();
     });
   });
 
@@ -1294,7 +1303,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.queryByRole("button", { name: "Homepage" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Site Settings" })).toBeNull();
     expect(screen.queryByRole("button", { name: "History Timeline" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Audit Logs" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Activity log" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Community & Events" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Applications" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Require two-step sign-in" })).toBeNull();
