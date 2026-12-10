@@ -8,7 +8,7 @@ import type {
   AdminRewardQrBatchesResponse,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
-import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 interface RewardQrBatchesViewProps {
   api: AdminApiClient;
@@ -176,11 +176,11 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
               className={INPUT}
             >
               <option value="">Choose a brand…</option>
-              {(data?.eligible_brands ?? []).map((brand) => (
-                <option key={brand.id} value={brand.id}>
-                  {optionLabel(brand.name)}
-                </option>
-              ))}
+              <OptionList
+                items={data?.eligible_brands ?? []}
+                getId={(brand) => brand.id}
+                getText={(brand) => brand.name}
+              />
             </select>
           </label>
           <label className="space-y-1.5 text-sm">

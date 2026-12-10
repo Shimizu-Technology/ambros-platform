@@ -28,7 +28,7 @@ import {
 } from "../ui";
 import { ScreenHeader } from "./ScreenHeader";
 import { cx } from "../ui/cx";
-import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 interface AuditLogsViewProps {
   api: AdminApiClient;
@@ -143,11 +143,7 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
               <option value="">Everyone</option>
               <option value="system">Automatic</option>
               <option value="member">Rewards members</option>
-              {people.map((p) => (
-                <option key={p.id} value={String(p.id)}>
-                  {optionLabel(p.name)}
-                </option>
-              ))}
+              <OptionList items={people} getId={(p) => p.id} getText={(p) => p.name} />
               {!whoKnown && (
                 <option value={filters.who}>
                   {loading ? "Loading…" : "A person no longer listed"}

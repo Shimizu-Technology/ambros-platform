@@ -32,6 +32,7 @@ import {
 } from "../ui";
 import { ScreenHeader } from "./ScreenHeader";
 import { AccessSummaryList, OwnerCountWarning } from "./StaffAccessParts";
+import { OptionList } from "../ui/OptionList";
 
 interface RolesViewProps {
   api: AdminApiClient;
@@ -584,11 +585,11 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
                     value={previewTargetId ?? ""}
                     onChange={(e) => setPreviewTargetId(Number(e.target.value))}
                   >
-                    {(previewScope === "branch" ? branches : stores).map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.name}
-                      </option>
-                    ))}
+                    <OptionList
+                      items={previewScope === "branch" ? branches : stores}
+                      getId={(option) => option.id}
+                      getText={(option) => option.name}
+                    />
                   </Select>
                 </Field>
               )}

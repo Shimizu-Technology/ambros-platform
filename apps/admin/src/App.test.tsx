@@ -2630,4 +2630,27 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     expect(scrollLockCount()).toBe(0);
     elsewhere.remove();
   });
+
+  it("signing out from the phone menu unpins the page without scrolling back or refocusing Menu", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    Object.defineProperty(window, "scrollY", { value: 480, configurable: true });
+    const onSignOut = vi.fn();
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={onSignOut} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const menu = screen.getByRole("button", { name: "Menu" });
+    fireEvent.click(menu);
+    const drawer = await screen.findByRole("dialog", { name: "Menu" });
+    expect(document.body.style.position).toBe("fixed");
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true }); // pinned
+
+    fireEvent.click(within(drawer).getByRole("button", { name: "Sign out" }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
+    expect(document.body.style.position).toBe("");
+    expect(scrollTo).not.toHaveBeenCalledWith(0, 480);
+    expect(document.activeElement).not.toBe(menu);
+    Reflect.deleteProperty(window, "scrollY");
+    scrollTo.mockRestore();
+  });
 });

@@ -12,6 +12,7 @@ import type {
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
 import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 interface LeadershipViewProps {
   api: AdminApiClient;
@@ -258,11 +259,11 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
                 {photoMissingFromList.open_page_safe ? "" : ", hidden: no longer open-safe"})
               </option>
             ) : null}
-            {media.map((asset) => (
-              <option key={asset.id} value={String(asset.id)}>
-                {optionLabel(asset.alt_text)}
-              </option>
-            ))}
+            <OptionList
+              items={media}
+              getId={(asset) => asset.id}
+              getText={(asset) => asset.alt_text}
+            />
           </select>
         </label>
         {mediaError ? (

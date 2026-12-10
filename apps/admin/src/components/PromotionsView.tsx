@@ -12,7 +12,7 @@ import type {
   AdminPromotionsResponse,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
-import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 interface PromotionsViewProps {
   api: AdminApiClient;
@@ -420,12 +420,13 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                 className={INPUT}
               >
                 <option value="">No photo</option>
-                {(data.hero_media_options ?? []).map((media) => (
-                  <option key={media.id} value={media.id}>
-                    {optionLabel(media.alt_text, 40)}
-                    {media.needs_supplier_clearance ? " (supplier clearance pending)" : ""}
-                  </option>
-                ))}
+                <OptionList
+                  items={data.hero_media_options ?? []}
+                  getId={(media) => media.id}
+                  getText={(media) =>
+                    `${media.alt_text}${media.needs_supplier_clearance ? " (supplier clearance pending)" : ""}`
+                  }
+                />
               </select>
             </label>
             <div className="space-y-2 text-sm">

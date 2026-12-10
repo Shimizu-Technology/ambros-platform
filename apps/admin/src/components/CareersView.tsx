@@ -36,7 +36,7 @@ import type {
   PermissionKey,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
-import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 type CareersTabId = "postings" | "applications" | "templates";
 
@@ -1062,11 +1062,11 @@ export function CareersView({
                     className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
                   >
                     <option value="">None (custom questions only)</option>
-                    {templateRefs.map((tpl) => (
-                      <option key={tpl.id} value={tpl.id}>
-                        {optionLabel(tpl.name)}
-                      </option>
-                    ))}
+                    <OptionList
+                      items={templateRefs}
+                      getId={(tpl) => tpl.id}
+                      getText={(tpl) => tpl.name}
+                    />
                   </select>
                 </div>
                 <div className="space-y-1">
@@ -1355,11 +1355,11 @@ export function CareersView({
                               className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
                             >
                               <option value="">None</option>
-                              {templateRefs.map((tpl) => (
-                                <option key={tpl.id} value={tpl.id}>
-                                  {optionLabel(tpl.name)}
-                                </option>
-                              ))}
+                              <OptionList
+                                items={templateRefs}
+                                getId={(tpl) => tpl.id}
+                                getText={(tpl) => tpl.name}
+                              />
                             </select>
                           </div>
                         </div>

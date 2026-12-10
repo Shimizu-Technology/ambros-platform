@@ -114,16 +114,36 @@ export function Dialog({
 
   // iOS keyboard: it covers the bottom of the screen without resizing the layout, so a bottom
   // sheet's lower fields sat under it. The overlay follows the visible area (visualViewport) and
-  // the panel, anchored to its bottom, stays above the keyboard.
+  // the panel, anchored to its bottom, stays above the keyboard. Only that: while the page is
+  // pinch-zoomed the overlay goes back to filling the screen, as before.
   const overlayRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     if (!open) return undefined;
     const viewport = typeof window !== "undefined" ? window.visualViewport : null;
     const overlay = overlayRef.current;
     if (!viewport || !overlay) return undefined;
+    let lastHeight = viewport.height;
     const fit = () => {
+      if (Math.abs(viewport.scale - 1) > 0.01) {
+        overlay.style.top = "";
+        overlay.style.height = "";
+        return;
+      }
+      const shrank = viewport.height < lastHeight;
+      lastHeight = viewport.height;
       overlay.style.top = `${viewport.offsetTop}px`;
       overlay.style.height = `${viewport.height}px`;
+      // iOS focuses the field first and opens the keyboard after, so the field is scrolled into
+      // view again once the sheet has shrunk.
+      const field = document.activeElement;
+      if (
+        shrank &&
+        field instanceof HTMLElement &&
+        panelRef.current?.contains(field) &&
+        field.matches("input, select, textarea, [contenteditable='true']")
+      ) {
+        window.requestAnimationFrame(() => field.scrollIntoView?.({ block: "nearest" }));
+      }
     };
     fit();
     viewport.addEventListener("resize", fit);

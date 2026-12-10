@@ -25,6 +25,7 @@ import type {
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
 import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 interface HistoryMilestonesViewProps {
   api: AdminApiClient;
@@ -252,11 +253,11 @@ function MilestoneEditorForm({
                   {optionLabel(fallbackAsset.alt_text, 40)} ({fallbackAsset.usage_scope})
                 </option>
               )}
-              {mediaAssets.map((asset) => (
-                <option key={asset.id} value={String(asset.id)}>
-                  {optionLabel(asset.alt_text, 40)} ({asset.usage_scope})
-                </option>
-              ))}
+              <OptionList
+                items={mediaAssets}
+                getId={(asset) => asset.id}
+                getText={(asset) => `${asset.alt_text} (${asset.usage_scope})`}
+              />
             </select>
           </label>
 
@@ -327,11 +328,11 @@ function MilestoneEditorForm({
                   {attachedPhoto.open_page_safe ? "" : ", hidden: no longer open-safe"})
                 </option>
               ) : null}
-              {photoAssets.map((asset) => (
-                <option key={asset.id} value={String(asset.id)}>
-                  {optionLabel(asset.alt_text)}
-                </option>
-              ))}
+              <OptionList
+                items={photoAssets}
+                getId={(asset) => asset.id}
+                getText={(asset) => asset.alt_text}
+              />
             </select>
           </label>
           {photoLoadError ? (

@@ -13,9 +13,14 @@ afterEach(() => {
 });
 
 function fakeViewport(height: number) {
-  const target = new EventTarget() as EventTarget & { height: number; offsetTop: number };
+  const target = new EventTarget() as EventTarget & {
+    height: number;
+    offsetTop: number;
+    scale: number;
+  };
   target.height = height;
   target.offsetTop = 0;
+  target.scale = 1;
   Object.defineProperty(window, "visualViewport", { value: target, configurable: true });
   return target;
 }
@@ -52,14 +57,21 @@ describe("Dialog on a phone", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("follows the visible area when the keyboard opens, and scrolls the focused field into view", async () => {
+  it("caps the sheet at the visible height", () => {
+    render(
+      <Dialog open onClose={() => {}} title="Synthetic dialog">
+        <p>Body</p>
+      </Dialog>,
+    );
+    expect(screen.getByRole("dialog").className).toContain("max-h-[min(92dvh,100%)]");
+  });
+
+  it("keeps the sheet above the keyboard: focus comes first on iOS, then the viewport shrinks", () => {
     const viewport = fakeViewport(800);
-    const raf = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((cb: FrameRequestCallback) => {
-        cb(0);
-        return 0;
-      });
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb: FrameRequestCallback) => {
+      cb(0);
+      return 0;
+    });
     const scrollIntoView = vi.fn();
     HTMLElement.prototype.scrollIntoView = scrollIntoView;
     render(
@@ -73,15 +85,67 @@ describe("Dialog on a phone", () => {
     const overlay = screen.getByTestId("dialog-overlay");
     expect(overlay.style.height).toBe("800px");
 
-    // The keyboard takes the bottom 340px.
+    // The real order: the field takes focus, then the keyboard opens.
+    const field = screen.getByLabelText("Last field");
+    field.focus();
+    // Focus alone scrolls the field into the sheet (enough where the keyboard doesn't overlay).
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    scrollIntoView.mockClear();
     act(() => {
       viewport.height = 460;
       viewport.dispatchEvent(new Event("resize"));
     });
     expect(overlay.style.height).toBe("460px");
-
-    fireEvent.focus(screen.getByLabelText("Last field"));
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
-    raf.mockRestore();
+    expect(scrollIntoView.mock.contexts[0]).toBe(field);
+
+    // Panning the visible area moves the overlay with it.
+    act(() => {
+      viewport.offsetTop = 120;
+      viewport.dispatchEvent(new Event("scroll"));
+    });
+    expect(overlay.style.top).toBe("120px");
+
+    // The keyboard closing (growing) doesn't scroll anything.
+    scrollIntoView.mockClear();
+    act(() => {
+      viewport.height = 800;
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("leaves the overlay full screen while the page is pinch-zoomed", () => {
+    const viewport = fakeViewport(800);
+    render(
+      <Dialog open onClose={() => {}} title="Synthetic dialog">
+        <p>Body</p>
+      </Dialog>,
+    );
+    const overlay = screen.getByTestId("dialog-overlay");
+    act(() => {
+      viewport.scale = 2;
+      viewport.height = 400;
+      viewport.offsetTop = 300;
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    expect(overlay.style.height).toBe("");
+    expect(overlay.style.top).toBe("");
+  });
+
+  it("stops following the viewport once it closes", () => {
+    const viewport = fakeViewport(800);
+    const remove = vi.spyOn(viewport, "removeEventListener");
+    const { unmount } = render(
+      <Dialog open onClose={() => {}} title="Synthetic dialog">
+        <p>Body</p>
+      </Dialog>,
+    );
+    const overlay = screen.getByTestId("dialog-overlay");
+    unmount();
+    expect(remove.mock.calls.map(([type]) => type).sort()).toEqual(["resize", "scroll"]);
+    viewport.height = 300;
+    viewport.dispatchEvent(new Event("resize"));
+    expect(overlay.style.height).toBe("800px");
   });
 });

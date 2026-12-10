@@ -211,8 +211,8 @@ test.describe("phone width (390px)", () => {
     const long = texts.filter((t) => t.startsWith("Group of about fourteen"));
     expect(long.length).toBeGreaterThan(0);
     for (const text of long) {
-      expect(text.length).toBeLessThanOrEqual(61);
-      expect(text.endsWith("…")).toBe(true);
+      expect(Array.from(text).length).toBeLessThanOrEqual(60);
+      expect(text).toContain("… ");
     }
   });
 
@@ -308,6 +308,54 @@ test.describe("phone width (390px)", () => {
     await expect(page.locator("body")).not.toHaveCSS("position", "fixed");
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     await expect(page.getByRole("button", { name: "Menu" })).not.toBeFocused();
+  });
+
+  test("a dialog keeps the focused field visible when the keyboard shrinks the screen", async ({
+    page,
+  }) => {
+    // iOS's keyboard shrinks only the visible area (visualViewport), not the page. Browsers here
+    // can't do that, so the page gets a stand-in visualViewport the test can shrink.
+    await page.addInitScript(() => {
+      const fake = new EventTarget() as EventTarget & Record<string, number>;
+      Object.assign(fake, {
+        height: window.innerHeight,
+        width: 390,
+        offsetTop: 0,
+        offsetLeft: 0,
+        scale: 1,
+      });
+      Object.defineProperty(window, "visualViewport", { value: fake, configurable: true });
+      (window as unknown as { __keyboard: (h: number) => void }).__keyboard = (height) => {
+        fake.height = height;
+        fake.dispatchEvent(new Event("resize"));
+      };
+    });
+    await page.setViewportSize({ width: 390, height: 760 });
+    await open(page, "staff");
+    await page.getByRole("button", { name: "Invite staff" }).click();
+    const dialog = page.getByRole("dialog", { name: "Invite a staff member" });
+    await expect(dialog).toBeVisible();
+
+    // iOS order: the field takes focus first, then the keyboard opens.
+    const field = dialog.locator("input, select, textarea").last();
+    await field.focus();
+    await page.evaluate(() =>
+      (window as unknown as { __keyboard: (h: number) => void }).__keyboard(330),
+    );
+
+    const overlay = page.getByTestId("dialog-overlay");
+    await expect.poll(() => overlay.evaluate((el) => el.getBoundingClientRect().height)).toBe(330);
+    await expect(field).toBeFocused();
+    // The field sits inside the visible part of the dialog's scrolling body, above the keyboard.
+    await expect
+      .poll(() =>
+        field.evaluate((el) => {
+          const body = el.closest(".overflow-y-auto")!.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          return box.top >= body.top - 1 && box.bottom <= body.bottom + 1 && box.bottom <= 330;
+        }),
+      )
+      .toBe(true);
   });
 
   test("respects reduced motion in the menu", async ({ page }) => {

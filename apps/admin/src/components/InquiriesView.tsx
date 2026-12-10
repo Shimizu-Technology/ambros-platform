@@ -26,7 +26,7 @@ import type {
   AdminMeResponse,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
-import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 interface InquiriesViewProps {
   api: AdminApiClient;
@@ -754,18 +754,18 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                                 className="block w-full min-h-10 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900"
                               >
                                 <option value="">Unassigned</option>
-                                {assignableStaff
-                                  .filter(
-                                    (staff) =>
-                                      staff.can_manage_all_branches !== false ||
-                                      !Array.isArray(staff.branch_ids) ||
-                                      staff.branch_ids.includes(inquiry.branch_id),
-                                  )
-                                  .map((staff) => (
-                                    <option key={staff.id} value={staff.id}>
-                                      {optionLabel(staff.full_name)}
-                                    </option>
-                                  ))}
+                                {
+                                  <OptionList
+                                    items={assignableStaff.filter(
+                                      (staff) =>
+                                        staff.can_manage_all_branches !== false ||
+                                        !Array.isArray(staff.branch_ids) ||
+                                        staff.branch_ids.includes(inquiry.branch_id),
+                                    )}
+                                    getId={(staff) => staff.id}
+                                    getText={(staff) => staff.full_name}
+                                  />
+                                }
                               </select>
                             </div>
                           </div>

@@ -27,7 +27,7 @@ import type {
   BranchRef,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
-import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 interface BrandsViewProps {
   api: AdminApiClient;
@@ -414,11 +414,11 @@ function BrandEditorForm({
                 className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
               >
                 <option value="">No logo attached</option>
-                {eligibleMediaAssets.map((asset) => (
-                  <option key={asset.id} value={String(asset.id)}>
-                    {optionLabel(asset.alt_text, 45)} ({asset.usage_scope})
-                  </option>
-                ))}
+                <OptionList
+                  items={eligibleMediaAssets}
+                  getId={(asset) => asset.id}
+                  getText={(asset) => `${asset.alt_text} (${asset.usage_scope})`}
+                />
               </select>
             </label>
             {form.logo_media_asset_id && (
@@ -445,11 +445,11 @@ function BrandEditorForm({
                 className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
               >
                 <option value="">No hero image attached</option>
-                {eligibleMediaAssets.map((asset) => (
-                  <option key={asset.id} value={String(asset.id)}>
-                    {optionLabel(asset.alt_text, 45)} ({asset.usage_scope})
-                  </option>
-                ))}
+                <OptionList
+                  items={eligibleMediaAssets}
+                  getId={(asset) => asset.id}
+                  getText={(asset) => `${asset.alt_text} (${asset.usage_scope})`}
+                />
               </select>
             </label>
             {form.hero_media_asset_id && (

@@ -13,6 +13,7 @@ import type {
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
 import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 /**
  * Current Guam Rewards shop (p2.06). Items and pickup stores need `current.rewards_catalog`;
@@ -424,11 +425,11 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
                       {optionLabel(editingBrand.name, 40)} (no longer eligible)
                     </option>
                   ) : null}
-                  {(data?.eligible_brands ?? []).map((brand) => (
-                    <option key={brand.id} value={brand.id}>
-                      {optionLabel(brand.name)}
-                    </option>
-                  ))}
+                  <OptionList
+                    items={data?.eligible_brands ?? []}
+                    getId={(brand) => brand.id}
+                    getText={(brand) => brand.name}
+                  />
                 </select>
               </label>
               <label className="space-y-1.5 text-sm">

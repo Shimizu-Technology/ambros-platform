@@ -3,6 +3,7 @@ import { useState } from "react";
 import { IconButton, ReorderableList } from "../ui";
 import type { AdminMediaAsset, AdminMosaicMediaRef } from "../types/admin";
 import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 export interface MosaicTileDraft {
   media_asset_id: number;
@@ -180,11 +181,11 @@ export function HeroMosaicEditor({
               {currentPhotoLabel(targetMedia?.id === targetMediaId ? targetMedia : null)}
             </option>
           ) : null}
-          {eligibleMedia.map((media) => (
-            <option key={media.id} value={media.id}>
-              {optionLabel(media.alt_text || media.object_key)}
-            </option>
-          ))}
+          <OptionList
+            items={eligibleMedia}
+            getId={(media) => media.id}
+            getText={(media) => media.alt_text || media.object_key}
+          />
         </select>
       </div>
 
@@ -238,11 +239,11 @@ export function HeroMosaicEditor({
                       {currentPhotoLabel(slot.saved?.id === slot.value ? slot.saved : null)}
                     </option>
                   ) : null}
-                  {eligibleMedia.map((media) => (
-                    <option key={media.id} value={media.id}>
-                      {optionLabel(media.alt_text || media.object_key)}
-                    </option>
-                  ))}
+                  <OptionList
+                    items={eligibleMedia}
+                    getId={(media) => media.id}
+                    getText={(media) => media.alt_text || media.object_key}
+                  />
                 </select>
               </div>
             );
@@ -373,11 +374,11 @@ export function HeroMosaicEditor({
               <option value="">
                 {addable.length === 0 ? "No more open-safe photos" : "Choose a photo"}
               </option>
-              {addable.map((media) => (
-                <option key={media.id} value={media.id}>
-                  {optionLabel(media.alt_text || media.object_key)}
-                </option>
-              ))}
+              <OptionList
+                items={addable}
+                getId={(media) => media.id}
+                getText={(media) => media.alt_text || media.object_key}
+              />
             </select>
           </div>
           <button
