@@ -42,6 +42,8 @@ export function SegmentedControl<T extends string>({
   const autoId = useId();
   const groupId = name ?? autoId;
   const visible = options.filter((option) => !option.hidden);
+  // Re-measure when any label changes, not only when the count does.
+  const labelsKey = visible.map((option) => option.label).join("\u0000");
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef(new Map<T, HTMLButtonElement>());
@@ -72,7 +74,7 @@ export function SegmentedControl<T extends string>({
     const observer = new ResizeObserver(() => measure());
     observer.observe(parent);
     return () => observer.disconnect();
-  }, [measure, visible.length]);
+  }, [measure, labelsKey]);
 
   const enabled = visible.filter((option) => !option.disabled && !disabled);
   const reasons = visible.filter((option) => option.disabled && option.disabledReason);
@@ -85,7 +87,9 @@ export function SegmentedControl<T extends string>({
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (enabled.length === 0) return;
-    const index = enabled.findIndex((option) => option.value === value);
+    const found = enabled.findIndex((option) => option.value === value);
+    // The selected value may be disabled or hidden: step from the first usable option.
+    const index = found >= 0 ? found : 0;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
       event.preventDefault();
       select(enabled[(index + 1) % enabled.length]);

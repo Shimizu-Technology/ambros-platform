@@ -10,7 +10,6 @@ export const OFFLINE_MESSAGE =
 // message when that reads as plain words, otherwise to a sentence by status.
 const BY_CODE: Record<string, string> = {
   invite_email_invalid: INVALID_EMAIL_MESSAGE,
-  duplicate_record: "Someone with that email is already on the staff list.",
   staff_not_found: "We couldn't find that person. Refresh the page and try again.",
   missing_staff_token: "Your sign-in has ended. Sign in again to continue.",
 };
