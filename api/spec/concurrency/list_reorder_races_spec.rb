@@ -16,9 +16,13 @@ RSpec.describe "List reorder races" do
     @profiles = []
     @desks = []
     @branches = []
+    # Leadership is one global list, so the race reorders rows other specs or seeds left behind;
+    # their positions are put back afterwards.
+    @seed_positions = LeadershipProfile.pluck(:id, :position).to_h
   end
 
   after do
+    @seed_positions.each { |id, position| LeadershipProfile.where(id: id).update_all(position: position) }
     ContactDesk.where(id: @desks.map(&:id)).delete_all
     Branch.where(id: @branches.map(&:id)).delete_all
     LeadershipProfile.where(id: @profiles.map(&:id)).delete_all
@@ -49,7 +53,7 @@ RSpec.describe "List reorder races" do
   end
 
   def lock_key(list, scope_id = 0)
-    (ListReorder::LIST_KEYS.fetch(list) * 1_000_000) + scope_id
+    ListReorder.lock_keys(list, scope_id)
   end
 
   # Two-key advisory locks show classid = key1, objid = key2 in pg_locks.
@@ -57,7 +61,7 @@ RSpec.describe "List reorder races" do
     ActiveRecord::Base.connection.select_value(<<~SQL).to_i
       SELECT count(*) FROM pg_locks
       WHERE locktype = 'advisory' AND NOT granted
-        AND classid = #{ListReorder::LOCK_NAMESPACE} AND objid = #{key} AND objsubid = 2
+        AND classid = #{key[0]} AND objid = #{key[1]} AND objsubid = 2
     SQL
   end
 
@@ -69,7 +73,7 @@ RSpec.describe "List reorder races" do
 
   def race_in_order(key, *requests)
     gate = ActiveRecord::Base.connection
-    gate.execute("SELECT pg_advisory_lock(#{ListReorder::LOCK_NAMESPACE}, #{key})")
+    gate.execute("SELECT pg_advisory_lock(#{key[0]}, #{key[1]})")
     threads = []
     failure = nil
     begin
@@ -84,7 +88,7 @@ RSpec.describe "List reorder races" do
     rescue StandardError => e
       failure = e
     ensure
-      gate.execute("SELECT pg_advisory_unlock(#{ListReorder::LOCK_NAMESPACE}, #{key})")
+      gate.execute("SELECT pg_advisory_unlock(#{key[0]}, #{key[1]})")
       threads.each do |thread|
         next if thread.join(30)
 
@@ -113,11 +117,13 @@ RSpec.describe "List reorder races" do
     tab_one.unshift(c.id)
     tab_two = seen - [ b.id ]
     tab_two.push(b.id)
+    first_editor = editor!
+    second_editor = editor!
 
     (first_status, _), (second_status, second_body) = race_in_order(
       lock_key(:leadership_profiles),
-      -> { reorder_request(editor!, "/api/v1/admin/leadership_profiles/reorder", ids: tab_one, expected_ids: seen) },
-      -> { reorder_request(editor!, "/api/v1/admin/leadership_profiles/reorder", ids: tab_two, expected_ids: seen) }
+      -> { reorder_request(first_editor, "/api/v1/admin/leadership_profiles/reorder", ids: tab_one, expected_ids: seen) },
+      -> { reorder_request(second_editor, "/api/v1/admin/leadership_profiles/reorder", ids: tab_two, expected_ids: seen) }
     )
 
     expect(first_status).to eq(200)
@@ -136,11 +142,13 @@ RSpec.describe "List reorder races" do
     end
     seen = desks.map(&:id)
     path = "/api/v1/admin/contact_desks/reorder"
+    first_editor = editor!
+    second_editor = editor!
 
     (first_status, _), (second_status, second_body) = race_in_order(
       lock_key(:contact_desks, guam.id),
-      -> { reorder_request(editor!, path, branch_id: guam.id, ids: seen.reverse, expected_ids: seen) },
-      -> { reorder_request(editor!, path, branch_id: guam.id, ids: seen.rotate, expected_ids: seen) }
+      -> { reorder_request(first_editor, path, branch_id: guam.id, ids: seen.reverse, expected_ids: seen) },
+      -> { reorder_request(second_editor, path, branch_id: guam.id, ids: seen.rotate, expected_ids: seen) }
     )
 
     expect(first_status).to eq(200)

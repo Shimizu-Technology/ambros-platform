@@ -33,7 +33,7 @@ module Api
           return render_branch_forbidden unless current_ability.manage_contact_desk_branch?(desk.branch_id)
 
           ActiveRecord::Base.transaction do
-            desk.position = next_desk_position(desk.branch_id) if desk.branch_id
+            desk.position = next_desk_position(desk.branch_id) if Branch.exists?(id: desk.branch_id)
             desk.save!
             record_audit!("contact_desk.created", desk)
           end
@@ -62,7 +62,9 @@ module Api
               raise ActiveRecord::Rollback
             end
 
-            @desk.position = next_desk_position(@desk.branch_id) if @desk.will_save_change_to_branch_id? && @desk.branch_id
+            if @desk.will_save_change_to_branch_id? && Branch.exists?(id: @desk.branch_id)
+              @desk.position = next_desk_position(@desk.branch_id)
+            end
             changed_fields = @desk.changed.sort
             @desk.save!
             record_audit!("contact_desk.updated", @desk, updated_fields: changed_fields)

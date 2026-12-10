@@ -7,8 +7,9 @@
 # New items append to the end of their list (`next_position`, under the same lock), so staff never
 # type a number to place something.
 class ListReorder
-  # Two-key advisory locks: (LOCK_NAMESPACE, list key * 1_000_000 + scope id). Contact desks are
-  # ordered per island, so their scope is the branch id; the other lists have one scope (0).
+  # Two-key advisory locks: (LOCK_NAMESPACE + list key, scope id). Contact desks are ordered per
+  # island, so their scope is the branch id; the other lists have one scope (0). Both keys are
+  # PostgreSQL int4s, so a scope id outside that range is refused before it reaches SQL.
   LOCK_NAMESPACE = 1_746_118
   LIST_KEYS = {
     leadership_profiles: 1,
@@ -18,6 +19,7 @@ class ListReorder
   }.freeze
   STEP = 10
   MAX_ITEMS = 500
+  INT4_MAX = 2_147_483_647
 
   class Invalid < StandardError; end
   class ListChanged < StandardError; end
@@ -44,9 +46,16 @@ class ListReorder
       ids
     end
 
+    def lock_keys(list, scope_id = 0)
+      scope = Integer(scope_id)
+      raise ArgumentError, "scope id out of range: #{scope}" unless scope.between?(0, INT4_MAX)
+
+      [ LOCK_NAMESPACE + LIST_KEYS.fetch(list), scope ]
+    end
+
     def lock!(list, scope_id = 0)
-      key = (LIST_KEYS.fetch(list) * 1_000_000) + Integer(scope_id)
-      ActiveRecord::Base.connection.execute("SELECT pg_advisory_xact_lock(#{LOCK_NAMESPACE}, #{key})")
+      key1, key2 = lock_keys(list, scope_id)
+      ActiveRecord::Base.connection.execute("SELECT pg_advisory_xact_lock(#{key1}, #{key2})")
     end
 
     # The position for an item added to the end of `relation`. Call inside a transaction.

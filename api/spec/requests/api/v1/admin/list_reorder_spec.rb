@@ -131,6 +131,15 @@ RSpec.describe "Admin list reordering", type: :request do
       expect(ana.reload.position).to eq(10)
       expect(LeadershipProfile.ordered.pluck(:slug)).to eq(%w[ana ben cy new-leader])
     end
+
+    it "keeps appending past 100,000, so a long-lived list never refuses a new leader" do
+      cy.update_columns(position: 100_000)
+      post "/api/v1/admin/leadership_profiles",
+           params: { leadership_profile: { slug: "late-leader", name: "Synthetic Late", title: "Title" } },
+           headers: editor_headers, as: :json
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body.dig("leadership_profile", "position")).to eq(100_010)
+    end
   end
 
   describe "PATCH /api/v1/admin/contact_desks/reorder (per island)" do
@@ -183,6 +192,23 @@ RSpec.describe "Admin list reordering", type: :request do
     it "answers 404 for an unknown island" do
       reorder(path, branch_id: 0, ids: [ g1.id ], expected_ids: [ g1.id ])
       expect(response).to have_http_status(:not_found)
+      reorder(path, branch_id: 3_000_000_000, ids: [ g1.id ], expected_ids: [ g1.id ])
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "answers 422, never 500, for a desk saved on an island id that doesn't exist (even past int4)" do
+      [ 999_999, 3_000_000_000 ].each do |bad_branch|
+        post "/api/v1/admin/contact_desks",
+             params: { contact_desk: { slug: "nowhere-#{bad_branch}", name: "Nowhere", branch_id: bad_branch,
+                                       email: "nowhere@example.test" } },
+             headers: editor_headers, as: :json
+        expect(response).to have_http_status(:unprocessable_content)
+
+        patch "/api/v1/admin/contact_desks/#{g1.id}", params: { contact_desk: { branch_id: bad_branch } },
+                                                       headers: editor_headers, as: :json
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+      expect(g1.reload.branch_id).to eq(guam.id)
     end
 
     it "adds a new desk, or a desk moved to another island, at the end of that island's list" do

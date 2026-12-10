@@ -32,7 +32,7 @@ class ContactDesk < ApplicationRecord
   validates :whatsapp_e164, format: { with: WHATSAPP_FORMAT, message: "must be E.164, for example +16714771826" },
                             allow_nil: true
   validates :email, format: { with: URI::MailTo::EMAIL_REGEXP }, length: { maximum: 254 }, allow_nil: true
-  validates :position, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 100_000 }
+  validates :position, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 2_147_483_647 }
   validates :uses_main_line, :active, :is_demo_placeholder, inclusion: { in: [ true, false ] }
 
   validate :validate_phone_digits
