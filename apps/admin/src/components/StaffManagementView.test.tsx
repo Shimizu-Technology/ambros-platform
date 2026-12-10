@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { AdminApiClient } from "../lib/api";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type { StaffSecuritySettings, StaffUser, StaffUsersListResponse } from "../types/admin";
 import { StaffManagementView } from "./StaffManagementView";
 import { fixtureAssignment } from "../test/roleFixtures";
+import { undersizedTargets } from "../test/touchTargets";
 
 function person(overrides: Partial<StaffUser>): StaffUser {
   return {
@@ -248,6 +249,151 @@ describe("StaffManagementView", () => {
       render(<StaffManagementView api={api as unknown as AdminApiClient} currentStaffUserId={1} />);
       await screen.findByRole("button", { name: "Open Synthetic HR" });
       expect(screen.queryByRole("switch", { name: "Require two-step sign-in" })).toBeNull();
+    });
+  });
+  describe("dialogs, plain words and touch targets", () => {
+    const d = person({
+      id: 41,
+      full_name: "Person D",
+      clerk_user_id: "user_d",
+      roles: [READ_ONLY],
+    });
+
+    function staffApi(extra: Record<string, unknown> = {}) {
+      return {
+        listStaffUsers: vi.fn().mockResolvedValue({
+          ...listWith([d]),
+          branches: [{ id: 2, slug: "saipan", name: "Saipan Branch" }],
+          staff_security: {
+            require_staff_mfa: false,
+            updated_at: null,
+            updated_by: null,
+            sensitive_permissions: [],
+          },
+        }),
+        createStaffUser: vi.fn(),
+        deactivateStaffUser: vi.fn(),
+        ...extra,
+      } as unknown as AdminApiClient;
+    }
+
+    it("closes the Person dialog with Escape and returns focus to the row that opened it", async () => {
+      render(<StaffManagementView api={staffApi()} currentStaffUserId={1} />);
+      const row = await screen.findByRole("button", { name: "Open Person D" });
+      row.focus();
+      fireEvent.click(row);
+      const dialog = screen.getByRole("dialog", { name: "Person: Person D" });
+      expect(dialog.contains(document.activeElement)).toBe(true);
+
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(row);
+    });
+
+    it("closes only the deactivate confirm on Escape, leaving the Person dialog open", async () => {
+      const api = staffApi();
+      render(<StaffManagementView api={api} currentStaffUserId={1} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Open Person D" }));
+      const deactivate = screen.getByRole("button", { name: "Deactivate" });
+      deactivate.focus();
+      fireEvent.click(deactivate);
+      const confirm = screen.getByRole("alertdialog", { name: "Deactivate Person D?" });
+      expect(confirm.textContent).toContain("loses access right away");
+
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.getByRole("dialog", { name: "Person: Person D" })).toBeTruthy();
+      expect(document.activeElement).toBe(deactivate);
+      expect(api.deactivateStaffUser).not.toHaveBeenCalled();
+    });
+
+    it("closes the Invite dialog with Escape and returns focus to Invite staff", async () => {
+      render(<StaffManagementView api={staffApi()} currentStaffUserId={1} />);
+      await screen.findByRole("button", { name: "Open Person D" });
+      const invite = screen.getByRole("button", { name: "Invite staff" });
+      invite.focus();
+      fireEvent.click(invite);
+      expect(screen.getByRole("dialog", { name: "Invite a staff member" })).toBeTruthy();
+
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(invite);
+    });
+
+    it("asks where they can work in plain words and says why a choice is unavailable", async () => {
+      render(<StaffManagementView api={staffApi()} currentStaffUserId={1} />);
+      await screen.findByRole("button", { name: "Open Person D" });
+      fireEvent.click(screen.getByRole("button", { name: "Invite staff" }));
+      const dialog = screen.getByRole("dialog", { name: "Invite a staff member" });
+      const where = within(dialog).getByRole("radiogroup", { name: "Where can they work?" });
+      expect(
+        within(where)
+          .getAllByRole("radio")
+          .map((radio) => radio.textContent),
+      ).toEqual(["Everywhere", "One island", "One pickup store"]);
+      expect(
+        (within(where).getByRole("radio", { name: "One pickup store" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(true);
+      expect(within(dialog).getByTestId("segment-reasons").textContent).toBe(
+        "One pickup store: No pickup stores set up yet.",
+      );
+
+      fireEvent.click(within(where).getByRole("radio", { name: "One island" }));
+      expect((within(dialog).getByLabelText("Island") as HTMLSelectElement).value).toBe("2");
+    });
+
+    it.each([
+      [
+        "the API's mapped answer",
+        new AdminApiError({
+          status: 422,
+          error: "validation_failed",
+          code: "invite_email_invalid",
+          message: "That email address doesn't look right. Check it for typos.",
+        }),
+      ],
+      [
+        "Clerk's raw 422 is invalid",
+        new AdminApiError({
+          status: 502,
+          error: "upstream_error",
+          code: "clerk_invitation_failed",
+          message: "Clerk invitation API rejected request (HTTP 422: is invalid).",
+        }),
+      ],
+    ])("turns a mistyped invite email (%s) into a plain sentence", async (_label, failure) => {
+      const api = staffApi({ createStaffUser: vi.fn().mockRejectedValue(failure) });
+      render(<StaffManagementView api={api} currentStaffUserId={1} />);
+      await screen.findByRole("button", { name: "Open Person D" });
+      fireEvent.click(screen.getByRole("button", { name: "Invite staff" }));
+      const dialog = screen.getByRole("dialog", { name: "Invite a staff member" });
+      fireEvent.change(within(dialog).getByLabelText("Full name"), {
+        target: { value: "Synthetic Typo" },
+      });
+      fireEvent.change(within(dialog).getByLabelText("Work email"), {
+        target: { value: "typo@exmaple.test" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Send invite" }));
+
+      await waitFor(() => {
+        expect(
+          within(dialog).getByText("That email address doesn't look right. Check it for typos."),
+        ).toBeTruthy();
+      });
+      const email = within(dialog).getByLabelText("Work email");
+      expect(email.getAttribute("aria-invalid")).toBe("true");
+      expect(dialog.textContent).not.toMatch(/Clerk|HTTP|422|502|status/);
+    });
+
+    it("keeps every Staff target at 44px or more, in the list, the security panel and both dialogs", async () => {
+      render(<StaffManagementView api={staffApi()} currentStaffUserId={1} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Open Person D" }));
+      expect(screen.getByRole("switch", { name: "Require two-step sign-in" })).toBeTruthy();
+      expect(undersizedTargets()).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Close person" }));
+      fireEvent.click(screen.getByRole("button", { name: "Invite staff" }));
+      expect(undersizedTargets()).toEqual([]);
     });
   });
 });

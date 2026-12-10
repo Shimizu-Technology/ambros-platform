@@ -1,5 +1,6 @@
-import { AlertTriangle, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { permissionsDroppedByScope } from "../lib/permissions";
+import { Button, Field, IconButton, InlineStatus, SegmentedControl, Select } from "../ui";
 import type {
   AccessSummary,
   AssignmentScopeKind,
@@ -18,18 +19,11 @@ interface ScopeRef {
 export function OwnerCountWarning({ count }: { count: number | undefined }) {
   if (count === undefined || count >= 2) return null;
   return (
-    <div
-      role="note"
-      data-testid="owner-count-warning"
-      className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-    >
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>
-        {count === 1
-          ? "There is only one active Owner. Add a second Owner so nobody gets locked out of staff and roles."
-          : "There is no active Owner right now. Ask a signed-in Owner to restore access."}
-      </span>
-    </div>
+    <InlineStatus tone="warning" data-testid="owner-count-warning">
+      {count === 1
+        ? "There is only one active Owner. Add a second Owner so nobody gets locked out of staff and roles."
+        : "There is no active Owner right now. Ask a signed-in Owner to restore access."}
+    </InlineStatus>
   );
 }
 
@@ -44,14 +38,14 @@ export function AccessSummaryList({ summary }: { summary: AccessSummary | undefi
         ? "Needs two-step sign-in for every session."
         : null;
   return (
-    <ul className="space-y-1.5 text-sm text-neutral-800" data-testid="access-summary">
+    <ul className="space-y-1.5 text-[15px] text-neutral-800" data-testid="access-summary">
       {summary.sentences.map((sentence) => (
         <li key={sentence} className="leading-relaxed">
           {sentence}
         </li>
       ))}
       {mfaNote && (
-        <li className="text-xs font-medium text-neutral-600" data-testid="access-summary-mfa">
+        <li className="text-sm font-medium text-neutral-600" data-testid="access-summary-mfa">
           {mfaNote}
         </li>
       )}
@@ -79,8 +73,8 @@ interface AssignmentsEditorProps {
 }
 
 /**
- * One row per assignment: a role and one scope (everything, one branch or one store). Owner is
- * everything-only. A scope that drops some of the role's permissions shows a warning.
+ * One row per assignment: a role and where they can work (everywhere, one island or one pickup
+ * store). Owner is everywhere-only. A scope that drops some of the role's permissions shows a warning.
  */
 export function AssignmentsEditor({
   idPrefix,
@@ -109,6 +103,30 @@ export function AssignmentsEditor({
     }
   }
 
+  const scopeOptions = (isOwner: boolean) => [
+    { value: "all" as const, label: "Everywhere" },
+    {
+      value: "branch" as const,
+      label: "One island",
+      disabled: isOwner || branches.length === 0,
+      disabledReason: isOwner
+        ? undefined
+        : branches.length === 0
+          ? "No islands set up yet."
+          : undefined,
+    },
+    {
+      value: "store" as const,
+      label: "One pickup store",
+      disabled: isOwner || pickupStores.length === 0,
+      disabledReason: isOwner
+        ? undefined
+        : pickupStores.length === 0
+          ? "No pickup stores set up yet."
+          : undefined,
+    },
+  ];
+
   return (
     <div className="space-y-3">
       {assignments.map((assignment, index) => {
@@ -116,22 +134,16 @@ export function AssignmentsEditor({
         const kind = scopeKindOf(assignment);
         const dropped = role ? permissionsDroppedByScope(role.permissions, catalog, kind) : [];
         const rowId = `${idPrefix}-${index}`;
+        const isOwner = role?.is_owner === true;
         return (
           <div
             key={rowId}
-            className="rounded-lg border border-neutral-200 bg-neutral-50 p-3 space-y-3"
+            className="space-y-4 rounded-xl border border-hairline bg-stone p-4"
             data-testid={`${idPrefix}-row`}
           >
-            <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-              <div className="space-y-1">
-                <label
-                  htmlFor={`${rowId}-role`}
-                  className="block text-xs font-semibold uppercase tracking-wider text-neutral-700"
-                >
-                  Role
-                </label>
-                <select
-                  id={`${rowId}-role`}
+            <div className="flex items-end gap-3">
+              <Field label="Role" id={`${rowId}-role`} className="min-w-0 flex-1">
+                <Select
                   value={assignment.role_id}
                   disabled={disabled}
                   onChange={(e) => {
@@ -147,118 +159,85 @@ export function AssignmentsEditor({
                         : { role_id: Number(e.target.value) },
                     );
                   }}
-                  className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-950 disabled:bg-neutral-100"
                 >
                   {roles.map((option) => (
                     <option key={option.id} value={option.id}>
                       {option.name}
                     </option>
                   ))}
-                </select>
-              </div>
-              <div className="flex items-end">
-                <button
-                  type="button"
-                  disabled={disabled || (!allowEmpty && assignments.length <= 1)}
+                </Select>
+              </Field>
+              {/* Hidden (not greyed out) when it can't be used: everyone keeps at least one role. */}
+              {(allowEmpty || assignments.length > 1) && (
+                <IconButton
+                  variant="secondary"
+                  label={`Remove ${role?.name ?? "role"}`}
+                  icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                  disabled={disabled}
                   onClick={() => onChange(assignments.filter((_, i) => i !== index))}
-                  aria-label={`Remove ${role?.name ?? "role"}`}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 disabled:opacity-40"
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
+                />
+              )}
             </div>
 
-            <fieldset className="space-y-2" disabled={disabled || role?.is_owner}>
-              <legend className="text-xs font-semibold uppercase tracking-wider text-neutral-700">
-                Where
-              </legend>
-              {/* One scrolling row, never wrapping; ≥44px targets. */}
-              <div
-                role="radiogroup"
-                aria-label="Where this role applies"
-                data-scroll-row
-                className="flex flex-nowrap gap-2 overflow-x-auto pb-1"
-              >
-                {(
-                  [
-                    ["all", "Everything"],
-                    ["branch", "One branch"],
-                    ["store", "One store"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={kind === value}
-                    disabled={
-                      (value === "branch" && branches.length === 0) ||
-                      (value === "store" && pickupStores.length === 0)
-                    }
-                    onClick={() => setScope(index, value)}
-                    className={`inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg border px-4 text-sm font-semibold ${
-                      kind === value
-                        ? "border-neutral-950 bg-neutral-950 text-white"
-                        : "border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100"
-                    } disabled:opacity-40`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+            <div className="space-y-2">
+              <p className="text-sm font-semibold text-neutral-800" id={`${rowId}-where`}>
+                Where can they work?
+              </p>
+              <SegmentedControl
+                name={`${rowId}-where`}
+                label="Where can they work?"
+                options={scopeOptions(isOwner)}
+                value={kind}
+                disabled={disabled}
+                onChange={(next) => setScope(index, next)}
+              />
               {kind === "branch" && (
-                <select
-                  aria-label="Branch"
-                  value={assignment.branch_id ?? ""}
-                  onChange={(e) => update(index, { branch_id: Number(e.target.value) })}
-                  className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 text-sm"
-                >
-                  {branches.map((branch) => (
-                    <option key={branch.id} value={branch.id}>
-                      {branch.name}
-                    </option>
-                  ))}
-                </select>
+                <Field label="Island" id={`${rowId}-branch`}>
+                  <Select
+                    value={assignment.branch_id ?? ""}
+                    disabled={disabled}
+                    onChange={(e) => update(index, { branch_id: Number(e.target.value) })}
+                  >
+                    {branches.map((branch) => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
               )}
               {kind === "store" && (
-                <select
-                  aria-label="Pickup store"
-                  value={assignment.pickup_store_id ?? ""}
-                  onChange={(e) => update(index, { pickup_store_id: Number(e.target.value) })}
-                  className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 text-sm"
-                >
-                  {pickupStores.map((store) => (
-                    <option key={store.id} value={store.id}>
-                      {store.name}
-                    </option>
-                  ))}
-                </select>
+                <Field label="Pickup store" id={`${rowId}-store`}>
+                  <Select
+                    value={assignment.pickup_store_id ?? ""}
+                    disabled={disabled}
+                    onChange={(e) => update(index, { pickup_store_id: Number(e.target.value) })}
+                  >
+                    {pickupStores.map((store) => (
+                      <option key={store.id} value={store.id}>
+                        {store.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
               )}
-              {role?.is_owner && (
-                <p className="text-xs text-neutral-600">Owner always covers everything.</p>
+              {isOwner && (
+                <p className="text-sm text-neutral-600">Owner always works everywhere.</p>
               )}
-            </fieldset>
+            </div>
 
             {dropped.length > 0 && (
-              <p
-                role="note"
-                data-testid="scope-drop-warning"
-                className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
-              >
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>
-                  Limited to one {kind === "branch" ? "branch" : "store"}, this role loses:{" "}
-                  {dropped.map((permission) => permission.label).join(", ")}.
-                </span>
-              </p>
+              <InlineStatus tone="warning" data-testid="scope-drop-warning">
+                Limited to one {kind === "branch" ? "island" : "pickup store"}, this role can&apos;t
+                do: {dropped.map((permission) => permission.label).join(", ")}.
+              </InlineStatus>
             )}
           </div>
         );
       })}
 
-      <button
-        type="button"
+      <Button
+        icon={<Plus className="h-4 w-4" aria-hidden="true" />}
         disabled={disabled || !defaultRole}
         onClick={() =>
           defaultRole &&
@@ -267,11 +246,9 @@ export function AssignmentsEditor({
             { role_id: defaultRole.id, branch_id: null, pickup_store_id: null },
           ])
         }
-        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-dashed border-neutral-400 bg-white px-4 text-sm font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-40"
       >
-        <Plus className="h-4 w-4" aria-hidden="true" />
         Add a role
-      </button>
+      </Button>
     </div>
   );
 }

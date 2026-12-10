@@ -1159,7 +1159,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Staff" }));
     await waitFor(() => {
-      expect(screen.getByText("Staff Accounts")).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Staff accounts" })).toBeTruthy();
       expect(screen.getByText("Synthetic Branch Manager")).toBeTruthy();
     });
     // The Owner-only "Require two-step sign-in" switch sits on the Staff screen, off by default.
@@ -1182,7 +1182,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(within(person).getByTestId("scope-drop-warning").textContent).toContain(
       "Current Guam events, Media library",
     );
-    fireEvent.click(within(person).getByRole("radio", { name: "Everything" }));
+    fireEvent.click(within(person).getByRole("radio", { name: "Everywhere" }));
     expect(within(person).queryByTestId("scope-drop-warning")).toBeNull();
     fireEvent.click(within(person).getByRole("button", { name: "Save roles" }));
     await waitFor(() => {
@@ -1193,14 +1193,14 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     fireEvent.click(within(person).getByRole("button", { name: "Close person" }));
 
     // Invite with the first non-Owner role by default.
-    fireEvent.click(screen.getByRole("button", { name: /Invite Staff/i }));
-    fireEvent.change(screen.getByLabelText("Full Name"), {
+    fireEvent.click(screen.getByRole("button", { name: "Invite staff" }));
+    fireEvent.change(screen.getByLabelText("Full name"), {
       target: { value: "Synthetic Ops Clerk" },
     });
-    fireEvent.change(screen.getByLabelText("Work Email"), {
+    fireEvent.change(screen.getByLabelText("Work email"), {
       target: { value: "ops@example.test" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Send Staff Invite" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send invite" }));
 
     await waitFor(() => {
       expect(api.createStaffUser).toHaveBeenCalledWith({
