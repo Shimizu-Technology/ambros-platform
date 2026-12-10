@@ -135,6 +135,27 @@ describe("ReorderableList", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
+  it("says to reload the page when the reload after list_changed fails", async () => {
+    const save = vi
+      .fn()
+      .mockRejectedValue(
+        new AdminApiError({ status: 409, error: "conflict", code: "list_changed", message: "x" }),
+      );
+    const reload = vi.fn().mockRejectedValue(new TypeError("offline"));
+    render(<Harness save={save} onListChanged={reload} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Someone else changed this list at the same time. Reload the page and try again.",
+      ),
+    );
+    expect(screen.getByRole("alert").textContent).not.toContain("We reloaded it");
+    expect(screen.getByTestId("reorder-announcement").textContent).toBe(
+      "Someone else changed this list at the same time. Reload the page and try again.",
+    );
+  });
+
   it("ignores more moves while one is saving, so each move is one request", async () => {
     let finish: () => void = () => {};
     const save = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));

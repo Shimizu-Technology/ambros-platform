@@ -118,13 +118,10 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
   }, [load]);
 
   // After a list_changed answer: reload only the desks, without the loading state, so the
-  // conflict message and the rest of the screen stay up.
+  // conflict message and the rest of the screen stay up. A
+  // failed reload is reported by the list.
   const refreshDesks = useCallback(async () => {
-    try {
-      setData(await api.listContactDesks());
-    } catch {
-      // The conflict message is already showing; Refresh reloads everything.
-    }
+    setData(await api.listContactDesks());
   }, [api]);
 
   const desks = useMemo(() => data?.contact_desks ?? [], [data]);
@@ -576,6 +573,7 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
                       <div className="flex flex-wrap gap-2">
                         <Button
                           onClick={() => openEdit(desk)}
+                          aria-label={`Edit ${desk.name}`}
                           disabled={saving}
                           icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
                         >

@@ -6,6 +6,7 @@ import type { AdminContactDesk, AdminContactDesksResponse } from "../types/admin
 import { ContactDesksView } from "./ContactDesksView";
 import { HistoryMilestonesView } from "./HistoryMilestonesView";
 import { LeadershipView } from "./LeadershipView";
+import { CommunityEventsView } from "./CommunityEventsView";
 import { uniqueSlug } from "../lib/slug";
 import { EVERYWHERE, branchScope } from "../test/roleFixtures";
 
@@ -167,7 +168,7 @@ describe("ContactDesksView", () => {
       ),
     });
     render(<ContactDesksView api={api} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Synthetic Saipan Desk" }));
     fireEvent.submit(screen.getByTestId("contact-desk-form"));
     expect((await screen.findByTestId("contact-desk-form-error")).textContent).toContain(
       "your own branch",
@@ -447,6 +448,144 @@ describe("reordering instead of number fields (admin UX slice 1d)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /New desk/ }));
     expect(screen.getByTestId("contact-desk-form").textContent).not.toMatch(/Position/);
+  });
+});
+
+const CONFLICT = new AdminApiError({
+  status: 409,
+  error: "conflict",
+  code: "list_changed",
+  message:
+    "Someone else changed this list at the same time. We reloaded it, so check the order and try again.",
+});
+
+/** Resolves the first call at once and later calls after a real wait, like a reload over the network. */
+function slowAfterFirst<T>(first: T, later: T) {
+  return vi
+    .fn()
+    .mockResolvedValueOnce(first)
+    .mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(later), 50)));
+}
+
+async function expectConflictShownAfterReload(reloadCalls: () => number) {
+  await waitFor(() => expect(reloadCalls()).toBe(2));
+  // Give the delayed reload time to land, then the message must still be up.
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Someone else changed this list at the same time.",
+  );
+}
+
+describe("list_changed on every reorderable screen keeps the message after the reload", () => {
+  it("Contact desks", async () => {
+    const second = { ...DESK, id: 7, slug: "synthetic-desk-two", name: "Synthetic Second Desk" };
+    const listing = (desks: AdminContactDesk[]): AdminContactDesksResponse => ({
+      contact_desks: desks,
+      branches: [{ id: 2, slug: "saipan-marpac", name: "Synthetic Saipan", phone: null }],
+      brand_categories: [],
+      can_manage_all_branches: false,
+    });
+    const listContactDesks = slowAfterFirst(listing([DESK, second]), listing([second, DESK]));
+    const api = deskApi({
+      listContactDesks,
+      reorderContactDesks: vi.fn().mockRejectedValue(CONFLICT),
+    });
+    render(<ContactDesksView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Second Desk up" }));
+    await expectConflictShownAfterReload(() => listContactDesks.mock.calls.length);
+    expect(screen.getAllByTestId(/^admin-desk-/).map((row) => row.dataset.testid)).toEqual([
+      "admin-desk-synthetic-desk-two",
+      "admin-desk-synthetic-desk",
+    ]);
+  });
+
+  it("History", async () => {
+    const stop = (id: number, title: string) => ({
+      id,
+      year_label: String(1950 + id),
+      era_slug: `synthetic-${id}`,
+      stop_location: "Synthetic Hub",
+      title,
+      body: "Synthetic body.",
+      media_id: null,
+      media: null,
+      photo_media_id: null,
+      photo: null,
+      facts: [],
+      sort_order: id * 10,
+      active: true,
+      created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z",
+    });
+    const a = stop(1, "Synthetic First Stop");
+    const b = { ...stop(2, "Synthetic Second Stop"), sort_order: 5 };
+    const listHistoryMilestones = slowAfterFirst(
+      { history_milestones: [a, stop(2, "Synthetic Second Stop")] },
+      { history_milestones: [b, a] },
+    );
+    const api = {
+      listHistoryMilestones,
+      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
+      reorderHistoryMilestones: vi.fn().mockRejectedValue(CONFLICT),
+    } as unknown as AdminApiClient;
+    render(<HistoryMilestonesView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic First Stop down" }));
+    await expectConflictShownAfterReload(() => listHistoryMilestones.mock.calls.length);
+    expect(screen.getAllByTestId(/^milestone-row-/).map((row) => row.dataset.testid)).toEqual([
+      "milestone-row-2",
+      "milestone-row-1",
+    ]);
+  });
+
+  it("Community initiatives", async () => {
+    const initiative = (id: number, title: string) => ({
+      id,
+      slug: `synthetic-${id}`,
+      title,
+      metric_highlight: null,
+      body: "Synthetic body.",
+      media_id: null,
+      sort_order: id * 10,
+      active: true,
+      created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z",
+    });
+    const a = initiative(1, "Synthetic First");
+    const b = initiative(2, "Synthetic Second");
+    const listCommunityInitiatives = slowAfterFirst(
+      { community_initiatives: [a, b] },
+      { community_initiatives: [b, a] },
+    );
+    const api = {
+      listCommunityInitiatives,
+      listCuratedEvents: vi.fn().mockResolvedValue({ curated_events: [], branches: [] }),
+      reorderCommunityInitiatives: vi.fn().mockRejectedValue(CONFLICT),
+    } as unknown as AdminApiClient;
+    render(<CommunityEventsView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic First down" }));
+    await expectConflictShownAfterReload(() => listCommunityInitiatives.mock.calls.length);
+    expect(screen.getAllByTestId(/^initiative-row-/).map((row) => row.dataset.testid)).toEqual([
+      "initiative-row-2",
+      "initiative-row-1",
+    ]);
+  });
+});
+
+describe("Edit buttons say whose they are", () => {
+  it("Leadership and Contact desks name the person or desk", async () => {
+    const api = {
+      listLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: LEADERS }),
+      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
+    } as unknown as AdminApiClient;
+    render(<LeadershipView api={api} />);
+    expect(await screen.findByRole("button", { name: "Edit Synthetic Ana" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit Synthetic Ben" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    cleanup();
+
+    render(<ContactDesksView api={deskApi()} />);
+    expect(await screen.findByRole("button", { name: "Edit Synthetic Saipan Desk" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   });
 });
 

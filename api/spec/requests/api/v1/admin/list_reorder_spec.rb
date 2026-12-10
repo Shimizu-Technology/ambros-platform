@@ -196,6 +196,15 @@ RSpec.describe "Admin list reordering", type: :request do
       expect(response).to have_http_status(:not_found)
     end
 
+    it "keeps appending desks past 100,000 on an island" do
+      g2.update_columns(position: 100_000)
+      post "/api/v1/admin/contact_desks",
+           params: { contact_desk: { slug: "g-late", name: "Guam late", branch_id: guam.id, email: "late@example.test" } },
+           headers: editor_headers, as: :json
+      expect(response).to have_http_status(:created)
+      expect(ContactDesk.find_by!(slug: "g-late").position).to eq(100_010)
+    end
+
     it "answers 422, never 500, for a desk saved on an island id that doesn't exist (even past int4)" do
       [ 999_999, 3_000_000_000 ].each do |bad_branch|
         post "/api/v1/admin/contact_desks",

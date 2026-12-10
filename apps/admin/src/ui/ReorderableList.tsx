@@ -36,6 +36,9 @@ import { Toast } from "./Toast";
 /** Fired when a list shows its toast, so other lists on the page close theirs. */
 const TOAST_EVENT = "ambros:reorder-toast";
 
+const RELOAD_FAILED_MESSAGE =
+  "Someone else changed this list at the same time. Reload the page and try again.";
+
 /** The API's code for "someone else changed this list while you were looking at it". */
 export const LIST_CHANGED_CODE = "list_changed";
 
@@ -53,7 +56,10 @@ export interface ReorderableListProps<T> {
    * can refuse a stale list. Resolve once saved; throw to put the old order back on screen.
    */
   onReorder: (nextIds: number[], previousIds: number[]) => Promise<void> | void;
-  /** Reloads the list after the API answers `list_changed` (someone else moved things). */
+  /**
+   * Reloads the list after the API answers `list_changed` (someone else moved things). Reload
+   * only the list (never a loading state that unmounts it); throw if it fails.
+   */
   onListChanged?: () => Promise<void> | void;
   /** False hides the move controls (view-only staff). */
   canReorder?: boolean;
@@ -340,7 +346,13 @@ export function ReorderableList<T>({
         setAnnouncement(message);
         setToast({ tone: "error", message });
         if (err instanceof AdminApiError && err.code === LIST_CHANGED_CODE) {
-          await onListChanged?.();
+          try {
+            await onListChanged?.();
+          } catch {
+            // The list didn't reload, so don't claim it did.
+            setAnnouncement(RELOAD_FAILED_MESSAGE);
+            setToast({ tone: "error", message: RELOAD_FAILED_MESSAGE });
+          }
         }
       };
 

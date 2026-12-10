@@ -101,13 +101,10 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   }, [load]);
 
   // After a list_changed answer: reload only the list, without the loading state, so the
-  // conflict message and the rest of the screen stay up.
+  // conflict message and the rest of the screen stay up. A
+  // failed reload is reported by the list.
   const refreshProfiles = useCallback(async () => {
-    try {
-      setProfiles((await api.listLeadershipProfiles()).leadership_profiles);
-    } catch {
-      // The conflict message is already showing; reloading the page loads everything.
-    }
+    setProfiles((await api.listLeadershipProfiles()).leadership_profiles);
   }, [api]);
 
   // Retry only the photo library, keeping any open draft.
@@ -402,6 +399,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
                         setEditingId(profile.id);
                         setFormError(null);
                       }}
+                      aria-label={`Edit ${profile.name}`}
                       disabled={saving}
                       icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
                     >

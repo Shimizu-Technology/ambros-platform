@@ -492,14 +492,11 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
 
   // A new stop goes to the end of the timeline (the API places it); staff reorder with the arrows.
   // After a list_changed answer: reload only the list, without the loading state, so the
-  // conflict message and the rest of the screen stay up.
+  // conflict message and the rest of the screen stay up. A
+  // failed reload is reported by the list.
   const refreshMilestones = useCallback(async () => {
-    try {
-      const res = await api.listHistoryMilestones();
-      setMilestones(sortMilestones(res.history_milestones));
-    } catch {
-      // The conflict message is already showing; Refresh reloads everything.
-    }
+    const res = await api.listHistoryMilestones();
+    setMilestones(sortMilestones(res.history_milestones));
   }, [api]);
 
   const openCreateForm = () => {

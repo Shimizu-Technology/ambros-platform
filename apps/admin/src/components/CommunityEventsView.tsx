@@ -164,14 +164,11 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<number | null>(null);
 
   // After a list_changed answer: reload only the initiatives, without the loading state, so the
-  // conflict message and the rest of the screen stay up.
+  // conflict message and the rest of the screen stay up. A
+  // failed reload is reported by the list.
   const refreshInitiatives = useCallback(async () => {
-    try {
-      const res = await api.listCommunityInitiatives();
-      setInitiatives(res.community_initiatives);
-    } catch {
-      // The conflict message is already showing; reloading the page loads everything.
-    }
+    const res = await api.listCommunityInitiatives();
+    setInitiatives(res.community_initiatives);
   }, [api]);
 
   const loadAll = useCallback(async () => {
