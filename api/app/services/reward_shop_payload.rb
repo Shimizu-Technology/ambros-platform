@@ -31,7 +31,8 @@ module RewardShopPayload
       image: {
         path: media_blocked ? nil : item.image_path,
         url: media_url,
-        alt: item.image_alt || item.media&.alt_text || item.title,
+        # A blocked photo gives away nothing: no address and no description.
+        alt: item.image_alt || (media_blocked ? nil : item.media&.alt_text) || item.title,
         framed: item.image_framed
       },
       raffle_notice: item.raffle_notice,
@@ -78,7 +79,7 @@ module RewardShopPayload
               # A chosen photo (media_id) is the photo now that the typed path is cleared, so a
               # pending pickup keeps showing it after the item leaves the catalog.
               image_url: media_blocked ? nil : item.media&.resolved_url,
-              image_alt: item.image_alt || item.media&.alt_text || item.title },
+              image_alt: item.image_alt || (media_blocked ? nil : item.media&.alt_text) || item.title },
       selected_size: redemption.selected_size,
       entries: redemption.entries,
       points_spent: redemption.points_spent,

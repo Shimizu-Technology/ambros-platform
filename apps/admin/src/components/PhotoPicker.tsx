@@ -141,8 +141,11 @@ export function PhotoPickerDialog({
   // A fresh list each time the dialog opens (photos may have been added meanwhile).
   useEffect(() => {
     sessionRef.current += 1;
+    // A check still out belongs to the session just ended: never leave its "Checking…" behind.
+    setCheckingUpload(false);
     if (!open) {
       ticketRef.current += 1;
+      setUploadOpen(false);
       return;
     }
     setData(null);
@@ -185,6 +188,7 @@ export function PhotoPickerDialog({
 
   function choose(option: PhotoPickerOption) {
     sessionRef.current += 1;
+    setCheckingUpload(false);
     onPick(option);
   }
 
@@ -301,7 +305,11 @@ export function PhotoPickerDialog({
         </div>
 
         {checkingUpload && (
-          <p className="text-[15px] text-neutral-600" role="status">
+          <p
+            className="text-[15px] text-neutral-600"
+            role="status"
+            data-testid="photo-picker-checking-upload"
+          >
             Checking your new photo…
           </p>
         )}

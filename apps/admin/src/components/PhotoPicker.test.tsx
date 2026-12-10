@@ -804,3 +804,49 @@ describe("PhotoPicker review fixes (Gemini and CodeRabbit on #80)", () => {
     expect(screen.getByTestId("photo-picker-warning").textContent).toContain("Shows minors");
   });
 });
+
+describe("PhotoPicker: a new photo's check that's superseded (Gemini re-review)", () => {
+  function setup() {
+    const check = deferred<ReturnType<typeof pickerResponse>>();
+    const api = makeApi(
+      vi.fn(async (query: PhotoPickerQuery) =>
+        query.includeId === 50 ? check.promise : pickerResponse([HARBOR, CREW], query.slot),
+      ),
+    );
+    const onChange = vi.fn();
+    render(<Harness api={api} onChange={onChange} />);
+    return { check, onChange };
+  }
+
+  it("drops Checking… when the picker closes and reopens while the check is out", async () => {
+    const { check, onChange } = setup();
+    const dialog = await openPicker();
+    await uploadNewPhoto();
+    expect(await within(dialog).findByTestId("photo-picker-checking-upload")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+    expect(screen.queryByTestId("media-upload-dialog")).toBeNull();
+    const again = await openPicker();
+    expect(within(again).queryByTestId("photo-picker-checking-upload")).toBeNull();
+    check.resolve(pickerResponse([pickerOption(50)], "homepage"));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(within(again).queryByTestId("photo-picker-checking-upload")).toBeNull();
+  });
+
+  it("drops Checking… when another photo is chosen while the check is out", async () => {
+    const { onChange } = setup();
+    const dialog = await openPicker();
+    await uploadNewPhoto();
+    await within(dialog).findByTestId("photo-picker-checking-upload");
+    fireEvent.click(
+      within(within(dialog).getByTestId("photo-picker-grid")).getByRole("button", {
+        name: /Synthetic crew at the dock/,
+      }),
+    );
+    expect(onChange).toHaveBeenLastCalledWith(2);
+    const again = await openPicker();
+    expect(within(again).queryByTestId("photo-picker-checking-upload")).toBeNull();
+  });
+});

@@ -20,7 +20,7 @@ module Api
         # Every pending pickup (they carry the code and Cancel), plus the newest history. A burst of
         # raffle entries can never push a pending pickup out of the list.
         def index
-          scope = current_consumer_account.reward_redemptions.includes(:reward_item, :pickup_store)
+          scope = current_consumer_account.reward_redemptions.includes({ reward_item: :media }, :pickup_store)
           # Uncapped: each pending pickup cost points, and its code and Cancel must never drop off.
           pending = scope.pending_pickup.order(created_at: :desc, id: :desc).to_a
           recent = scope.where.not(status: "pending_pickup").order(created_at: :desc, id: :desc).limit(LIMIT).to_a

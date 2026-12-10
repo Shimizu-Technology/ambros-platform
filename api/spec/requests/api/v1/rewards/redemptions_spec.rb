@@ -287,6 +287,44 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
       expect(response.parsed_body["redemptions"].first.dig("item", "image_url")).to be_nil
     end
 
+    it "gives away neither the address nor the description of a blocked, refused or archived photo" do
+      photo = MediaAsset.create!(object_key: "rewards/spec-secret.jpg", public_url: "https://media.shimizu-technology.com/rewards/spec-secret.jpg",
+                                 alt_text: "Synthetic unreleased bottle", license_status: "licensed", usage_scope: "current_guam")
+      hat.update!(media: photo, image_path: nil, image_alt: nil)
+      redeem(pickup_params(hat, store))
+      blockers = {
+        "not cleared" => -> { photo.update_columns(license_status: "needs_rights") },
+        "refused" => -> { photo.update_columns(status: "refused") },
+        "archived" => -> { photo.update_columns(status: "archived") }
+      }
+      blockers.each do |label, block|
+        photo.update_columns(license_status: "licensed", status: "ready")
+        block.call
+        allow(PlatformMode).to receive(:current).and_return("production")
+        get "/api/v1/public/rewards_catalog"
+        image = response.parsed_body["items"].find { |i| i["id"] == hat.slug }["image"]
+        expect(image["url"]).to be_nil, label
+        expect(image["alt"]).to eq(hat.title), label
+        get "/api/v1/rewards/redemptions", headers: headers
+        item = response.parsed_body["redemptions"].first["item"]
+        expect(item["image_url"]).to be_nil, label
+        expect(item["image_alt"]).to eq(hat.title), label
+      end
+    end
+
+    it "loads every pickup's photo in a fixed number of queries" do
+      photo = ->(key) { MediaAsset.create!(object_key: "rewards/spec-#{key}.jpg", public_url: "https://media.shimizu-technology.com/rewards/spec-#{key}.jpg", alt_text: "Synthetic #{key}", license_status: "licensed", usage_scope: "current_guam") }
+      hat.update!(media: photo.call("hat"))
+      tee.update!(media: photo.call("tee"))
+      redeem(pickup_params(hat, store))
+      one = count_queries(matching: /FROM "media_assets"/) { get "/api/v1/rewards/redemptions", headers: headers }
+      redeem(pickup_params(tee, store, size: "M"))
+      expect(response).to have_http_status(:created), response.body
+      two = count_queries(matching: /FROM "media_assets"/) { get "/api/v1/rewards/redemptions", headers: headers }
+      expect(response.parsed_body["redemptions"].size).to eq(2)
+      expect(two).to eq(one)
+    end
+
     it "carries a chosen photo's address, so a pending pickup keeps its photo after the item leaves the catalog" do
       photo = MediaAsset.create!(object_key: "rewards/spec-cap.jpg", public_url: "https://media.shimizu-technology.com/rewards/spec-cap.jpg",
                                  alt_text: "Synthetic cap", license_status: "licensed", usage_scope: "current_guam")
