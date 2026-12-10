@@ -248,6 +248,17 @@ describe("AuditLogsView", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByText(/Sam Example invited/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Older" })).toBeNull();
+    // The Who picker keeps everyone, and the chosen person still reads by name.
+    const who = screen.getByLabelText("Who") as HTMLSelectElement;
+    expect(Array.from(who.options).map((o) => o.text)).toEqual([
+      "Everyone",
+      "Automatic",
+      "Rewards members",
+      "Sam Example",
+      "Ana Example",
+    ]);
+    expect(who.selectedOptions[0]!.text).toBe("Ana Example");
+    expect(screen.queryByText("Loading…")).toBeNull();
   });
 
   it("says plainly when nothing matches, and when the log didn't load", async () => {

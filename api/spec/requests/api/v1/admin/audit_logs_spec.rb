@@ -115,6 +115,12 @@ RSpec.describe "Admin activity log", type: :request do
       expect(fetch(per_page: 2, page: -4)["pagination"]["page"]).to eq(1)
     end
 
+    it "answers page 1 of 1 when a filter matches nothing, whatever page was asked for" do
+      body = fetch(area: "inquiries", page: 5)
+      expect(body["audit_logs"]).to eq([])
+      expect(body["pagination"]).to include("page" => 1, "total_count" => 0, "total_pages" => 1)
+    end
+
     it "combines filters and counts pages from the filtered total" do
       body = fetch(area: "careers", actor: owner.id, from: "2019-03-09", to: "2019-03-10", per_page: 1)
       expect(actions(body)).to eq([ "careers.job_posting.created" ])

@@ -52,6 +52,8 @@ function currentSearch() {
 export function AuditLogsView({ api }: AuditLogsViewProps) {
   const [filters, setFilters] = useState<ActivityFilters>(() => readFilters(currentSearch()));
   const [data, setData] = useState<AuditLogsResponse | null>(null);
+  // The Who choices outlive a failed load, so the picker keeps working while the error shows.
+  const [people, setPeople] = useState<AuditLogsResponse["filters"]["people"]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const autoLabelId = useId();
@@ -65,7 +67,10 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
       setError(null);
       try {
         const response = await api.listAuditLogs(toQuery(next));
-        if (seq === requestSeq.current) setData(response);
+        if (seq === requestSeq.current) {
+          setData(response);
+          setPeople(response.filters.people);
+        }
       } catch (err) {
         if (seq === requestSeq.current) {
           // Never leave the last filter's rows (and their pager) under the new filter's controls.
@@ -105,7 +110,6 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
   };
 
   const days = useMemo(() => groupByDay(data?.audit_logs ?? []), [data]);
-  const people = data?.filters.people ?? [];
   const pagination = data?.pagination;
   const automaticChosen = filters.who === "system";
   const filtered = hasActiveFilters(filters);
@@ -146,7 +150,7 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
               ))}
               {!whoKnown && (
                 <option value={filters.who}>
-                  {data ? "A person no longer listed" : "Loading…"}
+                  {loading ? "Loading…" : "A person no longer listed"}
                 </option>
               )}
             </Select>

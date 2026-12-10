@@ -1176,6 +1176,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     fireEvent.click(screen.getByRole("button", { name: "Activity log" }));
     fireEvent.click(screen.getByRole("button", { name: "Activity log" }));
     expect(pushState).toHaveBeenCalledTimes(1);
+    pushState.mockRestore();
   });
 
   it("renders the Owner shell with the Staff and Person screens, invites with a role, and opens the Activity log", async () => {
