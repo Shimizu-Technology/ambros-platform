@@ -243,7 +243,7 @@ export function LegalPagesView({ api, canEdit = true }: LegalPagesViewProps) {
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
             <Button
               variant="secondary"
-              icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
+              icon={<RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />}
               disabled={!dirty || saving}
               onClick={() => {
                 setDraft(draftFrom(saved));
@@ -257,7 +257,7 @@ export function LegalPagesView({ api, canEdit = true }: LegalPagesViewProps) {
               type="submit"
               variant="primary"
               size="lg"
-              icon={<Save className="h-4 w-4" aria-hidden="true" />}
+              icon={<Save className="h-4 w-4 shrink-0" aria-hidden="true" />}
               loading={saving}
               loadingLabel="Saving…"
               fullWidthOnMobile
@@ -278,7 +278,9 @@ export function LegalPagesView({ api, canEdit = true }: LegalPagesViewProps) {
         </p>
         {!readOnly && (
           <Button
-            icon={<UserCheck className="h-4 w-4" aria-hidden="true" />}
+            icon={<UserCheck className="h-4 w-4 shrink-0" aria-hidden="true" />}
+            // A long label: on the narrowest phones it may wrap rather than overflow the card.
+            className="py-2.5 text-center whitespace-normal!"
             onClick={() => {
               setAskAgainError(null);
               setAskAgainOpen(true);

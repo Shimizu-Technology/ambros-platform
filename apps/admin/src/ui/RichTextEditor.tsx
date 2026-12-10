@@ -179,49 +179,49 @@ export function RichTextEditor({
     {
       key: "bold",
       label: "Bold",
-      icon: <Bold className="h-4 w-4" aria-hidden="true" />,
+      icon: <Bold className="h-4 w-4 shrink-0" aria-hidden="true" />,
       show: true,
       onClick: () => run((c) => c.toggleBold()),
     },
     {
       key: "italic",
       label: "Italic",
-      icon: <Italic className="h-4 w-4" aria-hidden="true" />,
+      icon: <Italic className="h-4 w-4 shrink-0" aria-hidden="true" />,
       show: true,
       onClick: () => run((c) => c.toggleItalic()),
     },
     {
       key: "heading",
       label: "Heading",
-      icon: <Heading1 className="h-4 w-4" aria-hidden="true" />,
+      icon: <Heading1 className="h-4 w-4 shrink-0" aria-hidden="true" />,
       show: tools.headings,
       onClick: () => run((c) => c.toggleHeading({ level: 1 })),
     },
     {
       key: "subheading",
       label: "Subheading",
-      icon: <Heading2 className="h-4 w-4" aria-hidden="true" />,
+      icon: <Heading2 className="h-4 w-4 shrink-0" aria-hidden="true" />,
       show: tools.headings,
       onClick: () => run((c) => c.toggleHeading({ level: 2 })),
     },
     {
       key: "bulletList",
       label: "Bulleted list",
-      icon: <List className="h-4 w-4" aria-hidden="true" />,
+      icon: <List className="h-4 w-4 shrink-0" aria-hidden="true" />,
       show: tools.lists,
       onClick: () => run((c) => c.toggleBulletList()),
     },
     {
       key: "orderedList",
       label: "Numbered list",
-      icon: <ListOrdered className="h-4 w-4" aria-hidden="true" />,
+      icon: <ListOrdered className="h-4 w-4 shrink-0" aria-hidden="true" />,
       show: tools.lists,
       onClick: () => run((c) => c.toggleOrderedList()),
     },
     {
       key: "link",
       label: "Link",
-      icon: <LinkIcon className="h-4 w-4" aria-hidden="true" />,
+      icon: <LinkIcon className="h-4 w-4 shrink-0" aria-hidden="true" />,
       show: true,
       onClick: () => setLinkOpen(true),
     },
@@ -272,7 +272,8 @@ export function RichTextEditor({
           role="toolbar"
           aria-label="Formatting"
           onKeyDown={onToolbarKeyDown}
-          className="flex flex-wrap gap-2 border-b border-neutral-200 bg-neutral-50 p-2"
+          // Phones: an even two-column grid, never a ragged wrap. Wider: one row.
+          className="grid grid-cols-2 gap-2 border-b border-neutral-200 bg-neutral-50 p-2 sm:flex sm:flex-wrap"
         >
           {shown.map((button, index) => {
             const active = Boolean(state?.[button.key]);
@@ -288,7 +289,7 @@ export function RichTextEditor({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={button.onClick}
                 className={cx(
-                  "px-3",
+                  "px-2 sm:px-3",
                   active && "border-neutral-900! bg-neutral-900! text-white! hover:bg-neutral-800!",
                 )}
               >

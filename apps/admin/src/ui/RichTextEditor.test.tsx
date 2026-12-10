@@ -3,11 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Editor } from "@tiptap/core";
 import { RichTextEditor } from "./RichTextEditor";
-import {
-  editorMarkdown,
-  richTextExtensions,
-  type RichTextPreset,
-} from "./richTextExtensions";
+import { editorMarkdown, richTextExtensions, type RichTextPreset } from "./richTextExtensions";
 
 // The seeded legal text, exactly as api/app/models/site_setting.rb stores it.
 const SEED_TERMS = `# Terms of Use
