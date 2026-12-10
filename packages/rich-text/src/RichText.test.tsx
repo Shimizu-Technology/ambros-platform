@@ -126,6 +126,21 @@ describe("RichText", () => {
     expect(short.querySelector("span > strong")?.textContent).toBe("hours");
   });
 
+  it("can start headings lower inside a section that has its own heading", () => {
+    const root = html(<RichText markdown={"# Rules\n\n## Prizes"} topHeading={4} />);
+    expect(root.querySelector("h4")?.textContent).toBe("Rules");
+    expect(root.querySelector("h5")?.textContent).toBe("Prizes");
+    expect(root.querySelector("h2, h3")).toBeNull();
+  });
+
+  it("renders very long whitespace in linear time", () => {
+    const spaces = " ".repeat(30_000);
+    const started = performance.now();
+    const root = html(<RichText markdown={`a${spaces}b\n${spaces}\n${spaces}c${spaces}`} />);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(root.textContent).toMatch(/^a\s+b[\s\S]*c\s*$/);
+  });
+
   it("renders nothing for an empty or missing value", () => {
     expect(html(<RichText markdown={null} />).textContent).toBe("");
   });

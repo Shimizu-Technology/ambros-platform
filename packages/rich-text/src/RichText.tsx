@@ -30,6 +30,11 @@ export interface RichTextProps {
    * become plain inline text (only for the `short` preset).
    */
   inline?: boolean;
+  /**
+   * The level a stored "#" (Heading) renders at; a "##" (Subheading) renders one level below.
+   * Defaults to 2, under the page's own h1. Use 4 inside a section that already has an h3.
+   */
+  topHeading?: 2 | 3 | 4;
   "data-testid"?: string;
 }
 
@@ -49,19 +54,21 @@ function SafeLink({ href, children }: AnchorProps) {
   return <a href={safe}>{children}</a>;
 }
 
-function headingAs(level: "h2" | "h3" | "p") {
+type HeadingTag = "h2" | "h3" | "h4" | "h5" | "p";
+
+function headingAs(level: HeadingTag) {
   return function Heading({ children }: { children?: ReactNode }) {
     const Tag = level;
     return <Tag>{children}</Tag>;
   };
 }
 
-function components(preset: RichTextPreset, inline: boolean): Components {
-  // The page owns its h1, so stored headings move down one level: "#" (Heading) renders as h2,
-  // "##" (Subheading) and anything smaller as h3. Body text has no headings: they read as
-  // paragraphs.
-  const big = preset === "full" ? "h2" : "p";
-  const small = preset === "full" ? "h3" : "p";
+function components(preset: RichTextPreset, inline: boolean, top: 2 | 3 | 4): Components {
+  // The page owns its h1, so stored headings move down: "#" (Heading) renders at `top` (h2 by
+  // default), "##" (Subheading) and anything smaller one level below. Body text has no
+  // headings: they read as paragraphs.
+  const big: HeadingTag = preset === "full" ? (`h${top}` as HeadingTag) : "p";
+  const small: HeadingTag = preset === "full" ? (`h${top + 1}` as HeadingTag) : "p";
   return {
     a: SafeLink,
     h1: headingAs(big),
@@ -88,6 +95,7 @@ export function RichText({
   preset = "full",
   className,
   inline = false,
+  topHeading = 2,
   ...rest
 }: RichTextProps) {
   const text = typeof markdown === "string" ? markdown : "";
@@ -98,7 +106,7 @@ export function RichText({
       unwrapDisallowed
       skipHtml
       urlTransform={(url) => safeHref(url) ?? ""}
-      components={components(preset, asInline)}
+      components={components(preset, asInline, topHeading)}
     >
       {text}
     </Markdown>
