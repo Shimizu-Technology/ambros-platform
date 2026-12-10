@@ -156,6 +156,60 @@ describe("ReorderableList", () => {
     );
   });
 
+  it("says 'We reloaded it' only after the reload works, and stays busy until then", async () => {
+    const save = vi
+      .fn()
+      .mockRejectedValue(
+        new AdminApiError({ status: 409, error: "conflict", code: "list_changed", message: "x" }),
+      );
+    let finishReload: () => void = () => {};
+    const reload = vi.fn(() => new Promise<void>((resolve) => (finishReload = resolve)));
+    render(<Harness save={save} onListChanged={reload} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    // Still reloading: nothing claims the list was reloaded yet, and the list is busy.
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByTestId("reorder-announcement").textContent).toBe("");
+    expect(screen.getByRole("list", { name: "People order" }).getAttribute("aria-busy")).toBe(
+      "true",
+    );
+
+    await act(async () => finishReload());
+    expect(screen.getByRole("alert").textContent).toContain("We reloaded it");
+    expect(screen.getByTestId("reorder-announcement").textContent).toContain("We reloaded it");
+    expect(screen.getByRole("list", { name: "People order" }).getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("leaves focus alone when it moved into an inline form while the move was saving", async () => {
+    let finish: () => void = () => {};
+    function WithEditor() {
+      const [items, setItems] = useState(PEOPLE);
+      return (
+        <ReorderableList
+          items={items}
+          getId={(p) => p.id}
+          getLabel={(p) => p.name}
+          label="People order"
+          onReorder={async (ids) => {
+            await new Promise<void>((resolve) => (finish = resolve));
+            setItems(ids.map((id) => PEOPLE.find((p) => p.id === id)!));
+          }}
+          renderItem={(p) => <span>{p.name}</span>}
+          renderBelow={(p) =>
+            p.id === 1 ? <input aria-label="Editor note" defaultValue="" /> : null
+          }
+        />
+      );
+    }
+    render(<WithEditor />);
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+    const note = screen.getByRole("textbox", { name: "Editor note" });
+    note.focus();
+    await act(async () => finish());
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Editor note" }));
+  });
+
   it("ignores more moves while one is saving, so each move is one request", async () => {
     let finish: () => void = () => {};
     const save = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));

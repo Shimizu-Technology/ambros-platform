@@ -330,6 +330,8 @@ export function ReorderableList<T>({
     (nextIds: number[], previousIds: number[], movedId: number | null, isUndo: boolean) => {
       if (busyRef.current) return;
       setToast(null);
+      // A move made with the arrow buttons (move() set the focus target before calling save).
+      const fromArrow = focusAfterMove.current !== null;
       const succeed = () => {
         if (isUndo) {
           setAnnouncement("Order restored.");
@@ -351,17 +353,21 @@ export function ReorderableList<T>({
       const fail = async (err: unknown) => {
         const message = friendlyApiError(err, "The new order didn't save. Try again.");
         setUndo(null);
-        setAnnouncement(message);
-        setToast({ tone: "error", message });
         if (err instanceof AdminApiError && err.code === LIST_CHANGED_CODE) {
+          // "We reloaded it" is said only once the reload has worked; the list stays busy
+          // until then.
+          let shown = message;
           try {
             await onListChanged?.();
           } catch {
-            // The list didn't reload, so don't claim it did.
-            setAnnouncement(RELOAD_FAILED_MESSAGE);
-            setToast({ tone: "error", message: RELOAD_FAILED_MESSAGE });
+            shown = RELOAD_FAILED_MESSAGE;
           }
+          setAnnouncement(shown);
+          setToast({ tone: "error", message: shown });
+          return;
         }
+        setAnnouncement(message);
+        setToast({ tone: "error", message });
       };
 
       let result: Promise<void> | void;
@@ -379,15 +385,22 @@ export function ReorderableList<T>({
       setBusy(true);
       setPendingIds(nextIds);
       void result.then(succeed, fail).finally(() => {
-        // The order on screen may have changed again (old order put back, or a reload): keep
-        // focus on the moved row's usable arrow if it was on one of this list's arrows.
+        // The order on screen may have changed again (old order put back, or a reload): after
+        // an arrow move, keep focus on the moved row's usable arrow, but only if focus is still
+        // on one of this list's arrows or was dropped to the page. Focus anywhere else (an
+        // inline form, another button) is left alone.
         const active = document.activeElement;
+        const onOwnArrow =
+          active instanceof HTMLElement &&
+          active.dataset.reorderDir !== undefined &&
+          listRef.current?.contains(active) === true;
         if (
+          fromArrow &&
           movedId !== null &&
           focusAfterMove.current === null &&
-          (active === document.body || (active && listRef.current?.contains(active)))
+          (onOwnArrow || active === document.body || active === null)
         ) {
-          const dir = active instanceof HTMLElement ? active.dataset.reorderDir : undefined;
+          const dir = onOwnArrow ? (active as HTMLElement).dataset.reorderDir : undefined;
           focusAfterMove.current = { id: movedId, dir: dir === "down" ? "down" : "up" };
         }
         setPendingIds(null);

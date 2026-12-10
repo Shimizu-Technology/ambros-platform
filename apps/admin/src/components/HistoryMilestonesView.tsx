@@ -435,6 +435,8 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
+  // True while a move (one reorder request) is out.
+  const [reordering, setReordering] = useState(false);
   const [createFormOpen, setCreateFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
@@ -525,6 +527,9 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // A save waits for a move in flight (and moves wait for a save: the list is locked), so
+    // neither reply can put back an older order.
+    if (reordering) return;
     setFormError(null);
 
     const trimmedMedia = form.media_id.trim();
@@ -628,9 +633,8 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   };
 
   // One request per move (admin UX slice 1d); the API refuses a stale list with list_changed.
-  // While it is out, Hide, Edit and Delete wait; while one of those is out, moves wait (the
+  // While a move is out, Hide, Edit and Delete wait; while one of those is out, moves wait (the
   // list is locked), so a reply can never put back a stale order or a stale Active/Hidden.
-  const [reordering, setReordering] = useState(false);
   const saveOrder = async (ids: number[], previousIds: number[]) => {
     setConfirmDeleteId(null);
     setFeedback({ kind: "idle", message: "" });
@@ -750,7 +754,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
           photoAssets={photoAssets}
           photoLoadError={photoLoadError}
           onRetryPhotos={() => void loadPhotos()}
-          saving={saving}
+          saving={saving || reordering}
           formError={formError}
           onSubmit={(e) => void handleSubmit(e)}
           onCancel={closeForm}
@@ -804,7 +808,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
             getLabel={(milestone) => milestone.title}
             label="Timeline order"
             canReorder={canManage}
-            locked={busyId !== null}
+            locked={busyId !== null || saving}
             onReorder={saveOrder}
             onListChanged={refreshMilestones}
             itemTestId={(milestone) => `milestone-row-${milestone.id}`}
@@ -947,7 +951,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                       attachedPhoto={milestone.photo ?? null}
                       photoLoadError={photoLoadError}
                       onRetryPhotos={() => void loadPhotos()}
-                      saving={saving}
+                      saving={saving || reordering}
                       formError={formError}
                       onSubmit={(e) => void handleSubmit(e)}
                       onCancel={closeForm}

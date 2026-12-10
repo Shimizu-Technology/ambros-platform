@@ -135,14 +135,20 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
   const refreshIsland = useCallback(
     async (branchId: number) => {
       const res = await api.listContactDesks();
+      const fresh = res.contact_desks.filter((desk) => desk.branch_id === branchId);
+      const freshIds = new Set(fresh.map((desk) => desk.id));
       setData((prev) =>
         prev
           ? {
               ...prev,
+              // A desk the reload now places on this island leaves any other island's list
+              // (another tab moved it here), so it never shows twice.
               contact_desks: replaceIsland(
-                prev.contact_desks,
+                prev.contact_desks.filter(
+                  (desk) => desk.branch_id === branchId || !freshIds.has(desk.id),
+                ),
                 branchId,
-                res.contact_desks.filter((desk) => desk.branch_id === branchId),
+                fresh,
               ),
             }
           : res,

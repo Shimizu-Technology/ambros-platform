@@ -91,6 +91,18 @@ RSpec.describe "Admin list reordering", type: :request do
       expect(response).to have_http_status(:conflict)
     end
 
+    it "refuses id lists longer than the list (plus slack) before reading them, with a plain 422" do
+      padding = (1..60).map { |n| 900_000 + n }
+      reorder(path, ids: [ cy.id, ana.id, ben.id ] + padding, expected_ids: [ ana.id, ben.id, cy.id ])
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to include("code" => "invalid_order",
+                                              "message" => "That new order didn't come through. Reload the page and try again.")
+
+      reorder(path, ids: [ cy.id, ana.id, ben.id ], expected_ids: [ ana.id, ben.id, cy.id ] + padding)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(LeadershipProfile.ordered.pluck(:slug)).to eq(%w[ana ben cy])
+    end
+
     it "refuses an order that is not the same leaders, or is malformed" do
       reorder(path, ids: [ ana.id, ben.id ], expected_ids: [ ana.id, ben.id, cy.id ])
       expect(response).to have_http_status(:conflict)

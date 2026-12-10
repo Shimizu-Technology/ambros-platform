@@ -131,10 +131,12 @@ module Api
         # The island this update names, when it exists (an unknown id is left to validation).
         def requested_branch_id
           source = params[:contact_desk].is_a?(ActionController::Parameters) ? params[:contact_desk] : params
-          raw = source[:branch_id].to_s
-          return nil unless raw.match?(/\A\d{1,10}\z/) && raw.to_i <= ListReorder::INT4_MAX
+          # Cast the way Active Record will when it assigns branch_id (" 12 " and "+12" are 12), so
+          # the island locked here is the island the desk is saved on.
+          id = ActiveModel::Type::Integer.new.cast(source[:branch_id])
+          return nil unless id.is_a?(Integer) && id.between?(1, ListReorder::INT4_MAX)
 
-          raw.to_i if Branch.exists?(id: raw.to_i)
+          id if Branch.exists?(id: id)
         end
 
         def next_desk_position(branch_id)
