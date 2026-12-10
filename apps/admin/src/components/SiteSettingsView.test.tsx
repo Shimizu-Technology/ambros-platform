@@ -241,4 +241,26 @@ describe("SiteSettingsView legal copy (admin.site_settings)", () => {
     expect(screen.getByLabelText("Hero Headline").matches(":disabled")).toBe(true);
     expect(screen.queryByRole("button", { name: /Save Homepage/i })).toBeNull();
   });
+
+  it("shows view-only staff no mosaic move arrows or drag handles", async () => {
+    render(<SiteSettingsView api={mockApi()} mode="homepage" canEdit={false} />);
+    await waitFor(() => expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /^Move / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Drag to move/ })).toBeNull();
+  });
+
+  it("drops Undo once a mosaic photo is removed after a move, instead of crashing", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} mode="homepage" />);
+    await waitFor(() => expect(screen.getByTestId("mosaic-tile-3")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic photo 3 up" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Synthetic photo 2 from the mosaic" }),
+    );
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.queryByTestId("mosaic-tile-2")).toBeNull();
+    expect(screen.getByTestId("mosaic-tile-3")).toBeTruthy();
+  });
 });

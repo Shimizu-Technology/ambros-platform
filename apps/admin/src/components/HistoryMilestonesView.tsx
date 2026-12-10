@@ -13,17 +13,21 @@ import {
   X,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { canAny } from "../lib/permissions";
 import { ReorderableList } from "../ui";
 import type {
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
   AdminMediaAsset,
+  AdminMeResponse,
   AdminMilestoneMedia,
   AdminOpenPagePhoto,
 } from "../types/admin";
 
 interface HistoryMilestonesViewProps {
   api: AdminApiClient;
+  /** /admin/me permissions; reordering needs ambros.history manage. */
+  me?: Pick<AdminMeResponse, "permissions">;
 }
 
 interface MilestoneFormState {
@@ -410,7 +414,8 @@ function MilestoneEditorForm({
   );
 }
 
-export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
+export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
+  const canManage = !me?.permissions || canAny(me, "ambros.history", "manage");
   const [milestones, setMilestones] = useState<AdminHistoryMilestone[]>([]);
   const [mediaAssets, setMediaAssets] = useState<AdminMediaAsset[]>([]);
   const [mediaLoadError, setMediaLoadError] = useState<string | null>(null);
@@ -486,6 +491,17 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
   }, [loadData]);
 
   // A new stop goes to the end of the timeline (the API places it); staff reorder with the arrows.
+  // After a list_changed answer: reload only the list, without the loading state, so the
+  // conflict message and the rest of the screen stay up.
+  const refreshMilestones = useCallback(async () => {
+    try {
+      const res = await api.listHistoryMilestones();
+      setMilestones(sortMilestones(res.history_milestones));
+    } catch {
+      // The conflict message is already showing; Refresh reloads everything.
+    }
+  }, [api]);
+
   const openCreateForm = () => {
     setEditingId(null);
     setConfirmDeleteId(null);
@@ -763,7 +779,7 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
         </div>
       ) : (
         <div className="space-y-2">
-          {milestones.length > 1 ? (
+          {canManage && milestones.length > 1 ? (
             <p className="text-sm text-neutral-600">
               The timeline shows stops in this order. Use the arrows to move one; each change saves
               right away.
@@ -774,8 +790,9 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
             getId={(milestone) => milestone.id}
             getLabel={(milestone) => milestone.title}
             label="Timeline order"
+            canReorder={canManage}
             onReorder={saveOrder}
-            onListChanged={loadData}
+            onListChanged={refreshMilestones}
             itemTestId={(milestone) => `milestone-row-${milestone.id}`}
             renderItem={(milestone) => {
               const isBusy = busyId !== null;

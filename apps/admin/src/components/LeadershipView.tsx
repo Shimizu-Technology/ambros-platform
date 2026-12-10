@@ -100,6 +100,16 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
     void load();
   }, [load]);
 
+  // After a list_changed answer: reload only the list, without the loading state, so the
+  // conflict message and the rest of the screen stay up.
+  const refreshProfiles = useCallback(async () => {
+    try {
+      setProfiles((await api.listLeadershipProfiles()).leadership_profiles);
+    } catch {
+      // The conflict message is already showing; reloading the page loads everything.
+    }
+  }, [api]);
+
   // Retry only the photo library, keeping any open draft.
   const reloadMedia = async () => {
     try {
@@ -355,7 +365,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
               const res = await api.reorderLeadershipProfiles(ids, previousIds);
               setProfiles(res.leadership_profiles);
             }}
-            onListChanged={load}
+            onListChanged={refreshProfiles}
             itemTestId={(profile) => `admin-leader-${profile.slug}`}
             renderBelow={(profile) =>
               editingId === profile.id ? <div className="px-4 pb-4">{formEl}</div> : null

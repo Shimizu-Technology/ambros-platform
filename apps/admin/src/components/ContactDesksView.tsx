@@ -117,6 +117,16 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
     void load();
   }, [load]);
 
+  // After a list_changed answer: reload only the desks, without the loading state, so the
+  // conflict message and the rest of the screen stay up.
+  const refreshDesks = useCallback(async () => {
+    try {
+      setData(await api.listContactDesks());
+    } catch {
+      // The conflict message is already showing; Refresh reloads everything.
+    }
+  }, [api]);
+
   const desks = useMemo(() => data?.contact_desks ?? [], [data]);
   // Desks are ordered per island: one list per island, in the API's island order.
   const islands = useMemo(() => {
@@ -540,7 +550,8 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
                 label={`${island.name} desks order`}
                 canReorder={canManageDesk(island.branchId)}
                 onReorder={(ids, previousIds) => saveIslandOrder(island.branchId, ids, previousIds)}
-                onListChanged={load}
+                onListChanged={refreshDesks}
+                savedMessage={`${island.name} order saved.`}
                 itemTestId={(desk) => `admin-desk-${desk.slug}`}
                 renderBelow={(desk) =>
                   editingId === desk.id ? <div className="px-4 pb-4">{formEl}</div> : null

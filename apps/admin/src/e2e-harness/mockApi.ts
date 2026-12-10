@@ -282,7 +282,11 @@ export function createHarnessApi(): AdminApiClient {
 
   const api: Partial<AdminApiClient> = {
     getMe: async () => me,
-    listLeadershipProfiles: async () => ({ leadership_profiles: [...leaders] }),
+    // A real network wait, so a reload after list_changed can't hide behind a microtask.
+    listLeadershipProfiles: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return { leadership_profiles: [...leaders] };
+    },
     listMediaAssets: async () => ({ media_assets: [] }),
     // Mirrors the API: the order the screen showed must still be the stored one.
     reorderLeadershipProfiles: async (ids, expectedIds) => {

@@ -11,6 +11,8 @@ export interface ToastProps {
   onDismiss: () => void;
   /** Hides itself after this long; 0 keeps it until dismissed. Errors stay until dismissed. */
   durationMs?: number;
+  /** Change it to show the same message again and restart the timer. */
+  nonce?: number;
   /** One follow-up button inside the toast, such as Undo. */
   action?: { label: string; onClick: () => void };
 }
@@ -24,6 +26,7 @@ export function Toast({
   tone = "success",
   onDismiss,
   durationMs = 5000,
+  nonce,
   action,
 }: ToastProps) {
   const dismissRef = useRef(onDismiss);
@@ -35,7 +38,7 @@ export function Toast({
     if (!message || tone === "error" || durationMs <= 0) return;
     const timer = window.setTimeout(() => dismissRef.current(), durationMs);
     return () => window.clearTimeout(timer);
-  }, [message, tone, durationMs]);
+  }, [message, tone, durationMs, nonce]);
 
   if (typeof document === "undefined") return null;
   const Icon = tone === "error" ? XCircle : CheckCircle2;

@@ -28,6 +28,8 @@ interface HeroMosaicEditorProps {
   onRetryMedia: () => void;
   /** False when the editor sits in a disabled (read-only) form; the parent shows the retry. */
   showMediaRetry?: boolean;
+  /** False for view-only staff: no move arrows or drag handles. */
+  canEdit?: boolean;
   onTargetChange: (id: number | null) => void;
   onTilesChange: (tiles: MosaicTileDraft[]) => void;
   slots?: OpenPageSlot[];
@@ -89,6 +91,7 @@ export function HeroMosaicEditor({
   mediaStatus,
   onRetryMedia,
   showMediaRetry = true,
+  canEdit = true,
   onTargetChange,
   onTilesChange,
   slots = [],
@@ -264,9 +267,16 @@ export function HeroMosaicEditor({
             label="Mosaic photo order"
             // The mosaic saves with the homepage form, so a move only changes the draft.
             savedMessage="Order changed. Save the homepage to publish it."
+            canReorder={canEdit}
             onReorder={(ids) => {
+              // Only ids still in the list (never an undefined tile), then any tile the ids missed.
               const byId = new Map(tiles.map((tile) => [tile.media_asset_id, tile]));
-              onTilesChange(ids.map((id) => byId.get(id)!));
+              const ordered = ids.flatMap((id) => {
+                const tile = byId.get(id);
+                return tile ? [tile] : [];
+              });
+              const rest = tiles.filter((tile) => !ids.includes(tile.media_asset_id));
+              onTilesChange([...ordered, ...rest]);
             }}
             itemTestId={(tile) => `mosaic-tile-${tile.media_asset_id}`}
             renderItem={(tile, index) => {

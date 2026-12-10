@@ -307,10 +307,16 @@ describe("reordering instead of number fields (admin UX slice 1d)", () => {
   });
 
   it("Leadership reloads the list and says so in plain words when another tab moved it", async () => {
+    // The reload after the conflict takes a real network wait, not a microtask.
     const listLeadershipProfiles = vi
       .fn()
       .mockResolvedValueOnce({ leadership_profiles: LEADERS })
-      .mockResolvedValue({ leadership_profiles: [LEADERS[1], LEADERS[0]] });
+      .mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ leadership_profiles: [LEADERS[1], LEADERS[0]] }), 50),
+          ),
+      );
     const api = {
       listLeadershipProfiles,
       listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
@@ -338,6 +344,47 @@ describe("reordering instead of number fields (admin UX slice 1d)", () => {
         "admin-leader-synthetic-ana",
       ]),
     );
+    // The conflict message is still up after the list reloaded.
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Someone else changed this list at the same time.",
+    );
+  });
+
+  it("History shows no reorder controls to view-only staff", async () => {
+    const stop = (id: number, title: string) => ({
+      id,
+      year_label: String(1950 + id),
+      era_slug: `synthetic-${id}`,
+      stop_location: "Synthetic Hub",
+      title,
+      body: "Synthetic body.",
+      media_id: null,
+      media: null,
+      photo_media_id: null,
+      photo: null,
+      facts: [],
+      sort_order: id * 10,
+      active: true,
+      created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z",
+    });
+    const api = {
+      listHistoryMilestones: vi.fn().mockResolvedValue({
+        history_milestones: [stop(1, "Synthetic First Stop"), stop(2, "Synthetic Second Stop")],
+      }),
+      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
+    } as unknown as AdminApiClient;
+    const none = { all: false, branch_ids: [], pickup_store_ids: [] };
+    render(
+      <HistoryMilestonesView
+        api={api}
+        me={{ permissions: { "ambros.history": { view: EVERYWHERE, manage: none } } }}
+      />,
+    );
+    await screen.findByText("Synthetic Second Stop");
+    expect(screen.queryByRole("button", { name: /^Move / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Drag to move/ })).toBeNull();
+    expect(screen.queryByText(/Use the arrows/)).toBeNull();
   });
 
   it("Contact desks are reordered per island, sending that island with one request", async () => {
@@ -381,6 +428,10 @@ describe("reordering instead of number fields (admin UX slice 1d)", () => {
 
     fireEvent.click(within(saipan).getByRole("button", { name: "Move Synthetic Second Desk up" }));
     await waitFor(() => expect(api.reorderContactDesks).toHaveBeenCalledWith(2, [7, 5], [5, 7]));
+    // The toast names the island, so two islands' messages can't be confused.
+    await waitFor(() =>
+      expect(screen.getByTestId("toast").textContent).toContain("Synthetic Saipan order saved."),
+    );
     expect(api.reorderContactDesks).toHaveBeenCalledTimes(1);
     await waitFor(() =>
       expect(

@@ -206,6 +206,40 @@ describe("BrandsView Staff Admin CRUD & Compliance", () => {
     expect(within(form).queryByRole("spinbutton")).toBeNull();
   });
 
+  it("tells Featured first apart from A to Z: a featured Zeta leads, then the rest A to Z", async () => {
+    const base = SAMPLE_BRANDS[0]!;
+    const brand = (id: number, name: string, featured: boolean): AdminBrand => ({
+      ...base,
+      id,
+      slug: `synthetic-order-${id}`,
+      name,
+      featured,
+    });
+    const api = buildMockApi();
+    const listed = await api.listBrands();
+    (api.listBrands as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...listed,
+      // API order on purpose: neither featured-first nor A to Z.
+      brands: [
+        brand(31, "Synthetic Mango", false),
+        brand(32, "synthetic alpha", false),
+        brand(33, "Synthetic Zeta", true),
+      ],
+    });
+    render(<BrandsView api={api} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("admin-brand-row-synthetic-order-33")).toBeTruthy();
+    });
+    const rows = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-testid^='admin-brand-row-']"),
+    );
+    expect(rows.map((row) => row.dataset.testid)).toEqual([
+      "admin-brand-row-synthetic-order-33",
+      "admin-brand-row-synthetic-order-32",
+      "admin-brand-row-synthetic-order-31",
+    ]);
+  });
+
   it("renders single-row division filter chips (UI-01), persists URL params (UX-05), supports inline edit below the edited row (UI-07), and inline delete without window.confirm", async () => {
     const api = buildMockApi();
     render(<BrandsView api={api} />);

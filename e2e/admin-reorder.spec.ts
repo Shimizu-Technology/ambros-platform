@@ -124,10 +124,6 @@ for (const width of [390, 1280]) {
       await page.evaluate(() => window.__ambrosHarness!.reorderLeadersElsewhere([3, 1, 2]));
       await page.getByRole("button", { name: "Move Synthetic Leader One down" }).click();
 
-      await expect(page.getByRole("alert")).toContainText(
-        "Someone else changed this list at the same time. We reloaded it, so check the order and try again.",
-      );
-      await expect(page.getByRole("alert")).not.toContainText(/409|list_changed|status/);
       await expect
         .poll(() => names(page))
         .toEqual([
@@ -135,6 +131,11 @@ for (const width of [390, 1280]) {
           "Synthetic Leader One",
           "Synthetic Leader With A Rather Long Name",
         ]);
+      // The message is still up after the list reloaded (the reload never unmounts the list).
+      await expect(page.getByRole("alert")).toContainText(
+        "Someone else changed this list at the same time. We reloaded it, so check the order and try again.",
+      );
+      await expect(page.getByRole("alert")).not.toContainText(/409|list_changed|status/);
     });
   });
 }

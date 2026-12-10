@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -31,6 +32,9 @@ import { friendlyApiError } from "./apiErrors";
 import { BUTTON_VARIANT } from "./buttonStyles";
 import { cx } from "./cx";
 import { Toast } from "./Toast";
+
+/** Fired when a list shows its toast, so other lists on the page close theirs. */
+const TOAST_EVENT = "ambros:reorder-toast";
 
 /** The API's code for "someone else changed this list while you were looking at it". */
 export const LIST_CHANGED_CODE = "list_changed";
@@ -235,10 +239,42 @@ export function ReorderableList<T>({
   const [pendingIds, setPendingIds] = useState<number[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [announcement, setAnnouncement] = useState("");
-  const [toast, setToast] = useState<{ tone: "success" | "error"; message: string } | null>(null);
+  const [toast, setToastState] = useState<{
+    tone: "success" | "error";
+    message: string;
+    nonce: number;
+  } | null>(null);
   const [undo, setUndo] = useState<{ ids: number[] } | null>(null);
   const focusAfterMove = useRef<{ id: number; dir: "up" | "down" } | null>(null);
   const busyRef = useRef(false);
+  const listRef = useRef<HTMLOListElement>(null);
+  const listId = useId();
+  const nonceRef = useRef(0);
+
+  // One reorder toast on the page at a time: showing ours closes any other list's (Contact desks
+  // has one list per island). The nonce restarts the toast's timer when the same message repeats.
+  const setToast = useCallback(
+    (next: { tone: "success" | "error"; message: string } | null) => {
+      if (next === null) {
+        setToastState(null);
+        return;
+      }
+      nonceRef.current += 1;
+      setToastState({ ...next, nonce: nonceRef.current });
+      window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: listId }));
+    },
+    [listId],
+  );
+  useEffect(() => {
+    const onOtherToast = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== listId) {
+        setToastState(null);
+        setUndo(null);
+      }
+    };
+    window.addEventListener(TOAST_EVENT, onOtherToast);
+    return () => window.removeEventListener(TOAST_EVENT, onOtherToast);
+  }, [listId]);
 
   const byId = useMemo(() => new Map(items.map((item) => [getId(item), item])), [items, getId]);
   const savedIds = useMemo(() => items.map(getId), [items, getId]);
@@ -248,6 +284,17 @@ export function ReorderableList<T>({
       : savedIds;
   const shown = shownIds.map((id) => byId.get(id)!);
 
+  // Undo only makes sense while the list still holds the same items: after one is added or
+  // removed (or the list reloads with other items), the old order can't be put back.
+  const savedKey = [...savedIds].sort((a, b) => a - b).join(",");
+  const undoValid = undo !== null && [...undo.ids].sort((a, b) => a - b).join(",") === savedKey;
+  useEffect(() => {
+    if (undo !== null && !undoValid) {
+      setUndo(null);
+      setToastState((current) => (current?.tone === "success" ? null : current));
+    }
+  }, [undo, undoValid]);
+
   // Keep focus on the button that was pressed as its row moves (or on the other arrow once the
   // row reaches the top or bottom), so a keyboard user can press it again.
   useLayoutEffect(() => {
@@ -255,7 +302,7 @@ export function ReorderableList<T>({
     if (!target) return;
     focusAfterMove.current = null;
     const find = (dir: string) =>
-      document.querySelector<HTMLButtonElement>(
+      listRef.current?.querySelector<HTMLButtonElement>(
         `[data-reorder-id="${target.id}"][data-reorder-dir="${dir}"]`,
       );
     const preferred = find(target.dir);
@@ -317,7 +364,7 @@ export function ReorderableList<T>({
         setBusy(false);
       });
     },
-    [byId, getLabel, onListChanged, onReorder, savedMessage],
+    [byId, getLabel, onListChanged, onReorder, savedMessage, setToast],
   );
 
   const move = (id: number, delta: -1 | 1) => {
@@ -371,7 +418,7 @@ export function ReorderableList<T>({
         label={getLabel(item)}
         index={index}
         count={shown.length}
-        canReorder={canReorder}
+        canReorder={canReorder && shown.length > 1}
         busy={busy}
         reducedMotion={reducedMotion}
         onMove={move}
@@ -400,6 +447,7 @@ export function ReorderableList<T>({
       >
         <SortableContext items={shownIds} strategy={verticalListSortingStrategy}>
           <ol
+            ref={listRef}
             aria-label={label}
             aria-busy={busy || undefined}
             className={cx(
@@ -417,10 +465,11 @@ export function ReorderableList<T>({
       <Toast
         message={toast?.message ?? null}
         tone={toast?.tone ?? "success"}
+        nonce={toast?.nonce}
         durationMs={8000}
         onDismiss={() => setToast(null)}
         action={
-          toast?.tone === "success" && undo
+          toast?.tone === "success" && undo && undoValid
             ? {
                 label: "Undo",
                 onClick: () => save(undo.ids, shownIds, null, true),

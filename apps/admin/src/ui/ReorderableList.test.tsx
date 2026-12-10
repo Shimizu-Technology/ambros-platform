@@ -111,10 +111,21 @@ describe("ReorderableList", () => {
         message: "server wording",
       }),
     );
-    const reload = vi.fn();
+    // The reload takes a real network wait, not a microtask.
+    let reloaded = false;
+    const reload = vi.fn(
+      () =>
+        new Promise<void>((resolve) =>
+          setTimeout(() => {
+            reloaded = true;
+            resolve();
+          }, 30),
+        ),
+    );
     render(<Harness save={save} onListChanged={reload} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+    await waitFor(() => expect(reloaded).toBe(true));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
       "Someone else changed this list at the same time. We reloaded it, so check the order and try again.",
@@ -168,5 +179,162 @@ describe("ReorderableList", () => {
     expect(screen.queryByRole("button", { name: /^Move / })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Drag to move/ })).toBeNull();
     expect(screen.getByRole("list", { name: "People order" })).toBeTruthy();
+  });
+});
+
+/** A draft list (like the homepage mosaic) whose items can also be added or removed. */
+function EditableDraft() {
+  const [items, setItems] = useState(PEOPLE);
+  return (
+    <>
+      <button type="button" onClick={() => setItems((prev) => prev.slice(1))}>
+        Remove first
+      </button>
+      <button
+        type="button"
+        onClick={() => setItems((prev) => [...prev, { id: 4, name: "Synthetic Dee" }])}
+      >
+        Add Dee
+      </button>
+      <ReorderableList
+        items={items}
+        getId={(p) => p.id}
+        getLabel={(p) => p.name}
+        label="Draft order"
+        savedMessage="Order changed."
+        onReorder={(ids) =>
+          setItems((prev) => ids.flatMap((id) => prev.filter((p) => p.id === id)))
+        }
+        itemTestId={(p) => `row-${p.id}`}
+        renderItem={(p) => <span>{p.name}</span>}
+      />
+    </>
+  );
+}
+
+describe("ReorderableList after the list changes under it", () => {
+  for (const [change, button] of [
+    ["removing an item", "Remove first"],
+    ["adding an item", "Add Dee"],
+  ] as const) {
+    it(`drops Undo after ${change}, so an old order is never put back`, () => {
+      render(<EditableDraft />);
+      fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+      expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+      expect(screen.queryByTestId("toast")).toBeNull();
+    });
+  }
+
+  it("hides the arrows and drag handle when there is only one item", () => {
+    render(
+      <ReorderableList
+        items={[PEOPLE[0]!]}
+        getId={(p) => p.id}
+        getLabel={(p) => p.name}
+        label="One person"
+        onReorder={vi.fn()}
+        renderItem={(p) => <span>{p.name}</span>}
+      />,
+    );
+    expect(screen.getByText("Synthetic Ana")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Move / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Drag to move/ })).toBeNull();
+  });
+
+  it("keeps one reorder toast on the page when two lists are moved", async () => {
+    function Two() {
+      const [a, setA] = useState(PEOPLE);
+      const [b, setB] = useState(PEOPLE.map((p) => ({ ...p, id: p.id + 10 })));
+      return (
+        <>
+          <ReorderableList
+            items={a}
+            getId={(p) => p.id}
+            getLabel={(p) => `Guam ${p.name}`}
+            label="Guam"
+            savedMessage="Guam order saved."
+            onReorder={async (ids) => setA(ids.map((id) => a.find((p) => p.id === id)!))}
+            renderItem={(p) => <span>{p.name}</span>}
+          />
+          <ReorderableList
+            items={b}
+            getId={(p) => p.id}
+            getLabel={(p) => `Saipan ${p.name}`}
+            label="Saipan"
+            savedMessage="Saipan order saved."
+            onReorder={async (ids) => setB(ids.map((id) => b.find((p) => p.id === id)!))}
+            renderItem={(p) => <span>{p.name}</span>}
+          />
+        </>
+      );
+    }
+    render(<Two />);
+    fireEvent.click(screen.getByRole("button", { name: "Move Guam Synthetic Cy up" }));
+    await waitFor(() => expect(screen.getByTestId("toast").textContent).toContain("Guam"));
+    fireEvent.click(screen.getByRole("button", { name: "Move Saipan Synthetic Cy up" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("toast").textContent).toContain("Saipan order saved."),
+    );
+    expect(screen.getAllByTestId("toast")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+  });
+
+  it("keeps focus in its own list when another list on the page uses the same ids", () => {
+    function Pair() {
+      const [a, setA] = useState(PEOPLE);
+      const [b, setB] = useState(PEOPLE);
+      const list = (items: Person[], set: (next: Person[]) => void, prefix: string) => (
+        <ReorderableList
+          items={items}
+          getId={(p) => p.id}
+          getLabel={(p) => `${prefix} ${p.name}`}
+          label={prefix}
+          savedMessage={null}
+          onReorder={(ids) => set(ids.map((id) => PEOPLE.find((p) => p.id === id)!))}
+          renderItem={(p) => <span>{p.name}</span>}
+        />
+      );
+      return (
+        <>
+          {list(a, setA, "First")}
+          {list(b, setB, "Second")}
+        </>
+      );
+    }
+    render(<Pair />);
+    const up = screen.getByRole("button", { name: "Move Second Synthetic Cy up" });
+    up.focus();
+    fireEvent.click(up);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Move Second Synthetic Cy up" }),
+    );
+  });
+
+  it("restarts the toast timer on each move, even when the message repeats", async () => {
+    vi.useFakeTimers();
+    try {
+      // A draft list applies moves in the same tick, so the repeated message alone would not
+      // restart the timer.
+      render(<EditableDraft />);
+      fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000);
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      // 9s after the first move but 3s after the second: the 8s toast is still up.
+      expect(screen.getByTestId("toast").textContent).toContain("Order changed.");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5500);
+      });
+      expect(screen.queryByTestId("toast")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
