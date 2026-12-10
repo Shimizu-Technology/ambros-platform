@@ -112,6 +112,9 @@ describe("copy", () => {
     expect(shopItemText({ drawing: false, drawWhen: "", storeCount: 0 })).toBe(
       "Pickup isn’t available right now.",
     );
+    expect(shopItemText({ drawing: false, drawWhen: "", storeCount: null })).toBe(
+      `Pick it up at a store with a photo ID that matches your account. ${PICKUP_HOLD}`,
+    );
   });
 
   it("formats a draw date in Guam time", () => {

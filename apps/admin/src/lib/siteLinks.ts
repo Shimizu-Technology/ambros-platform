@@ -41,6 +41,25 @@ export function readSiteBaseUrls(env: EnvLike = import.meta.env as EnvLike): Sit
   };
 }
 
+/** Current Guam's media folder, under its media origin (apps/current/src/lib/config.ts). */
+const CURRENT_MEDIA_PREFIX = "poc-v1/current-guam";
+/** Current Guam's own default when VITE_MEDIA_BASE_URL is unset (the preview bucket). */
+const CURRENT_MEDIA_DEFAULT = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com";
+
+/**
+ * An older Rewards photo saved as a path only, at the address Current Guam shows it from
+ * (`mediaUrl` in apps/current): VITE_CURRENT_MEDIA_BASE_URL, set to Current's VITE_MEDIA_BASE_URL.
+ */
+export function currentMediaUrl(
+  path: string,
+  env: EnvLike = import.meta.env as EnvLike,
+): string | null {
+  const clean = path.trim().replace(/^\/+/, "");
+  if (!clean) return null;
+  const base = normalizeSiteUrl(env.VITE_CURRENT_MEDIA_BASE_URL) ?? CURRENT_MEDIA_DEFAULT;
+  return `${base}/${CURRENT_MEDIA_PREFIX}/${clean}`;
+}
+
 /** The full public address of a page, or null when that site's address isn't configured. */
 export function siteHref(page: SitePage | null, bases: SiteBaseUrls = readSiteBaseUrls()) {
   if (!page) return null;

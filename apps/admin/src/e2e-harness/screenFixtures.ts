@@ -651,6 +651,8 @@ export function screenReaders(): Partial<AdminApiClient> {
       eligible_brands: [{ id: 1, name: PROMO_BRAND.name, slug: PROMO_BRAND.slug }],
       categories: [{ id: "hats", label: "Hats" }],
       raffle_notice: "Synthetic raffle notice",
+      bookable_store_count: 7,
+      platform_mode: "preview",
       can_manage: true,
     }),
     listPickupStores: async () => ({

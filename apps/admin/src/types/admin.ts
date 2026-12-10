@@ -1547,6 +1547,10 @@ export interface AdminRewardItemsResponse {
   prize_attestation_text?: string;
   /** True in production, where an item can't show until staff tick the prize check. */
   prize_check_required?: boolean;
+  /** Stores members can book now (PickupStore.bookable), for the preview's "one of 7 stores". */
+  bookable_store_count?: number;
+  /** "preview" or "production": production drops a drawing's demo notice once its rules are set. */
+  platform_mode?: string;
   can_manage: boolean;
 }
 

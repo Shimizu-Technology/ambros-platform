@@ -36,6 +36,11 @@ module Api
             prize_attestation_text: RewardItem::PRIZE_ATTESTATION_TEXT,
             # Production asks for the prize check before an item can show (RewardItem#prize_attestation).
             prize_check_required: PlatformMode.current == "production",
+            # For the editor's member preview: the stores members can book now ("one of 7
+            # stores"; sample stores count only outside production, as PickupStore.bookable says),
+            # and the mode, which decides whether a drawing with rules and free entry is still a demo.
+            bookable_store_count: PickupStore.bookable.count,
+            platform_mode: PlatformMode.current.to_s,
             can_manage: current_ability.can?("current.rewards_catalog", :manage)
           }
         end
