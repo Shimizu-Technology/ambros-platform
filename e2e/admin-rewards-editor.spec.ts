@@ -250,7 +250,7 @@ for (const width of [390, 1280]) {
       await expect(dialog).toHaveCount(0);
     });
 
-    test("Back asks; Leave lands where Back pointed and the history still works", async ({
+    test("Back asks; Keep editing puts the address back, Leave lands where Back pointed", async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -262,33 +262,30 @@ for (const width of [390, 1280]) {
       await sidebar(page, "Rewards shop");
       await editTee(page, "Renamed tee");
       const dialog = page.getByRole("alertdialog", { name: "Leave without saving?" });
+      const name = page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true });
 
-      // Back, then stay: the address goes back to this screen and the edit stays.
+      // Back, then stay: the edit stays and the address comes back to this screen.
       await page.goBack();
       await expect(dialog).toBeVisible();
-      await expect(page).toHaveURL(/section=rewards_shop/);
+      await expect(name).toHaveValue("Renamed tee");
       await dialog.getByRole("button", { name: "Keep editing" }).click();
-      await expect(
-        page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true }),
-      ).toHaveValue("Renamed tee");
+      await expect(page).toHaveURL(/section=rewards_shop/);
+      await expect(name).toHaveValue("Renamed tee");
 
-      // Back, then leave: Brands, and Back again reaches the Overview (nothing doubled up).
+      // Back again still points at Brands; Leave goes there with no further history moves.
       await page.goBack();
       await expect(dialog).toBeVisible();
-      await dialog.getByRole("button", { name: "Leave without saving" }).click();
       await expect(page).toHaveURL(/section=brands/);
+      await dialog.getByRole("button", { name: "Leave without saving" }).click();
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Brands");
+      await expect(page).toHaveURL(/section=brands/);
+      // And Back keeps going back normally.
       await page.goBack();
       await expect(page).toHaveURL(/section=dashboard/);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
-      // And Forward still steps through Brands, then the Rewards shop.
-      await page.goForward();
-      await expect(page).toHaveURL(/section=brands/);
-      await page.goForward();
-      await expect(page).toHaveURL(/section=rewards_shop/);
     });
 
-    test("Forward asks; Keep editing leaves the history in order", async ({ page }) => {
+    test("Forward asks; Keep editing stays on the edit", async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       // History: Overview, Rewards shop, Brands; then Back to the Rewards shop.
       await page.goto(`${HARNESS}?section=dashboard`);
@@ -304,22 +301,61 @@ for (const width of [390, 1280]) {
 
       await page.goForward();
       await expect(dialog).toBeVisible();
-      await expect(page).toHaveURL(/section=rewards_shop/);
       await dialog.getByRole("button", { name: "Keep editing" }).click();
+      await expect(page).toHaveURL(/section=rewards_shop/);
       await expect(
         page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true }),
       ).toHaveValue("Renamed tee");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rewards shop");
+    });
 
-      // Back still means the Overview, one step, not a stray copy of this screen.
+    test("two quick Backs ask once, and Leave goes where the last one pointed", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${HARNESS}?section=dashboard`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+      await sidebar(page, "Brands");
+      await expect(page).toHaveURL(/section=brands/);
+      await sidebar(page, "Rewards shop");
+      await editTee(page, "Renamed tee");
+
+      await page.evaluate(() => {
+        window.history.back();
+        window.setTimeout(() => window.history.back(), 50);
+      });
+      await expect(page).toHaveURL(/section=dashboard/);
+      const dialogs = page.getByRole("alertdialog", { name: "Leave without saving?" });
+      await expect(dialogs).toHaveCount(1);
+      await dialogs.getByRole("button", { name: "Leave without saving" }).click();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+    });
+
+    test("after the skip link, Back still asks before leaving the edit", async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${HARNESS}?section=dashboard`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+      await sidebar(page, "Rewards shop");
+      await page.getByTestId("reward-item-row").first().waitFor();
+      // The skip link adds a #admin-main entry for the same screen.
+      await page.locator('a[href="#admin-main"]').focus();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(/#admin-main$/);
+      await editTee(page, "Renamed tee");
+      const dialog = page.getByRole("alertdialog", { name: "Leave without saving?" });
+
+      // Back to the same screen without the anchor: nothing to ask, the edit stays.
+      await page.goBack();
+      await expect(page).toHaveURL(/section=rewards_shop$/);
+      await expect(dialog).toHaveCount(0);
+      await expect(
+        page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true }),
+      ).toHaveValue("Renamed tee");
+      // Back to the Overview: asks.
       await page.goBack();
       await expect(dialog).toBeVisible();
-      await dialog.getByRole("button", { name: "Leave without saving" }).click();
-      await expect(page).toHaveURL(/section=dashboard/);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
-      await page.goForward();
+      await dialog.getByRole("button", { name: "Keep editing" }).click();
       await expect(page).toHaveURL(/section=rewards_shop/);
-      await page.goForward();
-      await expect(page).toHaveURL(/section=brands/);
     });
   });
 }

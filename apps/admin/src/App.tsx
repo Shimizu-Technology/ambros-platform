@@ -25,7 +25,6 @@ import { StaffManagementView } from "./components/StaffManagementView";
 import { ThisWeekView } from "./components/ThisWeekView";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "./lib/api";
 import { ACTIVITY_URL_KEYS } from "./lib/activityLog";
-import { ensureShellIndex, pushShellEntry, shellIndex } from "./lib/shellHistory";
 import { STAFF_SIGN_IN_APPEARANCE } from "./lib/clerkAppearance";
 import { canAny } from "./lib/permissions";
 import { canOpen } from "./lib/sections";
@@ -107,7 +106,7 @@ function syncSectionToUrl(section: AdminSectionId, clearSectionParams: boolean) 
     // filters) they left. Re-picking the screen they're on adds nothing.
     const next = `${url.pathname}${url.search}${url.hash}`;
     const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (next !== current) pushShellEntry(next);
+    if (next !== current) window.history.pushState(null, "", next);
   } catch {
     // Ignore history errors in restricted test environments
   }
@@ -138,30 +137,23 @@ export function AdminShell({
     }),
     [],
   );
-  const [pendingLeave, setPendingLeave] = useState<
-    { kind: "select"; section: AdminSectionId } | { kind: "pop"; steps: number } | null
-  >(null);
-  // The history position of the screen on view (lib/shellHistory), so a Back/Forward the person
-  // cancels can be undone, and one they confirm done again, by moving with history.go.
-  const shownIdx = useRef<number | null>(null);
+  // Where staff were going when the shell asked: a section they picked, or the section a
+  // Back/Forward already moved the address to (the screen with the changes stays on view).
+  const [pendingLeave, setPendingLeave] = useState<{
+    kind: "select" | "pop";
+    section: AdminSectionId;
+  } | null>(null);
+  // The address of the screen on view, put back if staff stay after a Back/Forward.
+  const shownUrl = useRef(typeof window === "undefined" ? "" : window.location.href);
   // The section on view, for the popstate listener (registered once).
   const activeRef = useRef(activeSection);
   activeRef.current = activeSection;
-  // The next popstate is one the shell caused itself (history.go): run this instead of asking.
-  const ownPop = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    try {
-      shownIdx.current = ensureShellIndex();
-    } catch {
-      // Ignore history errors in restricted test environments
-    }
-  }, []);
 
   const showSection = useCallback((nextSection: AdminSectionId) => {
     setActiveSection(nextSection);
     setSectionSelectTick((tick) => tick + 1);
     syncSectionToUrl(nextSection, true);
-    if (typeof window !== "undefined") shownIdx.current = shellIndex();
+    if (typeof window !== "undefined") shownUrl.current = window.location.href;
     // A new screen starts at its top, with keyboard and screen-reader focus on its content.
     if (typeof window !== "undefined") {
       window.requestAnimationFrame?.(() => {
@@ -190,13 +182,24 @@ export function AdminShell({
       showSection(next.section);
       return;
     }
-    // Do the Back/Forward again, then show where it lands.
-    ownPop.current = () => {
-      forgetScrollPosition();
-      shownIdx.current = shellIndex();
-      setActiveSection(parseSectionFromUrl());
-    };
-    window.history.go(next.steps);
+    // A Back/Forward: the address is already where it went; only the screen follows.
+    forgetScrollPosition();
+    shownUrl.current = window.location.href;
+    setActiveSection(next.section);
+  };
+
+  const stay = () => {
+    const next = pendingLeave;
+    setPendingLeave(null);
+    // After a Back/Forward, the address returns to this screen as a new entry (the entries
+    // forward of it are dropped, as after any new navigation).
+    if (next?.kind === "pop") {
+      try {
+        window.history.pushState(null, "", shownUrl.current);
+      } catch {
+        // Ignore history errors in restricted test environments
+      }
+    }
   };
 
   const loadAuthorization = useCallback(async () => {
@@ -254,38 +257,32 @@ export function AdminShell({
   // Screens that keep filters in the URL push history entries (the Activity log); Back to one of
   // those entries shows that screen again.
   useEffect(() => {
-    const onPop = (event: PopStateEvent) => {
-      const own = ownPop.current;
-      if (own) {
-        ownPop.current = null;
-        own();
+    const onPop = () => {
+      const section = parseSectionFromUrl();
+      // The same screen (an Activity log filter, the skip link's #admin-main): nothing to ask.
+      if (section === activeRef.current) {
+        shownUrl.current = window.location.href;
         return;
       }
-      const popped = shellIndex(event.state);
-      const from = shownIdx.current;
-      const section = parseSectionFromUrl();
-      // Unsaved changes, and the Back/Forward would replace the screen: go back to where it was
-      // (history.go by the difference, so the list stays as it was), then ask.
-      if (
-        dirtyKeys.current.size > 0 &&
-        section !== activeRef.current &&
-        popped !== null &&
-        from !== null &&
-        popped !== from
-      ) {
-        ownPop.current = () => {};
-        window.history.go(from - popped);
-        setPendingLeave({ kind: "pop", steps: popped - from });
+      // Unsaved changes: history stays where the browser put it, the screen stays, and the shell
+      // asks. Another Back/Forward while it asks only updates where Leave goes.
+      if (dirtyKeys.current.size > 0) {
+        setPendingLeave({ kind: "pop", section });
         return;
       }
       // A dialog or the phone menu may still be open: the new screen keeps its own scroll.
       forgetScrollPosition();
-      shownIdx.current = popped;
+      shownUrl.current = window.location.href;
       setActiveSection(section);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+
+  // Signed out, or the session needs attention: there's no screen to stay on or leave.
+  useEffect(() => {
+    if (gate.status !== "authorized") setPendingLeave(null);
+  }, [gate.status]);
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -434,7 +431,7 @@ export function AdminShell({
         message="Your changes on this screen haven't been saved. If you leave now, they're lost."
         confirmLabel="Leave without saving"
         cancelLabel="Keep editing"
-        onCancel={() => setPendingLeave(null)}
+        onCancel={stay}
         onConfirm={leave}
       />
     </UnsavedRegistryContext.Provider>

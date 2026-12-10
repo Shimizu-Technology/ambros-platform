@@ -185,6 +185,7 @@ function RestockForm({
             setMode(next);
           }}
           name={`restock-mode-${item.id}`}
+          disabled={busy}
         />
         <Field label={mode === "add" ? "How many to add" : "How many to take away"} error={error}>
           <TextInput
