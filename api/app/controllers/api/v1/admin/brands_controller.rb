@@ -192,12 +192,20 @@ module Api
           # One of those rows committed after the restrict check but before the DELETE: the
           # foreign key still refuses it. Only those three constraints map to brand_in_use; any
           # other FK error is re-raised as itself.
-          raise unless IN_USE.keys.any? { |table| e.message.include?(%(on table "#{table}")) }
+          raise unless IN_USE.key?(foreign_key_table(e))
 
           render_brand_in_use
         end
 
         private
+
+        # The table whose foreign key refused the DELETE: Postgres names it in the error's
+        # PG_DIAG_TABLE_NAME field; the message text is only read when that field is missing.
+        def foreign_key_table(error)
+          result = error.cause.respond_to?(:result) ? error.cause.result : nil
+          table = result&.error_field(PG::PG_DIAG_TABLE_NAME) if defined?(PG::PG_DIAG_TABLE_NAME)
+          table.presence || error.message[/on table "([^"]+)"/, 1]
+        end
 
         def render_brand_in_use
           places = brand_in_use_places
@@ -320,7 +328,7 @@ module Api
           {
             id: asset.id,
             object_key: asset.object_key,
-            url: asset.resolved_url,
+            url: asset.ready? ? asset.resolved_url : nil,
             thumb_url: asset.list_thumb_url,
             alt_text: asset.alt_text,
             license_status: asset.license_status,

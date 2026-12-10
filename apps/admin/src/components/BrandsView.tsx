@@ -811,6 +811,7 @@ export function BrandsView({ api }: BrandsViewProps) {
         <div className="flex items-center gap-2 border-b border-neutral-200 pb-3">
           <button
             type="button"
+            aria-pressed={activeTab === "brands"}
             onClick={() => setActiveTab("brands")}
             className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold ${
               activeTab === "brands"
@@ -823,6 +824,7 @@ export function BrandsView({ api }: BrandsViewProps) {
           </button>
           <button
             type="button"
+            aria-pressed={activeTab === "divisions"}
             onClick={() => setActiveTab("divisions")}
             className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold ${
               activeTab === "divisions"
@@ -894,9 +896,7 @@ export function BrandsView({ api }: BrandsViewProps) {
               variant={missingLogoOnly ? "primary" : "secondary"}
               icon={<ImageOff className="h-4 w-4" aria-hidden="true" />}
             >
-              {missingLogoOnly
-                ? `Showing brands missing a logo (${missingLogoCount})`
-                : `Missing logo (${missingLogoCount})`}
+              Missing logo ({missingLogoCount})
             </Button>
           </div>
         )}
@@ -972,12 +972,13 @@ export function BrandsView({ api }: BrandsViewProps) {
                 className="rounded-xl border bg-white p-4 sm:p-5"
                 style={{ borderColor: "var(--ambros-hairline)" }}
               >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="flex min-w-0 flex-1 items-start gap-3" data-list-content>
                     <ListThumb
                       src={thumbSrc(brand.logo_media)}
                       fit="contain"
-                      emptyLabel={brand.is_tobacco_corporate_only ? "Text only" : "No logo yet"}
+                      // The row's own badge ("No logo yet" or "Text only") already says it.
+                      emptyLabel={null}
                       data-testid={`brand-thumb-${brand.id}`}
                     />
                     <div className="min-w-0 flex-1 space-y-1.5">

@@ -80,34 +80,53 @@ export function eventTab(
   return Number.isFinite(end) && end < now ? "past" : "upcoming";
 }
 
-function parts(iso: string, timeZone: string, options: Intl.DateTimeFormatOptions) {
+const GUAM = "Pacific/Guam";
+
+/** The time zone a list will really use: the one given if the browser knows it, else Guam. */
+export function resolveZone(timeZone: string | null | undefined): string {
+  const tz = (timeZone ?? "").trim();
+  if (!tz) return GUAM;
   try {
-    return new Intl.DateTimeFormat("en-US", { timeZone, ...options }).format(new Date(iso));
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return tz;
   } catch {
-    return new Intl.DateTimeFormat("en-US", { timeZone: "Pacific/Guam", ...options }).format(
-      new Date(iso),
-    );
+    return GUAM;
   }
 }
 
-/** A time zone in words: "Pacific/Guam" → "Guam time". */
-export function zoneWords(timeZone: string): string {
-  const place = timeZone.split("/").pop()?.replace(/_/g, " ") ?? "";
-  return place ? `${place} time` : "Guam time";
+function parts(iso: string, timeZone: string, options: Intl.DateTimeFormatOptions) {
+  return new Intl.DateTimeFormat("en-US", { timeZone: resolveZone(timeZone), ...options }).format(
+    new Date(iso),
+  );
 }
 
-/** A moment in an island's own clock: "Nov 20, 2026, 10:00 AM Saipan time". */
-export function plainWhen(iso: string, timeZone: string): string {
-  if (Number.isNaN(Date.parse(iso))) return iso;
-  const tz = timeZone || "Pacific/Guam";
-  const when = parts(iso, tz, {
+/**
+ * A time zone in words: "Pacific/Guam" → "Guam time". An unknown or empty zone is labelled as
+ * Guam, the zone the times then fall back to.
+ */
+export function zoneWords(timeZone: string | null | undefined): string {
+  const place = resolveZone(timeZone).split("/").pop()?.replace(/_/g, " ") ?? "";
+  return `${place || "Guam"} time`;
+}
+
+/**
+ * A moment in an island's own clock: "Nov 20, 2026, 10:00 AM Saipan time" (or without the zone
+ * words when the caller names the zone once for a range). A missing or broken date says so.
+ */
+export function plainWhen(
+  iso: string | null | undefined,
+  timeZone: string | null | undefined,
+  { zone = true }: { zone?: boolean } = {},
+): string {
+  if (!iso || Number.isNaN(Date.parse(iso))) return "Date not set";
+  const when = parts(iso, resolveZone(timeZone), {
     month: "short",
     day: "numeric",
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
   });
-  return `${when} ${zoneWords(tz)}`;
+  return zone ? `${when} ${zoneWords(timeZone)}` : when;
 }
 
 /**
@@ -118,7 +137,7 @@ export function eventWhen(event: Pick<AdminCuratedEvent, "starts_at" | "ends_at"
   date: string;
   time: string;
 } {
-  const tz = event.timezone || "Pacific/Guam";
+  const tz = resolveZone(event.timezone);
   if (Number.isNaN(Date.parse(event.starts_at))) return { date: "Date not set", time: "" };
   const day = (iso: string) =>
     parts(iso, tz, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
@@ -191,6 +210,18 @@ export const ANNOUNCEMENT_STATUS_LABEL: Record<AnnouncementListTab, string> = {
   hidden: "Hidden",
 };
 
+/**
+ * The status word for one announcement. "Live now" only when the site really shows it (the API's
+ * PublicVisibility answer): a running notice for a hidden island says "Hidden island" instead.
+ */
+export function announcementStatusLabel(
+  item: Pick<AdminAnnouncement, "status" | "publicly_visible">,
+): string {
+  const tab = announcementTab(item);
+  if (tab === "live" && item.publicly_visible === false) return "Hidden island";
+  return ANNOUNCEMENT_STATUS_LABEL[tab];
+}
+
 // The chosen tab, kept in the address so a refresh or a shared link opens the same list ----------
 
 export function readListParam<T extends string>(key: string, allowed: readonly T[]): T | null {
@@ -207,10 +238,40 @@ export function writeListParam(key: string, value: string | null): void {
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
-/** A tel: link for a phone number as staff typed it (digits and a leading + only). */
-export function telHref(phone: string): string | null {
-  const trimmed = phone.trim();
-  const digits = trimmed.replace(/[^\d]/g, "");
-  if (digits.length < 3) return null;
-  return `tel:${trimmed.startsWith("+") ? "+" : ""}${digits}`;
+// Contact links: the same rules as the public site's desks (apps/ambros/src/lib/contactDesks.ts),
+// so a number or address the site won't link is never a link here either.
+
+const EMAIL_PATTERN = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[a-z]{2,}$/i;
+const EXTENSION = /^(.*?)\s*(?:ext\.?|x)\s*(\d{1,6})$/i;
+
+/**
+ * `+1 (671) 477-1826` → `tel:+16714771826`. Ten digits, or eleven starting with 1, are North
+ * American numbers (+1). An international number needs 7 to 15 digits after the +. A trailing
+ * "ext. 12" or "x12" becomes `;ext=12`. Anything else (letters, a + in the middle) gets no link.
+ */
+export function telHref(raw: string | null | undefined): string | null {
+  let value = (raw ?? "").trim();
+  let ext = "";
+  const extension = EXTENSION.exec(value);
+  if (extension) {
+    value = extension[1]!.trim();
+    ext = `;ext=${extension[2]}`;
+  }
+  if (!value || /[^0-9+()\s.-]/.test(value) || value.lastIndexOf("+") > 0) return null;
+  const digits = value.replace(/\D/g, "");
+  if (value.startsWith("+")) {
+    if (digits.length < 7 || digits.length > 15) return null;
+    return `tel:+${digits}${ext}`;
+  }
+  if (digits.length === 10) return `tel:+1${digits}${ext}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `tel:+${digits}${ext}`;
+  return null;
+}
+
+/** Percent-encodes each side of the last @ so `#` or `?` can't become a fragment or query. */
+export function mailtoHref(raw: string | null | undefined): string | null {
+  const value = (raw ?? "").trim();
+  if (!EMAIL_PATTERN.test(value)) return null;
+  const at = value.lastIndexOf("@");
+  return `mailto:${encodeURIComponent(value.slice(0, at))}@${encodeURIComponent(value.slice(at + 1))}`;
 }

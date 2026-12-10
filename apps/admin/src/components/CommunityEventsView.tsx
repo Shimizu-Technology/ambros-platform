@@ -200,23 +200,41 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<number | null>(null);
 
   // Upcoming, Past and Hidden (slice W1). Until someone picks a tab, the first one with events
-  // opens. The event being edited stays in view even after its changes move it to another tab.
+  // opens. A tab shows exactly the events its count says.
   const [chosenEventTab, setChosenEventTab] = useState<EventListTab | null>(() =>
     readListParam("event_list", ["upcoming", "past", "hidden"] as const),
   );
   const now = Date.now();
   const eventTabs = tabsWithCounts(events, (event) => eventTab(event, now), EVENT_TABS);
   const shownEventTab = openTab(eventTabs, chosenEventTab);
-  const inShownTab = events.filter(
-    (event) => eventTab(event, now) === shownEventTab || event.id === editingEventId,
-  );
+  const inShownTab = events.filter((event) => eventTab(event, now) === shownEventTab);
   // Past events read newest first; the others soonest first (the API's order).
   const shownEvents = shownEventTab === "past" ? [...inShownTab].reverse() : inShownTab;
+  // Each row's date and time line, worked out once per render.
+  const whenLine = new Map(
+    shownEvents.map((event) => {
+      const when = eventWhen(event);
+      return [event.id, when.time ? `${when.date} · ${when.time}` : when.date];
+    }),
+  );
+
+  // An event whose change (Hide, Activate) moves it to another tab while its editor is open:
+  // follow it there, so the editor and its unsaved changes stay in view.
+  const editingEvent = events.find((event) => event.id === editingEventId);
+  const editingEventTab = editingEvent ? eventTab(editingEvent, now) : null;
+  useEffect(() => {
+    if (editingEventTab && editingEventTab !== shownEventTab) {
+      setChosenEventTab(editingEventTab);
+      writeListParam("event_list", editingEventTab);
+    }
+  }, [editingEventTab, shownEventTab]);
 
   function selectEventTab(next: EventListTab) {
     setChosenEventTab(next);
     writeListParam("event_list", next);
     setConfirmDeleteEventId(null);
+    // Picking another tab closes an open editor, so no row shows outside its own tab.
+    setEditingEventId(null);
   }
 
   // After a list_changed answer: reload only the initiatives, without the loading state, so the
@@ -1081,8 +1099,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                   ) : null
                 }
                 renderItem={(item) => (
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="flex min-w-0 flex-1 items-start gap-3" data-list-content>
                       <ListThumb
                         src={thumbSrc(item.media)}
                         data-testid={`initiative-thumb-${item.id}`}
@@ -1219,10 +1237,10 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               {shownEvents.map((item) => (
                 <div key={item.id} data-testid={`event-row-${item.id}`} className="space-y-3">
                   <div
-                    className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-white p-4 sm:p-5"
+                    className="flex flex-col gap-3 rounded-xl lg:flex-row lg:items-start lg:justify-between border bg-white p-4 sm:p-5"
                     style={{ borderColor: "var(--ambros-hairline)" }}
                   >
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <div className="flex min-w-0 flex-1 items-start gap-3" data-list-content>
                       <ListThumb
                         src={thumbSrc(item.media)}
                         data-testid={`event-thumb-${item.id}`}
@@ -1239,14 +1257,15 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                             </span>
                           ) : null}
                           {item.active ? null : <Badge>Hidden</Badge>}
-                          {item.active && eventTab(item) === "past" ? <Badge>Past</Badge> : null}
+                          {item.active && eventTab(item, now) === "past" ? (
+                            <Badge>Past</Badge>
+                          ) : null}
                         </div>
                         <p
                           className="text-sm font-semibold text-neutral-900 tabular-nums"
                           data-testid={`event-when-${item.id}`}
                         >
-                          {eventWhen(item).date}
-                          {eventWhen(item).time ? ` · ${eventWhen(item).time}` : ""}
+                          {whenLine.get(item.id)}
                         </p>
                         <p className="text-sm text-neutral-600 [overflow-wrap:anywhere]">
                           {[

@@ -16,6 +16,21 @@ async function sideways(page: Page) {
   return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 }
 
+/**
+ * No sideways scroll, and every visible list row's content column (thumbnail plus text, or the
+ * text) keeps a readable width instead of being squeezed beside its buttons.
+ */
+async function expectRoomy(page: Page) {
+  expect(await sideways(page)).toBe(0);
+  const widths = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>("[data-list-content]"))
+      .filter((el) => el.offsetParent !== null)
+      .map((el) => Math.round(el.getBoundingClientRect().width)),
+  );
+  expect(widths.length).toBeGreaterThan(0);
+  for (const width of widths) expect(width).toBeGreaterThanOrEqual(200);
+}
+
 /** The thumbnail's picture has loaded and is drawn at the list size. */
 async function expectPicture(thumb: Locator) {
   const img = thumb.locator("img");
@@ -67,7 +82,7 @@ for (const width of [390, 1280]) {
       await expect(noLogo).toBeVisible();
       await expect(page).toHaveURL(/brand_logo=missing/);
       await expectTargets(page.getByTestId("admin-brands-view"));
-      expect(await sideways(page)).toBe(0);
+      await expectRoomy(page);
     });
 
     test("Events: Upcoming, Past and Hidden tabs with date, time, island and thumbnails", async ({
@@ -87,7 +102,7 @@ for (const width of [390, 1280]) {
       await expect(row).not.toContainText("synthetic-harvest-festival");
       await expect(page.getByTestId("event-row-2")).toHaveCount(0);
       await expectTargets(list);
-      expect(await sideways(page)).toBe(0);
+      await expectRoomy(page);
 
       await list.getByRole("tab", { name: /Past/ }).click();
       const past = page.getByTestId("event-row-2");
@@ -98,7 +113,7 @@ for (const width of [390, 1280]) {
 
       await list.getByRole("tab", { name: /Hidden/ }).click();
       await expect(page.getByTestId("event-row-3")).toContainText("Hidden");
-      expect(await sideways(page)).toBe(0);
+      await expectRoomy(page);
     });
 
     test("Community programs: thumbnails and a placeholder", async ({ page }) => {
@@ -107,7 +122,7 @@ for (const width of [390, 1280]) {
       await expectPlaceholder(page.getByTestId("initiative-thumb-2"));
       await expect(page.getByTestId("initiatives-list")).not.toContainText("synthetic-recycling");
       await expectTargets(page.getByTestId("initiatives-list"));
-      expect(await sideways(page)).toBe(0);
+      await expectRoomy(page);
     });
 
     test("Promotions: Running, Scheduled and Ended tabs with plain status and thumbnails", async ({
@@ -129,7 +144,7 @@ for (const width of [390, 1280]) {
       await expectTargets(page.getByRole("tablist", { name: "Which promotions" }));
       await page.getByRole("tab", { name: /Running/ }).click();
       await expectTargets(page.getByTestId("promotion-row").first());
-      expect(await sideways(page)).toBe(0);
+      await expectRoomy(page);
     });
 
     test("Announcements: Live, Scheduled and Ended tabs in plain words", async ({ page }) => {
@@ -146,7 +161,7 @@ for (const width of [390, 1280]) {
       await expect(page.getByTestId("announcement-status-53")).toHaveText("Ended");
       await expect(page.getByTestId("announcement-row-53")).toContainText("Saipan Branch");
       await expect(page.getByTestId("announcement-row-53")).not.toContainText("Pacific/");
-      expect(await sideways(page)).toBe(0);
+      await expectRoomy(page);
     });
 
     test("Contact desks: tap-to-call and tap-to-email on each row", async ({ page }) => {
@@ -160,7 +175,7 @@ for (const width of [390, 1280]) {
       );
       await expect(row).toContainText("Non-Alcoholic Beverages");
       await expectTargets(row);
-      expect(await sideways(page)).toBe(0);
+      await expectRoomy(page);
     });
   });
 }

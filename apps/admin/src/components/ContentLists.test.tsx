@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import "../test/editorDom";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AdminApiClient } from "../lib/api";
 import type {
   AdminAnnouncement,
@@ -18,7 +19,8 @@ import { PromotionsView } from "./PromotionsView";
 import { BranchesAnnouncementsView } from "./BranchesAnnouncementsView";
 import { ContactDesksView } from "./ContactDesksView";
 import { EVERYWHERE, fixtureAssignment, permissionMap } from "../test/roleFixtures";
-import { scrollLockCount, unlockScroll } from "../ui";
+import { ListThumb, scrollLockCount, TabRow, unlockScroll } from "../ui";
+import { fakeGetPhotoPicker } from "../test/photoPicker";
 
 // Slice W1: each content list shows what matters without opening Edit: a thumbnail (or a "no
 // photo" placeholder), plain status words and island names, and the filter tabs.
@@ -124,7 +126,12 @@ describe("Brands list", () => {
     const row = await screen.findByTestId("admin-brand-row-synthetic-brand-1");
     expect(thumbImg("brand-thumb-1")?.getAttribute("src")).toBe(PHOTO);
     expect(thumbImg("brand-thumb-2")).toBeNull();
-    expect(screen.getByTestId("brand-thumb-2").textContent).toContain("No logo yet");
+    expect(screen.getByTestId("brand-thumb-2").getAttribute("data-empty")).toBe("true");
+    // The visible "No logo yet" badge says it once; the placeholder adds no second label.
+    expect(screen.getByTestId("brand-thumb-2").textContent).toBe("");
+    expect(
+      within(screen.getByTestId("admin-brand-row-synthetic-brand-2")).getAllByText("No logo yet"),
+    ).toHaveLength(1);
     expect(row.textContent).toContain("Islands: Guam Headquarters, Saipan Branch");
     expect(row.textContent).not.toContain("guam-hq");
     expect(row.textContent).not.toContain("/synthetic-brand-1");
@@ -134,9 +141,15 @@ describe("Brands list", () => {
     render(<BrandsView api={api()} />);
     await screen.findByTestId("admin-brand-row-synthetic-brand-1");
     const filter = screen.getByTestId("brands-missing-logo-filter");
-    expect(filter.textContent).toContain("Missing logo (1)");
+    expect(filter.textContent).toBe("Missing logo (1)");
+    expect(filter.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(filter);
     expect(filter.getAttribute("aria-pressed")).toBe("true");
+    // The label never changes when tapped (UI-07); only the pressed state does.
+    expect(filter.textContent).toBe("Missing logo (1)");
+    expect(screen.getByRole("button", { name: /^Brands/ }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     expect(screen.queryByTestId("admin-brand-row-synthetic-brand-1")).toBeNull();
     expect(screen.queryByTestId("admin-brand-row-synthetic-brand-3")).toBeNull();
     expect(
@@ -262,6 +275,43 @@ describe("Events and community programs lists", () => {
     expect(pastTab.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByTestId("event-row-2")).toBeTruthy();
   });
+
+  it("keeps each tab's count and rows in step while an event is being edited", async () => {
+    window.history.replaceState(null, "", "/?tab=events");
+    const base = api();
+    const updateCuratedEvent = vi.fn(async () => ({
+      curated_event: { ...upcoming, active: false },
+    }));
+    render(
+      <CommunityEventsView
+        api={
+          {
+            ...base,
+            updateCuratedEvent,
+            getPhotoPicker: fakeGetPhotoPicker([]),
+          } as unknown as AdminApiClient
+        }
+      />,
+    );
+    const row = await screen.findByTestId("event-row-1");
+    fireEvent.click(within(row).getByRole("button", { name: /Edit Synthetic event 1/ }));
+
+    // Hide it while its editor is open: the list follows it to Hidden, so the editor stays.
+    fireEvent.click(within(row).getByRole("button", { name: "Hide" }));
+    const hiddenTab = screen.getByRole("tab", { name: /Hidden/ });
+    await waitFor(() => expect(hiddenTab.getAttribute("aria-selected")).toBe("true"));
+    expect(hiddenTab.textContent).toContain("(2)");
+    expect(screen.getByTestId("event-edit-form-1")).toBeTruthy();
+    expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(2);
+    expect(screen.getByRole("tab", { name: /Upcoming/ }).textContent).toContain("(0)");
+
+    // Picking another tab closes the editor; that tab shows exactly its own count.
+    fireEvent.click(screen.getByRole("tab", { name: /Upcoming/ }));
+    expect(screen.queryAllByTestId(/^event-row-/)).toHaveLength(0);
+    expect(screen.getByTestId("events-tab-empty")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Past/ }));
+    expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(2);
+  });
 });
 
 describe("Promotions list", () => {
@@ -369,6 +419,7 @@ describe("Announcements list", () => {
       ends_at: null,
       active: status !== "inactive",
       status,
+      publicly_visible: status === "live",
       created_at: T,
       updated_at: T,
     } satisfies AdminAnnouncement;
@@ -403,6 +454,7 @@ describe("Announcements list", () => {
           notice(2, "scheduled", 1),
           notice(3, "expired", 1),
           notice(4, "inactive", 1),
+          { ...notice(5, "live", 1), publicly_visible: false },
         ],
         branches: BRANCHES,
         manageable_branches: BRANCHES,
@@ -413,8 +465,12 @@ describe("Announcements list", () => {
 
     const live = await screen.findByRole("tab", { name: /Live/ });
     expect(live.getAttribute("aria-selected")).toBe("true");
+    expect(live.textContent).toContain("(2)");
+    expect(screen.getAllByTestId(/^announcement-row-/)).toHaveLength(2);
     expect(screen.getByTestId("announcement-status-1").textContent).toBe("Live now");
     expect(screen.getByTestId("announcement-row-1").textContent).toContain("All islands");
+    // Running, but its island is hidden, so the site doesn't show it.
+    expect(screen.getByTestId("announcement-status-5").textContent).toBe("Hidden island");
     expect(screen.queryByTestId("announcement-row-3")).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: /Ended/ }));
@@ -468,5 +524,109 @@ describe("Contact desks list", () => {
     expect(row.textContent).toContain("Non-Alcoholic Beverages");
     expect(row.textContent).not.toContain("non-alcoholic");
     expect(row.textContent).toContain("Hidden");
+  });
+
+  it("escapes an address with # or ?, and shows text it can't call or email as plain text", async () => {
+    const odd: AdminContactDesk = {
+      ...desk,
+      phone: "Ask at the front counter",
+      email: "orders#desk?x@example.test",
+      uses_main_line: true,
+      main_line_phone: "Front desk",
+    };
+    const noLine: AdminContactDesk = {
+      ...desk,
+      id: 6,
+      slug: "synthetic-desk-two",
+      name: "Synthetic second desk",
+      phone: null,
+      email: "not-an-email",
+      uses_main_line: true,
+      main_line_phone: null,
+    };
+    const api = {
+      listContactDesks: vi.fn().mockResolvedValue({
+        contact_desks: [odd, noLine],
+        branches: [{ id: 1, slug: "guam-hq", name: "Guam Headquarters", phone: null }],
+        brand_categories: [],
+        can_manage_all_branches: true,
+      }),
+    } as unknown as AdminApiClient;
+    render(<ContactDesksView api={api} />);
+    const row = await screen.findByTestId("admin-desk-synthetic-desk");
+    expect(within(row).getByRole("link", { name: /Email/ }).getAttribute("href")).toBe(
+      "mailto:orders%23desk%3Fx@example.test",
+    );
+    expect(within(row).queryByRole("link", { name: /Call/ })).toBeNull();
+    expect(row.textContent).toContain("Phone: Ask at the front counter");
+    expect(row.textContent).toContain("Main line: Front desk");
+    expect(row.textContent).not.toContain("the island has no phone yet");
+
+    const second = screen.getByTestId("admin-desk-synthetic-desk-two");
+    expect(within(second).queryByRole("link")).toBeNull();
+    expect(second.textContent).toContain("Email: not-an-email");
+    expect(second.textContent).toContain("Main line (the island has no phone yet)");
+  });
+});
+
+describe("ListThumb", () => {
+  it("swaps a picture that fails to load for the placeholder", () => {
+    render(<ListThumb src="https://media.example.test/missing.webp" data-testid="thumb" />);
+    const img = thumbImg("thumb")!;
+    expect(screen.getByTestId("thumb").getAttribute("data-empty")).toBeNull();
+    fireEvent.error(img);
+    expect(thumbImg("thumb")).toBeNull();
+    expect(screen.getByTestId("thumb").getAttribute("data-empty")).toBe("true");
+    expect(screen.getByTestId("thumb").textContent).toBe("No photo yet");
+  });
+
+  it("tries a new picture after an old one failed", () => {
+    const { rerender } = render(
+      <ListThumb src="https://media.example.test/a.webp" data-testid="thumb" />,
+    );
+    fireEvent.error(thumbImg("thumb")!);
+    rerender(<ListThumb src="https://media.example.test/b.webp" data-testid="thumb" />);
+    expect(thumbImg("thumb")?.getAttribute("src")).toBe("https://media.example.test/b.webp");
+  });
+});
+
+describe("TabRow", () => {
+  function Tabs() {
+    const [value, setValue] = useState<"a" | "b" | "c">("a");
+    return (
+      <TabRow
+        label="Which"
+        items={[
+          { value: "a", label: "Alpha" },
+          { value: "b", label: "Beta" },
+          { value: "c", label: "Gamma" },
+        ]}
+        value={value}
+        onSelect={setValue}
+      />
+    );
+  }
+
+  it("moves focus with the arrow keys, Home and End, wrapping at the ends", () => {
+    render(<Tabs />);
+    const [alpha, beta, gamma] = screen.getAllByRole("tab");
+    alpha!.focus();
+    fireEvent.keyDown(alpha!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(beta);
+    fireEvent.keyDown(beta!, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(alpha);
+    fireEvent.keyDown(alpha!, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(gamma);
+    fireEvent.keyDown(gamma!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(alpha);
+    fireEvent.keyDown(alpha!, { key: "End" });
+    expect(document.activeElement).toBe(gamma);
+    fireEvent.keyDown(gamma!, { key: "Home" });
+    expect(document.activeElement).toBe(alpha);
+    // Only the selected tab is in the Tab order; choosing one selects it.
+    expect(alpha!.tabIndex).toBe(0);
+    expect(beta!.tabIndex).toBe(-1);
+    fireEvent.click(beta!);
+    expect(beta!.getAttribute("aria-selected")).toBe("true");
   });
 });

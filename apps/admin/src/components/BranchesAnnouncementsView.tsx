@@ -13,7 +13,7 @@ import type {
 } from "../types/admin";
 import { Button, TabRow } from "../ui";
 import {
-  ANNOUNCEMENT_STATUS_LABEL,
+  announcementStatusLabel,
   ANNOUNCEMENT_TABS,
   announcementTab,
   openTab,
@@ -111,14 +111,15 @@ function BranchesAnnouncementsViewBody({
   const [deletingAnnouncementId, setDeletingAnnouncementId] = useState<number | null>(null);
 
   // Live, Scheduled, Ended and Hidden (slice W1). Until someone picks a tab, the first one with
-  // announcements opens. The one being edited stays in view.
+  // announcements opens. A tab shows exactly the announcements its count says (the editor
+  // opens in the form above the list, so it never needs its row pinned).
   const [chosenAnnouncementTab, setChosenAnnouncementTab] = useState<AnnouncementListTab | null>(
     () => readListParam("notice_list", ["live", "scheduled", "ended", "hidden"] as const),
   );
   const announcementTabs = tabsWithCounts(announcements, announcementTab, ANNOUNCEMENT_TABS);
   const shownAnnouncementTab = openTab(announcementTabs, chosenAnnouncementTab);
   const shownAnnouncements = announcements.filter(
-    (item) => announcementTab(item) === shownAnnouncementTab || item.id === editingAnnouncementId,
+    (item) => announcementTab(item) === shownAnnouncementTab,
   );
 
   function selectAnnouncementTab(next: AnnouncementListTab) {
@@ -1078,15 +1079,17 @@ function BranchesAnnouncementsViewBody({
                     className="flex flex-col justify-between gap-3 rounded-lg border border-neutral-200 p-4 sm:flex-row sm:items-start"
                   >
                     {/* The text takes the room that's left, so a long notice never squeezes the buttons. */}
-                    <div className="min-w-0 space-y-1.5 sm:flex-1">
+                    <div className="min-w-0 space-y-1.5 sm:flex-1" data-list-content>
                       <div className="flex flex-wrap items-center gap-2">
                         <span
                           className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${statusBadgeClasses(
-                            item.status,
+                            item.status === "live" && item.publicly_visible === false
+                              ? "inactive"
+                              : item.status,
                           )}`}
                           data-testid={`announcement-status-${item.id}`}
                         >
-                          {ANNOUNCEMENT_STATUS_LABEL[announcementTab(item)]}
+                          {announcementStatusLabel(item)}
                         </span>
                         <span className="inline-flex items-center rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-800">
                           {item.branch_name ?? "All islands"}

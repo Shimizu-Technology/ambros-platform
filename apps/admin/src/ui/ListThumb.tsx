@@ -7,8 +7,8 @@ export interface ListThumbProps {
   src: string | null | undefined;
   /** "contain" for logos, so nothing is cropped; "cover" for photos. */
   fit?: "cover" | "contain";
-  /** Read aloud in place of the placeholder ("No logo yet"). */
-  emptyLabel?: string;
+  /** Read aloud in place of the placeholder; null when a visible badge on the row already says it. */
+  emptyLabel?: string | null;
   "data-testid"?: string;
 }
 
@@ -45,7 +45,7 @@ export function ListThumb({
       ) : (
         <>
           <ImageOff className="h-5 w-5 text-neutral-400" aria-hidden="true" />
-          <span className="sr-only">{emptyLabel}</span>
+          {emptyLabel ? <span className="sr-only">{emptyLabel}</span> : null}
         </>
       )}
     </span>

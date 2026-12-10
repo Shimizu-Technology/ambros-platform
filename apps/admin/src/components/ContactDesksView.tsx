@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import { namesForSlugs, telHref } from "../lib/contentLists";
+import { mailtoHref, namesForSlugs, telHref } from "../lib/contentLists";
 import { canForBranch } from "../lib/permissions";
 import { applyOrder, Badge, Button, ReorderableList, useReplyOrder } from "../ui";
 import { slugify } from "../lib/slug";
@@ -132,9 +132,9 @@ const CHANNEL_LINK =
 
 /** One tap to call or write: the phone, main line and email as tel: and mailto: links (W1). */
 function DeskChannels({ desk }: { desk: AdminContactDesk }) {
-  const phoneHref = desk.phone ? telHref(desk.phone) : null;
-  const mainHref =
-    desk.uses_main_line && desk.main_line_phone ? telHref(desk.main_line_phone) : null;
+  const phoneHref = telHref(desk.phone);
+  const mainHref = desk.uses_main_line ? telHref(desk.main_line_phone) : null;
+  const emailHref = mailtoHref(desk.email);
   const hasAny = desk.phone || desk.whatsapp_e164 || desk.email || desk.uses_main_line;
   if (!hasAny) {
     return (
@@ -170,19 +170,28 @@ function DeskChannels({ desk }: { desk: AdminContactDesk }) {
             <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
             Main line {desk.main_line_phone}
           </a>
+        ) : desk.main_line_phone ? (
+          // A stored number that isn't a callable phone number: show it as typed, no link.
+          <span className="text-sm text-neutral-700">Main line: {desk.main_line_phone}</span>
         ) : (
           <span className="text-sm text-neutral-700">Main line (the island has no phone yet)</span>
         )
       ) : null}
       {desk.email ? (
-        <a
-          href={`mailto:${desk.email}`}
-          className={CHANNEL_LINK}
-          aria-label={`Email ${desk.name}: ${desk.email}`}
-        >
-          <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {desk.email}
-        </a>
+        emailHref ? (
+          <a
+            href={emailHref}
+            className={CHANNEL_LINK}
+            aria-label={`Email ${desk.name}: ${desk.email}`}
+          >
+            <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {desk.email}
+          </a>
+        ) : (
+          <span className="text-sm text-neutral-700 [overflow-wrap:anywhere]">
+            Email: {desk.email}
+          </span>
+        )
       ) : null}
       {desk.whatsapp_e164 ? (
         <span className="text-sm text-neutral-700">WhatsApp {desk.whatsapp_e164}</span>
@@ -724,8 +733,8 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
                   editingId === desk.id ? <div className="px-4 pb-4">{formEl}</div> : null
                 }
                 renderItem={(desk) => (
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 flex-1 space-y-1" data-list-content>
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-neutral-950 [overflow-wrap:anywhere]">
                           {desk.name}

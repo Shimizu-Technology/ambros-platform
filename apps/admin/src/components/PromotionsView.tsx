@@ -7,6 +7,7 @@ import { slugify } from "../lib/slug";
 import { Button, ListThumb, RichTextEditor, TabRow } from "../ui";
 import {
   openTab,
+  plainWhen,
   PROMOTION_STATUS_LABEL,
   PROMOTION_TABS,
   promotionTab,
@@ -97,14 +98,9 @@ function formFor(promotion: AdminPromotion): FormState {
   };
 }
 
+/** "Dec 1, 2026, 10:00 AM" in Guam time ("Date not set" for a missing or broken date). */
 function guamWhen(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: GUAM,
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return plainWhen(iso, GUAM, { zone: false });
 }
 
 export function PromotionsView({ api, canManage }: PromotionsViewProps) {
@@ -271,7 +267,7 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
       setNotice(
         saved.promotion.status === "live"
           ? `“${saved.promotion.title}” is live on the Current Guam Drop tab.`
-          : `Saved “${saved.promotion.title}” (${saved.promotion.status}).`,
+          : `Saved “${saved.promotion.title}” (${PROMOTION_STATUS_LABEL[promotionTab(saved.promotion)]}).`,
       );
       // Staff may have opened another promotion meanwhile: leave that editor alone.
       if (editorSession.current === session) resetForm();
@@ -598,10 +594,10 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
               {shownPromotions.map((promotion) => (
                 <li
                   key={promotion.id}
-                  className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 sm:px-5"
+                  className="flex flex-col gap-3 px-4 sm:flex-row sm:items-start sm:justify-between py-4 sm:px-5"
                   data-testid="promotion-row"
                 >
-                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <div className="flex min-w-0 flex-1 items-start gap-3" data-list-content>
                     <ListThumb
                       src={thumbSrc(promotion.hero_media)}
                       data-testid={`promotion-thumb-${promotion.id}`}
@@ -660,6 +656,8 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                           <Button
                             onClick={() => setConfirmDeleteId(promotion.id)}
                             aria-label={`Delete ${promotion.title}`}
+                            className="text-red-800"
+                            icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
                           >
                             Delete
                           </Button>
