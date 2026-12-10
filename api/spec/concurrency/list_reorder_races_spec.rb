@@ -207,6 +207,18 @@ RSpec.describe "List reorder races" do
       Rails.application.call(env).first
     end
 
+    # Load the classes the moves use before they start: two request threads loading a class
+    # for the first time while one already waits on an island lock would stall on Rails' code
+    # loading lock instead of on the island locks this spec is about.
+    [ Api::V1::Admin::ContactDesksController, Api::V1::Admin::ListReordering, ListReorder ].each(&:name)
+    [ first_mover, second_mover ].each do |actor|
+      env = Rack::MockRequest.env_for(
+        "http://www.example.com/api/v1/admin/contact_desks", method: "GET", "HTTP_ACCEPT" => "application/json",
+        "HTTP_AUTHORIZATION" => "Bearer #{build_staff_jwt(sub: actor.clerk_user_id)}", "REMOTE_ADDR" => "203.0.113.53"
+      )
+      expect(Rails.application.call(env).first).to eq(200)
+    end
+
     # Hold both island locks so the two moves start together, each on the other's island.
     gate = ActiveRecord::Base.connection
     keys = [ lock_key(:contact_desks, saipan.id), lock_key(:contact_desks, guam.id) ]
@@ -216,6 +228,9 @@ RSpec.describe "List reorder races" do
       Thread.new { ActiveRecord::Base.connection_pool.with_connection { move.call(second_mover, y, guam) } }
     ]
     begin
+      # Give both request threads a moment to start before polling for them (polling at once
+      # can starve their first queries); then wait until PostgreSQL shows each one queued.
+      sleep 1
       keys.each { |key| wait_for_waiters(key, 1) }
     ensure
       keys.each { |key| gate.execute("SELECT pg_advisory_unlock(#{key[0]}, #{key[1]})") }
