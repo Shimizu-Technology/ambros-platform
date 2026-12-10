@@ -11,8 +11,16 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@ambros/rich-text": "workspace:*",
     "@ambros/ui-tokens": "workspace:*",
     "@clerk/react": "^6.20.1",
+    "@tiptap/core": "3.35.0",
+    "@tiptap/extension-code": "3.35.0",
+    "@tiptap/extension-document": "3.35.0",
+    "@tiptap/markdown": "3.35.0",
+    "@tiptap/pm": "3.35.0",
+    "@tiptap/react": "3.35.0",
+    "@tiptap/starter-kit": "3.35.0",
     "lucide-react": "^1.89.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
