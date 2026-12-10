@@ -6,7 +6,12 @@ import { expect, test, type Page } from "@playwright/test";
 
 const HARNESS = "/e2e-harness.html";
 
+// Guam noon on a fixed day, so the harness's "hours ago" entries never cross a Guam midnight.
+// The fixed clock stays in place across reloads and Back.
+const GUAM_NOON = new Date("2026-12-10T02:00:00Z");
+
 async function openLog(page: Page, width: number, query = "") {
+  await page.clock.setFixedTime(GUAM_NOON);
   await page.setViewportSize({ width, height: 900 });
   await page.goto(`${HARNESS}?section=audit_logs${query}`);
   await page.getByRole("heading", { name: "Activity log", level: 2 }).waitFor();

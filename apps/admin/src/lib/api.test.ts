@@ -88,6 +88,27 @@ describe("admin API client: global staff_mfa_required handler", () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it("sends the Activity log filters as the API's query keys", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse(200, { audit_logs: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = createAdminApiClient(async () => "token", "https://api.example.test");
+    await api.listAuditLogs({
+      page: 2,
+      actor: "system",
+      area: "careers",
+      from: "2026-12-01",
+      to: "2026-12-05",
+      includeAutomatic: false,
+    });
+    await api.listAuditLogs({ includeAutomatic: true });
+    await api.listAuditLogs();
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "https://api.example.test/api/v1/admin/audit_logs?page=2&per_page=25&actor=system&area=careers&from=2026-12-01&to=2026-12-05&include_automatic=false",
+      "https://api.example.test/api/v1/admin/audit_logs?page=1&per_page=25",
+      "https://api.example.test/api/v1/admin/audit_logs?page=1&per_page=25",
+    ]);
+  });
+
   it("sends homepage and legal settings to their own endpoints", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { homepage: {} }));
     vi.stubGlobal("fetch", fetchMock);
