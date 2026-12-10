@@ -1,6 +1,18 @@
 @import "tailwindcss";
 @import "@ambros/ui-tokens/tokens.css";
 
+/*
+ * Admin UI kit tokens (apps/admin/src/ui). They point at the shared Ambros palette so the kit
+ * never hard-codes a brand hex: `bg-brand`, `border-hairline`, `text-ink`, `bg-stone`.
+ */
+@theme inline {
+  --color-brand: var(--ambros-crimson);
+  --color-brand-strong: #c41f20;
+  --color-ink: var(--ambros-black);
+  --color-stone: var(--ambros-stone);
+  --color-hairline: var(--ambros-hairline);
+}
+
 body {
   background-color: var(--ambros-stone);
   color: var(--ambros-black);
@@ -14,7 +26,10 @@ body {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
-a:focus-visible {
+textarea:focus-visible,
+a:focus-visible,
+[role="radio"]:focus-visible,
+[role="switch"]:focus-visible {
   outline: 2px solid var(--ambros-crimson);
   outline-offset: 2px;
 }
