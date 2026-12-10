@@ -111,7 +111,7 @@ describe("useReplyOrder", () => {
     ).rejects.toBe(offline);
   });
 
-  it("a move reply survives a later write but not a later move or load of the same list", () => {
+  it("a move reply survives a later write or reload, but not a later move of the same list", () => {
     const { result } = renderHook(() => useReplyOrder());
     const { begin, isCurrent } = result.current;
 
@@ -125,6 +125,7 @@ describe("useReplyOrder", () => {
 
     const islandMove = begin("order", "island:1");
     begin("load", "*");
-    expect(isCurrent(islandMove)).toBe(false);
+    begin("load", "island:1");
+    expect(isCurrent(islandMove)).toBe(true);
   });
 });

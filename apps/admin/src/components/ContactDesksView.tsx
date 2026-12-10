@@ -218,6 +218,19 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
       ordered.splice(before === undefined ? 0 : before + 1, 0, empty);
       groups.set(branch.id, empty);
     });
+    // Islands this person edits follow the API's island order, even after a reload moved a
+    // desk onto an island that had none (its block was added at the end). Other islands keep
+    // their places.
+    const rank = new Map(branchOrder.map((branch, index) => [branch.id, index]));
+    const slots = ordered
+      .map((island, index) => (rank.has(island.branchId) ? index : -1))
+      .filter((index) => index >= 0);
+    const editable = slots
+      .map((index) => ordered[index]!)
+      .sort((a, b) => rank.get(a.branchId)! - rank.get(b.branchId)!);
+    slots.forEach((slot, i) => {
+      ordered[slot] = editable[i]!;
+    });
     return ordered;
   }, [desks, data?.branches]);
 

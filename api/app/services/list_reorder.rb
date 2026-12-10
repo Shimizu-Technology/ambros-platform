@@ -19,11 +19,10 @@ class ListReorder
   }.freeze
   STEP = 10
   INT4_MAX = 2_147_483_647
-  # Input bounds, checked before any element is read: a list never needs more ids than it has
-  # items (plus a little slack for items added meanwhile, which then get list_changed), and no
-  # request carries more than MAX_IDS.
+  # Input bound, checked before any element is read. It is a fixed ceiling, not the list's size:
+  # a stale request from a list that has since shrunk must still reach the membership check and
+  # get 409 list_changed (which reloads the list), not a 422.
   MAX_IDS = 10_000
-  ID_SLACK = 50
 
   class Invalid < StandardError; end
   class ListChanged < StandardError; end
@@ -35,10 +34,10 @@ class ListReorder
   end
 
   class << self
-    # Integer ids from request params, or Invalid (not a list, too long for the list, not whole
-    # numbers, repeats). `limit` comes from `id_limit`, so the length is refused before parsing.
-    def parse_ids(raw, limit: MAX_IDS)
-      raise Invalid unless raw.is_a?(Array) && raw.size <= limit
+    # Integer ids from request params, or Invalid (not a list, more than MAX_IDS, not whole
+    # numbers, repeats). The length is refused before any element is read.
+    def parse_ids(raw)
+      raise Invalid unless raw.is_a?(Array) && raw.size <= MAX_IDS
 
       ids = raw.map do |value|
         text = value.to_s
@@ -49,12 +48,6 @@ class ListReorder
       raise Invalid unless ids.uniq.size == ids.size
 
       ids
-    end
-
-    # The most ids a reorder of `relation` may send: its size plus slack, never above MAX_IDS.
-    # Every list can still be reordered (creation has no cap), up to MAX_IDS items.
-    def id_limit(relation)
-      [ relation.count + ID_SLACK, MAX_IDS ].min
     end
 
     def lock_keys(list, scope_id = 0)

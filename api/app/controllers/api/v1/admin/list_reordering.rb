@@ -14,9 +14,8 @@ module Api
         # Runs the reorder inside one transaction and renders 409/422 itself. Yields the result
         # inside the transaction (for the audit entry) and returns it, or nil after rendering an error.
         def perform_reorder(list:, relation:, column:, scope_id: 0)
-          limit = ListReorder.id_limit(relation)
-          ids = ListReorder.parse_ids(params[:ids], limit: limit)
-          expected_ids = ListReorder.parse_ids(params[:expected_ids], limit: limit)
+          ids = ListReorder.parse_ids(params[:ids])
+          expected_ids = ListReorder.parse_ids(params[:expected_ids])
 
           result = nil
           ActiveRecord::Base.transaction do

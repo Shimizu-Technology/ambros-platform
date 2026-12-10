@@ -91,16 +91,23 @@ RSpec.describe "Admin list reordering", type: :request do
       expect(response).to have_http_status(:conflict)
     end
 
-    it "refuses id lists longer than the list (plus slack) before reading them, with a plain 422" do
-      padding = (1..60).map { |n| 900_000 + n }
-      reorder(path, ids: [ cy.id, ana.id, ben.id ] + padding, expected_ids: [ ana.id, ben.id, cy.id ])
+    it "refuses more than 10,000 ids before reading them, with a plain 422" do
+      too_many = (1..10_001).to_a
+      reorder(path, ids: too_many, expected_ids: [ ana.id, ben.id, cy.id ])
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body).to include("code" => "invalid_order",
                                               "message" => "That new order didn't come through. Reload the page and try again.")
-
-      reorder(path, ids: [ cy.id, ana.id, ben.id ], expected_ids: [ ana.id, ben.id, cy.id ] + padding)
+      reorder(path, ids: [ cy.id, ana.id, ben.id ], expected_ids: too_many)
       expect(response).to have_http_status(:unprocessable_content)
       expect(LeadershipProfile.ordered.pluck(:slug)).to eq(%w[ana ben cy])
+    end
+
+    it "answers 409 list_changed (not 422) when the list shrank by more than 50 since it was shown" do
+      shown = [ ana.id, ben.id, cy.id ] + (1..60).map { |n| leader!("gone-#{n}", 100 + n).id }
+      LeadershipProfile.where(id: shown.last(60)).delete_all
+      reorder(path, ids: shown.reverse, expected_ids: shown)
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["code"]).to eq("list_changed")
     end
 
     it "refuses an order that is not the same leaders, or is malformed" do

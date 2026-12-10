@@ -2,7 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import type { AdminContactDesk, AdminContactDesksResponse } from "../types/admin";
+import type {
+  AdminContactDesk,
+  AdminContactDesksResponse,
+  AdminHistoryMilestone,
+} from "../types/admin";
 import { ContactDesksView } from "./ContactDesksView";
 import { HistoryMilestonesView } from "./HistoryMilestonesView";
 import { LeadershipView } from "./LeadershipView";
@@ -84,6 +88,32 @@ describe("HistoryMilestonesView photo library", () => {
     expect(within(form).getByRole("option", { name: /Synthetic open-safe photo/ })).toBeTruthy();
   });
 });
+
+/** One typed History stop for every test here; overrides must be real milestone fields. */
+function milestone(
+  id: number,
+  title: string,
+  overrides: Partial<AdminHistoryMilestone> = {},
+): AdminHistoryMilestone {
+  return {
+    id,
+    year_label: String(1950 + id),
+    era_slug: `synthetic-${id}`,
+    stop_location: "Synthetic Hub",
+    title,
+    body: "Synthetic body.",
+    media_id: null,
+    media: null,
+    photo_media_id: null,
+    photo: null,
+    facts: [],
+    sort_order: id * 10,
+    active: true,
+    created_at: "2026-12-09T00:00:00Z",
+    updated_at: "2026-12-09T00:00:00Z",
+    ...overrides,
+  };
+}
 
 const DESK: AdminContactDesk = {
   id: 5,
@@ -345,26 +375,12 @@ describe("reordering instead of number fields (admin UX slice 1d)", () => {
   });
 
   it("History shows no reorder controls to view-only staff", async () => {
-    const stop = (id: number, title: string) => ({
-      id,
-      year_label: String(1950 + id),
-      era_slug: `synthetic-${id}`,
-      stop_location: "Synthetic Hub",
-      title,
-      body: "Synthetic body.",
-      media_id: null,
-      media: null,
-      photo_media_id: null,
-      photo: null,
-      facts: [],
-      sort_order: id * 10,
-      active: true,
-      created_at: "2026-12-09T00:00:00Z",
-      updated_at: "2026-12-09T00:00:00Z",
-    });
     const api = {
       listHistoryMilestones: vi.fn().mockResolvedValue({
-        history_milestones: [stop(1, "Synthetic First Stop"), stop(2, "Synthetic Second Stop")],
+        history_milestones: [
+          milestone(1, "Synthetic First Stop"),
+          milestone(2, "Synthetic Second Stop"),
+        ],
       }),
       listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
     } as unknown as AdminApiClient;
@@ -499,27 +515,10 @@ describe("list_changed on every reorderable screen keeps the message after the r
   });
 
   it("History", async () => {
-    const stop = (id: number, title: string) => ({
-      id,
-      year_label: String(1950 + id),
-      era_slug: `synthetic-${id}`,
-      stop_location: "Synthetic Hub",
-      title,
-      body: "Synthetic body.",
-      media_id: null,
-      media: null,
-      photo_media_id: null,
-      photo: null,
-      facts: [],
-      sort_order: id * 10,
-      active: true,
-      created_at: "2026-12-09T00:00:00Z",
-      updated_at: "2026-12-09T00:00:00Z",
-    });
-    const a = stop(1, "Synthetic First Stop");
-    const b = { ...stop(2, "Synthetic Second Stop"), sort_order: 5 };
+    const a = milestone(1, "Synthetic First Stop");
+    const b = { ...milestone(2, "Synthetic Second Stop"), sort_order: 5 };
     const listHistoryMilestones = slowAfterFirst(
-      { history_milestones: [a, stop(2, "Synthetic Second Stop")] },
+      { history_milestones: [a, milestone(2, "Synthetic Second Stop")] },
       { history_milestones: [b, a] },
     );
     const api = {
@@ -716,25 +715,8 @@ describe("a reorder reply never undoes a change made while it was out", () => {
   });
 
   it("History: moves wait for a Hide, and Hide waits for a move", async () => {
-    const stop = (id: number, title: string) => ({
-      id,
-      year_label: String(1950 + id),
-      era_slug: `synthetic-${id}`,
-      stop_location: "Synthetic Hub",
-      title,
-      body: "Synthetic body.",
-      media_id: null,
-      media: null,
-      photo_media_id: null,
-      photo: null,
-      facts: [],
-      sort_order: id * 10,
-      active: true,
-      created_at: "2026-12-09T00:00:00Z",
-      updated_at: "2026-12-09T00:00:00Z",
-    });
-    const a = stop(1, "Synthetic First Stop");
-    const b = stop(2, "Synthetic Second Stop");
+    const a = milestone(1, "Synthetic First Stop");
+    const b = milestone(2, "Synthetic Second Stop");
     const hide = deferred<{ history_milestone: typeof a }>();
     const move = deferred<{ history_milestones: (typeof a)[] }>();
     const api = {
@@ -773,27 +755,9 @@ describe("a reorder reply never undoes a change made while it was out", () => {
 });
 
 describe("second review round", () => {
-  const stop = (id: number, title: string) => ({
-    id,
-    year_label: String(1950 + id),
-    era_slug: `synthetic-${id}`,
-    stop_location: "Synthetic Hub",
-    title,
-    body: "Synthetic body.",
-    media_id: null,
-    media: null,
-    photo_media_id: null,
-    photo: null,
-    facts: [],
-    sort_order: id * 10,
-    active: true,
-    created_at: "2026-12-09T00:00:00Z",
-    updated_at: "2026-12-09T00:00:00Z",
-  });
-
   it("History: a move waits for an edit that is saving", async () => {
-    const a = stop(1, "Synthetic First Stop");
-    const b = stop(2, "Synthetic Second Stop");
+    const a = milestone(1, "Synthetic First Stop");
+    const b = milestone(2, "Synthetic Second Stop");
     const edit = deferred<{ history_milestone: typeof a }>();
     const api = {
       listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: [a, b] }),
@@ -812,8 +776,8 @@ describe("second review round", () => {
   });
 
   it("History: an edit can't be saved while a move is out", async () => {
-    const a = stop(1, "Synthetic First Stop");
-    const b = stop(2, "Synthetic Second Stop");
+    const a = milestone(1, "Synthetic First Stop");
+    const b = milestone(2, "Synthetic Second Stop");
     const move = deferred<{ history_milestones: (typeof a)[] }>();
     const api = {
       listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: [a, b] }),
@@ -899,25 +863,6 @@ describe("second review round", () => {
 });
 
 describe("CodeRabbit round 2", () => {
-  const stop = (id: number, title: string, extra: Record<string, unknown> = {}) => ({
-    id,
-    year_label: String(1950 + id),
-    era_slug: `synthetic-${id}`,
-    stop_location: "Synthetic Hub",
-    title,
-    body: "Synthetic body.",
-    media_id: null,
-    media: null,
-    photo_media_id: null,
-    photo: null,
-    facts: [],
-    sort_order: id * 10,
-    active: true,
-    created_at: "2026-12-09T00:00:00Z",
-    updated_at: "2026-12-09T00:00:00Z",
-    ...extra,
-  });
-
   it("Leadership: the conflict message stays when the reload comes back empty", async () => {
     const api = {
       listLeadershipProfiles: vi
@@ -965,7 +910,7 @@ describe("CodeRabbit round 2", () => {
       listHistoryMilestones: vi
         .fn()
         .mockResolvedValueOnce({
-          history_milestones: [stop(1, "Synthetic First"), stop(2, "Synthetic Second")],
+          history_milestones: [milestone(1, "Synthetic First"), milestone(2, "Synthetic Second")],
         })
         .mockResolvedValue({ history_milestones: [] }),
       listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
@@ -978,14 +923,15 @@ describe("CodeRabbit round 2", () => {
   });
 
   it("History: a Hide that finishes during conflict recovery isn't undone by the older reload", async () => {
-    const a = stop(1, "Synthetic First");
-    const b = stop(2, "Synthetic Second");
-    const firstReload = deferred<{ history_milestones: (typeof a)[] }>();
+    const a = milestone(1, "Synthetic First");
+    const b = milestone(2, "Synthetic Second");
+    const firstReload = deferred<{ history_milestones: AdminHistoryMilestone[] }>();
+    const retry = deferred<{ history_milestones: AdminHistoryMilestone[] }>();
     const listHistoryMilestones = vi
       .fn()
       .mockResolvedValueOnce({ history_milestones: [a, b] })
       .mockImplementationOnce(() => firstReload.promise)
-      .mockResolvedValue({ history_milestones: [a, { ...b, active: false }] });
+      .mockImplementationOnce(() => retry.promise);
     const api = {
       listHistoryMilestones,
       listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
@@ -1005,9 +951,13 @@ describe("CodeRabbit round 2", () => {
     await waitFor(() =>
       expect(within(screen.getByTestId("milestone-row-2")).getByText("Hidden")).toBeTruthy(),
     );
-    // The older reload (still Active) arrives last; it is dropped and fetched again.
+    // The older reload (still Active) arrives last; it is dropped and fetched again. While the
+    // second read is still out, the stop must stay Hidden (the stale reply was never applied).
     await act(async () => firstReload.resolve({ history_milestones: [a, b] }));
     await waitFor(() => expect(listHistoryMilestones).toHaveBeenCalledTimes(3));
+    expect(within(screen.getByTestId("milestone-row-2")).getByText("Hidden")).toBeTruthy();
+
+    await act(async () => retry.resolve({ history_milestones: [a, { ...b, active: false }] }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("We reloaded it"));
     expect(within(screen.getByTestId("milestone-row-2")).getByText("Hidden")).toBeTruthy();
   });
@@ -1053,31 +1003,38 @@ describe("CodeRabbit round 2", () => {
     ]);
   });
 
+  const saipanListing = (desks: AdminContactDesk[]): AdminContactDesksResponse => ({
+    contact_desks: desks,
+    branches: [{ id: 2, slug: "saipan-marpac", name: "Synthetic Saipan", phone: null }],
+    brand_categories: [],
+    can_manage_all_branches: true,
+  });
+  const second = { ...DESK, id: 7, slug: "synthetic-desk-two", name: "Synthetic Second Desk" };
+  const third = { ...DESK, id: 8, slug: "synthetic-desk-three", name: "Synthetic Third Desk" };
+
   it("Contact desks: after Refresh, a late reply from before it can't replace a newer move", async () => {
-    const second = { ...DESK, id: 7, slug: "synthetic-desk-two", name: "Synthetic Second Desk" };
-    const third = { ...DESK, id: 8, slug: "synthetic-desk-three", name: "Synthetic Third Desk" };
-    const listing = (desks: AdminContactDesk[]): AdminContactDesksResponse => ({
-      contact_desks: desks,
-      branches: [{ id: 2, slug: "saipan-marpac", name: "Synthetic Saipan", phone: null }],
-      brand_categories: [],
-      can_manage_all_branches: true,
-    });
     const firstMove = deferred<{ branch_id: number; contact_desks: AdminContactDesk[] }>();
     const api = deskApi({
-      listContactDesks: vi.fn().mockResolvedValue(listing([DESK, second, third])),
+      listContactDesks: vi
+        .fn()
+        .mockResolvedValueOnce(saipanListing([DESK, second, third]))
+        // Refresh reads the first move's committed order.
+        .mockResolvedValue(saipanListing([DESK, third, second])),
       reorderContactDesks: vi
         .fn()
         .mockImplementationOnce(() => firstMove.promise)
-        .mockResolvedValue({ branch_id: 2, contact_desks: [second, DESK, third] }),
+        .mockResolvedValue({ branch_id: 2, contact_desks: [DESK, second, third] }),
     });
     render(<ContactDesksView api={api} />);
     fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Third Desk up" }));
     fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Second Desk up" }));
+    // The second move is based on what Refresh showed, as the server requires.
+    expect(api.reorderContactDesks).toHaveBeenLastCalledWith(2, [5, 7, 8], [5, 8, 7]);
     await waitFor(() =>
       expect(rowIds(/^admin-desk-/)).toEqual([
-        "admin-desk-synthetic-desk-two",
         "admin-desk-synthetic-desk",
+        "admin-desk-synthetic-desk-two",
         "admin-desk-synthetic-desk-three",
       ]),
     );
@@ -1086,9 +1043,37 @@ describe("CodeRabbit round 2", () => {
       firstMove.resolve({ branch_id: 2, contact_desks: [DESK, third, second] }),
     );
     expect(rowIds(/^admin-desk-/)).toEqual([
+      "admin-desk-synthetic-desk",
       "admin-desk-synthetic-desk-two",
+      "admin-desk-synthetic-desk-three",
+    ]);
+  });
+
+  it("Contact desks: a Refresh that read the list before a move committed doesn't hide that move", async () => {
+    const firstMove = deferred<{ branch_id: number; contact_desks: AdminContactDesk[] }>();
+    const api = deskApi({
+      // Both reads happen before the move commits.
+      listContactDesks: vi.fn().mockResolvedValue(saipanListing([DESK, second, third])),
+      reorderContactDesks: vi.fn().mockImplementationOnce(() => firstMove.promise),
+    });
+    render(<ContactDesksView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Third Desk up" }));
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    await waitFor(() =>
+      expect(rowIds(/^admin-desk-/)).toEqual([
+        "admin-desk-synthetic-desk",
+        "admin-desk-synthetic-desk-two",
+        "admin-desk-synthetic-desk-three",
+      ]),
+    );
+
+    await act(async () =>
+      firstMove.resolve({ branch_id: 2, contact_desks: [DESK, third, second] }),
+    );
+    expect(rowIds(/^admin-desk-/)).toEqual([
       "admin-desk-synthetic-desk",
       "admin-desk-synthetic-desk-three",
+      "admin-desk-synthetic-desk-two",
     ]);
   });
 });
@@ -1169,6 +1154,60 @@ describe("Gemini round 4", () => {
       expect(
         within(screen.getByTestId("desk-island-2")).getByText("No desks on this island yet."),
       ).toBeTruthy(),
+    );
+    expect(screen.getAllByTestId(/^desk-island-/).map((s) => s.dataset.testid)).toEqual([
+      "desk-island-1",
+      "desk-island-2",
+      "desk-island-3",
+    ]);
+  });
+});
+
+describe("CodeRabbit round 3", () => {
+  it("Contact desks: an empty island that gains a desk in a reload stays in the island order", async () => {
+    const branch = (id: number) => ({
+      slug: `b-${id}`,
+      name: `Island ${id}`,
+      territory_code: "GU",
+    });
+    const desk = (id: number, branchId: number, name: string): AdminContactDesk => ({
+      ...DESK,
+      id,
+      slug: `desk-${id}`,
+      name,
+      branch_id: branchId,
+      branch: branch(branchId),
+    });
+    const branches = [1, 2, 3].map((id) => ({
+      id,
+      slug: `b-${id}`,
+      name: `Island ${id}`,
+      phone: null,
+    }));
+    const listing = (desks: AdminContactDesk[]): AdminContactDesksResponse => ({
+      contact_desks: desks,
+      branches,
+      brand_categories: [],
+      can_manage_all_branches: true,
+    });
+    const api = deskApi({
+      listContactDesks: vi
+        .fn()
+        .mockResolvedValueOnce(
+          listing([desk(11, 1, "One A"), desk(12, 1, "One B"), desk(31, 3, "Three")]),
+        )
+        // Another tab moved One B to the empty island 2.
+        .mockResolvedValue(
+          listing([desk(11, 1, "One A"), desk(12, 2, "One B"), desk(31, 3, "Three")]),
+        ),
+      reorderContactDesks: vi.fn().mockRejectedValue(CONFLICT),
+    });
+    render(<ContactDesksView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move One B up" }));
+    await waitFor(() =>
+      expect(rowIds(/^admin-desk-/, screen.getByTestId("desk-island-2"))).toEqual([
+        "admin-desk-desk-12",
+      ]),
     );
     expect(screen.getAllByTestId(/^desk-island-/).map((s) => s.dataset.testid)).toEqual([
       "desk-island-1",

@@ -40,8 +40,10 @@ const overlaps = (a: ReplyTicket, b: ReplyTicket) =>
  *   otherwise (a write, a move, or a narrower load such as one island during a full load) this
  *   load fetches again (at most 3 times), so it never shows rows from before that change and a
  *   full load always finishes (and clears its loading state);
- * - a move reply is overtaken by a later move or load of the same list (a later write is fine:
- *   `applyOrder` keeps its rows);
+ * - a move reply is overtaken only by a later move of the same list. It is applied with
+ *   `applyOrder` on top of whatever the list shows now, so a later write or reload (even a
+ *   Refresh that read the list before the move committed) keeps its rows and still gets the
+ *   saved order;
  * - a write reply is always applied.
  * Nothing is applied after the screen unmounts. The tickets live in the screen, so they survive
  * a list remounting (a tab switch, Refresh).
@@ -71,7 +73,9 @@ export function useReplyOrder() {
     const isCurrent = (ticket: ReplyTicket): boolean => {
       if (!mounted.current) return false;
       if (ticket.kind === "write") return true;
-      return !laterOn(ticket).some((other) => ticket.kind === "load" || other.kind !== "write");
+      const later = laterOn(ticket);
+      if (ticket.kind === "order") return !later.some((other) => other.kind === "order");
+      return later.length === 0;
     };
 
     /**
