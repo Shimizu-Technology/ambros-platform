@@ -134,6 +134,21 @@ export interface AdminMeResponse {
 }
 
 /** A role as the staff screens pick it (built-in or custom). */
+/** GET /admin/overview: a count is missing when this person can't see that list. */
+export type OverviewCountKey =
+  | "new_inquiries"
+  | "new_applications"
+  | "pickups_today"
+  | "photos_to_clear"
+  | "announcements_ending_soon"
+  | "low_stock_items";
+
+export interface AdminOverviewResponse {
+  counts: Partial<Record<OverviewCountKey, number>>;
+  ending_soon_days: number;
+  low_stock_at: number;
+}
+
 export interface StaffRoleOption {
   id: number;
   slug: string;
@@ -454,6 +469,8 @@ export interface AdminBranchUpdateInput {
 }
 
 export interface AdminAnnouncement {
+  /** The public website shows it right now (API PublicVisibility); drives "See it on the website". */
+  publicly_visible?: boolean;
   id: number;
   title: string;
   body: string;
@@ -790,6 +807,8 @@ export type EventSiteScope = "ambros" | "current" | "both";
 export type EventSourceKind = "curated" | "hafapass" | "hafagolf";
 
 export interface AdminCuratedEvent {
+  /** Where the public sees it right now: Ambros's event page, Current's Events list. */
+  public_on?: { ambros: boolean; current: boolean };
   id: number;
   slug: string;
   title: string;
@@ -923,6 +942,8 @@ export interface AdminBrandMediaRef {
 }
 
 export interface AdminBrand {
+  /** The public website shows it right now (API PublicVisibility); drives "See it on the website". */
+  publicly_visible?: boolean;
   id: number;
   brand_category_id: number;
   category_slug: BrandDivisionSlug;
@@ -1121,6 +1142,8 @@ export interface AdminJobTemplateRef {
 }
 
 export interface AdminJobPosting {
+  /** The public website shows it right now (API PublicVisibility); drives "See it on the website". */
+  publicly_visible?: boolean;
   id: number;
   branch_id: number;
   branch_slug: string;
@@ -1323,6 +1346,8 @@ export interface AdminPromotionOg {
 }
 
 export interface AdminPromotion {
+  /** The public website shows it right now (API PublicVisibility); drives "See it on the website". */
+  publicly_visible?: boolean;
   id: number;
   slug: string;
   title: string;

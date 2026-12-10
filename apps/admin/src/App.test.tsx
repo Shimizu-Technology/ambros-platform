@@ -421,6 +421,11 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
 
   return {
     getMe: vi.fn().mockResolvedValue(defaultMe),
+    getOverview: vi.fn().mockResolvedValue({
+      counts: { new_applications: 1 },
+      ending_soon_days: 7,
+      low_stock_at: 5,
+    }),
     listStaffUsers: vi.fn().mockResolvedValue(defaultStaffList),
     reactivateStaffUser: vi.fn().mockResolvedValue({ staff_user: defaultStaffList.staff_users[1] }),
     getStaffSecuritySettings: vi
@@ -1392,7 +1397,11 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(api.updateHomepage).toHaveBeenCalledWith(
         expect.objectContaining({ hero_headline: "500 cases in 1949. Updated Oceania." }),
       );
-      expect(screen.getByText("Homepage saved and recorded in the audit log.")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Homepage saved. Your changes show on the website within about 2 minutes. If you don't see them yet, wait a moment and refresh the page.",
+        ),
+      ).toBeTruthy();
     });
     const homepagePayload = (api.updateHomepage as ReturnType<typeof vi.fn>).mock.calls[0]![0];
     expect(homepagePayload).not.toHaveProperty("age_gate_copy_version");
@@ -1414,7 +1423,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
           responsible_drinking_notice: "21+ · Enjoy responsibly, always.",
         }),
       );
-      expect(screen.getByText("Legal pages saved.")).toBeTruthy();
+      expect(screen.getByText("Legal pages saved. They're on the website now.")).toBeTruthy();
     });
     const legalPayload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
     expect(legalPayload).not.toHaveProperty("hero_headline");
@@ -2363,16 +2372,20 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     ).toEqual(["Inquiries & careers"]);
   });
 
-  it("opens Announcements in one click from the Overview, and shows the new-inquiry count", async () => {
+  it("opens Announcements in one click from the Overview, and shows the counts from one request", async () => {
     const api = createMockApi({
       getMe: vi.fn().mockResolvedValue(ownerMe()),
-      listInquiries: vi.fn().mockResolvedValue({
-        inquiries: [],
-        branches: [],
-        assignable_staff: [],
-        can_view_all_branches: true,
-        meta: { page: 1, per_page: 1, total_count: 3, total_pages: 3 },
-        counts: { total: 5, new: 3, assigned: 1, closed: 1, individual_team_requests: 0 },
+      getOverview: vi.fn().mockResolvedValue({
+        counts: {
+          new_inquiries: 3,
+          new_applications: 0,
+          pickups_today: 2,
+          announcements_ending_soon: 1,
+          low_stock_items: 4,
+          photos_to_clear: 5,
+        },
+        ending_soon_days: 7,
+        low_stock_at: 5,
       }),
     });
     render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
@@ -2381,7 +2394,13 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
       "You're signed in as Synthetic Owner (Owner).",
     );
     expect((await screen.findByTestId("inquiries-count")).textContent).toBe("3 new");
-    expect(api.listInquiries).toHaveBeenCalledWith({ status: "new", per_page: 1 });
+    expect(screen.getByTestId("rewards_pickup-count").textContent).toBe("2 due today");
+    expect(screen.getByTestId("announcements-count").textContent).toBe("1 ending within a week");
+    // Zero shows no badge; the tiles no longer fetch whole lists.
+    expect(screen.queryByTestId("applications-count")).toBeNull();
+    expect(api.getOverview).toHaveBeenCalledTimes(1);
+    expect(api.listInquiries).not.toHaveBeenCalled();
+    expect(api.listJobApplications).not.toHaveBeenCalled();
     expect(screen.queryByText(/Phase 2|upcoming/i)).toBeNull();
     expect(document.querySelector('[data-task="rewards_pickup"]')).not.toBeNull();
 
@@ -2592,7 +2611,8 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     });
     render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
     expect((await screen.findByTestId("applications-count")).textContent).toBe("1 new");
-    expect(api.listJobApplications).toHaveBeenCalledWith({ status: "new", perPage: 1 });
+    expect(api.getOverview).toHaveBeenCalledTimes(1);
+    expect(api.listJobApplications).not.toHaveBeenCalled();
     expect(api.listInquiries).not.toHaveBeenCalled();
     expect(document.querySelector('[data-task="careers"]')).toBeNull();
 

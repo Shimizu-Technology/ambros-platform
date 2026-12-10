@@ -110,7 +110,8 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
       const record = (await api.updateSiteSettings(payload)).site_settings;
       setSaved(record);
       setDraft(draftFrom(record));
-      setToast("Legal pages saved.");
+      // The Ambros legal pages read site_settings live, so the change is up as soon as it saves.
+      setToast("Legal pages saved. They're on the website now.");
     } catch (err) {
       setError(friendlyApiError(err, "That didn't save. Try again."));
     } finally {

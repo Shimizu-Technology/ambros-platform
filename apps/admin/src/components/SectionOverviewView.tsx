@@ -4,7 +4,7 @@ import type { AdminApiClient } from "../lib/api";
 import { canAny } from "../lib/permissions";
 import { canOpen, targetFor } from "../lib/sections";
 import { Card, EmptyState } from "../ui";
-import type { AdminMeResponse, AdminSectionId } from "../types/admin";
+import type { AdminMeResponse, AdminSectionId, OverviewCountKey } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
 
 interface Task {
@@ -18,8 +18,11 @@ interface Task {
   manageKeys?: string[];
   /** Show the tile only to people who can at least view one of these (beyond opening the screen). */
   viewKeys?: string[];
-  count?: "inquiries" | "applications";
+  /** The number from GET /admin/overview shown on the tile, and its words ("3 new"). */
+  count?: { key: OverviewCountKey; words: (n: number) => string };
 }
+
+const NEW = (n: number) => `${n} new`;
 
 // Most-used first. Settings tasks sit in their own smaller list below.
 const TASKS: Task[] = [
@@ -29,13 +32,14 @@ const TASKS: Task[] = [
     viewTitle: "See announcements",
     hint: "A notice at the top of the website, for every island or one island.",
     manageKeys: ["ambros.announcements"],
+    count: { key: "announcements_ending_soon", words: (n) => `${n} ending within a week` },
   },
   {
     section: "inquiries",
     title: "Check new inquiries",
     viewTitle: "Check new inquiries",
     hint: "Messages customers sent from the website.",
-    count: "inquiries",
+    count: { key: "new_inquiries", words: NEW },
   },
   {
     section: "careers",
@@ -51,7 +55,7 @@ const TASKS: Task[] = [
     title: "Review applications",
     viewTitle: "Review applications",
     hint: "People who applied for a job.",
-    count: "applications",
+    count: { key: "new_applications", words: NEW },
   },
   {
     // Library staff and anyone who can upload into a section's photo spot (island managers too).
@@ -122,6 +126,7 @@ const TASKS: Task[] = [
     viewTitle: "Look up a pickup",
     hint: "Find a member's pickup, check their photo ID and hand over the prize.",
     manageKeys: ["pickup.fulfill"],
+    count: { key: "pickups_today", words: (n) => `${n} due today` },
   },
   {
     section: "rewards_qr",
@@ -136,6 +141,7 @@ const TASKS: Task[] = [
     viewTitle: "See the rewards shop",
     hint: "Prizes, pickup stores and pickups waiting.",
     manageKeys: ["current.rewards_catalog", "current.redemptions"],
+    count: { key: "low_stock_items", words: (n) => `${n} running low` },
   },
   {
     section: "contact_desks",
@@ -197,40 +203,25 @@ function tasksFor(me: AdminMeResponse, list: Task[]): Task[] {
   });
 }
 
-type Counts = Partial<Record<"inquiries" | "applications", number>>;
+type Counts = Partial<Record<OverviewCountKey, number>>;
 
-/** New inquiries and new applications, from list endpoints that already return totals. */
-function useCounts(api: AdminApiClient | undefined, me: AdminMeResponse): Counts {
+/** The tiles' numbers, from one request that returns only the counts this person may see. */
+function useCounts(api: AdminApiClient | undefined): Counts {
   const [counts, setCounts] = useState<Counts>({});
-  const wantsInquiries = me.permitted_sections.includes("inquiries");
-  const wantsApplications = me.permitted_sections.includes("applications");
   useEffect(() => {
-    if (!api) return undefined;
+    if (!api?.getOverview) return undefined;
     let live = true;
-    if (wantsInquiries && api.listInquiries) {
-      api
-        .listInquiries({ status: "new", per_page: 1 })
-        .then((res) => {
-          if (live && typeof res?.counts?.new === "number") {
-            setCounts((prev) => ({ ...prev, inquiries: res.counts.new }));
-          }
-        })
-        .catch(() => {});
-    }
-    if (wantsApplications && api.listJobApplications) {
-      api
-        .listJobApplications({ status: "new", perPage: 1 })
-        .then((res) => {
-          if (live && typeof res?.meta?.total_count === "number") {
-            setCounts((prev) => ({ ...prev, applications: res.meta!.total_count }));
-          }
-        })
-        .catch(() => {});
-    }
+    api
+      .getOverview()
+      .then((res) => {
+        if (live && res?.counts) setCounts(res.counts);
+      })
+      // The tiles still work without numbers.
+      .catch(() => {});
     return () => {
       live = false;
     };
-  }, [api, wantsInquiries, wantsApplications]);
+  }, [api]);
   return counts;
 }
 
@@ -247,7 +238,7 @@ interface SectionOverviewViewProps {
 
 /** "What do you want to do?": one tile per task this person can do, each one click away. */
 export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewViewProps) {
-  const counts = useCounts(api, me);
+  const counts = useCounts(api);
   const tasks = tasksFor(me, TASKS);
   const settings = tasksFor(me, SETTINGS_TASKS);
   const roles = roleSummary(me);
@@ -255,7 +246,7 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
   function tile(task: Task) {
     const canChange = !task.manageKeys || task.manageKeys.some((key) => canAny(me, key, "manage"));
     const title = canChange ? task.title : task.viewTitle;
-    const count = task.count ? counts[task.count] : undefined;
+    const count = task.count ? counts[task.count.key] : undefined;
     return (
       <li key={task.section}>
         <button
@@ -267,12 +258,12 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-2">
               <span className="text-base font-semibold text-neutral-950">{title}</span>
-              {count !== undefined && count > 0 && (
+              {task.count && count !== undefined && count > 0 && (
                 <span
-                  data-testid={`${task.count}-count`}
+                  data-testid={`${task.section}-count`}
                   className="inline-flex items-center rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-white"
                 >
-                  {count} new
+                  {task.count.words(count)}
                 </span>
               )}
             </span>

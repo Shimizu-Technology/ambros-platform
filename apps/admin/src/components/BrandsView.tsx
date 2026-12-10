@@ -26,6 +26,8 @@ import type {
   AdminMediaAsset,
   BranchRef,
 } from "../types/admin";
+import { OpenOnSite } from "./OpenOnSite";
+import { recordPages } from "../lib/siteLinks";
 import { ScreenHeader } from "./ScreenHeader";
 import { OptionList } from "../ui/OptionList";
 
@@ -1018,6 +1020,7 @@ export function BrandsView({ api }: BrandsViewProps) {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <OpenOnSite page={recordPages.brand(brand)} name={brand.name} />
                     <button
                       type="button"
                       onClick={() => void handleToggleActive(brand)}

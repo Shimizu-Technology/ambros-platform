@@ -16,6 +16,8 @@ module Api
           promotions = Promotion.includes(:hero_media, promotion_brands: { brand: :brand_category })
                                 .order(starts_at: :desc, id: :desc)
                                 .limit(200)
+          promotions = promotions.to_a
+          @public_promotion_ids = PublicVisibility.promotion_ids(promotions.map(&:id))
           render json: {
             promotions: promotions.map { |promotion| serialize(promotion) },
             eligible_brands: eligible_brands.map { |brand| serialize_brand(brand) },
@@ -185,10 +187,18 @@ module Api
           }
         end
 
+        # "See it on the website" (PublicVisibility): one query for the whole list on index, or one
+        # for the single record a create or update returns.
+        def publicly_visible_promotion?(record)
+          ids = @public_promotion_ids || PublicVisibility.promotion_ids([ record.id ])
+          ids.include?(record.id)
+        end
+
         def serialize(promotion)
           brands = promotion.ordered_brands
           {
             id: promotion.id,
+            publicly_visible: publicly_visible_promotion?(promotion),
             slug: promotion.slug,
             title: promotion.title,
             summary: promotion.summary,

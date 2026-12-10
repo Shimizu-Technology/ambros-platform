@@ -5,6 +5,7 @@ import type {
   AdminBrand,
   AdminBrandCategory,
   AdminContactDesk,
+  AdminCuratedEvent,
   AdminEventCandidate,
   AdminPromotion,
   AdminRewardItem,
@@ -131,6 +132,50 @@ const ANNOUNCEMENTS: AdminAnnouncement[] = [
     ends_at: "2026-12-20T00:00:00Z",
     active: true,
     status: "live",
+    publicly_visible: true,
+    created_at: T,
+    updated_at: T,
+  },
+  // A long notice, so the row's text has to give way to the buttons at tablet and desktop widths.
+  {
+    id: 52,
+    title:
+      "Typhoon season readiness: delivery schedules, warehouse hours and order cutoffs for every island",
+    body: "Synthetic body: ".concat(
+      "during typhoon condition readiness the warehouse may close early, deliveries move to the next open day, and orders placed after the cutoff ship once the all-clear is given. ".repeat(
+        4,
+      ),
+    ),
+    cta_label: null,
+    cta_url: null,
+    branch_id: null,
+    branch_slug: null,
+    branch_name: null,
+    timezone: "Pacific/Guam",
+    starts_at: T,
+    ends_at: null,
+    active: true,
+    status: "live",
+    publicly_visible: true,
+    created_at: T,
+    updated_at: T,
+  },
+  // One island's notice, so its row links to that island's page.
+  {
+    id: 51,
+    title: "Guam warehouse inventory count closes the loading dock early on Thursday",
+    body: "Synthetic body: deliveries resume Friday morning.",
+    cta_label: null,
+    cta_url: null,
+    branch_id: 1,
+    branch_slug: "guam",
+    branch_name: "Guam Branch",
+    timezone: "Pacific/Guam",
+    starts_at: T,
+    ends_at: "2099-12-20T00:00:00Z",
+    active: true,
+    status: "live",
+    publicly_visible: true,
     created_at: T,
     updated_at: T,
   },
@@ -164,6 +209,7 @@ const INQUIRY: AdminInquiry = {
 };
 
 const BRAND: AdminBrand = {
+  publicly_visible: true,
   id: 1,
   brand_category_id: 4,
   category_slug: "non-alcoholic",
@@ -231,6 +277,7 @@ const DESK: AdminContactDesk = {
 };
 
 const POSTING: AdminJobPosting = {
+  publicly_visible: true,
   id: 1,
   branch_id: 1,
   branch_slug: "guam",
@@ -296,6 +343,7 @@ const PROMO_BRAND = {
 };
 
 const PROMOTION: AdminPromotion = {
+  publicly_visible: true,
   id: 1,
   slug: "synthetic-holiday-twelve-pack-drop",
   title: "Synthetic holiday twelve-pack drop for every island store this season",
@@ -381,6 +429,30 @@ const REWARD_ITEM: AdminRewardItem = {
 };
 
 /** Read endpoints for every screen beyond Staff, Roles, Legal pages, Leadership and Activity log. */
+// An upcoming event on both sites, so its row links to its Ambros event page.
+const EVENT: AdminCuratedEvent = {
+  public_on: { ambros: true, current: true },
+  id: 1,
+  slug: "synthetic-harvest-festival",
+  title: "Synthetic harvest festival at the village park",
+  site_scope: "both",
+  timezone: "Pacific/Guam",
+  starts_at: "2099-06-01T08:00:00Z",
+  ends_at: null,
+  venue: "Synthetic Village Park",
+  summary: "Synthetic summary.",
+  rules_pdf_url: null,
+  partner_link_url: null,
+  source_kind: "curated",
+  age_gate_21: false,
+  branch_id: null,
+  media_id: null,
+  is_sample: true,
+  active: true,
+  created_at: T,
+  updated_at: T,
+};
+
 export function screenReaders(): Partial<AdminApiClient> {
   const brandCategories: AdminBrandCategory[] = [
     {
@@ -394,6 +466,19 @@ export function screenReaders(): Partial<AdminApiClient> {
     },
   ];
   return {
+    // The Overview's numbers (GET /admin/overview), as the Owner sees them.
+    getOverview: async () => ({
+      counts: {
+        new_inquiries: 1,
+        new_applications: 1,
+        pickups_today: 2,
+        photos_to_clear: 3,
+        announcements_ending_soon: 1,
+        low_stock_items: 4,
+      },
+      ending_soon_days: 7,
+      low_stock_at: 5,
+    }),
     listMediaAssets: async () => ({ media_assets: MEDIA }),
     getHomepage: async () => ({ homepage: HOMEPAGE }),
     listBranches: async () => ({
@@ -447,9 +532,22 @@ export function screenReaders(): Partial<AdminApiClient> {
           created_at: T,
           updated_at: T,
         },
+        // A hidden program: no website link, so its row has only the staff buttons.
+        {
+          id: 2,
+          slug: "synthetic-reef-cleanup",
+          title: "Synthetic reef cleanup with volunteers from every island branch",
+          metric_highlight: null,
+          body: "Synthetic body.",
+          media_id: null,
+          sort_order: 20,
+          active: false,
+          created_at: T,
+          updated_at: T,
+        },
       ],
     }),
-    listCuratedEvents: async () => ({ curated_events: [], branches: BRANCH_REFS }),
+    listCuratedEvents: async () => ({ curated_events: [EVENT], branches: BRANCH_REFS }),
     listEventCandidates: async () => ({
       event_candidates: [CANDIDATE],
       counts: { candidate: 1 },

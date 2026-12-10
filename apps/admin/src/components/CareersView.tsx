@@ -35,6 +35,8 @@ import type {
   JobPostingStatus,
   PermissionKey,
 } from "../types/admin";
+import { OpenOnSite } from "./OpenOnSite";
+import { recordPages } from "../lib/siteLinks";
 import { ScreenHeader } from "./ScreenHeader";
 import { OptionList } from "../ui/OptionList";
 
@@ -1235,56 +1237,59 @@ export function CareersView({
                         </p>
                       </div>
 
-                      {canManagePosting(posting.branch_id) ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => startEditPosting(posting)}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50"
-                          >
-                            <span>{isEditing ? "Close Editor" : "Edit"}</span>
-                            {isEditing ? (
-                              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                            ) : (
-                              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                          </button>
-                          {isConfirmingDelete ? (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => void handleDeletePosting(posting.id)}
-                                className="min-h-9 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
-                              >
-                                Confirm Delete
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeletePostingId(null)}
-                                className="min-h-9 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <OpenOnSite page={recordPages.job(posting)} name={posting.title} />
+                        {canManagePosting(posting.branch_id) ? (
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => setConfirmDeletePostingId(posting.id)}
-                              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                              onClick={() => startEditPosting(posting)}
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-50"
                             >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Delete</span>
+                              <span>{isEditing ? "Close Editor" : "Edit"}</span>
+                              {isEditing ? (
+                                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
                             </button>
-                          )}
-                        </div>
-                      ) : (
-                        <span
-                          data-testid={`posting-view-only-${posting.id}`}
-                          className="text-xs font-medium text-neutral-500"
-                        >
-                          View only
-                        </span>
-                      )}
+                            {isConfirmingDelete ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeletePosting(posting.id)}
+                                  className="min-h-9 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
+                                >
+                                  Confirm Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeletePostingId(null)}
+                                  className="min-h-9 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePostingId(posting.id)}
+                                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Delete</span>
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span
+                            data-testid={`posting-view-only-${posting.id}`}
+                            className="text-xs font-medium text-neutral-500"
+                          >
+                            View only
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Inline Edit Panel BELOW the row (UI-07) */}

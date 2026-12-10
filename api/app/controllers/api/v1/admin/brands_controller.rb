@@ -26,6 +26,9 @@ module Api
           service_markets = ServiceMarket.where(active: true).order(:sort_order, :id)
           guam_today = Brand.guam_today
 
+          brands = brands.to_a
+          @public_brand_ids = PublicVisibility.brand_ids(brands.map(&:id))
+
           render json: {
             brands: brands.map { |brand| serialize_brand(brand, guam_today) },
             brand_categories: categories.map do |cat|
@@ -282,9 +285,17 @@ module Api
             sort_order: brand.sort_order,
             active: brand.active,
             is_sample: brand.is_sample,
+            publicly_visible: publicly_visible_brand?(brand),
             created_at: brand.created_at.iso8601,
             updated_at: brand.updated_at.iso8601
           }
+        end
+
+        # "See it on the website" (PublicVisibility): one query for the whole list on index, or one
+        # for the single record a create or update returns.
+        def publicly_visible_brand?(record)
+          ids = @public_brand_ids || PublicVisibility.brand_ids([ record.id ])
+          ids.include?(record.id)
         end
 
         def serialize_admin_media(asset)

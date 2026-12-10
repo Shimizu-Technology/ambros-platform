@@ -29,6 +29,11 @@ export default defineConfig({
     command: `pnpm --filter @ambros/admin exec vite --host 127.0.0.1 --port ${port} --strictPort`,
     url: `${baseURL}/e2e-harness.html`,
     reuseExistingServer: false,
+    // The public site addresses, so the "See it on the website" links show (e2e/admin-site-links.spec.ts).
+    env: {
+      VITE_AMBROS_SITE_URL: "https://ambros.e2e.invalid",
+      VITE_CURRENT_SITE_URL: "https://current.e2e.invalid",
+    },
     timeout: 60_000,
   },
 });
