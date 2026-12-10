@@ -98,6 +98,16 @@ RSpec.describe "Admin activity log", type: :request do
       expect(actions(fetch(include_automatic: "false", actor: "system"))).to contain_exactly("cms.seed_bundle_loaded", "careers.retention_purge")
     end
 
+    it "keeps a staff member's entries when their role happens to be called system" do
+      staff_as_system = travel_to(guam.local(2019, 3, 10, 9)) do
+        AuditLog.record!(actor: owner, actor_role: "system", action: "brand.created", target_type: "Brand",
+                         target_id: 999_902, metadata: { slug: "reef-lager" })
+      end
+      ids = fetch(include_automatic: "false")["audit_logs"].map { |entry| entry["id"] }
+      expect(ids).to include(staff_as_system.id)
+      expect(ids).not_to include(fixtures[:seed].id, fixtures[:purge].id)
+    end
+
     it "combines filters and counts pages from the filtered total" do
       body = fetch(area: "careers", actor: owner.id, from: "2019-03-09", to: "2019-03-10", per_page: 1)
       expect(actions(body)).to eq([ "careers.job_posting.created" ])
@@ -111,6 +121,14 @@ RSpec.describe "Admin activity log", type: :request do
         expect(response.parsed_body["code"]).to eq("invalid_filter")
         expect(response.parsed_body["message"]).not_to match(/_|Date::|Error/)
       end
+    end
+  end
+
+  it "takes dates only as YYYY-MM-DD, and answers anything else in plain words" do
+    [ { from: "20190301" }, { from: "2019-W10-1" }, { to: "999999-01-01" }, { from: "2019-03-01T00:00" } ].each do |params|
+      get "/api/v1/admin/audit_logs", params: params, headers: staff_headers(owner)
+      expect(response).to have_http_status(:unprocessable_content), params.inspect
+      expect(response.parsed_body).to include("code" => "invalid_filter", "message" => "Dates must look like 2026-12-10.")
     end
   end
 

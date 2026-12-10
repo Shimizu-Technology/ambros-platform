@@ -60,7 +60,10 @@ module Api
             scope = AuditLogVocabulary.scope_for_area(scope, params[:area])
           end
           scope = filter_dates(scope)
-          scope = scope.where.not(actor_role: "system") if params[:include_automatic].to_s == "false" && actor != "system"
+          # Automatic means what the presenter means: the system role with no staff member behind it.
+          if params[:include_automatic].to_s == "false" && actor != "system"
+            scope = scope.where.not(actor_role: "system", actor_staff_user_id: nil)
+          end
           scope
         end
 
@@ -83,8 +86,12 @@ module Api
           scope
         end
 
+        DATE_FORMAT = /\A\d{4}-\d{2}-\d{2}\z/
+
+        # Only YYYY-MM-DD: Date.iso8601 alone also takes 20261210, week dates and six-digit years.
         def guam_date(value)
           return nil if value.blank?
+          raise InvalidFilter, "Dates must look like 2026-12-10." unless DATE_FORMAT.match?(value.to_s)
 
           Date.iso8601(value.to_s)
         rescue ArgumentError
