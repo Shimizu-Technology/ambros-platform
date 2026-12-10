@@ -63,6 +63,7 @@ import type {
   AdminLegalSettings,
   AdminLegalSettingsUpdateInput,
   AdminStaffRole,
+  AuditLogQuery,
   AuditLogsResponse,
   RoleAssignmentInput,
   StaffRoleInput,
@@ -152,7 +153,7 @@ export interface AdminApiClient {
   ) => Promise<{ staff_user: StaffUser }>;
   resendInvite: (id: number) => Promise<{ staff_user: StaffUser }>;
   deactivateStaffUser: (id: number) => Promise<{ staff_user: StaffUser }>;
-  listAuditLogs: (page?: number, perPage?: number) => Promise<AuditLogsResponse>;
+  listAuditLogs: (query?: AuditLogQuery) => Promise<AuditLogsResponse>;
   getSiteSettings: () => Promise<{ site_settings: AdminLegalSettings }>;
   updateSiteSettings: (
     payload: AdminLegalSettingsUpdateInput,
@@ -341,6 +342,19 @@ function parseDispositionFilename(disposition: string): string | null {
     return bareMatch[1].trim();
   }
   return null;
+}
+
+/** The query string for GET /admin/audit_logs (exported for tests). */
+export function auditLogSearch(query: AuditLogQuery): string {
+  const params = new URLSearchParams();
+  params.set("page", String(query.page ?? 1));
+  params.set("per_page", String(query.perPage ?? 25));
+  if (query.actor) params.set("actor", query.actor);
+  if (query.area) params.set("area", query.area);
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  if (query.includeAutomatic === false) params.set("include_automatic", "false");
+  return params.toString();
 }
 
 export function createAdminApiClient(
@@ -554,8 +568,8 @@ export function createAdminApiClient(
       request<{ staff_user: StaffUser }>(`/api/v1/admin/staff_users/${id}/deactivate`, {
         method: "POST",
       }),
-    listAuditLogs: (page = 1, perPage = 25) =>
-      request<AuditLogsResponse>(`/api/v1/admin/audit_logs?page=${page}&per_page=${perPage}`),
+    listAuditLogs: (query = {}) =>
+      request<AuditLogsResponse>(`/api/v1/admin/audit_logs?${auditLogSearch(query)}`),
     getSiteSettings: () =>
       request<{ site_settings: AdminLegalSettings }>("/api/v1/admin/site_settings"),
     updateSiteSettings: (payload) =>

@@ -22,6 +22,7 @@ import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
 import { ThisWeekView } from "./components/ThisWeekView";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "./lib/api";
+import { ACTIVITY_URL_KEYS } from "./lib/activityLog";
 import { STAFF_SIGN_IN_APPEARANCE } from "./lib/clerkAppearance";
 import { canAny } from "./lib/permissions";
 import type { AdminMeResponse, AdminSectionId } from "./types/admin";
@@ -91,7 +92,15 @@ function syncSectionToUrl(section: AdminSectionId, clearSectionParams: boolean) 
       url.searchParams.delete("tab");
       url.searchParams.delete("ref");
     }
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    // The Activity log keeps its filters in the URL; they don't follow you to another section.
+    if (clearSectionParams && section !== "audit_logs") {
+      ACTIVITY_URL_KEYS.forEach((key) => url.searchParams.delete(key));
+    }
+    // A section the person picks is a new history entry, so Back returns to the screen (and the
+    // filters) they left. Re-picking the screen they're on adds nothing.
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next !== current) window.history.pushState(null, "", next);
   } catch {
     // Ignore history errors in restricted test environments
   }
@@ -168,6 +177,14 @@ export function AdminShell({
       setGate({ status: "mfa_required", code: error.code, message: error.message });
     });
   }, [api]);
+
+  // Screens that keep filters in the URL push history entries (the Activity log); Back to one of
+  // those entries shows that screen again.
+  useEffect(() => {
+    const onPop = () => setActiveSection(parseSectionFromUrl());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   useEffect(() => {
     if (!isLoaded) return;

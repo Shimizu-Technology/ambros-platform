@@ -1,0 +1,354 @@
+require "rails_helper"
+
+# The Activity log's sentences (admin UX slice 1c). Every action the API records has a template and
+# an example here; an action without one reads "Someone made a change in <area>". Names are looked
+# up at read time and never written to the stored metadata.
+RSpec.describe AuditLogPresenter do
+  let!(:actor) { staff_with_roles!("owner").tap { |user| user.update!(full_name: "Sam Example") } }
+  let!(:person) { staff_with_roles!("read-only").tap { |user| user.update!(full_name: "Test Person") } }
+  let!(:assignee) { staff_with_roles!("inquiries-desk").tap { |user| user.update!(full_name: "Ana Example") } }
+  let!(:saipan) { Branch.create!(slug: "spec-saipan", name: "Saipan Branch", territory_code: "MP", timezone: "Pacific/Saipan") }
+  let!(:beer) do
+    BrandCategory.find_or_create_by!(slug: "beer") do |category|
+      category.name = "Synthetic beer"
+      category.regulated_category = true
+      category.sort_order = 10
+    end
+  end
+  let!(:lager) { Brand.create!(brand_category: beer, slug: "island-lager", name: "Island Lager") }
+  let!(:announcement) do
+    Announcement.create!(title: "Holiday hours", body: "Closed on the 25th.", timezone: "Pacific/Saipan",
+                         starts_at: Time.current, branch: saipan, active: true)
+  end
+  let(:island_manager) { StaffRoleDefaults.role!("island-manager") }
+  let(:hr) { StaffRoleDefaults.role!("hr") }
+
+  def assignment(role, branch: nil)
+    { "role_slug" => role.slug, "role_label" => role.name, "scope" => branch ? "branch" : "all",
+      "branch_id" => branch&.id, "pickup_store_id" => nil }
+  end
+
+  def record!(action, target_type:, target_id:, metadata: {}, by: :staff)
+    actor_user = by == :staff ? actor : nil
+    role = { staff: nil, system: "system", member: "consumer" }.fetch(by)
+    AuditLog.record!(actor: actor_user, actor_role: role, action: action, target_type: target_type,
+                     target_id: target_id, metadata: metadata, request_id: "req-#{SecureRandom.hex(4)}")
+  end
+
+  def sentence_for(log)
+    described_class.present([ log ]).first[:summary]
+  end
+
+  # One example per recorded action: [target_type, target_id, metadata, by, expected sentence].
+  # Targets that no longer exist use the ids 999_001 and up.
+  def examples
+    {
+      "staff.invited" => [ "StaffUser", person.id, { assignments: [ assignment(island_manager, branch: saipan) ], clerk_invitation_dispatched: true }, :staff,
+                           "Sam Example invited Test Person (Island manager · Saipan Branch)" ],
+      "staff.invite_resent" => [ "StaffUser", person.id, { clerk_invitation_dispatched: true }, :staff,
+                                 "Sam Example resent the sign-in invite to Test Person" ],
+      "staff.invite_failed" => [ "StaffUser", 999_001, { resend: false, staff_record_removed: true }, :staff,
+                                 "The sign-in invite to a new staff member couldn't be sent, so their account was removed" ],
+      "staff.updated" => [ "StaffUser", person.id,
+                           { updated_fields: [ "role_assignments" ], assignments_before: [ assignment(StaffRoleDefaults.role!("read-only")) ],
+                             assignments_after: [ assignment(hr, branch: saipan) ] }, :staff,
+                           "Sam Example changed Test Person’s roles: added HR · Saipan Branch; removed Read-only" ],
+      "staff.deactivated" => [ "StaffUser", person.id, { assignments: [] }, :staff, "Sam Example turned off Test Person’s access" ],
+      "staff.reactivated" => [ "StaffUser", person.id, { assignments_restored: [ assignment(island_manager, branch: saipan) ] }, :staff,
+                               "Sam Example turned Test Person’s access back on (Island manager · Saipan Branch)" ],
+      "staff_security.mfa_requirement_changed" => [ "StaffSecuritySetting", 1, { require_staff_mfa_before: false, require_staff_mfa_after: true }, :staff,
+                                                    "Sam Example turned two-step sign-in on for staff" ],
+      "staff_role.created" => [ "StaffRole", 999_002, { role_slug: "saipan-marketing", role_label: "Saipan marketing", copied_from_role_slug: "hr" }, :staff,
+                                "Sam Example created the role “Saipan marketing” (a copy of “HR”)" ],
+      "staff_role.updated" => [ "StaffRole", hr.id,
+                                { role_slug: "hr", role_label: "HR", permissions_added: { "careers.jobs" => "manage" },
+                                  permissions_removed: { "careers.applications" => "view" }, permissions_changed: {}, staff_affected: 3 }, :staff,
+                                "Sam Example changed what “HR” can do: can now edit Job postings; can no longer see Applicants and résumé downloads (affects 3 people)" ],
+      "staff_role.reset_to_default" => [ "StaffRole", hr.id, { role_slug: "hr", role_label: "HR" }, :staff,
+                                         "Sam Example reset “HR” to its original settings" ],
+      "staff_role.deleted" => [ "StaffRole", 999_003, { role_slug: "saipan-marketing", role_label: "Saipan marketing" }, :staff,
+                                "Sam Example deleted the role “Saipan marketing”" ],
+      "homepage.updated" => [ "SiteSetting", 1, { updated_fields: %w[hero_headline hero_mosaic_tiles] }, :staff,
+                              "Sam Example updated the homepage (headline, mosaic photos)" ],
+      "site_settings.updated" => [ "SiteSetting", 1,
+                                   { updated_fields: %w[age_gate_copy_version privacy_markdown terms_markdown], age_gate_copy_version_changed: true }, :staff,
+                                   "Sam Example updated the Privacy Policy and Terms of Use and asked Current Guam visitors to confirm their age again" ],
+      "branch.updated" => [ "Branch", saipan.id, { branch_slug: saipan.slug, updated_fields: %w[hours_json phone] }, :staff,
+                            "Sam Example updated the Saipan Branch page (hours, phone)" ],
+      "announcement.created" => [ "Announcement", announcement.id, { branch_id: saipan.id, scope: "branch", active: true }, :staff,
+                                  "Sam Example posted the announcement “Holiday hours” for Saipan Branch" ],
+      "announcement.updated" => [ "Announcement", announcement.id, { branch_id: saipan.id, scope: "branch", updated_fields: %w[starts_at body] }, :staff,
+                                  "Sam Example edited the announcement “Holiday hours” for Saipan Branch (start time, text)" ],
+      "announcement.deleted" => [ "Announcement", 999_004, { branch_id: nil, scope: "global" }, :staff,
+                                  "Sam Example deleted an announcement for all islands" ],
+      "brand.created" => [ "Brand", lager.id, { slug: "island-lager", category_slug: "beer" }, :staff, "Sam Example added the brand Island Lager" ],
+      "brand.updated" => [ "Brand", lager.id, { slug: "island-lager", updated_fields: %w[summary hero_media_asset_id] }, :staff,
+                           "Sam Example edited the brand Island Lager (summary, main photo)" ],
+      "brand.deleted" => [ "Brand", 999_005, { slug: "island-lager-01", category_slug: "beer" }, :staff,
+                           "Sam Example deleted the brand Island Lager 01" ],
+      "brand_category.updated" => [ "BrandCategory", beer.id, { slug: "beer", updated_fields: [ "description" ] }, :staff,
+                                    "Sam Example edited the #{beer.name} division (description)" ],
+      "history_milestone.created" => [ "HistoryMilestone", 999_006, { era_slug: "regional-hub", year_label: "1980" }, :staff,
+                                       "Sam Example added the history stop 1980 · Regional Hub" ],
+      "history_milestone.updated" => [ "HistoryMilestone", 999_006, { era_slug: "regional-hub", updated_fields: [ "facts" ] }, :staff,
+                                       "Sam Example edited the history stop Regional Hub (facts)" ],
+      "history_milestone.deleted" => [ "HistoryMilestone", 999_006, { era_slug: "regional-hub", year_label: "1980" }, :staff,
+                                       "Sam Example removed the history stop 1980 · Regional Hub" ],
+      "leadership_profile.created" => [ "LeadershipProfile", 999_007, { slug: "maria-example" }, :staff,
+                                        "Sam Example added Maria Example to Leadership" ],
+      "leadership_profile.updated" => [ "LeadershipProfile", 999_007, { slug: "maria-example", updated_fields: [ "title" ] }, :staff,
+                                        "Sam Example edited Maria Example’s Leadership profile (title)" ],
+      "leadership_profile.deleted" => [ "LeadershipProfile", 999_007, { slug: "maria-example" }, :staff,
+                                        "Sam Example removed Maria Example from Leadership" ],
+      "contact_desk.created" => [ "ContactDesk", 999_008, { slug: "sales", branch_id: saipan.id }, :staff,
+                                  "Sam Example added the Sales desk (Saipan Branch)" ],
+      "contact_desk.updated" => [ "ContactDesk", 999_008, { slug: "sales", branch_id: saipan.id, updated_fields: [ "phone" ] }, :staff,
+                                  "Sam Example edited the Sales desk (Saipan Branch): phone" ],
+      "contact_desk.deleted" => [ "ContactDesk", 999_008, { slug: "sales", branch_id: saipan.id }, :staff,
+                                  "Sam Example removed the Sales desk (Saipan Branch)" ],
+      "community_initiative.created" => [ "CommunityInitiative", 999_009, { slug: "island-cleanup" }, :staff,
+                                          "Sam Example added the community program “Island Cleanup”" ],
+      "community_initiative.updated" => [ "CommunityInitiative", 999_009, { slug: "island-cleanup", updated_fields: [ "metric_highlight" ] }, :staff,
+                                          "Sam Example edited the community program “Island Cleanup” (highlight number)" ],
+      "community_initiative.deleted" => [ "CommunityInitiative", 999_009, { slug: "island-cleanup" }, :staff,
+                                          "Sam Example removed the community program “Island Cleanup”" ],
+      "curated_event.created" => [ "CuratedEvent", 999_010, { slug: "liberation-day-fest", site_scope: "both" }, :staff,
+                                   "Sam Example added the event “Liberation Day Fest” (Ambros site and Current Guam)" ],
+      "curated_event.updated" => [ "CuratedEvent", 999_010, { slug: "liberation-day-fest", updated_fields: %w[starts_at venue] }, :staff,
+                                   "Sam Example edited the event “Liberation Day Fest” (start time, venue)" ],
+      "curated_event.deleted" => [ "CuratedEvent", 999_010, { slug: "liberation-day-fest" }, :staff,
+                                   "Sam Example removed the event “Liberation Day Fest”" ],
+      "media_asset.created" => [ "MediaAsset", 999_011, { object_key: "x/harmon.jpg", usage_scope: "open_corporate" }, :staff,
+                                 "Sam Example added a photo" ],
+      "media_asset.updated" => [ "MediaAsset", 999_011, { updated_fields: [ "depicts_alcohol_or_tobacco" ], depicts_alcohol_or_tobacco: true }, :staff,
+                                 "Sam Example marked a photo as showing alcohol or tobacco" ],
+      "event_candidate.promoted" => [ "ExternalEventSnapshot", 999_012, { source: "hafapass", external_id: "e1", slug: "night-market" }, :staff,
+                                      "Sam Example put the HåfaPass event “Night Market” on This Week" ],
+      "event_candidate.ignored" => [ "ExternalEventSnapshot", 999_012, { source: "hafapass", external_id: "e1" }, :staff,
+                                     "Sam Example hid a HåfaPass event from the queue" ],
+      "promotion.created" => [ "Promotion", 999_013, { slug: "summer-drop", active: true }, :staff,
+                               "Sam Example added the promotion “Summer Drop”" ],
+      "promotion.updated" => [ "Promotion", 999_013, { slug: "summer-drop", updated_fields: %w[starts_at ends_at official_rules_markdown] }, :staff,
+                               "Sam Example edited the promotion “Summer Drop” (start time, end time, official rules)" ],
+      "promotion.deleted" => [ "Promotion", 999_013, { slug: "summer-drop" }, :staff, "Sam Example deleted the promotion “Summer Drop”" ],
+      "reward_qr_batch.created" => [ "RewardQrBatch", 999_014,
+                                     { public_reference: "QB-1234", brand_id: lager.id, brand_slug: "island-lager", points_value: 10, codes_count: 50 }, :staff,
+                                     "Sam Example printed 50 Rewards cards worth 10 points each for Island Lager (batch QB-1234)" ],
+      "reward_qr_batch.voided" => [ "RewardQrBatch", 999_014, { public_reference: "QB-1234", brand_id: lager.id }, :staff,
+                                    "Sam Example cancelled the unclaimed cards in batch QB-1234" ],
+      "consumer.account_closed" => [ "ConsumerAccount", 999_015, {}, :member, "A Rewards member closed their account" ],
+      "pickup_store.created" => [ "PickupStore", 999_016, { slug: "tamuning-pickup-point" }, :staff,
+                                  "Sam Example added the pickup store Tamuning Pickup Point" ],
+      "pickup_store.updated" => [ "PickupStore", 999_016, { slug: "tamuning-pickup-point", updated_fields: [ "village" ] }, :staff,
+                                  "Sam Example edited the pickup store Tamuning Pickup Point (village)" ],
+      "pickup_store.deleted" => [ "PickupStore", 999_016, { slug: "tamuning-pickup-point" }, :staff,
+                                  "Sam Example removed the pickup store Tamuning Pickup Point" ],
+      "reward_item.created" => [ "RewardItem", 999_017, { slug: "beach-towel", stock_qty: 20 }, :staff,
+                                 "Sam Example added the Rewards shop item “Beach Towel”" ],
+      "reward_item.updated" => [ "RewardItem", 999_017, { slug: "beach-towel", updated_fields: %w[stock_qty points_cost] }, :staff,
+                                 "Sam Example edited the Rewards shop item “Beach Towel” (stock, points cost)" ],
+      "reward_item.deleted" => [ "RewardItem", 999_017, { slug: "beach-towel" }, :staff,
+                                 "Sam Example removed the Rewards shop item “Beach Towel”" ],
+      "reward_redemption.cancelled" => [ "RewardRedemption", 999_018, { source: "member", refunded_points: 40, reward_item_id: 999_017 }, :member,
+                                         "A Rewards member cancelled a Rewards order (40 points refunded)" ],
+      "reward_redemption.expired" => [ "RewardRedemption", 999_018, { refunded_points: 40, reward_item_id: 999_017 }, :system,
+                                       "Automatic: closed a Rewards pickup nobody collected (40 points refunded)" ],
+      "careers.job_posting.created" => [ "JobPosting", 999_019, { slug: "warehouse-associate", branch_id: saipan.id, status: "draft" }, :staff,
+                                         "Sam Example added the job “Warehouse Associate” (Saipan Branch, draft)" ],
+      "careers.job_posting.updated" => [ "JobPosting", 999_019, { slug: "warehouse-associate", status: "open", updated_fields: %w[published_at status] }, :staff,
+                                         "Sam Example opened the job “Warehouse Associate”" ],
+      "careers.job_posting.deleted" => [ "JobPosting", 999_019, { slug: "warehouse-associate", branch_id: saipan.id }, :staff,
+                                         "Sam Example deleted the job “Warehouse Associate”" ],
+      "careers.template.created" => [ "ApplicationFormTemplate", 999_020, { slug: "driver-questions", branch_id: saipan.id, field_count: 3 }, :staff,
+                                      "Sam Example added the application form “Driver Questions” (Saipan Branch)" ],
+      "careers.template.updated" => [ "ApplicationFormTemplate", 999_020, { slug: "driver-questions", updated_fields: [ "fields_json" ] }, :staff,
+                                      "Sam Example edited the application form “Driver Questions” (all islands): questions" ],
+      "careers.template.deleted" => [ "ApplicationFormTemplate", 999_020, { slug: "driver-questions" }, :staff,
+                                      "Sam Example deleted the application form “Driver Questions”" ],
+      "careers.application.updated" => [ "JobApplication", 999_021, { public_reference: "APP-7Q2", status: "interview", legal_hold: false, updated_fields: [ "status" ] }, :staff,
+                                         "Sam Example moved application APP-7Q2 to Interview" ],
+      "careers.document_downloaded" => [ "JobApplicationDocument", 999_022, { public_reference: "APP-7Q2", content_type: "application/pdf" }, :staff,
+                                         "Sam Example downloaded a file from application APP-7Q2" ],
+      "careers.retention_purge" => [ "JobApplication", "batch", { purged_count: 12, skipped_legal_hold_count: 2 }, :system,
+                                     "Automatic: deleted 12 job applications older than 12 months (2 kept on legal hold)" ],
+      "inquiry.updated" => [ "Inquiry", 999_023,
+                             { public_reference: "INQ-88", status_from: "new", status_to: "assigned", assigned_to_staff_user_id: assignee.id,
+                               updated_fields: %w[assigned_to_staff_user_id status] }, :staff,
+                             "Sam Example assigned inquiry INQ-88 to Ana Example" ],
+      "preview.pii_purged" => [ "PreviewPiiPurge", "retention_14d", { purged_applications_count: 4, purged_inquiries_count: 9, purge_all: false }, :system,
+                                "Automatic: removed old test data from the preview site (4 applications, 9 inquiries)" ],
+      "cms.seed_bundle_loaded" => [ "CmsSeedBundle", "seed", { source: "seed", counts: { brands: 3 } }, :system,
+                                    "Automatic: loaded starter content into the site" ],
+      "cms.content_promoted" => [ "CmsContentPromotion", "preview", { source: "preview", counts: {} }, :system,
+                                  "Automatic: copied approved content from the preview site to the live site" ]
+    }
+  end
+
+  # Every action string the app passes to AuditLog.record!, directly or through a helper
+  # (audit!, record_audit!, audit_role!, audit_action).
+  def recorded_actions
+    pattern = /(?:action:\s*|audit!\(\s*|record_audit!\(\s*|audit_role!\(\s*\w+,\s*|def audit_action\s*=\s*)"([a-z_]+(?:\.[a-z_]+)+)"/
+    Dir[Rails.root.join("app/**/*.rb")].flat_map { |file| File.read(file).scan(pattern).flatten }.uniq.sort
+  end
+
+  describe "coverage" do
+    # The audit counted 60; the call sites hold 59, plus 8 from the Rewards shop (#64).
+    it "finds every recorded action (67 today)" do
+      expect(recorded_actions.size).to be >= 67
+      expect(recorded_actions).to include("staff.invited", "cms.seed_bundle_loaded", "careers.retention_purge", "homepage.updated")
+    end
+
+    it "has a template and a spec example for every recorded action" do
+      expect(recorded_actions - described_class::TEMPLATES.keys).to eq([])
+      expect(recorded_actions - examples.keys).to eq([])
+      expect(described_class::TEMPLATES.keys - examples.keys).to eq([])
+    end
+  end
+
+  describe "templates" do
+    it "words every action as its plain sentence" do
+      mismatches = examples.filter_map do |action, (type, id, metadata, by, expected)|
+        actual = sentence_for(record!(action, target_type: type, target_id: id, metadata: metadata, by: by))
+        "#{action}: #{actual.inspect} (expected #{expected.inspect})" unless actual == expected
+      end
+      expect(mismatches).to eq([])
+    end
+
+    it "never shows an id, Type#id or a raw action name in a sentence" do
+      examples.each do |action, (type, id, metadata, by, _expected)|
+        sentence = sentence_for(record!(action, target_type: type, target_id: id, metadata: metadata, by: by))
+        expect(sentence).not_to match(/#\d|[A-Z][A-Za-z]+#|\b#{Regexp.escape(action)}\b|\b[a-z]+_[a-z_]+\b/), "#{action}: #{sentence}"
+        expect(sentence).not_to include(id.to_s) if id.is_a?(Integer) && id > 999_000
+      end
+    end
+
+    it "words status changes on jobs, applications and inquiries" do
+      closed_job = record!("careers.job_posting.updated", target_type: "JobPosting", target_id: 999_030,
+                                                          metadata: { slug: "night-driver", status: "closed", updated_fields: %w[status summary] })
+      expect(sentence_for(closed_job)).to eq("Sam Example closed the job “Night Driver” (summary)")
+
+      hold = record!("careers.application.updated", target_type: "JobApplication", target_id: 999_031,
+                                                    metadata: { public_reference: "APP-9", legal_hold: true, updated_fields: %w[legal_hold_at legal_hold_reason] })
+      expect(sentence_for(hold)).to eq("Sam Example put application APP-9 on legal hold")
+
+      closed = record!("inquiry.updated", target_type: "Inquiry", target_id: 999_032,
+                                          metadata: { public_reference: "INQ-9", status_from: "assigned", status_to: "closed", updated_fields: [ "status" ] })
+      expect(sentence_for(closed)).to eq("Sam Example closed inquiry INQ-9")
+    end
+
+    it "sees a move between two pickup stores that share a name as a role change" do
+      first = PickupStore.create!(slug: "spec-store-north", name: "Synthetic Pickup", village: "Dededo", address: "Synthetic address")
+      second = PickupStore.create!(slug: "spec-store-south", name: "Synthetic Pickup", village: "Agat", address: "Synthetic address")
+      pickup = StaffRoleDefaults.role!("pickup-staff")
+      at = ->(store) { { "role_slug" => pickup.slug, "scope" => "store", "branch_id" => nil, "pickup_store_id" => store.id } }
+      log = record!("staff.updated", target_type: "StaffUser", target_id: person.id,
+                                     metadata: { updated_fields: [ "role_assignments" ], assignments_before: [ at.call(first) ], assignments_after: [ at.call(second) ] })
+      expect(sentence_for(log)).to eq("Sam Example changed Test Person’s roles: added Pickup staff · Synthetic Pickup; removed Pickup staff · Synthetic Pickup")
+    end
+
+    it "words a role rename or description edit as an update, not as no change" do
+      log = record!("staff_role.updated", target_type: "StaffRole", target_id: hr.id,
+                                          metadata: { role_slug: "hr", role_label: "HR", permissions_added: {}, permissions_removed: {}, permissions_changed: {} })
+      expect(sentence_for(log)).to eq("Sam Example updated the role “HR”")
+    end
+
+    it "names the Rewards shop item in a cancelled or expired order while the item exists" do
+      item = shop_item!(slug: "beach-towel")
+      cancelled = record!("reward_redemption.cancelled", target_type: "RewardRedemption", target_id: 999_050,
+                                                         metadata: { refunded_points: 40, reward_item_id: item.id }, by: :member)
+      expired = record!("reward_redemption.expired", target_type: "RewardRedemption", target_id: 999_051,
+                                                     metadata: { refunded_points: 40, reward_item_id: item.id }, by: :system)
+      expect(sentence_for(cancelled)).to eq("A Rewards member cancelled a Rewards order for “Beach Towel” (40 points refunded)")
+      expect(sentence_for(expired)).to eq("Automatic: closed a Rewards pickup for “Beach Towel” nobody collected (40 points refunded)")
+    end
+
+    it "labels the Rewards shop item and pickup store fields in plain words" do
+      labels = %w[on_ladder is_new image_framed also_in_categories pickup_weekdays].map { |field| AuditLogVocabulary.field_label(field) }
+      expect(labels).to eq([ "points ladder", "\"New\" badge", "photo frame", "extra shop categories", "pickup days" ])
+    end
+
+    it "marks a deactivated actor as no longer active" do
+      log = record!("brand.created", target_type: "Brand", target_id: lager.id, metadata: { slug: "island-lager" })
+      actor.update!(deactivated_at: Time.current)
+      expect(sentence_for(log)).to eq("Sam Example (no longer active) added the brand Island Lager")
+    end
+  end
+
+  describe "deleted records" do
+    it "reads a brand by its current name while it exists and by its humanized slug once deleted" do
+      log = record!("brand.updated", target_type: "Brand", target_id: lager.id, metadata: { slug: "island-lager", updated_fields: [ "name" ] })
+      lager.update!(name: "Island Lager Gold")
+      expect(sentence_for(log)).to eq("Sam Example edited the brand Island Lager Gold (name)")
+
+      lager.destroy!
+      expect(sentence_for(log)).to eq("Sam Example edited the brand Island Lager (name)")
+    end
+
+    it "falls back to a plain description when the entry kept no slug" do
+      log = record!("brand.deleted", target_type: "Brand", target_id: 999_040, metadata: {})
+      expect(sentence_for(log)).to eq("Sam Example deleted a brand")
+      edited = record!("brand.updated", target_type: "Brand", target_id: 999_041, metadata: {})
+      expect(sentence_for(edited)).to eq("Sam Example edited a brand that was later deleted")
+      expect(sentence_for(log)).not_to include("999040")
+    end
+  end
+
+  describe "unknown actions" do
+    it "says someone made a change in the action's area" do
+      log = record!("reward_widget.spun", target_type: "RewardWidget", target_id: 1, by: :system)
+      entry = described_class.present([ log ]).first
+      expect(entry[:summary]).to eq("Someone made a change in Rewards")
+      expect(entry[:area]).to eq({ key: "rewards", label: "Rewards" })
+      expect(entry[:known_action]).to be(false)
+    end
+
+    it "names the staff member when one did it, and uses System for an unknown prefix" do
+      log = record!("mystery.thing", target_type: "Mystery", target_id: 1)
+      entry = described_class.present([ log ]).first
+      expect(entry[:summary]).to eq("Sam Example made a change in the system")
+      expect(entry[:area][:label]).to eq("System")
+    end
+
+    it "falls back instead of failing when a stored entry no longer fits its template" do
+      log = record!("staff_role.updated", target_type: "StaffRole", target_id: hr.id, metadata: { permissions_added: "not a hash" })
+      expect(sentence_for(log)).to eq("Sam Example made a change in Staff & roles")
+    end
+  end
+
+  describe "actors and areas" do
+    it "describes the actor, the area and whether the entry was automatic" do
+      staff_entry, system_entry, member_entry = described_class.present([
+        record!("brand.created", target_type: "Brand", target_id: lager.id, metadata: { slug: "island-lager" }),
+        record!("cms.seed_bundle_loaded", target_type: "CmsSeedBundle", target_id: "seed", by: :system),
+        record!("consumer.account_closed", target_type: "ConsumerAccount", target_id: 1, by: :member)
+      ])
+      expect(staff_entry).to include(actor: { kind: "staff", name: "Sam Example", staff_user_id: actor.id },
+                                     area: { key: "ambros", label: "Ambros site" }, automatic: false)
+      expect(system_entry).to include(actor: { kind: "system", name: "Automatic" }, area: { key: "system", label: "System" }, automatic: true)
+      expect(member_entry).to include(actor: { kind: "member", name: "A Rewards member" }, area: { key: "rewards", label: "Rewards" })
+    end
+
+    it "loads each record type once for a whole page" do
+      logs = Array.new(5) { record!("brand.updated", target_type: "Brand", target_id: lager.id, metadata: { slug: "island-lager", branch_id: saipan.id }) }
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM "(brands|branches|staff_users)"/) }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { described_class.present(logs) }
+      expect(queries.size).to eq(3)
+    end
+  end
+
+  describe "personal details" do
+    it "adds names only when reading, and leaves the stored metadata exactly as it was" do
+      log = record!("staff.invited", target_type: "StaffUser", target_id: person.id,
+                                     metadata: { assignments: [ assignment(island_manager, branch: saipan) ] })
+      stored_before = AuditLog.connection.select_value("SELECT metadata_json::text FROM audit_logs WHERE id = #{log.id}")
+
+      expect(sentence_for(log)).to include("Sam Example", "Test Person")
+
+      stored_after = AuditLog.connection.select_value("SELECT metadata_json::text FROM audit_logs WHERE id = #{log.id}")
+      expect(stored_after).to eq(stored_before)
+      expect(stored_after).not_to include("Sam Example", "Test Person", person.email)
+      expect(log.reload.metadata_json).to eq(AuditLog.sanitize_metadata(assignments: [ assignment(island_manager, branch: saipan) ]))
+    end
+  end
+end

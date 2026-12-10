@@ -1,154 +1,401 @@
-import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { AdminApiError, type AdminApiClient } from "../lib/api";
-import type { AuditLogEntry } from "../types/admin";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, RefreshCw, ScrollText, Settings } from "lucide-react";
+import type { AdminApiClient } from "../lib/api";
+import {
+  AREA_OPTIONS,
+  DEFAULT_FILTERS,
+  groupByDay,
+  guamTime,
+  hasActiveFilters,
+  readFilters,
+  toQuery,
+  writeFilters,
+  type ActivityFilters,
+  type ActivityRow,
+  type WhenPreset,
+} from "../lib/activityLog";
+import type { AuditAreaKey, AuditLogEntry, AuditLogsResponse } from "../types/admin";
+import {
+  ApiErrorMessage,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  PageHeader,
+  Select,
+  TextInput,
+  Toggle,
+} from "../ui";
+import { cx } from "../ui/cx";
 
 interface AuditLogsViewProps {
   api: AdminApiClient;
 }
 
-export function AuditLogsView({ api }: AuditLogsViewProps) {
-  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+const WHEN_OPTIONS: { value: WhenPreset; label: string }[] = [
+  { value: "", label: "Any time" },
+  { value: "today", label: "Today" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "30d", label: "Last 30 days" },
+  { value: "custom", label: "Pick dates" },
+];
 
-  const loadLogs = useCallback(
-    async (targetPage: number) => {
+function currentSearch() {
+  return typeof window === "undefined" ? "" : window.location.search;
+}
+
+/**
+ * The Activity log: who changed what, and when, in plain sentences the API writes. Filters live in
+ * the address bar (reload and Back keep them); automatic entries are hidden until switched on.
+ */
+export function AuditLogsView({ api }: AuditLogsViewProps) {
+  const [filters, setFilters] = useState<ActivityFilters>(() => readFilters(currentSearch()));
+  const [data, setData] = useState<AuditLogsResponse | null>(null);
+  // The Who choices outlive a failed load, so the picker keeps working while the error shows.
+  const [people, setPeople] = useState<AuditLogsResponse["filters"]["people"]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+  const autoLabelId = useId();
+  const autoHelpId = useId();
+  const requestSeq = useRef(0);
+
+  const load = useCallback(
+    async (next: ActivityFilters) => {
+      const seq = ++requestSeq.current;
       setLoading(true);
-      setErrorMessage(null);
+      setError(null);
       try {
-        const data = await api.listAuditLogs(targetPage, 25);
-        setLogs(data.audit_logs);
-        setPage(data.pagination.page);
-        setTotalPages(data.pagination.total_pages);
-        setTotalCount(data.pagination.total_count);
+        const response = await api.listAuditLogs(toQuery(next));
+        if (seq === requestSeq.current) {
+          setData(response);
+          setPeople(response.filters.people);
+        }
       } catch (err) {
-        setErrorMessage(err instanceof AdminApiError ? err.message : "Unable to load audit logs.");
+        if (seq === requestSeq.current) {
+          // Never leave the last filter's rows (and their pager) under the new filter's controls.
+          setData(null);
+          setError(err);
+        }
       } finally {
-        setLoading(false);
+        if (seq === requestSeq.current) setLoading(false);
       }
     },
     [api],
   );
 
   useEffect(() => {
-    void loadLogs(page);
-  }, [loadLogs, page]);
+    void load(filters);
+  }, [filters, load]);
+
+  // Back and Forward step through earlier filter choices.
+  useEffect(() => {
+    const onPop = () => setFilters(readFilters(window.location.search));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const change = (patch: Partial<ActivityFilters>) => {
+    const next = { ...filters, page: 1, ...patch };
+    const nextUrl = writeFilters(window.location.href, next);
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    // Nothing changed (the same choice picked again): no new history entry, no reload.
+    if (nextUrl === currentUrl && next.from === filters.from && next.to === filters.to) return;
+    try {
+      window.history.pushState(null, "", nextUrl);
+    } catch {
+      // History can be unavailable in restricted test environments; the screen still filters.
+    }
+    setFilters(next);
+  };
+
+  const days = useMemo(() => groupByDay(data?.audit_logs ?? []), [data]);
+  const pagination = data?.pagination;
+  const automaticChosen = filters.who === "system";
+  const filtered = hasActiveFilters(filters);
+
+  const whoKnown =
+    !filters.who ||
+    filters.who === "system" ||
+    filters.who === "member" ||
+    people.some((p) => String(p.id) === filters.who);
 
   return (
     <section className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-neutral-950">Audit Logs</h2>
-          <p className="mt-1 text-sm text-neutral-600">
-            Immutable append-only record of staff administration and compliance actions (
-            {totalCount} total).
-          </p>
+      <PageHeader
+        title="Activity log"
+        description="Who changed what, and when. Times are Guam time."
+        actions={
+          <Button
+            icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => void load(filters)}
+            disabled={loading}
+          >
+            Refresh
+          </Button>
+        }
+      />
+
+      <Card className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Who">
+            <Select value={filters.who} onChange={(e) => change({ who: e.target.value })}>
+              <option value="">Everyone</option>
+              <option value="system">Automatic</option>
+              <option value="member">Rewards members</option>
+              {people.map((p) => (
+                <option key={p.id} value={String(p.id)}>
+                  {p.name}
+                </option>
+              ))}
+              {!whoKnown && (
+                <option value={filters.who}>
+                  {loading ? "Loading…" : "A person no longer listed"}
+                </option>
+              )}
+            </Select>
+          </Field>
+          <Field label="Area">
+            <Select
+              value={filters.area}
+              onChange={(e) => change({ area: e.target.value as AuditAreaKey | "" })}
+            >
+              <option value="">All areas</option>
+              {AREA_OPTIONS.map((a) => (
+                <option key={a.key} value={a.key}>
+                  {a.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="When">
+            <Select
+              value={filters.when}
+              onChange={(e) => change({ when: e.target.value as WhenPreset, from: "", to: "" })}
+            >
+              {WHEN_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadLogs(page)}
-          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
-        >
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          Refresh
-        </button>
-      </div>
-
-      {errorMessage && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
-        >
-          {errorMessage}
-        </div>
-      )}
-
-      <div
-        className="overflow-hidden rounded-xl border"
-        style={{
-          backgroundColor: "var(--ambros-white)",
-          borderColor: "var(--ambros-hairline)",
-        }}
-      >
-        {loading ? (
-          <div className="p-8 text-center text-sm text-neutral-600">Loading audit trail...</div>
-        ) : logs.length === 0 ? (
-          <div className="p-8 text-center text-sm text-neutral-600">
-            No audit entries recorded yet.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-neutral-200 text-left text-sm">
-              <thead className="bg-neutral-50 text-xs font-semibold uppercase tracking-wider text-neutral-600">
-                <tr>
-                  <th className="px-4 py-3">Timestamp</th>
-                  <th className="px-4 py-3">Action</th>
-                  <th className="px-4 py-3">Actor Role</th>
-                  <th className="px-4 py-3">Target</th>
-                  <th className="px-4 py-3">Metadata</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-200 bg-white">
-                {logs.map((entry) => (
-                  <tr key={entry.id} className="align-top">
-                    <td className="whitespace-nowrap px-4 py-3 text-xs text-neutral-600">
-                      {new Date(entry.created_at).toLocaleString()}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <span className="inline-flex rounded-md bg-neutral-100 px-2 py-0.5 font-mono text-xs font-semibold text-neutral-900">
-                        {entry.action}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-neutral-800">
-                      {entry.actor_role}
-                      {entry.actor_staff_user_id ? ` (#${entry.actor_staff_user_id})` : ""}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-neutral-700">
-                      {entry.target_type}#{entry.target_id}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-neutral-600">
-                      {Object.keys(entry.metadata_json).length > 0
-                        ? JSON.stringify(entry.metadata_json)
-                        : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {filters.when === "custom" && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="From">
+              <TextInput
+                type="date"
+                value={filters.from}
+                max={filters.to || undefined}
+                onChange={(e) => change({ from: e.target.value })}
+              />
+            </Field>
+            <Field label="To">
+              <TextInput
+                type="date"
+                value={filters.to}
+                min={filters.from || undefined}
+                onChange={(e) => change({ to: e.target.value })}
+              />
+            </Field>
           </div>
         )}
 
-        <div className="flex items-center justify-between border-t border-neutral-200 px-4 py-3 text-xs text-neutral-600">
-          <span>
-            Page {page} of {totalPages}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={page <= 1 || loading}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
+        <div className="flex flex-col gap-3 border-t border-hairline pt-4 sm:flex-row sm:items-center sm:justify-between">
+          {automaticChosen ? (
+            <p className="text-[15px] text-neutral-700">
+              Showing only automatic entries: things the system did by itself.
+            </p>
+          ) : (
+            <div className="flex items-center justify-between gap-4 sm:justify-start">
+              <div className="min-w-0">
+                <p id={autoLabelId} className="text-[15px] font-semibold text-neutral-900">
+                  Show automatic entries
+                </p>
+                <p id={autoHelpId} className="text-sm text-neutral-600">
+                  Things the system did by itself, like loading starter content.
+                </p>
+              </div>
+              <Toggle
+                checked={filters.auto}
+                onChange={(next) => change({ auto: next })}
+                labelledBy={autoLabelId}
+                describedBy={autoHelpId}
+              />
+            </div>
+          )}
+          {filtered && (
+            <Button
+              variant="quiet"
+              onClick={() => change({ ...DEFAULT_FILTERS, auto: filters.auto })}
             >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              Previous
-            </button>
-            <button
-              type="button"
-              disabled={page >= totalPages || loading}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
+              Clear filters
+            </Button>
+          )}
+        </div>
+      </Card>
+
+      <ApiErrorMessage
+        error={error}
+        fallback="The activity log didn't load. Try again."
+        action={
+          <Button size="md" onClick={() => void load(filters)}>
+            Try again
+          </Button>
+        }
+      />
+
+      <div aria-busy={loading} className={cx(loading && data && "opacity-60")}>
+        {!data && loading ? (
+          <Card>
+            <p className="text-[15px] text-neutral-600" role="status">
+              Loading the activity log…
+            </p>
+          </Card>
+        ) : days.length === 0 && !error ? (
+          <Card>
+            <EmptyState icon={<ScrollText aria-hidden="true" />}>
+              {filtered
+                ? "Nothing matches these filters. Try a wider date range or another person."
+                : "Nothing has been changed yet. Changes staff make will show up here."}
+            </EmptyState>
+          </Card>
+        ) : (
+          <div className="space-y-6">
+            {days.map((day) => (
+              <section key={day.key} aria-labelledby={`activity-day-${day.key}`}>
+                <h3
+                  id={`activity-day-${day.key}`}
+                  className="mb-2 text-sm font-semibold text-neutral-700"
+                >
+                  {day.heading}
+                </h3>
+                <ol className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-white">
+                  {day.rows.map((row) => (
+                    <ActivityRowItem key={row.entry.id} row={row} />
+                  ))}
+                </ol>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {pagination && pagination.total_pages > 1 && (
+        <nav
+          aria-label="Activity log pages"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="text-[15px] text-neutral-700">
+            Page {pagination.page} of {pagination.total_pages}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              icon={<ChevronLeft className="h-4 w-4" aria-hidden="true" />}
+              disabled={pagination.page <= 1 || loading}
+              onClick={() => change({ page: pagination.page - 1 })}
             >
-              Next
+              Newer
+            </Button>
+            <Button
+              disabled={pagination.page >= pagination.total_pages || loading}
+              onClick={() => change({ page: pagination.page + 1 })}
+            >
+              Older
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
+            </Button>
+          </div>
+        </nav>
+      )}
+    </section>
+  );
+}
+
+function ActivityRowItem({ row }: { row: ActivityRow }) {
+  const { entry, repeats } = row;
+  const all = [entry, ...repeats];
+  return (
+    <li
+      className={cx("px-4 py-3 sm:px-5", entry.automatic && "bg-neutral-50")}
+      data-testid="activity-row"
+      data-automatic={entry.automatic || undefined}
+    >
+      <div className="flex gap-3">
+        <time
+          dateTime={entry.created_at}
+          className="w-[4.5rem] shrink-0 pt-0.5 text-sm tabular-nums text-neutral-600"
+        >
+          {guamTime(entry.created_at)}
+        </time>
+        <div className="min-w-0 flex-1">
+          <p
+            className={cx(
+              "break-words pt-0.5 text-[15px] leading-snug",
+              entry.automatic ? "text-neutral-600" : "text-neutral-900",
+            )}
+          >
+            {entry.automatic && (
+              <Settings
+                className="mr-1.5 inline-block h-4 w-4 align-[-2px] text-neutral-500"
+                aria-hidden="true"
+              />
+            )}
+            {entry.summary}
+            {repeats.length > 0 && <span className="text-neutral-500"> · {all.length} times</span>}
+          </p>
+          <div className="flex flex-wrap items-start gap-x-3">
+            <span className="inline-flex min-h-11 items-center">
+              <Badge>{entry.area.label}</Badge>
+            </span>
+            <TechnicalDetails entries={all} />
           </div>
         </div>
       </div>
-    </section>
+    </li>
+  );
+}
+
+function targetText(entry: AuditLogEntry) {
+  return `${entry.target_type} ${entry.target_id}`;
+}
+
+/** For support: the stored action, target and request id. Closed by default. */
+function TechnicalDetails({ entries }: { entries: AuditLogEntry[] }) {
+  return (
+    <details className="group min-w-0 basis-full text-sm text-neutral-600 sm:basis-auto sm:flex-1">
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-lg text-sm font-medium text-neutral-700 underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          className="h-4 w-4 shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none"
+          aria-hidden="true"
+          data-testid="details-chevron"
+        />
+        Technical details
+      </summary>
+      <div className="mt-1 space-y-3 rounded-lg border border-hairline bg-white p-3">
+        {entries.map((entry) => (
+          <dl
+            key={entry.id}
+            className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 break-all font-mono text-xs"
+          >
+            <dt className="font-sans font-semibold text-neutral-700">Action</dt>
+            <dd>{entry.action}</dd>
+            <dt className="font-sans font-semibold text-neutral-700">Target</dt>
+            <dd>{targetText(entry)}</dd>
+            <dt className="font-sans font-semibold text-neutral-700">Request</dt>
+            <dd>{entry.request_id ?? "none"}</dd>
+            <dt className="font-sans font-semibold text-neutral-700">Recorded</dt>
+            <dd>{entry.created_at}</dd>
+            {Object.keys(entry.metadata_json).length > 0 && (
+              <>
+                <dt className="font-sans font-semibold text-neutral-700">Details</dt>
+                <dd className="whitespace-pre-wrap">{JSON.stringify(entry.metadata_json)}</dd>
+              </>
+            )}
+          </dl>
+        ))}
+      </div>
+    </details>
   );
 }

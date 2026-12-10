@@ -29,7 +29,8 @@ select:focus-visible,
 textarea:focus-visible,
 a:focus-visible,
 [role="radio"]:focus-visible,
-[role="switch"]:focus-visible {
+[role="switch"]:focus-visible,
+summary:focus-visible {
   outline: 2px solid var(--ambros-crimson);
   outline-offset: 2px;
 }

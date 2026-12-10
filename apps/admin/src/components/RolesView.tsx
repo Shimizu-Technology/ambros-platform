@@ -54,7 +54,7 @@ const SECTION_LABELS: Record<string, string> = {
   roles: "Roles",
   homepage: "Homepage",
   site_settings: "Legal pages",
-  audit_logs: "Audit Logs",
+  audit_logs: "Activity log",
   branches: "Branches",
   announcements: "Announcements",
   inquiries: "Inquiries",

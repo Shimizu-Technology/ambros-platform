@@ -1,0 +1,622 @@
+# Words each stored audit entry as one plain sentence for the Activity log ("Sam Example invited
+# Test Person (Island manager · Saipan Branch)").
+#
+# The log stores no names or other personal details on purpose (AuditLog::PROHIBITED_METADATA_KEYS).
+# Names are looked up here, at read time, from the live records, and are never written back: this
+# class only reads. A record deleted since reads by the slug or label its entry kept ("Island Lager
+# 01"), or by a plain description of what it was.
+class AuditLogPresenter
+  # A template returns the words after the actor ("invited Test Person"), or a Whole sentence that
+  # stands on its own and names nobody as the actor.
+  Whole = Data.define(:text)
+
+  NO_LONGER_ACTIVE = "(no longer active)".freeze
+  FIELD_LIST_LIMIT = 3
+  CLAUSE_LIMIT = 3
+
+  STATUS_WORDS = {
+    "new" => "New", "reviewing" => "Reviewing", "interview" => "Interview", "closed" => "Closed",
+    "assigned" => "Assigned", "draft" => "draft", "open" => "open"
+  }.freeze
+
+  SITE_SCOPE_WORDS = {
+    "ambros" => "Ambros site", "current" => "Current Guam", "both" => "Ambros site and Current Guam"
+  }.freeze
+
+  PURGE_COUNT_WORDS = [
+    [ "purged_applications_count", "application", "applications" ],
+    [ "purged_inquiries_count", "inquiry", "inquiries" ],
+    [ "purged_consumer_accounts_count", "Rewards member", "Rewards members" ],
+    [ "purged_reward_ledger_entries_count", "points record", "points records" ]
+  ].freeze
+
+  # Every action the API records (see `grep -rn "AuditLog.record!" app`), each with its sentence.
+  # spec/services/audit_log_presenter_spec.rb fails when a recorded action is missing here.
+  TEMPLATES = {
+    # Staff & roles
+    "staff.invited" => ->(e) { "invited #{e.target_staff}#{e.parenthetical(e.assignments_phrase(e.meta["assignments"]))}" },
+    "staff.invite_resent" => ->(e) { "resent the sign-in invite to #{e.target_staff}" },
+    "staff.invite_failed" => lambda { |e|
+      removed = e.meta["staff_record_removed"] == true
+      who = removed && e.target_record.nil? ? "a new staff member" : e.target_staff
+      Whole.new("The sign-in invite to #{who} couldn't be sent#{", so their account was removed" if removed}")
+    },
+    "staff.updated" => ->(e) { e.staff_updated },
+    "staff.deactivated" => ->(e) { "turned off #{e.possessive(e.target_staff)} access" },
+    "staff.reactivated" => lambda { |e|
+      "turned #{e.possessive(e.target_staff)} access back on" \
+        "#{e.parenthetical(e.assignments_phrase(e.meta["assignments_restored"]))}"
+    },
+    "staff_security.mfa_requirement_changed" => lambda { |e|
+      "turned two-step sign-in #{e.meta["require_staff_mfa_after"] ? "on" : "off"} for staff"
+    },
+    "staff_role.created" => lambda { |e|
+      copied = e.meta["copied_from_role_slug"].presence
+      "created the role #{e.quote(e.role_name)}#{" (a copy of #{e.quote(e.role_name_for_slug(copied))})" if copied}"
+    },
+    "staff_role.updated" => ->(e) { e.role_updated },
+    "staff_role.reset_to_default" => ->(e) { "reset #{e.quote(e.role_name)} to its original settings" },
+    "staff_role.deleted" => ->(e) { "deleted the role #{e.quote(e.role_name)}" },
+
+    # Ambros site
+    "homepage.updated" => ->(e) { "updated the homepage#{e.fields_parenthetical}" },
+    "site_settings.updated" => ->(e) { e.legal_updated },
+    "branch.updated" => lambda { |e|
+      name = e.name_of("name", slug_key: "branch_slug")
+      "updated #{name ? "the #{name} page" : "an island page"}#{e.fields_parenthetical}"
+    },
+    "announcement.created" => ->(e) { "posted #{e.announcement_phrase} for #{e.where_phrase}" },
+    "announcement.updated" => ->(e) { "edited #{e.announcement_phrase} for #{e.where_phrase}#{e.fields_parenthetical}" },
+    "announcement.deleted" => ->(e) { "deleted an announcement for #{e.where_phrase}" },
+    "brand.created" => ->(e) { "added #{e.the("brand", quoted: false)}" },
+    "brand.updated" => ->(e) { "edited #{e.the("brand", quoted: false)}#{e.fields_parenthetical}" },
+    "brand.deleted" => ->(e) { "deleted #{e.the("brand", quoted: false, deleted: true)}" },
+    "brand_category.updated" => lambda { |e|
+      name = e.name_of("name")
+      "edited #{name ? "the #{name} division" : "a brand division"}#{e.fields_parenthetical}"
+    },
+    "history_milestone.created" => ->(e) { "added #{e.milestone_phrase}" },
+    "history_milestone.updated" => ->(e) { "edited #{e.milestone_phrase}#{e.fields_parenthetical}" },
+    "history_milestone.deleted" => ->(e) { "removed #{e.milestone_phrase(deleted: true)}" },
+    "leadership_profile.created" => ->(e) { "added #{e.name_of("name") || "a leader"} to Leadership" },
+    "leadership_profile.updated" => lambda { |e|
+      name = e.name_of("name")
+      "edited #{name ? "#{e.possessive(name)} Leadership profile" : "a Leadership profile"}#{e.fields_parenthetical}"
+    },
+    "leadership_profile.deleted" => ->(e) { "removed #{e.name_of("name") || "a leader"} from Leadership" },
+    "contact_desk.created" => ->(e) { "added #{e.desk_phrase}#{e.parenthetical(e.branch_name)}" },
+    "contact_desk.updated" => lambda { |e|
+      "edited #{e.desk_phrase}#{e.parenthetical(e.branch_name)}#{e.fields_suffix(":")}"
+    },
+    "contact_desk.deleted" => ->(e) { "removed #{e.desk_phrase(deleted: true)}#{e.parenthetical(e.branch_name)}" },
+    "community_initiative.created" => ->(e) { "added #{e.the("community program", "title")}" },
+    "community_initiative.updated" => ->(e) { "edited #{e.the("community program", "title")}#{e.fields_parenthetical}" },
+    "community_initiative.deleted" => ->(e) { "removed #{e.the("community program", "title", deleted: true)}" },
+    "curated_event.created" => lambda { |e|
+      "added #{e.the("event", "title")}#{e.parenthetical(SITE_SCOPE_WORDS[e.meta["site_scope"]])}"
+    },
+    "curated_event.updated" => ->(e) { "edited #{e.the("event", "title")}#{e.fields_parenthetical}" },
+    "curated_event.deleted" => ->(e) { "removed #{e.the("event", "title", deleted: true)}" },
+    "media_asset.created" => ->(e) { "added #{e.photo_phrase}" },
+    "media_asset.updated" => ->(e) { e.photo_updated },
+
+    # Current Guam
+    "event_candidate.promoted" => ->(e) { "put #{e.candidate_phrase} on This Week" },
+    "event_candidate.ignored" => ->(e) { "hid #{e.candidate_phrase} from the queue" },
+    "promotion.created" => ->(e) { "added #{e.the("promotion", "title")}" },
+    "promotion.updated" => ->(e) { "edited #{e.the("promotion", "title")}#{e.fields_parenthetical}" },
+    "promotion.deleted" => ->(e) { "deleted #{e.the("promotion", "title", deleted: true)}" },
+
+    # Rewards
+    "reward_qr_batch.created" => lambda { |e|
+      count = e.meta["codes_count"].to_i
+      points = e.meta["points_value"].to_i
+      "printed #{e.count_words(count, "Rewards card", "Rewards cards")} worth " \
+        "#{e.count_words(points, "point", "points")} each for #{e.batch_brand_name}" \
+        "#{e.parenthetical(e.batch_reference)}"
+    },
+    "reward_qr_batch.voided" => ->(e) { "cancelled the unclaimed cards in #{e.batch_reference || "a Rewards card batch"}" },
+    "consumer.account_closed" => ->(_e) { "closed their account" },
+    "pickup_store.created" => ->(e) { "added #{e.the("pickup store", quoted: false)}" },
+    "pickup_store.updated" => ->(e) { "edited #{e.the("pickup store", quoted: false)}#{e.fields_parenthetical}" },
+    "pickup_store.deleted" => ->(e) { "removed #{e.the("pickup store", quoted: false, deleted: true)}" },
+    "reward_item.created" => ->(e) { "added #{e.the("Rewards shop item", "title")}" },
+    "reward_item.updated" => ->(e) { "edited #{e.the("Rewards shop item", "title")}#{e.fields_parenthetical}" },
+    "reward_item.deleted" => ->(e) { "removed #{e.the("Rewards shop item", "title", deleted: true)}" },
+    "reward_redemption.cancelled" => ->(e) { "cancelled a Rewards order#{e.reward_item_words}#{e.parenthetical(e.refund_words)}" },
+    "reward_redemption.expired" => lambda { |e|
+      "closed a Rewards pickup#{e.reward_item_words} nobody collected#{e.parenthetical(e.refund_words)}"
+    },
+
+    # HR & careers
+    "careers.job_posting.created" => lambda { |e|
+      "added #{e.the("job", "title")}" \
+        "#{e.parenthetical([ e.branch_name, STATUS_WORDS[e.meta["status"]] ].compact.join(", ").presence)}"
+    },
+    "careers.job_posting.updated" => ->(e) { e.job_updated },
+    "careers.job_posting.deleted" => ->(e) { "deleted #{e.the("job", "title", deleted: true)}" },
+    "careers.template.created" => lambda { |e|
+      "added #{e.the("application form")}#{e.parenthetical(e.branch_name || "all islands")}"
+    },
+    "careers.template.updated" => lambda { |e|
+      "edited #{e.the("application form")}#{e.parenthetical(e.branch_name || "all islands")}#{e.fields_suffix(":")}"
+    },
+    "careers.template.deleted" => ->(e) { "deleted #{e.the("application form", deleted: true)}" },
+    "careers.application.updated" => ->(e) { e.application_updated },
+    "careers.document_downloaded" => ->(e) { "downloaded a file from #{e.application_reference}" },
+    "careers.retention_purge" => ->(e) { e.retention_purge },
+
+    # Inquiries
+    "inquiry.updated" => ->(e) { e.inquiry_updated },
+
+    # System
+    "preview.pii_purged" => ->(e) { e.preview_purge },
+    "cms.seed_bundle_loaded" => ->(_e) { "loaded starter content into the site" },
+    "cms.content_promoted" => ->(_e) { "copied approved content from the preview site to the live site" }
+  }.freeze
+
+  # Record types the sentences name, by the audit entry's target_type. Looked up by name so a type
+  # from a later feature (RewardItem) simply reads by its stored slug until its model exists.
+  TARGET_TYPES = %w[
+    StaffUser StaffRole Branch Announcement Brand BrandCategory HistoryMilestone LeadershipProfile ContactDesk
+    CommunityInitiative CuratedEvent MediaAsset ExternalEventSnapshot Promotion RewardQrBatch JobPosting
+    ApplicationFormTemplate PickupStore RewardItem
+  ].freeze
+
+  def self.present(logs)
+    new(logs).entries
+  end
+
+  def initialize(logs)
+    @logs = logs.to_a
+    @records = load_records
+  end
+
+  def entries
+    @logs.map { |log| Entry.new(log, @records).as_json }
+  end
+
+  private
+
+  # One query per record type for the whole page, not one per entry.
+  def load_records
+    wanted = Hash.new { |hash, key| hash[key] = Set.new }
+    @logs.each do |log|
+      meta = log.metadata_json.is_a?(Hash) ? log.metadata_json : {}
+      wanted["StaffUser"] << log.actor_staff_user_id if log.actor_staff_user_id
+      wanted[log.target_type] << log.target_id if TARGET_TYPES.include?(log.target_type)
+      wanted["Branch"] << meta["branch_id"] if meta["branch_id"]
+      wanted["Brand"] << meta["brand_id"] if meta["brand_id"]
+      wanted["StaffUser"] << meta["assigned_to_staff_user_id"] if meta["assigned_to_staff_user_id"]
+      wanted["CuratedEvent"] << meta["curated_event_id"] if meta["curated_event_id"]
+      wanted["RewardItem"] << meta["reward_item_id"] if meta["reward_item_id"]
+      %w[assignments assignments_before assignments_after assignments_restored].each do |key|
+        Array(meta[key]).each do |assignment|
+          next unless assignment.is_a?(Hash)
+
+          wanted["Branch"] << assignment["branch_id"] if assignment["branch_id"]
+          wanted["PickupStore"] << assignment["pickup_store_id"] if assignment["pickup_store_id"]
+          wanted["StaffRole:slug"] << assignment["role_slug"] if assignment["role_slug"]
+        end
+      end
+      wanted["StaffRole:slug"] << meta["copied_from_role_slug"] if meta["copied_from_role_slug"]
+    end
+
+    wanted.each_with_object({}) do |(type, ids), loaded|
+      if type == "StaffRole:slug"
+        loaded[type] = StaffRole.where(slug: ids.to_a).index_by(&:slug)
+        next
+      end
+      model = type.safe_constantize
+      next unless model.is_a?(Class) && model < ApplicationRecord
+
+      numeric = ids.map(&:to_s).select { |id| id.match?(/\A\d+\z/) }.map(&:to_i)
+      loaded[type] = model.where(id: numeric).index_by(&:id)
+    end
+  end
+
+  # One audit entry with its records at hand. Public methods are the vocabulary the templates use.
+  class Entry
+    attr_reader :log, :meta
+
+    def initialize(log, records)
+      @log = log
+      @records = records
+      @meta = log.metadata_json.is_a?(Hash) ? log.metadata_json : {}
+    end
+
+    def as_json(*)
+      area = AuditLogVocabulary.area_for(log.action)
+      {
+        summary: summary(area),
+        actor: actor.slice(:kind, :name, :staff_user_id),
+        area: { key: area.key, label: area.label },
+        automatic: automatic?,
+        known_action: TEMPLATES.key?(log.action)
+      }
+    end
+
+    def automatic?
+      log.actor_role == "system" && log.actor_staff_user_id.nil?
+    end
+
+    # ---- sentence building -------------------------------------------------------------------
+
+    def summary(area)
+      template = TEMPLATES[log.action]
+      return fallback(area) unless template
+
+      words = template.call(self)
+      return capitalize(words.text) if words.is_a?(Whole)
+
+      automatic? ? "Automatic: #{words}" : "#{actor[:name]} #{words}"
+    rescue StandardError => e
+      # A stored entry that no longer matches its template must never break the page.
+      Rails.logger.warn("[AuditLogPresenter] #{log.action} ##{log.id}: #{e.class}: #{e.message}")
+      fallback(area)
+    end
+
+    def fallback(area)
+      who = actor[:kind] == "staff" ? actor[:name] : "Someone"
+      "#{who} made a change in #{area.phrase}"
+    end
+
+    def actor
+      @actor ||= if log.actor_staff_user_id
+        staff = record("StaffUser", log.actor_staff_user_id)
+        name = staff ? staff_name(staff, mark_inactive: true) : "A former staff member"
+        { kind: "staff", name: name, staff_user_id: log.actor_staff_user_id }
+      elsif log.actor_role == "system"
+        { kind: "system", name: "Automatic" }
+      elsif log.actor_role == "consumer"
+        { kind: "member", name: "A Rewards member" }
+      else
+        { kind: "unknown", name: "Someone" }
+      end
+    end
+
+    def record(type, id)
+      return nil if id.nil?
+
+      @records.dig(type, id.to_s.to_i)
+    end
+
+    def target_record
+      @target_record ||= record(log.target_type, log.target_id)
+    end
+
+    def quote(text)
+      "“#{text}”"
+    end
+
+    def possessive(name)
+      "#{name}’s"
+    end
+
+    def parenthetical(text)
+      text.present? ? " (#{text})" : ""
+    end
+
+    def capitalize(text)
+      text.sub(/\A[a-z]/, &:upcase)
+    end
+
+    def count_words(count, one, many)
+      "#{count} #{count == 1 ? one : many}"
+    end
+
+    def humanize_slug(slug)
+      slug.to_s.split(/[-_\s]+/).reject(&:empty?).map { |part| part.match?(/\A\d+\z/) ? part : part.capitalize }.join(" ").presence
+    end
+
+    # The record's current name, else a readable form of the slug its entry kept, else nil.
+    def name_of(attribute, slug_key: "slug")
+      live = target_record.public_send(attribute).to_s.strip.presence if target_record.respond_to?(attribute)
+      live || humanize_slug(meta[slug_key])
+    end
+
+    # "the brand Island Lager", "the event “Night Market”", or "a brand that was later deleted"
+    # ("a brand" when the entry itself is the deletion).
+    def the(noun, attribute = "name", slug_key: "slug", quoted: true, deleted: false)
+      name = name_of(attribute, slug_key: slug_key)
+      return "the #{noun} #{quoted ? quote(name) : name}" if name
+
+      deleted ? "#{article(noun)} #{noun}" : "#{article(noun)} #{noun} that was later deleted"
+    end
+
+    def article(noun)
+      noun.match?(/\A[aeiou]/i) ? "an" : "a"
+    end
+
+    def list_sentence(items)
+      items = items.compact
+      return items.first.to_s if items.size <= 1
+
+      "#{items[0..-2].join(", ")} and #{items.last}"
+    end
+
+    def field_labels(fields = meta["updated_fields"])
+      Array(fields).map { |field| AuditLogVocabulary.field_label(field) }.uniq
+    end
+
+    def fields_text(labels = field_labels)
+      return nil if labels.empty?
+
+      shown = labels.first(FIELD_LIST_LIMIT)
+      rest = labels.size - shown.size
+      rest.positive? ? "#{shown.join(", ")} and #{rest} more" : shown.join(", ")
+    end
+
+    def fields_parenthetical(labels = field_labels)
+      parenthetical(fields_text(labels))
+    end
+
+    def fields_suffix(separator, labels = field_labels)
+      text = fields_text(labels)
+      text ? "#{separator} #{text}" : ""
+    end
+
+    # ---- people and roles --------------------------------------------------------------------
+
+    def staff_name(staff, mark_inactive: false)
+      name = staff.full_name.to_s.strip.presence || "A staff member"
+      mark_inactive && staff.deactivated? ? "#{name} #{NO_LONGER_ACTIVE}" : name
+    end
+
+    def target_staff
+      staff = log.target_type == "StaffUser" ? target_record : nil
+      staff ? staff_name(staff) : "a staff member who was later removed"
+    end
+
+    def role_name
+      target_record&.name.presence || meta["role_label"].presence || humanize_slug(meta["role_slug"]) || "a role"
+    end
+
+    def role_name_for_slug(slug)
+      @records.dig("StaffRole:slug", slug)&.name || humanize_slug(slug)
+    end
+
+    # "Island manager · Saipan Branch, HR"
+    def assignments_phrase(assignments)
+      Array(assignments).filter_map { |assignment| assignment_label(assignment) }.join(", ").presence
+    end
+
+    def assignment_label(assignment)
+      return nil unless assignment.is_a?(Hash)
+
+      slug = assignment["role_slug"]
+      role = @records.dig("StaffRole:slug", slug)&.name || assignment["role_label"].presence || humanize_slug(slug) || "a role"
+      place = if assignment["branch_id"]
+        record("Branch", assignment["branch_id"])&.name || "an island"
+      elsif assignment["pickup_store_id"]
+        record("PickupStore", assignment["pickup_store_id"])&.name || "a pickup store"
+      end
+      place ? "#{role} · #{place}" : role
+    end
+
+    def staff_updated
+      clauses = []
+      if meta.key?("assignments_after")
+        # Compare by what the assignment is (role, island, store), then word it: two stores can share
+        # a name, and a move between them is still a change.
+        identity = ->(a) { a.is_a?(Hash) ? a.values_at("role_slug", "branch_id", "pickup_store_id") : a }
+        before = Array(meta["assignments_before"]).select { |a| a.is_a?(Hash) }
+        after = Array(meta["assignments_after"]).select { |a| a.is_a?(Hash) }
+        before_ids = before.map(&identity)
+        after_ids = after.map(&identity)
+        added = after.reject { |a| before_ids.include?(identity.call(a)) }.filter_map { |a| assignment_label(a) }
+        removed = before.reject { |a| after_ids.include?(identity.call(a)) }.filter_map { |a| assignment_label(a) }
+        changes = []
+        changes << "added #{added.join(", ")}" if added.any?
+        changes << "removed #{removed.join(", ")}" if removed.any?
+        clauses << (changes.any? ? "changed #{possessive(target_staff)} roles: #{changes.join("; ")}" : "saved #{possessive(target_staff)} roles with no changes")
+      end
+      clauses << "updated #{possessive(target_staff)} name" if Array(meta["updated_fields"]).include?("full_name")
+      clauses.any? ? clauses.join(" and ") : "updated #{possessive(target_staff)} details"
+    end
+
+    def role_updated
+      clauses = permission_clauses
+      text = if clauses.empty?
+        # A rename or a new description changes no permissions.
+        "updated the role #{quote(role_name)}"
+      else
+        shown = clauses.first(CLAUSE_LIMIT)
+        rest = clauses.size - shown.size
+        tail = rest.positive? ? "; and #{count_words(rest, "more change", "more changes")}" : ""
+        "changed what #{quote(role_name)} can do: #{shown.join("; ")}#{tail}"
+      end
+      affected = meta["staff_affected"].to_i
+      affected.positive? ? "#{text} (affects #{count_words(affected, "person", "people")})" : text
+    end
+
+    def permission_clauses
+      verb = ->(level) { level.to_s == "manage" ? "edit" : "see" }
+      clauses = []
+      (meta["permissions_added"] || {}).each { |key, level| clauses << "can now #{verb.call(level)} #{permission_label(key)}" }
+      (meta["permissions_changed"] || {}).each do |key, change|
+        to = change.is_a?(Hash) ? change["to"] : change
+        clauses << (to.to_s == "manage" ? "can now edit #{permission_label(key)}" : "can now only see #{permission_label(key)}")
+      end
+      (meta["permissions_removed"] || {}).each_key { |key| clauses << "can no longer see #{permission_label(key)}" }
+      clauses
+    end
+
+    def permission_label(key)
+      StaffPermissionCatalog::PERMISSIONS[key.to_s]&.label || AuditLogVocabulary.field_label(key.to_s.tr(".", "_"))
+    end
+
+    # ---- Ambros site -------------------------------------------------------------------------
+
+    def branch_name(key = "branch_id")
+      id = meta[key]
+      return nil if id.nil?
+
+      record("Branch", id)&.name || "an island"
+    end
+
+    def where_phrase
+      branch_name || "all islands"
+    end
+
+    def announcement_phrase
+      title = target_record&.title.to_s.strip.presence
+      title ? "the announcement #{quote(title)}" : "an announcement"
+    end
+
+    def batch_brand_name
+      record("Brand", meta["brand_id"])&.name.presence || humanize_slug(meta["brand_slug"]) || "a brand"
+    end
+
+    def milestone_phrase(deleted: false)
+      milestone = target_record
+      name = if milestone
+        [ milestone.year_label, milestone.title ].map { |part| part.to_s.strip.presence }.compact.join(" · ")
+      else
+        [ meta["year_label"].to_s.strip.presence, humanize_slug(meta["era_slug"]) ].compact.join(" · ")
+      end
+      return "the history stop #{name}" if name.present?
+
+      deleted ? "a history stop" : "a history stop that was later deleted"
+    end
+
+    def desk_phrase(deleted: false)
+      name = name_of("name")
+      return "the #{name} desk" if name
+
+      deleted ? "a contact desk" : "a contact desk that was later deleted"
+    end
+
+    def photo_phrase
+      alt = target_record&.alt_text.to_s.strip.presence
+      alt ? "the photo #{quote(alt)}" : "a photo"
+    end
+
+    def photo_updated
+      fields = Array(meta["updated_fields"])
+      if fields == [ "depicts_alcohol_or_tobacco" ]
+        marked = meta["depicts_alcohol_or_tobacco"] ? "as showing" : "as not showing"
+        return "marked #{photo_phrase} #{marked} alcohol or tobacco"
+      end
+
+      "edited #{photo_phrase}#{fields_parenthetical}"
+    end
+
+    def legal_updated
+      fields = Array(meta["updated_fields"])
+      age_check = meta["age_gate_copy_version_changed"] == true
+      labels = field_labels(fields - [ "age_gate_copy_version" ])
+      parts = []
+      parts << "updated the #{list_sentence(labels)}" if labels.any?
+      parts << "asked Current Guam visitors to confirm their age again" if age_check
+      parts.any? ? parts.join(" and ") : "updated the legal pages"
+    end
+
+    # ---- Current Guam and Rewards ------------------------------------------------------------
+
+    def candidate_phrase
+      title = target_record&.title.presence || record("CuratedEvent", meta["curated_event_id"])&.title.presence ||
+              humanize_slug(meta["slug"])
+      title ? "the HåfaPass event #{quote(title)}" : "a HåfaPass event"
+    end
+
+    def batch_reference
+      ref = meta["public_reference"].presence || target_record&.public_reference
+      ref ? "batch #{ref}" : nil
+    end
+
+    # " for “Beach Towel”" while the shop item exists; nothing once it's gone.
+    def reward_item_words
+      title = record("RewardItem", meta["reward_item_id"])&.title.to_s.strip.presence
+      title ? " for #{quote(title)}" : ""
+    end
+
+    def refund_words
+      points = meta["refunded_points"]
+      points.nil? ? nil : "#{count_words(points.to_i, "point", "points")} refunded"
+    end
+
+    # ---- HR & careers ------------------------------------------------------------------------
+
+    def job_updated
+      title = the("job", "title")
+      fields = Array(meta["updated_fields"])
+      other = fields_parenthetical(field_labels(fields - %w[status published_at]))
+      return "edited #{title}#{other}" unless fields.include?("status")
+
+      case meta["status"]
+      when "open" then "opened #{title}#{other}"
+      when "closed" then "closed #{title}#{other}"
+      else "moved #{title} back to draft#{other}"
+      end
+    end
+
+    def application_reference
+      ref = meta["public_reference"].presence
+      ref ? "application #{ref}" : "an application"
+    end
+
+    def application_updated
+      fields = Array(meta["updated_fields"])
+      ref = application_reference
+      clauses = []
+      clauses << "moved #{ref} to #{STATUS_WORDS.fetch(meta["status"].to_s, meta["status"].to_s.capitalize)}" if fields.include?("status")
+      if fields.include?("legal_hold_at")
+        clauses << (meta["legal_hold"] ? "put #{ref} on legal hold" : "took #{ref} off legal hold")
+      end
+      rest = field_labels(fields - %w[status legal_hold_at legal_hold_reason])
+      clauses << "updated #{ref} (#{fields_text(rest)})" if rest.any?
+      clauses.any? ? clauses.join(" and ") : "updated #{ref}"
+    end
+
+    def retention_purge
+      purged = meta["purged_count"].to_i
+      held = meta["skipped_legal_hold_count"].to_i
+      kept = held.positive? ? " (#{held} kept on legal hold)" : ""
+      return "checked for job applications older than 12 months and found none to delete#{kept}" if purged.zero?
+
+      "deleted #{count_words(purged, "job application", "job applications")} older than 12 months#{kept}"
+    end
+
+    # ---- Inquiries ---------------------------------------------------------------------------
+
+    def inquiry_updated
+      ref = meta["public_reference"].presence ? "inquiry #{meta["public_reference"]}" : "an inquiry"
+      fields = Array(meta["updated_fields"])
+      clauses = []
+      if fields.include?("assigned_to_staff_user_id")
+        assignee = record("StaffUser", meta["assigned_to_staff_user_id"])
+        clauses << if meta["assigned_to_staff_user_id"].nil?
+          "unassigned #{ref}"
+        else
+          "assigned #{ref} to #{assignee ? staff_name(assignee) : "a former staff member"}"
+        end
+      end
+      if meta["status_to"].present?
+        status = case meta["status_to"]
+        when "closed" then "closed #{ref}"
+        when "new" then "reopened #{ref}"
+        else "marked #{ref} as #{STATUS_WORDS.fetch(meta["status_to"], meta["status_to"].to_s)}"
+        end
+        clauses << status unless meta["status_to"] == "assigned" && clauses.any?
+      end
+      rest = field_labels(fields - %w[status assigned_to_staff_user_id])
+      clauses << "updated #{ref} (#{fields_text(rest)})" if rest.any?
+      clauses.any? ? clauses.join(" and ") : "updated #{ref}"
+    end
+
+    # ---- System ------------------------------------------------------------------------------
+
+    def preview_purge
+      counts = PURGE_COUNT_WORDS.filter_map do |key, one, many|
+        count = meta[key].to_i
+        count.positive? ? count_words(count, one, many) : nil
+      end
+      if meta["purge_all"]
+        "removed all test data from the preview site#{parenthetical(counts.join(", ").presence)}"
+      else
+        "removed old test data from the preview site#{parenthetical(counts.join(", ").presence)}"
+      end
+    end
+  end
+end
