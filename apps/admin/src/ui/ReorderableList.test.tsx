@@ -80,8 +80,10 @@ describe("ReorderableList", () => {
     // At the top the up arrow is disabled, so focus moves to the down arrow instead of the page.
     fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
     await waitFor(() => expect(order()).toEqual(["row-3", "row-1", "row-2"]));
-    expect(screen.getByTestId("reorder-announcement").textContent).toBe(
-      "Synthetic Cy is now 1st of 3.",
+    await waitFor(() =>
+      expect(screen.getByTestId("reorder-announcement").textContent).toBe(
+        "Synthetic Cy is now 1st of 3.",
+      ),
     );
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Move Synthetic Cy down" }),
@@ -168,9 +170,11 @@ describe("ReorderableList", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-    // Still reloading: nothing claims the list was reloaded yet, and the list is busy.
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByTestId("reorder-announcement").textContent).toBe("");
+    // Still reloading: the message says so, nothing claims the list was reloaded yet, and the
+    // list is busy.
+    expect(screen.getByRole("alert").textContent).toContain("Reloading it…");
+    expect(screen.getByRole("alert").textContent).not.toContain("We reloaded it");
+    expect(screen.getByTestId("reorder-announcement").textContent).toContain("Reloading it…");
     expect(screen.getByRole("list", { name: "People order" }).getAttribute("aria-busy")).toBe(
       "true",
     );
@@ -439,6 +443,90 @@ describe("ReorderableList after the list changes under it", () => {
     fireEvent.click(up);
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Move Second Synthetic Cy up" }),
+    );
+  });
+
+  it("an unmounted list whose request settles late doesn't close another list's Undo", async () => {
+    let finishFirst: () => void = () => {};
+    function Pair() {
+      const [showFirst, setShowFirst] = useState(true);
+      const [b, setB] = useState(PEOPLE.map((p) => ({ ...p, id: p.id + 10 })));
+      return (
+        <>
+          <button type="button" onClick={() => setShowFirst(false)}>
+            Hide first
+          </button>
+          {showFirst ? (
+            <ReorderableList
+              items={PEOPLE}
+              getId={(p) => p.id}
+              getLabel={(p) => `Guam ${p.name}`}
+              label="Guam"
+              onReorder={() => new Promise<void>((resolve) => (finishFirst = resolve))}
+              renderItem={(p) => <span>{p.name}</span>}
+            />
+          ) : null}
+          <ReorderableList
+            items={b}
+            getId={(p) => p.id}
+            getLabel={(p) => `Saipan ${p.name}`}
+            label="Saipan"
+            savedMessage="Saipan order saved."
+            onReorder={async (ids) => setB(ids.map((id) => b.find((p) => p.id === id)!))}
+            renderItem={(p) => <span>{p.name}</span>}
+          />
+        </>
+      );
+    }
+    render(<Pair />);
+    fireEvent.click(screen.getByRole("button", { name: "Move Guam Synthetic Cy up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide first" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move Saipan Synthetic Cy up" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy());
+
+    await act(async () => finishFirst());
+    expect(screen.getByTestId("toast").textContent).toContain("Saipan order saved.");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("announces the place from the list as it renders after the save, not from the ids sent", async () => {
+    function Growing() {
+      const [items, setItems] = useState(PEOPLE);
+      return (
+        <ReorderableList
+          items={items}
+          getId={(p) => p.id}
+          getLabel={(p) => p.name}
+          label="People order"
+          onReorder={async (ids) => {
+            // Someone added Dee while the move was saving; the reply keeps her at the end.
+            setItems([
+              ...ids.map((id) => PEOPLE.find((p) => p.id === id)!),
+              { id: 4, name: "Synthetic Dee" },
+            ]);
+          }}
+          renderItem={(p) => <span>{p.name}</span>}
+        />
+      );
+    }
+    render(<Growing />);
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("reorder-announcement").textContent).toBe(
+        "Synthetic Cy is now 2nd of 4.",
+      ),
+    );
+  });
+
+  it("leaves focus on another row's arrow that the person moved to while the save was out", async () => {
+    let finish: () => void = () => {};
+    render(<Harness save={() => new Promise<void>((resolve) => (finish = resolve))} />);
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+    const other = screen.getByRole("button", { name: "Move Synthetic Ana down" });
+    other.focus();
+    await act(async () => finish());
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Move Synthetic Ana down" }),
     );
   });
 

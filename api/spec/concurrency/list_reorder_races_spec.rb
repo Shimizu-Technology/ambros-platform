@@ -180,6 +180,55 @@ RSpec.describe "List reorder races" do
     end
   end
 
+  it "two desks crossing between islands at the int4 limit both move (no deadlock)" do
+    tag = SecureRandom.hex(3)
+    guam, saipan = %w[g s].each_with_index.map do |name, index|
+      Branch.create!(slug: "race-int-#{name}-#{tag}", name: "Race int #{name}", territory_code: "GU",
+                     timezone: "Pacific/Guam", sort_order: 97 + index, active: true).tap { |branch| @branches << branch }
+    end
+    # Each island: one desk at the limit plus one ordinary desk.
+    x = ContactDesk.create!(slug: "race-x-#{tag}", name: "Race x", branch: guam, email: "x@example.test",
+                            position: ListReorder::INT4_MAX).tap { |d| @desks << d }
+    y = ContactDesk.create!(slug: "race-y-#{tag}", name: "Race y", branch: saipan, email: "y@example.test",
+                            position: ListReorder::INT4_MAX).tap { |d| @desks << d }
+    [ guam, saipan ].each_with_index do |branch, index|
+      @desks << ContactDesk.create!(slug: "race-o#{index}-#{tag}", name: "Race other", branch: branch,
+                                    email: "o#{index}@example.test", position: 10)
+    end
+    first_mover = editor!
+    second_mover = editor!
+    move = lambda do |actor, desk, branch|
+      env = Rack::MockRequest.env_for(
+        "http://www.example.com/api/v1/admin/contact_desks/#{desk.id}",
+        method: "PATCH", input: { contact_desk: { branch_id: branch.id } }.to_json,
+        "CONTENT_TYPE" => "application/json", "HTTP_ACCEPT" => "application/json",
+        "HTTP_AUTHORIZATION" => "Bearer #{build_staff_jwt(sub: actor.clerk_user_id)}", "REMOTE_ADDR" => "203.0.113.53"
+      )
+      Rails.application.call(env).first
+    end
+
+    # Hold both island locks so the two moves start together, each on the other's island.
+    gate = ActiveRecord::Base.connection
+    keys = [ lock_key(:contact_desks, saipan.id), lock_key(:contact_desks, guam.id) ]
+    keys.each { |key| gate.execute("SELECT pg_advisory_lock(#{key[0]}, #{key[1]})") }
+    threads = [
+      Thread.new { ActiveRecord::Base.connection_pool.with_connection { move.call(first_mover, x, saipan) } },
+      Thread.new { ActiveRecord::Base.connection_pool.with_connection { move.call(second_mover, y, guam) } }
+    ]
+    begin
+      keys.each { |key| wait_for_waiters(key, 1) }
+    ensure
+      keys.each { |key| gate.execute("SELECT pg_advisory_unlock(#{key[0]}, #{key[1]})") }
+    end
+    statuses = threads.map { |thread| thread.join(30)&.value }
+
+    expect(statuses).to eq([ 200, 200 ])
+    expect([ x.reload.branch_id, y.reload.branch_id ]).to eq([ saipan.id, guam.id ])
+    # Each arrived last on its new island.
+    expect(ContactDesk.where(branch: saipan).order(:position, :id).last).to eq(x)
+    expect(ContactDesk.where(branch: guam).order(:position, :id).last).to eq(y)
+  end
+
   it "two tabs reorder the same island's desks at once: the second gets 409 list_changed" do
     tag = SecureRandom.hex(3)
     guam = Branch.create!(slug: "race-guam-#{tag}", name: "Race Guam", territory_code: "GU", timezone: "Pacific/Guam",

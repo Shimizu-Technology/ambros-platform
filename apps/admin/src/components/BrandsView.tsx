@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { useReplyOrder } from "../ui";
 import type {
   AdminBrand,
   AdminBrandCategory,
@@ -585,7 +586,11 @@ export function BrandsView({ api }: BrandsViewProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
+  // Late replies never overwrite newer changes (one rule for every list screen).
+  const replies = useReplyOrder();
+
   const loadAll = useCallback(async () => {
+    replies.begin("load", "*");
     setLoading(true);
     try {
       const [brandsRes, mediaRes] = await Promise.all([
@@ -606,21 +611,32 @@ export function BrandsView({ api }: BrandsViewProps) {
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, replies]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
-  // Reloads only the brand list after a save, without the loading state. If it fails, the
-  // saved brand stays where it is until the next load.
-  const refreshBrandOrder = useCallback(async () => {
-    try {
-      setBrands((await api.listBrands()).brands);
-    } catch {
-      // Keep the list as it is.
-    }
-  }, [api]);
+  // Reloads only the brand list after a save, without the loading state. A reply overtaken by a
+  // newer save or toggle is dropped and fetched again. If it fails, the saved brand stays where
+  // it is and the message says the save worked but the order needs a Refresh.
+  const refreshBrandOrder = useCallback(
+    async (saved: string) => {
+      try {
+        await replies.refreshLatest(
+          "list",
+          () => api.listBrands(),
+          (res) => setBrands(res.brands),
+        );
+      } catch {
+        setStatusMessage({
+          kind: "error",
+          text: `${saved} The list order didn't update. Press Refresh to see it in its place.`,
+        });
+      }
+    },
+    [api, replies],
+  );
 
   useEffect(() => {
     writeUrlState({ tab: activeTab, category: categoryFilter, q: searchQuery });
@@ -667,6 +683,7 @@ export function BrandsView({ api }: BrandsViewProps) {
 
   async function handleSubmitBrand(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    replies.begin("write");
     setSaving(true);
     setFormError(null);
     setStatusMessage(null);
@@ -700,19 +717,21 @@ export function BrandsView({ api }: BrandsViewProps) {
     };
 
     try {
+      let saved: string;
       if (brandForm.id !== null) {
         const res = await api.updateBrand(brandForm.id, payload);
         setBrands((prev) => prev.map((b) => (b.id === res.brand.id ? res.brand : b)));
-        setStatusMessage({ kind: "success", text: `"${res.brand.name}" updated.` });
+        saved = `"${res.brand.name}" updated.`;
       } else {
         const res = await api.createBrand(payload);
         setBrands((prev) => [...prev, res.brand]);
-        setStatusMessage({ kind: "success", text: `"${res.brand.name}" created.` });
+        saved = `"${res.brand.name}" created.`;
       }
+      setStatusMessage({ kind: "success", text: saved });
       closeForm();
       // The API owns the order (Featured first, then A to Z in the database's collation), so a
       // new name or Featured flag takes its place from a fresh list, not a browser-locale sort.
-      void refreshBrandOrder();
+      void refreshBrandOrder(saved);
     } catch (err) {
       setFormError(err instanceof AdminApiError ? err.message : "Could not save brand.");
     } finally {
@@ -721,6 +740,7 @@ export function BrandsView({ api }: BrandsViewProps) {
   }
 
   async function handleToggleActive(brand: AdminBrand) {
+    replies.begin("write");
     setStatusMessage(null);
     try {
       const res = await api.updateBrand(brand.id, { active: !brand.active });
@@ -740,6 +760,7 @@ export function BrandsView({ api }: BrandsViewProps) {
   }
 
   async function handleDeleteBrand(brand: AdminBrand) {
+    replies.begin("write");
     setStatusMessage(null);
     try {
       await api.deleteBrand(brand.id);

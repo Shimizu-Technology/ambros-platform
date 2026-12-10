@@ -279,15 +279,21 @@ RSpec.describe "Admin list reordering", type: :request do
       expect(response.parsed_body["history_milestones"].map { |m| m["era_slug"] }).to eq(%w[1970 1950 1990])
     end
 
-    it "still adds a stop after one sitting at the int4 limit, renumbering the timeline first" do
+    it "still adds a stop after one sitting at the int4 limit, last in the timeline" do
       late.update_columns(sort_order: 2_147_483_647)
       post "/api/v1/admin/history_milestones",
            params: { year_label: "2020", era_slug: "2020-new", stop_location: "Island Hub", title: "Stop 2020",
                      body: "Synthetic stop." },
            headers: editor_headers, as: :json
       expect(response).to have_http_status(:created)
-      expect(HistoryMilestone.order(:sort_order, :id).pluck(:era_slug)).to eq(%w[1950 1970 1990 2020-new])
-      expect(HistoryMilestone.order(:sort_order, :id).pluck(:sort_order)).to eq([ 10, 20, 30, 40 ])
+      expect(HistoryMilestone.admin_ordered.pluck(:era_slug)).to eq(%w[1950 1970 1990 2020-new])
+      expect(HistoryMilestone.find_by!(era_slug: "2020-new").sort_order).to eq(2_147_483_647)
+
+      # The next reorder renumbers the whole timeline.
+      seen = HistoryMilestone.admin_ordered.pluck(:id)
+      reorder("/api/v1/admin/history_milestones/reorder", ids: seen.reverse, expected_ids: seen)
+      expect(response).to have_http_status(:ok)
+      expect(HistoryMilestone.admin_ordered.pluck(:sort_order)).to eq([ 10, 20, 30, 40 ])
     end
 
     it "answers 409 list_changed for a stale order and 403 for view-only staff" do

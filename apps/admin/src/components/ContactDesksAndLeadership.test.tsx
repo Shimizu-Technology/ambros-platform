@@ -308,46 +308,39 @@ describe("reordering instead of number fields (admin UX slice 1d)", () => {
   });
 
   it("Leadership reloads the list and says so in plain words when another tab moved it", async () => {
-    // The reload after the conflict takes a real network wait, not a microtask.
+    // The reload returns a list the optimistic move can't produce (another tab added Cy), and
+    // resolves only when the test says so.
+    const cy = { ...LEADER, id: 3, slug: "synthetic-cy", name: "Synthetic Cy", position: 15 };
+    let finishReload: (value: unknown) => void = () => {};
     const listLeadershipProfiles = vi
       .fn()
       .mockResolvedValueOnce({ leadership_profiles: LEADERS })
-      .mockImplementation(
-        () =>
-          new Promise((resolve) =>
-            setTimeout(() => resolve({ leadership_profiles: [LEADERS[1], LEADERS[0]] }), 50),
-          ),
-      );
+      .mockImplementation(() => new Promise((resolve) => (finishReload = resolve)));
     const api = {
       listLeadershipProfiles,
       listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
-      reorderLeadershipProfiles: vi.fn().mockRejectedValue(
-        new AdminApiError({
-          status: 409,
-          error: "conflict",
-          code: "list_changed",
-          message:
-            "Someone else changed this list at the same time. We reloaded it, so check the order and try again.",
-        }),
-      ),
+      reorderLeadershipProfiles: vi.fn().mockRejectedValue(CONFLICT),
     } as unknown as AdminApiClient;
     render(<LeadershipView api={api} />);
     await screen.findByTestId("admin-leader-synthetic-ben");
 
     fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Ana down" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Someone else changed this list at the same time.",
-    );
     await waitFor(() => expect(listLeadershipProfiles).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("alert").textContent).toContain("Reloading it…");
+
+    await act(async () => finishReload({ leadership_profiles: [LEADERS[0], cy, LEADERS[1]] }));
     await waitFor(() =>
-      expect(screen.getAllByTestId(/^admin-leader-/).map((row) => row.dataset.testid)).toEqual([
-        "admin-leader-synthetic-ben",
-        "admin-leader-synthetic-ana",
-      ]),
+      expect(
+        screen.getByRole("list", { name: "Leadership order" }).getAttribute("aria-busy"),
+      ).toBeNull(),
     );
-    // The conflict message is still up after the list reloaded.
+    expect(rowIds(/^admin-leader-/)).toEqual([
+      "admin-leader-synthetic-ana",
+      "admin-leader-synthetic-cy",
+      "admin-leader-synthetic-ben",
+    ]);
     expect(screen.getByRole("alert").textContent).toContain(
-      "Someone else changed this list at the same time.",
+      "Someone else changed this list at the same time. We reloaded it",
     );
   });
 
@@ -900,6 +893,175 @@ describe("second review round", () => {
     expect(screen.getAllByTestId("admin-desk-traveller")).toHaveLength(1);
     expect(rowIds(/^admin-desk-/, screen.getByTestId("desk-island-1"))).toEqual([
       "admin-desk-g-one",
+    ]);
+  });
+});
+
+describe("CodeRabbit round 2", () => {
+  const stop = (id: number, title: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    year_label: String(1950 + id),
+    era_slug: `synthetic-${id}`,
+    stop_location: "Synthetic Hub",
+    title,
+    body: "Synthetic body.",
+    media_id: null,
+    media: null,
+    photo_media_id: null,
+    photo: null,
+    facts: [],
+    sort_order: id * 10,
+    active: true,
+    created_at: "2026-12-09T00:00:00Z",
+    updated_at: "2026-12-09T00:00:00Z",
+    ...extra,
+  });
+
+  it("Leadership: the conflict message stays when the reload comes back empty", async () => {
+    const api = {
+      listLeadershipProfiles: vi
+        .fn()
+        .mockResolvedValueOnce({ leadership_profiles: LEADERS })
+        .mockResolvedValue({ leadership_profiles: [] }),
+      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
+      reorderLeadershipProfiles: vi.fn().mockRejectedValue(CONFLICT),
+    } as unknown as AdminApiClient;
+    render(<LeadershipView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Ana down" }));
+    await waitFor(() => expect(screen.getByText(/No leaders listed/)).toBeTruthy());
+    expect(screen.getByRole("alert").textContent).toContain("We reloaded it");
+    expect(screen.getByTestId("reorder-announcement").textContent).toContain("We reloaded it");
+  });
+
+  it("History: the conflict message stays when the reload comes back empty", async () => {
+    const api = {
+      listHistoryMilestones: vi
+        .fn()
+        .mockResolvedValueOnce({
+          history_milestones: [stop(1, "Synthetic First"), stop(2, "Synthetic Second")],
+        })
+        .mockResolvedValue({ history_milestones: [] }),
+      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
+      reorderHistoryMilestones: vi.fn().mockRejectedValue(CONFLICT),
+    } as unknown as AdminApiClient;
+    render(<HistoryMilestonesView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic First down" }));
+    await waitFor(() => expect(screen.getByText("No history milestones yet")).toBeTruthy());
+    expect(screen.getByRole("alert").textContent).toContain("We reloaded it");
+  });
+
+  it("History: a Hide that finishes during conflict recovery isn't undone by the older reload", async () => {
+    const a = stop(1, "Synthetic First");
+    const b = stop(2, "Synthetic Second");
+    const firstReload = deferred<{ history_milestones: (typeof a)[] }>();
+    const listHistoryMilestones = vi
+      .fn()
+      .mockResolvedValueOnce({ history_milestones: [a, b] })
+      .mockImplementationOnce(() => firstReload.promise)
+      .mockResolvedValue({ history_milestones: [a, { ...b, active: false }] });
+    const api = {
+      listHistoryMilestones,
+      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
+      reorderHistoryMilestones: vi.fn().mockRejectedValue(CONFLICT),
+      updateHistoryMilestone: vi
+        .fn()
+        .mockResolvedValue({ history_milestone: { ...b, active: false } }),
+    } as unknown as AdminApiClient;
+    render(<HistoryMilestonesView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic First down" }));
+    await waitFor(() => expect(listHistoryMilestones).toHaveBeenCalledTimes(2));
+
+    // While the reload is out, Hide on the second stop finishes.
+    fireEvent.click(
+      within(screen.getByTestId("milestone-row-2")).getByRole("button", { name: /Hide/ }),
+    );
+    await waitFor(() =>
+      expect(within(screen.getByTestId("milestone-row-2")).getByText("Hidden")).toBeTruthy(),
+    );
+    // The older reload (still Active) arrives last; it is dropped and fetched again.
+    await act(async () => firstReload.resolve({ history_milestones: [a, b] }));
+    await waitFor(() => expect(listHistoryMilestones).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("We reloaded it"));
+    expect(within(screen.getByTestId("milestone-row-2")).getByText("Hidden")).toBeTruthy();
+  });
+
+  it("Contact desks: a desk that left this island for another appears there, not nowhere", async () => {
+    const second = { ...DESK, id: 7, slug: "synthetic-desk-two", name: "Synthetic Second Desk" };
+    const guamBranch = { slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU" };
+    const g1 = {
+      ...DESK,
+      id: 9,
+      slug: "g-one",
+      name: "Guam One",
+      branch_id: 1,
+      branch: guamBranch,
+    };
+    const listing = (desks: AdminContactDesk[]): AdminContactDesksResponse => ({
+      contact_desks: desks,
+      branches: [
+        { id: 1, slug: "guam-hq", name: "Synthetic Guam", phone: null },
+        { id: 2, slug: "saipan-marpac", name: "Synthetic Saipan", phone: null },
+      ],
+      brand_categories: [],
+      can_manage_all_branches: true,
+    });
+    const left = { ...second, branch_id: 1, branch: guamBranch };
+    const api = deskApi({
+      listContactDesks: vi
+        .fn()
+        .mockResolvedValueOnce(listing([g1, DESK, second]))
+        .mockResolvedValue(listing([g1, left, DESK])),
+      reorderContactDesks: vi.fn().mockRejectedValue(CONFLICT),
+    });
+    render(<ContactDesksView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Second Desk up" }));
+    await waitFor(() =>
+      expect(rowIds(/^admin-desk-/, screen.getByTestId("desk-island-2"))).toEqual([
+        "admin-desk-synthetic-desk",
+      ]),
+    );
+    expect(rowIds(/^admin-desk-/, screen.getByTestId("desk-island-1"))).toEqual([
+      "admin-desk-g-one",
+      "admin-desk-synthetic-desk-two",
+    ]);
+  });
+
+  it("Contact desks: after Refresh, a late reply from before it can't replace a newer move", async () => {
+    const second = { ...DESK, id: 7, slug: "synthetic-desk-two", name: "Synthetic Second Desk" };
+    const third = { ...DESK, id: 8, slug: "synthetic-desk-three", name: "Synthetic Third Desk" };
+    const listing = (desks: AdminContactDesk[]): AdminContactDesksResponse => ({
+      contact_desks: desks,
+      branches: [{ id: 2, slug: "saipan-marpac", name: "Synthetic Saipan", phone: null }],
+      brand_categories: [],
+      can_manage_all_branches: true,
+    });
+    const firstMove = deferred<{ branch_id: number; contact_desks: AdminContactDesk[] }>();
+    const api = deskApi({
+      listContactDesks: vi.fn().mockResolvedValue(listing([DESK, second, third])),
+      reorderContactDesks: vi
+        .fn()
+        .mockImplementationOnce(() => firstMove.promise)
+        .mockResolvedValue({ branch_id: 2, contact_desks: [second, DESK, third] }),
+    });
+    render(<ContactDesksView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Third Desk up" }));
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Second Desk up" }));
+    await waitFor(() =>
+      expect(rowIds(/^admin-desk-/)).toEqual([
+        "admin-desk-synthetic-desk-two",
+        "admin-desk-synthetic-desk",
+        "admin-desk-synthetic-desk-three",
+      ]),
+    );
+
+    await act(async () =>
+      firstMove.resolve({ branch_id: 2, contact_desks: [DESK, third, second] }),
+    );
+    expect(rowIds(/^admin-desk-/)).toEqual([
+      "admin-desk-synthetic-desk-two",
+      "admin-desk-synthetic-desk",
+      "admin-desk-synthetic-desk-three",
     ]);
   });
 });

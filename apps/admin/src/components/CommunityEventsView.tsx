@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CalendarDays, HeartHandshake, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import { applyOrder, ReorderableList } from "../ui";
+import { applyOrder, ReorderableList, useReplyOrder } from "../ui";
 import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/eventDateTime";
 import { canAny } from "../lib/permissions";
 import type {
@@ -166,12 +166,22 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   // After a list_changed answer: reload only the initiatives, without the loading state, so the
   // conflict message and the rest of the screen stay up. A
   // failed reload is reported by the list.
-  const refreshInitiatives = useCallback(async () => {
-    const res = await api.listCommunityInitiatives();
-    setInitiatives(res.community_initiatives);
-  }, [api]);
+  // Late replies never overwrite newer changes (one rule for every list screen). The tickets
+  // live here, so they survive the initiatives list remounting on a tab switch.
+  const replies = useReplyOrder();
+
+  const refreshInitiatives = useCallback(
+    () =>
+      replies.refreshLatest(
+        "list",
+        () => api.listCommunityInitiatives(),
+        (res) => setInitiatives(res.community_initiatives),
+      ),
+    [api, replies],
+  );
 
   const loadAll = useCallback(async () => {
+    replies.begin("load", "*");
     setLoading(true);
     try {
       const [ciRes, evRes] = await Promise.all([
@@ -192,7 +202,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     } finally {
       setLoading(false);
     }
-  }, [api, access.initiatives, access.events]);
+  }, [api, access.initiatives, access.events, replies]);
 
   useEffect(() => {
     void loadAll();
@@ -252,6 +262,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   async function handleSaveInitiative(event: FormEvent) {
     event.preventDefault();
+    replies.begin("write");
     setSaving(true);
     setStatusMessage(null);
 
@@ -289,6 +300,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   }
 
   async function handleToggleInitiativeActive(item: AdminCommunityInitiative) {
+    replies.begin("write");
     setStatusMessage(null);
     try {
       const res = await api.updateCommunityInitiative(item.id, { active: !item.active });
@@ -312,6 +324,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   }
 
   async function handleDeleteInitiative(item: AdminCommunityInitiative) {
+    replies.begin("write");
     setStatusMessage(null);
     try {
       await api.deleteCommunityInitiative(item.id);
@@ -944,10 +957,6 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
             <div className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600">
               Loading community initiatives...
             </div>
-          ) : initiatives.length === 0 ? (
-            <div className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600">
-              No community initiatives yet. Select &ldquo;New Initiative&rdquo; to create one.
-            </div>
           ) : (
             <div className="space-y-2" data-testid="initiatives-list">
               {access.manageInitiatives && initiatives.length > 1 ? (
@@ -964,13 +973,20 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                 canReorder={access.manageInitiatives}
                 onReorder={async (ids, previousIds) => {
                   setConfirmDeleteInitiativeId(null);
+                  const ticket = replies.begin("order");
                   const res = await api.reorderCommunityInitiatives(ids, previousIds);
+                  if (!replies.isCurrent(ticket)) return;
                   const saved = res.community_initiatives.map((item) => item.id);
                   // Apply the order to the list as it is now (an initiative created or deleted
                   // while the request was out keeps that change).
                   setInitiatives((prev) => applyOrder(prev, saved, (item) => item.id));
                 }}
                 onListChanged={refreshInitiatives}
+                emptyState={
+                  <div className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600">
+                    No community initiatives yet. Select &ldquo;New Initiative&rdquo; to create one.
+                  </div>
+                }
                 itemTestId={(item) => `initiative-row-${item.id}`}
                 renderBelow={(item) =>
                   editingInitiativeId === item.id ? (

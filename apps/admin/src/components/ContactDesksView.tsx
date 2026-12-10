@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { AlertCircle, CheckCircle2, Pencil, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canForBranch } from "../lib/permissions";
-import { applyOrder, Button, ReorderableList } from "../ui";
+import { applyOrder, Button, ReorderableList, useReplyOrder } from "../ui";
 import { slugify } from "../lib/slug";
 import type {
   AdminContactDesk,
@@ -72,6 +72,36 @@ function toForm(desk: AdminContactDesk): DeskFormState {
   };
 }
 
+/**
+ * Applies a reload to one island without touching other islands' newer order: the island takes
+ * its desks from the reload; a desk the reload now places on this island leaves the island it
+ * was shown on; a desk that left this island for another moves to the end of that island.
+ */
+function reconcileIsland(
+  current: AdminContactDesk[],
+  branchId: number,
+  reloaded: AdminContactDesk[],
+): AdminContactDesk[] {
+  const fresh = reloaded.filter((desk) => desk.branch_id === branchId);
+  const freshIds = new Set(fresh.map((desk) => desk.id));
+  const shownHere = new Set(
+    current.filter((desk) => desk.branch_id === branchId).map((desk) => desk.id),
+  );
+  const leftForElsewhere = reloaded.filter(
+    (desk) => desk.branch_id !== branchId && shownHere.has(desk.id),
+  );
+  let next = replaceIsland(
+    current.filter((desk) => desk.branch_id === branchId || !freshIds.has(desk.id)),
+    branchId,
+    fresh,
+  );
+  for (const desk of leftForElsewhere) {
+    const island = next.filter((other) => other.branch_id === desk.branch_id);
+    next = replaceIsland(next, desk.branch_id, [...island, desk]);
+  }
+  return next;
+}
+
 /** Puts `desks` in place of one island's desks, where that island's block was. */
 function replaceIsland(
   all: AdminContactDesk[],
@@ -111,7 +141,13 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // Late replies never overwrite newer changes (one rule for every list screen). Each island is
+  // its own list ("island:<id>"); a full load or a desk write touches them all ("*"). The tickets
+  // live here, so they survive Refresh remounting the island lists.
+  const replies = useReplyOrder();
+
   const load = useCallback(async () => {
+    replies.begin("load", "*");
     setLoading(true);
     setLoadError(null);
     try {
@@ -123,38 +159,32 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, replies]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  // After a list_changed answer on one island: reload, but take only that island's desks, so
-  // another island's move that is still saving is never overwritten by an older snapshot. No
-  // loading state, so the conflict message stays up; a failed reload is reported by the list.
+  // After a list_changed answer on one island: reload, but apply it to that island (and any
+  // desk that crossed to or from it), so another island's newer order is never overwritten by
+  // an older snapshot. No loading state, so the conflict message stays up; a failed reload is
+  // reported by the list.
   const refreshIsland = useCallback(
-    async (branchId: number) => {
-      const res = await api.listContactDesks();
-      const fresh = res.contact_desks.filter((desk) => desk.branch_id === branchId);
-      const freshIds = new Set(fresh.map((desk) => desk.id));
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              // A desk the reload now places on this island leaves any other island's list
-              // (another tab moved it here), so it never shows twice.
-              contact_desks: replaceIsland(
-                prev.contact_desks.filter(
-                  (desk) => desk.branch_id === branchId || !freshIds.has(desk.id),
-                ),
-                branchId,
-                fresh,
-              ),
-            }
-          : res,
-      );
-    },
-    [api],
+    (branchId: number) =>
+      replies.refreshLatest(
+        `island:${branchId}`,
+        () => api.listContactDesks(),
+        (res) =>
+          setData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  contact_desks: reconcileIsland(prev.contact_desks, branchId, res.contact_desks),
+                }
+              : res,
+          ),
+      ),
+    [api, replies],
   );
 
   const desks = useMemo(() => data?.contact_desks ?? [], [data]);
@@ -169,11 +199,18 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
       group.desks.push(desk);
       groups.set(desk.branch_id, group);
     }
+    // Islands this person edits stay listed with no desks, so an island emptied by a reload
+    // keeps its list (and any conflict message) on screen.
+    for (const branch of data?.branches ?? []) {
+      if (!groups.has(branch.id)) groups.set(branch.id, { name: branch.name, desks: [] });
+    }
     return [...groups.entries()].map(([branchId, group]) => ({ branchId, ...group }));
-  }, [desks]);
+  }, [desks, data?.branches]);
 
   const saveIslandOrder = async (branchId: number, ids: number[], previousIds: number[]) => {
+    const ticket = replies.begin("order", `island:${branchId}`);
     const res = await api.reorderContactDesks(branchId, ids, previousIds);
+    if (!replies.isCurrent(ticket)) return;
     const saved = res.contact_desks.map((desk) => desk.id);
     // Apply the order to the island as it is now: a desk moved to another island, added or
     // deleted while the request was out keeps that change.
@@ -219,6 +256,7 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    replies.begin("write", "*");
     setFormError(null);
     const branchId = Number.parseInt(form.branch_id, 10);
     if (!Number.isInteger(branchId)) {
@@ -265,6 +303,7 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
   };
 
   const handleDelete = async (desk: AdminContactDesk) => {
+    replies.begin("write", "*");
     try {
       await api.deleteContactDesk(desk.id);
       setFeedback(`Deleted "${desk.name}".`);
@@ -549,7 +588,7 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
         >
           {loadError}
         </div>
-      ) : desks.length === 0 ? (
+      ) : islands.length === 0 ? (
         <p className="text-sm text-neutral-600">No desks yet. Add the first one.</p>
       ) : (
         <div className="space-y-6">
@@ -583,6 +622,9 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
                 onReorder={(ids, previousIds) => saveIslandOrder(island.branchId, ids, previousIds)}
                 onListChanged={() => refreshIsland(island.branchId)}
                 savedMessage={`${island.name} order saved.`}
+                emptyState={
+                  <p className="text-sm text-neutral-600">No desks on this island yet.</p>
+                }
                 itemTestId={(desk) => `admin-desk-${desk.slug}`}
                 renderBelow={(desk) =>
                   editingId === desk.id ? <div className="px-4 pb-4">{formEl}</div> : null

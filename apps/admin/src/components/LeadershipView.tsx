@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
-import { applyOrder, Button, IconButton, ReorderableList } from "../ui";
+import { applyOrder, Button, IconButton, ReorderableList, useReplyOrder } from "../ui";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canAny } from "../lib/permissions";
 import { slugify, uniqueSlug } from "../lib/slug";
@@ -73,7 +73,11 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // Late replies never overwrite newer changes (one rule for every list screen).
+  const replies = useReplyOrder();
+
   const load = useCallback(async () => {
+    replies.begin("load", "*");
     setLoading(true);
     setLoadError(null);
     const [profilesResult, mediaResult] = await Promise.allSettled([
@@ -94,7 +98,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
       setMediaError(err instanceof AdminApiError ? err.message : "The photo library did not load.");
     }
     setLoading(false);
-  }, [api]);
+  }, [api, replies]);
 
   useEffect(() => {
     void load();
@@ -103,9 +107,15 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   // After a list_changed answer: reload only the list, without the loading state, so the
   // conflict message and the rest of the screen stay up. A
   // failed reload is reported by the list.
-  const refreshProfiles = useCallback(async () => {
-    setProfiles((await api.listLeadershipProfiles()).leadership_profiles);
-  }, [api]);
+  const refreshProfiles = useCallback(
+    () =>
+      replies.refreshLatest(
+        "list",
+        () => api.listLeadershipProfiles(),
+        (res) => setProfiles(res.leadership_profiles),
+      ),
+    [api, replies],
+  );
 
   // Retry only the photo library, keeping any open draft.
   const reloadMedia = async () => {
@@ -128,6 +138,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    replies.begin("write");
     setFormError(null);
     const photoId = form.photo_media_id ? Number.parseInt(form.photo_media_id, 10) : null;
     const payload: AdminLeadershipProfileInput = {
@@ -157,6 +168,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   };
 
   const handleDelete = async (profile: AdminLeadershipProfile) => {
+    replies.begin("write");
     try {
       await api.deleteLeadershipProfile(profile.id);
       setConfirmDeleteId(null);
@@ -340,10 +352,6 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
         >
           {loadError}
         </div>
-      ) : profiles.length === 0 ? (
-        <p className="text-sm text-neutral-600">
-          No leaders listed. The homepage row stays hidden.
-        </p>
       ) : (
         <div className="space-y-2">
           {canManage && profiles.length > 1 ? (
@@ -359,12 +367,19 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             label="Leadership order"
             canReorder={canManage}
             onReorder={async (ids, previousIds) => {
+              const ticket = replies.begin("order");
               const res = await api.reorderLeadershipProfiles(ids, previousIds);
+              if (!replies.isCurrent(ticket)) return;
               const saved = res.leadership_profiles.map((profile) => profile.id);
               // Apply the order to the list as it is now: a leader removed or added while the
               // request was out stays removed or added.
               setProfiles((prev) => applyOrder(prev, saved, (profile) => profile.id));
             }}
+            emptyState={
+              <p className="text-sm text-neutral-600">
+                No leaders listed. The homepage row stays hidden.
+              </p>
+            }
             onListChanged={refreshProfiles}
             itemTestId={(profile) => `admin-leader-${profile.slug}`}
             renderBelow={(profile) =>

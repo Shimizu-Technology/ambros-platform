@@ -36,6 +36,7 @@ import { Toast } from "./Toast";
 /** Fired when a list shows its toast, so other lists on the page close theirs. */
 const TOAST_EVENT = "ambros:reorder-toast";
 
+const RELOADING_MESSAGE = "Someone else changed this list at the same time. Reloading it…";
 const RELOAD_FAILED_MESSAGE =
   "Someone else changed this list at the same time. Reload the page and try again.";
 
@@ -72,6 +73,11 @@ export interface ReorderableListProps<T> {
   label: string;
   /** Toast after each move (with Undo). Null shows no toast; the move is still announced. */
   savedMessage?: string | null;
+  /**
+   * Shown instead of the list when there are no items. The list stays mounted, so a conflict
+   * message survives a reload that comes back empty.
+   */
+  emptyState?: ReactNode;
   /** Extra classes for the `<ol>`. */
   className?: string;
   itemClassName?: string;
@@ -243,6 +249,7 @@ export function ReorderableList<T>({
   locked = false,
   label,
   savedMessage = "Order saved.",
+  emptyState,
   className,
   itemClassName,
   itemTestId,
@@ -263,11 +270,23 @@ export function ReorderableList<T>({
   const listRef = useRef<HTMLOListElement>(null);
   const listId = useId();
   const nonceRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  // The moved item to announce once the list has rendered its saved order.
+  const announceRef = useRef<number | null>(null);
 
   // One reorder toast on the page at a time: showing ours closes any other list's (Contact desks
   // has one list per island). The nonce restarts the toast's timer when the same message repeats.
   const setToast = useCallback(
     (next: { tone: "success" | "error"; message: string } | null) => {
+      // A list that was unmounted while its request was out (a Refresh, a tab switch) says
+      // nothing, and so never closes another list's toast or Undo.
+      if (!mountedRef.current) return;
       if (next === null) {
         setToastState(null);
         return;
@@ -339,10 +358,9 @@ export function ReorderableList<T>({
           if (savedMessage !== null) setToast({ tone: "success", message: "Order restored." });
         } else {
           if (movedId !== null) {
-            const position = nextIds.indexOf(movedId) + 1;
-            const item = byId.get(movedId);
-            const name = item ? getLabel(item) : "The item";
-            setAnnouncement(`${name} is now ${ordinal(position)} of ${nextIds.length}.`);
+            // Announced from the list as it renders after the save (it may hold items added
+            // or removed meanwhile), not from the ids that were sent.
+            announceRef.current = movedId;
           } else {
             setAnnouncement("Order saved.");
           }
@@ -354,12 +372,19 @@ export function ReorderableList<T>({
         const message = friendlyApiError(err, "The new order didn't save. Try again.");
         setUndo(null);
         if (err instanceof AdminApiError && err.code === LIST_CHANGED_CODE) {
-          // "We reloaded it" is said only once the reload has worked; the list stays busy
-          // until then.
+          // While the reload runs the list stays busy and says only that it is reloading;
+          // "We reloaded it" comes once the reload has worked, and a failed or missing reload
+          // says to reload the page.
           let shown = message;
-          try {
-            await onListChanged?.();
-          } catch {
+          if (onListChanged) {
+            setAnnouncement(RELOADING_MESSAGE);
+            setToast({ tone: "error", message: RELOADING_MESSAGE });
+            try {
+              await onListChanged();
+            } catch {
+              shown = RELOAD_FAILED_MESSAGE;
+            }
+          } else {
             shown = RELOAD_FAILED_MESSAGE;
           }
           setAnnouncement(shown);
@@ -390,9 +415,11 @@ export function ReorderableList<T>({
         // on one of this list's arrows or was dropped to the page. Focus anywhere else (an
         // inline form, another button) is left alone.
         const active = document.activeElement;
+        // Only the moved row's own arrows count: focus on another row's arrow stays put.
         const onOwnArrow =
           active instanceof HTMLElement &&
           active.dataset.reorderDir !== undefined &&
+          active.dataset.reorderId === String(movedId) &&
           listRef.current?.contains(active) === true;
         if (
           fromArrow &&
@@ -408,7 +435,7 @@ export function ReorderableList<T>({
         setBusy(false);
       });
     },
-    [byId, getLabel, onListChanged, onReorder, savedMessage, setToast],
+    [onListChanged, onReorder, savedMessage, setToast],
   );
 
   const move = (id: number, delta: -1 | 1) => {
@@ -419,6 +446,19 @@ export function ReorderableList<T>({
     focusAfterMove.current = { id, dir: delta < 0 ? "up" : "down" };
     save(arrayMove(shownIds, from, to), shownIds, id, false);
   };
+
+  useEffect(() => {
+    const id = announceRef.current;
+    if (busy || id === null) return;
+    announceRef.current = null;
+    const index = savedIds.indexOf(id);
+    const item = byId.get(id);
+    setAnnouncement(
+      index < 0 || !item
+        ? "Order saved."
+        : `${getLabel(item)} is now ${ordinal(index + 1)} of ${savedIds.length}.`,
+    );
+  }, [busy, savedIds, byId, getLabel]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -477,32 +517,36 @@ export function ReorderableList<T>({
 
   return (
     <>
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragEnd={onDragEnd}
-        accessibility={{
-          announcements,
-          screenReaderInstructions: {
-            draggable:
-              "To move this item, press Space, then use the Up and Down arrow keys, and press Space again to drop it. Press Escape to cancel. The Move up and Move down buttons do the same.",
-          },
-        }}
-      >
-        <SortableContext items={shownIds} strategy={verticalListSortingStrategy}>
-          <ol
-            ref={listRef}
-            aria-label={label}
-            aria-busy={busy || undefined}
-            className={cx(
-              "m-0 list-none divide-y divide-neutral-200 overflow-hidden rounded-xl border border-neutral-200 bg-white p-0",
-              className,
-            )}
-          >
-            {rows}
-          </ol>
-        </SortableContext>
-      </DndContext>
+      {items.length === 0 && emptyState !== undefined ? (
+        emptyState
+      ) : (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={onDragEnd}
+          accessibility={{
+            announcements,
+            screenReaderInstructions: {
+              draggable:
+                "To move this item, press Space, then use the Up and Down arrow keys, and press Space again to drop it. Press Escape to cancel. The Move up and Move down buttons do the same.",
+            },
+          }}
+        >
+          <SortableContext items={shownIds} strategy={verticalListSortingStrategy}>
+            <ol
+              ref={listRef}
+              aria-label={label}
+              aria-busy={busy || undefined}
+              className={cx(
+                "m-0 list-none divide-y divide-neutral-200 overflow-hidden rounded-xl border border-neutral-200 bg-white p-0",
+                className,
+              )}
+            >
+              {rows}
+            </ol>
+          </SortableContext>
+        </DndContext>
+      )}
       <p role="status" aria-live="polite" className="sr-only" data-testid="reorder-announcement">
         {announcement}
       </p>

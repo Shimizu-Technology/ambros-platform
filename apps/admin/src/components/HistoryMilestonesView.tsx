@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canAny } from "../lib/permissions";
-import { applyOrder, ReorderableList } from "../ui";
+import { applyOrder, ReorderableList, useReplyOrder } from "../ui";
 import type {
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
@@ -435,6 +435,8 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
+  // Late replies never overwrite newer changes (one rule for every list screen).
+  const replies = useReplyOrder();
   // True while a move (one reorder request) is out.
   const [reordering, setReordering] = useState(false);
   const [createFormOpen, setCreateFormOpen] = useState(false);
@@ -448,6 +450,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   }>({ kind: "idle", message: "" });
 
   const loadData = useCallback(async () => {
+    replies.begin("load", "*");
     setLoading(true);
     setLoadError(null);
     setMediaLoadError(null);
@@ -486,7 +489,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
     }
 
     setLoading(false);
-  }, [api]);
+  }, [api, replies]);
 
   useEffect(() => {
     void loadData();
@@ -496,10 +499,15 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   // After a list_changed answer: reload only the list, without the loading state, so the
   // conflict message and the rest of the screen stay up. A
   // failed reload is reported by the list.
-  const refreshMilestones = useCallback(async () => {
-    const res = await api.listHistoryMilestones();
-    setMilestones(sortMilestones(res.history_milestones));
-  }, [api]);
+  const refreshMilestones = useCallback(
+    () =>
+      replies.refreshLatest(
+        "list",
+        () => api.listHistoryMilestones(),
+        (res) => setMilestones(sortMilestones(res.history_milestones)),
+      ),
+    [api, replies],
+  );
 
   const openCreateForm = () => {
     setEditingId(null);
@@ -530,6 +538,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
     // A save waits for a move in flight (and moves wait for a save: the list is locked), so
     // neither reply can put back an older order.
     if (reordering) return;
+    replies.begin("write");
     setFormError(null);
 
     const trimmedMedia = form.media_id.trim();
@@ -603,6 +612,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   };
 
   const handleToggleActive = async (milestone: AdminHistoryMilestone) => {
+    replies.begin("write");
     setBusyId(milestone.id);
     setConfirmDeleteId(null);
     setFeedback({ kind: "idle", message: "" });
@@ -639,8 +649,10 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
     setConfirmDeleteId(null);
     setFeedback({ kind: "idle", message: "" });
     setReordering(true);
+    const ticket = replies.begin("order");
     try {
       const res = await api.reorderHistoryMilestones(ids, previousIds);
+      if (!replies.isCurrent(ticket)) return;
       const saved = new Map(res.history_milestones.map((m) => [m.id, m.sort_order]));
       setMilestones((prev) =>
         applyOrder(
@@ -656,6 +668,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   };
 
   const handleDelete = async (milestone: AdminHistoryMilestone) => {
+    replies.begin("write");
     setBusyId(milestone.id);
     setFeedback({ kind: "idle", message: "" });
     try {
@@ -762,7 +775,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
       )}
 
       {/* Milestones List */}
-      {loading || loadError || milestones.length === 0 ? (
+      {loading || loadError ? (
         <div
           className="rounded-xl border overflow-hidden"
           style={{
@@ -785,14 +798,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                 Retry
               </button>
             </div>
-          ) : (
-            <div className="p-8 text-center space-y-2">
-              <p className="text-sm font-semibold text-neutral-900">No history milestones yet</p>
-              <p className="text-sm text-neutral-600">
-                Add your first route stop to populate the Ambros Heritage Road Timeline.
-              </p>
-            </div>
-          )}
+          ) : null}
         </div>
       ) : (
         <div className="space-y-2">
@@ -811,6 +817,20 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
             locked={busyId !== null || saving}
             onReorder={saveOrder}
             onListChanged={refreshMilestones}
+            emptyState={
+              <div
+                className="rounded-xl border p-8 text-center space-y-2"
+                style={{
+                  backgroundColor: "var(--ambros-white)",
+                  borderColor: "var(--ambros-hairline)",
+                }}
+              >
+                <p className="text-sm font-semibold text-neutral-900">No history milestones yet</p>
+                <p className="text-sm text-neutral-600">
+                  Add your first route stop to populate the Ambros Heritage Road Timeline.
+                </p>
+              </div>
+            }
             itemTestId={(milestone) => `milestone-row-${milestone.id}`}
             renderItem={(milestone) => {
               const isBusy = busyId !== null || reordering;
