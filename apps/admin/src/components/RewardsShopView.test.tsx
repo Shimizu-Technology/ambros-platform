@@ -651,7 +651,7 @@ describe("How members will see it (slice R1a)", () => {
     expect(
       within(sheet).getByRole("heading", { name: "Synthetic Hat", hidden: true }),
     ).toBeTruthy();
-    // One active store from listPickupStores.
+    // One store members can book (bookable_store_count in the list).
     await waitFor(() => expect(sheet.textContent).toContain("Pick it up at one of 1 stores"));
 
     fireEvent.change(screen.getByLabelText("Title"), {
@@ -675,7 +675,7 @@ describe("How members will see it (slice R1a)", () => {
   it("never shows a stock line for a half-typed or zero stock", async () => {
     const preview = await editHat(makeApi(true));
     const sheet = within(preview).getByTestId("reward-item-preview-sheet");
-    for (const value of ["-", "1e", "0", "-3"]) {
+    for (const value of ["-", "1e", "0", "-3", "2.5"]) {
       fireEvent.change(screen.getByLabelText("In stock"), { target: { value } });
       expect(within(sheet).queryByTestId("item-low-stock")).toBeNull();
       expect(sheet.textContent).not.toContain("NaN");

@@ -45,12 +45,11 @@ export function RewardItemPreview({
 }) {
   const name = values.name.trim() || "Item name";
   const points = values.points !== null && values.points > 0 ? values.points : 0;
-  // A half-typed number ("", "-", "1e") is no number at all, never "NaN left".
-  const stock = values.stock !== null && Number.isFinite(values.stock) ? values.stock : null;
-  const limit =
-    values.perMemberLimit !== null && Number.isFinite(values.perMemberLimit)
-      ? values.perMemberLimit
-      : null;
+  // A half-typed or fractional number ("", "-", "1e", "2.5") is no number at all, never "NaN left"
+  // or "2.5 left": the same rule as the member app's LowStockLine.
+  const whole = (n: number | null) => (n !== null && Number.isInteger(n) ? n : null);
+  const stock = whole(values.stock);
+  const limit = whole(values.perMemberLimit);
   const soldOut = !values.drawing && stock !== null && stock <= 0;
   const drawWhen = values.drawing ? drawDateLabel(values.drawAt) : "";
   const demo = values.drawing && values.demoNotice !== null;

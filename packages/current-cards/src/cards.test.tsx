@@ -71,7 +71,7 @@ describe("LowStockLine", () => {
     expect(container.textContent).toBe("");
     rerender(<LowStockLine left={null} />);
     expect(container.textContent).toBe("");
-    for (const left of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) {
+    for (const left of [0, -2, 2.5, Number.NaN, Number.POSITIVE_INFINITY]) {
       rerender(<LowStockLine left={left} />);
       expect(container.textContent).toBe("");
     }

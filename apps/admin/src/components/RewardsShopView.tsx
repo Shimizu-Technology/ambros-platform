@@ -614,7 +614,10 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
                 perMemberLimit: form.limit ? Number(form.limit) : null,
                 photo: {
                   // A chosen photo, else an older path-only photo where Current shows it from.
-                  src: form.mediaId !== null ? previewPhoto.src : currentMediaUrl(form.imagePath),
+                  src:
+                    form.mediaId !== null
+                      ? previewPhoto.src
+                      : currentMediaUrl(form.imagePath, data?.platform_mode),
                   alt: form.imageAlt || previewPhoto.alt,
                   framed: previewFramed,
                 },
