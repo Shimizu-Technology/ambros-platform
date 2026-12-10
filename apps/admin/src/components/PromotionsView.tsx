@@ -13,8 +13,8 @@ import type {
 } from "../types/admin";
 import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
+import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
-import { OptionList } from "../ui/OptionList";
 
 interface PromotionsViewProps {
   api: AdminApiClient;
@@ -42,7 +42,7 @@ interface FormState {
   startsLocal: string;
   endsLocal: string;
   brandIds: number[];
-  heroMediaId: string;
+  heroMediaId: number | null;
   ogImageApproved: boolean;
   isRaffleDemo: boolean;
   active: boolean;
@@ -59,7 +59,7 @@ function emptyForm(now: number = Date.now()): FormState {
     startsLocal: formatIsoForTimeZoneInput(new Date(now).toISOString(), GUAM),
     endsLocal: formatIsoForTimeZoneInput(new Date(now + 14 * DAY_MS).toISOString(), GUAM),
     brandIds: [],
-    heroMediaId: "",
+    heroMediaId: null,
     ogImageApproved: false,
     isRaffleDemo: false,
     active: true,
@@ -77,7 +77,7 @@ function formFor(promotion: AdminPromotion): FormState {
     startsLocal: formatIsoForTimeZoneInput(promotion.starts_at, GUAM),
     endsLocal: formatIsoForTimeZoneInput(promotion.ends_at, GUAM),
     brandIds: promotion.brand_ids,
-    heroMediaId: promotion.hero_media_id ? String(promotion.hero_media_id) : "",
+    heroMediaId: promotion.hero_media_id ?? null,
     ogImageApproved: promotion.og_image_approved,
     isRaffleDemo: promotion.is_raffle_demo,
     active: promotion.active,
@@ -157,7 +157,7 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
     [brandOptions, form.brandIds],
   );
   const conflicts = useMemo(() => naAlcoholConflicts(selectedBrands), [selectedBrands]);
-  const hero = data?.hero_media_options.find((m) => String(m.id) === form.heroMediaId) ?? null;
+  const hero = form.heroMediaId !== null;
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -228,10 +228,10 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
       timezone: GUAM,
       starts_at: startsAt,
       ends_at: endsAt,
-      hero_media_id: form.heroMediaId ? Number(form.heroMediaId) : null,
+      hero_media_id: form.heroMediaId,
       official_rules_markdown: form.officialRules,
       sase_amoe_instructions: form.saseAmoe,
-      og_image_approved: Boolean(form.heroMediaId) && form.ogImageApproved,
+      og_image_approved: form.heroMediaId !== null && form.ogImageApproved,
       is_raffle_demo: form.isRaffleDemo,
       active: form.active,
       brand_ids: form.brandIds,
@@ -406,31 +406,22 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
           </fieldset>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1.5 text-sm">
-              <span className="font-semibold text-neutral-800">Hero photo (optional)</span>
-              <select
-                value={form.heroMediaId}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    heroMediaId: e.target.value,
-                    // A different photo needs its own approval as the share image.
-                    ogImageApproved:
-                      e.target.value === prev.heroMediaId ? prev.ogImageApproved : false,
-                  }))
-                }
-                className={INPUT}
-              >
-                <option value="">No photo</option>
-                <OptionList
-                  items={data.hero_media_options ?? []}
-                  getId={(media) => media.id}
-                  getText={(media) =>
-                    `${media.alt_text}${media.needs_supplier_clearance ? " (supplier clearance pending)" : ""}`
-                  }
-                />
-              </select>
-            </label>
+            <PhotoPicker
+              api={api}
+              slot="promotion_hero"
+              label="Main photo (optional)"
+              help="Nobody under 21. Alcohol only in photos marked as alcohol brand or Current Guam creative."
+              value={form.heroMediaId}
+              onChange={(id) =>
+                setForm((prev) => ({
+                  ...prev,
+                  heroMediaId: id,
+                  // A different photo needs its own approval as the share image.
+                  ogImageApproved: id === prev.heroMediaId ? prev.ogImageApproved : false,
+                }))
+              }
+              testId="promotion-hero"
+            />
             <div className="space-y-2 text-sm">
               <label className="flex min-h-10 items-center gap-2">
                 <input

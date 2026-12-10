@@ -682,7 +682,11 @@ function mergeOrders(
       shortName: r.itemShortName,
       points: r.itemPoints,
       category: "hats",
-      image: { path: r.imagePath ?? "", alt: r.imageAlt },
+      image: {
+        path: r.imagePath ?? "",
+        ...(r.imageUrl ? { url: r.imageUrl } : {}),
+        alt: r.imageAlt,
+      },
     };
     fromServer.push({
       code: r.code,

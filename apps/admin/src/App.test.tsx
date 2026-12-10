@@ -23,6 +23,7 @@ import type {
   AdminJobApplication,
   AdminJobPosting,
   AdminMediaAsset,
+  PhotoPickerQuery,
   AdminMeResponse,
   AdminSiteSettings,
   AuditLogsResponse,
@@ -544,7 +545,22 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     ignoreEventCandidate: vi.fn(),
     listOutboundClicks: vi.fn().mockResolvedValue({ outbound_clicks: [] }),
     listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: defaultMilestones }),
-    listMediaAssets: vi.fn().mockResolvedValue({ media_assets: defaultMediaAssets }),
+    getPhotoPicker: vi.fn(async (query: PhotoPickerQuery) => ({
+      slot: query.slot,
+      label: "History main photo",
+      options: defaultMediaAssets.map((asset) => ({
+        id: asset.id,
+        alt_text: asset.alt_text,
+        thumb_url: asset.url,
+        url: asset.url,
+        focal_point: null,
+        width: null,
+        height: null,
+        eligible: true,
+        reasons: [],
+      })),
+      access: { manage_library: false, clear_rights: false },
+    })),
     listLibraryPhotos: vi.fn(),
     getLibraryPhoto: vi.fn(),
     updateLibraryPhoto: vi.fn(),
@@ -1749,7 +1765,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     });
   });
 
-  it("supports media asset picker, one-click neighbor swap reordering, inline edit, and inline delete confirmation on History Milestones", async () => {
+  it("supports the photo picker, one-click neighbor swap reordering, inline edit, and inline delete confirmation on History Milestones", async () => {
     const api = createMockApi();
     render(
       <AdminShell
@@ -1771,7 +1787,6 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(screen.getByText("Synthetic Founding Stop")).toBeTruthy();
       expect(screen.getByText("Synthetic Regional Stop")).toBeTruthy();
     });
-    expect(api.listMediaAssets).toHaveBeenCalledWith({ eligibleFor: "open_corporate" });
 
     // First item Move up is disabled; last item Move down is disabled
     expect(
@@ -1816,15 +1831,23 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       target: { value: "Synthetic structural milestone three." },
     });
 
-    const mediaSelect = within(createForm).getByLabelText("Open-Corporate Media Asset");
-    fireEvent.change(mediaSelect, { target: { value: "77" } });
-    const preview = within(createForm).getByTestId("selected-media-preview");
-    expect(within(preview).getByAltText("Synthetic Archival Warehouse Plate")).toBeTruthy();
-
-    // Clear media resets selection, then re-select for submit
-    fireEvent.click(within(preview).getByRole("button", { name: /Clear media/i }));
-    expect(within(createForm).queryByTestId("selected-media-preview")).toBeNull();
-    fireEvent.change(mediaSelect, { target: { value: "77" } });
+    // Choose the main photo with the history slot's picker, remove it, then choose it again.
+    const mainPhoto = within(createForm).getByTestId("history-main-photo");
+    const choose = async () => {
+      fireEvent.click(within(mainPhoto).getByRole("button", { name: /Choose photo/ }));
+      const dialog = await screen.findByTestId("photo-picker-dialog");
+      const grid = await within(dialog).findByTestId("photo-picker-grid");
+      fireEvent.click(
+        within(grid).getByRole("button", { name: /Synthetic Archival Warehouse Plate/ }),
+      );
+      await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+    };
+    await choose();
+    expect(api.getPhotoPicker).toHaveBeenCalledWith(expect.objectContaining({ slot: "history" }));
+    expect(within(mainPhoto).getByAltText("Synthetic Archival Warehouse Plate")).toBeTruthy();
+    fireEvent.click(within(mainPhoto).getByRole("button", { name: /Remove/ }));
+    expect(within(mainPhoto).queryByAltText("Synthetic Archival Warehouse Plate")).toBeNull();
+    await choose();
 
     fireEvent.click(within(createForm).getByRole("button", { name: /Create Milestone/i }));
 

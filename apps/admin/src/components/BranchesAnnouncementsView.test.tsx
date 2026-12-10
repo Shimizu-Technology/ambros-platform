@@ -2,9 +2,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import type { AdminAnnouncement, AdminBranch, AdminMeResponse } from "../types/admin";
+import type {
+  AdminAnnouncement,
+  AdminBranch,
+  AdminMeResponse,
+  PhotoPickerQuery,
+} from "../types/admin";
 import { BranchesAnnouncementsView } from "./BranchesAnnouncementsView";
 import { EVERYWHERE, branchScope, fixtureAssignment, permissionMap } from "../test/roleFixtures";
+import { fakeGetPhotoPicker, pickerOption, pickerResponse } from "../test/photoPicker";
+import { scrollLockCount, unlockScroll } from "../ui";
 
 const GUAM_BRANCH: AdminBranch = {
   id: 1,
@@ -66,6 +73,7 @@ function buildMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  while (scrollLockCount() > 0) unlockScroll();
 });
 
 describe("BranchesAnnouncementsView announcements permission", () => {
@@ -256,3 +264,133 @@ function announcement(id: number, branchId: number): AdminAnnouncement {
     updated_at: "2026-12-08T00:00:00Z",
   };
 }
+
+describe("Island photos (slice M3)", () => {
+  it("asks for the island hero and crest slots for this island and saves both", async () => {
+    const getPhotoPicker = fakeGetPhotoPicker([], {
+      island_hero: [pickerOption(31, { alt_text: "Synthetic harbor wide" })],
+      island_crest: [pickerOption(32, { alt_text: "Synthetic crest" })],
+    });
+    const updateBranch = vi.fn(async () => ({ branch: { ...GUAM_BRANCH, hero_media_id: 31 } }));
+    const api = buildMockApi({ getPhotoPicker, updateBranch } as Partial<AdminApiClient>);
+    render(
+      <BranchesAnnouncementsView
+        api={api}
+        me={buildMe(permissionMap({ "ambros.branches": branchScope(1) }))}
+      />,
+    );
+    const choose = async (testId: string, alt: string) => {
+      fireEvent.click(
+        within(await screen.findByTestId(testId)).getByRole("button", { name: /Choose photo/ }),
+      );
+      const dialog = await screen.findByTestId("photo-picker-dialog");
+      const grid = await within(dialog).findByTestId("photo-picker-grid");
+      fireEvent.click(within(grid).getByRole("button", { name: new RegExp(alt) }));
+      await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+    };
+
+    await choose("island-hero", "Synthetic harbor wide");
+    expect(getPhotoPicker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slot: "island_hero", branchId: 1 }),
+    );
+    await choose("island-crest", "Synthetic crest");
+    expect(getPhotoPicker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slot: "island_crest", branchId: 1 }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Save Branch Profile/ }));
+    await waitFor(() =>
+      expect(updateBranch).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ hero_media_id: 31, crest_media_id: 32 }),
+      ),
+    );
+  });
+});
+
+describe("Island photos: review fixes (#80)", () => {
+  const SAIPAN: AdminBranch = {
+    ...GUAM_BRANCH,
+    id: 2,
+    slug: "saipan",
+    name: "Saipan Branch",
+    hero_media_id: 41,
+    hero_media: {
+      id: 41,
+      object_key: "media/2026/synthetic-41.webp",
+      url: "https://media.example.test/41.webp",
+      alt_text: "Synthetic flagged pier",
+      license_status: "licensed",
+      usage_scope: "open_corporate",
+      depicts_alcohol_or_tobacco: false,
+      needs_supplier_clearance: false,
+      serveable_in_current_mode: true,
+    },
+  };
+
+  it("keeps the next island's saved photo when switching islands, even one that no longer fits", async () => {
+    const getPhotoPicker = vi.fn(async (query: PhotoPickerQuery) =>
+      pickerResponse(
+        query.slot === "island_hero" && query.branchId === 2
+          ? [
+              pickerOption(41, {
+                alt_text: "Synthetic flagged pier",
+                eligible: false,
+                reasons: ["It may show someone under 21."],
+              }),
+            ]
+          : [],
+        query.slot,
+      ),
+    );
+    const updateBranch = vi.fn(async () => ({ branch: SAIPAN }));
+    const api = buildMockApi({
+      listBranches: vi
+        .fn()
+        .mockResolvedValue({ branches: [GUAM_BRANCH, SAIPAN], can_manage_all_branches: true }),
+      getPhotoPicker,
+      updateBranch,
+    } as Partial<AdminApiClient>);
+    render(
+      <BranchesAnnouncementsView
+        api={api}
+        me={buildMe(permissionMap({ "ambros.branches": EVERYWHERE }))}
+      />,
+    );
+    await screen.findByTestId("island-hero");
+    fireEvent.click(await screen.findByRole("tab", { name: /Saipan Branch/ }));
+    expect(await screen.findByTestId("island-hero-warning")).toBeTruthy();
+    expect(screen.queryByTestId("island-hero-cleared")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Save Branch Profile/ }));
+    await waitFor(() =>
+      expect(updateBranch).toHaveBeenCalledWith(2, expect.objectContaining({ hero_media_id: 41 })),
+    );
+  });
+
+  it("shows view-only staff the saved island photo without asking the picker", async () => {
+    const getPhotoPicker = vi.fn();
+    const api = buildMockApi({
+      listBranches: vi
+        .fn()
+        .mockResolvedValue({ branches: [SAIPAN], can_manage_all_branches: false }),
+      getPhotoPicker,
+    } as Partial<AdminApiClient>);
+    render(
+      <BranchesAnnouncementsView
+        api={api}
+        me={buildMe({
+          "ambros.branches": {
+            view: EVERYWHERE,
+            manage: { all: false, branch_ids: [], pickup_store_ids: [] },
+          },
+        })}
+      />,
+    );
+    const hero = await screen.findByTestId("island-hero");
+    expect(within(hero).getByTestId("island-hero-current").textContent).toBe(
+      "Synthetic flagged pier",
+    );
+    expect(within(hero).queryByRole("button", { name: /Choose photo|Change photo/ })).toBeNull();
+    expect(getPhotoPicker).not.toHaveBeenCalled();
+  });
+});

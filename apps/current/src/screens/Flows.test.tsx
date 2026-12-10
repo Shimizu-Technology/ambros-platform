@@ -769,6 +769,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       itemShortName: "retired cap",
       itemPoints: 90,
       imagePath: null,
+      imageUrl: null,
       imageAlt: "A cap",
       size: null,
       entries: 1,
@@ -867,6 +868,25 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     const order = await screen.findByTestId("order-CG-GONE23");
     expect(order.textContent).toContain("Retired Synthetic Cap");
     expect(within(order).getByRole("button", { name: "Cancel pickup CG-GONE23" })).toBeTruthy();
+  });
+
+  it("shows a pending pickup's chosen photo after its item left the catalog", async () => {
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-GONE24", "retired-cap", {
+            imageUrl: "https://media.current-e2e.invalid/media/2026/cap-medium.webp",
+          }),
+        ],
+        balance: 200,
+      })),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const order = await screen.findByTestId("order-CG-GONE24");
+    expect(order.querySelector("img")?.getAttribute("src")).toBe(
+      "https://media.current-e2e.invalid/media/2026/cap-medium.webp",
+    );
+    expect(within(order).queryByTestId("item-photo-placeholder")).toBeNull();
   });
 
   it("offers a retry when the pickups list fails to load", async () => {

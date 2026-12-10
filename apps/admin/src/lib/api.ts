@@ -42,7 +42,6 @@ import type {
   AdminJobPosting,
   AdminJobPostingInput,
   AdminJobPostingsResponse,
-  AdminMediaAssetsResponse,
   AdminMeResponse,
   LibraryPhoto,
   MediaAnswersInput,
@@ -53,6 +52,8 @@ import type {
   MediaUploadPollResponse,
   MediaUploadStartInput,
   MediaUploadStartResponse,
+  PhotoPickerQuery,
+  PhotoPickerResponse,
   AdminRewardQrBatch,
   AdminRewardQrBatchCreateResponse,
   AdminRewardQrBatchesResponse,
@@ -303,9 +304,8 @@ export interface AdminApiClient {
   ignoreEventCandidate: (id: number) => Promise<{ event_candidate: AdminEventCandidate }>;
   listOutboundClicks: () => Promise<{ outbound_clicks: AdminOutboundClickRow[] }>;
   listHistoryMilestones: () => Promise<AdminHistoryMilestonesResponse>;
-  listMediaAssets: (options?: {
-    eligibleFor?: "open_corporate" | "mosaic" | "open_page";
-  }) => Promise<AdminMediaAssetsResponse>;
+  /** One slot's photos for the PhotoPicker (slice M3): eligible first, the rest with reasons. */
+  getPhotoPicker: (query: PhotoPickerQuery) => Promise<PhotoPickerResponse>;
   /** The Photos screen (slice M2): one page of the library, and what this person may do. */
   listLibraryPhotos: (query: MediaLibraryQuery) => Promise<MediaLibraryResponse>;
   getLibraryPhoto: (id: number) => Promise<MediaPhotoDetail>;
@@ -815,11 +815,14 @@ export function createAdminApiClient(
       request<{ outbound_clicks: AdminOutboundClickRow[] }>("/api/v1/admin/outbound_clicks"),
     listHistoryMilestones: () =>
       request<AdminHistoryMilestonesResponse>("/api/v1/admin/history_milestones"),
-    listMediaAssets: (options) => {
-      const query = options?.eligibleFor
-        ? `?eligible_for=${encodeURIComponent(options.eligibleFor)}`
-        : "";
-      return request<AdminMediaAssetsResponse>(`/api/v1/admin/media_assets${query}`);
+    getPhotoPicker: (query) => {
+      const params = new URLSearchParams({ slot: query.slot });
+      if (query.branchId) params.set("branch_id", String(query.branchId));
+      if (query.brandId) params.set("brand_id", String(query.brandId));
+      if (query.brandCategoryId) params.set("brand_category_id", String(query.brandCategoryId));
+      if (query.includeId) params.set("include_id", String(query.includeId));
+      if (query.q?.trim()) params.set("q", query.q.trim());
+      return request<PhotoPickerResponse>(`/api/v1/admin/media_assets/picker?${params.toString()}`);
     },
     listLibraryPhotos: (query) => {
       const params = new URLSearchParams();
@@ -859,6 +862,7 @@ export function createAdminApiClient(
           byte_size: input.byteSize,
           slot: input.slot,
           branch_id: input.branchId,
+          brand_id: input.brandId,
           media_asset_id: input.mediaAssetId,
         }),
       }),

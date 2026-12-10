@@ -4,8 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type { AdminPickupStore, AdminRewardItem, AdminRewardRedemption } from "../types/admin";
 import { RewardsShopView } from "./RewardsShopView";
+import { fakeGetPhotoPicker, pickerOption } from "../test/photoPicker";
+import { scrollLockCount, unlockScroll } from "../ui";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  while (scrollLockCount() > 0) unlockScroll();
+});
 
 const NOTICE = "Demo — Official Rules / AMOE required before live launch";
 
@@ -125,6 +130,9 @@ function makeApi(canManage: boolean) {
     deletePickupStore: vi.fn().mockResolvedValue({ deleted: true, id: store.id }),
     listRewardRedemptions: pickups.list,
     cancelRewardRedemption: pickups.cancel,
+    getPhotoPicker: fakeGetPhotoPicker([
+      pickerOption(81, { alt_text: "Synthetic cap on a table" }),
+    ]),
   } as unknown as AdminApiClient;
 }
 
@@ -539,5 +547,80 @@ describe("RewardsShopView", () => {
     );
     expect(screen.queryByRole("button", { name: "Items" })).toBeNull();
     expect(await screen.findByTestId("reward-redemptions-panel")).toBeTruthy();
+  });
+});
+
+describe("Rewards item photo (slice M3)", () => {
+  it("chooses the photo from the Rewards item slot, replacing an older typed photo file", async () => {
+    const api = makeApi(true);
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Hat");
+    fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[0]!);
+    // No typed storage path any more; an older item says what it still uses.
+    expect(screen.queryByText(/Photo path/)).toBeNull();
+    const legacy = screen.getByTestId("reward-item-legacy-photo").textContent;
+    expect(legacy).toContain(
+      "This item still uses an older photo. Choosing a new photo replaces it.",
+    );
+    expect(legacy).not.toContain("merch/hat.webp");
+
+    const field = screen.getByTestId("reward-item-photo");
+    fireEvent.click(within(field).getByRole("button", { name: /Choose photo/ }));
+    const dialog = await screen.findByTestId("photo-picker-dialog");
+    const grid = await within(dialog).findByTestId("photo-picker-grid");
+    expect(api.getPhotoPicker).toHaveBeenCalledWith(
+      expect.objectContaining({ slot: "reward_item" }),
+    );
+    fireEvent.click(within(grid).getByRole("button", { name: /Synthetic cap on a table/ }));
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+    expect(screen.queryByTestId("reward-item-legacy-photo")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ media_id: 81, image_path: null }),
+      ),
+    );
+  });
+
+  it("keeps an older typed photo file when no photo is chosen", async () => {
+    const api = makeApi(true);
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Hat");
+    fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ media_id: null, image_path: "merch/hat.webp" }),
+      ),
+    );
+  });
+});
+
+describe("Rewards item photo: choose, then remove (CodeRabbit)", () => {
+  it("leaves the item with no photo at all, never the older typed file", async () => {
+    const api = makeApi(true);
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Hat");
+    fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[0]!);
+    const field = screen.getByTestId("reward-item-photo");
+    fireEvent.click(within(field).getByRole("button", { name: /Choose photo/ }));
+    const grid = await screen.findByTestId("photo-picker-grid");
+    fireEvent.click(within(grid).getByRole("button", { name: /Synthetic cap on a table/ }));
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+    fireEvent.click(within(field).getByRole("button", { name: /Remove/ }));
+    expect(screen.queryByTestId("reward-item-legacy-photo")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ media_id: null, image_path: null }),
+      ),
+    );
   });
 });

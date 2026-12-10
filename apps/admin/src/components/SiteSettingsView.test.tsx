@@ -3,13 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SiteSettingsView } from "./SiteSettingsView";
 import type { AdminApiClient } from "../lib/api";
-import type { AdminMediaAsset, AdminSiteSettings } from "../types/admin";
+import { fakeGetPhotoPicker, pickerOption } from "../test/photoPicker";
+import type { AdminMosaicMediaRef, AdminSiteSettings } from "../types/admin";
+import { scrollLockCount, unlockScroll } from "../ui";
 
-function media(id: number, overrides: Partial<AdminMediaAsset> = {}): AdminMediaAsset {
+function media(id: number, overrides: Partial<AdminMosaicMediaRef> = {}): AdminMosaicMediaRef {
   return {
     id,
     object_key: `poc-v1/mosaic-spec/photo-${id}.jpg`,
-    public_url: null,
     url: `https://media.shimizu-technology.com/poc-v1/mosaic-spec/photo-${id}.jpg`,
     alt_text: `Synthetic photo ${id}`,
     license_status: "licensed",
@@ -19,8 +20,6 @@ function media(id: number, overrides: Partial<AdminMediaAsset> = {}): AdminMedia
     usage_scope: "archival_corporate",
     serveable_in_current_mode: true,
     mosaic_safe: true,
-    created_at: "2026-12-08T00:00:00Z",
-    updated_at: "2026-12-08T00:00:00Z",
     ...overrides,
   };
 }
@@ -37,6 +36,9 @@ const SETTINGS: AdminSiteSettings = {
   hero_now_label: "Harmon · Today",
   hero_then_media_id: null,
   hero_now_media_id: null,
+  brands_door_media_id: null,
+  team_media_id: 5,
+  team_media: media(5, { alt_text: "Synthetic saved team" }),
   hero_mosaic_target_media_id: 1,
   hero_mosaic_target_media: media(1),
   hero_mosaic_tiles: [
@@ -60,9 +62,22 @@ function mockApi() {
     updateHomepage: vi.fn().mockResolvedValue({ homepage: SETTINGS }),
     getSiteSettings: vi.fn().mockResolvedValue({ site_settings: SETTINGS }),
     updateSiteSettings: vi.fn().mockResolvedValue({ site_settings: SETTINGS }),
-    listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [media(1), media(2), media(4)] }),
-  } as unknown as AdminApiClient;
+    getPhotoPicker: fakeGetPhotoPicker([1, 2, 4, 5].map((id) => pickerOption(id))),
+  } as unknown as AdminApiClient & { getPhotoPicker: ReturnType<typeof fakeGetPhotoPicker> };
 }
+
+/** Opens a picker dialog and chooses a photo by its description. */
+async function choosePhoto(opener: HTMLElement, alt: string) {
+  fireEvent.click(opener);
+  const dialog = await screen.findByTestId("photo-picker-dialog");
+  const grid = await within(dialog).findByTestId("photo-picker-grid");
+  fireEvent.click(within(grid).getByRole("button", { name: new RegExp(alt) }));
+  await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+}
+
+afterEach(() => {
+  while (scrollLockCount() > 0) unlockScroll();
+});
 
 describe("SiteSettingsView homepage mosaic", () => {
   afterEach(() => cleanup());
@@ -74,7 +89,11 @@ describe("SiteSettingsView homepage mosaic", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Homepage Mosaic/ })).toBeTruthy();
     });
-    expect(api.listMediaAssets).toHaveBeenCalledWith({ eligibleFor: "open_page" });
+    await waitFor(() =>
+      expect(api.getPhotoPicker).toHaveBeenCalledWith(
+        expect.objectContaining({ slot: "homepage", includeId: 1 }),
+      ),
+    );
 
     // A photo flagged after it was added is called out as hidden from the public mosaic.
     expect(
@@ -82,13 +101,8 @@ describe("SiteSettingsView homepage mosaic", () => {
     ).toBeTruthy();
 
     // Add photo 4, move it to the top, remove the flagged photo, then save.
-    await waitFor(() => {
-      expect(
-        within(screen.getByLabelText("Add an Open-Safe Photo")).getByText("Synthetic photo 4"),
-      ).toBeTruthy();
-    });
-    fireEvent.change(screen.getByLabelText("Add an Open-Safe Photo"), { target: { value: "4" } });
-    fireEvent.click(screen.getByRole("button", { name: /Add to Mosaic/i }));
+    await choosePhoto(screen.getByTestId("homepage-mosaic-add"), "Synthetic photo 4");
+    expect(screen.getByTestId("mosaic-tile-4")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Move Synthetic photo 4 up" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Remove Synthetic photo 3 from the mosaic" }),
@@ -116,7 +130,12 @@ describe("SiteSettingsView homepage mosaic", () => {
       expect(screen.getByLabelText("Footer Greeting")).toBeTruthy();
     });
     fireEvent.change(screen.getByLabelText("Footer Greeting"), { target: { value: "Håfa adai!" } });
-    fireEvent.change(screen.getByLabelText("Brands Door Photo"), { target: { value: "2" } });
+    await choosePhoto(
+      within(screen.getByTestId("homepage-brands-door")).getByRole("button", {
+        name: /Choose photo/,
+      }),
+      "Synthetic photo 2",
+    );
     fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
     await waitFor(() => {
       expect(api.updateHomepage).toHaveBeenCalled();
@@ -125,46 +144,40 @@ describe("SiteSettingsView homepage mosaic", () => {
     expect(payload.footer_greeting).toBe("Håfa adai!");
     expect(payload.brands_door_media_id).toBe(2);
     expect(payload).not.toHaveProperty("hero_mosaic_tiles");
+    // Then and now go only when they change.
+    expect(payload).not.toHaveProperty("hero_then_media_id");
   });
 
-  it("re-checks a pending add after Reset so the same photo is never added twice", async () => {
+  it("never offers a photo that's already in the mosaic", async () => {
     const api = mockApi();
     render(<SiteSettingsView api={api} />);
-    await waitFor(() => {
-      expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy();
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Remove Synthetic photo 2 from the mosaic" }),
+    await waitFor(() => expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("homepage-mosaic-add"));
+    const dialog = await screen.findByTestId("photo-picker-dialog");
+    const grid = await within(dialog).findByTestId("photo-picker-grid");
+    expect(within(grid).queryByRole("button", { name: /Synthetic photo 2/ })).toBeNull();
+    expect(within(grid).getByRole("button", { name: /Synthetic photo 4/ })).toBeTruthy();
+  });
+
+  it("chooses the then and now photos with the homepage picker and saves them", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} />);
+    await waitFor(() => expect(screen.getByTestId("homepage-hero-then")).toBeTruthy());
+    await choosePhoto(
+      within(screen.getByTestId("homepage-hero-then")).getByRole("button", {
+        name: /Choose photo/,
+      }),
+      "Synthetic photo 4",
     );
-    await waitFor(() => {
-      expect(
-        within(screen.getByLabelText("Add an Open-Safe Photo")).getByText("Synthetic photo 2"),
-      ).toBeTruthy();
-    });
-    fireEvent.change(screen.getByLabelText("Add an Open-Safe Photo"), { target: { value: "2" } });
-    fireEvent.click(screen.getByRole("button", { name: /Reset Changes/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Add to Mosaic/i }));
-    expect(screen.getAllByTestId("mosaic-tile-2")).toHaveLength(1);
-  });
-
-  it("keeps a neutral label and offers Retry when the photo list fails to load", async () => {
-    const api = mockApi();
-    (api.listMediaAssets as ReturnType<typeof vi.fn>)
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({ media_assets: [media(1), media(2), media(4)] });
-    render(<SiteSettingsView api={api} />);
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Retry photos/i })).toBeTruthy();
-    });
-    const target = screen.getByLabelText(/Hero Photo/) as HTMLSelectElement;
-    expect(target.selectedOptions[0]?.textContent).not.toMatch(/no longer open-safe/);
-
-    fireEvent.change(screen.getByLabelText("Footer Greeting"), { target: { value: "Kept edit" } });
-    fireEvent.click(screen.getByRole("button", { name: /Retry photos/i }));
-    await waitFor(() => {
-      expect(screen.queryByRole("button", { name: /Retry photos/i })).toBeNull();
-    });
-    expect((screen.getByLabelText("Footer Greeting") as HTMLInputElement).value).toBe("Kept edit");
+    expect(api.getPhotoPicker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slot: "homepage" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
+    await waitFor(() =>
+      expect(api.updateHomepage).toHaveBeenCalledWith(
+        expect.objectContaining({ hero_then_media_id: 4 }),
+      ),
+    );
   });
 
   it("refuses to save a malformed focal point", async () => {
@@ -187,20 +200,14 @@ describe("SiteSettingsView homepage mosaic", () => {
 describe("SiteSettingsView read-only homepage", () => {
   afterEach(() => cleanup());
 
-  it("keeps Retry photos usable for read-only staff when the photo list fails", async () => {
+  it("shows read-only staff the saved photos without picker buttons or picker requests", async () => {
     const api = mockApi();
-    (api.listMediaAssets as ReturnType<typeof vi.fn>)
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({ media_assets: [media(1)] });
     render(<SiteSettingsView api={api} canEdit={false} />);
-
-    const retries = await screen.findAllByRole("button", { name: /Retry photos/ });
-    expect(retries).toHaveLength(1);
-    expect((retries[0] as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(retries[0]!);
-    await waitFor(() => {
-      expect(api.listMediaAssets).toHaveBeenCalledTimes(2);
-    });
+    const team = await screen.findByTestId("homepage-team");
+    expect(within(team).getByText("Synthetic saved team")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Choose photo|Change photo/ })).toBeNull();
+    expect(screen.queryByTestId("homepage-mosaic-add")).toBeNull();
+    expect(api.getPhotoPicker).not.toHaveBeenCalled();
   });
 
   it("is read-only for view-level access: inputs disabled and no save button", async () => {
@@ -255,5 +262,34 @@ describe("SiteSettingsView read-only homepage", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(screen.queryByTestId("mosaic-tile-2")).toBeNull();
     expect(screen.getByTestId("mosaic-tile-3")).toBeTruthy();
+  });
+});
+
+describe("SiteSettingsView photo review fixes (#80)", () => {
+  afterEach(() => cleanup());
+
+  it("keeps the server's verdict on a saved photo for read-only staff", async () => {
+    const api = mockApi();
+    const flagged = {
+      ...SETTINGS,
+      team_media: media(5, {
+        alt_text: "Synthetic saved team",
+        shows_minors: true,
+        open_page_safe: false,
+      }),
+    };
+    (api.getHomepage as ReturnType<typeof vi.fn>).mockResolvedValue({ homepage: flagged });
+    render(<SiteSettingsView api={api} canEdit={false} />);
+    const team = await screen.findByTestId("homepage-team");
+    expect(within(team).getByTestId("homepage-team-warning").textContent).toContain("Shows minors");
+    expect(api.getPhotoPicker).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to Add a photo to the mosaic after choosing one", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} />);
+    await waitFor(() => expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy());
+    await choosePhoto(screen.getByTestId("homepage-mosaic-add"), "Synthetic photo 4");
+    expect(document.activeElement).toBe(screen.getByTestId("homepage-mosaic-add"));
   });
 });

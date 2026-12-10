@@ -1,19 +1,10 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Archive, Check, ImageOff, RefreshCw, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import {
   answerErrors,
   answersFromPhoto,
   changedAttributes,
-  focalPointFrom,
-  parseFocalPoint,
   photoStatus,
   type AnswerErrors,
   type PhotoAnswers,
@@ -34,6 +25,7 @@ import {
   InlineStatus,
   forgetScrollPosition,
 } from "../ui";
+import { FocalPointArea } from "./FocalPointArea";
 import { MediaAnswersFields, MediaAnswersSummary } from "./MediaAnswersFields";
 
 export const REPLACE_RIGHTS_REASON =
@@ -84,6 +76,9 @@ export function MediaDetailDialog({
 
   // Each load gets a ticket; a slow answer for an earlier photo (or an earlier load) is dropped.
   const ticketRef = useRef(0);
+  // A focus-point save belongs to the photo shown when it started: bumped only when the photo
+  // changes (or is reloaded after a replacement), not by the reload a Save changes does.
+  const focalTicketRef = useRef(0);
   const load = useCallback(async () => {
     const ticket = ++ticketRef.current;
     if (photoId === null) return;
@@ -105,6 +100,10 @@ export function MediaDetailDialog({
   useEffect(() => {
     setDetail(null);
     setAnswers(null);
+    // A save or its error for the photo shown before never carries over to this one.
+    focalTicketRef.current += 1;
+    setFocalSaving(false);
+    setFocalError(null);
     void load();
   }, [load, reloadKey]);
 
@@ -113,7 +112,6 @@ export function MediaDetailDialog({
   const editable = canManage && photo?.status !== "refused";
   const status = photo ? photoStatus(photo) : null;
   const image = photo ? (photo.variants.large ?? photo.variants.medium ?? photo.url) : null;
-  const [fx, fy] = parseFocalPoint(focal);
   const focalChanged = photo !== null && (focal ?? null) !== (photo.focal_point ?? null);
 
   async function save() {
@@ -145,12 +143,12 @@ export function MediaDetailDialog({
     if (!photo || !focal) return;
     setFocalSaving(true);
     setFocalError(null);
-    // Another photo (or a fresh load) since the save began: its answer must not land there.
-    const ticket = ticketRef.current;
+    // Another photo since the save began: its answer must not land there.
+    const ticket = focalTicketRef.current;
     try {
       // Only the photo and its focus point change: answers being edited stay as they are.
       const saved = await api.updateLibraryPhoto(photo.id, { focal_point: focal });
-      if (ticket !== ticketRef.current) {
+      if (ticket !== focalTicketRef.current) {
         onChanged("Focus point saved.");
         return;
       }
@@ -162,9 +160,10 @@ export function MediaDetailDialog({
       setFocal(saved.media_asset.focal_point);
       onChanged("Focus point saved.");
     } catch (error) {
-      if (ticket === ticketRef.current) setFocalError(error);
+      if (ticket === focalTicketRef.current) setFocalError(error);
     } finally {
-      setFocalSaving(false);
+      // A newer photo owns the saving state now; this late answer leaves it alone.
+      if (ticket === focalTicketRef.current) setFocalSaving(false);
     }
   }
 
@@ -184,30 +183,6 @@ export function MediaDetailDialog({
     } finally {
       setArchiving(false);
     }
-  }
-
-  function placeFocal(event: MouseEvent<HTMLDivElement>) {
-    if (!editable) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    if (box.width <= 0 || box.height <= 0) return;
-    setFocal(
-      focalPointFrom(event.clientX - box.left, event.clientY - box.top, box.width, box.height),
-    );
-  }
-
-  function nudgeFocal(event: KeyboardEvent<HTMLDivElement>) {
-    if (!editable) return;
-    const step: Record<string, [number, number]> = {
-      ArrowLeft: [-5, 0],
-      ArrowRight: [5, 0],
-      ArrowUp: [0, -5],
-      ArrowDown: [0, 5],
-    };
-    const move = step[event.key];
-    if (!move) return;
-    event.preventDefault();
-    const clamp = (value: number) => Math.min(100, Math.max(0, value));
-    setFocal(`${clamp(fx + move[0])}% ${clamp(fy + move[1])}%`);
   }
 
   const replaceBlocked = photo !== null && photo.cleared_for_live && !access.clear_rights;
@@ -248,33 +223,13 @@ export function MediaDetailDialog({
           <>
             <div className="space-y-2">
               {image ? (
-                <div
-                  role={editable ? "slider" : undefined}
-                  tabIndex={editable ? 0 : undefined}
-                  aria-label={editable ? "Focus point" : undefined}
-                  aria-valuetext={editable ? `${fx}% across, ${fy}% down` : undefined}
-                  aria-valuenow={editable ? fx : undefined}
-                  aria-valuemin={editable ? 0 : undefined}
-                  aria-valuemax={editable ? 100 : undefined}
-                  data-testid="focal-area"
-                  onClick={placeFocal}
-                  onKeyDown={nudgeFocal}
-                  className={
-                    editable
-                      ? "relative cursor-crosshair overflow-hidden rounded-sm bg-neutral-100 outline-offset-2"
-                      : "relative overflow-hidden rounded-sm bg-neutral-100"
-                  }
-                >
-                  <img src={image} alt={photo.alt_text} className="block h-auto w-full" />
-                  {editable && (
-                    <span
-                      aria-hidden="true"
-                      data-testid="focal-dot"
-                      className="pointer-events-none absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-white bg-brand shadow"
-                      style={{ left: `${fx}%`, top: `${fy}%` }}
-                    />
-                  )}
-                </div>
+                <FocalPointArea
+                  image={image}
+                  alt={photo.alt_text}
+                  value={focal}
+                  editable={editable}
+                  onChange={setFocal}
+                />
               ) : (
                 <div className="flex h-40 items-center justify-center rounded-sm bg-neutral-100 text-neutral-500">
                   <ImageOff className="h-8 w-8" aria-hidden="true" />

@@ -3,13 +3,25 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { CommunityEventsView } from "./CommunityEventsView";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import type { AdminCuratedEvent } from "../types/admin";
+import type { AdminCuratedEvent, PhotoPickerQuery, PhotoPickerResponse } from "../types/admin";
 import { EVERYWHERE, permissionMap } from "../test/roleFixtures";
+import { fakeGetPhotoPicker, pickerOption, pickerResponse } from "../test/photoPicker";
+import { scrollLockCount, unlockScroll } from "../ui";
 
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, "", "/");
+  while (scrollLockCount() > 0) unlockScroll();
 });
+
+/** Opens the picker in `field` and chooses a photo by its description. */
+async function choosePhoto(field: HTMLElement, alt: string) {
+  fireEvent.click(within(field).getByRole("button", { name: /Choose photo|Change photo/ }));
+  const dialog = await screen.findByTestId("photo-picker-dialog");
+  const grid = await within(dialog).findByTestId("photo-picker-grid");
+  fireEvent.click(within(grid).getByRole("button", { name: new RegExp(alt) }));
+  await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+}
 
 function mockApi(): AdminApiClient {
   return {
@@ -425,5 +437,238 @@ describe("Community late replies (CodeRabbit round 2)", () => {
     await waitFor(() =>
       expect(rows()).toEqual(["initiative-row-2", "initiative-row-1", "initiative-row-3"]),
     );
+  });
+});
+
+describe("Community and event photos (slice M3)", () => {
+  const LAGER = pickerOption(61, { alt_text: "Synthetic lager toast" });
+
+  it("chooses an event photo from the event or 21+ event slot, clearing one the new setting can't use", async () => {
+    const getPhotoPicker = fakeGetPhotoPicker([], {
+      event_21: [LAGER, pickerOption(62, { alt_text: "Synthetic crowd" })],
+      event: [
+        pickerOption(62, { alt_text: "Synthetic crowd" }),
+        { ...LAGER, eligible: false, reasons: ["It shows alcohol or tobacco."] },
+      ],
+    });
+    const createCuratedEvent = vi.fn(async (payload: Record<string, unknown>) => ({
+      curated_event: { id: 90, ...payload },
+    }));
+    const api = {
+      listCommunityInitiatives: vi.fn().mockResolvedValue({ community_initiatives: [] }),
+      listCuratedEvents: vi.fn().mockResolvedValue({ curated_events: [], branches: [] }),
+      createCuratedEvent,
+      getPhotoPicker,
+    } as unknown as AdminApiClient;
+    render(
+      <CommunityEventsView
+        api={api}
+        me={{ permissions: permissionMap({ "current.events": EVERYWHERE }) }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /New Event/ }));
+    const field = screen.getByTestId("event-photo");
+    const adults = screen.getByRole("checkbox", { name: /Adults 21 and over only/ });
+
+    // All ages: the plain event slot.
+    fireEvent.click(within(field).getByRole("button", { name: /Choose photo/ }));
+    await screen.findByTestId("photo-picker-grid");
+    expect(getPhotoPicker).toHaveBeenLastCalledWith(expect.objectContaining({ slot: "event" }));
+    fireEvent.click(
+      within(screen.getByTestId("photo-picker-dialog")).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+
+    // 21+: the event_21 slot offers the alcohol photo.
+    fireEvent.click(adults);
+    await choosePhoto(field, "Synthetic lager toast");
+    expect(getPhotoPicker).toHaveBeenCalledWith(expect.objectContaining({ slot: "event_21" }));
+    expect(within(field).getByTestId("event-photo-current").textContent).toBe(
+      "Synthetic lager toast",
+    );
+
+    // Back to all ages: the photo can't stay, and the form says why.
+    fireEvent.click(adults);
+    const cleared = await within(field).findByTestId("event-photo-cleared");
+    expect(cleared.textContent).toContain("It shows alcohol or tobacco.");
+    expect(within(field).getByTestId("event-photo-current").textContent).toBe("No photo");
+    expect(getPhotoPicker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slot: "event", includeId: 61 }),
+    );
+  });
+
+  it("saves a community initiative's photo from the community slot", async () => {
+    const getPhotoPicker = fakeGetPhotoPicker([
+      pickerOption(71, { alt_text: "Synthetic cleanup" }),
+    ]);
+    const createCommunityInitiative = vi.fn(async (payload: Record<string, unknown>) => ({
+      community_initiative: { id: 5, sort_order: 10, ...payload },
+    }));
+    const api = {
+      listCommunityInitiatives: vi.fn().mockResolvedValue({ community_initiatives: [] }),
+      listCuratedEvents: vi.fn().mockResolvedValue({ curated_events: [], branches: [] }),
+      createCommunityInitiative,
+      getPhotoPicker,
+    } as unknown as AdminApiClient;
+    render(
+      <CommunityEventsView
+        api={api}
+        me={{ permissions: permissionMap({ "ambros.community": EVERYWHERE }) }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /New Initiative/ }));
+    const form = screen.getByTestId("initiative-create-form");
+    await choosePhoto(within(form).getByTestId("initiative-photo"), "Synthetic cleanup");
+    expect(getPhotoPicker).toHaveBeenCalledWith(expect.objectContaining({ slot: "community" }));
+    fireEvent.change(within(form).getByLabelText(/Title/), { target: { value: "Cleanup" } });
+    fireEvent.change(within(form).getByLabelText(/Body|Story|Description/), {
+      target: { value: "Synthetic body." },
+    });
+    fireEvent.submit(form);
+    await waitFor(() =>
+      expect(createCommunityInitiative).toHaveBeenCalledWith(
+        expect.objectContaining({ media_id: 71 }),
+      ),
+    );
+  });
+});
+
+describe("Event photo checks hold Save (Gemini re-review)", () => {
+  const LAGER = pickerOption(61, { alt_text: "Synthetic lager toast" });
+  const adultsEvent: AdminCuratedEvent = {
+    id: 31,
+    slug: "cg-lager-night",
+    title: "Lager night",
+    site_scope: "current",
+    timezone: "Pacific/Guam",
+    starts_at: "2027-01-10T09:00:00Z",
+    ends_at: null,
+    venue: null,
+    summary: "Synthetic lager night.",
+    rules_pdf_url: null,
+    partner_link_url: null,
+    source_kind: "curated",
+    age_gate_21: true,
+    giveaway: false,
+    branch_id: null,
+    media_id: 61,
+    is_sample: false,
+    active: true,
+    created_at: "2026-12-08T00:00:00Z",
+    updated_at: "2026-12-08T00:00:00Z",
+  };
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function setup(allAges: (query: PhotoPickerQuery) => Promise<PhotoPickerResponse>) {
+    const getPhotoPicker = vi.fn(async (query: PhotoPickerQuery) =>
+      query.slot === "event_21"
+        ? pickerResponse([LAGER, pickerOption(62, { alt_text: "Synthetic crowd" })], query.slot)
+        : allAges(query),
+    );
+    const updateCuratedEvent = vi.fn(async (_id: number, payload: Record<string, unknown>) => ({
+      curated_event: { ...adultsEvent, ...payload },
+    }));
+    const api = {
+      listCommunityInitiatives: vi.fn().mockResolvedValue({ community_initiatives: [] }),
+      listCuratedEvents: vi.fn().mockResolvedValue({ curated_events: [adultsEvent], branches: [] }),
+      updateCuratedEvent,
+      getPhotoPicker,
+    } as unknown as AdminApiClient;
+    render(
+      <CommunityEventsView
+        api={api}
+        me={{ permissions: permissionMap({ "current.events": EVERYWHERE }) }}
+      />,
+    );
+    return { updateCuratedEvent };
+  }
+
+  async function openEdit() {
+    const row = await screen.findByTestId("event-row-31");
+    fireEvent.click(within(row).getByRole("button", { name: "Edit Lager night" }));
+    await within(screen.getByTestId("event-photo")).findByText("Synthetic lager toast");
+  }
+
+  const saveButton = () => screen.getByRole("button", { name: "Save Event" }) as HTMLButtonElement;
+
+  it("disables Save Event while the 21+ check is out and after it failed, until Check again answers", async () => {
+    const first = deferred<PhotoPickerResponse>();
+    let calls = 0;
+    const { updateCuratedEvent } = setup(() => {
+      calls += 1;
+      return calls === 1
+        ? first.promise
+        : Promise.resolve(
+            pickerResponse(
+              [{ ...LAGER, eligible: false, reasons: ["It shows alcohol or tobacco."] }],
+              "event",
+            ),
+          );
+    });
+    await openEdit();
+    expect(saveButton().disabled).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Adults 21 and over only/ }));
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(saveButton());
+    expect(updateCuratedEvent).not.toHaveBeenCalled();
+
+    first.reject(new Error("offline"));
+    const failed = await screen.findByTestId("event-photo-check-failed");
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(within(failed).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByTestId("event-photo-cleared")).toBeTruthy();
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    fireEvent.click(saveButton());
+    await waitFor(() =>
+      expect(updateCuratedEvent).toHaveBeenCalledWith(
+        31,
+        expect.objectContaining({ age_gate_21: false, media_id: null }),
+      ),
+    );
+  });
+
+  it("unblocks Save when the form closes mid-check, and the old check never clears the next form's photo", async () => {
+    const pending = deferred<PhotoPickerResponse>();
+    let calls = 0;
+    setup((query) => {
+      calls += 1;
+      return calls === 1
+        ? pending.promise
+        : Promise.resolve(
+            pickerResponse([pickerOption(62, { alt_text: "Synthetic crowd" })], query.slot),
+          );
+    });
+    await openEdit();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Adults 21 and over only/ }));
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getByRole("button", { name: /New Event/ }));
+    expect(saveButton().disabled).toBe(false);
+    const field = screen.getByTestId("event-photo");
+    fireEvent.click(within(field).getByRole("button", { name: /Choose photo/ }));
+    const grid = await screen.findByTestId("photo-picker-grid");
+    fireEvent.click(within(grid).getByRole("button", { name: /Synthetic crowd/ }));
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+
+    pending.resolve(
+      pickerResponse(
+        [{ ...LAGER, eligible: false, reasons: ["It shows alcohol or tobacco."] }],
+        "event",
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    expect(within(field).getByTestId("event-photo-current").textContent).toBe("Synthetic crowd");
+    expect(within(field).queryByTestId("event-photo-cleared")).toBeNull();
+    expect(saveButton().disabled).toBe(false);
   });
 });

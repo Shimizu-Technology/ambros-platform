@@ -285,6 +285,90 @@ RSpec.describe "Admin media library", type: :request do
     end
   end
 
+  describe "GET picker for the PhotoPicker (slice M3)" do
+    it "says what the picker may offer: managing the library (focus point) and clearing rights" do
+      get "/api/v1/admin/media_assets/picker", params: { slot: "homepage" }, headers: staff_headers(owner)
+      expect(response.parsed_body["access"]).to eq("manage_library" => true, "clear_rights" => true)
+
+      get "/api/v1/admin/media_assets/picker", params: { slot: "island_crest", branch_id: guam.id }, headers: staff_headers(island_manager)
+      expect(response.parsed_body["access"]).to eq("manage_library" => false, "clear_rights" => false)
+    end
+
+    it "includes the photo a form already shows only when the person could already see it" do
+      gated = ->(key) { photo(key, alt_text: "Synthetic #{key}", usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true) }
+      own_island = gated.call("own-island")
+      other_island = gated.call("other-island")
+      homepage_only = gated.call("homepage-only")
+      promo_creative = photo("promo-creative", alt_text: "Synthetic promo creative", usage_scope: "current_guam")
+      # Attached behind the model's checks, as a photo flagged after it was attached would be.
+      guam.update_columns(crest_media_id: own_island.id)
+      saipan.update_columns(hero_media_id: other_island.id)
+      SiteSetting.current.update_columns(team_media_id: homepage_only.id)
+      params = { slot: "island_crest", branch_id: guam.id }
+      included = lambda do |asset, who = island_manager|
+        get "/api/v1/admin/media_assets/picker", params: params.merge(include_id: asset.id), headers: staff_headers(who)
+        expect(response).to have_http_status(:ok)
+        response.parsed_body["options"].find { |o| o["id"] == asset.id }
+      end
+
+      # Allowed: the crest on their own island, shown with why it no longer fits.
+      expect(included.call(own_island)).to include("eligible" => false, "alt_text" => "Synthetic own-island")
+      expect(included.call(own_island)["reasons"]).to include("It shows alcohol or tobacco.")
+
+      # Denied: another island's photo, a homepage photo and a Current Guam photo they can't manage
+      # or see anywhere, so the id never reveals the thumbnail, link or description.
+      [ other_island, homepage_only, promo_creative ].each do |asset|
+        expect(included.call(asset)).to be_nil
+      end
+      get "/api/v1/admin/media_assets/picker", params: params.merge(include_id: "#{own_island.id}abc"), headers: staff_headers(site_editor)
+      expect(response).to have_http_status(:ok)
+
+      # A library viewer sees any photo by id, archived ones with the reason.
+      expect(included.call(old_photo, site_editor)["reasons"]).to eq([ "It's archived." ])
+      # The homepage team photo for someone who manages the homepage (site editor without the
+      # library would need ambros.homepage; the owner has it).
+      expect(included.call(homepage_only, owner)).to be_present
+    end
+
+    it "lets events staff see an event's photo only for the events they manage" do
+      lager = photo("event-lager", alt_text: "Synthetic event lager", usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true)
+      event = CuratedEvent.new(slug: "spec-lib-event", title: "Synthetic event", site_scope: "ambros", timezone: "Pacific/Guam",
+                               starts_at: 2.days.from_now, summary: "Synthetic.", source_kind: "curated", age_gate_21: true)
+      event.save!(validate: false)
+      event.update_columns(media_id: lager.id)
+      ambros_events = staff_with_roles!(custom_role!("Spec ambros events", "ambros.events" => "manage"))
+      current_events = staff_with_roles!(custom_role!("Spec current events", "current.events" => "manage"))
+
+      get "/api/v1/admin/media_assets/picker", params: { slot: "event", include_id: lager.id }, headers: staff_headers(ambros_events)
+      expect(response.parsed_body["options"].map { |o| o["id"] }).to include(lager.id)
+      get "/api/v1/admin/media_assets/picker", params: { slot: "event", include_id: lager.id }, headers: staff_headers(current_events)
+      expect(response.parsed_body["options"].map { |o| o["id"] }).not_to include(lager.id)
+    end
+
+    it "treats a brand moved out of tobacco as an ordinary brand of its new kind" do
+      tobacco = reward_brand(slug: "spec-lib-smoke", category_slug: "tobacco")
+      beer = reward_category("beer")
+      get "/api/v1/admin/media_assets/picker", params: { slot: "brand", brand_id: tobacco.id, brand_category_id: beer.id },
+                                               headers: staff_headers(owner)
+      eligible = response.parsed_body["options"].select { |o| o["eligible"] }.map { |o| o["id"] }
+      expect(eligible).to include(harbor.id, lager_shot.id)
+    end
+
+    it "uses the chosen kind of brand while staff create a brand or change its kind" do
+      soda = reward_brand(slug: "spec-lib-soda", category_slug: "non-alcoholic")
+      beer = reward_category("beer")
+      get "/api/v1/admin/media_assets/picker", params: { slot: "brand", brand_id: soda.id }, headers: staff_headers(owner)
+      expect(response.parsed_body["options"].select { |o| o["eligible"] }.map { |o| o["id"] }).not_to include(lager_shot.id)
+
+      get "/api/v1/admin/media_assets/picker", params: { slot: "brand", brand_id: soda.id, brand_category_id: beer.id }, headers: staff_headers(owner)
+      expect(response.parsed_body["options"].select { |o| o["eligible"] }.map { |o| o["id"] }).to include(lager_shot.id)
+
+      get "/api/v1/admin/media_assets/picker", params: { slot: "brand", brand_category_id: beer.id }, headers: staff_headers(owner)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["options"].select { |o| o["eligible"] }.map { |o| o["id"] }).to include(lager_shot.id, harbor.id)
+    end
+  end
+
   describe "PATCH update (alt text, answers, focal point)" do
     it "saves alt text, focal point and credit, and records it" do
       patch "/api/v1/admin/media_assets/#{harbor.id}", params: { alt_text: "Synthetic harbor, wider", focal_point: "30% 70%", credit: "Synthetic Co" },

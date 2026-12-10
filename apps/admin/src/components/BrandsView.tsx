@@ -23,13 +23,12 @@ import type {
   AdminBrandCategory,
   AdminBrandInput,
   AdminBrandsServiceMarketRef,
-  AdminMediaAsset,
   BranchRef,
 } from "../types/admin";
 import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
+import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
-import { OptionList } from "../ui/OptionList";
 
 interface BrandsViewProps {
   api: AdminApiClient;
@@ -47,8 +46,8 @@ interface BrandFormState {
   summary: string;
   tasting_notes: string;
   is_tobacco_corporate_only: boolean;
-  logo_media_asset_id: string;
-  hero_media_asset_id: string;
+  logo_media_asset_id: number | null;
+  hero_media_asset_id: number | null;
   new_until: string;
   territory_slugs: string[];
   service_market_ids: number[];
@@ -57,20 +56,9 @@ interface BrandFormState {
   active: boolean;
 }
 
-const OPEN_MEDIA_SCOPES = new Set(["open_corporate", "archival_corporate"]);
 // Spec v8 §4.0: beer, wine and liquor brands may show alcohol imagery (gated_alcohol scope)
-// on the brands directory and their detail page. The API enforces the same rule.
+// on the brands directory and their detail page. The API's brand slot enforces the rule.
 const ALCOHOL_CATEGORY_SLUGS = new Set(["beer", "wine", "liquor"]);
-
-/** Mirrors MediaAsset#brand_page_refusal_reasons on the API (which has the final say). */
-function isBrandMediaEligible(asset: AdminMediaAsset, categorySlug: string | null | undefined) {
-  if (categorySlug === "tobacco") return false;
-  if (asset.shows_minors) return false;
-  if (ALCOHOL_CATEGORY_SLUGS.has(categorySlug ?? "") && asset.usage_scope === "gated_alcohol") {
-    return true;
-  }
-  return OPEN_MEDIA_SCOPES.has(asset.usage_scope) && !asset.depicts_alcohol_or_tobacco;
-}
 
 function readUrlState(): { tab: ActiveTab; category: string; q: string } {
   if (typeof window === "undefined") {
@@ -108,8 +96,8 @@ function createEmptyBrandForm(defaultCategory: AdminBrandCategory | null): Brand
     summary: "",
     tasting_notes: "",
     is_tobacco_corporate_only: isTobacco,
-    logo_media_asset_id: "",
-    hero_media_asset_id: "",
+    logo_media_asset_id: null,
+    hero_media_asset_id: null,
     new_until: "",
     territory_slugs: [],
     service_market_ids: [],
@@ -130,10 +118,8 @@ function brandToFormState(brand: AdminBrand): BrandFormState {
     summary: brand.summary ?? "",
     tasting_notes: brand.tasting_notes ?? "",
     is_tobacco_corporate_only: brand.is_tobacco_corporate_only,
-    logo_media_asset_id:
-      brand.logo_media_asset_id === null ? "" : String(brand.logo_media_asset_id),
-    hero_media_asset_id:
-      brand.hero_media_asset_id === null ? "" : String(brand.hero_media_asset_id),
+    logo_media_asset_id: brand.logo_media_asset_id,
+    hero_media_asset_id: brand.hero_media_asset_id,
     new_until: brand.new_until ?? "",
     territory_slugs: [...brand.territory_slugs],
     service_market_ids: [...brand.service_market_ids],
@@ -144,13 +130,15 @@ function brandToFormState(brand: AdminBrand): BrandFormState {
 }
 
 interface BrandEditorFormProps {
+  api: AdminApiClient;
+  /** The brand as saved (edit mode): its photos show while the picker loads. */
+  savedBrand?: AdminBrand | null;
   mode: "create" | "edit";
   form: BrandFormState;
   setForm: React.Dispatch<React.SetStateAction<BrandFormState>>;
   categories: AdminBrandCategory[];
   branches: BranchRef[];
   serviceMarkets: AdminBrandsServiceMarketRef[];
-  mediaAssets: AdminMediaAsset[];
   guamDate: string;
   saving: boolean;
   formError: string | null;
@@ -159,13 +147,14 @@ interface BrandEditorFormProps {
 }
 
 function BrandEditorForm({
+  api,
+  savedBrand = null,
   mode,
   form,
   setForm,
   categories,
   branches,
   serviceMarkets,
-  mediaAssets,
   guamDate,
   saving,
   formError,
@@ -177,38 +166,32 @@ function BrandEditorForm({
   const isTobacco = selectedCategory?.slug === "tobacco";
   const isAlcohol = ALCOHOL_CATEGORY_SLUGS.has(selectedCategory?.slug ?? "");
 
-  const categorySlug = selectedCategory?.slug;
-  const eligibleMediaAssets = useMemo(
-    () => mediaAssets.filter((asset) => isBrandMediaEligible(asset, categorySlug)),
-    [mediaAssets, categorySlug],
-  );
-
   function handleCategoryChange(nextCategoryId: string) {
     const nextCat = categories.find((cat) => String(cat.id) === nextCategoryId) ?? null;
     const nextIsTobacco = nextCat?.slug === "tobacco";
-    // Clear a picked logo or hero the new division cannot use (for example gated_alcohol
-    // imagery when moving a beer brand to a non-alcohol division), so the picker never shows
-    // a value that is not in its list and the save is not refused.
-    const keepIfEligible = (assetId: string) => {
-      if (!assetId || nextIsTobacco) return "";
-      const asset = mediaAssets.find((item) => String(item.id) === assetId);
-      if (!asset) return assetId;
-      return isBrandMediaEligible(asset, nextCat?.slug) ? assetId : "";
-    };
-
+    // Tobacco listings never carry imagery. For any other kind, the photo fields check the
+    // chosen photos against the new kind's rule and take off (and explain) any that don't fit.
     setForm((prev) => {
       return {
         ...prev,
         brand_category_id: nextCategoryId,
         is_tobacco_corporate_only: nextIsTobacco,
-        logo_media_asset_id: keepIfEligible(prev.logo_media_asset_id),
-        hero_media_asset_id: keepIfEligible(prev.hero_media_asset_id),
+        logo_media_asset_id: nextIsTobacco ? null : prev.logo_media_asset_id,
+        hero_media_asset_id: nextIsTobacco ? null : prev.hero_media_asset_id,
         summary: nextIsTobacco ? "" : prev.summary,
         tasting_notes: nextIsTobacco ? "" : prev.tasting_notes,
         external_url: nextIsTobacco ? "" : prev.external_url,
       };
     });
   }
+
+  const categoryId = form.brand_category_id ? Number(form.brand_category_id) : null;
+  // Save waits while either photo is checked against a new kind (or that check failed), so an
+  // incompatible photo is never sent.
+  const [checking, setChecking] = useState<Record<string, boolean>>({});
+  const photosChecking = Object.values(checking).some(Boolean);
+  const setFieldChecking = (field: string) => (busy: boolean) =>
+    setChecking((prev) => (prev[field] === busy ? prev : { ...prev, [field]: busy }));
 
   function toggleTerritory(slug: string) {
     setForm((prev) => {
@@ -236,7 +219,13 @@ function BrandEditorForm({
 
   return (
     <form
-      onSubmit={onSubmit}
+      onSubmit={(event) => {
+        if (photosChecking) {
+          event.preventDefault();
+          return;
+        }
+        onSubmit(event);
+      }}
       data-testid={mode === "create" ? "create-brand-form" : `inline-edit-brand-form-${form.id}`}
       className={
         mode === "create"
@@ -401,70 +390,35 @@ function BrandEditorForm({
         <div className="grid gap-4 sm:grid-cols-2" data-testid="brand-media-pickers">
           <p className="m-0 text-xs text-neutral-600 sm:col-span-2" data-testid="brand-media-rule">
             {isAlcohol
-              ? "Beer, wine and liquor brands may use alcohol brand imagery (gated_alcohol) on the brands pages. Homepage photo slots never show it."
-              : "Open or archival corporate media only, with no alcohol or tobacco."}
+              ? "Beer, wine and liquor brands may use alcohol brand photos on the brands pages. The homepage never shows them."
+              : "Only photos with no alcohol or tobacco."}
           </p>
-          <div className="space-y-1.5 text-sm">
-            <label className="block space-y-1.5">
-              <span className="font-semibold text-neutral-800">Logo Media Asset (optional)</span>
-              <select
-                aria-label="Logo Media Asset"
-                value={form.logo_media_asset_id}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, logo_media_asset_id: e.target.value }))
-                }
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              >
-                <option value="">No logo attached</option>
-                <OptionList
-                  items={eligibleMediaAssets}
-                  getId={(asset) => asset.id}
-                  getText={(asset) => `${asset.alt_text} (${asset.usage_scope})`}
-                />
-              </select>
-            </label>
-            {form.logo_media_asset_id && (
-              <button
-                type="button"
-                onClick={() => setForm((prev) => ({ ...prev, logo_media_asset_id: "" }))}
-                className="inline-flex items-center gap-1 rounded border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
-              >
-                <X className="h-3 w-3" aria-hidden="true" />
-                Clear logo
-              </button>
-            )}
-          </div>
-
-          <div className="space-y-1.5 text-sm">
-            <label className="block space-y-1.5">
-              <span className="font-semibold text-neutral-800">Hero Media Asset (optional)</span>
-              <select
-                aria-label="Hero Media Asset"
-                value={form.hero_media_asset_id}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, hero_media_asset_id: e.target.value }))
-                }
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              >
-                <option value="">No hero image attached</option>
-                <OptionList
-                  items={eligibleMediaAssets}
-                  getId={(asset) => asset.id}
-                  getText={(asset) => `${asset.alt_text} (${asset.usage_scope})`}
-                />
-              </select>
-            </label>
-            {form.hero_media_asset_id && (
-              <button
-                type="button"
-                onClick={() => setForm((prev) => ({ ...prev, hero_media_asset_id: "" }))}
-                className="inline-flex items-center gap-1 rounded border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
-              >
-                <X className="h-3 w-3" aria-hidden="true" />
-                Clear hero
-              </button>
-            )}
-          </div>
+          <PhotoPicker
+            api={api}
+            slot="brand"
+            label="Logo"
+            noneText="No logo"
+            value={form.logo_media_asset_id}
+            fallback={savedBrand?.logo_media ?? null}
+            onChange={(id) => setForm((prev) => ({ ...prev, logo_media_asset_id: id }))}
+            brandId={form.id}
+            brandCategoryId={categoryId}
+            onCheckingChange={setFieldChecking("logo")}
+            testId="brand-logo"
+          />
+          <PhotoPicker
+            api={api}
+            slot="brand"
+            label="Main photo"
+            noneText="No main photo"
+            value={form.hero_media_asset_id}
+            fallback={savedBrand?.hero_media ?? null}
+            onChange={(id) => setForm((prev) => ({ ...prev, hero_media_asset_id: id }))}
+            brandId={form.id}
+            brandCategoryId={categoryId}
+            onCheckingChange={setFieldChecking("hero")}
+            testId="brand-hero"
+          />
         </div>
       )}
 
@@ -553,7 +507,7 @@ function BrandEditorForm({
         </button>
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || photosChecking}
           className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-60"
         >
           <Save className="h-4 w-4" aria-hidden="true" />
@@ -574,7 +528,6 @@ export function BrandsView({ api }: BrandsViewProps) {
   const [categories, setCategories] = useState<AdminBrandCategory[]>([]);
   const [branches, setBranches] = useState<BranchRef[]>([]);
   const [serviceMarkets, setServiceMarkets] = useState<AdminBrandsServiceMarketRef[]>([]);
-  const [mediaAssets, setMediaAssets] = useState<AdminMediaAsset[]>([]);
   const [guamDate, setGuamDate] = useState("");
 
   const [loading, setLoading] = useState(true);
@@ -595,19 +548,16 @@ export function BrandsView({ api }: BrandsViewProps) {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    const result = await replies.loadLatest("*", () =>
-      Promise.all([api.listBrands(), api.listMediaAssets().catch(() => ({ media_assets: [] }))]),
-    );
+    const result = await replies.loadLatest("*", () => api.listBrands());
     // A newer load owns the list (and the loading state).
     if (result === null) return;
     if (result.ok) {
-      const [brandsRes, mediaRes] = result.value;
+      const brandsRes = result.value;
       setBrands(brandsRes.brands);
       setCategories(brandsRes.brand_categories);
       setBranches(brandsRes.branches);
       setServiceMarkets(brandsRes.service_markets);
       setGuamDate(brandsRes.guam_date);
-      setMediaAssets(mediaRes.media_assets);
     } else {
       setStatusMessage({
         kind: "error",
@@ -705,14 +655,8 @@ export function BrandsView({ api }: BrandsViewProps) {
       summary: isTobacco ? null : brandForm.summary.trim() || null,
       tasting_notes: isTobacco ? null : brandForm.tasting_notes.trim() || null,
       is_tobacco_corporate_only: isTobacco,
-      logo_media_asset_id:
-        isTobacco || !brandForm.logo_media_asset_id
-          ? null
-          : Number.parseInt(brandForm.logo_media_asset_id, 10),
-      hero_media_asset_id:
-        isTobacco || !brandForm.hero_media_asset_id
-          ? null
-          : Number.parseInt(brandForm.hero_media_asset_id, 10),
+      logo_media_asset_id: isTobacco ? null : brandForm.logo_media_asset_id,
+      hero_media_asset_id: isTobacco ? null : brandForm.hero_media_asset_id,
       new_until: brandForm.new_until.trim() || null,
       territory_slugs: brandForm.territory_slugs,
       service_market_ids: brandForm.service_market_ids,
@@ -919,13 +863,13 @@ export function BrandsView({ api }: BrandsViewProps) {
       {/* Create Brand Form */}
       {creatingBrand && (
         <BrandEditorForm
+          api={api}
           mode="create"
           form={brandForm}
           setForm={setBrandForm}
           categories={categories}
           branches={branches}
           serviceMarkets={serviceMarkets}
-          mediaAssets={mediaAssets}
           guamDate={guamDate}
           saving={saving}
           formError={formError}
@@ -1086,13 +1030,14 @@ export function BrandsView({ api }: BrandsViewProps) {
                 {/* Inline edit form opens directly below the edited row (UI-07) */}
                 {isEditingThis && (
                   <BrandEditorForm
+                    api={api}
+                    savedBrand={brand}
                     mode="edit"
                     form={brandForm}
                     setForm={setBrandForm}
                     categories={categories}
                     branches={branches}
                     serviceMarkets={serviceMarkets}
-                    mediaAssets={mediaAssets}
                     guamDate={guamDate}
                     saving={saving}
                     formError={formError}

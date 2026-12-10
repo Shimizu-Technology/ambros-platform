@@ -14,6 +14,7 @@ import type {
 } from "../types/admin";
 import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
+import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
 
 interface CommunityEventsViewProps {
@@ -70,6 +71,7 @@ interface InitiativeFormState {
   title: string;
   metric_highlight: string;
   body: string;
+  media_id: number | null;
   active: boolean;
 }
 
@@ -89,6 +91,7 @@ interface EventFormState {
   age_gate_21: boolean;
   giveaway: boolean;
   branch_id: string;
+  media_id: number | null;
   active: boolean;
 }
 
@@ -98,6 +101,7 @@ const EMPTY_INITIATIVE_FORM: InitiativeFormState = {
   title: "",
   metric_highlight: "",
   body: "",
+  media_id: null,
   active: true,
 };
 
@@ -117,6 +121,7 @@ const EMPTY_EVENT_FORM: EventFormState = {
   age_gate_21: false,
   giveaway: false,
   branch_id: "",
+  media_id: null,
   active: true,
 };
 
@@ -150,6 +155,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [branches, setBranches] = useState<BranchRef[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // True while the event photo is checked against a changed 21+ setting: Save waits for it.
+  const [eventPhotoChecking, setEventPhotoChecking] = useState(false);
 
   const [statusMessage, setStatusMessage] = useState<{
     kind: "success" | "error";
@@ -260,6 +267,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       title: item.title,
       metric_highlight: item.metric_highlight ?? "",
       body: item.body,
+      media_id: item.media_id ?? null,
       active: item.active,
     });
     setEditingInitiativeId(item.id);
@@ -276,6 +284,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       title: initiativeForm.title.trim(),
       metric_highlight: initiativeForm.metric_highlight.trim() || null,
       body: initiativeForm.body.trim(),
+      media_id: initiativeForm.media_id,
       active: initiativeForm.active,
     };
 
@@ -383,6 +392,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       age_gate_21: item.age_gate_21,
       giveaway: item.giveaway ?? false,
       branch_id: item.branch_id ? String(item.branch_id) : "",
+      media_id: item.media_id ?? null,
       active: item.active,
     });
     setEditingEventId(item.id);
@@ -391,6 +401,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   async function handleSaveEvent(e: FormEvent) {
     e.preventDefault();
+    if (eventPhotoChecking) return;
     setSaving(true);
     setStatusMessage(null);
 
@@ -410,6 +421,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       age_gate_21: eventForm.age_gate_21,
       giveaway: eventForm.giveaway,
       branch_id: eventForm.branch_id ? Number.parseInt(eventForm.branch_id, 10) : null,
+      media_id: eventForm.media_id,
       active: eventForm.active,
     };
 
@@ -558,6 +570,17 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
             className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
           />
         </label>
+
+        <PhotoPicker
+          api={api}
+          slot="community"
+          label="Photo"
+          help="Optional. No alcohol or tobacco, nobody under 21."
+          value={initiativeForm.media_id}
+          recordKey={initiativeForm.id ?? "new"}
+          onChange={(id) => setInitiativeForm((prev) => ({ ...prev, media_id: id }))}
+          testId="initiative-photo"
+        />
 
         <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
           <input
@@ -808,6 +831,24 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           />
         </label>
 
+        <PhotoPicker
+          api={api}
+          // A 21+ event may show alcohol brand photos; an all-ages one may not. Switching the
+          // setting takes off a photo the new setting can't use, and says why.
+          slot={eventForm.age_gate_21 ? "event_21" : "event"}
+          label="Photo"
+          help={
+            eventForm.age_gate_21
+              ? "Optional. Nobody under 21. Alcohol only in alcohol brand or Current Guam photos."
+              : "Optional. All-ages events: no alcohol or tobacco, nobody under 21."
+          }
+          value={eventForm.media_id}
+          recordKey={eventForm.id ?? "new"}
+          onCheckingChange={setEventPhotoChecking}
+          onChange={(id) => setEventForm((prev) => ({ ...prev, media_id: id }))}
+          testId="event-photo"
+        />
+
         <div className="flex flex-wrap gap-6">
           <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
             <input
@@ -847,7 +888,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || eventPhotoChecking}
             className="rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50"
           >
             {saving ? "Saving..." : "Save Event"}

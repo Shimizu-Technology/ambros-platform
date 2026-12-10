@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  Image as ImageIcon,
   Pencil,
   Plus,
   RefreshCw,
@@ -18,14 +17,11 @@ import { applyOrder, ReorderableList, useReplyOrder } from "../ui";
 import type {
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
-  AdminMediaAsset,
   AdminMeResponse,
-  AdminMilestoneMedia,
   AdminOpenPagePhoto,
 } from "../types/admin";
+import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
-import { optionLabel } from "../ui/optionLabel";
-import { OptionList } from "../ui/OptionList";
 
 interface HistoryMilestonesViewProps {
   api: AdminApiClient;
@@ -39,8 +35,8 @@ interface MilestoneFormState {
   stop_location: string;
   title: string;
   body: string;
-  media_id: string;
-  photo_media_id: string;
+  media_id: number | null;
+  photo_media_id: number | null;
   facts: string;
   active: boolean;
 }
@@ -52,8 +48,8 @@ function emptyFormState(): MilestoneFormState {
     stop_location: "",
     title: "",
     body: "",
-    media_id: "",
-    photo_media_id: "",
+    media_id: null,
+    photo_media_id: null,
     facts: "",
     active: true,
   };
@@ -66,11 +62,8 @@ function toFormState(milestone: AdminHistoryMilestone): MilestoneFormState {
     stop_location: milestone.stop_location,
     title: milestone.title,
     body: milestone.body,
-    media_id: milestone.media_id === null ? "" : String(milestone.media_id),
-    photo_media_id:
-      milestone.photo_media_id === null || milestone.photo_media_id === undefined
-        ? ""
-        : String(milestone.photo_media_id),
+    media_id: milestone.media_id,
+    photo_media_id: milestone.photo_media_id ?? null,
     facts: (milestone.facts ?? []).join("\n"),
     active: milestone.active,
   };
@@ -81,16 +74,11 @@ function sortMilestones(items: AdminHistoryMilestone[]): AdminHistoryMilestone[]
 }
 
 interface MilestoneEditorFormProps {
+  api: AdminApiClient;
   mode: "create" | "edit";
   form: MilestoneFormState;
   setForm: React.Dispatch<React.SetStateAction<MilestoneFormState>>;
-  mediaAssets: AdminMediaAsset[];
-  mediaLoadError: string | null;
-  attachedMediaFallback?: AdminMilestoneMedia | null;
-  photoAssets: AdminMediaAsset[];
   attachedPhoto?: AdminOpenPagePhoto | null;
-  photoLoadError?: string | null;
-  onRetryPhotos?: () => void;
   saving: boolean;
   /** True while a move is out: Save waits, but keeps its own label. */
   waiting?: boolean;
@@ -100,48 +88,17 @@ interface MilestoneEditorFormProps {
 }
 
 function MilestoneEditorForm({
+  api,
   mode,
   form,
   setForm,
-  mediaAssets,
-  mediaLoadError,
-  attachedMediaFallback = null,
-  photoAssets,
   attachedPhoto = null,
-  photoLoadError = null,
-  onRetryPhotos,
   saving,
   waiting = false,
   formError,
   onSubmit,
   onCancel,
 }: MilestoneEditorFormProps) {
-  const selectedId = form.media_id.trim() ? Number.parseInt(form.media_id, 10) : null;
-  const matchedAsset =
-    selectedId !== null ? (mediaAssets.find((asset) => asset.id === selectedId) ?? null) : null;
-  const fallbackAsset =
-    selectedId !== null && !matchedAsset && attachedMediaFallback?.id === selectedId
-      ? attachedMediaFallback
-      : null;
-
-  const previewMedia = matchedAsset
-    ? {
-        id: matchedAsset.id,
-        url: matchedAsset.public_url ?? matchedAsset.url,
-        alt_text: matchedAsset.alt_text,
-        object_key: matchedAsset.object_key,
-        usage_scope: matchedAsset.usage_scope,
-      }
-    : fallbackAsset
-      ? {
-          id: fallbackAsset.id,
-          url: fallbackAsset.url,
-          alt_text: fallbackAsset.alt_text,
-          object_key: fallbackAsset.object_key,
-          usage_scope: fallbackAsset.usage_scope,
-        }
-      : null;
-
   return (
     <form
       onSubmit={onSubmit}
@@ -235,123 +192,31 @@ function MilestoneEditorForm({
           />
         </label>
 
-        {/* Real Open-Corporate Media Asset Picker */}
-        <div className="space-y-2 text-sm sm:col-span-2">
-          <label className="block space-y-1.5">
-            <span className="font-semibold text-neutral-800">
-              Open-Corporate Media Asset (optional)
-            </span>
-            <select
-              aria-label="Open-Corporate Media Asset"
-              value={form.media_id}
-              onChange={(e) => setForm((prev) => ({ ...prev, media_id: e.target.value }))}
-              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            >
-              <option value="">No media (use archival plate)</option>
-              {fallbackAsset && (
-                <option value={String(fallbackAsset.id)}>
-                  {optionLabel(fallbackAsset.alt_text, 40)} ({fallbackAsset.usage_scope})
-                </option>
-              )}
-              <OptionList
-                items={mediaAssets}
-                getId={(asset) => asset.id}
-                getText={(asset) => `${asset.alt_text} (${asset.usage_scope})`}
-              />
-            </select>
-          </label>
-
-          {mediaLoadError && (
-            <p className="text-xs text-amber-800">
-              Could not load eligible media library ({mediaLoadError}). You can still save without
-              changing media.
-            </p>
-          )}
-
-          {previewMedia && (
-            <div
-              data-testid="selected-media-preview"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-3"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                {previewMedia.url ? (
-                  <img
-                    src={previewMedia.url}
-                    alt={previewMedia.alt_text}
-                    className="h-12 w-16 shrink-0 rounded border border-neutral-200 object-cover bg-neutral-100"
-                  />
-                ) : (
-                  <div
-                    className="flex h-12 w-16 shrink-0 items-center justify-center rounded border border-neutral-200 bg-neutral-100 text-neutral-500"
-                    aria-hidden="true"
-                  >
-                    <ImageIcon className="h-5 w-5" />
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-neutral-900">
-                    {previewMedia.alt_text}
-                  </p>
-                  <p className="truncate text-[11px] font-mono text-neutral-500">
-                    {previewMedia.usage_scope} · {previewMedia.object_key}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setForm((prev) => ({ ...prev, media_id: "" }))}
-                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                Clear media
-              </button>
-            </div>
-          )}
+        <div className="sm:col-span-2">
+          <PhotoPicker
+            api={api}
+            slot="history"
+            label="Main photo"
+            help="Optional. Without one, the stop shows the archival plate."
+            noneText="No photo (the archival plate shows)"
+            value={form.media_id}
+            onChange={(id) => setForm((prev) => ({ ...prev, media_id: id }))}
+            testId="history-main-photo"
+          />
         </div>
 
         {/* p1.14 small milestone photo: open-safe media only (the API refuses anything else). */}
         <div className="space-y-2 text-sm sm:col-span-2">
-          <label className="block space-y-1.5">
-            <span className="font-semibold text-neutral-800">
-              Small milestone photo (open-safe only, optional)
-            </span>
-            <select
-              aria-label="Small milestone photo"
-              value={form.photo_media_id}
-              onChange={(e) => setForm((prev) => ({ ...prev, photo_media_id: e.target.value }))}
-              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            >
-              <option value="">No milestone photo</option>
-              {attachedPhoto && !photoAssets.some((asset) => asset.id === attachedPhoto.id) ? (
-                <option value={String(attachedPhoto.id)}>
-                  {optionLabel(attachedPhoto.alt_text, 40)} (attached
-                  {attachedPhoto.open_page_safe ? "" : ", hidden: no longer open-safe"})
-                </option>
-              ) : null}
-              <OptionList
-                items={photoAssets}
-                getId={(asset) => asset.id}
-                getText={(asset) => asset.alt_text}
-              />
-            </select>
-          </label>
-          {photoLoadError ? (
-            <p
-              className="flex flex-wrap items-center gap-2 text-xs text-amber-800"
-              data-testid="milestone-photo-load-error"
-            >
-              <span>Could not load open-safe photos ({photoLoadError}). Your draft is kept.</span>
-              {onRetryPhotos ? (
-                <button
-                  type="button"
-                  onClick={onRetryPhotos}
-                  className="min-h-9 rounded-lg border border-neutral-300 bg-white px-3 font-semibold text-neutral-800"
-                >
-                  Retry photos
-                </button>
-              ) : null}
-            </p>
-          ) : null}
+          <PhotoPicker
+            api={api}
+            slot="history_photo"
+            label="Small milestone photo"
+            help="Optional. Only photos that are safe for open pages."
+            noneText="No milestone photo"
+            value={form.photo_media_id}
+            onChange={(id) => setForm((prev) => ({ ...prev, photo_media_id: id }))}
+            testId="history-small-photo"
+          />
           {attachedPhoto && !attachedPhoto.open_page_safe ? (
             <p className="text-xs text-amber-800" data-testid="milestone-photo-warning">
               The attached photo is hidden on the public site (
@@ -422,20 +287,6 @@ function MilestoneEditorForm({
 export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   const canManage = !me?.permissions || canAny(me, "ambros.history", "manage");
   const [milestones, setMilestones] = useState<AdminHistoryMilestone[]>([]);
-  const [mediaAssets, setMediaAssets] = useState<AdminMediaAsset[]>([]);
-  const [mediaLoadError, setMediaLoadError] = useState<string | null>(null);
-  const [photoAssets, setPhotoAssets] = useState<AdminMediaAsset[]>([]);
-  const [photoLoadError, setPhotoLoadError] = useState<string | null>(null);
-
-  const loadPhotos = useCallback(async () => {
-    try {
-      const res = await api.listMediaAssets({ eligibleFor: "open_page" });
-      setPhotoAssets(res.media_assets);
-      setPhotoLoadError(null);
-    } catch (err) {
-      setPhotoLoadError(err instanceof AdminApiError ? err.message : "Photo library unavailable.");
-    }
-  }, [api]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -457,51 +308,20 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
-    setMediaLoadError(null);
 
-    const result = await replies.loadLatest("*", () =>
-      Promise.allSettled([
-        api.listHistoryMilestones(),
-        api.listMediaAssets({ eligibleFor: "open_corporate" }),
-        api.listMediaAssets({ eligibleFor: "open_page" }),
-      ]),
-    );
+    const result = await replies.loadLatest("*", () => api.listHistoryMilestones());
     // A newer load owns the list (and its loading state).
     if (result === null) return;
-    if (!result.ok) {
-      setLoadError("Unable to load history milestones right now. Please retry.");
-      setLoading(false);
-      return;
-    }
-    const [milestonesResult, mediaResult, photoResult] = result.value;
-    if (photoResult.status === "fulfilled") {
-      setPhotoAssets(photoResult.value.media_assets);
-      setPhotoLoadError(null);
+    if (result.ok) {
+      setMilestones(sortMilestones(result.value.history_milestones));
     } else {
-      const err = photoResult.reason;
-      setPhotoLoadError(err instanceof AdminApiError ? err.message : "Photo library unavailable.");
-    }
-
-    if (milestonesResult.status === "fulfilled") {
-      setMilestones(sortMilestones(milestonesResult.value.history_milestones));
-    } else {
-      const err = milestonesResult.reason;
+      const err = result.error;
       setLoadError(
         err instanceof AdminApiError
           ? err.message
           : "Unable to load history milestones right now. Please retry.",
       );
     }
-
-    if (mediaResult.status === "fulfilled") {
-      setMediaAssets(mediaResult.value.media_assets);
-    } else {
-      const err = mediaResult.reason;
-      setMediaLoadError(
-        err instanceof AdminApiError ? err.message : "Media library unavailable right now.",
-      );
-    }
-
     setLoading(false);
   }, [api, replies]);
 
@@ -554,16 +374,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
     if (reordering) return;
     setFormError(null);
 
-    const trimmedMedia = form.media_id.trim();
-    let parsedMediaId: number | null = null;
-    if (trimmedMedia.length > 0) {
-      const num = Number.parseInt(trimmedMedia, 10);
-      if (!Number.isInteger(num) || num <= 0) {
-        setFormError("Selected media asset is invalid.");
-        return;
-      }
-      parsedMediaId = num;
-    }
+    const parsedMediaId = form.media_id;
 
     const facts = form.facts
       .split("\n")
@@ -573,9 +384,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
       setFormError("Add at most three facts (one per line).");
       return;
     }
-    const parsedPhotoId = form.photo_media_id.trim()
-      ? Number.parseInt(form.photo_media_id, 10)
-      : null;
+    const parsedPhotoId = form.photo_media_id;
 
     const payload: AdminHistoryMilestoneInput = {
       year_label: form.year_label.trim(),
@@ -766,14 +575,10 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
       {/* Create Form Card (opens directly below Add Milestone button — UI-07) */}
       {createFormOpen && editingId === null && (
         <MilestoneEditorForm
+          api={api}
           mode="create"
           form={form}
           setForm={setForm}
-          mediaAssets={mediaAssets}
-          mediaLoadError={mediaLoadError}
-          photoAssets={photoAssets}
-          photoLoadError={photoLoadError}
-          onRetryPhotos={() => void loadPhotos()}
           saving={saving}
           waiting={reordering}
           formError={formError}
@@ -969,16 +774,11 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                   {/* Inline Edit Form directly beneath this milestone row (UI-07) */}
                   {isEditing && (
                     <MilestoneEditorForm
+                      api={api}
                       mode="edit"
                       form={form}
                       setForm={setForm}
-                      mediaAssets={mediaAssets}
-                      mediaLoadError={mediaLoadError}
-                      attachedMediaFallback={milestone.media}
-                      photoAssets={photoAssets}
                       attachedPhoto={milestone.photo ?? null}
-                      photoLoadError={photoLoadError}
-                      onRetryPhotos={() => void loadPhotos()}
                       saving={saving}
                       waiting={reordering}
                       formError={formError}

@@ -280,15 +280,13 @@ test.describe("phone width (390px)", () => {
     await expect(select).toHaveCSS("background-image", "none");
   });
 
-  test("the Homepage photo lists shorten a very long photo description", async ({ page }) => {
+  test("the Homepage photo pickers fit a phone, closed and open", async ({ page }) => {
     await open(page, "homepage");
-    const texts = await page.locator("#ss-mosaic-add option, select option").allTextContents();
-    const long = texts.filter((t) => t.startsWith("Group of about fourteen"));
-    expect(long.length).toBeGreaterThan(0);
-    for (const text of long) {
-      expect(Array.from(text).length).toBeLessThanOrEqual(60);
-      expect(text).toContain("… ");
-    }
+    expect(await phoneProblems(page)).toEqual([]);
+    await page.getByTestId("homepage-mosaic-add").click();
+    const dialog = page.getByTestId("photo-picker-dialog");
+    await dialog.getByTestId("photo-picker-grid").waitFor();
+    expect(await phoneProblems(page)).toEqual([]);
   });
 
   for (const [section, name] of SCREENS) {

@@ -14,6 +14,7 @@ import type {
 import { ScreenHeader } from "./ScreenHeader";
 import { optionLabel } from "../ui/optionLabel";
 import { OptionList } from "../ui/OptionList";
+import { PhotoPicker } from "./PhotoPicker";
 
 /**
  * Current Guam Rewards shop (p2.06). Items and pickup stores need `current.rewards_catalog`;
@@ -100,7 +101,9 @@ interface ItemForm {
   drawAt: string | null;
   rulesUrl: string;
   freeEntry: string;
+  /** An older item's typed photo file; kept until staff choose a photo. */
   imagePath: string;
+  mediaId: number | null;
   imageAlt: string;
   isNew: boolean;
   onLadder: boolean;
@@ -124,6 +127,7 @@ const EMPTY_ITEM: ItemForm = {
   rulesUrl: "",
   freeEntry: "",
   imagePath: "",
+  mediaId: null,
   imageAlt: "",
   isNew: false,
   onLadder: false,
@@ -158,6 +162,7 @@ function itemToForm(item: AdminRewardItem): ItemForm {
     rulesUrl: item.official_rules_url ?? "",
     freeEntry: item.sase_amoe_instructions ?? "",
     imagePath: item.image_path ?? "",
+    mediaId: item.media_id ?? null,
     imageAlt: item.image_alt ?? "",
     isNew: item.is_new,
     onLadder: item.on_ladder,
@@ -193,7 +198,9 @@ function formToItem(form: ItemForm): AdminRewardItemInput {
         : null,
     official_rules_url: raffle ? form.rulesUrl.trim() || null : null,
     sase_amoe_instructions: raffle ? form.freeEntry.trim() || null : null,
-    image_path: form.imagePath.trim() || null,
+    // A chosen photo replaces an older typed photo file.
+    media_id: form.mediaId,
+    image_path: form.mediaId !== null ? null : form.imagePath.trim() || null,
     image_alt: form.imageAlt.trim() || null,
     is_new: form.isNew,
     on_ladder: form.onLadder,
@@ -516,15 +523,30 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
                   </p>
                 </>
               ) : null}
-              <label className="space-y-1.5 text-sm">
-                <span className="font-semibold text-neutral-800">Photo path (media bucket)</span>
-                <input
-                  className={INPUT}
-                  placeholder="merch/item.webp"
-                  value={form.imagePath}
-                  onChange={(e) => set({ imagePath: e.target.value })}
+              <div className="space-y-2 sm:col-span-2">
+                <PhotoPicker
+                  api={api}
+                  slot="reward_item"
+                  label="Photo"
+                  help="Nobody under 21. Alcohol only in alcohol brand or Current Guam photos."
+                  value={form.mediaId}
+                  // A chosen (or removed) photo replaces the older typed file for good.
+                  onChange={(id) => set({ mediaId: id, imagePath: "" })}
+                  testId="reward-item-photo"
                 />
-              </label>
+                {form.mediaId === null && form.imagePath.trim() && (
+                  <p className="text-sm text-neutral-700" data-testid="reward-item-legacy-photo">
+                    This item still uses an older photo. Choosing a new photo replaces it.{" "}
+                    <button
+                      type="button"
+                      className="inline-flex min-h-11 items-center font-semibold underline"
+                      onClick={() => set({ imagePath: "" })}
+                    >
+                      Remove the older photo
+                    </button>
+                  </p>
+                )}
+              </div>
               <label className="space-y-1.5 text-sm">
                 <span className="font-semibold text-neutral-800">Photo description</span>
                 <input

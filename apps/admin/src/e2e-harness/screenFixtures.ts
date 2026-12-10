@@ -456,6 +456,15 @@ const EVENT: AdminCuratedEvent = {
 export function screenReaders(): Partial<AdminApiClient> {
   const brandCategories: AdminBrandCategory[] = [
     {
+      id: 1,
+      slug: "beer",
+      name: "Beer",
+      description: null,
+      regulated_category: true,
+      sort_order: 10,
+      active: true,
+    },
+    {
       id: 4,
       slug: "non-alcoholic",
       name: "Non-Alcoholic Beverages",
@@ -479,7 +488,6 @@ export function screenReaders(): Partial<AdminApiClient> {
       ending_soon_days: 7,
       low_stock_at: 5,
     }),
-    listMediaAssets: async () => ({ media_assets: MEDIA }),
     getHomepage: async () => ({ homepage: HOMEPAGE }),
     listBranches: async () => ({
       branches: [branch(1, "Ambros Inc. · Guam Headquarters"), branch(2, "MarPac Inc. · Saipan")],

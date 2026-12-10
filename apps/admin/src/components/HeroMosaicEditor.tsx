@@ -1,36 +1,35 @@
-import { ImagePlus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
-import { useState } from "react";
-import { IconButton, ReorderableList } from "../ui";
-import type { AdminMediaAsset, AdminMosaicMediaRef } from "../types/admin";
-import { optionLabel } from "../ui/optionLabel";
-import { OptionList } from "../ui/OptionList";
+import { ImagePlus, ShieldAlert, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import type { AdminApiClient } from "../lib/api";
+import { Button, IconButton, ReorderableList } from "../ui";
+import type { AdminMosaicMediaRef, PhotoPickerOption } from "../types/admin";
+import { PhotoPicker, PhotoPickerDialog } from "./PhotoPicker";
 
 export interface MosaicTileDraft {
   media_asset_id: number;
   focal_point: string;
-  media: AdminMosaicMediaRef | AdminMediaAsset | null;
+  /** The saved ref (with the server's flags), or the picker's photo for a tile added now. */
+  media: AdminMosaicMediaRef | PhotoPickerOption | null;
 }
 
-export type OpenPageSlotKey = "brands_door_media_id" | "team_media_id";
+export type OpenPageSlotKey =
+  "hero_then_media_id" | "hero_now_media_id" | "brands_door_media_id" | "team_media_id";
 
 export interface OpenPageSlot {
   key: OpenPageSlotKey;
   label: string;
   value: number | null;
-  /** The saved media ref (with the server's safety verdict), if any. */
-  saved: AdminMosaicMediaRef | null;
+  help?: string;
+  /** The saved photo, shown to view-only staff without asking the picker. */
+  saved?: AdminMosaicMediaRef | null;
 }
 
 interface HeroMosaicEditorProps {
+  api: AdminApiClient;
   targetMediaId: number | null;
-  targetMedia?: AdminMosaicMediaRef | null;
+  targetSaved?: AdminMosaicMediaRef | null;
   tiles: MosaicTileDraft[];
-  eligibleMedia: AdminMediaAsset[];
-  mediaStatus: "loading" | "ready" | "error";
-  onRetryMedia: () => void;
-  /** False when the editor sits in a disabled (read-only) form; the parent shows the retry. */
-  showMediaRetry?: boolean;
-  /** False for view-only staff: no move arrows or drag handles. */
+  /** False for view-only staff: no photo buttons, move arrows or drag handles. */
   canEdit?: boolean;
   /** True while the homepage saves: moves wait and Undo is withdrawn (the save sends this order). */
   saving?: boolean;
@@ -48,25 +47,21 @@ export type PhotoCaptionKey = "hero_mosaic_caption" | "team_media_caption";
 /** "x% y%", each value 0–100 (left, then top). */
 const FOCAL_POINT_PATTERN = /^(100|[1-9]?\d)% (100|[1-9]?\d)%$/;
 
-/**
- * Label for a saved photo that is not in the picker list. Only the server's verdict on the
- * saved ref says "unsafe"; a pending or failed picker request never does.
- */
-function currentPhotoLabel(saved: AdminMosaicMediaRef | null | undefined) {
-  // The name is shortened before the note, so the note always shows.
-  const name = saved ? optionLabel(saved.alt_text || saved.object_key, 40) : "Current photo";
-  if (saved && saved.open_page_safe === false) return `${name} (hidden: no longer open-safe)`;
-  return saved ? `${name} (current)` : "Current photo";
-}
-
 export function isValidFocalPoint(value: string): boolean {
   const trimmed = value.trim();
   return trimmed === "" || FOCAL_POINT_PATTERN.test(trimmed);
 }
 
+function isPickerPhoto(
+  media: AdminMosaicMediaRef | PhotoPickerOption | null,
+): media is PhotoPickerOption {
+  return media !== null && "eligible" in media;
+}
+
 /** Why a photo is hidden from the public mosaic, mirroring the API's open-safe invariant. */
-function mosaicBlockers(media: AdminMosaicMediaRef | AdminMediaAsset | null): string[] {
+function mosaicBlockers(media: AdminMosaicMediaRef | PhotoPickerOption | null): string[] {
   if (!media) return ["Photo not found"];
+  if (isPickerPhoto(media)) return media.eligible ? [] : media.reasons;
   const reasons: string[] = [];
   if (media.usage_scope !== "open_corporate" && media.usage_scope !== "archival_corporate") {
     reasons.push("Not an open corporate photo");
@@ -78,9 +73,27 @@ function mosaicBlockers(media: AdminMosaicMediaRef | AdminMediaAsset | null): st
   return reasons;
 }
 
-function labelFor(media: AdminMosaicMediaRef | AdminMediaAsset | null, fallbackId: number) {
-  if (!media) return `Media #${fallbackId}`;
-  return media.alt_text || media.object_key;
+function labelFor(media: AdminMosaicMediaRef | PhotoPickerOption | null, fallbackId: number) {
+  if (!media) return `Photo #${fallbackId}`;
+  return media.alt_text || ("object_key" in media ? media.object_key : `Photo #${fallbackId}`);
+}
+
+/** A saved photo for the field to show without the picker, with the server's verdict kept. */
+function savedFallback(saved: AdminMosaicMediaRef | null | undefined) {
+  if (!saved) return null;
+  const reasons = mosaicBlockers(saved).map((reason) => `${reason}.`);
+  return {
+    id: saved.id,
+    alt_text: saved.alt_text,
+    url: saved.url,
+    eligible: saved.open_page_safe === false ? false : reasons.length === 0,
+    reasons,
+  };
+}
+
+function tileImage(media: AdminMosaicMediaRef | PhotoPickerOption | null) {
+  if (!media) return null;
+  return isPickerPhoto(media) ? (media.thumb_url ?? media.url) : media.url;
 }
 
 /**
@@ -89,13 +102,10 @@ function labelFor(media: AdminMosaicMediaRef | AdminMediaAsset | null, fallbackI
  * public site re-checks on every read.
  */
 export function HeroMosaicEditor({
+  api,
   targetMediaId,
-  targetMedia = null,
+  targetSaved = null,
   tiles,
-  eligibleMedia,
-  mediaStatus,
-  onRetryMedia,
-  showMediaRetry = true,
   canEdit = true,
   saving = false,
   onTargetChange,
@@ -105,21 +115,14 @@ export function HeroMosaicEditor({
   captions = [],
   onCaptionChange,
 }: HeroMosaicEditorProps) {
-  const [pendingAddId, setPendingAddId] = useState("");
+  const [adding, setAdding] = useState(false);
+  const addRef = useRef<HTMLButtonElement | null>(null);
   const usedIds = new Set(tiles.map((tile) => tile.media_asset_id));
-  const addable = eligibleMedia.filter((media) => !usedIds.has(media.id));
-  const targetInList = eligibleMedia.some((media) => media.id === targetMediaId);
 
-  const addTile = () => {
-    const id = Number.parseInt(pendingAddId, 10);
-    // Resolve against what is addable *now* (Reset may have restored this photo meanwhile).
-    const media = addable.find((m) => m.id === id);
-    if (!media) {
-      setPendingAddId("");
-      return;
-    }
-    onTilesChange([...tiles, { media_asset_id: media.id, focal_point: "", media }]);
-    setPendingAddId("");
+  const addTile = (photo: PhotoPickerOption) => {
+    setAdding(false);
+    if (usedIds.has(photo.id)) return;
+    onTilesChange([...tiles, { media_asset_id: photo.id, focal_point: "", media: photo }]);
   };
 
   return (
@@ -142,52 +145,17 @@ export function HeroMosaicEditor({
         </p>
       </div>
 
-      {mediaStatus === "error" && !showMediaRetry ? null : mediaStatus === "error" ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3">
-          <p className="m-0 text-sm font-medium text-red-700">
-            Unable to load open-safe photos. Your other edits are kept.
-          </p>
-          <button
-            type="button"
-            onClick={onRetryMedia}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 text-sm font-semibold text-neutral-900 hover:bg-neutral-50"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            Retry photos
-          </button>
-        </div>
-      ) : mediaStatus === "loading" ? (
-        <p className="m-0 text-sm text-neutral-600" role="status">
-          Loading open-safe photos…
-        </p>
-      ) : null}
-
-      <div className="space-y-1.5">
-        <label
-          htmlFor="ss-mosaic-target"
-          className="block text-xs font-semibold uppercase tracking-wider text-neutral-700"
-        >
-          Hero Photo (Mosaic Settles Here)
-        </label>
-        <select
-          id="ss-mosaic-target"
-          value={targetMediaId ?? ""}
-          onChange={(e) => onTargetChange(e.target.value ? Number(e.target.value) : null)}
-          className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
-        >
-          <option value="">No hero photo (headline on paper)</option>
-          {targetMediaId !== null && !targetInList ? (
-            <option value={targetMediaId}>
-              {currentPhotoLabel(targetMedia?.id === targetMediaId ? targetMedia : null)}
-            </option>
-          ) : null}
-          <OptionList
-            items={eligibleMedia}
-            getId={(media) => media.id}
-            getText={(media) => media.alt_text || media.object_key}
-          />
-        </select>
-      </div>
+      <PhotoPicker
+        api={api}
+        slot="homepage"
+        label="Hero photo (the mosaic settles here)"
+        noneText="No hero photo (the headline shows on paper)"
+        value={targetMediaId}
+        fallback={savedFallback(targetSaved)}
+        onChange={(id) => onTargetChange(id)}
+        disabled={!canEdit}
+        testId="homepage-hero-photo"
+      />
 
       {captions.length > 0 ? (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -214,40 +182,21 @@ export function HeroMosaicEditor({
       ) : null}
 
       {slots.length > 0 ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {slots.map((slot) => {
-            const inList = eligibleMedia.some((media) => media.id === slot.value);
-            return (
-              <div key={slot.key} className="space-y-1.5">
-                <label
-                  htmlFor={`ss-slot-${slot.key}`}
-                  className="block text-xs font-semibold uppercase tracking-wider text-neutral-700"
-                >
-                  {slot.label}
-                </label>
-                <select
-                  id={`ss-slot-${slot.key}`}
-                  value={slot.value ?? ""}
-                  onChange={(e) =>
-                    onSlotChange?.(slot.key, e.target.value ? Number(e.target.value) : null)
-                  }
-                  className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
-                >
-                  <option value="">No photo</option>
-                  {slot.value !== null && !inList ? (
-                    <option value={slot.value}>
-                      {currentPhotoLabel(slot.saved?.id === slot.value ? slot.saved : null)}
-                    </option>
-                  ) : null}
-                  <OptionList
-                    items={eligibleMedia}
-                    getId={(media) => media.id}
-                    getText={(media) => media.alt_text || media.object_key}
-                  />
-                </select>
-              </div>
-            );
-          })}
+        <div className="grid gap-6 sm:grid-cols-2">
+          {slots.map((slot) => (
+            <PhotoPicker
+              key={slot.key}
+              api={api}
+              slot="homepage"
+              label={slot.label}
+              help={slot.help}
+              value={slot.value}
+              fallback={savedFallback(slot.saved)}
+              onChange={(id) => onSlotChange?.(slot.key, id)}
+              disabled={!canEdit}
+              testId={`homepage-${slot.key.replace(/_media_id$/, "").replace(/_/g, "-")}`}
+            />
+          ))}
         </div>
       ) : null}
 
@@ -295,9 +244,9 @@ export function HeroMosaicEditor({
                   <span className="w-6 text-center text-xs font-semibold tabular-nums text-neutral-500">
                     {index + 1}
                   </span>
-                  {tile.media?.url ? (
+                  {tileImage(tile.media) ? (
                     <img
-                      src={tile.media.url}
+                      src={tileImage(tile.media)!}
                       alt=""
                       className="h-12 w-16 shrink-0 rounded object-cover"
                       loading="lazy"
@@ -357,40 +306,27 @@ export function HeroMosaicEditor({
           />
         )}
 
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="min-w-0 flex-1 basis-56 space-y-1.5">
-            <label
-              htmlFor="ss-mosaic-add"
-              className="block text-xs font-semibold uppercase tracking-wider text-neutral-700"
-            >
-              Add an Open-Safe Photo
-            </label>
-            <select
-              id="ss-mosaic-add"
-              value={pendingAddId}
-              onChange={(e) => setPendingAddId(e.target.value)}
-              className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
-            >
-              <option value="">
-                {addable.length === 0 ? "No more open-safe photos" : "Choose a photo"}
-              </option>
-              <OptionList
-                items={addable}
-                getId={(media) => media.id}
-                getText={(media) => media.alt_text || media.object_key}
-              />
-            </select>
-          </div>
-          <button
-            type="button"
-            onClick={addTile}
-            disabled={!pendingAddId}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 text-sm font-semibold text-neutral-900 hover:bg-neutral-50 disabled:opacity-50 transition-transform duration-150 active:scale-[0.97]"
+        {canEdit && (
+          <Button
+            ref={addRef}
+            variant="secondary"
+            icon={<ImagePlus className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => setAdding(true)}
+            data-testid="homepage-mosaic-add"
           >
-            <ImagePlus className="h-4 w-4" aria-hidden="true" />
-            Add to Mosaic
-          </button>
-        </div>
+            Add a photo to the mosaic
+          </Button>
+        )}
+        <PhotoPickerDialog
+          api={api}
+          open={adding}
+          onClose={() => setAdding(false)}
+          slot="homepage"
+          label="A mosaic photo"
+          excludeIds={usedIds}
+          onPick={addTile}
+          returnFocusRef={addRef}
+        />
       </div>
     </section>
   );
