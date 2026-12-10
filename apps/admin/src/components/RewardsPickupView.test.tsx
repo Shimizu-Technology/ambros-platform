@@ -178,12 +178,19 @@ describe("RewardsPickupView", () => {
     const card = await screen.findByTestId("pickup-card");
     const collect = within(card).getByRole("button", { name: "Mark collected" });
     expect((collect as HTMLButtonElement).disabled).toBe(true);
-    expect(within(card).getByText("Tick the ID check first.")).toBeTruthy();
+    const hint = within(card).getByTestId("id-check-hint");
+    expect(hint.textContent).toBe("Tick the ID check first.");
+    expect(collect.getAttribute("aria-describedby")).toBe(hint.id);
 
     fireEvent.click(within(card).getByLabelText("I checked a photo ID and they are 21 or older"));
     const enabled = within(card).getByRole("button", { name: "Mark collected" });
     expect((enabled as HTMLButtonElement).disabled).toBe(false);
-    expect(within(card).queryByText("Tick the ID check first.")).toBeNull();
+    // The hint keeps its line (no layout shift) but is hidden and no longer describes the button.
+    expect(within(card).getByTestId("id-check-hint")).toBe(hint);
+    expect(hint.getAttribute("aria-hidden")).toBe("true");
+    expect(hint.className).toContain("invisible");
+    expect(enabled).toBe(collect);
+    expect(enabled.getAttribute("aria-describedby")).toBeNull();
     fireEvent.click(enabled);
 
     await waitFor(() => expect(api.fulfillPickup).toHaveBeenCalledTimes(1));
@@ -191,7 +198,9 @@ describe("RewardsPickupView", () => {
     expect(id).toBe(9);
     expect(input.idChecked).toBe(true);
     expect(input.idempotencyKey).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
-    expect(await screen.findByText(/Already collected at .* by Sam Example\./)).toBeTruthy();
+    // Our own hand-over reads "Collected"; "Already collected" is for someone else's.
+    expect(await screen.findByText(/^Collected at .* by Sam Example\.$/)).toBeTruthy();
+    expect(screen.queryByText(/Already collected/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Mark collected" })).toBeNull();
   });
 
@@ -251,6 +260,7 @@ describe("RewardsPickupView", () => {
     fireEvent.click(within(card).getByRole("button", { name: "No-show" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain("Their pickup time hasn't ended yet");
+    expect(dialog.textContent).toContain("This can't be undone.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep waiting" }));
     expect(api.markPickupNoShow).not.toHaveBeenCalled();
 
@@ -291,17 +301,164 @@ describe("RewardsPickupView", () => {
       status: 403,
       error: "forbidden",
       code: "wrong_store",
-      message: "This pickup is for Synthetic Store B.",
+      message: "This pickup is for another store.",
     });
     const api = makeApi({
       lookupPickups: vi.fn().mockRejectedValueOnce(wrong).mockResolvedValue({ pickups: [] }),
     });
     const input = await find(api);
-    expect(await screen.findByText("This pickup is for Synthetic Store B.")).toBeTruthy();
+    expect(await screen.findByText("This pickup is for another store.")).toBeTruthy();
     fireEvent.change(input, { target: { value: TYPED_E164_STYLE } });
     fireEvent.click(screen.getByRole("button", { name: "Find pickup" }));
     expect(
       await screen.findByText("No pickups waiting at Synthetic Store A for that phone number."),
+    ).toBeTruthy();
+  });
+
+  it("loads a single-store desk once on mount", async () => {
+    const api = makeApi();
+    render(<RewardsPickupView api={api} refreshMs={0} />);
+    await screen.findByTestId("pickup-store-fixed");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(api.getPickupDesk).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the key after a server error (outcome unknown) and drops it after a definite refusal", async () => {
+    const serverError = new AdminApiError({
+      status: 503,
+      error: "unavailable",
+      code: "http_503",
+      message: "Try again.",
+    });
+    const refused = new AdminApiError({
+      status: 422,
+      error: "x",
+      code: "id_check_required",
+      message: "Tick the box.",
+    });
+    const fulfillPickup = vi
+      .fn()
+      .mockRejectedValueOnce(serverError)
+      .mockRejectedValueOnce(refused)
+      .mockRejectedValueOnce(refused);
+    await find(makeApi({ fulfillPickup }));
+    const card = await screen.findByTestId("pickup-card");
+    fireEvent.click(within(card).getByLabelText("I checked a photo ID and they are 21 or older"));
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      fireEvent.click(within(card).getByRole("button", { name: "Mark collected" }));
+      await waitFor(() => expect(fulfillPickup).toHaveBeenCalledTimes(attempt));
+      await waitFor(() =>
+        expect(
+          (within(card).getByRole("button", { name: "Mark collected" }) as HTMLButtonElement)
+            .disabled,
+        ).toBe(false),
+      );
+    }
+    const keys = fulfillPickup.mock.calls.map((call) => call[1].idempotencyKey);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
+  });
+
+  it("brings an open card up to date when the list reloads, keeping the tick while still waiting", async () => {
+    const getPickupDesk = vi
+      .fn()
+      .mockResolvedValueOnce(deskFor(5, { pending: [pickup()] }))
+      .mockResolvedValueOnce(
+        deskFor(5, { pending: [pickup({ member_reference: "CGR-•••••NEW" })] }),
+      )
+      .mockResolvedValueOnce(
+        deskFor(5, {
+          done_today: [
+            pickup({
+              status: "fulfilled",
+              collected_at: "2026-12-10T04:14:00Z",
+              collected_by: "Ana Example",
+            }),
+          ],
+        }),
+      );
+    await find(makeApi({ getPickupDesk }));
+    const card = await screen.findByTestId("pickup-card");
+    const box = within(card).getByLabelText(
+      "I checked a photo ID and they are 21 or older",
+    ) as HTMLInputElement;
+    fireEvent.click(box);
+
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    fireEvent.click(refresh);
+    expect(refresh.getAttribute("aria-busy")).toBe("true");
+    expect(await within(card).findByText("CGR-•••••NEW")).toBeTruthy();
+    expect(
+      (
+        within(card).getByLabelText(
+          "I checked a photo ID and they are 21 or older",
+        ) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Refresh" }).getAttribute("aria-busy")).toBeNull(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText(/Already collected .* by Ana Example\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Mark collected" })).toBeNull();
+  });
+
+  it("refreshes when the page comes back, and skips the timer while it is hidden", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let state: DocumentVisibilityState = "visible";
+    const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => state);
+    try {
+      const api = makeApi();
+      render(<RewardsPickupView api={api} refreshMs={1000} />);
+      await screen.findByTestId("pickup-store-fixed");
+      expect(api.getPickupDesk).toHaveBeenCalledTimes(1);
+
+      state = "hidden";
+      await vi.advanceTimersByTimeAsync(3500);
+      expect(api.getPickupDesk).toHaveBeenCalledTimes(1);
+
+      state = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(api.getPickupDesk).toHaveBeenCalledTimes(2));
+      await vi.advanceTimersByTimeAsync(1000);
+      await waitFor(() => expect(api.getPickupDesk).toHaveBeenCalledTimes(3));
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears a typed phone number after too many lookups or a server error, but not after a typo", async () => {
+    const error = (status: number, code: string) =>
+      new AdminApiError({ status, error: code, code, message: code });
+    const lookupPickups = vi
+      .fn()
+      .mockRejectedValueOnce(error(422, "invalid_phone"))
+      .mockRejectedValueOnce(error(429, "lookup_limited"))
+      .mockRejectedValueOnce(error(500, "http_500"));
+    const input = await find(makeApi({ lookupPickups }), TYPED);
+    await waitFor(() => expect(lookupPickups).toHaveBeenCalledTimes(1));
+    await screen.findByText("invalid_phone");
+    expect(input.value).toBe(TYPED);
+
+    fireEvent.click(screen.getByRole("button", { name: "Find pickup" }));
+    await screen.findByText("lookup_limited");
+    expect(input.value).toBe("");
+
+    fireEvent.change(input, { target: { value: TYPED } });
+    fireEvent.click(screen.getByRole("button", { name: "Find pickup" }));
+    await screen.findByText("http_500");
+    expect(input.value).toBe("");
+  });
+
+  it("tells staff with no store where an Owner adds one", async () => {
+    const api = makeApi({
+      getPickupDesk: vi.fn().mockResolvedValue(deskFor(null, { stores: [], store_fixed: false })),
+    });
+    render(<RewardsPickupView api={api} refreshMs={0} />);
+    expect(
+      await screen.findByText(/Ask an Owner to add a pickup store in Rewards\s+shop\./),
     ).toBeTruthy();
   });
 });

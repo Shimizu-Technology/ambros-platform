@@ -89,16 +89,19 @@ interface PickupCardProps {
   storeId: number | null;
   busy: "fulfill" | "no_show" | null;
   error: string | null;
+  /** This screen just handed it over ("Collected at …", not "Already collected at …"). */
+  own: boolean;
   onFulfill: (pickup: PickupDeskPickup) => void;
   onNoShow: (pickup: PickupDeskPickup) => void;
 }
 
-function PickupCard({ pickup, storeId, busy, error, onFulfill, onNoShow }: PickupCardProps) {
+function PickupCard({ pickup, storeId, busy, error, own, onFulfill, onNoShow }: PickupCardProps) {
   const [idChecked, setIdChecked] = useState(false);
-  const closed = closedSentence(pickup);
+  const closed = closedSentence(pickup, { own });
   const badge = STATUS_BADGE[pickup.status];
   const otherStore = pickup.pickup_store && storeId !== null && pickup.pickup_store.id !== storeId;
   const checkId = `pickup-${pickup.id}-id-check`;
+  const hintId = `pickup-${pickup.id}-id-hint`;
 
   return (
     <Card className="space-y-4 p-4 sm:p-5" data-testid="pickup-card">
@@ -170,7 +173,7 @@ function PickupCard({ pickup, storeId, busy, error, onFulfill, onNoShow }: Picku
               className={cx(BIG, "w-full sm:flex-1")}
               icon={<CheckCircle2 className="h-5 w-5" aria-hidden="true" />}
               disabled={!idChecked || busy !== null}
-              disabledReason={!idChecked ? "Tick the ID check first." : undefined}
+              aria-describedby={idChecked ? undefined : hintId}
               loading={busy === "fulfill"}
               loadingLabel="Saving…"
               onClick={() => onFulfill(pickup)}
@@ -190,6 +193,15 @@ function PickupCard({ pickup, storeId, busy, error, onFulfill, onNoShow }: Picku
               No-show
             </Button>
           </div>
+          {/* Always takes its line, so ticking the box never moves the buttons or the list. */}
+          <p
+            id={hintId}
+            aria-hidden={idChecked || undefined}
+            data-testid="id-check-hint"
+            className={cx("text-sm text-neutral-600", idChecked && "invisible")}
+          >
+            Tick the ID check first.
+          </p>
         </div>
       ) : null}
     </Card>
@@ -254,6 +266,12 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
   const [busy, setBusy] = useState<{ id: number; action: "fulfill" | "no_show" } | null>(null);
   const [cardErrors, setCardErrors] = useState<Record<number, string>>({});
   const [confirm, setConfirm] = useState<PickupDeskPickup | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  // Pickups this screen handed over itself (said as "Collected at …").
+  const [ownCollected, setOwnCollected] = useState<ReadonlySet<number>>(() => new Set());
+  // The last desk answer, read synchronously so a store the answer itself chose isn't fetched
+  // a second time.
+  const deskRef = useRef<PickupDeskResponse | null>(null);
   // One key per pickup and action, kept until the server answers (a retry reuses it).
   const keys = useRef(new Map<string, string>());
   const loadSeq = useRef(0);
@@ -266,15 +284,18 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
         const res = await api.getPickupDesk(id);
         if (seq !== loadSeq.current) return;
         setDeskError(null);
+        deskRef.current = res;
+        setDesk(res);
+        // Open cards follow the list: a pickup collected or closed elsewhere shows as such.
+        const fresh = new Map(
+          [...(res.pending ?? []), ...(res.done_today ?? [])].map((p) => [p.id, p]),
+        );
+        setResults((prev) => (prev ? prev.map((p) => fresh.get(p.id) ?? p) : prev));
         if (res.store_id === null && res.stores.length > 1 && id === null) {
           const saved = readSavedStore();
-          if (saved && res.stores.some((s) => s.id === saved)) {
-            setStoreId(saved);
-            setDesk(res);
-            return;
-          }
+          if (saved && res.stores.some((s) => s.id === saved)) setStoreId(saved);
+          return;
         }
-        setDesk(res);
         if (res.store_id !== null) setStoreId(res.store_id);
       } catch (err) {
         if (seq !== loadSeq.current) return;
@@ -285,15 +306,38 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
   );
 
   useEffect(() => {
+    // The answer that set this store already carries its list (single-store staff).
+    if (storeId !== null && deskRef.current?.store_id === storeId) return;
     void loadDesk(storeId);
   }, [loadDesk, storeId]);
 
-  // "Today at my store" stays fresh on a counter tablet left open all day.
+  // "Today at my store" stays fresh on a counter tablet left open all day: every minute while
+  // the page is showing, and at once when it comes back from the background.
   useEffect(() => {
     if (storeId === null || refreshMs <= 0) return undefined;
-    const timer = window.setInterval(() => void loadDesk(storeId), refreshMs);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void loadDesk(storeId);
+    }, refreshMs);
     return () => window.clearInterval(timer);
   }, [loadDesk, storeId, refreshMs]);
+
+  useEffect(() => {
+    if (storeId === null) return undefined;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadDesk(storeId);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [loadDesk, storeId]);
+
+  async function refreshNow() {
+    setRefreshing(true);
+    try {
+      await loadDesk(storeId);
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   const stores: PickupDeskStore[] = desk?.stores ?? [];
   const storeFixed = desk?.store_fixed ?? false;
@@ -330,6 +374,15 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
     } catch (err) {
       setResults(null);
       setSearchError(errorText(err, "Couldn't search right now. Try again."));
+      // Also once it was refused for any reason but a typo (too many lookups, a server error),
+      // so it doesn't sit on a shared counter screen.
+      if (
+        kind.phone !== undefined &&
+        err instanceof AdminApiError &&
+        (err.status === 429 || err.status >= 500)
+      ) {
+        setQuery("");
+      }
     } finally {
       setSearching(false);
     }
@@ -386,11 +439,15 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
             });
       keys.current.delete(slot);
       replace(res.pickup);
+      if (action === "fulfill") setOwnCollected((prev) => new Set(prev).add(pickup.id));
       setConfirm(null);
       void loadDesk(storeId);
     } catch (err) {
-      // Keep the key only when the answer never arrived, so a retry can't act twice.
-      if (!(err instanceof AdminApiError) || err.status !== 0) keys.current.delete(slot);
+      // Drop the key only on a definite refusal (a 4xx). With no answer or a server error the
+      // outcome is unknown, so a retry reuses it and can't act twice.
+      if (err instanceof AdminApiError && err.status >= 1 && err.status <= 499) {
+        keys.current.delete(slot);
+      }
       setConfirm(null);
       setCardErrors((prev) => ({
         ...prev,
@@ -434,7 +491,7 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
 
       {desk && stores.length === 0 ? (
         <InlineStatus tone="warning">
-          No pickup store is set up for you yet. Ask the Owner to add your store.
+          No pickup store is set up for you yet. Ask an Owner to add a pickup store in Rewards shop.
         </InlineStatus>
       ) : null}
 
@@ -504,6 +561,7 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
                   storeId={storeId}
                   busy={busy?.id === pickup.id ? busy.action : null}
                   error={cardErrors[pickup.id] ?? null}
+                  own={ownCollected.has(pickup.id)}
                   onFulfill={(p) => void act(p, "fulfill")}
                   onNoShow={(p) => setConfirm(p)}
                 />
@@ -519,7 +577,9 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
               <Button
                 variant="quiet"
                 icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-                onClick={() => void loadDesk(storeId)}
+                loading={refreshing}
+                loadingLabel="Refreshing…"
+                onClick={() => void refreshNow()}
               >
                 Refresh
               </Button>
@@ -562,7 +622,8 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
                 {confirm.pickup_window_label}. Only mark it now if you're sure they aren't coming.
               </p>
               <p className="mt-2">
-                The member gets their points back and the item goes back on the shelf.
+                The member gets their points back and the item goes back on the shelf. This can't be
+                undone.
               </p>
             </>
           ) : (

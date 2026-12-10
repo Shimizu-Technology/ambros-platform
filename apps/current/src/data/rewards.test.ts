@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { RewardsApiError, type RewardsApi } from "../lib/rewardsApi";
-import { catalogFromApi, createShopClients, type ApiCatalog, type ApiCatalogItem } from "./rewards";
+import {
+  catalogFromApi,
+  createShopClients,
+  replayedBookingMessage,
+  type ApiCatalog,
+  type ApiCatalogItem,
+} from "./rewards";
 
 const MEDIA = "https://media.example.test";
 
@@ -318,5 +324,23 @@ describe("conflicts refresh the catalog (p2.06 round 3)", () => {
     await shop.catalog.getCatalog();
     const modes = fetchImpl.mock.calls.map((c) => ((c as unknown[])[1] as RequestInit).cache);
     expect(modes).toEqual(["default", "no-cache"]);
+  });
+});
+
+describe("replayedBookingMessage", () => {
+  it("names how a replayed booking ended, and only promises points back when they came back", () => {
+    expect(replayedBookingMessage("fulfilled")).toBe(
+      "This pickup was already booked, and it has since been picked up.",
+    );
+    expect(replayedBookingMessage("fulfilled")).not.toContain("points");
+    expect(replayedBookingMessage("no_show")).toContain(
+      "marked as not collected. Your points came back.",
+    );
+    expect(replayedBookingMessage("expired")).toContain(
+      "has since expired. Your points came back.",
+    );
+    expect(replayedBookingMessage("cancelled")).toContain(
+      "has since been cancelled. Your points came back.",
+    );
   });
 });

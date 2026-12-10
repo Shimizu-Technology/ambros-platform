@@ -141,7 +141,7 @@ class AuditLogPresenter
     "pickup_desk.member_lookup" => lambda { |e|
       how = e.meta["method"] == "reference" ? "member reference" : "phone number"
       "looked up a Rewards member by #{how} at #{e.the("pickup store", quoted: false)}" \
-        "#{e.parenthetical(e.meta["member_found"] ? nil : "no match")}"
+        "#{e.parenthetical(e.meta["has_pending_pickup"] ? nil : "nothing waiting")}"
     },
 
     # HR & careers

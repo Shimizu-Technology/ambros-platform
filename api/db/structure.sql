@@ -3661,6 +3661,13 @@ CREATE INDEX index_audit_logs_on_action ON public.audit_logs USING btree (action
 
 
 --
+-- Name: index_audit_logs_on_actor_action_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_audit_logs_on_actor_action_created_at ON public.audit_logs USING btree (actor_staff_user_id, action, created_at);
+
+
+--
 -- Name: index_audit_logs_on_actor_staff_user_id; Type: INDEX; Schema: public; Owner: -
 --
 

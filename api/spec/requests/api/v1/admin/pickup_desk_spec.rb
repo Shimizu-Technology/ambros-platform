@@ -84,19 +84,58 @@ RSpec.describe "Admin pickup desk", type: :request do
       expect(response.parsed_body["message"]).to eq("Pick your store first.")
     end
 
-    it "403s another store's pickup, naming its store, and changes nothing" do
+    # Ids are sequential, so naming the store would let a clerk map other stores' orders.
+    it "403s another store's pickup without saying which store, and changes nothing" do
       theirs = pickup!(store: store_b, suffix: 44)
+      generic = { "code" => "wrong_store", "message" => "This pickup is for another store." }
 
       lookup(clerk_a, code: theirs.confirmation_code)
       expect(response).to have_http_status(:forbidden)
-      expect(response.parsed_body).to include("code" => "wrong_store", "message" => "This pickup is for #{store_b.name}.")
+      expect(response.parsed_body).to include(generic)
 
       fulfill(theirs, clerk_a)
       expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body).to include(generic)
       no_show(theirs, clerk_a, override_window: true)
       expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body).to include(generic)
+      expect(response.body).not_to include(store_b.name)
       expect(theirs.reload.status).to eq("pending_pickup")
       expect(AuditLog.where(target_type: "RewardRedemption", target_id: theirs.id.to_s).where.not(action: "reward_redemption.created")).to be_empty
+    end
+
+    it "lets staff with two stores pick either, and 403s a third" do
+      store_c = shop_store!(slug: "spec-desk-store-c")
+      two = staff_with_roles!([ "pickup-staff", { store: store_a } ], [ "pickup-staff", { store: store_b } ])
+      at_b = pickup!(store: store_b, suffix: 60)
+      at_c = pickup!(store: store_c, suffix: 61)
+
+      get "/api/v1/admin/pickup_desk", headers: h(two)
+      expect(response.parsed_body).to include("store_fixed" => false, "store_id" => nil)
+      expect(response.parsed_body["stores"].map { |s| s["id"] }).to contain_exactly(store_a.id, store_b.id)
+
+      get "/api/v1/admin/pickup_desk", params: { store_id: store_b.id }, headers: h(two)
+      expect(response.parsed_body["pending"].map { |p| p["id"] }).to eq([ at_b.id ])
+      get "/api/v1/admin/pickup_desk", params: { store_id: store_c.id }, headers: h(two)
+      expect(response).to have_http_status(:forbidden)
+      lookup(two, store_id: store_a.id, code: at_c.confirmation_code)
+      expect(response).to have_http_status(:forbidden)
+      fulfill(at_c, two)
+      expect(response).to have_http_status(:forbidden)
+      fulfill(at_b, two)
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "never lets a browser or proxy cache a desk answer" do
+      redemption = pickup!(store: store_a, suffix: 62)
+      get "/api/v1/admin/pickup_desk", headers: h(clerk_a)
+      expect(response.headers["Cache-Control"]).to eq("no-store")
+      lookup(clerk_a, code: redemption.confirmation_code)
+      expect(response.headers["Cache-Control"]).to eq("no-store")
+      fulfill(redemption, clerk_a)
+      expect(response.headers["Cache-Control"]).to eq("no-store")
+      lookup(clerk_a, code: "CG-ZZZZZZ")
+      expect(response.headers["Cache-Control"]).to eq("no-store")
     end
 
     it "403s every role without pickup.fulfill on all desk endpoints" do
@@ -195,7 +234,7 @@ RSpec.describe "Admin pickup desk", type: :request do
 
       entry = AuditLog.where(action: "pickup_desk.member_lookup").last
       expect(entry).to have_attributes(actor_staff_user_id: clerk_a.id, target_type: "PickupStore", target_id: store_a.id.to_s)
-      expect(entry.metadata_json).to eq("method" => "phone", "member_found" => true)
+      expect(entry.metadata_json).to eq("method" => "phone", "has_pending_pickup" => true)
       expect(entry.metadata_json.to_json).not_to include(local[3, 7])
 
       lookup(clerk_a, phone: "+1 #{local}")
@@ -206,7 +245,22 @@ RSpec.describe "Admin pickup desk", type: :request do
       lookup(clerk_a, phone: typed_phone(99))
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["pickups"]).to eq([])
-      expect(AuditLog.where(action: "pickup_desk.member_lookup").last.metadata_json).to include("member_found" => false)
+      expect(AuditLog.where(action: "pickup_desk.member_lookup").last.metadata_json).to include("has_pending_pickup" => false)
+    end
+
+    # Neither the answer nor the Activity log may tell a member from a stranger.
+    it "answers a member with nothing waiting exactly like an unknown number, in the response and the log" do
+      member = create_active_member!(demo_phone(63))
+      done = pickup!(store: store_a, suffix: 63, member: member)
+      RewardPickupDesk.fulfill!(redemption: done, staff_user: clerk_a, action_key: key, id_checked: true)
+
+      lookup(clerk_a, phone: typed_phone(63))
+      known = [ response.status, response.body ]
+      known_meta = AuditLog.where(action: "pickup_desk.member_lookup").last.metadata_json
+      lookup(clerk_a, phone: typed_phone(98))
+      expect([ response.status, response.body ]).to eq(known)
+      expect(AuditLog.where(action: "pickup_desk.member_lookup").last.metadata_json).to eq(known_meta)
+      expect(known_meta).to eq("method" => "phone", "has_pending_pickup" => false)
     end
 
     it "finds a member's pending pickups by their full member reference" do
@@ -223,7 +277,7 @@ RSpec.describe "Admin pickup desk", type: :request do
       redemption = pickup!(store: store_a, suffix: 50)
       30.times do
         AuditLog.record!(actor: clerk_a, action: "pickup_desk.member_lookup", target_type: "PickupStore",
-                         target_id: store_a.id, metadata: { method: "phone", member_found: false })
+                         target_id: store_a.id, metadata: { method: "phone", has_pending_pickup: false })
       end
       lookup(clerk_a, phone: typed_phone(50))
       expect(response).to have_http_status(:too_many_requests)
@@ -232,6 +286,22 @@ RSpec.describe "Admin pickup desk", type: :request do
       expect(response).to have_http_status(:ok)
       lookup(clerk_b, phone: typed_phone(50))
       expect(response).to have_http_status(:ok)
+    end
+
+    it "counts member-reference lookups against the same limit" do
+      member = create_active_member!(demo_phone(64))
+      29.times do
+        AuditLog.record!(actor: clerk_a, action: "pickup_desk.member_lookup", target_type: "PickupStore",
+                         target_id: store_a.id, metadata: { method: "phone", has_pending_pickup: false })
+      end
+      lookup(clerk_a, code: member.public_reference)
+      expect(response).to have_http_status(:ok)
+      lookup(clerk_a, code: member.public_reference)
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.parsed_body["message"]).to eq("Too many member lookups in a short time. Wait a few minutes, or search by pickup code.")
+      expect(AuditLog.where(actor_staff_user_id: clerk_a.id, action: "pickup_desk.member_lookup").count).to eq(30)
+      lookup(clerk_a, phone: typed_phone(64))
+      expect(response).to have_http_status(:too_many_requests)
     end
   end
 
@@ -281,6 +351,30 @@ RSpec.describe "Admin pickup desk", type: :request do
       expect(response).to have_http_status(:conflict)
       expect(redemption.reload.status).to eq("fulfilled")
       expect(RewardLedgerEntry.where(reward_redemption_id: redemption.id, entry_kind: "redemption_refund")).to be_empty
+    end
+
+    it "never replays another staff member's key: B reusing A's key gets the plain 409" do
+      collected = pickup!(store: store_a, suffix: 65)
+      fulfill(collected, clerk_a, idempotency_key: key("shared"))
+      expect(response).to have_http_status(:ok)
+      fulfill(collected, owner, idempotency_key: key("shared"))
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["code"]).to eq("already_collected")
+      no_show(collected, owner, idempotency_key: key("shared"), override_window: true)
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["code"]).to eq("already_collected")
+
+      missed = pickup!(store: store_a, suffix: 66, booked_at: 3.days.ago)
+      no_show(missed, clerk_a, idempotency_key: key("shared-ns"))
+      expect(response).to have_http_status(:ok)
+      no_show(missed, owner, idempotency_key: key("shared-ns"))
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["code"]).to eq("not_pending")
+      fulfill(missed, owner, idempotency_key: key("shared-ns"))
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("not_collectable")
+      expect(AuditLog.where(action: %w[reward_redemption.fulfilled reward_redemption.no_show],
+                            target_id: [ collected.id.to_s, missed.id.to_s ]).count).to eq(2)
     end
 
     it "refuses a hand-over after a cancel or expiry (422) and a malformed key (422)" do

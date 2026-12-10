@@ -45,4 +45,26 @@ RSpec.describe AddNoShowToRewardRedemptions do
       end
     end.to raise_error(ActiveRecord::StatementInvalid, /reward_redemptions_fulfilled_id_checked/)
   end
+
+  it "migrates up over a legacy fulfilled pickup with no ID-check time, and checks every new write" do
+    store = shop_store!(slug: "spec-migration-legacy")
+    item = shop_item!(slug: "spec-migration-legacy-hat", points: 30, stock: 3)
+    member = create_active_member!(demo_phone(71))
+    grant_points!(member, 100)
+    redemption = RewardRedemptionCreator.call(account: member, item_ref: item.slug, pickup_store_ref: store.slug,
+                                              pickup_date: next_pickup_date(store).iso8601, pickup_window: "am").redemption
+
+    migrate(:down)
+    connection.execute("UPDATE reward_redemptions SET status = 'fulfilled', id_checked_at = NULL WHERE id = #{redemption.id}")
+
+    expect { migrate(:up) }.not_to raise_error
+    expect(connection.select_value("SELECT status FROM reward_redemptions WHERE id = #{redemption.id}")).to eq("fulfilled")
+    expect do
+      connection.transaction(requires_new: true) do
+        connection.execute("UPDATE reward_redemptions SET updated_at = now() WHERE id = #{redemption.id}")
+      end
+    end.to raise_error(ActiveRecord::StatementInvalid, /reward_redemptions_fulfilled_id_checked/)
+    expect(connection.index_exists?(:audit_logs, %i[actor_staff_user_id action created_at],
+                                    name: "index_audit_logs_on_actor_action_created_at")).to be(true)
+  end
 end

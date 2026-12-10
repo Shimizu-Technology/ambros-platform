@@ -27,7 +27,7 @@ class RewardPickupDesk
     RewardRedemptionRefund.with_lock(redemption, now: now) do |locked, at|
       raise RewardRedemptionError.new(:redemption_not_found) unless locked.pickup?
 
-      replay = replay_for(locked, key, "fulfilled")
+      replay = replay_for(locked, key, "fulfilled", staff_user)
       next replay if replay
       raise RewardRedemptionError.new(:already_collected, message: collected_sentence(locked)) if locked.status == "fulfilled"
       raise RewardRedemptionError.new(:not_collectable, message: closed_sentence(locked)) unless locked.pending_pickup?
@@ -57,7 +57,7 @@ class RewardPickupDesk
     RewardRedemptionRefund.with_lock(redemption, now: now) do |locked, at|
       raise RewardRedemptionError.new(:redemption_not_found) unless locked.pickup?
 
-      replay = replay_for(locked, key, "no_show")
+      replay = replay_for(locked, key, "no_show", staff_user)
       next replay if replay
       raise RewardRedemptionError.new(:already_collected, message: collected_sentence(locked)) if locked.status == "fulfilled"
       raise RewardRedemptionError.new(:not_pending, message: closed_sentence(locked)) unless locked.pending_pickup?
@@ -88,13 +88,25 @@ class RewardPickupDesk
   end
   private_class_method :checked_key
 
-  # The same key again: the first answer if it made this action, a refusal if it made the other.
-  def self.replay_for(locked, key, status)
+  # The same key again from the same staff member: the first answer if it made this action, a
+  # refusal if it made the other. A key recorded by someone else is never replayed; the caller
+  # then answers as for any other device (409 already collected / not pending).
+  def self.replay_for(locked, key, status, staff_user)
     return nil unless locked.staff_action_key.present? && locked.staff_action_key == key
+    return nil unless staff_user && recorded_actor_id(locked) == staff_user.id
     raise RewardRedemptionError.new(:action_key_reused) unless locked.status == status
 
     Result.new(redemption: locked, replayed: true)
   end
+
+  def self.recorded_actor_id(locked)
+    case locked.status
+    when "fulfilled" then locked.id_checked_by_staff_user_id
+    when "no_show" then locked.no_show_by_staff_user_id
+    end
+  end
+  private_class_method :recorded_actor_id
+
   private_class_method :replay_for
 
   # "Already collected at 2:14 PM by Sam Example." (with the date when it wasn't today, Guam time).

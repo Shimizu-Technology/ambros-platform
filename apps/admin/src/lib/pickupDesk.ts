@@ -59,11 +59,20 @@ export function shortDay(iso: string | null) {
   }).format(new Date(iso));
 }
 
-/** The plain sentence for a pickup that is no longer waiting. */
-export function closedSentence(pickup: PickupDeskPickup): string | null {
+/**
+ * The plain sentence for a pickup that is no longer waiting. `own`: this screen just collected it.
+ */
+export function closedSentence(
+  pickup: PickupDeskPickup,
+  { own = false }: { own?: boolean } = {},
+): string | null {
   switch (pickup.status) {
     case "fulfilled":
-      return `Already collected ${whenWords(pickup.collected_at)} by ${pickup.collected_by ?? "a staff member"}.`;
+      // "Collected" right after this device handed it over; "Already collected" when it was
+      // done before (another device, or earlier).
+      return `${own ? "Collected" : "Already collected"} ${whenWords(pickup.collected_at)} by ${
+        pickup.collected_by ?? "a staff member"
+      }.`;
     case "no_show":
       return `Marked as a no-show ${whenWords(pickup.no_show_at)}${
         pickup.no_show_by ? ` by ${pickup.no_show_by}` : ""

@@ -64,11 +64,34 @@ for (const width of [390, 1280]) {
     expect(await undersized(page, "main")).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 
-    // Ticking the ID check swaps the hint for the enabled button without moving the card's top.
+    // Ticking the ID check enables the button without moving or resizing anything (UI-07).
     const card = page.getByTestId("pickup-card");
-    const before = await card.boundingBox();
+    const noShow = card.getByRole("button", { name: "No-show" });
+    const collect = card.getByRole("button", { name: "Mark collected" });
+    const today = page.getByRole("heading", { name: /^Today at / });
+    const cardBefore = (await card.boundingBox())!;
+    const noShowBefore = (await noShow.boundingBox())!;
+    const collectBefore = (await collect.boundingBox())!;
+    const todayBefore = (await today.boundingBox())!;
     await card.getByText("I checked a photo ID and they are 21 or older").click();
-    expect((await card.boundingBox())!.y).toBe(before!.y);
+    await expect(collect).toBeEnabled();
+    const cardAfter = (await card.boundingBox())!;
+    const noShowAfter = (await noShow.boundingBox())!;
+    const collectAfter = (await collect.boundingBox())!;
+    expect(cardAfter.height).toBe(cardBefore.height);
+    expect([noShowAfter.x, noShowAfter.y, noShowAfter.width, noShowAfter.height]).toEqual([
+      noShowBefore.x,
+      noShowBefore.y,
+      noShowBefore.width,
+      noShowBefore.height,
+    ]);
+    expect([collectAfter.x, collectAfter.y, collectAfter.width, collectAfter.height]).toEqual([
+      collectBefore.x,
+      collectBefore.y,
+      collectBefore.width,
+      collectBefore.height,
+    ]);
+    expect((await today.boundingBox())!.y).toBe(todayBefore.y);
   });
 }
 
@@ -91,13 +114,13 @@ test.describe("Rewards pickup desk at 390px", () => {
     const collect = card.getByRole("button", { name: "Mark collected" });
     await expect(collect).toBeDisabled();
     await expect(card.getByText("Tick the ID check first.")).toBeVisible();
+    await expect(collect).toHaveAttribute("aria-describedby", /id-hint/);
     await card.getByText("I checked a photo ID and they are 21 or older").click();
     await expect(collect).toBeEnabled();
     await collect.click();
 
-    await expect(card).toContainText(
-      /Already collected at \d{1,2}:\d{2} [AP]M by Synthetic Owner\./,
-    );
+    await expect(card).toContainText(/Collected at \d{1,2}:\d{2} [AP]M by Synthetic Owner\./);
+    await expect(card).not.toContainText("Already collected");
     await expect(card.getByRole("button", { name: "Mark collected" })).toHaveCount(0);
     const sent = await requests(page);
     expect(sent).toHaveLength(1);
@@ -141,6 +164,7 @@ test.describe("Rewards pickup desk at 390px", () => {
     await card.getByRole("button", { name: "No-show" }).click();
     dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText("Their pickup time hasn't ended yet");
+    await expect(dialog).toContainText("This can't be undone.");
     await dialog.getByRole("button", { name: "Keep waiting" }).click();
     await expect(dialog).toHaveCount(0);
     await card.getByRole("button", { name: "No-show" }).click();
@@ -157,7 +181,7 @@ test.describe("Rewards pickup desk at 390px", () => {
     ]);
   });
 
-  test("store-scoped staff see their store fixed, and another store's code says which store", async ({
+  test("store-scoped staff see their store fixed, and another store's code is refused without naming it", async ({
     page,
   }) => {
     await openDesk(page, 390, "pickup");
@@ -166,7 +190,8 @@ test.describe("Rewards pickup desk at 390px", () => {
     );
     await expect(page.getByLabel("Which store are you at?")).toHaveCount(0);
     await search(page, "CG-BAG678");
-    await expect(page.getByText("This pickup is for Synthetic Store B.")).toBeVisible();
+    await expect(page.getByText("This pickup is for another store.")).toBeVisible();
+    await expect(page.locator("main")).not.toContainText("Synthetic Store B");
     await expect(page.getByTestId("pickup-card")).toHaveCount(0);
     expect(await undersized(page, "main")).toEqual([]);
   });

@@ -34,7 +34,7 @@ class RewardRedemptionError < StandardError
                        "Their pickup time hasn't ended yet. Wait until it ends, or confirm the early no-show." ],
     wrong_store: [ :forbidden, "wrong_store", "This pickup is for another store." ],
     action_key_reused: [ :conflict, "request_key_reused", "That request was already used for a different action. Refresh and try again." ],
-    lookup_limited: [ :too_many_requests, "rate_limited", "Too many phone lookups in a short time. Wait a few minutes, or search by pickup code." ],
+    lookup_limited: [ :too_many_requests, "rate_limited", "Too many member lookups in a short time. Wait a few minutes, or search by pickup code." ],
     invalid_phone: [ :unprocessable_content, "invalid_phone", "Type the member's whole phone number, with the area code." ]
   }.freeze
 

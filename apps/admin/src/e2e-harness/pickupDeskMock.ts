@@ -137,7 +137,7 @@ export function createPickupDeskMock(options: {
     const found = pickups.find((p) => p.id === id);
     if (!found) throw fail(404, "redemption_not_found", "We couldn't find that pickup.");
     if (!canWork(found.pickup_store!.id))
-      throw fail(403, "wrong_store", `This pickup is for ${found.pickup_store!.name}.`);
+      throw fail(403, "wrong_store", "This pickup is for another store.");
     return found;
   }
 

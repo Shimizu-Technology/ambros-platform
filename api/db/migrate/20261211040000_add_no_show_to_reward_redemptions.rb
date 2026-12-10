@@ -9,7 +9,8 @@
 # * A fulfilled pickup always records when the ID was checked. Added NOT VALID: no code path wrote
 #   'fulfilled' before this desk, but a hand-edited preview row must not abort the deploy. Every
 #   new write is checked.
-# * A store-scoped index for "Today at my store".
+# * A store-scoped index for "Today at my store", and one on audit_logs for the desk's
+#   per-staff member-lookup limit (actor, action, recent).
 #
 # Down is safe on any data: a no-show becomes the staff cancel it is equivalent to (its refund
 # already happened), then the columns go.
@@ -30,6 +31,7 @@ class AddNoShowToRewardRedemptions < ActiveRecord::Migration[8.1]
     add_check_constraint :reward_redemptions, "staff_action_key IS NULL OR staff_action_key ~ '^[A-Za-z0-9_-]{8,64}$'",
                          name: "reward_redemptions_staff_action_key_format"
     add_index :reward_redemptions, %i[pickup_store_id status pickup_date], name: "index_reward_redemptions_on_store_status_date"
+    add_index :audit_logs, %i[actor_staff_user_id action created_at], name: "index_audit_logs_on_actor_action_created_at"
   end
 
   def down
@@ -39,6 +41,7 @@ class AddNoShowToRewardRedemptions < ActiveRecord::Migration[8.1]
              cancelled_at = no_show_at, cancelled_by_staff_user_id = no_show_by_staff_user_id
        WHERE status = 'no_show'
     SQL
+    remove_index :audit_logs, name: "index_audit_logs_on_actor_action_created_at"
     remove_index :reward_redemptions, name: "index_reward_redemptions_on_store_status_date"
     remove_check_constraint :reward_redemptions, name: "reward_redemptions_staff_action_key_format"
     remove_check_constraint :reward_redemptions, name: "reward_redemptions_fulfilled_id_checked"

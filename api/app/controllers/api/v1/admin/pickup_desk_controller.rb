@@ -5,8 +5,8 @@ module Api
       # act on their own store's pickups only; an Owner or all-store staff pick a store. Every answer
       # carries RewardShopPayload.desk_pickup: code, item and size, store and window, a masked member
       # reference. A phone number is only ever read (exact match on the deterministic encryption,
-      # after the signup normalization), never sent back, and each phone lookup is audited and
-      # limited per staff member.
+      # after the signup normalization), never sent back, and each member lookup (phone or member
+      # reference) is audited and limited per staff member. Answers are never cached.
       #
       #   GET  /api/v1/admin/pickup_desk?store_id=        stores you can pick, and that store's list
       #   POST /api/v1/admin/pickup_desk/lookup           { store_id, code } or { store_id, phone }
@@ -16,14 +16,16 @@ module Api
         PERMISSION = "pickup.fulfill".freeze
         LIST_LIMIT = 200
         DONE_LIMIT = 100
-        PHONE_LOOKUPS_PER_WINDOW = 30
-        PHONE_LOOKUP_WINDOW = 10.minutes
+        MEMBER_LOOKUPS_PER_WINDOW = 30
+        MEMBER_LOOKUP_WINDOW = 10.minutes
         LOOKUP_ACTION = "pickup_desk.member_lookup".freeze
         CODE_FORMAT = /\A(?:CG-?)?([A-Z0-9]{6})\z/
         REFERENCE_FORMAT = /\ACGR-[A-Z0-9]{10}\z/
         GUAM = RewardRedemption::GUAM_TIMEZONE
 
+        before_action :no_store
         before_action :require_desk_access!
+
 
         rescue_from RewardRedemptionError do |error|
           render json: error.as_json, status: error.status
@@ -129,9 +131,10 @@ module Api
         def code_lookup(raw, store)
           text = raw.upcase.gsub(/[\s–—]/, "").tr("_", "-")
           if REFERENCE_FORMAT.match?(text)
-            account = ConsumerAccount.find_by(public_reference: text)
-            audit_lookup!("reference", store, account)
-            return pending_for(account, store)
+            throttle_member_lookups!
+            pickups = pending_for(ConsumerAccount.find_by(public_reference: text), store)
+            audit_lookup!("reference", store, pickups)
+            return pickups
           end
 
           match = CODE_FORMAT.match(text)
@@ -147,14 +150,19 @@ module Api
         # Exact match on the encrypted phone, normalized the way signup normalizes it. Only that
         # member's pending pickups at this store come back; the number never does.
         def phone_lookup(store)
-          raise RewardRedemptionError.new(:lookup_limited) if phone_lookups_recently >= PHONE_LOOKUPS_PER_WINDOW
+          throttle_member_lookups!
 
           phone = ConsumerPhone.normalize(params[:phone].to_s)
           raise RewardRedemptionError.new(:invalid_phone) if phone.nil?
 
-          account = ConsumerAccount.find_by(phone_e164: phone)
-          audit_lookup!("phone", store, account)
-          pending_for(account, store)
+          pickups = pending_for(ConsumerAccount.find_by(phone_e164: phone), store)
+          audit_lookup!("phone", store, pickups)
+          pickups
+        end
+
+        # Phone and member-reference lookups share one budget per staff member.
+        def throttle_member_lookups!
+          raise RewardRedemptionError.new(:lookup_limited) if member_lookups_recently >= MEMBER_LOOKUPS_PER_WINDOW
         end
 
         def pending_for(account, store)
@@ -164,20 +172,22 @@ module Api
                     .order(:pickup_date, :pickup_window_ends_at, :id).limit(LIST_LIMIT).to_a
         end
 
-        def phone_lookups_recently
+        def member_lookups_recently
           AuditLog.where(actor_staff_user_id: current_staff_user.id, action: LOOKUP_ACTION)
-                  .where(created_at: PHONE_LOOKUP_WINDOW.ago..)
+                  .where(created_at: MEMBER_LOOKUP_WINDOW.ago..)
                   .count
         end
 
-        # Who looked up a member and where: never the number or reference typed.
-        def audit_lookup!(method, store, account)
+        # Who looked up a member and where: never the number or reference typed, and never whether
+        # that person is a member (an unknown number and a member with nothing waiting read the
+        # same), only whether a pickup was waiting at this store.
+        def audit_lookup!(method, store, pickups)
           AuditLog.record!(
             actor: current_staff_user,
             action: LOOKUP_ACTION,
             target_type: "PickupStore",
             target_id: store.id,
-            metadata: { method: method, member_found: account.present? },
+            metadata: { method: method, has_pending_pickup: pickups.any? },
             request_id: request.request_id
           )
         end
@@ -193,8 +203,12 @@ module Api
         def ensure_store!(redemption)
           return if current_ability.fulfill_redemptions?(pickup_store_id: redemption.pickup_store_id)
 
-          name = redemption.pickup_store&.name
-          raise RewardRedemptionError.new(:wrong_store, message: name ? "This pickup is for #{name}." : nil)
+          # Never which store: ids are sequential, so naming it would map other stores' orders.
+          raise RewardRedemptionError.new(:wrong_store)
+        end
+
+        def no_store
+          response.cache_control.replace(no_store: true)
         end
 
         def render_result(result)

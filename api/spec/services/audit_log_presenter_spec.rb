@@ -167,7 +167,7 @@ RSpec.describe AuditLogPresenter do
       "reward_redemption.no_show" => [ "RewardRedemption", 999_018,
                                        { confirmation_code: "CG-ABC234", reward_item_id: 999_017, refunded_points: 40, before_window_end: false }, :staff,
                                        "Sam Example marked Rewards pickup CG-ABC234 as a no-show (40 points refunded)" ],
-      "pickup_desk.member_lookup" => [ "PickupStore", 999_016, { method: "phone", member_found: true }, :staff,
+      "pickup_desk.member_lookup" => [ "PickupStore", 999_016, { method: "phone", has_pending_pickup: true }, :staff,
                                        "Sam Example looked up a Rewards member by phone number at a pickup store that was later deleted" ],
       "careers.job_posting.created" => [ "JobPosting", 999_019, { slug: "warehouse-associate", branch_id: saipan.id, status: "draft" }, :staff,
                                          "Sam Example added the job “Warehouse Associate” (Saipan Branch, draft)" ],
@@ -287,10 +287,10 @@ RSpec.describe AuditLogPresenter do
       early = record!("reward_redemption.no_show", target_type: "RewardRedemption", target_id: 999_053,
                                                    metadata: { confirmation_code: "CG-XYZ789", reward_item_id: item.id, refunded_points: 40, before_window_end: true })
       lookup = record!("pickup_desk.member_lookup", target_type: "PickupStore", target_id: store.id,
-                                                    metadata: { method: "reference", member_found: false })
+                                                    metadata: { method: "reference", has_pending_pickup: false })
       expect(sentence_for(handed)).to eq("Sam Example handed over Rewards pickup CG-XYZ789 for “Beach Towel” at Tamuning Pickup Point after a 21+ photo ID check")
       expect(sentence_for(early)).to eq("Sam Example marked Rewards pickup CG-XYZ789 for “Beach Towel” as a no-show before its pickup time ended (40 points refunded)")
-      expect(sentence_for(lookup)).to eq("Sam Example looked up a Rewards member by member reference at the pickup store Tamuning Pickup Point (no match)")
+      expect(sentence_for(lookup)).to eq("Sam Example looked up a Rewards member by member reference at the pickup store Tamuning Pickup Point (nothing waiting)")
     end
 
     it "labels the Rewards shop item and pickup store fields in plain words" do
