@@ -7,12 +7,12 @@
 #     tables), which also covers committed rows from specs outside spec/concurrency.
 # Rows are compared by id, so a seeded database's own rows don't count.
 module CommittedRowsGuard
-  # Rows kept on purpose: audit_logs is append-only (specs can't delete what they write);
-  # staff_roles and staff_role_permissions are the built-in roles seeded before the suite; and
-  # site_settings and staff_security_settings are singletons the app creates on first read.
+  # Rows kept on purpose: audit_logs is append-only (specs can't delete what they write), and
+  # site_settings and staff_security_settings are singletons the app creates on first read. The
+  # built-in staff roles are seeded before the suite snapshot (see before(:suite) below), so
+  # staff_roles and staff_role_permissions stay guarded.
   EXEMPT_TABLES = %w[
-    schema_migrations ar_internal_metadata audit_logs
-    staff_roles staff_role_permissions site_settings staff_security_settings
+    schema_migrations ar_internal_metadata audit_logs site_settings staff_security_settings
   ].freeze
 
   class << self
@@ -64,6 +64,11 @@ RSpec.configure do |config|
     CommittedRowsGuard.verify!(before, "This example")
   end
 
-  config.before(:suite) { CommittedRowsGuard.suite_snapshot = CommittedRowsGuard.snapshot }
+  # Seed the built-in roles first (idempotent; legacy_staff_roles.rb does it too) so the snapshot
+  # doesn't depend on which support file's before(:suite) hook runs first.
+  config.before(:suite) do
+    StaffRoleDefaults.ensure_seeded!
+    CommittedRowsGuard.suite_snapshot = CommittedRowsGuard.snapshot
+  end
   config.after(:suite) { CommittedRowsGuard.verify!(CommittedRowsGuard.suite_snapshot, "This run") }
 end
