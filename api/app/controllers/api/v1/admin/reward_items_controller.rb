@@ -5,26 +5,38 @@ module Api
       # `current.rewards_catalog: view`; create, update and delete need `manage`. Everyone else
       # gets 403. The index embeds the non-tobacco brand list and the photos an item may use, so the
       # screen never needs `ambros.brands` or `media.assets`.
+      #
+      # POST :id/restock adds or takes away stock by a relative amount (+N / −N), applied under the
+      # same row lock a redemption takes, so it never overwrites a redemption that lands meanwhile.
       class RewardItemsController < BaseController
         before_action :require_catalog_access!
-        before_action :set_item, only: %i[update destroy]
+        before_action :set_item, only: %i[update destroy restock]
 
         PERMITTED = %i[
           slug title short_name description kind category brand_id points_cost stock_qty per_member_limit
           draw_at official_rules_url sase_amoe_instructions media_id image_path image_alt image_framed is_new
-          on_ladder position active is_sample
+          on_ladder position active is_sample prize_content_attested
         ].freeze
+        # One restock moves stock by at most this much either way (a typo guard, not a business rule).
+        MAX_RESTOCK_CHANGE = 10_000
 
         def index
           items = RewardItem.includes(:brand, :media).order(:position, :points_cost, :id).limit(500).to_a
           publishable = RewardItem.publishable_media_ids(items.map(&:media_id))
+          visible = PublicVisibility.reward_item_ids(items.map(&:id))
           render json: {
-            reward_items: items.map { |item| serialize(item, publishable_media_ids: publishable) },
+            reward_items: items.map { |item| serialize(item, publishable_media_ids: publishable, visible_ids: visible) },
             eligible_brands: eligible_brands.map { |brand| { id: brand.id, name: brand.name, slug: brand.slug } },
             media_options: Promotion.eligible_hero_media.order(id: :desc).limit(300)
                                     .map { |asset| { id: asset.id, alt_text: asset.alt_text, url: asset.resolved_url } },
             categories: RewardItem::SHOP_CATEGORIES,
             raffle_notice: RewardItem::RAFFLE_DEMO_NOTICE,
+            # The Overview's "running low" number: the list highlights items at or under it.
+            low_stock_at: OverviewController::LOW_STOCK_AT,
+            description_max: RewardItem::DESCRIPTION_MAX,
+            prize_attestation_text: RewardItem::PRIZE_ATTESTATION_TEXT,
+            # Production asks for the prize check before an item can show (RewardItem#prize_attestation).
+            prize_check_required: PlatformMode.current == "production",
             # For the editor's member preview: the stores members can book now ("one of 7
             # stores"; sample stores count only outside production, as PickupStore.bookable says),
             # and the mode, which decides whether a drawing with rules and free entry is still a demo.
@@ -36,6 +48,7 @@ module Api
 
         def create
           item = RewardItem.new(item_attributes)
+          item.staff_edit = true
           item.created_by_staff_user = current_staff_user
           item.updated_by_staff_user = current_staff_user
           ActiveRecord::Base.transaction do
@@ -65,6 +78,7 @@ module Api
               raise ActiveRecord::Rollback
             end
             @item.assign_attributes(item_attributes)
+            @item.staff_edit = true
             @item.updated_by_staff_user = current_staff_user
             changed = @item.changed.sort - %w[updated_by_staff_user_id]
             @item.save!
@@ -85,6 +99,43 @@ module Api
           render_duplicate_slug
         rescue ActiveRecord::CheckViolation => e
           render_database_refusal(e)
+        end
+
+        # Relative stock change: { change: 5 } adds five, { change: -3 } takes three away, applied to
+        # whatever the stock is once the row lock is held (RewardItem.change_stock!). Booked pickups
+        # already left stock_qty, so "never below zero" is also "never below what's promised".
+        #
+        # `request_key` (8–64 letters, digits, - or _) makes a retry of the same change safe: the
+        # screen keeps one key per intent, and a repeat returns the first answer (`replayed`).
+        def restock
+          change = restock_change
+          return render_restock_refusal("invalid_change", "Enter how many to add (like 5) or take away (like -3).") if change.nil?
+
+          key = params[:request_key].presence
+          if key && !(key.is_a?(String) && RewardItem::RESTOCK_REQUEST_KEY_FORMAT.match?(key))
+            return render_restock_refusal("invalid_request_key", "That didn't work. Reload the page and try again.")
+          end
+
+          apply = lambda do
+            RewardItem.change_stock!(@item.id, change, staff_user_id: current_staff_user.id, request_key: key) do |locked, was, now|
+              audit!(RewardItem::RESTOCK_AUDIT_ACTION, locked,
+                     { slug: locked.slug, change: change, stock_before: was, stock_after: now, request_key: key }.compact)
+            end
+          end
+          result = begin
+            apply.call
+          rescue ActiveRecord::RecordNotUnique
+            # The key's entry landed first (the unique index caught it, the stock change rolled
+            # back): ask again, and the lookup answers it as a replay or a reused key.
+            apply.call
+          end
+          render json: { reward_item: serialize(result.item.reload), change: change, stock_before: result.before,
+                         replayed: result.replayed }
+        rescue RewardItem::StockChangeRefused => e
+          render_stock_refusal(e)
+        rescue ActiveRecord::RecordNotFound
+          # Deleted between finding the item and locking it.
+          render json: { error: "not_found", code: "reward_item_not_found", message: "Item not found." }, status: :not_found
         end
 
         # An item anyone has redeemed keeps its row (the redemptions and ledger point at it):
@@ -135,6 +186,40 @@ module Api
           attrs
         end
 
+        # A whole number other than zero, sent as a JSON number or a plain "+5" / "-3" string.
+        def restock_change
+          raw = params[:change]
+          value = raw.is_a?(Integer) ? raw : (raw.is_a?(String) && raw.strip.match?(/\A[+-]?\d{1,6}\z/) ? raw.strip.to_i : nil)
+          return nil if value.nil? || value.zero? || value.abs > MAX_RESTOCK_CHANGE
+
+          value
+        end
+
+        def render_stock_refusal(error)
+          left = error.stock_qty
+          case error.reason
+          when :below_zero
+            render_restock_refusal("stock_below_zero",
+                                   "There #{left == 1 ? "is" : "are"} only #{left} in stock, so you can take away at most #{left}.",
+                                   stock_qty: left)
+          when :too_high
+            render_restock_refusal("stock_too_high", "Stock can be at most #{RewardItem::MAX_STAFF_STOCK}.", stock_qty: left)
+          else
+            render json: {
+              error: "conflict", code: "request_key_reused",
+              message: "That didn't work. Reload the page and try again.", stock_qty: left
+            }, status: :conflict
+          end
+        end
+
+        def render_restock_refusal(code, message, stock_qty: nil)
+          render json: {
+            error: "validation_failed", code: code, message: message,
+            # The stock it found, so the screen can show it (also in details for the admin client).
+            details: { change: [ message ], stock_qty: stock_qty && [ stock_qty.to_s ] }.compact, stock_qty: stock_qty
+          }.compact, status: :unprocessable_content
+        end
+
         def eligible_brands
           Brand.joins(:brand_category)
                .where(active: true, is_tobacco_corporate_only: false)
@@ -142,7 +227,9 @@ module Api
                .order(:name, :id)
         end
 
-        def serialize(item, publishable_media_ids: nil)
+        # `visible_ids`: PublicVisibility.reward_item_ids for the list (looked up per item when nil).
+        def serialize(item, publishable_media_ids: nil, visible_ids: nil)
+          visible_ids ||= PublicVisibility.reward_item_ids([ item.id ])
           RewardShopPayload.item(item, publishable_media_ids: publishable_media_ids).merge(
             id: item.id,
             slug: item.slug,
@@ -153,6 +240,8 @@ module Api
             image_path: item.image_path,
             image_alt: item.image_alt,
             image_framed: item.image_framed,
+            prize_content_attested: item.prize_content_attested,
+            publicly_visible: visible_ids.include?(item.id),
             position: item.position,
             active: item.active,
             is_sample: item.is_sample,

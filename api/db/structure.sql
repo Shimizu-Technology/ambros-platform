@@ -1860,6 +1860,7 @@ CREATE TABLE public.reward_items (
     updated_by_staff_user_id bigint,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    prize_content_attested boolean DEFAULT false NOT NULL,
     CONSTRAINT reward_items_draw_only_for_raffles CHECK (((draw_at IS NULL) OR ((kind)::text = 'raffle'::text))),
     CONSTRAINT reward_items_image_path_format CHECK (((image_path IS NULL) OR (((image_path)::text ~ '^[a-z0-9][a-z0-9/._-]{0,200}$'::text) AND ((image_path)::text !~ '(^|/)[.]{1,2}(/|$)'::text) AND ((image_path)::text !~ '//'::text)))),
     CONSTRAINT reward_items_official_rules_url_https CHECK (((official_rules_url IS NULL) OR ((official_rules_url)::text ~ '^https://[^/?#[:space:]]+([/?#][^[:space:]]*)?$'::text))),
@@ -3763,6 +3764,13 @@ CREATE INDEX index_audit_logs_on_actor_staff_user_id ON public.audit_logs USING 
 --
 
 CREATE INDEX index_audit_logs_on_created_at ON public.audit_logs USING btree (created_at);
+
+
+--
+-- Name: index_audit_logs_on_restock_request_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_audit_logs_on_restock_request_key ON public.audit_logs USING btree (target_id, ((metadata_json ->> 'request_key'::text))) WHERE (((action)::text = 'reward_item.restocked'::text) AND ((target_type)::text = 'RewardItem'::text) AND (metadata_json ? 'request_key'::text));
 
 
 --
@@ -5839,6 +5847,8 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211061000'),
+('20261211060000'),
 ('20261211050000'),
 ('20261211042000'),
 ('20261211041000'),

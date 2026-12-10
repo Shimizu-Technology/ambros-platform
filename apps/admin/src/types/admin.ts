@@ -1491,6 +1491,10 @@ export interface AdminRewardItem {
   active: boolean;
   is_sample: boolean;
   raffle_notice: string | null;
+  /** LC-25: staff confirmed it isn't alcohol, an alcohol voucher, or tobacco or nicotine. */
+  prize_content_attested: boolean;
+  /** Whether Current Guam's shop shows it now (shown, and not a sample in production). */
+  publicly_visible?: boolean;
   updated_at: string;
 }
 
@@ -1517,6 +1521,19 @@ export interface AdminRewardItemInput {
   is_new: boolean;
   on_ladder: boolean;
   active: boolean;
+  /** Extra Shop all categories (merch only). */
+  also_in?: string[];
+  image_framed?: boolean;
+  prize_content_attested?: boolean;
+}
+
+/** POST /admin/reward_items/:id/restock: the item after a relative +N / −N stock change. */
+export interface AdminRewardItemRestockResponse {
+  reward_item: AdminRewardItem;
+  change: number;
+  stock_before: number;
+  /** A retry of a request key that already applied: the first answer, nothing changed again. */
+  replayed?: boolean;
 }
 
 export interface AdminRewardItemsResponse {
@@ -1524,6 +1541,14 @@ export interface AdminRewardItemsResponse {
   eligible_brands: { id: number; name: string; slug: string }[];
   categories: { id: string; label: string }[];
   raffle_notice: string;
+  /** The Overview's "running low" number: items at or under it are highlighted. */
+  low_stock_at?: number;
+  /** The description's limit (one or two sentences). */
+  description_max?: number;
+  /** The LC-25 sentence staff tick. */
+  prize_attestation_text?: string;
+  /** True in production, where an item can't show until staff tick the prize check. */
+  prize_check_required?: boolean;
   /** Stores members can book now (PickupStore.bookable), for the preview's "one of 7 stores". */
   bookable_store_count?: number;
   /** "preview" or "production": production drops a drawing's demo notice once its rules are set. */

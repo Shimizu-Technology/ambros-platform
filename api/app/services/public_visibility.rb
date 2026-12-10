@@ -10,6 +10,8 @@
 #   promotion      Promotion.publicly_visible, running now (Current's PromoLanding opens only those)
 #   announcement   Announcement.currently_live, for every island or an active island
 #                  -> Public::AnnouncementsController#index and Public::BranchesController#show
+#   reward item    RewardItem.publicly_visible (shown; no samples in production)
+#                  -> Public::RewardsCatalogController (Current's Shop all, one category per page)
 #   event          ambros:  CuratedEvent.publicly_visible.for_site_scope("ambros") -> Public::EventsController#show
 #                  current: CuratedEvent.publicly_visible.for_site_scope("current"), starting today or later
 #                           (Guam), the rule Current's Events list applies (apps/current/src/lib/events.ts)
@@ -24,6 +26,10 @@ module PublicVisibility
 
   def job_posting_ids(ids)
     pluck_set(JobPosting.publicly_open.unscope(:order), ids)
+  end
+
+  def reward_item_ids(ids)
+    pluck_set(RewardItem.publicly_visible, ids)
   end
 
   def promotion_ids(ids, now: Time.current)

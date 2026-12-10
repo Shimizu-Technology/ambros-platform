@@ -5,7 +5,11 @@ require "uri"
 #   * no tobacco brand, ever (validation here, plus the enforce_reward_item_brand_not_tobacco
 #     trigger, which also refuses a brand whose category it can't read);
 #   * stock_qty never goes below zero (validation, plus CHECK stock_qty >= 0);
-#   * raffle items carry the demo notice until counsel signs the official rules (AMOE), and
+#   * descriptions are plain text, one or two sentences: no HTML (RichTextFields' rule);
+#   * production won't show an item until staff confirm it isn't alcohol, an alcohol voucher, or
+#     a tobacco or nicotine product (LC-25, checked on staff saves);
+#   * prize drawings (kind "raffle" inside the code) carry the demo notice until counsel signs the
+#     official rules (AMOE), and
 #     PLATFORM_MODE=production refuses raffle entries until the item has both its official rules
 #     URL and its free-entry (SASE/AMOE) instructions. Preview and development keep demo entries.
 class RewardItem < ApplicationRecord
@@ -21,11 +25,16 @@ class RewardItem < ApplicationRecord
     { id: "shirts", label: "Shirts" },
     { id: "outdoor", label: "Outdoor" },
     { id: "holiday", label: "Holiday" },
-    { id: "raffle", label: "Raffles" }
+    { id: "raffle", label: "Prize drawings" }
   ].freeze
   RAFFLE_DEMO_NOTICE = Promotion::RAFFLE_DEMO_NOTICE
   ELIGIBILITY_NOTE = Promotion::ELIGIBILITY_NOTE
   MAX_SIZES = 8
+  # One or two sentences: the member app prints it inline in the item sheet.
+  DESCRIPTION_MAX = 300
+  DESCRIPTION_HTML_MESSAGE = "can only be plain words. Take out anything between < and >.".freeze
+  PRIZE_ATTESTATION_TEXT = "This prize is not an alcoholic beverage, a voucher for alcohol, " \
+                           "or a tobacco or nicotine product.".freeze
   SIZE_FORMAT = /\A[A-Za-z0-9 .\/-]{1,12}\z/
   IMAGE_PATH_FORMAT = %r{\A[a-z0-9][a-z0-9/._-]{0,200}\z}
   RULES_URL_FORMAT = %r{\Ahttps://\S+\z}
@@ -41,12 +50,38 @@ class RewardItem < ApplicationRecord
   belongs_to :updated_by_staff_user, class_name: "StaffUser", optional: true
   has_many :reward_redemptions, dependent: :restrict_with_error
 
+  # A refused restock: :below_zero (more taken away than is left), :too_high (over the ceiling) or
+  # :request_key_reused (a key already used for a different change or by someone else).
+  class StockChangeRefused < StandardError
+    attr_reader :reason, :stock_qty
+
+    def initialize(reason, stock_qty)
+      @reason = reason
+      @stock_qty = stock_qty
+      super("stock change refused: #{reason}")
+    end
+  end
+
+  # Fired once a restock holds the row lock (the race specs use it).
+  RESTOCK_LOCKED_EVENT = "locked.reward_item_restock".freeze
+  # The audit entry a restock writes; it also remembers the restock's request key.
+  RESTOCK_AUDIT_ACTION = "reward_item.restocked".freeze
+  RESTOCK_REQUEST_KEY_FORMAT = /\A[A-Za-z0-9_-]{8,64}\z/
+  # What a restock did. `replayed`: a retry of a request key that already applied (nothing new).
+  StockChange = Data.define(:item, :before, :after, :replayed)
+
+  # Set by the admin screen's create and update (not by redemptions, refunds or restocks), so the
+  # LC-25 confirmation is asked of staff saves only.
+  attr_accessor :staff_edit
+
   before_validation :normalize_fields
 
   validates :slug, presence: true, uniqueness: true, format: { with: SLUG_FORMAT }, length: { maximum: 80 }
   validates :title, presence: true, length: { maximum: 120 }
   validates :short_name, presence: true, length: { maximum: 60 }
-  validates :description, length: { maximum: 1000 }, allow_nil: true
+  # Length and plain text are checked only when the description changes (one rule, one message).
+  validate :validate_description_plain_text
+  validate :prize_attestation, if: :staff_edit
   validates :kind, inclusion: { in: KINDS }
   validates :category, inclusion: { in: CATEGORIES }
   validates :points_cost, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 100_000 }
@@ -87,6 +122,54 @@ class RewardItem < ApplicationRecord
   def raffle?
     kind == "raffle"
   end
+
+  # Moves stock by `change` (+N or −N) relative to whatever it is when the row lock is held: the
+  # same lock RewardRedemptionCreator and RewardRedemptionRefund take, so a restock and a booking
+  # queue behind each other and neither overwrites the other. Booked pickups left stock_qty when
+  # they were booked, so the floor of zero also keeps every promised pickup. No validations run (a
+  # restock changes only the count); CHECK (stock_qty >= 0) backs the floor. Yields the locked
+  # item, the stock before and after inside the transaction (the caller audits there, recording
+  # `request_key` in the entry), and returns a StockChange.
+  #
+  # `request_key` makes a retry safe (a lost answer, a double tap): looked up under the row lock in
+  # the restock audit entries, a key that already applied returns that restock's result
+  # (`replayed`) and changes nothing. The same key for a different change, or from someone else,
+  # is refused. A refused restock writes no entry, so its retry is simply tried again.
+  def self.change_stock!(id, change, staff_user_id: nil, request_key: nil)
+    transaction do
+      item = lock.find(id)
+      ActiveSupport::Notifications.instrument(RESTOCK_LOCKED_EVENT, reward_item_id: item.id)
+      if request_key && (prior = prior_restock(item.id, request_key))
+        meta = prior.metadata_json
+        same = meta["change"] == change && prior.actor_staff_user_id == staff_user_id
+        raise StockChangeRefused.new(:request_key_reused, item.stock_qty) unless same
+
+        next StockChange.new(item: item, before: meta["stock_before"], after: meta["stock_after"], replayed: true)
+      end
+      before = item.stock_qty
+      after = before + change
+      raise StockChangeRefused.new(:below_zero, before) if after.negative?
+      raise StockChangeRefused.new(:too_high, before) if change.positive? && after > MAX_STAFF_STOCK
+
+      item.update_columns(stock_qty: after, updated_by_staff_user_id: staff_user_id || item.updated_by_staff_user_id,
+                          updated_at: Time.current)
+      yield item, before, after if block_given?
+      StockChange.new(item: item, before: before, after: after, replayed: false)
+    end
+  end
+
+  # Written to match index_audit_logs_on_restock_request_key (unique, partial), so it's one index
+  # probe while the row lock is held.
+  def self.prior_restock(item_id, request_key)
+    prior_restock_relation(item_id, request_key).take
+  end
+
+  def self.prior_restock_relation(item_id, request_key)
+    AuditLog.where(action: RESTOCK_AUDIT_ACTION, target_type: "RewardItem", target_id: item_id.to_s)
+            .where(Arel.sql("metadata_json ? 'request_key'"))
+            .where("metadata_json ->> 'request_key' = ?", request_key)
+  end
+  private_class_method :prior_restock, :prior_restock_relation
 
   def merch?
     kind == "merch"
@@ -160,7 +243,7 @@ class RewardItem < ApplicationRecord
     return unless KINDS.include?(kind) && CATEGORIES.include?(category)
     return if (kind == "raffle") == (category == "raffle")
 
-    errors.add(:category, kind == "raffle" ? "must be Raffles for a raffle item" : "can't be Raffles for merch")
+    errors.add(:category, kind == "raffle" ? "must be Prize drawings for a prize drawing" : "can't be Prize drawings for merch")
   end
 
   def validate_also_in
@@ -175,8 +258,25 @@ class RewardItem < ApplicationRecord
     end
     errors.add(:sizes_json, "can list at most #{MAX_SIZES} sizes") if sizes.size > MAX_SIZES
     errors.add(:sizes_json, "has an invalid size") unless sizes.all? { |s| s.is_a?(String) && SIZE_FORMAT.match?(s) }
-    errors.add(:sizes_json, "can't be set on a raffle item") if raffle? && sizes.any?
-    errors.add(:draw_at, "is only for raffle items") if draw_at.present? && !raffle?
+    errors.add(:sizes_json, "can't be set on a prize drawing") if raffle? && sizes.any?
+    errors.add(:draw_at, "is only for prize drawings") if draw_at.present? && !raffle?
+  end
+
+  # Only a changed description is checked, so text saved before these rules never blocks an
+  # unrelated edit (a stock change, say).
+  def validate_description_plain_text
+    return if description.nil? || !will_save_change_to_description?
+
+    errors.add(:description, DESCRIPTION_HTML_MESSAGE) if RichTextFields.raw_html?(description)
+    errors.add(:description, "is too long (#{DESCRIPTION_MAX} characters at most: one or two sentences)") if description.length > DESCRIPTION_MAX
+  end
+
+  def prize_attestation
+    return if prize_content_attested? || !active? || PlatformMode.current != "production"
+
+    errors.add(:prize_content_attested, :required,
+               message: "must be ticked before the item can show in the shop: confirm it isn't alcohol, " \
+                        "an alcohol voucher, or a tobacco or nicotine product")
   end
 
   def brand_is_not_tobacco

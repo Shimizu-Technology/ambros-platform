@@ -61,13 +61,14 @@ module AuditLogVocabulary
     "public_url" => "file link", "focal_point" => "focus point", "credit" => "credit",
     # Promotions and Rewards
     "official_rules_markdown" => "official rules", "sase_amoe_instructions" => "free-entry instructions",
-    "og_image_approved" => "sharing image approval", "is_raffle_demo" => "raffle demo setting",
+    "og_image_approved" => "sharing image approval", "is_raffle_demo" => "prize drawing demo setting",
     "brand_ids" => "brands", "points_cost" => "points cost", "stock_qty" => "stock",
     "per_member_limit" => "limit per member", "draw_at" => "draw date", "official_rules_url" => "official rules link",
     "image_path" => "photo", "image_alt" => "photo description", "short_name" => "short name",
     "village" => "village", "sizes_json" => "sizes", "kind" => "type",
     "on_ladder" => "points ladder", "is_new" => "\"New\" badge", "image_framed" => "photo frame",
     "also_in_categories" => "extra shop categories", "pickup_weekdays" => "pickup days",
+    "prize_content_attested" => "prize check",
     # Careers
     "department" => "department", "employment_type" => "job type", "location_label" => "location",
     "responsibilities" => "responsibilities", "qualifications" => "qualifications",

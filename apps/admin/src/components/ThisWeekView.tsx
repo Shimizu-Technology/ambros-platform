@@ -68,7 +68,11 @@ function writeFilterToUrl(filter: EventCandidateStatus) {
     const url = new URL(window.location.href);
     if (filter === "candidate") url.searchParams.delete("queue");
     else url.searchParams.set("queue", filter);
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
   } catch {
     // Ignore history errors in restricted test environments
   }

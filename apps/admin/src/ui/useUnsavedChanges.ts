@@ -1,10 +1,13 @@
 import { useEffect } from "react";
+import { useShellUnsaved } from "./unsavedRegistry";
 
 /**
- * While `dirty`, the browser asks before the tab closes or reloads. In-app switches (another
- * role, another section) ask with a ConfirmDialog in the screen itself.
+ * While `dirty`, the browser asks before the tab closes or reloads, and the admin shell asks
+ * before a sidebar section or Back/Forward replaces the screen (useShellUnsaved). Switches inside
+ * a screen (another role, another tab) ask with a ConfirmDialog in the screen itself.
  */
 export function useUnsavedChangesWarning(dirty: boolean): void {
+  useShellUnsaved(dirty);
   useEffect(() => {
     if (!dirty) return;
     function onBeforeUnload(event: BeforeUnloadEvent) {

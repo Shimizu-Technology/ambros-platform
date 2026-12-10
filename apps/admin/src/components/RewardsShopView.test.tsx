@@ -45,6 +45,7 @@ const hat: AdminRewardItem = {
   active: true,
   is_sample: true,
   raffle_notice: null,
+  prize_content_attested: true,
   updated_at: "2026-12-10T00:00:00Z",
 };
 
@@ -158,7 +159,9 @@ describe("RewardsShopView", () => {
     renderView(api, false);
     const items = await screen.findByTestId("reward-items-panel");
     expect(await within(items).findByText("Synthetic Hat")).toBeTruthy();
-    expect(within(items).getByText("Out of stock")).toBeTruthy();
+    expect(within(items).getAllByTestId("reward-item-row")[0]!.textContent).toContain(
+      "Out of stock",
+    );
     expect(within(items).getAllByText(NOTICE).length).toBeGreaterThan(0);
     expect(within(items).queryByRole("button", { name: /New item|Edit|Delete/ })).toBeNull();
 
@@ -189,6 +192,8 @@ describe("RewardsShopView", () => {
         expect.objectContaining({ stock_qty: 12 }),
       ),
     );
+    // Saved: the editor closes, so switching tabs doesn't ask about unsaved changes.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save item" })).toBeNull());
 
     fireEvent.click(screen.getByRole("button", { name: "Pickups" }));
     const pickups = await screen.findByTestId("reward-redemptions-panel");
@@ -202,12 +207,12 @@ describe("RewardsShopView", () => {
     renderView(api, true);
     const items = await screen.findByTestId("reward-items-panel");
     await within(items).findByText("Synthetic Canopy");
-    expect(within(items).getByText(/Needs official rules and AMOE/)).toBeTruthy();
+    expect(within(items).getByText(/Needs official rules and free mail-in entry/)).toBeTruthy();
     fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[1]!);
     fireEvent.change(screen.getByLabelText("Official rules link (https)"), {
       target: { value: "https://example.test/rules" },
     });
-    fireEvent.change(screen.getByLabelText("Free entry (SASE/AMOE) instructions"), {
+    fireEvent.change(screen.getByLabelText("Free mail-in entry instructions"), {
       target: { value: "Mail a 3 x 5 card with a SASE." },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save item" }));
@@ -236,10 +241,8 @@ describe("RewardsShopView", () => {
     await within(items).findByText("Synthetic Canopy");
     fireEvent.click(within(items).getByRole("button", { name: /Edit/ }));
     // 2027-01-03T16:00Z is Jan 4 at 2 AM in Guam: the date shown is Guam's.
-    expect((screen.getByLabelText("Draw date (demo)") as HTMLInputElement).value).toBe(
-      "2027-01-04",
-    );
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed Canopy" } });
+    expect((screen.getByLabelText("Draw date") as HTMLInputElement).value).toBe("2027-01-04");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed Canopy" } });
     fireEvent.click(screen.getByRole("button", { name: "Save item" }));
     await waitFor(() =>
       expect(api.updateRewardItem).toHaveBeenCalledWith(
@@ -258,7 +261,7 @@ describe("RewardsShopView", () => {
     const items = await screen.findByTestId("reward-items-panel");
     await within(items).findByText("Synthetic Canopy");
     fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[1]!);
-    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "merch" } });
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "merch" } });
     expect((screen.getByLabelText("Category") as HTMLSelectElement).value).toBe("hats");
     fireEvent.click(screen.getByRole("button", { name: "Save item" }));
     await waitFor(() =>
@@ -419,7 +422,7 @@ describe("RewardsShopView", () => {
     await within(items).findByText("Synthetic Hat");
     fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[0]!);
     fireEvent.click(screen.getByRole("button", { name: "Save item" }));
-    await waitFor(() => expect(screen.getByLabelText("Title").matches(":disabled")).toBe(true));
+    await waitFor(() => expect(screen.getByLabelText("Name").matches(":disabled")).toBe(true));
     finish({ reward_item: hat });
   });
 
@@ -460,7 +463,7 @@ describe("RewardsShopView", () => {
     await within(items).findByText("Synthetic Hat");
     fireEvent.click(within(items).getByRole("button", { name: "Delete Synthetic Hat" }));
     expect(api.deleteRewardItem).not.toHaveBeenCalled();
-    fireEvent.click(within(items).getByRole("button", { name: /Delete for good/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Delete for good/ }));
     await waitFor(() => expect(api.deleteRewardItem).toHaveBeenCalledWith(1));
   });
 
@@ -654,7 +657,7 @@ describe("How members will see it (slice R1a)", () => {
     // One store members can book (bookable_store_count in the list).
     await waitFor(() => expect(sheet.textContent).toContain("Pick it up at one of 1 stores"));
 
-    fireEvent.change(screen.getByLabelText("Title"), {
+    fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Synthetic Trucker Cap" },
     });
     fireEvent.change(screen.getByLabelText(/^Points/), { target: { value: "95" } });
@@ -685,8 +688,8 @@ describe("How members will see it (slice R1a)", () => {
   it("shows a prize drawing per entry with its demo notice, and the chosen photo", async () => {
     const api = makeApi(true);
     const preview = await editHat(api);
-    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "raffle" } });
-    fireEvent.change(screen.getByLabelText(/Draw date/), { target: { value: "2026-12-19" } });
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "raffle" } });
+    fireEvent.change(screen.getByLabelText("Draw date"), { target: { value: "2026-12-19" } });
     const sheet = within(preview).getByTestId("reward-item-preview-sheet");
     expect(within(preview).getByTestId("reward-item-preview-tile").textContent).toContain(
       "80 pts an entry",
@@ -764,7 +767,7 @@ describe("How members will see it (slice R1a)", () => {
       target: { value: "https://example.test/rules" },
     });
     expect(sheet.textContent).toContain(NOTICE);
-    fireEvent.change(screen.getByLabelText("Free entry (SASE/AMOE) instructions"), {
+    fireEvent.change(screen.getByLabelText("Free mail-in entry instructions"), {
       target: { value: "Mail a card." },
     });
     expect(sheet.textContent).not.toContain(NOTICE);

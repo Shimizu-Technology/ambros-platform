@@ -66,6 +66,7 @@ import type {
   AdminPickupStoresResponse,
   AdminRewardItem,
   AdminRewardItemInput,
+  AdminRewardItemRestockResponse,
   AdminRewardItemsResponse,
   AdminRewardRedemption,
   AdminRewardRedemptionsResponse,
@@ -440,6 +441,12 @@ export interface AdminApiClient {
     payload: Partial<AdminRewardItemInput>,
   ) => Promise<{ reward_item: AdminRewardItem }>;
   deleteRewardItem: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  /** Adds (change > 0) or takes away (change < 0) stock, relative to the stock when it lands. */
+  restockRewardItem: (
+    id: number,
+    change: number,
+    requestKey?: string,
+  ) => Promise<AdminRewardItemRestockResponse>;
   listPickupStores: () => Promise<AdminPickupStoresResponse>;
   createPickupStore: (
     payload: AdminPickupStoreInput,
@@ -1097,6 +1104,11 @@ export function createAdminApiClient(
     deleteRewardItem: (id) =>
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/reward_items/${id}`, {
         method: "DELETE",
+      }),
+    restockRewardItem: (id, change, requestKey) =>
+      request<AdminRewardItemRestockResponse>(`/api/v1/admin/reward_items/${id}/restock`, {
+        method: "POST",
+        body: JSON.stringify(requestKey ? { change, request_key: requestKey } : { change }),
       }),
     listPickupStores: () => request<AdminPickupStoresResponse>("/api/v1/admin/pickup_stores"),
     createPickupStore: (payload) =>

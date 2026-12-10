@@ -27,9 +27,9 @@ for (const width of [390, 1280]) {
       await expect(tile).toContainText("120 pts");
       await expect(tile).toContainText("New");
 
-      await page.getByLabel("Title").fill("Synthetic sunset trucker cap");
+      await page.getByLabel("Name", { exact: true }).fill("Synthetic sunset trucker cap");
       await page.getByLabel(/^Points/).fill("95");
-      await page.getByLabel("In stock").fill("4");
+      await page.getByLabel(/^In stock/).fill("4");
       await expect(tile).toContainText("Synthetic sunset trucker cap");
       await expect(tile).toContainText("95 pts");
       await expect(sheet.locator("h2")).toHaveText("Synthetic sunset trucker cap");
@@ -65,14 +65,14 @@ for (const width of [390, 1280]) {
 
     test("a prize drawing shows per entry with its demo notice", async ({ page }) => {
       const preview = await openEditor(page, width);
-      await page.getByLabel("Kind").selectOption("raffle");
-      await page.getByLabel(/Draw date/).fill("2026-12-19");
+      await page.getByLabel("Type", { exact: true }).selectOption("raffle");
+      await page.getByLabel("Draw date").fill("2026-12-19");
       await expect(preview.getByTestId("reward-item-preview-tile")).toContainText(
         "120 pts an entry",
       );
       const sheet = preview.getByTestId("reward-item-preview-sheet");
       await expect(sheet).toContainText("Prize drawing · drawn Sat, Dec 19");
-      await expect(sheet).toContainText("Synthetic raffle notice");
+      await expect(sheet).toContainText("Synthetic demo notice");
       await expect(sheet.locator(".p-text")).not.toContainText(/raffle/i);
     });
   });
