@@ -49,11 +49,19 @@ Rails.application.routes.draw do
         get :me, to: "me#show"
         resource :site_settings, only: %i[show update]
         resource :homepage, only: %i[show update], controller: "homepage"
-        resources :history_milestones, only: %i[index create update destroy]
-        resources :leadership_profiles, only: %i[index create update destroy]
-        resources :contact_desks, only: %i[index create update destroy]
+        resources :history_milestones, only: %i[index create update destroy] do
+          patch :reorder, on: :collection
+        end
+        resources :leadership_profiles, only: %i[index create update destroy] do
+          patch :reorder, on: :collection
+        end
+        resources :contact_desks, only: %i[index create update destroy] do
+          patch :reorder, on: :collection
+        end
         resources :media_assets, only: %i[index create update]
-        resources :community_initiatives, only: %i[index create update destroy]
+        resources :community_initiatives, only: %i[index create update destroy] do
+          patch :reorder, on: :collection
+        end
         resources :curated_events, only: %i[index create update destroy]
         # Current Guam curation queue (current.events): polled HåfaPass candidates and click counts.
         resources :event_candidates, only: %i[index] do

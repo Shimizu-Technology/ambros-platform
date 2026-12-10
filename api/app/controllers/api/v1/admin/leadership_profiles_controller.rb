@@ -2,8 +2,11 @@ module Api
   module V1
     module Admin
       # "Leadership today" (spec §2 item 4a, §3 `leadership_profiles`): `ambros.leadership`.
-      # Photos must pass MediaAsset#open_page_safe? (422 otherwise).
+      # Photos must pass MediaAsset#open_page_safe? (422 otherwise). Order is set only through
+      # `reorder` (one request per move); new leaders go to the end.
       class LeadershipProfilesController < BaseController
+        include ListReordering
+
         before_action :require_leadership_access!
         before_action :set_profile, only: %i[update destroy]
 
@@ -15,7 +18,10 @@ module Api
         def create
           profile = nil
           ActiveRecord::Base.transaction do
-            profile = LeadershipProfile.create!(profile_params)
+            profile = LeadershipProfile.new(profile_params)
+            profile.position = ListReorder.next_position(list: :leadership_profiles, relation: LeadershipProfile.all,
+                                                         column: :position)
+            profile.save!
             record_audit!("leadership_profile.created", profile)
           end
 
@@ -51,6 +57,17 @@ module Api
           render json: { deleted: true, id: deleted_id }
         end
 
+        # PATCH /admin/leadership_profiles/reorder { ids: [...], expected_ids: [...] }
+        def reorder
+          result = perform_reorder(list: :leadership_profiles, relation: LeadershipProfile.all, column: :position) do |changed|
+            record_reorder_audit!(action: "leadership_profile.reordered", target_type: "LeadershipProfile",
+                                  target_id: "list", result: changed)
+          end
+          return unless result
+
+          index
+        end
+
         private
 
         def require_leadership_access!
@@ -76,7 +93,7 @@ module Api
 
         def profile_params
           source = params[:leadership_profile].is_a?(ActionController::Parameters) ? params[:leadership_profile] : params
-          source.permit(:slug, :name, :title, :generation_label, :photo_media_id, :position, :active)
+          source.permit(:slug, :name, :title, :generation_label, :photo_media_id, :active)
         end
 
         # Names stay out of the audit log (non-PII metadata only).

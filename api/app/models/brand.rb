@@ -53,7 +53,9 @@ class Brand < ApplicationRecord
   validate :validate_media_assets_compliance
   validate :refuse_sample_in_production
 
-  scope :ordered, -> { order(:sort_order, :name, :id) }
+  # Featured brands first, then A to Z by name (spec decision 2026-12-10: no hand ordering, so
+  # `sort_order` is no longer read or set by staff).
+  scope :ordered, -> { order(featured: :desc).order(arel_table[:name].lower.asc, arel_table[:id].asc) }
 
   scope :publicly_visible, lambda { |mode: PlatformMode.current|
     rel = joins(:brand_category).where(active: true, brand_categories: { active: true })

@@ -1,0 +1,151 @@
+require "rails_helper"
+
+# Admin UX slice 1d race spec: two browser tabs reorder the same list at once. Both loaded the
+# same order; whichever request runs second must get 409 `list_changed` (and change nothing)
+# instead of silently overwriting the first. Real requests on separate threads and connections,
+# committed data. The spec holds the list's advisory lock first, queues both racers behind it in a
+# known order (it waits until PostgreSQL shows each one blocked), then releases.
+RSpec.describe "List reorder races" do
+  self.use_transactional_tests = false
+
+  before do
+    configure_test_clerk_jwks!
+    # audit_logs is append-only, so this file doesn't leave committed audit rows behind.
+    allow(AuditLog).to receive(:record!)
+    @staff = []
+    @profiles = []
+    @desks = []
+    @branches = []
+  end
+
+  after do
+    ContactDesk.where(id: @desks.map(&:id)).delete_all
+    Branch.where(id: @branches.map(&:id)).delete_all
+    LeadershipProfile.where(id: @profiles.map(&:id)).delete_all
+    StaffRoleAssignment.where(staff_user_id: @staff.map(&:id)).delete_all
+    StaffUser.where(id: @staff.map(&:id)).delete_all
+  end
+
+  def editor!
+    sub = "user_reorder_race_#{SecureRandom.hex(4)}"
+    user = StaffUser.create!(email: "#{sub}@example.test", full_name: "Synthetic Race Editor", clerk_user_id: sub)
+    LegacyStaffRoles.assign_role!(user, "ambros-site-editor")
+    @staff << user
+    user
+  end
+
+  def reorder_request(actor, path, payload)
+    env = Rack::MockRequest.env_for(
+      "http://www.example.com#{path}",
+      method: "PATCH", input: payload.to_json,
+      "CONTENT_TYPE" => "application/json", "HTTP_ACCEPT" => "application/json",
+      "HTTP_AUTHORIZATION" => "Bearer #{build_staff_jwt(sub: actor.clerk_user_id)}", "REMOTE_ADDR" => "203.0.113.51"
+    )
+    status, _headers, rack_body = Rails.application.call(env)
+    text = +""
+    rack_body.each { |chunk| text << chunk }
+    rack_body.close if rack_body.respond_to?(:close)
+    [ status, (JSON.parse(text) rescue {}) ]
+  end
+
+  def lock_key(list, scope_id = 0)
+    (ListReorder::LIST_KEYS.fetch(list) * 1_000_000) + scope_id
+  end
+
+  # Two-key advisory locks show classid = key1, objid = key2 in pg_locks.
+  def lock_waiters(key)
+    ActiveRecord::Base.connection.select_value(<<~SQL).to_i
+      SELECT count(*) FROM pg_locks
+      WHERE locktype = 'advisory' AND NOT granted
+        AND classid = #{ListReorder::LOCK_NAMESPACE} AND objid = #{key} AND objsubid = 2
+    SQL
+  end
+
+  def wait_for_waiters(key, count, timeout = 15)
+    deadline = Time.now + timeout
+    sleep 0.02 until lock_waiters(key) >= count || Time.now > deadline
+    raise "only #{lock_waiters(key)} racer(s) queued on the list lock" if lock_waiters(key) < count
+  end
+
+  def race_in_order(key, *requests)
+    gate = ActiveRecord::Base.connection
+    gate.execute("SELECT pg_advisory_lock(#{ListReorder::LOCK_NAMESPACE}, #{key})")
+    threads = []
+    failure = nil
+    begin
+      requests.each_with_index do |request, index|
+        threads << Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection { [ :ok, request.call ] }
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          [ :error, e ]
+        end
+        wait_for_waiters(key, index + 1)
+      end
+    rescue StandardError => e
+      failure = e
+    ensure
+      gate.execute("SELECT pg_advisory_unlock(#{ListReorder::LOCK_NAMESPACE}, #{key})")
+      threads.each do |thread|
+        next if thread.join(30)
+
+        failure ||= RuntimeError.new("a racer did not finish within 30s (possible deadlock)")
+        thread.kill
+        thread.join
+      end
+    end
+
+    outcomes = threads.map { |thread| thread.value || [ :error, RuntimeError.new("racer was killed") ] }
+    failure ||= outcomes.find { |kind, _| kind == :error }&.last
+    raise failure if failure
+
+    outcomes.map(&:last)
+  end
+
+  it "two tabs reorder Leadership at once: the first wins, the second gets 409 list_changed" do
+    tag = SecureRandom.hex(3)
+    a, b, c = %w[a b c].each_with_index.map do |letter, index|
+      LeadershipProfile.create!(slug: "race-#{letter}-#{tag}", name: "Synthetic #{letter}", title: "Title",
+                                position: 90_000 + (index * 10)).tap { |profile| @profiles << profile }
+    end
+    seen = LeadershipProfile.ordered.pluck(:id)
+    expect(seen.last(3)).to eq([ a.id, b.id, c.id ])
+    tab_one = seen - [ c.id ]
+    tab_one.unshift(c.id)
+    tab_two = seen - [ b.id ]
+    tab_two.push(b.id)
+
+    (first_status, _), (second_status, second_body) = race_in_order(
+      lock_key(:leadership_profiles),
+      -> { reorder_request(editor!, "/api/v1/admin/leadership_profiles/reorder", ids: tab_one, expected_ids: seen) },
+      -> { reorder_request(editor!, "/api/v1/admin/leadership_profiles/reorder", ids: tab_two, expected_ids: seen) }
+    )
+
+    expect(first_status).to eq(200)
+    expect(second_status).to eq(409)
+    expect(second_body["code"]).to eq("list_changed")
+    expect(LeadershipProfile.ordered.pluck(:id)).to eq(tab_one)
+  end
+
+  it "two tabs reorder the same island's desks at once: the second gets 409 list_changed" do
+    tag = SecureRandom.hex(3)
+    guam = Branch.create!(slug: "race-guam-#{tag}", name: "Race Guam", territory_code: "GU", timezone: "Pacific/Guam",
+                          sort_order: 90, active: true).tap { |branch| @branches << branch }
+    desks = %w[one two three].each_with_index.map do |name, index|
+      ContactDesk.create!(slug: "race-#{name}-#{tag}", name: "Race #{name}", branch: guam,
+                          email: "race-#{name}@example.test", position: (index + 1) * 10).tap { |desk| @desks << desk }
+    end
+    seen = desks.map(&:id)
+    path = "/api/v1/admin/contact_desks/reorder"
+
+    (first_status, _), (second_status, second_body) = race_in_order(
+      lock_key(:contact_desks, guam.id),
+      -> { reorder_request(editor!, path, branch_id: guam.id, ids: seen.reverse, expected_ids: seen) },
+      -> { reorder_request(editor!, path, branch_id: guam.id, ids: seen.rotate, expected_ids: seen) }
+    )
+
+    expect(first_status).to eq(200)
+    expect(second_status).to eq(409)
+    expect(second_body["code"]).to eq("list_changed")
+    expect(ContactDesk.where(branch: guam).order(:position, :id).pluck(:id)).to eq(seen.reverse)
+  end
+end
