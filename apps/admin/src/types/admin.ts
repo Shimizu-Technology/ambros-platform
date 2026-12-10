@@ -242,6 +242,8 @@ export interface RoleAssignmentInput {
 export interface AdminLegalSettings {
   id: number;
   age_gate_copy_version: number;
+  /** When an Owner last asked visitors to confirm their age again (null: never). */
+  age_gate_last_asked_at?: string | null;
   responsible_drinking_notice: string;
   terms_markdown: string;
   privacy_markdown: string;

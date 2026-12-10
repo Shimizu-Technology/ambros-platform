@@ -41,7 +41,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { id: "staff", label: "Staff", icon: Users },
   { id: "roles", label: "Roles", icon: KeyRound },
   { id: "homepage", label: "Homepage", icon: Home },
-  { id: "site_settings", label: "Site Settings", icon: Settings },
+  { id: "site_settings", label: "Legal pages", icon: Settings },
   { id: "audit_logs", label: "Audit Logs", icon: ScrollText },
   { id: "branches", label: "Branches", icon: Building2 },
   { id: "announcements", label: "Announcements", icon: Bell },

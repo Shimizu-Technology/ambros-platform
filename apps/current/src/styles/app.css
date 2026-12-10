@@ -2779,12 +2779,44 @@ button.promo > svg {
 .p-sec h3 {
   margin: 0 0 6px;
 }
-.rules p {
+.rules p,
+.rules li {
   margin: 0 0 10px;
   font-size: 15px;
   line-height: 1.5;
   color: var(--ink-2);
   overflow-wrap: anywhere;
+}
+/* Official rules come from the admin's formatting editor (packages/rich-text). */
+.rules h4,
+.rules h5 {
+  margin: 16px 0 6px;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.rules h5 {
+  font-size: 15px;
+}
+.rules ul,
+.rules ol {
+  margin: 0 0 10px;
+  padding-left: 1.3em;
+}
+.rules ul {
+  list-style: disc;
+}
+.rules ol {
+  list-style: decimal;
+}
+.rules li {
+  margin-bottom: 4px;
+}
+.rules a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .share-url {
   width: 100%;

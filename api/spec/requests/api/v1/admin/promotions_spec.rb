@@ -197,6 +197,23 @@ RSpec.describe "Current Guam promotions", type: :request do
       create_promo(marketer, official_rules_markdown: "", sase_amoe_instructions: " ")
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["details"].keys).to include("official_rules_markdown", "sase_amoe_instructions")
+      expect(response.parsed_body["message"]).to include("Official rules can't be blank")
+    end
+
+    it "refuses raw HTML in the rules and free entry text with a plain sentence (admin UX 1b)" do
+      create_promo(marketer, official_rules_markdown: "**Rules** <a href=\"javascript:alert(1)\">x</a>")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to eq(
+        "Official rules has formatting pasted as code (text between < and >). Use the formatting buttons instead."
+      )
+
+      create_promo(marketer, sase_amoe_instructions: "Mail a card.<br>")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to start_with("Free mail-in entry has formatting pasted as code")
+      expect(Promotion.count).to eq(0)
+
+      create_promo(marketer, official_rules_markdown: "# Rules\n\n- one\n- [Full rules](https://example.com)")
+      expect(response).to have_http_status(:created)
     end
   end
 

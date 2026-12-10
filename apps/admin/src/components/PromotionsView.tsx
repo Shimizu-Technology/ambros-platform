@@ -4,6 +4,7 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/eventDateTime";
 import { fillComplianceTemplate, naAlcoholConflicts } from "../lib/promotions";
 import { slugify } from "../lib/slug";
+import { RichTextEditor } from "../ui";
 import type {
   AdminPromotion,
   AdminPromotionBrand,
@@ -475,28 +476,20 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                 Fill from the compliance template
               </button>
             </div>
-            <label className="block space-y-1.5 text-sm">
-              <span className="font-semibold text-neutral-800">Official rules</span>
-              <textarea
-                required
-                rows={8}
-                value={form.officialRules}
-                onChange={(e) => update("officialRules", e.target.value)}
-                className={`${INPUT} font-mono text-xs`}
-              />
-            </label>
-            <label className="block space-y-1.5 text-sm">
-              <span className="font-semibold text-neutral-800">
-                Free entry by mail (SASE / AMOE)
-              </span>
-              <textarea
-                required
-                rows={4}
-                value={form.saseAmoe}
-                onChange={(e) => update("saseAmoe", e.target.value)}
-                className={`${INPUT} text-xs`}
-              />
-            </label>
+            <RichTextEditor
+              label="Official rules"
+              value={form.officialRules}
+              onChange={(value) => update("officialRules", value)}
+              preset="full"
+              data-testid="promotion-rules-editor"
+            />
+            <RichTextEditor
+              label="Free mail-in entry (no purchase needed)"
+              value={form.saseAmoe}
+              onChange={(value) => update("saseAmoe", value)}
+              preset="body"
+              data-testid="promotion-free-entry-editor"
+            />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4">
