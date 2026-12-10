@@ -12,7 +12,8 @@ import {
   X,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import { mailtoHref, namesForSlugs, telHref } from "../lib/contentLists";
+import { mailtoHref, telHref } from "@ambros/contact-links";
+import { namesForSlugs } from "../lib/contentLists";
 import { canForBranch } from "../lib/permissions";
 import { applyOrder, Badge, Button, ReorderableList, useReplyOrder } from "../ui";
 import { slugify } from "../lib/slug";
@@ -734,7 +735,7 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
                 }
                 renderItem={(desk) => (
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0 flex-1 space-y-1" data-list-content>
+                    <div className="min-w-0 flex-1 space-y-1 sm:min-w-[260px]" data-list-content>
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-neutral-950 [overflow-wrap:anywhere]">
                           {desk.name}

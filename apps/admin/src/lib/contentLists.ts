@@ -94,10 +94,17 @@ export function resolveZone(timeZone: string | null | undefined): string {
   }
 }
 
-function parts(iso: string, timeZone: string, options: Intl.DateTimeFormatOptions) {
-  return new Intl.DateTimeFormat("en-US", { timeZone: resolveZone(timeZone), ...options }).format(
+/** Formats in a zone already checked by resolveZone. */
+function parts(iso: string, resolvedZone: string, options: Intl.DateTimeFormatOptions) {
+  return new Intl.DateTimeFormat("en-US", { timeZone: resolvedZone, ...options }).format(
     new Date(iso),
   );
+}
+
+/** Words for a zone already checked by resolveZone: "Pacific/Pago_Pago" → "Pago Pago time". */
+function wordsForZone(resolvedZone: string): string {
+  const place = resolvedZone.split("/").pop()?.replace(/_/g, " ") ?? "";
+  return `${place || "Guam"} time`;
 }
 
 /**
@@ -105,8 +112,7 @@ function parts(iso: string, timeZone: string, options: Intl.DateTimeFormatOption
  * Guam, the zone the times then fall back to.
  */
 export function zoneWords(timeZone: string | null | undefined): string {
-  const place = resolveZone(timeZone).split("/").pop()?.replace(/_/g, " ") ?? "";
-  return `${place || "Guam"} time`;
+  return wordsForZone(resolveZone(timeZone));
 }
 
 /**
@@ -119,14 +125,15 @@ export function plainWhen(
   { zone = true }: { zone?: boolean } = {},
 ): string {
   if (!iso || Number.isNaN(Date.parse(iso))) return "Date not set";
-  const when = parts(iso, resolveZone(timeZone), {
+  const tz = resolveZone(timeZone);
+  const when = parts(iso, tz, {
     month: "short",
     day: "numeric",
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
   });
-  return zone ? `${when} ${zoneWords(timeZone)}` : when;
+  return zone ? `${when} ${wordsForZone(tz)}` : when;
 }
 
 /**
@@ -142,7 +149,7 @@ export function eventWhen(event: Pick<AdminCuratedEvent, "starts_at" | "ends_at"
   const day = (iso: string) =>
     parts(iso, tz, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
   const clock = (iso: string) => parts(iso, tz, { hour: "numeric", minute: "2-digit" });
-  const zone = zoneWords(tz);
+  const zone = wordsForZone(tz);
   const date = day(event.starts_at);
   if (!event.ends_at || Number.isNaN(Date.parse(event.ends_at))) {
     return { date, time: `${clock(event.starts_at)} ${zone}`.trim() };
@@ -236,42 +243,4 @@ export function writeListParam(key: string, value: string | null): void {
   if (value) url.searchParams.set(key, value);
   else url.searchParams.delete(key);
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-}
-
-// Contact links: the same rules as the public site's desks (apps/ambros/src/lib/contactDesks.ts),
-// so a number or address the site won't link is never a link here either.
-
-const EMAIL_PATTERN = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[a-z]{2,}$/i;
-const EXTENSION = /^(.*?)\s*(?:ext\.?|x)\s*(\d{1,6})$/i;
-
-/**
- * `+1 (671) 477-1826` → `tel:+16714771826`. Ten digits, or eleven starting with 1, are North
- * American numbers (+1). An international number needs 7 to 15 digits after the +. A trailing
- * "ext. 12" or "x12" becomes `;ext=12`. Anything else (letters, a + in the middle) gets no link.
- */
-export function telHref(raw: string | null | undefined): string | null {
-  let value = (raw ?? "").trim();
-  let ext = "";
-  const extension = EXTENSION.exec(value);
-  if (extension) {
-    value = extension[1]!.trim();
-    ext = `;ext=${extension[2]}`;
-  }
-  if (!value || /[^0-9+()\s.-]/.test(value) || value.lastIndexOf("+") > 0) return null;
-  const digits = value.replace(/\D/g, "");
-  if (value.startsWith("+")) {
-    if (digits.length < 7 || digits.length > 15) return null;
-    return `tel:+${digits}${ext}`;
-  }
-  if (digits.length === 10) return `tel:+1${digits}${ext}`;
-  if (digits.length === 11 && digits.startsWith("1")) return `tel:+${digits}${ext}`;
-  return null;
-}
-
-/** Percent-encodes each side of the last @ so `#` or `?` can't become a fragment or query. */
-export function mailtoHref(raw: string | null | undefined): string | null {
-  const value = (raw ?? "").trim();
-  if (!EMAIL_PATTERN.test(value)) return null;
-  const at = value.lastIndexOf("@");
-  return `mailto:${encodeURIComponent(value.slice(0, at))}@${encodeURIComponent(value.slice(at + 1))}`;
 }

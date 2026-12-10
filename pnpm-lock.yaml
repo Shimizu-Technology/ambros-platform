@@ -44,6 +44,9 @@ importers:
 
   apps/admin:
     dependencies:
+      '@ambros/contact-links':
+        specifier: workspace:*
+        version: link:../../packages/contact-links
       '@ambros/current-cards':
         specifier: workspace:*
         version: link:../../packages/current-cards
@@ -120,6 +123,9 @@ importers:
 
   apps/ambros:
     dependencies:
+      '@ambros/contact-links':
+        specifier: workspace:*
+        version: link:../../packages/contact-links
       '@ambros/rich-text':
         specifier: workspace:*
         version: link:../../packages/rich-text
@@ -224,6 +230,8 @@ importers:
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
+
+  packages/contact-links: {}
 
   packages/current-cards:
     dependencies:

@@ -597,12 +597,12 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                   className="flex flex-col gap-3 px-4 sm:flex-row sm:items-start sm:justify-between py-4 sm:px-5"
                   data-testid="promotion-row"
                 >
-                  <div className="flex min-w-0 flex-1 items-start gap-3" data-list-content>
+                  <div className="flex min-w-0 flex-1 items-start gap-3 sm:min-w-[300px]">
                     <ListThumb
                       src={thumbSrc(promotion.hero_media)}
                       data-testid={`promotion-thumb-${promotion.id}`}
                     />
-                    <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="min-w-0 flex-1 space-y-0.5" data-list-content>
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-[15px] font-semibold text-neutral-950 [overflow-wrap:anywhere]">
                           {promotion.title}

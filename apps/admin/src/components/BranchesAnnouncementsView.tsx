@@ -1079,7 +1079,10 @@ function BranchesAnnouncementsViewBody({
                     className="flex flex-col justify-between gap-3 rounded-lg border border-neutral-200 p-4 sm:flex-row sm:items-start"
                   >
                     {/* The text takes the room that's left, so a long notice never squeezes the buttons. */}
-                    <div className="min-w-0 space-y-1.5 sm:flex-1" data-list-content>
+                    <div
+                      className="min-w-0 space-y-1.5 sm:min-w-[260px] sm:flex-1"
+                      data-list-content
+                    >
                       <div className="flex flex-wrap items-center gap-2">
                         <span
                           className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${statusBadgeClasses(

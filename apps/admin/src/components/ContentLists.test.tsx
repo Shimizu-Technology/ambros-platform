@@ -295,21 +295,83 @@ describe("Events and community programs lists", () => {
     );
     const row = await screen.findByTestId("event-row-1");
     fireEvent.click(within(row).getByRole("button", { name: /Edit Synthetic event 1/ }));
+    const form = screen.getByTestId("event-edit-form-1");
+    const title = within(form).getByLabelText(/Event Title/) as HTMLInputElement;
+    fireEvent.change(title, { target: { value: "Synthetic event 1, renamed" } });
 
-    // Hide it while its editor is open: the list follows it to Hidden, so the editor stays.
+    // Hide it while its editor is open: the list follows it to Hidden in the same update, so the
+    // same editor stays mounted with what was typed, and its Active box shows the new value.
     fireEvent.click(within(row).getByRole("button", { name: "Hide" }));
     const hiddenTab = screen.getByRole("tab", { name: /Hidden/ });
     await waitFor(() => expect(hiddenTab.getAttribute("aria-selected")).toBe("true"));
     expect(hiddenTab.textContent).toContain("(2)");
-    expect(screen.getByTestId("event-edit-form-1")).toBeTruthy();
+    expect(screen.getByTestId("event-edit-form-1")).toBe(form);
+    expect(title.isConnected).toBe(true);
+    expect(title.value).toBe("Synthetic event 1, renamed");
+    expect(
+      (within(form).getByRole("checkbox", { name: /Visible on public site/ }) as HTMLInputElement)
+        .checked,
+    ).toBe(false);
     expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(2);
     expect(screen.getByRole("tab", { name: /Upcoming/ }).textContent).toContain("(0)");
+    expect(window.location.search).toContain("event_list=hidden");
 
-    // Picking another tab closes the editor; that tab shows exactly its own count.
+    // The typed title is an unsaved change: switching tabs asks first, and Keep editing stays.
     fireEvent.click(screen.getByRole("tab", { name: /Upcoming/ }));
-    expect(screen.queryAllByTestId(/^event-row-/)).toHaveLength(0);
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("Leave without saving?");
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(hiddenTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("event-edit-form-1")).toBe(form);
+
+    // Leaving without saving closes the editor; that tab shows exactly its own count.
+    fireEvent.click(screen.getByRole("tab", { name: /Upcoming/ }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Leave without saving",
+      }),
+    );
+    await waitFor(() => expect(screen.queryAllByTestId(/^event-row-/)).toHaveLength(0));
     expect(screen.getByTestId("events-tab-empty")).toBeTruthy();
+    expect(screen.queryByTestId("event-edit-form-1")).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: /Past/ }));
+    expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(2);
+  });
+
+  it("does nothing when the tab already shown is clicked, even with an editor open", async () => {
+    window.history.replaceState(null, "", "/?tab=events");
+    render(
+      <CommunityEventsView
+        api={{ ...api(), getPhotoPicker: fakeGetPhotoPicker([]) } as unknown as AdminApiClient}
+      />,
+    );
+    const row = await screen.findByTestId("event-row-1");
+    fireEvent.click(within(row).getByRole("button", { name: /Edit Synthetic event 1/ }));
+    const form = screen.getByTestId("event-edit-form-1");
+    fireEvent.change(within(form).getByLabelText(/Event Title/), {
+      target: { value: "Typed but not saved" },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: /Upcoming/ }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByTestId("event-edit-form-1")).toBe(form);
+    expect((within(form).getByLabelText(/Event Title/) as HTMLInputElement).value).toBe(
+      "Typed but not saved",
+    );
+  });
+
+  it("switches tabs straight away when the open editor has no unsaved changes", async () => {
+    window.history.replaceState(null, "", "/?tab=events");
+    render(
+      <CommunityEventsView
+        api={{ ...api(), getPhotoPicker: fakeGetPhotoPicker([]) } as unknown as AdminApiClient}
+      />,
+    );
+    const row = await screen.findByTestId("event-row-1");
+    fireEvent.click(within(row).getByRole("button", { name: /Edit Synthetic event 1/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Past/ }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByTestId("event-edit-form-1")).toBeNull();
     expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(2);
   });
 });

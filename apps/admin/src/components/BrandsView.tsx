@@ -972,8 +972,8 @@ export function BrandsView({ api }: BrandsViewProps) {
                 className="rounded-xl border bg-white p-4 sm:p-5"
                 style={{ borderColor: "var(--ambros-hairline)" }}
               >
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                  <div className="flex min-w-0 flex-1 items-start gap-3" data-list-content>
+                <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+                  <div className="flex min-w-0 flex-1 items-start gap-3 xl:min-w-[320px]">
                     <ListThumb
                       src={thumbSrc(brand.logo_media)}
                       fit="contain"
@@ -981,7 +981,7 @@ export function BrandsView({ api }: BrandsViewProps) {
                       emptyLabel={null}
                       data-testid={`brand-thumb-${brand.id}`}
                     />
-                    <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="min-w-0 flex-1 space-y-1.5" data-list-content>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-base font-bold text-neutral-950 [overflow-wrap:anywhere]">
                           {brand.name}

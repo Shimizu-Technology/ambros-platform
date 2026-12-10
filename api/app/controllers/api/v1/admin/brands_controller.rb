@@ -204,7 +204,7 @@ module Api
         def foreign_key_table(error)
           result = error.cause.respond_to?(:result) ? error.cause.result : nil
           table = result&.error_field(PG::PG_DIAG_TABLE_NAME) if defined?(PG::PG_DIAG_TABLE_NAME)
-          table.presence || error.message[/on table "([^"]+)"/, 1]
+          table.presence || error.message[/violates foreign key constraint "[^"]+" on table "([^"]+)"/, 1]
         end
 
         def render_brand_in_use

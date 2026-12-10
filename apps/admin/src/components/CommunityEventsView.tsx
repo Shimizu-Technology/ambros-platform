@@ -5,9 +5,11 @@ import {
   applyOrder,
   Badge,
   Button,
+  ConfirmDialog,
   ListThumb,
   ReorderableList,
   TabRow,
+  useUnsavedChangesWarning,
   useReplyOrder,
 } from "../ui";
 import {
@@ -197,14 +199,25 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [creatingEvent, setCreatingEvent] = useState(false);
   const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [eventForm, setEventForm] = useState<EventFormState>(emptyEventForm);
+  // The saved values the open editor started from: unsaved changes are the difference.
+  const [eventBaseline, setEventBaseline] = useState<EventFormState | null>(null);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<number | null>(null);
+  const [pendingEventTab, setPendingEventTab] = useState<EventListTab | null>(null);
+
+  const eventDirty =
+    editingEventId !== null &&
+    eventBaseline !== null &&
+    JSON.stringify(eventForm) !== JSON.stringify(eventBaseline);
+  useUnsavedChangesWarning(eventDirty);
 
   // Upcoming, Past and Hidden (slice W1). Until someone picks a tab, the first one with events
   // opens. A tab shows exactly the events its count says.
   const [chosenEventTab, setChosenEventTab] = useState<EventListTab | null>(() =>
     readListParam("event_list", ["upcoming", "past", "hidden"] as const),
   );
-  const now = Date.now();
+  // "Now" for sorting events into tabs. It moves only when the list loads or an event is saved,
+  // so typing in the editor never shifts a row to another tab.
+  const [now, setNow] = useState(() => Date.now());
   const eventTabs = tabsWithCounts(events, (event) => eventTab(event, now), EVENT_TABS);
   const shownEventTab = openTab(eventTabs, chosenEventTab);
   const inShownTab = events.filter((event) => eventTab(event, now) === shownEventTab);
@@ -218,23 +231,27 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     }),
   );
 
-  // An event whose change (Hide, Activate) moves it to another tab while its editor is open:
-  // follow it there, so the editor and its unsaved changes stay in view.
-  const editingEvent = events.find((event) => event.id === editingEventId);
-  const editingEventTab = editingEvent ? eventTab(editingEvent, now) : null;
-  useEffect(() => {
-    if (editingEventTab && editingEventTab !== shownEventTab) {
-      setChosenEventTab(editingEventTab);
-      writeListParam("event_list", editingEventTab);
-    }
-  }, [editingEventTab, shownEventTab]);
-
-  function selectEventTab(next: EventListTab) {
+  function showEventTab(next: EventListTab) {
     setChosenEventTab(next);
     writeListParam("event_list", next);
+  }
+
+  function switchEventTab(next: EventListTab) {
+    showEventTab(next);
     setConfirmDeleteEventId(null);
     // Picking another tab closes an open editor, so no row shows outside its own tab.
     setEditingEventId(null);
+    setEventBaseline(null);
+  }
+
+  function selectEventTab(next: EventListTab) {
+    if (next === shownEventTab) return;
+    // Unsaved changes in the open editor: ask before the switch closes it.
+    if (eventDirty) {
+      setPendingEventTab(next);
+      return;
+    }
+    switchEventTab(next);
   }
 
   // After a list_changed answer: reload only the initiatives, without the loading state, so the
@@ -268,6 +285,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       const [ciRes, evRes] = result.value;
       setInitiatives(ciRes?.community_initiatives ?? []);
       setEvents(evRes?.curated_events ?? []);
+      setNow(Date.now());
       setBranches(evRes?.branches ?? []);
     } else {
       setStatusMessage({
@@ -426,6 +444,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     setCreatingEvent(false);
     setEditingEventId(null);
     setEventForm(emptyEventForm);
+    setEventBaseline(null);
   }
 
   function openCreateEvent() {
@@ -440,7 +459,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     setCreatingEvent(false);
     setConfirmDeleteEventId(null);
     const tz = item.timezone || "Pacific/Guam";
-    setEventForm({
+    const opened: EventFormState = {
       id: item.id,
       slug: item.slug,
       title: item.title,
@@ -458,7 +477,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       branch_id: item.branch_id ? String(item.branch_id) : "",
       media_id: item.media_id ?? null,
       active: item.active,
-    });
+    };
+    setEventForm(opened);
+    setEventBaseline(opened);
     setEditingEventId(item.id);
     setStatusMessage(null);
   }
@@ -501,6 +522,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
         setEvents((prev) => [...prev, res.curated_event]);
         setStatusMessage({ kind: "success", text: "Curated event created." });
       }
+      setNow(Date.now());
       closeEventForm();
     } catch (err) {
       setStatusMessage({
@@ -516,9 +538,18 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     setStatusMessage(null);
     try {
       const res = await api.updateCuratedEvent(item.id, { [field]: !item[field] });
-      setEvents((prev) =>
-        prev.map((row) => (row.id === res.curated_event.id ? res.curated_event : row)),
-      );
+      const saved = res.curated_event;
+      const savedAt = Date.now();
+      setEvents((prev) => prev.map((row) => (row.id === saved.id ? saved : row)));
+      setNow(savedAt);
+      if (editingEventId === saved.id) {
+        // The event being edited: in the same update, follow it to its new tab (so its editor
+        // stays mounted, with focus and the photo picker) and take the new value into the form
+        // and its baseline, so Save doesn't undo the toggle and it isn't an unsaved change.
+        showEventTab(eventTab(saved, savedAt));
+        setEventForm((prev) => ({ ...prev, [field]: saved[field] }));
+        setEventBaseline((prev) => (prev ? { ...prev, [field]: saved[field] } : prev));
+      }
       setStatusMessage({
         kind: "success",
         text:
@@ -1099,13 +1130,13 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                   ) : null
                 }
                 renderItem={(item) => (
-                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                    <div className="flex min-w-0 flex-1 items-start gap-3" data-list-content>
+                  <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+                    <div className="flex min-w-0 flex-1 items-start gap-3 xl:min-w-[320px]">
                       <ListThumb
                         src={thumbSrc(item.media)}
                         data-testid={`initiative-thumb-${item.id}`}
                       />
-                      <div className="min-w-0 flex-1 space-y-1">
+                      <div className="min-w-0 flex-1 space-y-1" data-list-content>
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-bold text-neutral-950 [overflow-wrap:anywhere]">
                             {item.title}
@@ -1237,15 +1268,15 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               {shownEvents.map((item) => (
                 <div key={item.id} data-testid={`event-row-${item.id}`} className="space-y-3">
                   <div
-                    className="flex flex-col gap-3 rounded-xl lg:flex-row lg:items-start lg:justify-between border bg-white p-4 sm:p-5"
+                    className="flex flex-col gap-3 rounded-xl xl:flex-row xl:items-start xl:justify-between border bg-white p-4 sm:p-5"
                     style={{ borderColor: "var(--ambros-hairline)" }}
                   >
-                    <div className="flex min-w-0 flex-1 items-start gap-3" data-list-content>
+                    <div className="flex min-w-0 flex-1 items-start gap-3 xl:min-w-[320px]">
                       <ListThumb
                         src={thumbSrc(item.media)}
                         data-testid={`event-thumb-${item.id}`}
                       />
-                      <div className="min-w-0 flex-1 space-y-1">
+                      <div className="min-w-0 flex-1 space-y-1" data-list-content>
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-bold text-neutral-950 [overflow-wrap:anywhere]">
                             {item.title}
@@ -1337,6 +1368,20 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           )}
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={pendingEventTab !== null}
+        title="Leave without saving?"
+        message="Your changes to this event haven't been saved. If you switch now, they're lost."
+        confirmLabel="Leave without saving"
+        cancelLabel="Keep editing"
+        onCancel={() => setPendingEventTab(null)}
+        onConfirm={() => {
+          const next = pendingEventTab;
+          setPendingEventTab(null);
+          if (next) switchEventTab(next);
+        }}
+      />
     </div>
   );
 }

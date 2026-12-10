@@ -17,18 +17,22 @@ async function sideways(page: Page) {
 }
 
 /**
- * No sideways scroll, and every visible list row's content column (thumbnail plus text, or the
- * text) keeps a readable width instead of being squeezed beside its buttons.
+ * No sideways scroll, and every visible list row's text column (beside the thumbnail, where there
+ * is one) keeps a readable width instead of being squeezed beside its buttons. Polled, so a
+ * layout still settling (fonts, the sidebar) doesn't decide it.
  */
 async function expectRoomy(page: Page) {
-  expect(await sideways(page)).toBe(0);
-  const widths = await page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>("[data-list-content]"))
-      .filter((el) => el.offsetParent !== null)
-      .map((el) => Math.round(el.getBoundingClientRect().width)),
-  );
-  expect(widths.length).toBeGreaterThan(0);
-  for (const width of widths) expect(width).toBeGreaterThanOrEqual(200);
+  await expect.poll(() => sideways(page)).toBe(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const widths = Array.from(document.querySelectorAll<HTMLElement>("[data-list-content]"))
+          .filter((el) => el.offsetParent !== null)
+          .map((el) => Math.round(el.getBoundingClientRect().width));
+        return widths.length === 0 ? -1 : Math.min(...widths);
+      }),
+    )
+    .toBeGreaterThanOrEqual(200);
 }
 
 /** The thumbnail's picture has loaded and is drawn at the list size. */
@@ -61,7 +65,7 @@ async function expectTargets(scope: Locator) {
   expect(short).toEqual([]);
 }
 
-for (const width of [390, 1280]) {
+for (const width of [390, 640, 1024, 1280]) {
   test.describe(`content lists at ${width}px`, () => {
     test("Brands: logo thumbnails, island names and the Missing logo filter", async ({ page }) => {
       await open(page, width, "brands");
@@ -73,11 +77,14 @@ for (const width of [390, 1280]) {
       await expectPlaceholder(noLogo.getByTestId("brand-thumb-1"));
       await expect(noLogo).toContainText("Islands: Guam Branch, Saipan Branch");
       await expect(noLogo).not.toContainText("/synthetic-island");
+      // Both rows, before any filter: each keeps a readable text column.
+      await expectRoomy(page);
 
       const filter = page.getByTestId("brands-missing-logo-filter");
-      await expect(filter).toHaveText(/Missing logo \(1\)/);
+      await expect(filter).toHaveText("Missing logo (1)");
       await filter.click();
       await expect(filter).toHaveAttribute("aria-pressed", "true");
+      await expect(filter).toHaveText("Missing logo (1)");
       await expect(withLogo).toHaveCount(0);
       await expect(noLogo).toBeVisible();
       await expect(page).toHaveURL(/brand_logo=missing/);
