@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { stubCatalog } from "./fixtures/current-catalog";
 import { API_ORIGIN, feedRow, guamTime, stubEventsFeed } from "./fixtures/current-events";
 
 // p2.02: the revived "This Week on Guam" tab on the live events feed, stubbed. Hermetic: the API and
@@ -29,6 +30,8 @@ async function open(page: Page, path: string, rows = FEED) {
   await page.clock.setFixedTime(new Date(NOW));
   await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
   await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+  // The Rewards shop catalog (p2.06) is live in this build too.
+  await stubCatalog(page);
   await stubEventsFeed(page, rows);
   await page.goto(path);
 }
@@ -134,6 +137,8 @@ test.describe("calm empty and degraded states", () => {
     await page.clock.setFixedTime(new Date(NOW));
     await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
     await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+    // The Rewards shop catalog (p2.06) is live in this build too.
+    await stubCatalog(page);
     await page.goto("/events");
     await expect(page.getByTestId("events-degraded")).toContainText("try again");
     await expect(page.getByTestId("screen-error")).toHaveCount(0);

@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { ScanClient } from "../data/claims";
 import type { ClaimResult } from "../data/types";
-import { createFixtureClients, type DataClients } from "../data/clients";
+import {
+  createFixtureClients,
+  type DataClients,
+  type MemberRedemption,
+  type PickupClient,
+} from "../data/clients";
 import { EventMarker } from "../flows/EventSheet";
 import type { CurrentEvent } from "../data/types";
 import { RewardsApiError, tokenStore, type RewardsApi } from "../lib/rewardsApi";
@@ -92,15 +97,43 @@ describe("Notify me and Join copy (TCPA)", () => {
 });
 
 describe("async failures are shown inline", () => {
-  it("a failed raffle entry shows a message and spends no points", async () => {
+  it("a refused raffle entry says no points were used", async () => {
     const clients = createFixtureClients();
-    clients.pickup.enterRaffle = vi.fn(async () => Promise.reject(new Error("down")));
+    clients.pickup.enterRaffle = vi.fn(async () =>
+      Promise.reject(new RewardsApiError("service_unavailable", 503)),
+    );
     renderApp("/rewards", { session: DEMO, clients });
     fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
     const detail = await screen.findByTestId("item-detail");
     fireEvent.click(within(detail).getByRole("button", { name: /Enter/ }));
     expect(await within(detail).findByText(/We couldn’t enter you in the draw/)).toBeTruthy();
     expect(within(screen.getByTestId("site-header")).getByText("85")).toBeTruthy();
+  });
+
+  it("a lost answer never claims the points weren't used, and the retry reuses the intent key", async () => {
+    const clients = createFixtureClients();
+    const enter = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("connection reset"))
+      .mockResolvedValueOnce({ confirmationCode: "CG-RTY234", balance: null });
+    clients.pickup.enterRaffle = enter;
+    renderApp("/rewards", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
+    const detail = await screen.findByTestId("item-detail");
+    fireEvent.click(within(detail).getByRole("button", { name: /Enter/ }));
+    const alert = await within(detail).findByText(/couldn’t confirm that went through/);
+    expect(alert.textContent).not.toContain("weren’t used");
+    fireEvent.click(within(detail).getByRole("button", { name: /Enter/ }));
+    await screen.findByTestId("raffle-done");
+    const [, , first] = enter.mock.calls[0] as [
+      string,
+      number,
+      { requestKey: string; expectedPoints: number },
+    ];
+    const [, , second] = enter.mock.calls[1] as [string, number, { requestKey: string }];
+    expect(first.requestKey).toMatch(/^cg[A-Z0-9]{22}$/);
+    expect(second.requestKey).toBe(first.requestKey);
+    expect(first.expectedPoints).toBe(20);
   });
 
   it("a failed Notify me rolls back to Notify me", async () => {
@@ -564,5 +597,744 @@ describe("EventMarker", () => {
     render(<EventMarker event={event} />);
     expect(screen.getByText("21+")).toBeTruthy();
     expect(screen.queryByText("Drop")).toBeNull();
+  });
+});
+
+describe("Rewards shop (p2.06)", () => {
+  it("books a pickup in four steps (store, day, time, confirm), shows the code, and cancels it", async () => {
+    renderApp("/rewards", { session: DEMO });
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    const detail = await screen.findByTestId("item-detail");
+    fireEvent.click(within(detail).getByRole("button", { name: /Redeem · 80 pts/ }));
+
+    const storeStep = await screen.findByTestId("pickup-store");
+    expect(within(storeStep).getByText("Step 1 of 4")).toBeTruthy();
+    fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
+    fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
+
+    const dayStep = await screen.findByTestId("pickup-day");
+    expect(within(dayStep).getByText("Step 2 of 4")).toBeTruthy();
+    const continueDay = within(dayStep).getByRole("button", {
+      name: "Continue",
+    }) as HTMLButtonElement;
+    expect(continueDay.disabled).toBe(true);
+    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(continueDay);
+
+    const windowStep = await screen.findByTestId("pickup-window");
+    expect(within(windowStep).getByText("Step 3 of 4")).toBeTruthy();
+    fireEvent.click(within(windowStep).getByRole("button", { name: /1 – 3 PM/ }));
+    fireEvent.click(within(windowStep).getByRole("button", { name: "Continue" }));
+
+    const review = await screen.findByTestId("pickup-review");
+    expect(within(review).getByText("Step 4 of 4")).toBeTruthy();
+    fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+
+    const done = await screen.findByTestId("pickup-done");
+    const code = within(done).getByLabelText(/Confirmation code/).textContent ?? "";
+    expect(code).toMatch(/^CG-[A-Z0-9]{6}$/);
+    expect(within(screen.getByTestId("site-header")).getByText("5")).toBeTruthy();
+    fireEvent.click(within(done).getByRole("button", { name: "Done" }));
+
+    const order = await screen.findByTestId(`order-${code}`);
+    fireEvent.click(within(order).getByRole("button", { name: `Cancel pickup ${code}` }));
+    await waitFor(() => expect(screen.queryByTestId(`order-${code}`)).toBeNull());
+    expect(within(screen.getByTestId("site-header")).getByText("85")).toBeTruthy();
+  });
+
+  it("refuses a malformed receipt email before booking", async () => {
+    renderApp("/rewards", { session: DEMO });
+    fireEvent.click(await screen.findByTestId("rung-fokai-towel"));
+    fireEvent.click(
+      within(await screen.findByTestId("item-detail")).getByRole("button", { name: /Redeem/ }),
+    );
+    const storeStep = await screen.findByTestId("pickup-store");
+    fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
+    fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
+    const dayStep = await screen.findByTestId("pickup-day");
+    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
+    const windowStep = await screen.findByTestId("pickup-window");
+    fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));
+    fireEvent.click(within(windowStep).getByRole("button", { name: "Continue" }));
+    const review = await screen.findByTestId("pickup-review");
+    fireEvent.change(within(review).getByTestId("receipt-email"), { target: { value: "nope" } });
+    fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+    expect(await within(review).findByText(/valid email address/)).toBeTruthy();
+    expect(screen.queryByTestId("pickup-done")).toBeNull();
+  });
+
+  it("marks a sold-out item and won't redeem it, even with enough points", async () => {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: base.items.map((i) =>
+        i.id === "bl-trucker" ? { ...i, soldOut: true, stockLeft: 0 } : i,
+      ),
+    });
+    renderApp("/rewards", { session: DEMO, clients });
+    const rung = await screen.findByTestId("rung-bl-trucker");
+    expect(rung.getAttribute("data-sold-out")).toBe("true");
+    expect(rung.getAttribute("data-can-get")).toBe("false");
+    expect(within(rung).getByText("Out of stock")).toBeTruthy();
+    fireEvent.click(rung);
+    const detail = await screen.findByTestId("item-detail");
+    expect((within(detail).getByTestId("item-sold-out") as HTMLButtonElement).disabled).toBe(true);
+    expect(within(detail).queryByRole("button", { name: /Redeem/ })).toBeNull();
+  });
+
+  it("tells a member with zero points how to get started", async () => {
+    const session: Session = {
+      status: "member",
+      kind: "live",
+      account: {
+        public_reference: "CGR-SYNTHETIC1",
+        status: "active",
+        phone_masked: "•••-•••-0000",
+        age_verified: true,
+        sms_marketing_opt_in: false,
+        points_balance: 0,
+      },
+    };
+    renderApp("/rewards", { session });
+    expect(await screen.findByTestId("rewards-zero")).toBeTruthy();
+    fireEvent.click(await screen.findByTestId("rung-fokai-towel"));
+    const detail = await screen.findByTestId("item-detail");
+    expect((within(detail).getByTestId("item-short") as HTMLButtonElement).disabled).toBe(true);
+    expect(within(detail).getByText(/You have 0 points so far/)).toBeTruthy();
+  });
+
+  it("shows a raffle's official rules link and free-entry text, and closes entries when the server says so", async () => {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: base.items.map((i) =>
+        i.id === "raffle-canopy"
+          ? {
+              ...i,
+              officialRulesUrl: "https://example.test/rules",
+              freeEntry: "Mail a 3 x 5 card with a SASE.",
+            }
+          : i.id === "raffle-cooler"
+            ? { ...i, entriesOpen: false }
+            : i,
+      ),
+    });
+    renderApp("/rewards", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
+    const legal = await screen.findByTestId("raffle-legal");
+    expect(within(legal).getByRole("link", { name: "Official rules" }).getAttribute("href")).toBe(
+      "https://example.test/rules",
+    );
+    expect(legal.textContent).toContain("Mail a 3 x 5 card with a SASE.");
+    cleanup();
+
+    renderApp("/rewards/shop/raffle", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("tile-raffle-cooler"));
+    const detail = await screen.findByTestId("item-detail");
+    expect((within(detail).getByTestId("raffle-closed") as HTMLButtonElement).disabled).toBe(true);
+    expect(within(detail).queryByRole("button", { name: /^Enter/ })).toBeNull();
+  });
+});
+
+describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", () => {
+  const ACCOUNT = {
+    public_reference: "CGR-SYNTHETIC2",
+    status: "active",
+    phone_masked: "•••-•••-0000",
+    age_verified: true,
+    sms_marketing_opt_in: false,
+    points_balance: 200,
+  };
+
+  function deferred<T>() {
+    let resolve: (v: T) => void = () => {};
+    let reject: (e: unknown) => void = () => {};
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function pickupRow(code: string, itemId: string, extra: Partial<MemberRedemption> = {}) {
+    return {
+      code,
+      kind: "pickup" as const,
+      status: "pending_pickup" as const,
+      itemId,
+      itemName: "Retired Synthetic Cap",
+      itemShortName: "retired cap",
+      itemPoints: 90,
+      imagePath: null,
+      imageAlt: "A cap",
+      size: null,
+      entries: 1,
+      storeName: "Tamuning Pickup Point",
+      day: "2027-01-04",
+      windowLabel: "1 – 3 PM",
+      cancellable: true,
+      ...extra,
+    };
+  }
+
+  /** A live shop: the pickup client is `live`, so a signed-in member's list loads from it. */
+  function liveClients(overrides: Partial<PickupClient> = {}) {
+    const clients = createFixtureClients();
+    clients.pickup = {
+      ...clients.pickup,
+      source: "live",
+      listRedemptions: vi.fn(async () => ({ redemptions: [], balance: null })),
+      ...overrides,
+    } as PickupClient;
+    return clients;
+  }
+
+  const restoring = (me = vi.fn(async () => ACCOUNT)) =>
+    api({ restore: vi.fn(async () => ACCOUNT), me });
+
+  it("ignores a booking answer that lands after the member signed out", async () => {
+    const clients = createFixtureClients();
+    const late = deferred<{ confirmationCode: string; balance: number | null }>();
+    clients.pickup.bookPickup = vi.fn(() => late.promise);
+    renderApp("/rewards", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    fireEvent.click(
+      within(await screen.findByTestId("item-detail")).getByRole("button", { name: /Redeem/ }),
+    );
+    const storeStep = await screen.findByTestId("pickup-store");
+    fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
+    fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
+    const dayStep = await screen.findByTestId("pickup-day");
+    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
+    const windowStep = await screen.findByTestId("pickup-window");
+    fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));
+    fireEvent.click(within(windowStep).getByRole("button", { name: "Continue" }));
+    fireEvent.click(
+      within(await screen.findByTestId("pickup-review")).getByRole("button", {
+        name: "Confirm pickup",
+      }),
+    );
+
+    // The demo member switches off (a sign-out), then back on, before the answer arrives.
+    fireEvent.click(screen.getAllByTestId("demo-member-switch")[0]!);
+    fireEvent.click(screen.getAllByTestId("demo-member-switch")[0]!);
+    late.resolve({ confirmationCode: "CG-OLD234", balance: 5 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId("order-CG-OLD234")).toBeNull();
+    expect(screen.queryByTestId("pickup-done")).toBeNull();
+    expect(within(screen.getByTestId("site-header")).getByText("85")).toBeTruthy();
+  });
+
+  it("re-reads the catalog after a booking, so stock is current", async () => {
+    const clients = createFixtureClients();
+    const getCatalog = vi.spyOn(clients.catalog, "getCatalog");
+    renderApp("/rewards", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("rung-fokai-towel"));
+    fireEvent.click(
+      within(await screen.findByTestId("item-detail")).getByRole("button", { name: /Redeem/ }),
+    );
+    const storeStep = await screen.findByTestId("pickup-store");
+    fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
+    fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
+    const dayStep = await screen.findByTestId("pickup-day");
+    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
+    const windowStep = await screen.findByTestId("pickup-window");
+    fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));
+    fireEvent.click(within(windowStep).getByRole("button", { name: "Continue" }));
+    const before = getCatalog.mock.calls.length;
+    fireEvent.click(
+      within(await screen.findByTestId("pickup-review")).getByRole("button", {
+        name: "Confirm pickup",
+      }),
+    );
+    await screen.findByTestId("pickup-done");
+    await waitFor(() => expect(getCatalog.mock.calls.length).toBe(before + 1));
+  });
+
+  it("shows a pending pickup whose item left the catalog, with its code and Cancel", async () => {
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [pickupRow("CG-GONE23", "retired-cap")],
+        balance: 200,
+      })),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const order = await screen.findByTestId("order-CG-GONE23");
+    expect(order.textContent).toContain("Retired Synthetic Cap");
+    expect(within(order).getByRole("button", { name: "Cancel pickup CG-GONE23" })).toBeTruthy();
+  });
+
+  it("offers a retry when the pickups list fails to load", async () => {
+    const listRedemptions = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValueOnce({ redemptions: [pickupRow("CG-BACK23", "bl-trucker")], balance: 200 });
+    const clients = liveClients({ listRedemptions });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const failed = await screen.findByTestId("pickups-error");
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("order-CG-BACK23")).toBeTruthy();
+    expect(screen.queryByTestId("pickups-error")).toBeNull();
+  });
+
+  it("reloads the balance from /me after two cancels answer out of order", async () => {
+    const first = deferred<{ balance: number | null }>();
+    const second = deferred<{ balance: number | null }>();
+    const cancelPickup = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [pickupRow("CG-ONE234", "bl-trucker"), pickupRow("CG-TWO234", "fokai-towel")],
+        balance: 40,
+      })),
+      cancelPickup,
+    });
+    const reconcile = deferred<typeof ACCOUNT>();
+    const me = vi.fn(() => reconcile.promise);
+    renderApp("/rewards", {
+      clients,
+      rewardsApi: api({ restore: vi.fn(async () => ({ ...ACCOUNT, points_balance: 40 })), me }),
+    });
+    await waitFor(() =>
+      expect(within(screen.getByTestId("site-header")).getByText("40")).toBeTruthy(),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-ONE234" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-TWO234" }));
+    // The second cancel started later but its answer (80) arrives first; the first's (120) is
+    // older by start order and is ignored, so only /me can settle it.
+    second.resolve({ balance: 80 });
+    first.resolve({ balance: 120 });
+    await waitFor(() => expect(me).toHaveBeenCalled());
+    expect(within(screen.getByTestId("site-header")).getByText("80")).toBeTruthy();
+    reconcile.resolve({ ...ACCOUNT, points_balance: 120 });
+    await waitFor(() =>
+      expect(within(screen.getByTestId("site-header")).getByText("120")).toBeTruthy(),
+    );
+  });
+
+  it("counts a raffle entry once when the server's list already includes it", async () => {
+    const list = deferred<{ redemptions: MemberRedemption[]; balance: number | null }>();
+    const clients = liveClients({
+      listRedemptions: vi.fn(() => list.promise),
+      enterRaffle: vi.fn(async () => ({ confirmationCode: "CG-RAF234", balance: 180 })),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
+    const detail = await screen.findByTestId("item-detail");
+    fireEvent.click(within(detail).getByRole("button", { name: /Enter/ }));
+    await screen.findByTestId("raffle-done");
+    list.resolve({
+      redemptions: [
+        {
+          ...pickupRow("CG-RAF234", "raffle-canopy"),
+          kind: "raffle_entry",
+          status: "entered",
+          entries: 1,
+          cancellable: false,
+        },
+        pickupRow("CG-PKP234", "bl-trucker"),
+      ],
+      balance: 180,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    // The server list has rendered (its pickup is showing) before the count is checked.
+    await screen.findByTestId("order-CG-PKP234");
+    expect(screen.getAllByText(/You have 1 entry/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/You have 2 entries/)).toBeNull();
+  });
+
+  it("labels only demo raffles as demo on the entry confirmation", async () => {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: base.items.map((i) => (i.id === "raffle-canopy" ? { ...i, raffleNotice: null } : i)),
+    });
+    renderApp("/rewards", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
+    const detail = await screen.findByTestId("item-detail");
+    expect(detail.textContent).not.toContain("Demo — Official Rules");
+    expect(detail.textContent).not.toContain("demo date");
+    fireEvent.click(within(detail).getByRole("button", { name: /Enter/ }));
+    await screen.findByTestId("raffle-done");
+    expect(screen.queryByTestId("raffle-done-demo")).toBeNull();
+  });
+
+  async function toReview(itemTestId: string) {
+    fireEvent.click(await screen.findByTestId(itemTestId));
+    fireEvent.click(
+      within(await screen.findByTestId("item-detail")).getByRole("button", { name: /Redeem/ }),
+    );
+    const storeStep = await screen.findByTestId("pickup-store");
+    fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
+    fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
+    const dayStep = await screen.findByTestId("pickup-day");
+    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
+    const windowStep = await screen.findByTestId("pickup-window");
+    fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));
+    fireEvent.click(within(windowStep).getByRole("button", { name: "Continue" }));
+    return screen.findByTestId("pickup-review");
+  }
+
+  it("sends the confirmed price and intent key, and explains a price change", async () => {
+    const clients = createFixtureClients();
+    const book = vi.fn(async (booking: unknown) => {
+      void booking;
+      return Promise.reject(new RewardsApiError("price_changed", 409));
+    });
+    clients.pickup.bookPickup = book;
+    renderApp("/rewards", { session: DEMO, clients });
+    const review = await toReview("rung-bl-trucker");
+    fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+    expect(await within(review).findByText(/price changed since you checked it/)).toBeTruthy();
+    expect(book.mock.calls[0]![0]).toMatchObject({
+      expectedPoints: 80,
+      requestKey: expect.stringMatching(/^cg/),
+    });
+  });
+
+  it("clears the email error once the address is edited", async () => {
+    renderApp("/rewards", { session: DEMO });
+    const review = await toReview("rung-fokai-towel");
+    fireEvent.change(within(review).getByTestId("receipt-email"), { target: { value: "nope" } });
+    fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+    expect(await within(review).findByText(/valid email address/)).toBeTruthy();
+    fireEvent.change(within(review).getByTestId("receipt-email"), { target: { value: "" } });
+    expect(within(review).queryByText(/valid email address/)).toBeNull();
+  });
+
+  it("tells the member when the receipt couldn't be sent, without offering to book again", async () => {
+    const clients = liveClients({
+      bookPickup: vi.fn(async () => ({
+        confirmationCode: "CG-RCP234",
+        balance: 120,
+        receiptQueued: false,
+      })),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const review = await toReview("rung-bl-trucker");
+    fireEvent.change(within(review).getByTestId("receipt-email"), {
+      target: { value: "member@example.test" },
+    });
+    fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+    const done = await screen.findByTestId("pickup-done");
+    expect(within(done).getByTestId("receipt-failed").textContent).toContain(
+      "couldn’t send the receipt",
+    );
+    expect(within(done).queryByRole("button", { name: /Confirm|Redeem/ })).toBeNull();
+  });
+
+  it("shows the entries actually submitted, even if + was pressed while sending", async () => {
+    const clients = createFixtureClients();
+    const late = deferred<{ confirmationCode: string; balance: number | null }>();
+    clients.pickup.enterRaffle = vi.fn(() => late.promise);
+    renderApp("/rewards", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
+    const detail = await screen.findByTestId("item-detail");
+    fireEvent.click(within(detail).getByRole("button", { name: /Enter/ }));
+    fireEvent.click(within(detail).getByRole("button", { name: "One more entry" }));
+    late.resolve({ confirmationCode: "CG-QTY234", balance: null });
+    const done = await screen.findByTestId("raffle-done");
+    expect(done.textContent).toContain("1 entry for the");
+  });
+
+  it("says pickup is unavailable when no store takes pickups", async () => {
+    const clients = createFixtureClients();
+    clients.pickup.listStores = vi.fn(async () => []);
+    renderApp("/rewards", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    const detail = await screen.findByTestId("item-detail");
+    expect((within(detail).getByTestId("pickup-unavailable") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(detail.textContent).not.toMatch(/one of \d+ stores/);
+  });
+
+  it("starts over at the store step if the chosen store leaves the list", async () => {
+    let stores = (await createFixtureClients().pickup.listStores()).slice(0, 1);
+    const clients = liveClients({
+      listStores: vi.fn(async () => stores),
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [pickupRow("CG-OLD234", "fokai-towel")],
+        balance: 200,
+      })),
+      cancelPickup: vi.fn(async () => ({ balance: 240 })),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    await screen.findByTestId("order-CG-OLD234");
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    fireEvent.click(
+      within(await screen.findByTestId("item-detail")).getByRole("button", { name: /Redeem/ }),
+    );
+    const storeStep = await screen.findByTestId("pickup-store");
+    fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
+    fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
+    await screen.findByTestId("pickup-day");
+    stores = [];
+    // A cancel elsewhere refreshes the catalog; the chosen store is gone.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel pickup CG-OLD234" }));
+    expect(await screen.findByTestId("pickup-notice")).toBeTruthy();
+    expect(screen.queryByTestId("raffle-done")).toBeNull();
+  });
+
+  it("drops a late 401 from a cancel after the member switched, keeping the new session", async () => {
+    const late = deferred<{ balance: number | null }>();
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [pickupRow("CG-LTE234", "bl-trucker")],
+        balance: 200,
+      })),
+      cancelPickup: vi.fn(() => late.promise),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-LTE234" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Sign out" })[0]!);
+    fireEvent.click((await screen.findAllByTestId("demo-member-switch"))[0]!);
+    await waitFor(() =>
+      expect(within(screen.getByTestId("site-header")).getByText("85")).toBeTruthy(),
+    );
+    late.reject(new RewardsApiError("invalid_consumer_token", 401));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(screen.getByTestId("site-header")).getByText("85")).toBeTruthy();
+  });
+
+  it("removes Cancel when the server says the pickup is no longer pending, and reloads", async () => {
+    const listRedemptions = vi
+      .fn()
+      .mockResolvedValueOnce({ redemptions: [pickupRow("CG-NPD234", "bl-trucker")], balance: 200 })
+      .mockResolvedValue({ redemptions: [], balance: 290 });
+    const me = vi.fn(async () => ({ ...ACCOUNT, points_balance: 290 }));
+    const clients = liveClients({
+      listRedemptions,
+      cancelPickup: vi.fn(async () => Promise.reject(new RewardsApiError("not_pending", 409))),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring(me) });
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-NPD234" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Cancel pickup CG-NPD234" })).toBeNull(),
+    );
+    await waitFor(() => expect(listRedemptions).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(within(screen.getByTestId("site-header")).getByText("290")).toBeTruthy(),
+    );
+  });
+
+  it("shows that pickups are loading rather than an empty list", async () => {
+    const list = deferred<{ redemptions: MemberRedemption[]; balance: number | null }>();
+    const clients = liveClients({ listRedemptions: vi.fn(() => list.promise) });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    expect(await screen.findByTestId("pickups-loading")).toBeTruthy();
+    list.resolve({ redemptions: [pickupRow("CG-LDG234", "bl-trucker")], balance: 200 });
+    await screen.findByTestId("order-CG-LDG234");
+    expect(screen.queryByTestId("pickups-loading")).toBeNull();
+  });
+
+  it("never lets an older catalog read overwrite a newer one", async () => {
+    const base = await createFixtureClients().catalog.getCatalog();
+    const soldOutTrucker = {
+      ...base,
+      items: base.items.map((i) => (i.id === "bl-trucker" ? { ...i, soldOut: true } : i)),
+    };
+    const older = deferred<typeof base>();
+    const newer = deferred<typeof base>();
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [pickupRow("CG-AAA234", "fokai-towel"), pickupRow("CG-BBB234", "bud-stein")],
+        balance: 200,
+      })),
+      cancelPickup: vi.fn(async () => ({ balance: 240 })),
+    });
+    clients.catalog.getCatalog = vi
+      .fn()
+      .mockResolvedValueOnce(base)
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-AAA234" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-BBB234" }));
+    await waitFor(() => expect(clients.catalog.getCatalog).toHaveBeenCalledTimes(3));
+    newer.resolve(base);
+    await new Promise((r) => setTimeout(r, 10));
+    older.resolve(soldOutTrucker);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId("rung-bl-trucker").getAttribute("data-sold-out")).toBeNull();
+  });
+
+  it("offers a balance refresh when the reconcile read fails", async () => {
+    const first = deferred<{ balance: number | null }>();
+    const second = deferred<{ balance: number | null }>();
+    const me = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValueOnce({ ...ACCOUNT, points_balance: 120 });
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [pickupRow("CG-ONE234", "bl-trucker"), pickupRow("CG-TWO234", "fokai-towel")],
+        balance: 40,
+      })),
+      cancelPickup: vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise),
+    });
+    renderApp("/rewards", {
+      clients,
+      rewardsApi: api({ restore: vi.fn(async () => ({ ...ACCOUNT, points_balance: 40 })), me }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-ONE234" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-TWO234" }));
+    second.resolve({ balance: 80 });
+    first.resolve({ balance: 120 });
+    const stale = await screen.findByTestId("balance-stale");
+    fireEvent.click(within(stale).getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(within(screen.getByTestId("site-header")).getByText("120")).toBeTruthy(),
+    );
+    expect(screen.queryByTestId("balance-stale")).toBeNull();
+  });
+
+  it("shows a placeholder instead of requesting the media folder when an item has no photo", async () => {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: base.items.map((i) =>
+        i.id === "bl-trucker" ? { ...i, image: { path: "", alt: "Trucker hat" } } : i,
+      ),
+    });
+    renderApp("/rewards", { session: DEMO, clients });
+    const rung = await screen.findByTestId("rung-bl-trucker");
+    expect(rung.querySelector("img")).toBeNull();
+    expect(within(rung).getByTestId("item-photo-placeholder")).toBeTruthy();
+  });
+
+  it("doesn't report a receipt failure for a replayed booking (outcome unknown)", async () => {
+    const clients = liveClients({
+      bookPickup: vi.fn(async () => ({
+        confirmationCode: "CG-RPL234",
+        balance: 120,
+        receiptQueued: null,
+        status: "pending_pickup" as const,
+        replayed: true,
+      })),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const review = await toReview("rung-bl-trucker");
+    fireEvent.change(within(review).getByTestId("receipt-email"), {
+      target: { value: "member@example.test" },
+    });
+    fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+    const done = await screen.findByTestId("pickup-done");
+    expect(within(done).queryByTestId("receipt-failed")).toBeNull();
+  });
+
+  it("says a replayed booking that was since cancelled is over, without adding a live pickup", async () => {
+    const clients = liveClients({
+      bookPickup: vi.fn(async () => ({
+        confirmationCode: "CG-GON234",
+        balance: 200,
+        receiptQueued: null,
+        status: "cancelled" as const,
+        replayed: true,
+      })),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const review = await toReview("rung-bl-trucker");
+    fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+    expect(
+      await within(review).findByText(/already booked, and it has since been cancelled/),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("pickup-done")).toBeNull();
+    expect(screen.queryByTestId("order-CG-GON234")).toBeNull();
+  });
+
+  it("shows a raffle whose draw has passed as closed, not as waiting for rules", async () => {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: base.items.map((i) =>
+        i.id === "raffle-canopy"
+          ? { ...i, entriesOpen: false, entriesClosedReason: "draw_passed" as const }
+          : i,
+      ),
+    });
+    renderApp("/rewards", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
+    const detail = await screen.findByTestId("item-detail");
+    expect(within(detail).getByTestId("raffle-ended").textContent).toContain("Draw closed");
+    expect(within(detail).queryByTestId("raffle-closed")).toBeNull();
+  });
+
+  it("drops a pickup booked in this tab once the server says it's no longer pending", async () => {
+    const listRedemptions = vi.fn(async () => ({ redemptions: [], balance: 120 }));
+    const clients = liveClients({
+      listRedemptions,
+      bookPickup: vi.fn(async () => ({
+        confirmationCode: "CG-TAB234",
+        balance: 120,
+        status: "pending_pickup" as const,
+      })),
+      cancelPickup: vi.fn(async () => Promise.reject(new RewardsApiError("not_pending", 409))),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const review = await toReview("rung-bl-trucker");
+    fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+    fireEvent.click(
+      within(await screen.findByTestId("pickup-done")).getByRole("button", { name: "Done" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-TAB234" }));
+    await waitFor(() => expect(screen.queryByTestId("order-CG-TAB234")).toBeNull());
+  });
+
+  it("keeps the stale-balance warning when an older reconcile read lands after a newer one failed", async () => {
+    const [a, b, c, d] = [0, 1, 2, 3].map(() => deferred<{ balance: number | null }>());
+    const olderRead = deferred<typeof ACCOUNT>();
+    const me = vi
+      .fn()
+      .mockReturnValueOnce(olderRead.promise)
+      .mockRejectedValueOnce(new Error("down"));
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-AAA234", "bl-trucker"),
+          pickupRow("CG-BBB234", "fokai-towel"),
+          pickupRow("CG-CCC234", "bud-stein"),
+          pickupRow("CG-DDD234", "bud-corduroy-hat"),
+        ],
+        balance: 40,
+      })),
+      cancelPickup: vi
+        .fn()
+        .mockReturnValueOnce(a!.promise)
+        .mockReturnValueOnce(b!.promise)
+        .mockReturnValueOnce(c!.promise)
+        .mockReturnValueOnce(d!.promise),
+    });
+    renderApp("/rewards", {
+      clients,
+      rewardsApi: api({ restore: vi.fn(async () => ({ ...ACCOUNT, points_balance: 40 })), me }),
+    });
+    // Pair 1 overlaps and starts reconcile #1 (its /me stays pending).
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-AAA234" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-BBB234" }));
+    a!.resolve({ balance: 80 });
+    b!.resolve({ balance: 120 });
+    await waitFor(() => expect(me).toHaveBeenCalledTimes(1));
+    // Pair 2 overlaps, applies a newer balance, and its reconcile #2 fails.
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-CCC234" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-DDD234" }));
+    c!.resolve({ balance: 160 });
+    d!.resolve({ balance: 200 });
+    await screen.findByTestId("balance-stale");
+    // The older read finally lands: obsolete, so it must not clear the warning.
+    olderRead.resolve({ ...ACCOUNT, points_balance: 120 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId("balance-stale")).toBeTruthy();
   });
 });

@@ -320,6 +320,16 @@ class MediaAsset < ApplicationRecord
     license_slot_label ||= "a brand" if attached_brands.any?
     license_slot_label ||= "a curated event" if CuratedEvent.where(media_id: id).exists?
 
+    # Rewards shop items use the promotion-hero rule: never minors, and alcohol imagery only in
+    # the alcohol or Current Guam scopes (tobacco never).
+    if RewardItem.where(media_id: id).exists?
+      errors.add(:shows_minors, "cannot be set to true while attached to a Rewards shop item") if shows_minors?
+      if depicts_alcohol_or_tobacco? && !Promotion::ALCOHOL_IMAGERY_SCOPES.include?(usage_scope)
+        errors.add(:usage_scope, "can't carry alcohol or tobacco imagery in this scope while attached to a Rewards shop item")
+      end
+      license_slot_label ||= "a Rewards shop item"
+    end
+
     return if license_slot_label.nil? || serveable_in_current_mode?
 
     errors.add(:license_status, "cannot be downgraded to an unserveable production status while attached to #{license_slot_label}")

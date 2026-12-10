@@ -972,6 +972,22 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     createPromotion: vi.fn(),
     updatePromotion: vi.fn(),
     deletePromotion: vi.fn(),
+    listRewardItems: vi.fn().mockResolvedValue({
+      reward_items: [],
+      eligible_brands: [],
+      categories: [],
+      raffle_notice: "Demo — Official Rules / AMOE required before live launch",
+      can_manage: true,
+    }),
+    createRewardItem: vi.fn(),
+    updateRewardItem: vi.fn(),
+    deleteRewardItem: vi.fn(),
+    listPickupStores: vi.fn().mockResolvedValue({ pickup_stores: [], can_manage: true }),
+    createPickupStore: vi.fn(),
+    updatePickupStore: vi.fn(),
+    deletePickupStore: vi.fn(),
+    listRewardRedemptions: vi.fn().mockResolvedValue({ reward_redemptions: [], can_manage: true }),
+    cancelRewardRedemption: vi.fn(),
     ...overrides,
   };
 }

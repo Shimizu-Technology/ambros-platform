@@ -1,31 +1,59 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChipRow } from "../components/ChipRow";
 import { IconBack, IconBell, IconCheck } from "../components/Icons";
-import { ItemPhoto } from "../components/Media";
+import { itemImageSrc, ItemPhoto } from "../components/Media";
 import { useSheet } from "../components/Sheet";
 import { DEMO_RULES_LABEL } from "../data/fixtures";
+import { randomCode } from "../data/rewards";
 import type { RewardItem } from "../data/types";
-import { mediaUrl } from "../lib/config";
 import { isRaffle } from "../lib/ladder";
+import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
 import { pickupDays, storeDaysLabel } from "../lib/pickup";
 import { dropWhenLong, dropWhenShort, weekdayMonthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
 import { JoinFlow } from "./JoinFlow";
 
-type Step = "detail" | "store" | "time" | "review" | "done" | "raffle-done";
+type Step = "detail" | "store" | "day" | "window" | "review" | "done" | "raffle-done";
 const SIZES = ["S", "M", "L", "XL", "2XL"];
+const EMAIL_FORMAT = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+/** Shop refusals worth naming; anything else gets the generic retry line. */
+const SHOP_ERRORS = new Set([
+  "insufficient_points",
+  "out_of_stock",
+  "per_member_limit",
+  "size_required",
+  "item_unavailable",
+  "invalid_pickup_store",
+  "invalid_pickup_day",
+  "invalid_pickup_window",
+  "invalid_entries",
+  "invalid_email",
+  "price_changed",
+  "item_changed",
+  "raffle_closed",
+]);
+/**
+ * Said when we can't tell whether a booking went through (the answer was lost). It never claims
+ * the points weren't used; a retry carries the same intent key, so it can't charge twice.
+ */
+const UNSURE =
+  "We couldn’t confirm that went through. Check Your pickups, or try again: a retry won’t charge you twice.";
 /** Spec §3: a pickup is held 7 days past its window; expiry or cancel refunds the points. */
 const PICKUP_HOLD =
   "We hold it for 7 days after your pickup window. If it expires or you cancel, your points come back.";
 
+/** The pickup scheduler: store → day → time → confirm. */
+const STEP_COUNT = 4;
 function Steps({ n }: { n: number }) {
   return (
-    <div className="steps">
-      <span className="k">Step {n} of 3</span>
+    <div className="steps" data-testid="pickup-steps">
+      <span className="k">
+        Step {n} of {STEP_COUNT}
+      </span>
       <i>
-        <b style={{ transform: `scaleX(${n / 3})` }} />
+        <b style={{ transform: `scaleX(${n / STEP_COUNT})` }} />
       </i>
     </div>
   );
@@ -60,6 +88,39 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
+  // true: queued; false: requested but couldn't be queued; null: unknown (a replayed booking).
+  const [receiptQueued, setReceiptQueued] = useState<boolean | null>(null);
+  const [receiptAsked, setReceiptAsked] = useState(false);
+  // The entries actually submitted (the +/- control can't change a confirmation after the fact).
+  const [submittedQty, setSubmittedQty] = useState(1);
+  // What was booked, so the confirmation never depends on the (refreshable) store list.
+  const [booked, setBooked] = useState<{
+    storeName: string;
+    dayLong: string;
+    windowLabel: string;
+  } | null>(null);
+  const [notice, setNotice] = useState("");
+  // One key per confirmation intent: kept across a retry, replaced when any choice changes.
+  const intentKey = useRef<string | null>(null);
+  useEffect(() => {
+    intentKey.current = null;
+  }, [itemId, size, storeId, day, windowId, qty]);
+  const keyForIntent = () => (intentKey.current ??= `cg${randomCode(22)}`);
+
+  // The chosen store left the list (a refresh after a booking or cancel): start the pickup over
+  // from the store step instead of falling through to another screen.
+  const storeGone =
+    (step === "day" || step === "window" || step === "review") &&
+    !app.data.stores.some((s) => s.id === storeId);
+  useEffect(() => {
+    if (!storeGone) return;
+    setStoreId(null);
+    setDay(null);
+    setWindowId(null);
+    setNotice("That store isn’t taking pickups any more. Pick another store.");
+    setStep("store");
+  }, [storeGone]);
 
   if (!item) {
     return (
@@ -71,6 +132,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   }
 
   const raffle = isRaffle(item);
+  // Demo copy only for a demo raffle; a live one (rules and AMOE published) carries none.
+  const demoRaffle = raffle && item.raffleNotice !== null;
+  const demoDate = demoRaffle ? " (demo date)" : "";
   const drop = hero.kind === "drop" ? hero.drop : null;
   const isLead = Boolean(drop && drop.leadItemId === item.id);
   const isDraw = item.category === "drop";
@@ -79,7 +143,31 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   const shortBy = cost - app.points;
   const owned = app.orders.some((o) => o.item.id === item.id);
   const store = app.data.stores.find((s) => s.id === storeId) ?? null;
-  const windows = app.clients.pickup.windows();
+  const pickup = app.pickupClient;
+  const windows = pickup.windows();
+  const sizes = item.sizes?.length ? item.sizes : SIZES;
+  const soldOut = item.soldOut === true;
+  const liveBooking = pickup.source === "live";
+  const noStores = !raffle && app.data.stores.length === 0;
+
+  /**
+   * A calm, specific line for a refused booking; ends the session on a 401. A refusal the server
+   * confirmed ends this intent (a new key next time); an unknown outcome keeps the key for a safe
+   * retry and never says the points weren't used.
+   */
+  function failure(err: unknown, fallback: string): string {
+    if (err instanceof RewardsApiError && err.status > 0) {
+      intentKey.current = null;
+      if (err.status === 401) {
+        app.endSession();
+        return ERROR_COPY.invalid_consumer_token;
+      }
+      if (err.code === "price_changed" || err.code === "item_changed") app.refreshCatalog();
+      if (SHOP_ERRORS.has(err.code)) return ERROR_COPY[err.code];
+      return fallback;
+    }
+    return UNSURE;
+  }
   const openJoin = () =>
     sheet.replace(<JoinFlow pending={{ type: "item", itemId: item.id }} />, "Join Rewards");
 
@@ -92,32 +180,73 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     }
     setError("");
     setBusy(true);
+    // A balance ticket (as for claims): an answer for a member who has since signed out (or a
+    // different member) changes nothing here, and overlapping balance changes reconcile with /me.
+    const ticket = app.startClaim();
+    const entries = qty;
     try {
-      const res = await app.clients.pickup.enterRaffle(item!.id, qty);
-      app.addEntries(item!.id, qty);
-      app.addPoints(-cost);
+      const res = await pickup.enterRaffle(item!.id, entries, {
+        expectedPoints: item!.points * entries,
+        requestKey: keyForIntent(),
+      });
+      if (!app.claimIsCurrent(ticket)) return;
+      intentKey.current = null;
+      setSubmittedQty(entries);
+      app.addEntries(item!.id, entries, res.confirmationCode);
+      if (res.balance !== null) app.setClaimBalance(ticket, res.balance);
+      else app.addPoints(-item!.points * entries);
       setCode(res.confirmationCode);
       setStep("raffle-done");
-    } catch {
-      setError("We couldn’t enter you in the draw. Your points weren’t used. Try again.");
+    } catch (err) {
+      if (!app.claimIsCurrent(ticket)) return;
+      setError(
+        failure(err, "We couldn’t enter you in the draw. Your points weren’t used. Try again."),
+      );
     } finally {
+      app.finishClaim(ticket);
       setBusy(false);
     }
   }
 
   async function confirm() {
     if (!store || !day || !windowId || busy) return;
+    const receiptEmail = email.trim();
+    if (receiptEmail && !EMAIL_FORMAT.test(receiptEmail)) {
+      setError(ERROR_COPY.invalid_email);
+      return;
+    }
     setError("");
     setBusy(true);
+    const ticket = app.startClaim();
     try {
-      const res = await app.clients.pickup.bookPickup({
+      const res = await pickup.bookPickup({
         itemId: item!.id,
         storeId: store.id,
         day,
         windowId,
         size,
+        ...(receiptEmail ? { receiptEmail } : {}),
+        expectedPoints: item!.points,
+        requestKey: keyForIntent(),
       });
+      if (!app.claimIsCurrent(ticket)) return;
+      intentKey.current = null;
+      if (res.status && res.status !== "pending_pickup") {
+        // A retry replayed a booking that has since ended (staff cancel or expiry): say so, apply
+        // the server's balance, and don't show it as a live pickup.
+        if (res.balance !== null) app.setClaimBalance(ticket, res.balance);
+        setError(
+          `This pickup was already booked, and it has since been ${res.status === "expired" ? "expired" : "cancelled"}. Your points came back.`,
+        );
+        return;
+      }
       const d = pickupDays(store, now).find((x) => x.iso === day);
+      setBooked({
+        storeName: store.name,
+        dayLong: d?.long ?? day,
+        windowLabel: windows.find((w) => w.id === windowId)?.label ?? "",
+      });
+      setReceiptAsked(Boolean(receiptEmail));
       app.addOrder({
         code: res.confirmationCode,
         item: item!,
@@ -125,13 +254,20 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         storeName: store.name,
         dayLabel: d ? `${d.dow} ${d.label}` : day,
         windowLabel: windows.find((w) => w.id === windowId)?.label ?? "",
+        status: "pending_pickup",
+        cancellable: true,
       });
-      app.addPoints(-item!.points);
+      if (res.balance !== null) app.setClaimBalance(ticket, res.balance);
+      else app.addPoints(-item!.points);
+      app.refreshCatalog();
+      setReceiptQueued(typeof res.receiptQueued === "boolean" ? res.receiptQueued : null);
       setCode(res.confirmationCode);
       setStep("done");
-    } catch {
-      setError("We couldn’t book that pickup. Your points weren’t used. Try again.");
+    } catch (err) {
+      if (!app.claimIsCurrent(ticket)) return;
+      setError(failure(err, "We couldn’t book that pickup. Your points weren’t used. Try again."));
     } finally {
+      app.finishClaim(ticket);
       setBusy(false);
     }
   }
@@ -185,6 +321,64 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           You’ve got yours · 1 per member
         </button>
       );
+    } else if (raffle && item.entriesClosedReason === "draw_passed") {
+      footer = (
+        <>
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            disabled
+            data-testid="raffle-ended"
+          >
+            Draw closed
+          </button>
+          <p className="hint">This draw has closed. Watch for the winners on @currentguam.</p>
+        </>
+      );
+    } else if (raffle && item.entriesOpen === false) {
+      footer = (
+        <>
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            disabled
+            data-testid="raffle-closed"
+          >
+            Entries open soon
+          </button>
+          <p className="hint">
+            Entries open once the official rules and free-entry method are published.
+          </p>
+        </>
+      );
+    } else if (noStores) {
+      footer = (
+        <>
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            disabled
+            data-testid="pickup-unavailable"
+          >
+            Pickup unavailable
+          </button>
+          <p className="hint">No stores are taking pickups right now. Check back soon.</p>
+        </>
+      );
+    } else if (soldOut) {
+      footer = (
+        <>
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            disabled
+            data-testid="item-sold-out"
+          >
+            Out of stock
+          </button>
+          <p className="hint">This one’s all gone for now. Check back after the next restock.</p>
+        </>
+      );
     } else if (!app.isMember) {
       footer = (
         <>
@@ -199,11 +393,16 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     } else if (shortBy > 0) {
       footer = (
         <>
-          <button type="button" className="btn btn-primary btn-block" disabled>
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            disabled
+            data-testid="item-short"
+          >
             {raffle ? "Enter" : "Redeem"} · {cost} pts
           </button>
           <p className="hint">
-            You need {shortBy} more points.{" "}
+            {app.points === 0 ? "You have 0 points so far. " : ""}You need {shortBy} more points.{" "}
             <Link className="linkbtn" to="/scan" onClick={sheet.close}>
               Scan a code
             </Link>
@@ -240,16 +439,26 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               ? "New this week"
               : "Rewards";
     const text = isDraw
-      ? `Only ${item.made ?? 12} were made, so it’s a draw, not a race. Each entry is ${item.points} points. Winners are drawn ${drawWhen} (demo date), announced on @currentguam, and pick up at a store with ID.`
+      ? `Only ${item.made ?? 12} were made, so it’s a draw, not a race. Each entry is ${item.points} points. Winners are drawn ${drawWhen}${demoDate}, announced on @currentguam, and pick up at a store with ID.`
       : raffle
-        ? `One raffle entry. You’re not buying the item. Enter as many times as you like; winners are drawn ${drawWhen} (demo date) and announced on @currentguam.`
+        ? `One raffle entry. You’re not buying the item. Enter as many times as you like; winners are drawn ${drawWhen}${demoDate} and announced on @currentguam.`
         : isLead && drop
           ? `Red camo, double canopy, made for Guam beaches. ${live ? `${drop.stockLeft} of ${drop.stockTotal} left.` : `Goes live ${dropWhenLong(Date.parse(drop.startsAt))}.`} Pick it up at one of 7 stores with a photo ID that matches your account.`
-          : `Pick it up at one of 7 stores with a photo ID that matches your account. ${PICKUP_HOLD}`;
+          : `${item.description ? `${item.description} ` : ""}${noStores ? "Pickup isn’t available right now." : `Pick it up at one of ${app.data.stores.length} stores with a photo ID that matches your account. ${PICKUP_HOLD}`}`;
     return (
       <div data-testid="item-detail">
         <div className={`p-mat${item.image.framed ? " fr" : ""}`}>
-          <img src={mediaUrl(item.image.path)} alt={item.image.alt} />
+          {itemImageSrc(item) ? (
+            <img src={itemImageSrc(item)!} alt={item.image.alt} />
+          ) : (
+            <span
+              className="ph-empty"
+              role="img"
+              aria-label={item.image.alt}
+              data-testid="item-photo-placeholder"
+            />
+          )}
+          {soldOut ? <span className="mk mk-out">Out of stock</span> : null}
         </div>
         <div className="p-in">
           <p className="k">{kicker}</p>
@@ -266,14 +475,35 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               </span>
             </p>
           ) : null}
-          {raffle ? <p className="demo-note">{DEMO_RULES_LABEL}</p> : null}
+          {!raffle && !soldOut && typeof item.stockLeft === "number" && item.stockLeft <= 5 ? (
+            <p className="p-limit" data-testid="item-low-stock">
+              <span>Only {item.stockLeft} left</span>
+            </p>
+          ) : null}
+          {demoRaffle ? <p className="demo-note">{item.raffleNotice ?? DEMO_RULES_LABEL}</p> : null}
+          {raffle && (item.officialRulesUrl || item.freeEntry) ? (
+            <div className="raffle-legal" data-testid="raffle-legal">
+              {item.officialRulesUrl ? (
+                <p>
+                  <a href={item.officialRulesUrl} target="_blank" rel="noopener noreferrer">
+                    Official rules
+                  </a>
+                </p>
+              ) : null}
+              {item.freeEntry ? (
+                <p>
+                  <b>No purchase necessary.</b> {item.freeEntry}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <p className="p-text">{text}</p>
         </div>
         {item.hasSizes ? (
           <>
             <p className="lbl">Size</p>
             <ChipRow label="Size" className="sizes" activeKey={size}>
-              {SIZES.map((s) => (
+              {sizes.map((s) => (
                 <button
                   key={s}
                   type="button"
@@ -294,6 +524,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               <button
                 type="button"
                 aria-label="One fewer entry"
+                disabled={busy}
                 onClick={() => setQty((q) => Math.max(1, q - 1))}
               >
                 −
@@ -304,6 +535,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               <button
                 type="button"
                 aria-label="One more entry"
+                disabled={busy}
                 onClick={() => setQty((q) => Math.min(10, q + 1))}
               >
                 +
@@ -331,6 +563,11 @@ export function ItemFlow({ itemId }: { itemId: string }) {
       <div data-testid="pickup-store">
         <Steps n={1} />
         <Mini item={item} size={size} />
+        {notice ? (
+          <p className="msg pad" role="status" data-testid="pickup-notice">
+            {notice}
+          </p>
+        ) : null}
         <p className="lbl">Where do you want to pick it up?</p>
         <div className="opts" role="group" aria-label="Pickup store">
           {app.data.stores.map((s) => (
@@ -361,7 +598,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             type="button"
             className="btn btn-primary"
             disabled={!store}
-            onClick={() => setStep("time")}
+            onClick={() => setStep("day")}
           >
             Continue
           </button>
@@ -370,27 +607,55 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     );
   }
 
-  if (step === "time" && store) {
+  if (step === "day" && store) {
     const days = pickupDays(store, now);
     return (
-      <div data-testid="pickup-time">
+      <div data-testid="pickup-day">
         <Steps n={2} />
         <Mini item={item} size={size} />
         <p className="lbl">Pick a day at {store.name}</p>
-        <ChipRow label="Pickup day" activeKey={day}>
+        <div className="opts" role="group" aria-label="Pickup day">
           {days.map((d) => (
             <button
               key={d.iso}
               type="button"
-              className="chip"
+              className="opt"
               aria-pressed={day === d.iso}
-              onClick={() => setDay(d.iso)}
+              onClick={() => {
+                setDay(d.iso);
+                setWindowId(null);
+              }}
             >
-              {d.dow} <span className="num">{d.label}</span>
+              <span>
+                <b>{d.long}</b>
+                <span>{store.hours ?? "Pickup day"}</span>
+              </span>
+              <i className="rad" />
             </button>
           ))}
-        </ChipRow>
-        <p className="lbl">Pick a time</p>
+        </div>
+        <div className="pfoot two">
+          {back("store")}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!day}
+            onClick={() => setStep("window")}
+          >
+            Continue
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === "window" && store) {
+    const d = pickupDays(store, now).find((x) => x.iso === day);
+    return (
+      <div data-testid="pickup-window">
+        <Steps n={3} />
+        <Mini item={item} size={size} />
+        <p className="lbl">Pick a time{d ? ` on ${d.dow} ${d.label}` : ""}</p>
         <div className="opts" role="group" aria-label="Pickup time">
           {windows.map((w) => (
             <button
@@ -398,7 +663,6 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               type="button"
               className="opt"
               aria-pressed={windowId === w.id}
-              disabled={!day}
               onClick={() => setWindowId(w.id)}
             >
               <span>
@@ -410,11 +674,11 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           ))}
         </div>
         <div className="pfoot two">
-          {back("store")}
+          {back("day")}
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!day || !windowId}
+            disabled={!windowId}
             onClick={() => setStep("review")}
           >
             Continue
@@ -428,13 +692,21 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     const d = pickupDays(store, now).find((x) => x.iso === day);
     return (
       <div data-testid="pickup-review">
-        <Steps n={3} />
+        <Steps n={4} />
         <Mini item={item} size={size} />
         <p className="lbl">Check your pickup</p>
         <dl className="summary">
           <div>
             <dt>Store</dt>
-            <dd>{store.name}</dd>
+            <dd>
+              {store.name}
+              {store.address ? (
+                <>
+                  <br />
+                  <span className="fine">{store.address}</span>
+                </>
+              ) : null}
+            </dd>
           </div>
           <div>
             <dt>Day</dt>
@@ -455,12 +727,32 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             <dd>{app.points - item.points} pts</dd>
           </div>
         </dl>
+        <label className="lbl" htmlFor="receipt-email">
+          Email me a receipt (optional)
+        </label>
+        <div className="pad">
+          <input
+            id="receipt-email"
+            className="receipt-input"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              // Editing the address clears its own error, never an unrelated booking failure.
+              if (error === ERROR_COPY.invalid_email) setError("");
+            }}
+            data-testid="receipt-email"
+          />
+        </div>
         <p className="fine pad">Bring a photo ID that matches your account. {PICKUP_HOLD}</p>
         <p className="msg pad" role="alert">
           {error}
         </p>
         <div className="pfoot two">
-          {back("time")}
+          {back("window")}
           <button
             type="button"
             className="btn btn-primary"
@@ -474,8 +766,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     );
   }
 
-  if (step === "done" && store) {
-    const d = pickupDays(store, now).find((x) => x.iso === day);
+  if (step === "done" && booked) {
     return (
       <div data-testid="pickup-done">
         <div className="done">
@@ -483,7 +774,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             <IconCheck />
           </div>
           <h2>Pickup booked</h2>
-          <p>Show this code and your ID at {store.name}.</p>
+          <p>Show this code and your ID at {booked.storeName}.</p>
           <div className="code num" aria-label={`Confirmation code ${code}`}>
             {code}
           </div>
@@ -499,9 +790,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <div>
             <dt>When</dt>
             <dd>
-              {d?.long}
+              {booked.dayLong}
               <br />
-              {windows.find((w) => w.id === windowId)?.label}
+              {booked.windowLabel}
             </dd>
           </div>
           <div>
@@ -509,7 +800,20 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             <dd>{app.points} pts</dd>
           </div>
         </dl>
-        <p className="fine pad">Demo booking: no text or email is sent from this preview.</p>
+        {liveBooking ? (
+          receiptQueued ? (
+            <p className="fine pad" data-testid="receipt-note">
+              We’re emailing your receipt. 21+ · Enjoy responsibly · Do not forward to anyone under
+              21.
+            </p>
+          ) : receiptAsked && receiptQueued === false ? (
+            <p className="fine pad" data-testid="receipt-failed">
+              Your pickup is booked, but we couldn’t send the receipt email. Keep the code above.
+            </p>
+          ) : null
+        ) : (
+          <p className="fine pad">Demo booking: no text or email is sent from this preview.</p>
+        )}
         <div className="pfoot">
           <button type="button" className="btn btn-primary btn-block" onClick={sheet.close}>
             Done
@@ -517,6 +821,11 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         </div>
       </div>
     );
+  }
+
+  if (step !== "raffle-done") {
+    // A step whose data went away (handled by the effect above): render nothing for this frame.
+    return null;
   }
 
   return (
@@ -527,13 +836,17 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         </div>
         <h2>You’re in the draw</h2>
         <p>
-          {qty} {qty > 1 ? "entries" : "entry"} for the {item.name}
+          {submittedQty} {submittedQty > 1 ? "entries" : "entry"} for the {item.name}
           {item.drawAt ? `, drawn ${weekdayMonthDay(Date.parse(item.drawAt))}` : ""}. Winners are
           announced on @currentguam and contacted directly.
         </p>
         <div className="code num">{code}</div>
       </div>
-      <p className="demo-note pad">{DEMO_RULES_LABEL}</p>
+      {demoRaffle ? (
+        <p className="demo-note pad" data-testid="raffle-done-demo">
+          {item.raffleNotice ?? DEMO_RULES_LABEL}
+        </p>
+      ) : null}
       <div className="pfoot">
         <button type="button" className="btn btn-primary btn-block" onClick={sheet.close}>
           Done

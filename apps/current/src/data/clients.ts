@@ -1,43 +1,22 @@
 /**
- * One small client interface per domain. Events (p2.02) and the scan claim (p2.05) are live; the
- * rest are still fixture-backed (`source: "demo"`), and the ticket that ships each API replaces
- * only its factory:
- *   EventsClient     → live since p2.02 (GET /api/v1/public/current_events), in data/events.ts
- *   PromotionsClient → live since p2.03 (GET /api/v1/public/promotions), in data/promotions.ts;
- *                      drops stay demo until the p2.06 catalog
- *   ScanClient       → live since p2.05 (POST /api/v1/rewards/claims), in data/claims.ts
- *   CatalogClient + PickupClient → p2.06 (catalog, stores, redemptions)
+ * One small client interface per domain. Each is live when the build has an API base and falls
+ * back to the demo fixtures (`source: "demo"`) without one:
+ *   EventsClient     → GET /api/v1/public/current_events (p2.02), in data/events.ts
+ *   PromotionsClient → GET /api/v1/public/promotions (p2.03), in data/promotions.ts; drops stay
+ *                      demo in preview and dev builds
+ *   ScanClient       → POST /api/v1/rewards/claims (p2.05), in data/claims.ts
+ *   CatalogClient + PickupClient → the Rewards shop (p2.06), in data/rewards.ts
  * Screens only see these interfaces, so swapping a factory changes no UI.
  */
 import { createScanClient, type ScanClient } from "./claims";
 import { createEventsClient, type EventsClient } from "./events";
 import { createPromotionsClient, type PromotionsClient } from "./promotions";
 import { buildDemoFixtures, PICKUP_WINDOWS } from "./fixtures";
-import type { Catalog, DataSource, PickupStore, PickupWindow } from "./types";
+import { createShopClients, type CatalogClient, type PickupClient } from "./rewards";
 
-export type { EventsClient, PromotionsClient };
-
-export interface CatalogClient {
-  readonly source: DataSource;
-  getCatalog(): Promise<Catalog>;
-}
-
-export interface PickupBooking {
-  itemId: string;
-  storeId: string;
-  /** YYYY-MM-DD in Guam */
-  day: string;
-  windowId: string;
-  size?: string | null;
-}
-
-export interface PickupClient {
-  readonly source: DataSource;
-  listStores(): Promise<PickupStore[]>;
-  windows(): PickupWindow[];
-  bookPickup(booking: PickupBooking): Promise<{ confirmationCode: string }>;
-  enterRaffle(itemId: string, entries: number): Promise<{ confirmationCode: string }>;
-}
+export type { EventsClient, PromotionsClient, CatalogClient, PickupClient };
+export type { PickupBooking, RedeemResult, MemberRedemption } from "./rewards";
+export { randomCode } from "./rewards";
 
 export interface DataClients {
   events: EventsClient;
@@ -47,28 +26,19 @@ export interface DataClients {
   pickup: PickupClient;
 }
 
-const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-export function randomCode(length: number, random: () => number = Math.random): string {
-  let out = "";
-  for (let i = 0; i < length; i += 1) out += ALPHABET[Math.floor(random() * ALPHABET.length)];
-  return out;
-}
-
 export function createFixtureClients(now: number = Date.now()): DataClients {
   const fx = buildDemoFixtures(now);
-  const resolve = <T>(value: T) => Promise.resolve(structuredClone(value));
+  const shop = createShopClients({
+    catalog: fx.catalog,
+    stores: fx.stores,
+    windows: PICKUP_WINDOWS,
+  });
 
   return {
     events: createEventsClient(fx.events),
     promotions: createPromotionsClient(fx.promotions),
-    catalog: { source: "demo", getCatalog: () => resolve(fx.catalog) },
+    catalog: shop.catalog,
     scan: createScanClient(),
-    pickup: {
-      source: "demo",
-      listStores: () => resolve(fx.stores),
-      windows: () => PICKUP_WINDOWS,
-      bookPickup: async () => ({ confirmationCode: `CG-${randomCode(4)}` }),
-      enterRaffle: async () => ({ confirmationCode: `CG-${randomCode(4)}` }),
-    },
+    pickup: shop.pickup,
   };
 }
