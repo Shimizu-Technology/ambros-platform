@@ -23,7 +23,7 @@ RSpec.describe PublicMediaStorage::S3Adapter do
     copy, delete = client.api_requests.last(2)
     expect(copy[:operation_name]).to eq(:copy_object)
     expect(copy[:params]).to include(bucket: "spec-media-bucket", key: "replaced/media/2026/old large.webp",
-                                     copy_source: "spec-media-bucket/media/2026/old+large.webp")
+                                     copy_source: "spec-media-bucket/media/2026/old%20large.webp")
     expect(delete[:params]).to include(key: "media/2026/old large.webp")
   end
 

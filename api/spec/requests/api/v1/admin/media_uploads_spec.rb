@@ -85,6 +85,43 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(response.parsed_body["message"]).to eq("Photos can be up to 25 MB.")
     end
 
+    it "signs a real S3 policy that pins the key, type, size range, encryption and expiry" do
+      PrivateDocumentStorage.adapter = PrivateDocumentStorage::S3Adapter.new(
+        env: { "AWS_S3_PRIVATE_BUCKET" => "spec-private-bucket", "AWS_REGION" => "ap-southeast-1",
+               "AWS_ACCESS_KEY_ID" => "AKIASPECEXAMPLE", "AWS_SECRET_ACCESS_KEY" => "spec-secret-value" }
+      )
+      freeze_time do
+        presign(owner)
+        fields = response.parsed_body.dig("upload", "fields")
+        policy = JSON.parse(Base64.decode64(fields.fetch("policy")))
+        conditions = policy["conditions"]
+
+        expect(response.parsed_body.dig("upload", "url")).to include("spec-private-bucket")
+        expect(conditions).to include({ "bucket" => "spec-private-bucket" }, { "key" => fields["key"] },
+                                      { "Content-Type" => "image/jpeg" }, { "x-amz-server-side-encryption" => "AES256" },
+                                      [ "content-length-range", 1, photo_bytes.bytesize ])
+        expect(fields["key"]).to start_with("incoming/media-")
+        expect(Time.iso8601(policy["expiration"])).to eq(Time.current.change(usec: 0) + MediaUpload::TTL)
+      end
+    end
+
+    it "refuses an empty or sizeless file, and never shows Rails's own wording" do
+      presign(owner, byte_size: 0)
+      expect(response.parsed_body["message"]).to eq("This file is empty. Choose the photo again.")
+      post "/api/v1/admin/media_uploads", params: { filename: "a.jpg", content_type: "image/jpeg" }, as: :json, headers: staff_headers(owner)
+      expect(response.parsed_body["message"]).to eq("This file is empty. Choose the photo again.")
+    end
+
+    it "answers 503 before presigning when the media bucket isn't configured" do
+      PublicMediaStorage.adapter = nil
+      previous = ENV.delete("AWS_S3_MEDIA_BUCKET")
+      presign(owner)
+      expect(response).to have_http_status(:service_unavailable)
+      expect(MediaUpload.count).to eq(0)
+    ensure
+      ENV["AWS_S3_MEDIA_BUCKET"] = previous if previous
+    end
+
     it "answers 503 in plain words when storage is down" do
       allow(PrivateDocumentStorage).to receive(:presign_post).and_raise(PrivateDocumentStorage::StorageUnavailableError)
       presign(owner)
@@ -154,6 +191,49 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(poll(owner, fake_id).dig("media_asset", "refusal_reason")).to include("isn't the kind of photo its name says")
     end
 
+    it "writes deterministic keys, so a retry after a partial write overwrites them and leaves no orphans" do
+      upload_id = upload!(owner)
+      calls = 0
+      allow(PublicMediaStorage).to receive(:put_object).and_wrap_original do |original, **args|
+        calls += 1
+        raise PublicMediaStorage::StorageUnavailableError if calls == 2
+
+        original.call(**args)
+      end
+      finalize(owner, upload_id)
+      perform_enqueued_jobs(only: MediaProcessingJob) # first attempt: thumb written, medium fails
+      expect(public_storage.objects).to be_empty # the partial write was cleaned up
+      perform_enqueued_jobs(at: 1.hour.from_now)  # the retry succeeds
+
+      upload = MediaUpload.find_by!(public_id: upload_id)
+      expected = MediaProcessingJob.variant_keys(upload)
+      expect(expected.values).to all(start_with("media/#{upload.created_at.year}/#{upload_id}-"))
+      expect(public_storage.objects.keys).to match_array(expected.values)
+      expect(upload.media_asset.reload.variants).to eq(expected)
+    end
+
+    it "refuses with the storage sentence, instead of sticking in processing, when a bucket isn't configured" do
+      upload_id = upload!(owner)
+      allow(PublicMediaStorage).to receive(:put_object).and_raise(PublicMediaStorage::ConfigurationError)
+      perform_enqueued_jobs { finalize(owner, upload_id) }
+      body = poll(owner, upload_id)
+      expect(body.dig("media_upload", "status")).to eq("refused")
+      expect(body.dig("media_asset", "refusal_reason")).to eq(MediaProcessingJob::STORAGE_DOWN)
+    end
+
+    it "words the photo's answers as plain sentences" do
+      upload_id = upload!(owner)
+      finalize(owner, upload_id, usage_scope: "everywhere", depicts_alcohol_or_tobacco: true, alt_text: "")
+      expect(response).to have_http_status(:unprocessable_content)
+      message = response.parsed_body["message"]
+      expect(message).to include("Describe the photo for someone who can't see it.", "Choose where the photo will be used.")
+      expect(message).not_to match(/is not included in the list|can't be blank|Usage scope|Alt text/)
+
+      finalize(owner, upload_id, usage_scope: "open_corporate", depicts_alcohol_or_tobacco: true)
+      expect(response.parsed_body["message"]).to start_with("A photo that shows alcohol or tobacco can't be marked for open Ambros pages.")
+      expect(response.parsed_body["message"]).not_to include("open_corporate")
+    end
+
     it "refuses after three storage failures instead of leaving the photo processing" do
       upload_id = upload!(owner)
       allow(PublicMediaStorage).to receive(:put_object).and_raise(PublicMediaStorage::StorageUnavailableError)
@@ -189,6 +269,25 @@ RSpec.describe "Admin media uploads", type: :request do
       finalize(hr, upload_id)
       expect(response).to have_http_status(:not_found)
       expect(poll(site_editor, upload_id).dig("media_upload", "id")).to eq(upload_id)
+    end
+
+    it "lets only the uploader finalize, even against another library manager or the Owner" do
+      upload_id = upload!(site_editor)
+      [ staff_with_roles!("ambros-site-editor"), owner ].each do |other|
+        finalize(other, upload_id)
+        expect(response).to have_http_status(:not_found)
+        expect(response.parsed_body["message"]).to eq("That upload doesn't exist.")
+      end
+      expect(MediaUpload.find_by!(public_id: upload_id).status).to eq("pending")
+      expect(MediaAsset.count).to eq(0)
+    end
+
+    it "checks permission before saying an upload is finished" do
+      upload_id = upload!(site_editor)
+      finalize(site_editor, upload_id)
+      site_editor.staff_role_assignments.destroy_all
+      finalize(site_editor, upload_id)
+      expect(response).to have_http_status(:forbidden)
     end
   end
 
@@ -312,7 +411,8 @@ RSpec.describe "Admin media uploads", type: :request do
     it "is library management: island managers and section editors can't replace" do
       presign(island_manager, purpose: "replace", media_asset_id: photo.id)
       expect(response).to have_http_status(:forbidden)
-      presign(site_editor, purpose: "replace", media_asset_id: photo.id)
+      uncleared = ready_photo("spec-replace-uncleared", license_status: "needs_rights")
+      presign(site_editor, purpose: "replace", media_asset_id: uncleared.id)
       expect(response).to have_http_status(:created)
     end
   end

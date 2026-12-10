@@ -29,11 +29,15 @@ RSpec.describe "Admin media library", type: :request do
   end
 
   describe "GET index (library list and search)" do
-    it "lists every photo but archived ones, newest first, with search and filters" do
+    it "lists finished photos by default, newest first, with search, filters and other statuses on request" do
       get "/api/v1/admin/media_assets", headers: staff_headers(site_editor)
       expect(response).to have_http_status(:ok)
-      expect(ids).to eq([ pending_photo, lager_shot, crate, harbor ].map(&:id))
-      expect(response.parsed_body["meta"]).to eq("page" => 1, "per_page" => 60, "total" => 4)
+      expect(ids).to eq([ lager_shot, crate, harbor ].map(&:id))
+      expect(response.parsed_body["meta"]).to eq("page" => 1, "per_page" => 3, "total" => 3)
+      get "/api/v1/admin/media_assets", params: { status: "processing" }, headers: staff_headers(site_editor)
+      expect(ids).to eq([ pending_photo.id ])
+      get "/api/v1/admin/media_assets", params: { status: "all" }, headers: staff_headers(site_editor)
+      expect(ids).to eq([ old_photo, pending_photo, lager_shot, crate, harbor ].map(&:id))
 
       get "/api/v1/admin/media_assets", params: { q: "studio" }, headers: staff_headers(site_editor)
       expect(ids).to eq([ harbor.id ])
@@ -124,7 +128,7 @@ RSpec.describe "Admin media library", type: :request do
 
       patch "/api/v1/admin/media_assets/#{harbor.id}", params: { focal_point: "middle" }, as: :json, headers: staff_headers(site_editor)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["message"]).to include("Focal point must look like \"50% 40%\"")
+      expect(response.parsed_body["message"]).to eq("Set the focus point as two percentages, like \"50% 40%\".")
     end
 
     it "lets only the Owner and marketing leads clear a photo for the live site" do

@@ -6,24 +6,36 @@ module Api
       #                                            bucket's incoming/ prefix (never publicly readable);
       #   POST /admin/media_uploads/:id/finalize   alt text and the classification answers; creates the
       #                                            photo as `processing` (or starts a replacement) and
-      #                                            queues MediaProcessingJob;
+      #                                            queues MediaProcessingJob. The uploader's alone;
       #   GET  /admin/media_uploads/:id            the status poll.
       #
       # Who may upload (option (a)): anyone who manages a section with a photo slot, into that slot
       # (`slot`, plus `branch_id` for island slots), or anyone who manages the media library, with or
       # without a slot. Replacing a photo is library management (media.assets manage). Marking a
-      # photo cleared for the live site also needs media.rights.
+      # photo cleared for the live site, or replacing the file of one that is, also needs media.rights.
       class MediaUploadsController < BaseController
         include MediaAccess
 
-        before_action :set_upload, only: %i[show finalize]
+        REPLACE_RIGHTS_MESSAGE =
+          "Only the Owner or a marketing lead can replace a photo that's cleared for the live site, because " \
+          "the new file needs their check too. Mark it as not cleared yet first, or ask them to replace it.".freeze
+
+        before_action :set_upload, only: %i[show]
+        before_action :set_own_upload, only: %i[finalize]
 
         def create
           purpose = params[:purpose].to_s.presence || "create"
-          return render_plain_error(:unprocessable_content, "invalid_purpose", "Choose whether this is a new photo or a replacement.") unless MediaUpload::PURPOSES.include?(purpose)
+          unless MediaUpload::PURPOSES.include?(purpose)
+            return render_plain_error(:unprocessable_content, "invalid_purpose", "Choose whether this is a new photo or a replacement.")
+          end
 
           target = purpose == "replace" ? MediaAsset.find_by(id: params[:media_asset_id]) : nil
           return unless authorize_upload!(purpose, target)
+          if purpose == "replace" && target.cleared_for_live? && !can_clear_rights?
+            return render_plain_error(:forbidden, "media_rights_required", REPLACE_RIGHTS_MESSAGE)
+          end
+          # Fail before anyone uploads a file the job could never publish.
+          return render_storage_unavailable unless PublicMediaStorage.configured?
 
           upload = MediaUpload.build_for(
             staff_user: current_staff_user, purpose: purpose, media_asset: target,
@@ -60,11 +72,8 @@ module Api
         end
 
         def finalize
-          unless @upload.finalizable?
-            message = @upload.expired? && @upload.status == "pending" ? "This upload took too long and expired. Upload the photo again." : "This upload was already finished."
-            return render_plain_error(:unprocessable_content, "upload_not_pending", message)
-          end
           return unless authorize_upload!(@upload.purpose, @upload.media_asset)
+          return render_not_pending unless @upload.finalizable?
 
           stored = PrivateDocumentStorage.head_object(key: @upload.incoming_object_key)
           return render_plain_error(:unprocessable_content, "upload_missing", MediaProcessingJob::MISSING_FILE) if stored.nil?
@@ -73,6 +82,14 @@ module Api
           end
 
           @upload.replace? ? finalize_replace : finalize_create
+        rescue MediaUploadFinalizer::NotPending
+          render_not_pending
+        rescue MediaUploadFinalizer::NotReplaceable
+          render_plain_error(:unprocessable_content, "media_asset_not_ready", "Only a finished photo that isn't archived can be replaced.")
+        rescue MediaUploadFinalizer::RightsRequired => e
+          render_plain_error(:forbidden, "media_rights_required", e.message)
+        rescue ActiveRecord::RecordInvalid => e
+          render_media_validation_error(e.record)
         rescue PrivateDocumentStorage::Error
           render_storage_unavailable
         end
@@ -80,48 +97,39 @@ module Api
         private
 
         def finalize_create
-          asset = MediaAsset.new(classification_params.merge(
-            status: "processing", kind: "image", object_key: "processing/#{@upload.public_id}",
-            original_filename: @upload.original_filename, content_type: @upload.declared_content_type,
-            byte_size: @upload.declared_byte_size, uploaded_by_staff_user: current_staff_user
-          ))
-          return render_rights_required if asset.clearance_change? && !can_clear_rights?
-          return render_media_validation_error(asset) unless asset.valid?
-
-          ActiveRecord::Base.transaction do
-            asset.save!
-            @upload.update!(status: "processing", media_asset: asset, consumed_at: Time.current)
-            AuditLog.record!(actor: current_staff_user, action: "media_asset.uploaded", target_type: "MediaAsset",
-                             target_id: asset.id, metadata: classification_metadata(asset).merge(slot: @upload.slot),
-                             request_id: request.request_id)
+          answers = classification_params
+          if MediaAsset.new(answers).clearance_change? && !can_clear_rights?
+            return render_rights_required
           end
-          MediaProcessingJob.perform_later(@upload.id)
+
+          asset = MediaUploadFinalizer.create!(upload: @upload, staff_user: current_staff_user,
+                                               attributes: answers, request_id: request.request_id)
           render_accepted(asset)
         end
 
         # The answers are checked now (rights, slot guard) so staff hear about a problem before the
         # file is processed; the job applies them together with the new file.
         def finalize_replace
-          asset = @upload.media_asset
-          answers = classification_params
-          asset.assign_attributes(answers)
-          return render_rights_required if asset.clearance_change? && !can_clear_rights?
-          return render_media_validation_error(asset) unless asset.valid?
-
-          changed = asset.changed
-          asset.restore_attributes
-          ActiveRecord::Base.transaction do
-            @upload.update!(status: "processing", consumed_at: Time.current, pending_attributes: answers.to_h.slice(*changed))
-            AuditLog.record!(actor: current_staff_user, action: "media_asset.replace_started", target_type: "MediaAsset",
-                             target_id: asset.id, metadata: { media_upload_id: @upload.public_id, updated_fields: changed.sort },
-                             request_id: request.request_id)
-          end
-          MediaProcessingJob.perform_later(@upload.id)
+          asset = MediaUploadFinalizer.replace!(
+            upload: @upload, staff_user: current_staff_user, attributes: classification_params,
+            can_clear_rights: can_clear_rights?, request_id: request.request_id,
+            rights_messages: { clearance: MediaAccess::RIGHTS_REQUIRED_MESSAGE, replace: REPLACE_RIGHTS_MESSAGE }
+          )
           render_accepted(asset)
         end
 
         def render_accepted(asset)
           render json: { media_upload: @upload.payload, media_asset: asset.admin_payload }, status: :accepted
+        end
+
+        def render_not_pending
+          message =
+            if @upload.reload.status == "pending" && @upload.expired?
+              "This upload took too long and expired. Upload the photo again."
+            else
+              "This upload was already finished."
+            end
+          render_plain_error(:unprocessable_content, "upload_not_pending", message)
         end
 
         def authorize_upload!(purpose, target)
@@ -136,7 +144,8 @@ module Api
             return !performed?
           end
 
-          slot = (@upload&.slot || params[:slot]).presence
+          # An upload keeps the slot it was presigned for; only a new one reads it from the request.
+          slot = (@upload ? @upload.slot : params[:slot]).presence
           branch_id = @upload ? @upload.branch_id : params[:branch_id]
           return true if current_ability.can?("media.assets", :manage)
           if slot.nil?
@@ -153,18 +162,32 @@ module Api
           false
         end
 
+        # The status poll: the uploader, or anyone who can see the media library.
         def set_upload
           @upload = MediaUpload.includes(:media_asset).find_by(public_id: params[:id].to_s)
           visible = @upload && (@upload.staff_user_id == current_staff_user.id || current_ability.can?("media.assets", :view))
-          render_plain_error(:not_found, "media_upload_not_found", "That upload doesn't exist.") unless visible
+          render_upload_not_found unless visible
+        end
+
+        # Finalizing is the uploader's alone: another manager can't attach answers to someone
+        # else's file.
+        def set_own_upload
+          @upload = MediaUpload.includes(:media_asset).find_by(public_id: params[:id].to_s)
+          render_upload_not_found unless @upload && @upload.staff_user_id == current_staff_user.id
+        end
+
+        def render_upload_not_found
+          render_plain_error(:not_found, "media_upload_not_found", "That upload doesn't exist.")
         end
 
         def render_upload_invalid(upload)
+          size = upload.declared_byte_size
           message =
             if upload.errors.include?(:declared_content_type) then "Upload a JPG, PNG, WebP or HEIC photo."
+            elsif size.nil? || size < MediaUpload::MIN_BYTE_SIZE then "This file is empty. Choose the photo again."
             elsif upload.errors.include?(:declared_byte_size) then "Photos can be up to 25 MB."
             elsif upload.errors.include?(:slot) then "That photo spot doesn't exist."
-            else "Something about this upload isn't right: #{upload.errors.full_messages.to_sentence}."
+            else "Something about this upload isn't right. Choose the photo again."
             end
           render_plain_error(:unprocessable_content, "invalid_upload", message)
         end

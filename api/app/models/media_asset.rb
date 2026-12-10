@@ -27,6 +27,7 @@ class MediaAsset < ApplicationRecord
   CLEARED_LICENSE_STATUSES = %w[licensed ambros_official].freeze
   FOCAL_POINT_FORMAT = HeroMosaicTile::FOCAL_POINT_FORMAT
   ALT_TEXT_MAX = 250
+  NOT_READY_MESSAGE = "must be a finished photo (still processing, refused or archived)".freeze
   # What staff answer about a photo (alt text and the plain classification questions). Uploads,
   # edits and replacements accept exactly these.
   CLASSIFICATION_ATTRIBUTES = %w[
@@ -37,6 +38,9 @@ class MediaAsset < ApplicationRecord
   belongs_to :uploaded_by_staff_user, class_name: "StaffUser", optional: true
 
   before_validation :normalize_fields
+  # On assignment, not just before validation, so the media.rights check (clearance_change?) sees
+  # the value that will be saved: "licensed " is "licensed".
+  normalizes :license_status, :usage_scope, with: ->(value) { value.to_s.strip }
 
   validates :object_key, presence: true, uniqueness: true
   validates :alt_text, presence: true, length: { maximum: ALT_TEXT_MAX }
@@ -235,10 +239,41 @@ class MediaAsset < ApplicationRecord
   # supplier approval (needs_supplier_clearance going from true to false). Only media.rights
   # (and the Owner) may make it.
   def clearance_change?
-    license_cleared = CLEARED_LICENSE_STATUSES.include?(license_status) && (new_record? || license_status_changed?)
+    license_cleared = CLEARED_LICENSE_STATUSES.include?(license_status.to_s.strip) && (new_record? || license_status_changed?)
     supplier_cleared = persisted? && needs_supplier_clearance_changed? && needs_supplier_clearance_was == true &&
                        !needs_supplier_clearance?
     license_cleared || supplier_cleared
+  end
+
+  # Shown on the live site as far as rights go: a cleared license and no supplier approval pending.
+  def cleared_for_live?
+    CLEARED_LICENSE_STATUSES.include?(license_status.to_s.strip) && !needs_supplier_clearance?
+  end
+
+  # Plain sentences for staff, one per problem; never Rails's "Field message" form. Errors added as
+  # whole sentences (`plain: true`) pass through as they are.
+  PLAIN_ERRORS = {
+    alt_text: { blank: "Describe the photo for someone who can't see it.",
+                too_long: "Keep the photo description under #{ALT_TEXT_MAX} characters." },
+    license_status: "Choose where the photo came from.",
+    usage_scope: "Choose where the photo will be used.",
+    depicts_alcohol_or_tobacco: "A photo that shows alcohol or tobacco can't be marked for open Ambros pages. " \
+                                "Mark it as an alcohol brand photo or Current Guam creative instead.",
+    needs_supplier_clearance: "Answer whether a supplier sent the photo.",
+    shows_minors: "Answer whether anyone in the photo could be under 21.",
+    focal_point: "Set the focus point as two percentages, like \"50% 40%\".",
+    credit: "Keep the photo credit under 200 characters."
+  }.freeze
+  PLAIN_ERROR_FALLBACK = "This photo couldn't be saved. Check its answers and try again.".freeze
+
+  def plain_error_messages
+    errors.map do |error|
+      next error.message if error.options[:plain]
+
+      words = PLAIN_ERRORS[error.attribute]
+      words = words[error.type] || words.values.first if words.is_a?(Hash)
+      words || PLAIN_ERROR_FALLBACK
+    end.uniq
   end
 
   def admin_payload
@@ -347,7 +382,7 @@ class MediaAsset < ApplicationRecord
 
     bucket = ENV["AWS_S3_MEDIA_BUCKET"].to_s.strip
     if bucket.present?
-      region = ENV.fetch("AWS_REGION", "ap-southeast-1").to_s.strip.presence || "ap-southeast-1"
+      region = ENV["AWS_S3_MEDIA_REGION"].to_s.strip.presence || ENV["AWS_REGION"].to_s.strip.presence || "ap-southeast-1"
       hosts << "#{bucket}.s3.#{region}.amazonaws.com".downcase
       hosts << "#{bucket}.s3.amazonaws.com".downcase
     end

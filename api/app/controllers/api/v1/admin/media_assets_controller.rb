@@ -31,9 +31,10 @@ module Api
 
           assets = library_filter(assets)
           total = assets.count
-          per_page = params[:per_page].to_i.clamp(1, LIBRARY_MAX_PER_PAGE)
-          per_page = LIBRARY_PER_PAGE if params[:per_page].blank?
-          page = [ params[:page].to_i, 1 ].max
+          # The existing screens (Brands among them) call this with no page and need every photo.
+          paginated = params[:page].present? || params[:per_page].present?
+          per_page = paginated ? (params[:per_page].presence || LIBRARY_PER_PAGE).to_i.clamp(1, LIBRARY_MAX_PER_PAGE) : [ total, 1 ].max
+          page = paginated ? [ params[:page].to_i, 1 ].max : 1
           render json: {
             media_assets: assets.offset((page - 1) * per_page).limit(per_page).map(&:admin_payload),
             meta: { page: page, per_page: per_page, total: total }
@@ -174,8 +175,14 @@ module Api
         end
 
         def library_filter(assets)
+          # Finished photos by default, which is what every existing screen picks from; the library
+          # screen asks for the others by status, or "all".
           status = params[:status].to_s
-          assets = MediaAsset::STATUSES.include?(status) ? assets.where(status: status) : assets.where.not(status: "archived")
+          assets =
+            if MediaAsset::STATUSES.include?(status) then assets.where(status: status)
+            elsif status == "all" then assets
+            else assets.ready
+            end
           assets = assets.where(license_status: MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES) if truthy?(:not_cleared)
           assets = assets.where(needs_supplier_clearance: true) if truthy?(:waiting_on_supplier)
           search(assets)
