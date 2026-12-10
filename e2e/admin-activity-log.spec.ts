@@ -1,0 +1,105 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Slice 1c acceptance, in a real browser on the synthetic harness API: the Activity log reads as
+// sentences with no ids or raw action names, fits a 390px phone without sideways scrolling, keeps
+// 44px targets, and its filters survive reload and Back.
+
+const HARNESS = "/e2e-harness.html";
+
+async function openLog(page: Page, width: number, query = "") {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto(`${HARNESS}?section=audit_logs${query}`);
+  await page.getByRole("heading", { name: "Activity log", level: 2 }).waitFor();
+  await page.getByTestId("activity-row").first().waitFor();
+}
+
+async function horizontalOverflow(page: Page) {
+  return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+}
+
+async function undersized(page: Page, scope: string) {
+  return page.evaluate((selector) => {
+    const out: string[] = [];
+    for (const root of Array.from(document.querySelectorAll(selector))) {
+      const nodes = root.querySelectorAll<HTMLElement>(
+        'button, select, textarea, a[href], input:not([type="hidden"]), summary, [role="switch"]',
+      );
+      for (const node of nodes) {
+        const box = node.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) continue;
+        if (box.height < 43.5) {
+          out.push(
+            `${node.tagName.toLowerCase()} "${node.textContent?.trim()}" ${Math.round(box.height)}px`,
+          );
+        }
+      }
+    }
+    return out;
+  }, scope);
+}
+
+const rowTexts = (page: Page) => page.getByTestId("activity-row").allInnerTexts();
+
+for (const width of [390, 1280]) {
+  test(`fits ${width}px with no sideways scroll, even with details open`, async ({ page }) => {
+    await openLog(page, width, "&auto=1");
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await undersized(page, "main")).toEqual([]);
+
+    for (const summary of await page.getByText("Technical details").all()) await summary.click();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+}
+
+test("reads as plain sentences with no ids, Type#id or raw action names by default", async ({
+  page,
+}) => {
+  await openLog(page, 390, "&auto=1");
+  const shown = await page.locator("main").innerText();
+  expect(shown).toContain("Synthetic Owner deleted the brand Island Lager 01");
+  expect(shown).not.toMatch(/#\d|[A-Za-z]+#\d|\b[a-z_]+\.[a-z_]+\b|req-\d/);
+
+  // Automatic repeats sit on one quiet line.
+  const automatic = page.locator('[data-testid="activity-row"][data-automatic]');
+  await expect(automatic.first()).toContainText("· 2 times");
+});
+
+test("hides automatic entries until switched on", async ({ page }) => {
+  await openLog(page, 1280);
+  expect((await rowTexts(page)).join("\n")).not.toContain("Automatic:");
+  await page.getByRole("switch", { name: "Show automatic entries" }).click();
+  await expect(page.getByText(/Automatic: loaded starter content/)).toBeVisible();
+  expect(page.url()).toContain("auto=1");
+});
+
+test("keeps who, area and date filters through reload and Back", async ({ page }) => {
+  await openLog(page, 390);
+  const all = (await rowTexts(page)).length;
+
+  await page.getByLabel("Who").selectOption({ label: "Synthetic Owner" });
+  await expect(page).toHaveURL(/who=1/);
+  await page.getByLabel("When").selectOption({ label: "Today" });
+  await expect(page).toHaveURL(/when=today/);
+  await expect(page.getByTestId("activity-row")).toHaveCount(1);
+  await expect(page.getByTestId("activity-row")).toContainText("invited Synthetic Invitee");
+
+  await page.reload();
+  await page.getByTestId("activity-row").first().waitFor();
+  await expect(page.getByLabel("Who")).toHaveValue("1");
+  await expect(page.getByLabel("When")).toHaveValue("today");
+  await expect(page.getByTestId("activity-row")).toHaveCount(1);
+
+  await page.goBack();
+  await expect(page).not.toHaveURL(/when=today/);
+  await expect(page.getByLabel("When")).toHaveValue("");
+  await expect(page.getByLabel("Who")).toHaveValue("1");
+  await expect(page.getByTestId("activity-row")).toHaveCount(3);
+
+  await page.getByLabel("Area").selectOption({ label: "Ambros site" });
+  await expect(page.getByTestId("activity-row")).toHaveCount(1);
+  await page.goBack();
+  await expect(page.getByLabel("Area")).toHaveValue("");
+  await page.goBack();
+  await expect(page.getByLabel("Who")).toHaveValue("");
+  await expect(page.getByTestId("activity-row")).toHaveCount(all);
+});
