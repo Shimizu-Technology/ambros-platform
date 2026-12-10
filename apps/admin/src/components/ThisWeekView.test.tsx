@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type { AdminEventCandidate, AdminEventCandidatesResponse } from "../types/admin";
@@ -180,5 +180,64 @@ describe("ThisWeekView", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Ignored" }));
     await waitFor(() => expect(api.listEventCandidates).toHaveBeenLastCalledWith("ignored"));
     expect(window.location.search).toBe("?queue=ignored");
+  });
+
+  it("keeps the queue on screen when click counts fail, with the error in the counts section", async () => {
+    const api = makeApi({
+      listOutboundClicks: vi.fn().mockRejectedValue(
+        new AdminApiError({
+          status: 500,
+          error: "server_error",
+          code: "server_error",
+          message: "Link taps are unavailable right now.",
+        }),
+      ),
+    });
+    render(<ThisWeekView api={api} canManage />);
+    expect(await screen.findByTestId("candidate-11")).toBeTruthy();
+    expect((await screen.findByTestId("clicks-error")).textContent).toContain(
+      "Link taps are unavailable right now.",
+    );
+    expect(screen.queryByText("Unable to load the HåfaPass queue.")).toBeNull();
+  });
+
+  it("after a decision settles, reloads the filter showing now, not the one it started under", async () => {
+    type Promoted = Awaited<ReturnType<AdminApiClient["promoteEventCandidate"]>>;
+    let finishPromote: (value: Promoted) => void = () => {};
+    const ignoredCandidate = {
+      ...candidate,
+      id: 12,
+      status: "ignored" as const,
+      title: "Old ignored",
+    };
+    const listEventCandidates = vi.fn(async (status?: string) =>
+      status === "ignored"
+        ? queue({ event_candidates: [ignoredCandidate], counts: { ignored: 1 } })
+        : queue(),
+    );
+    const api = makeApi({
+      listEventCandidates,
+      promoteEventCandidate: vi.fn(
+        () =>
+          new Promise<Promoted>((resolve) => {
+            finishPromote = resolve;
+          }),
+      ),
+    });
+    render(<ThisWeekView api={api} canManage />);
+    const card = await screen.findByTestId("candidate-11");
+    fireEvent.click(within(card).getByRole("button", { name: "Promote to Current Guam" }));
+
+    fireEvent.click(screen.getByRole("tab", { name: "Ignored" }));
+    expect(await screen.findByTestId("candidate-12")).toBeTruthy();
+    listEventCandidates.mockClear();
+
+    await act(async () => {
+      finishPromote({ event_candidate: candidate, curated_event: { id: 90, slug: "x" } });
+    });
+    await waitFor(() => expect(listEventCandidates).toHaveBeenCalled());
+    expect(listEventCandidates.mock.calls.map((c) => c[0])).toEqual(["ignored"]);
+    expect(screen.getByTestId("candidate-12")).toBeTruthy();
+    expect(screen.queryByTestId("candidate-11")).toBeNull();
   });
 });

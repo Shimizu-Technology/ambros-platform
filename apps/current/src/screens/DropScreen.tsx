@@ -306,7 +306,9 @@ export function DropScreen() {
               All events <IconChevron />
             </Link>
           </div>
-          {data.eventsStatus === "error" ? (
+          {data.eventsStatus === "loading" ? (
+            <div className="sk" aria-busy="true" data-testid="weekend-loading" />
+          ) : data.eventsStatus === "error" ? (
             <p className="empty">This weekend’s list didn’t load. Check back in a bit.</p>
           ) : weekend.length ? (
             <ul className="evs">

@@ -55,10 +55,11 @@ export interface ClaimTicket {
 export interface AppData {
   status: "loading" | "ready" | "error";
   /**
-   * Events load on their own: if the events feed can't be reached, the other tabs still work and
-   * the Events screen shows a calm "couldn't load" state with a retry (UX-02).
+   * Events load on their own, outside `status`: a slow or failed events feed never holds up the
+   * Drop, Rewards or Shop tabs. The events client has a deadline, so this always settles, and the
+   * Events screen shows a calm "couldn't load" state with a retry on error (UX-02).
    */
-  eventsStatus: "ready" | "error";
+  eventsStatus: "loading" | "ready" | "error";
   events: CurrentEvent[];
   promotions: PromotionsPayload;
   catalog: Catalog;
@@ -67,7 +68,7 @@ export interface AppData {
 
 const EMPTY: AppData = {
   status: "loading",
-  eventsStatus: "ready",
+  eventsStatus: "loading",
   events: [],
   promotions: { drops: [], promotions: [], pastDrops: [] },
   catalog: { items: [], ladderIds: [], raffleIds: [], categories: [] },
@@ -220,29 +221,32 @@ export function AppStateProvider({
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      clients.events.listEvents().then(
-        (events) => ({ ok: true as const, events }),
-        () => ({ ok: false as const, events: [] as CurrentEvent[] }),
-      ),
       clients.promotions.getPromotions(),
       clients.catalog.getCatalog(),
       clients.pickup.listStores(),
     ])
-      .then(([feed, promotions, catalog, stores]) => {
-        if (!cancelled) {
-          setData({
-            status: "ready",
-            eventsStatus: feed.ok ? "ready" : "error",
-            events: feed.events,
-            promotions,
-            catalog,
-            stores,
-          });
-        }
+      .then(([promotions, catalog, stores]) => {
+        if (!cancelled)
+          setData((prev) => ({ ...prev, status: "ready", promotions, catalog, stores }));
       })
       .catch(() => {
         if (!cancelled) setData((prev) => ({ ...prev, status: "error" }));
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [clients, attempt]);
+
+  useEffect(() => {
+    let cancelled = false;
+    clients.events.listEvents().then(
+      (events) => {
+        if (!cancelled) setData((prev) => ({ ...prev, eventsStatus: "ready", events }));
+      },
+      () => {
+        if (!cancelled) setData((prev) => ({ ...prev, eventsStatus: "error", events: [] }));
+      },
+    );
     return () => {
       cancelled = true;
     };

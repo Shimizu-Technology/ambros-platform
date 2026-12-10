@@ -71,6 +71,20 @@ RSpec.describe HafapassConfig do
     expect(described_class.api_base_url(env: { "PLATFORM_MODE" => "production", "HAFAPASS_API_BASE_URL" => "http://api.example.test" })).to be_nil
   end
 
+  it "treats a base URL with a query string or fragment as unset, keeping origin-only settings" do
+    %w[HAFAPASS_API_BASE_URL HAFAPASS_WEB_BASE_URL].each do |key|
+      [ "https://h.example.test?x=1", "https://h.example.test/?x=1", "https://h.example.test#frag",
+        "https://h.example.test/#", "https://h.example.test?" ].each do |value|
+        env = { "PLATFORM_MODE" => "production", key => value }
+        expect(described_class.api_base_url(env: env)).to be_nil, "#{key}=#{value}" if key == "HAFAPASS_API_BASE_URL"
+        expect(described_class.web_base_url(env: env)).to be_nil, "#{key}=#{value}" if key == "HAFAPASS_WEB_BASE_URL"
+      end
+      env = { "PLATFORM_MODE" => "production", key => "https://h.example.test/" }
+      value = key == "HAFAPASS_API_BASE_URL" ? described_class.api_base_url(env: env) : described_class.web_base_url(env: env)
+      expect(value).to eq("https://h.example.test")
+    end
+  end
+
   it "defaults the web host outside production only" do
     expect(described_class.web_base_url(env: { "PLATFORM_MODE" => "preview" })).to eq("https://hafapass.shimizu-technology.com")
     expect(described_class.web_base_url(env: { "PLATFORM_MODE" => "production" })).to be_nil

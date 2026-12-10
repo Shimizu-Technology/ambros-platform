@@ -62,7 +62,9 @@ export function EventsScreen() {
   const choose = (next: EventFilter) =>
     setParams(next === "all" ? {} : { filter: next }, { replace: true });
 
-  if (data.status !== "ready") return <ScreenState status={data.status} onRetry={reload} />;
+  // Events don't wait on the rest of the app's data (data.status): only on the events feed, which
+  // always settles (the client has a deadline).
+  if (data.eventsStatus === "loading") return <ScreenState status="loading" onRetry={reload} />;
 
   const degraded = data.eventsStatus === "error";
   const list = degraded ? [] : filterEvents(data.events, filter, now);

@@ -5,6 +5,7 @@ import {
   timeRangeLabel,
   type ApiCurrentEvent,
 } from "./events";
+import { filterEvents } from "../lib/events";
 import { guamTime } from "../lib/time";
 
 const BASE = "https://api.example.invalid";
@@ -77,6 +78,31 @@ describe("live events client", () => {
     await expect(
       createLiveEventsClient(BASE, odd as unknown as typeof fetch).listEvents(),
     ).rejects.toThrow();
+  });
+
+  it("keeps a partner event's source without a link: listed under its chip, not tappable", () => {
+    const golf = eventFromApi(row({ source_kind: "hafagolf", outbound_path: null }), BASE);
+    expect(golf.source).toBe("hafagolf");
+    expect(golf.link.url).toBeUndefined();
+    expect(filterEvents([golf], "hafagolf", guamTime(2026, 12, 10, 12)).map((e) => e.id)).toEqual([
+      "7",
+    ]);
+  });
+
+  it("gives up at the deadline when the feed stalls, so the Events tab reaches its retry state", async () => {
+    let aborted = false;
+    const stalled = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>(() => {
+          init?.signal?.addEventListener("abort", () => {
+            aborted = true;
+          });
+        }),
+    );
+    await expect(
+      createLiveEventsClient(BASE, stalled as unknown as typeof fetch, 20).listEvents(),
+    ).rejects.toThrow("events deadline");
+    expect(aborted).toBe(true);
   });
 
   it("never links anywhere but the API's own outbound path", () => {

@@ -84,19 +84,19 @@ export function ThisWeekView({ api, canManage }: ThisWeekViewProps) {
   const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
+  const [clicksError, setClicksError] = useState<string | null>(null);
+
+  // The queue and the click counts load separately, so a failed count never hides the queue.
+  // Each has its own request-ID guard: only the newest request of each kind may update the view.
   const latestLoad = useRef(0);
-  const load = useCallback(async () => {
+  const latestClicks = useRef(0);
+  const loadQueue = useCallback(async () => {
     const requestId = ++latestLoad.current;
     setLoading(true);
     setLoadError(null);
     try {
-      const [queue, counts] = await Promise.all([
-        api.listEventCandidates(filter),
-        api.listOutboundClicks(),
-      ]);
-      if (requestId !== latestLoad.current) return;
-      setData(queue);
-      setClicks(counts.outbound_clicks);
+      const queue = await api.listEventCandidates(filter);
+      if (requestId === latestLoad.current) setData(queue);
     } catch (err) {
       if (requestId === latestLoad.current) {
         setLoadError(
@@ -108,9 +108,37 @@ export function ThisWeekView({ api, canManage }: ThisWeekViewProps) {
     }
   }, [api, filter]);
 
+  const loadClicks = useCallback(async () => {
+    const requestId = ++latestClicks.current;
+    setClicksError(null);
+    try {
+      const counts = await api.listOutboundClicks();
+      if (requestId === latestClicks.current) setClicks(counts.outbound_clicks);
+    } catch (err) {
+      if (requestId === latestClicks.current) {
+        setClicksError(err instanceof AdminApiError ? err.message : "Unable to load link taps.");
+      }
+    }
+  }, [api]);
+
+  const load = useCallback(async () => {
+    await Promise.all([loadQueue(), loadClicks()]);
+  }, [loadQueue, loadClicks]);
+
+  // A decision that settles after the filter changed reloads the filter showing now, not the one
+  // it started under.
+  const loadRef = useRef(load);
   useEffect(() => {
-    void load();
+    loadRef.current = load;
   }, [load]);
+
+  useEffect(() => {
+    void loadQueue();
+  }, [loadQueue]);
+
+  useEffect(() => {
+    void loadClicks();
+  }, [loadClicks]);
 
   function selectFilter(next: EventCandidateStatus) {
     setFilter(next);
@@ -147,7 +175,7 @@ export function ThisWeekView({ api, canManage }: ThisWeekViewProps) {
         await api.ignoreEventCandidate(candidate.id);
         setNotice(`“${candidate.title ?? "Event"}” won’t show in the queue again.`);
       }
-      await load();
+      await loadRef.current();
     } catch (err) {
       setRowErrors((prev) => ({
         ...prev,
@@ -392,7 +420,18 @@ export function ThisWeekView({ api, canManage }: ThisWeekViewProps) {
           Taps on HåfaPass and HafaGolf links from the This Week tab. Counts only: no names, phone
           numbers or IP addresses are kept.
         </p>
-        {clicks && clicks.length ? (
+        {clicksError ? (
+          <p
+            role="alert"
+            className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            data-testid="clicks-error"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {clicksError}
+          </p>
+        ) : clicks === null ? (
+          <p className="text-sm text-neutral-600">Loading link taps…</p>
+        ) : clicks.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[32rem] text-left text-sm" data-testid="click-counts">
               <thead className="text-neutral-600">

@@ -43,7 +43,7 @@ RSpec.describe "Admin HåfaPass curation queue and outbound clicks", type: :requ
     expect(response).to have_http_status(:created)
     event = CuratedEvent.find(response.parsed_body.dig("curated_event", "id"))
     expect(event).to have_attributes(
-      slug: "hafapass-oak-smoke-night", title: "Oak & Smoke Night", site_scope: "current", source_kind: "hafapass",
+      slug: "hafapass-oak-smoke-night-#{snapshot(501).id}", title: "Oak & Smoke Night", site_scope: "current", source_kind: "hafapass",
       partner_link_url: go_link, age_gate_21: true, giveaway: true, is_sample: false, active: true, venue: "Synthetic Hall, Tumon"
     )
     expect(snapshot(501)).to have_attributes(status: "promoted", curated_event_id: event.id, decided_by_staff_user_id: marketer.id)
@@ -53,7 +53,7 @@ RSpec.describe "Admin HåfaPass curation queue and outbound clicks", type: :requ
     expect(log.metadata_json).to include("curated_event_id" => event.id, "link_kind" => "distribution_link")
 
     get "/api/v1/public/current_events"
-    expect(response.parsed_body["events"].map { |e| e["slug"] }).to include("hafapass-oak-smoke-night")
+    expect(response.parsed_body["events"].map { |e| e["slug"] }).to include("hafapass-oak-smoke-night-#{snapshot(501).id}")
   end
 
   it "falls back to the HåfaPass event page with UTM tags and carries over the age marking" do
@@ -76,6 +76,34 @@ RSpec.describe "Admin HåfaPass curation queue and outbound clicks", type: :requ
       expect(response.parsed_body["code"]).to eq("invalid_partner_link")
     end
     expect(snapshot(501).status).to eq("candidate")
+  end
+
+  it "counts per status over the same recent window as the list" do
+    ExternalEventSnapshot.where.not(external_id: "502").delete_all
+    snapshot(502).update_columns(starts_at: 3.days.ago)
+
+    get "/api/v1/admin/event_candidates", headers: h(marketer)
+    expect(response.parsed_body["event_candidates"]).to be_empty
+    expect(response.parsed_body["counts"]).to eq({})
+  end
+
+  it "gives events whose slugs share a long prefix distinct slugs, even when promoted at the same time" do
+    prefix = "a-very-long-synthetic-hafapass-event-slug-that-runs-past-the-cut-off-point"
+    HafapassPollJob.perform_now(feed: hafapass_feed([ 200, hafapass_page([
+      hafapass_event(id: 601, slug: "#{prefix}-friday"), hafapass_event(id: 602, slug: "#{prefix}-saturday")
+    ]) ]))
+    # Neither promotion sees the other's row yet, as when two staff promote in the same instant.
+    allow(CuratedEvent).to receive(:exists?).and_return(false)
+
+    promote(marketer, 601)
+    expect(response).to have_http_status(:created)
+    first = response.parsed_body.dig("curated_event", "slug")
+    promote(marketer, 602)
+    expect(response).to have_http_status(:created)
+    second = response.parsed_body.dig("curated_event", "slug")
+
+    expect(first).not_to eq(second)
+    expect([ first, second ]).to eq([ "hafapass-#{prefix.first(64)}-#{snapshot(601).id}", "hafapass-#{prefix.first(64)}-#{snapshot(602).id}" ])
   end
 
   it "ignores a candidate (audited), and a decided event can't be decided again" do

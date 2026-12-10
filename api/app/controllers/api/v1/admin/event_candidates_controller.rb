@@ -20,15 +20,16 @@ module Api
 
         def index
           filter = params[:status].to_s.presence_in(FILTERS) || "candidate"
-          rel = ExternalEventSnapshot.includes(:curated_event)
+          # Past events drop out of the queue a day after they start. The tab counts use the same
+          # window, so a count never promises rows the list won't show.
+          recent = ExternalEventSnapshot.where("starts_at IS NULL OR starts_at >= ?", 1.day.ago)
+          rel = recent.includes(:curated_event)
           rel = rel.where(status: filter) unless filter == "all"
-          # Past events drop out of the queue a day after they start.
-          rel = rel.where("starts_at IS NULL OR starts_at >= ?", 1.day.ago)
           snapshots = rel.order(Arel.sql("starts_at ASC NULLS LAST"), :id).limit(LIMIT)
 
           render json: {
             event_candidates: snapshots.map { |snapshot| serialize(snapshot) },
-            counts: ExternalEventSnapshot.group(:status).count,
+            counts: recent.group(:status).count,
             feed: {
               configured: HafapassConfig.api_base_url.present?,
               web_base_url: HafapassConfig.web_base_url,
@@ -185,15 +186,12 @@ module Api
           }
         end
 
+        # Ends with the snapshot's own id, so two events whose upstream slugs share a truncated
+        # base can never race to the same slug (snapshot ids are unique). The unique index stays
+        # the backstop.
         def unique_slug
-          base = "hafapass-#{(@snapshot.slug || @snapshot.external_id).to_s.parameterize}".first(80).delete_suffix("-")
-          slug = base
-          suffix = 2
-          while CuratedEvent.exists?(slug: slug)
-            slug = "#{base}-#{suffix}"
-            suffix += 1
-          end
-          slug
+          stem = (@snapshot.slug || @snapshot.external_id).to_s.parameterize.first(64).delete_suffix("-")
+          [ "hafapass", stem.presence, @snapshot.id ].compact.join("-")
         end
 
         def serialize(snapshot)

@@ -23,6 +23,7 @@ function ev(id: string, startsAt: number, extra: Partial<CurrentEvent> = {}): Cu
     adultOnly: false,
     body: "",
     link: { type: "calendar", label: "Add to calendar" },
+    source: "curated",
     ...extra,
   };
 }
@@ -88,9 +89,22 @@ describe("This Weekend in Pacific/Guam", () => {
 
 describe("All and the source filters", () => {
   const sources = [
-    ev("hp-21", FRI(19), { adultOnly: true, link: { type: "hafapass", label: "", url: "x" } }),
-    ev("hp-all-ages", FRI(10), { link: { type: "hafapass", label: "", url: "x" } }),
-    ev("golf", guamTime(2026, 12, 12, 7), { link: { type: "hafagolf", label: "", url: "x" } }),
+    ev("hp-21", FRI(19), {
+      adultOnly: true,
+      source: "hafapass",
+      link: { type: "hafapass", label: "", url: "x" },
+    }),
+    ev("hp-all-ages", FRI(10), {
+      source: "hafapass",
+      link: { type: "hafapass", label: "", url: "x" },
+    }),
+    ev("golf", guamTime(2026, 12, 12, 7), {
+      source: "hafagolf",
+      link: { type: "hafagolf", label: "", url: "x" },
+    }),
+    // Partner events whose link isn't usable: not tappable, but still under their source chip.
+    ev("hp-no-link", FRI(22), { adultOnly: true, source: "hafapass" }),
+    ev("golf-no-link", guamTime(2026, 12, 12, 9), { source: "hafagolf" }),
     ev("spin", THU(19), { isGiveaway: true }),
     ev("yesterday", guamTime(2026, 12, 9, 19), { isGiveaway: true }),
   ];
@@ -101,13 +115,15 @@ describe("All and the source filters", () => {
       "spin",
       "hp-all-ages",
       "hp-21",
+      "hp-no-link",
       "golf",
+      "golf-no-link",
     ]);
   });
 
   it("HåfaPass 21+, HafaGolf and Giveaways pick by source and marker", () => {
-    expect(ids(filterEvents(sources, "hafapass", now))).toEqual(["hp-21"]);
-    expect(ids(filterEvents(sources, "hafagolf", now))).toEqual(["golf"]);
+    expect(ids(filterEvents(sources, "hafapass", now))).toEqual(["hp-21", "hp-no-link"]);
+    expect(ids(filterEvents(sources, "hafagolf", now))).toEqual(["golf", "golf-no-link"]);
     expect(ids(filterEvents(sources, "giveaways", now))).toEqual(["spin"]);
   });
 });

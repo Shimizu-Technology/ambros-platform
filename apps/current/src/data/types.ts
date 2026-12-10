@@ -39,6 +39,12 @@ export interface CurrentEvent {
   isFree?: boolean;
   /** A giveaway, drawing or spin at the event: listed under the Giveaways filter. */
   isGiveaway?: boolean;
+  /**
+   * Where it comes from (the API's `source_kind`). Source filters read this, not the link: a
+   * partner event without a usable link still lists under HåfaPass or HafaGolf, just not tappable
+   * through to the partner.
+   */
+  source: EventSource;
   photo?: MediaRef;
   body: string;
   link: { type: EventLinkType; label: string; url?: string };

@@ -58,7 +58,9 @@ module HafapassConfig
 
     uri = URI.parse(raw)
     ok = uri.is_a?(URI::HTTPS) || (allow_http && uri.is_a?(URI::HTTP))
-    ok && uri.host.present? && uri.userinfo.nil? ? raw : nil
+    # An origin (optionally with a path prefix) only: a query string or fragment would corrupt
+    # every URL built from it, so such a setting counts as unset.
+    ok && uri.host.present? && uri.userinfo.nil? && uri.query.nil? && uri.fragment.nil? && !raw.include?("?") && !raw.include?("#") ? raw : nil
   rescue URI::InvalidURIError
     nil
   end

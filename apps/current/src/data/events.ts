@@ -78,26 +78,49 @@ export function eventFromApi(row: ApiCurrentEvent, baseUrl: string): CurrentEven
     venue: row.venue?.trim() || "Guam",
     adultOnly: row.age_gate_21 === true,
     isGiveaway: row.giveaway === true,
+    source: row.source_kind,
     body: typeof row.summary === "string" ? row.summary : "",
     link,
   };
 }
 
+/** How long the Events tab waits for the feed before showing its retry state. */
+export const EVENTS_DEADLINE_MS = 8000;
+
 export function createLiveEventsClient(
   baseUrl: string,
   fetchImpl: typeof fetch = (...args) => fetch(...args),
+  deadlineMs: number = EVENTS_DEADLINE_MS,
 ): EventsClient {
   return {
     source: "live",
     async listEvents() {
-      const response = await fetchImpl(`${baseUrl}/api/v1/public/current_events`, {
-        headers: { Accept: "application/json" },
-        credentials: "omit",
+      // A stalled request (headers or body) is aborted and rejected at the deadline, even if the
+      // fetch implementation ignores the abort signal.
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error("events deadline"));
+        }, deadlineMs);
       });
-      if (!response.ok) throw new Error(`events ${response.status}`);
-      const body = (await response.json()) as { events?: unknown };
-      if (!body || !Array.isArray(body.events)) throw new Error("events payload");
-      return body.events.filter(isApiEvent).map((row) => eventFromApi(row, baseUrl));
+      const load = async () => {
+        const response = await fetchImpl(`${baseUrl}/api/v1/public/current_events`, {
+          headers: { Accept: "application/json" },
+          credentials: "omit",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`events ${response.status}`);
+        const body = (await response.json()) as { events?: unknown };
+        if (!body || !Array.isArray(body.events)) throw new Error("events payload");
+        return body.events.filter(isApiEvent).map((row) => eventFromApi(row, baseUrl));
+      };
+      try {
+        return await Promise.race([load(), deadline]);
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }

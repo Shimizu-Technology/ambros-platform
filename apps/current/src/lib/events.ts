@@ -27,9 +27,8 @@ export function parseFilter(params: URLSearchParams): EventFilter {
   return "all";
 }
 
-/** Where an event comes from: a promoted HåfaPass event, the HafaGolf card, or our own listing. */
-export const eventSource = (e: CurrentEvent): EventSource =>
-  e.link.type === "calendar" ? "curated" : e.link.type;
+/** Where an event comes from (its API `source_kind`), whether or not it has a partner link. */
+export const eventSource = (e: CurrentEvent): EventSource => e.source;
 
 /** [from, to) instants of a time filter, or null for the source filters (all upcoming days). */
 export function filterWindow(filter: EventFilter, now: number): [number, number] | null {
