@@ -2333,7 +2333,8 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
         "page",
       );
     }
-  });
+    // Opens every screen in turn (20 of them), so it gets more than the default 5 seconds.
+  }, 20_000);
 
   it("hides group headings with nothing in them", async () => {
     const api = createMockApi({
