@@ -1,5 +1,5 @@
 require "rails_helper"
-require Rails.root.join("db/migrate/20261211050000_add_audit_logs_actor_action_index")
+require Rails.root.join("db/migrate/20261211041000_add_audit_logs_actor_action_index")
 
 # The desk's audit index is built CONCURRENTLY (audit_logs takes a write on almost every request),
 # which PostgreSQL refuses inside a transaction, so this example runs outside the usual one. It

@@ -10,7 +10,7 @@
 #   'fulfilled' before this desk, but a hand-edited preview row must not abort the deploy. Every
 #   new write is checked.
 # * A store-scoped index for "Today at my store". (The audit_logs index for the desk's lookup
-#   limit is its own, concurrent migration: 20261211050000.)
+#   limit is its own, concurrent migration: 20261211041000.)
 #
 # Down is safe on any data: a no-show becomes the staff cancel it is equivalent to (its refund
 # already happened), then the columns go.
