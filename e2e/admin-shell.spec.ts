@@ -89,7 +89,7 @@ const STEPS: Record<string, Step[]> = {
   announcements: [button(/^Edit/)],
   promotions: [button(/^Edit /)],
   rewards_shop: [
-    button("New item"),
+    button("Add merch item"),
     button("Pickup stores"),
     button("New store"),
     button("Pickups"),

@@ -23,7 +23,13 @@ export default defineConfig({
     screenshot: "off",
     video: "off",
   },
-  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  // E2E_WEBKIT=1 also runs Safari's engine (iPhone members), like the admin config.
+  projects: [
+    { name: "chromium", use: { browserName: "chromium" } },
+    ...(process.env.E2E_WEBKIT
+      ? [{ name: "webkit", use: { browserName: "webkit" as const } }]
+      : []),
+  ],
   ...(externalBaseUrl
     ? {}
     : {

@@ -64,6 +64,6 @@ export function shopItemText({
   return `${lead}${
     storeCount === 0
       ? "Pickup isn’t available right now."
-      : `Pick it up at ${storeCount === null ? "a store" : `one of ${storeCount} stores`} with a photo ID that matches your account. ${PICKUP_HOLD}`
+      : `Pick it up at ${storeCount === null ? "a store" : `one of ${storeCount} stores`}. Bring a valid 21+ photo ID and your pickup code. ${PICKUP_HOLD}`
   }`;
 }

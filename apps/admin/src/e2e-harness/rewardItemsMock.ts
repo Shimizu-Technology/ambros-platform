@@ -4,7 +4,8 @@ import type { AdminRewardItem, AdminRewardItemInput } from "../types/admin";
 // The Rewards shop's items on synthetic data, for e2e/admin-rewards-*.spec.ts (slice R1a). It
 // mirrors the API's answers: HTML in a description is refused in plain words, a restock applies a
 // relative change to the stock it finds and refuses going below zero, and the list carries the
-// Overview's low-stock number and whether the shop shows each item.
+// Overview's low-stock number and whether the shop shows each item. Slice R6: the type can't
+// change after an item is made, a drawing needs a draw date, and a restock needs a reason.
 
 const T = "2026-12-10T00:00:00Z";
 const BRAND = { id: 1, name: "Synthetic Island Sparkling Water", slug: "synthetic-sparkling" };
@@ -100,6 +101,7 @@ const SEED: AdminRewardItem[] = [
     category: "raffle",
     points_cost: 20,
     stock_qty: 1,
+    draw_at: "2027-01-20T09:00:00Z",
     raffle_notice: "Synthetic demo notice",
   }),
 ];
@@ -120,9 +122,31 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
   // Restocks already applied, by request key (the API keeps them in the activity log).
   const applied = new Map<string, { change: number; before: number }>();
 
-  function apply(target: AdminRewardItem, input: Partial<AdminRewardItemInput>): AdminRewardItem {
+  // `creating`: a new item picks its type; a saved item's type is fixed.
+  function apply(
+    target: AdminRewardItem,
+    input: Partial<AdminRewardItemInput>,
+    creating = false,
+  ): AdminRewardItem {
     if (input.description && HTML.test(input.description)) {
       refuse("Description can only be plain words. Take out anything between < and >.");
+    }
+    if (!creating && input.kind !== undefined && input.kind !== target.kind) {
+      refuse(
+        "Type can't change once the item is made. Make a new item of the other type instead.",
+        "kind_locked",
+      );
+    }
+    const kind = input.kind ?? target.kind;
+    const drawAt = input.draw_at !== undefined ? input.draw_at : target.draw_at;
+    if (kind === "raffle" && !drawAt) {
+      refuse(
+        "Draw date is needed for a prize drawing: pick the day the winners are drawn",
+        "validation_failed",
+        {
+          draw_at: ["is needed for a prize drawing"],
+        },
+      );
     }
     const next = item(target.id, {
       ...target,
@@ -139,6 +163,7 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
       ...(input.stock_qty !== undefined ? { stock_qty: input.stock_qty } : {}),
       ...(input.per_member_limit !== undefined ? { per_member_limit: input.per_member_limit } : {}),
       ...(input.sizes !== undefined ? { sizes: input.sizes } : {}),
+      ...(input.draw_at !== undefined ? { draw_at: input.draw_at } : {}),
       ...(input.image_framed !== undefined ? { image_framed: input.image_framed } : {}),
       ...(input.is_new !== undefined ? { is_new: input.is_new } : {}),
       ...(input.on_ladder !== undefined ? { on_ladder: input.on_ladder } : {}),
@@ -158,6 +183,13 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
       reward_items: items.map((i) => ({ ...i })),
       eligible_brands: [BRAND],
       categories: [{ id: "hats", label: "Hats" }],
+      restock_reasons: [
+        { id: "shipment_received", label: "Shipment received" },
+        { id: "damaged", label: "Damaged" },
+        { id: "event_giveaway", label: "Event giveaway" },
+        { id: "count_fix", label: "Inventory count fix" },
+        { id: "other", label: "Other" },
+      ],
       raffle_notice: "Synthetic demo notice",
       low_stock_at: 5,
       description_max: 300,
@@ -169,7 +201,7 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
       can_manage: true,
     }),
     createRewardItem: async (input) => {
-      const created = apply(item(nextId++, {}), input);
+      const created = apply(item(nextId++, { kind: input.kind }), input, true);
       items = [...items, created];
       return { reward_item: created };
     },
@@ -190,7 +222,10 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
       items = items.filter((i) => i.id !== id);
       return { deleted: true, id };
     },
-    restockRewardItem: async (id, change, requestKey) => {
+    restockRewardItem: async (id, change, requestKey, why) => {
+      if (!why?.reason) refuse("Pick why the stock is changing.", "reason_required");
+      if (why.reason === "other" && !why.note?.trim())
+        refuse("Add a short note to say why.", "note_required");
       const found = items.find((i) => i.id === id)!;
       const prior = requestKey ? applied.get(`${id}:${requestKey}`) : undefined;
       if (prior) {

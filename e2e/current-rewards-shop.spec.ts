@@ -190,9 +190,61 @@ test("a member cancels a pending pickup and gets the points back", async ({ page
   const order = page.getByTestId("order-CG-SYN234");
   await expect(order).toContainText("Tamuning Pickup Point");
   await order.getByRole("button", { name: "Cancel pickup CG-SYN234" }).click();
+  await page
+    .getByRole("alertdialog", { name: "Cancel this pickup?" })
+    .getByRole("button", { name: "Cancel pickup" })
+    .click();
   await expect(order).toHaveCount(0);
   await expect(page.getByTestId("rewards-points").locator(".slim-n")).toHaveText("120");
 });
+
+// Slice R6: one accidental tap at the counter must not cancel a pickup.
+for (const { width, height } of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 900 },
+]) {
+  test(`at ${width}px, Cancel asks first; Keep my pickup leaves it, Cancel pickup cancels`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await stubCatalog(page);
+    await signedIn(page, 40, [redemption()]);
+    let cancels = 0;
+    await page.route("**/api/v1/rewards/redemptions/CG-SYN234/cancel", (route) => {
+      cancels += 1;
+      return json(route, 200, {
+        redemption: redemption({ status: "cancelled", cancellable: false }),
+        points_balance: 120,
+        refunded_points: 80,
+      });
+    });
+    await page.goto("/rewards");
+    await expect(page.getByTestId("member-code")).toHaveText(
+      `Member code ${CONSUMER.public_reference}`,
+    );
+    const order = page.getByTestId("order-CG-SYN234");
+    const cancel = order.getByRole("button", { name: "Cancel pickup CG-SYN234" });
+    await cancel.click();
+    const dialog = page.getByRole("alertdialog", { name: "Cancel this pickup?" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Keep my pickup" })).toBeFocused();
+    for (const name of ["Keep my pickup", "Cancel pickup"]) {
+      const box = await dialog.getByRole("button", { name }).boundingBox();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+    await expectNoSidewaysScroll(page);
+    await dialog.getByRole("button", { name: "Keep my pickup" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(order).toBeVisible();
+    expect(cancels).toBe(0);
+
+    await cancel.click();
+    await dialog.getByRole("button", { name: "Cancel pickup" }).click();
+    await expect(order).toHaveCount(0);
+    expect(cancels).toBe(1);
+    await expect(page.getByTestId("rewards-points").locator(".slim-n")).toHaveText("120");
+  });
+}
 
 test("a sold-out answer from the server is explained and spends nothing", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
