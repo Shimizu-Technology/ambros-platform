@@ -80,7 +80,10 @@ RSpec.describe "Admin Rewards shop", type: :request do
 
       allow(PlatformMode).to receive(:current).and_return("production")
       get "/api/v1/admin/reward_items", headers: h(marketer)
-      expect(response.parsed_body).to include("bookable_store_count" => preview_count - 1, "platform_mode" => "production")
+      # Other sample stores may already exist (seeds), so compare with the scope, not a fixed offset.
+      production_count = PickupStore.active.where(is_sample: false).count
+      expect(response.parsed_body).to include("bookable_store_count" => production_count, "platform_mode" => "production")
+      expect(production_count).to be < preview_count
     end
 
     it "refuses a tobacco brand on an item (422) and saves nothing" do
