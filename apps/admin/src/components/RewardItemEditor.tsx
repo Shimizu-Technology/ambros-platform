@@ -139,10 +139,10 @@ export function RewardItemEditor({
   const descriptionLength = form.description.trim().length;
   const countId = useId();
   const otherCategories = MERCH_CATEGORIES.filter((c) => c.id !== form.category);
+  // The item's saved brand stays a choice for the whole edit, even after staff pick another one
+  // and want it back, though it's no longer in the eligible list (turned off, say).
   const brandGone =
-    editingBrand &&
-    String(editingBrand.id) === form.brandId &&
-    !(data?.eligible_brands ?? []).some((b) => b.id === editingBrand.id);
+    editingBrand && !(data?.eligible_brands ?? []).some((b) => b.id === editingBrand.id);
   const errorCount = Object.keys(errors).length;
 
   function submit(event: FormEvent<HTMLFormElement>) {

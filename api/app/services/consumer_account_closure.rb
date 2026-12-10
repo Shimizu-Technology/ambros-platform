@@ -33,10 +33,16 @@ class ConsumerAccountClosure
   end
 
   # Returns how many it cancelled.
+  #
+  # Ordered by item, then id: each refund puts its item back (an UPDATE that holds the item row until
+  # this transaction ends), so two closures whose pickups share items must take those item rows in
+  # the same order, whatever order the pickups were booked in, or each could hold the row the other
+  # waits for. A closed account has few pickups, so they're read in one go (find_each would force
+  # ORDER BY id).
   def self.cancel_waiting_pickups!(account, at, request_id)
     count = 0
     RewardRedemption.where(consumer_account_id: account.id, kind: "pickup", status: "pending_pickup")
-                    .find_each do |redemption|
+                    .order(:reward_item_id, :id).to_a.each do |redemption|
       RewardRedemptionRefund.cancel!(redemption: redemption, source: "consumer", request_id: request_id, now: at)
       count += 1
     end

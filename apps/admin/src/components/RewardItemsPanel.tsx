@@ -101,6 +101,23 @@ function stockWords(item: AdminRewardItem, qty: number): string {
   return `${qty} ${qty === 1 ? "prize" : "prizes"}`;
 }
 
+/**
+ * What a drawing still needs before the live site takes entries, in one sentence: "Needs a draw
+ * date, official rules and free mail-in entry before the live site takes entries."
+ */
+function drawingNeeds(item: AdminRewardItem): string {
+  const missing = [
+    item.draw_at ? null : "a draw date",
+    item.official_rules_url ? null : "official rules",
+    item.sase_amoe_instructions ? null : "free mail-in entry",
+  ].filter((x): x is string => x !== null);
+  const list =
+    missing.length > 1
+      ? `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`
+      : missing[0];
+  return `Needs ${list} before the live site takes entries.`;
+}
+
 /** One key per restock intent (8–64 letters and digits, as the API asks). */
 function newRequestKey(): string {
   const bytes = new Uint8Array(16);
@@ -174,7 +191,17 @@ function RestockForm({
         const left = Number(err.details?.stock_qty?.[0]);
         if (Number.isInteger(left) && left >= 0) onStock(left);
       }
-      setError(message(err, "That didn't work. Try again."));
+      // The API's reason and note refusals go under their own fields.
+      const field =
+        err instanceof AdminApiError && err.details?.reason
+          ? "reason"
+          : err instanceof AdminApiError && err.details?.note
+            ? "note"
+            : null;
+      const text = message(err, "That didn't work. Try again.");
+      if (field === "reason") setReasonError(text);
+      else if (field === "note") setNoteError(text);
+      else setError(text);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -573,7 +600,7 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
       {manage && editingId !== null ? (
         <RewardItemEditor
           // A new editor (and its folded sections) for each item.
-          key={editingId}
+          key={editingId === "new" ? `new-${form.kind}` : editingId}
           submitAttempt={submitAttempt}
           api={api}
           isNew={editingId === "new"}
@@ -736,10 +763,9 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
                         <p className="text-sm text-amber-800">{item.raffle_notice}</p>
                       ) : null}
                       {item.kind === "raffle" &&
-                      !(item.official_rules_url && item.sase_amoe_instructions) ? (
-                        <p className="text-sm text-neutral-600">
-                          Needs official rules and free mail-in entry before the live site takes
-                          entries.
+                      !(item.official_rules_url && item.sase_amoe_instructions && item.draw_at) ? (
+                        <p className="text-sm text-neutral-600" data-testid="drawing-needs">
+                          {drawingNeeds(item)}
                         </p>
                       ) : null}
                       {rowNote?.id === item.id ? (

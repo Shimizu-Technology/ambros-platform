@@ -139,7 +139,8 @@ module Api
           end
 
           apply = lambda do
-            RewardItem.change_stock!(@item.id, change, staff_user_id: current_staff_user.id, request_key: key) do |locked, was, now|
+            RewardItem.change_stock!(@item.id, change, staff_user_id: current_staff_user.id, request_key: key,
+                                                       reason: reason, note: note) do |locked, was, now|
               audit!(RewardItem::RESTOCK_AUDIT_ACTION, locked,
                      { slug: locked.slug, change: change, stock_before: was, stock_after: now, request_key: key,
                        reason: reason, note: note }.compact)

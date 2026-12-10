@@ -43,6 +43,9 @@ RSpec.describe ConsumerAccountClosure do
                           target_id: waiting.map { |r| r.id.to_s }).pluck(:actor_role)).to all(eq("consumer"))
     closed = AuditLog.find_by!(action: "consumer.account_closed", target_id: member.id.to_s)
     expect(closed.metadata_json).to eq("cancelled_pickups" => 2)
+    expect(AuditLogPresenter.present([ closed ]).first[:summary]).to eq(
+      "A Rewards member closed their account and cancelled 2 waiting pickups (points returned)"
+    )
     expect(member.reload).to be_closed
   end
 

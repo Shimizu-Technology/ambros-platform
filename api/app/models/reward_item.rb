@@ -151,14 +151,16 @@ class RewardItem < ApplicationRecord
   # `request_key` makes a retry safe (a lost answer, a double tap): looked up under the row lock in
   # the restock audit entries, a key that already applied returns that restock's result
   # (`replayed`) and changes nothing. The same key for a different change, or from someone else,
-  # is refused. A refused restock writes no entry, so its retry is simply tried again.
-  def self.change_stock!(id, change, staff_user_id: nil, request_key: nil)
+  # is refused, and so is the same key with a different reason or note (compared with the note as
+  # the audit entry stored it). A refused restock writes no entry, so its retry is simply tried again.
+  def self.change_stock!(id, change, staff_user_id: nil, request_key: nil, reason: nil, note: nil)
     transaction do
       item = lock.find(id)
       ActiveSupport::Notifications.instrument(RESTOCK_LOCKED_EVENT, reward_item_id: item.id)
       if request_key && (prior = prior_restock(item.id, request_key))
         meta = prior.metadata_json
-        same = meta["change"] == change && prior.actor_staff_user_id == staff_user_id
+        same = meta["change"] == change && prior.actor_staff_user_id == staff_user_id &&
+               meta["reason"] == reason && meta["note"] == AuditLog.sanitize_metadata(note)
         raise StockChangeRefused.new(:request_key_reused, item.stock_qty) unless same
 
         next StockChange.new(item: item, before: meta["stock_before"], after: meta["stock_after"], replayed: true)

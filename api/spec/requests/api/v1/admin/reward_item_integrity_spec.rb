@@ -141,6 +141,22 @@ RSpec.describe "Admin Rewards item integrity", type: :request do
         drawing.update_columns(draw_at: 3.days.from_now)
         expect(drawing.reload.raffle_entries_open?(mode: "production")).to be(true)
       end
+
+      it "refuses a member's entry in production, spends nothing, and takes it once the date is set" do
+        drawing.update_columns(official_rules_url: "https://example.test/rules", sase_amoe_instructions: "Mail a card.")
+        member = create_active_member!(demo_phone(54))
+        grant_points!(member, 100)
+        allow(PlatformMode).to receive(:current).and_return("production")
+
+        expect { RewardRedemptionCreator.call(account: member, item_ref: drawing.slug, entries: 1) }
+          .to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("raffle_rules_required") }
+        expect(RewardRedemption.where(reward_item: drawing)).to be_empty
+        expect(RewardLedgerEntry.balance_for(member.id)).to eq(100)
+
+        drawing.update_columns(draw_at: 3.days.from_now)
+        result = RewardRedemptionCreator.call(account: member, item_ref: drawing.slug, entries: 1)
+        expect(result.redemption.status).to eq("entered")
+      end
     end
   end
 
@@ -177,6 +193,29 @@ RSpec.describe "Admin Rewards item integrity", type: :request do
 
       restock(hat, change: -2, reason: "damaged")
       expect(last_restock_sentence).to end_with("took 2 off the stock of the Rewards shop item “Spec Integrity Hat” (now 1). Reason: Damaged")
+    end
+
+    it "replays a request key only for the same reason and note; anything else is 409 request_key_reused" do
+      body = { change: 2, reason: "damaged", note: "Box crushed", request_key: "reason-key-001" }
+      restock(hat, body)
+      expect(response).to have_http_status(:ok)
+      restock(hat, body.merge(note: "  Box   crushed "))
+      expect(response.parsed_body["replayed"]).to be(true)
+
+      [ { reason: "count_fix" }, { note: "Another note" }, { note: nil } ].each do |different|
+        restock(hat, body.merge(different).compact)
+        expect(response).to have_http_status(:conflict), different.inspect
+        expect(response.parsed_body["code"]).to eq("request_key_reused")
+      end
+      expect(hat.reload.stock_qty).to eq(6)
+
+      # A note AuditLog redacts (it looks like an email) is compared as it was stored.
+      email_note = { change: 1, reason: "other", note: "someone@example.test", request_key: "reason-key-002" }
+      restock(hat, email_note)
+      expect(AuditLog.where(action: "reward_item.restocked").order(:id).last.metadata_json["note"]).to eq("[redacted]")
+      restock(hat, email_note)
+      expect(response.parsed_body["replayed"]).to be(true)
+      expect(hat.reload.stock_qty).to eq(7)
     end
 
     it "reads an older restock with no reason the way it always did" do

@@ -210,7 +210,9 @@ describe("RewardsShopView", () => {
     renderView(api, true);
     const items = await screen.findByTestId("reward-items-panel");
     await within(items).findByText("Synthetic Canopy");
-    expect(within(items).getByText(/Needs official rules and free mail-in entry/)).toBeTruthy();
+    expect(
+      within(items).getByText(/Needs a draw date, official rules and free mail-in entry/),
+    ).toBeTruthy();
     fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[1]!);
     fireEvent.change(screen.getByLabelText("Official rules link (https)"), {
       target: { value: "https://example.test/rules" },

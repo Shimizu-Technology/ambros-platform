@@ -826,9 +826,41 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     expect(screen.getByTestId("order-CG-ASK234")).toBeTruthy();
 
     fireEvent.click(cancel);
-    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    // The page behind can't scroll while it asks.
+    expect(document.documentElement.classList.contains("confirm-open")).toBe(true);
+    // Focus that strayed outside comes back in on Tab.
+    (document.querySelector("#h-ladder") as HTMLElement).focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement?.textContent).toBe("Keep my pickup");
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement?.textContent).toBe("Cancel pickup");
+    // Escape works wherever focus is.
+    fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.documentElement.classList.contains("confirm-open")).toBe(false);
     expect(cancelPickup).not.toHaveBeenCalled();
+  });
+
+  it("after a cancel, moves focus to the next pickup's Cancel, then to the Rewards heading", async () => {
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [pickupRow("CG-FST234", "retired-cap"), pickupRow("CG-SND234", "retired-cap")],
+        balance: 200,
+      })),
+      cancelPickup: vi.fn(async () => ({ balance: 290 })),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-FST234" }));
+    confirmCancel();
+    await waitFor(() => expect(screen.queryByTestId("order-CG-FST234")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Cancel pickup CG-SND234"),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel pickup CG-SND234" }));
+    confirmCancel();
+    await waitFor(() => expect(screen.queryByTestId("order-CG-SND234")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe("h-ladder"));
   });
 
   it("shows the member their CGR- member code, and no fixed points-per-entry heading", async () => {

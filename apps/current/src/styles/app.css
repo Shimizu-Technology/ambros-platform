@@ -46,7 +46,8 @@ html {
   background: var(--bg);
   overflow-x: clip;
 }
-html.locked {
+html.locked,
+html.confirm-open {
   overflow: hidden;
 }
 body {

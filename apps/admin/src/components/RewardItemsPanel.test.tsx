@@ -779,5 +779,46 @@ describe("Rewards integrity (slice R6)", () => {
     const select = screen.getByLabelText("Brand (optional)") as HTMLSelectElement;
     expect(select.value).toBe("7");
     expect(select.selectedOptions[0]?.text).toBe("Synthetic Retired Soda (inactive)");
+    // Still there after picking "No brand", so staff can put it back in the same edit.
+    fireEvent.change(select, { target: { value: "" } });
+    expect(Array.from(select.options).map((o) => o.text)).toContain(
+      "Synthetic Retired Soda (inactive)",
+    );
+    fireEvent.change(select, { target: { value: "7" } });
+    expect(select.value).toBe("7");
+  });
+
+  it("shows the API's reason and note refusals under their own fields", async () => {
+    const api = makeApi();
+    (api.restockRewardItem as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new AdminApiError({
+        status: 422,
+        error: "validation_failed",
+        code: "note_too_long",
+        message: "Keep the note to 200 characters.",
+        details: { note: ["Keep the note to 200 characters."] },
+      }),
+    );
+    await renderPanel(api);
+    fireEvent.click(screen.getByRole("button", { name: "Restock Synthetic Cap" }));
+    const form = within(rowFor("Synthetic Cap")).getByTestId("restock-form");
+    fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "2" } });
+    pickReason(form, "damaged");
+    fireEvent.change(within(form).getByLabelText("Note (optional)"), { target: { value: "x" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
+    const noteError = await within(form).findByText("Keep the note to 200 characters.");
+    // Under the note field (its description), not the amount's.
+    const note = within(form).getByLabelText("Note (optional)");
+    expect(note.getAttribute("aria-describedby") ?? "").toContain(noteError.id || "missing-id");
+    const amount = within(form).getByLabelText("How many to add");
+    expect(amount.getAttribute("aria-invalid")).not.toBe("true");
+  });
+
+  it("says what an undated drawing still needs", async () => {
+    const undated = { ...ITEMS[3]!, draw_at: null, official_rules_url: "https://example.test/r" };
+    await renderPanel(makeApi({ reward_items: [BASE, undated] }));
+    expect(within(rowFor("Synthetic Canopy")).getByTestId("drawing-needs").textContent).toBe(
+      "Needs a draw date and free mail-in entry before the live site takes entries.",
+    );
   });
 });
