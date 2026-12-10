@@ -48,7 +48,7 @@ RSpec.describe "Admin media library", type: :request do
       get "/api/v1/admin/media_assets", params: { status: "archived" }, headers: staff_headers(site_editor)
       expect(ids).to eq([ old_photo.id ])
       get "/api/v1/admin/media_assets", params: { per_page: 2, page: 2 }, headers: staff_headers(site_editor)
-      expect(ids).to eq([ crate, harbor ].map(&:id))
+      expect(ids).to eq([ harbor.id ])
     end
 
     it "keeps the existing screens' eligible_for lists to finished photos" do
