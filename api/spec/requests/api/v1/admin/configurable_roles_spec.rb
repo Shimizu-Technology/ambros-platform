@@ -299,6 +299,29 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       expect(AuditLog.where(action: %w[staff.invited staff.invite_resent]).pluck(:action)).to contain_exactly("staff.invited", "staff.invite_resent")
     end
 
+    it "says which duplicate a unique index refused: the email, or a role listed twice" do
+      person = staff_with_roles!("read-only")
+      allow(StaffUser).to receive(:create!).and_raise(
+        ActiveRecord::RecordNotUnique, "duplicate key value violates unique constraint \"index_staff_users_on_email\""
+      )
+      post "/api/v1/admin/staff_users",
+           params: { email: "taken@example.test", full_name: "Taken", role_assignments: [ { role_slug: "hr" } ] }.to_json,
+           headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("duplicate_staff_email")
+      expect(response.parsed_body["message"]).to eq("Someone with that email is already on the staff list.")
+
+      allow(StaffAccessAdmin).to receive(:replace_assignments!).and_raise(
+        ActiveRecord::RecordNotUnique, "duplicate key value violates unique constraint \"index_staff_role_assignments_unique_scope\""
+      )
+      patch "/api/v1/admin/staff_users/#{person.id}",
+            params: { role_assignments: [ { role_slug: "hr" } ] }.to_json,
+            headers: json_headers(owner_headers)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("duplicate_role_assignment")
+      expect(response.parsed_body["message"]).to eq("That role is listed twice for the same place. Remove one of them.")
+    end
+
     it "audits a failed Clerk invite, removing a never-invited new person but keeping a resend's person" do
       allow(ClerkInvitationClient).to receive(:deliver!).and_raise(ClerkInvitationClient::DeliveryError, "Clerk said no")
 

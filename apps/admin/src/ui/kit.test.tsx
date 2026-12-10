@@ -57,6 +57,48 @@ describe("SegmentedControl", () => {
     expect(select.value).toBe("manage");
   });
 
+  it("steps from the first usable option when the selected one is disabled", () => {
+    const onChange = vi.fn();
+    render(
+      <SegmentedControl
+        label="Where"
+        value="a"
+        onChange={onChange}
+        options={[
+          { value: "a", label: "A", disabled: true },
+          { value: "b", label: "B" },
+          { value: "c", label: "C" },
+          { value: "d", label: "D" },
+        ]}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole("radiogroup", { name: "Where" }), { key: "ArrowLeft" });
+    expect(onChange).toHaveBeenLastCalledWith("d");
+  });
+
+  it("measures again when a label changes but the count stays the same", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(120);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return { width: (this.textContent ?? "").length * 10 } as DOMRect;
+    });
+    const short = [
+      { value: "a", label: "A" },
+      { value: "b", label: "B" },
+    ];
+    const long = [
+      { value: "a", label: "A much longer label" },
+      { value: "b", label: "B" },
+    ];
+    const { rerender } = render(
+      <SegmentedControl label="Size" options={short} value="a" onChange={() => {}} />,
+    );
+    expect(screen.getByRole("radiogroup", { name: "Size" })).toBeTruthy();
+    rerender(<SegmentedControl label="Size" options={long} value="a" onChange={() => {}} />);
+    expect(screen.getByRole("combobox", { name: "Size" })).toBeTruthy();
+  });
+
   it("keeps the segments when they fit", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
@@ -135,5 +177,24 @@ describe("Dialog", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("keeps the page locked until the last of two stacked dialogs closes, in any order", () => {
+    function Two({ a, b }: { a: boolean; b: boolean }) {
+      return (
+        <>
+          <Dialog open={a} onClose={() => {}} title="First" />
+          <Dialog open={b} onClose={() => {}} title="Second" />
+        </>
+      );
+    }
+    document.body.style.overflow = "";
+    const { rerender } = render(<Two a={false} b={false} />);
+    rerender(<Two a={true} b={false} />);
+    rerender(<Two a={true} b={true} />);
+    rerender(<Two a={false} b={true} />);
+    expect(document.body.style.overflow).toBe("hidden");
+    rerender(<Two a={false} b={false} />);
+    expect(document.body.style.overflow).toBe("");
   });
 });

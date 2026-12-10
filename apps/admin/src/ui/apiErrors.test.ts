@@ -59,4 +59,23 @@ describe("friendlyApiError", () => {
       "That didn't save. Try again.",
     );
   });
+
+  it("passes each controller's own duplicate message through instead of a staff-only sentence", () => {
+    expect(
+      friendlyApiError(
+        apiError(422, "duplicate_record", "A brand with that name already exists."),
+        "fallback",
+      ),
+    ).toBe("A brand with that name already exists.");
+    expect(
+      friendlyApiError(
+        apiError(
+          422,
+          "duplicate_role_assignment",
+          "That role is listed twice for the same place. Remove one of them.",
+        ),
+        "fallback",
+      ),
+    ).toBe("That role is listed twice for the same place. Remove one of them.");
+  });
 });
