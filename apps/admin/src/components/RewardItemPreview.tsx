@@ -1,0 +1,107 @@
+import {
+  drawDateLabel,
+  ItemSheetTop,
+  ItemTile,
+  LowStockLine,
+  shopItemKicker,
+  shopItemText,
+} from "@ambros/current-cards";
+import "@ambros/current-cards/fonts.css";
+import "@ambros/current-cards/cards.css";
+
+/** What the editor has typed so far (unsaved), in the shapes the member app shows. */
+export interface RewardItemPreviewValues {
+  name: string;
+  points: number | null;
+  description: string;
+  /** A prize drawing (kind "raffle" in the API): points are per entry. */
+  drawing: boolean;
+  /** The draw instant, ISO 8601, or null. */
+  drawAt: string | null;
+  isNew: boolean;
+  /** Stock left (merch). */
+  stock: number | null;
+  perMemberLimit: number | null;
+  photo: { src: string | null; alt: string; framed: boolean };
+  /** The demo notice a drawing carries until its rules and free entry are published, or null. */
+  demoNotice: string | null;
+  /** How many stores take pickups right now (the sheet says "one of 7 stores"). */
+  storeCount: number;
+}
+
+/**
+ * "How members will see it": the Current Guam shop tile and the top of the item sheet, drawn with
+ * the member app's own components (@ambros/current-cards) from the form's unsaved values, at
+ * phone width. Nothing here is saved or sent anywhere.
+ */
+export function RewardItemPreview({ values }: { values: RewardItemPreviewValues }) {
+  const name = values.name.trim() || "Item name";
+  const points = values.points !== null && values.points > 0 ? values.points : 0;
+  const soldOut = !values.drawing && values.stock !== null && values.stock <= 0;
+  const drawWhen = values.drawing ? drawDateLabel(values.drawAt) : "";
+  const demo = values.drawing && values.demoNotice !== null;
+  const photo = { ...values.photo, alt: values.photo.alt.trim() || name };
+  return (
+    <section
+      aria-labelledby="reward-preview-heading"
+      className="space-y-3"
+      data-testid="reward-item-preview"
+    >
+      <div className="space-y-1">
+        <h2 id="reward-preview-heading" className="text-base font-bold text-neutral-950">
+          How members will see it
+        </h2>
+        <p className="text-sm text-neutral-600">
+          It changes as you type. Nothing is saved until you press Save item.
+        </p>
+      </div>
+      <div
+        className="cg-cards cg-cards-frame mx-auto w-full max-w-[360px] overflow-hidden rounded-xl border border-hairline"
+        // Read out once as a picture of the screen, not as a second copy of the form.
+        aria-hidden="true"
+        data-testid="reward-item-preview-frame"
+      >
+        <p className="px-4 pt-4 text-xs font-semibold tracking-wide text-neutral-600 uppercase">
+          In the shop
+        </p>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-5 px-4 pt-2 pb-4">
+          <ItemTile
+            name={name}
+            points={points}
+            photo={photo}
+            soldOut={soldOut}
+            isNew={values.isNew}
+            drawing={values.drawing}
+            testId="reward-item-preview-tile"
+          />
+        </div>
+        <p className="border-t border-hairline px-4 pt-4 text-xs font-semibold tracking-wide text-neutral-600 uppercase">
+          When they tap it
+        </p>
+        <div data-testid="reward-item-preview-sheet">
+          <ItemSheetTop
+            photo={photo}
+            soldOut={soldOut}
+            kicker={shopItemKicker({ drawing: values.drawing, drawWhen, isNew: values.isNew })}
+            name={name}
+            points={points}
+            drawing={values.drawing}
+          >
+            {!values.drawing && !soldOut ? <LowStockLine left={values.stock} /> : null}
+            {demo ? <p className="demo-note">{values.demoNotice}</p> : null}
+            <p className="p-text">
+              {shopItemText({
+                drawing: values.drawing,
+                description: values.description,
+                drawWhen,
+                demo,
+                storeCount: values.storeCount,
+                perMemberLimit: values.perMemberLimit,
+              })}
+            </p>
+          </ItemSheetTop>
+        </div>
+      </div>
+    </section>
+  );
+}

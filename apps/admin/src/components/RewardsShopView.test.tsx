@@ -39,6 +39,8 @@ const hat: AdminRewardItem = {
   image_path: "merch/hat.webp",
   image_alt: "A hat",
   media_id: null,
+  image_framed: false,
+  image: { path: "merch/hat.webp", url: null, alt: "A hat", framed: false },
   position: 10,
   active: true,
   is_sample: true,
@@ -622,5 +624,77 @@ describe("Rewards item photo: choose, then remove (CodeRabbit)", () => {
         expect.objectContaining({ media_id: null, image_path: null }),
       ),
     );
+  });
+});
+
+describe("How members will see it (slice R1a)", () => {
+  async function editHat(api: AdminApiClient) {
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Hat");
+    fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[0]!);
+    return screen.getByTestId("reward-item-preview");
+  }
+
+  it("draws the member app's tile and sheet from the unsaved form, live", async () => {
+    const preview = await editHat(makeApi(true));
+    const tile = within(preview).getByTestId("reward-item-preview-tile");
+    const sheet = within(preview).getByTestId("reward-item-preview-sheet");
+    // The same markup Current Guam renders: a tile and the top of the item sheet.
+    expect(tile.className).toBe("tile out");
+    expect(tile.textContent).toContain("Synthetic Hat");
+    expect(tile.textContent).toContain("80 pts");
+    expect(tile.textContent).toContain("Out of stock");
+    // A picture of the member screen, hidden from screen readers (the form says it all).
+    expect(
+      within(sheet).getByRole("heading", { name: "Synthetic Hat", hidden: true }),
+    ).toBeTruthy();
+    // One active store from listPickupStores.
+    await waitFor(() => expect(sheet.textContent).toContain("Pick it up at one of 1 stores"));
+
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "Synthetic Trucker Cap" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Points/), { target: { value: "95" } });
+    fireEvent.change(screen.getByLabelText("In stock"), { target: { value: "3" } });
+    expect(tile.textContent).toContain("Synthetic Trucker Cap");
+    expect(tile.textContent).toContain("95 pts");
+    expect(tile.className).toBe("tile");
+    expect(
+      within(sheet).getByRole("heading", { name: "Synthetic Trucker Cap", hidden: true }),
+    ).toBeTruthy();
+    expect(within(sheet).getByTestId("item-low-stock").textContent).toBe("Only 3 left");
+
+    fireEvent.click(screen.getByLabelText("New this week"));
+    expect(tile.textContent).toContain("New");
+    expect(sheet.textContent).toContain("New this week");
+  });
+
+  it("shows a prize drawing per entry with its demo notice, and the chosen photo", async () => {
+    const api = makeApi(true);
+    const preview = await editHat(api);
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "raffle" } });
+    fireEvent.change(screen.getByLabelText(/Draw date/), { target: { value: "2026-12-19" } });
+    const sheet = within(preview).getByTestId("reward-item-preview-sheet");
+    expect(within(preview).getByTestId("reward-item-preview-tile").textContent).toContain(
+      "80 pts an entry",
+    );
+    expect(sheet.textContent).toContain("Prize drawing · drawn Sat, Dec 19");
+    expect(sheet.textContent).toContain(NOTICE);
+    expect(sheet.textContent?.toLowerCase()).not.toContain("raffle");
+
+    const field = screen.getByTestId("reward-item-photo");
+    fireEvent.click(within(field).getByRole("button", { name: /Choose photo/ }));
+    const grid = await within(await screen.findByTestId("photo-picker-dialog")).findByTestId(
+      "photo-picker-grid",
+    );
+    fireEvent.click(within(grid).getByRole("button", { name: /Synthetic cap on a table/ }));
+    await waitFor(() =>
+      expect(sheet.querySelector("img")?.getAttribute("src")).toBe(
+        "https://media.example.test/81-medium.webp",
+      ),
+    );
+    // Nothing was saved by previewing.
+    expect(api.updateRewardItem).not.toHaveBeenCalled();
   });
 });

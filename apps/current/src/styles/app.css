@@ -4,6 +4,8 @@
    10px tiles and 12px sheets, 6px buttons, pills only for tiny markers, hairlines not boxes.
    The scan "+10" is the only expressive motion; everything respects prefers-reduced-motion. */
 @import "@ambros/ui-tokens/tokens.css";
+/* The Rewards item tile, photo and sheet top, shared with the admin preview (scoped to <body class="cg-cards">). */
+@import "@ambros/current-cards/cards.css";
 
 :root {
   --ink: #161616;
@@ -95,10 +97,6 @@ input {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.num {
-  font-family: var(--fl);
-  font-variant-numeric: tabular-nums;
-}
 .skip {
   position: absolute;
   left: 8px;
@@ -126,13 +124,6 @@ input {
   margin: 0;
   font: 700 28px/1 var(--fl);
   text-transform: uppercase;
-}
-.k {
-  margin: 0;
-  font: 500 12.5px/1.25 var(--fl);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--k-c, var(--teal-ink));
 }
 .line {
   margin: 10px 0 0;
@@ -303,24 +294,6 @@ main {
 .btn[disabled] {
   opacity: 0.4;
   pointer-events: none;
-}
-.mk {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 999px;
-  font: 500 12px/1 var(--fl);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  background: var(--ink);
-  color: #fff;
-  flex: none;
-}
-.mk-free {
-  background: var(--teal-soft);
-  color: var(--teal-ink);
 }
 .mk-drop {
   background: var(--red);
@@ -513,63 +486,6 @@ main {
 }
 
 /* Merch tiles */
-.tile {
-  display: flex;
-  flex-direction: column;
-  text-align: left;
-  position: relative;
-  min-width: 0;
-}
-.tile-ph {
-  position: relative;
-  display: block;
-  aspect-ratio: 1/1;
-  border-radius: var(--r-tile);
-  background: var(--sand);
-  padding: 12px;
-  overflow: hidden;
-  transition: box-shadow 160ms ease;
-}
-.tile-ph img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.tile-ph.fr {
-  padding: 0;
-}
-.tile-ph.fr img {
-  object-fit: cover;
-}
-.tile-ph .mk {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-}
-.tile-n {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin-top: 8px;
-  font-weight: 600;
-  font-size: 14px;
-  line-height: 1.3;
-  min-height: 2.6em;
-}
-.tile-p {
-  margin-top: 2px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.tile-p b {
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--ink);
-}
-.tile:active .tile-ph {
-  box-shadow: inset 0 0 0 2px var(--ink);
-}
 .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -656,15 +572,6 @@ main {
 .foot-acct,
 .foot-demo {
   margin-top: 6px !important;
-}
-.demo-note {
-  margin: 12px 0 0;
-  padding: 10px 12px;
-  border-radius: var(--r-btn);
-  border: 1.5px dashed var(--line-2);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-2);
 }
 .cat-rows {
   list-style: none;
@@ -1730,26 +1637,6 @@ body[data-view="scan"] .tab[aria-current="page"] {
   aspect-ratio: 16/10;
   object-fit: cover;
 }
-.p-mat {
-  background: var(--sand);
-  padding: 20px;
-  display: flex;
-  justify-content: center;
-}
-.p-mat img {
-  width: auto;
-  max-width: 100%;
-  max-height: 34dvh;
-  object-fit: contain;
-}
-.p-mat.fr {
-  padding: 0;
-}
-.p-mat.fr img {
-  width: 100%;
-  max-height: 40dvh;
-  object-fit: cover;
-}
 .p-date {
   display: flex;
   align-items: baseline;
@@ -1760,36 +1647,6 @@ body[data-view="scan"] .tab[aria-current="page"] {
 }
 .p-date b {
   font: 700 56px/1 var(--fl);
-}
-.p-in {
-  padding: 18px var(--g) 8px;
-}
-.p-title {
-  margin: 6px 0 12px;
-  font: 700 34px/0.95 var(--fl);
-  text-transform: uppercase;
-  padding-right: 40px;
-}
-.p-pts {
-  margin: 0 0 10px;
-  color: var(--muted);
-}
-.p-pts b {
-  font: 600 32px/1 var(--fl);
-  color: var(--ink);
-  margin-right: 2px;
-}
-.p-limit {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  margin: 0 0 14px;
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  font: 500 13px/1.3 var(--fl);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 .facts {
   list-style: none;
@@ -1821,11 +1678,6 @@ body[data-view="scan"] .tab[aria-current="page"] {
   border-bottom: 1px solid var(--line);
   font-size: 14.5px;
   color: var(--ink-2);
-}
-.p-text {
-  margin: 12px 0;
-  color: var(--ink-2);
-  font-size: 16.5px;
 }
 .fine {
   font-size: 13.5px;
@@ -2831,21 +2683,8 @@ button.promo > svg {
 }
 
 /* p2.06 Rewards shop: out-of-stock, zero-balance and pickup states. */
-.mk-out {
-  background: var(--ink-2, #3a3a3a);
-  color: #fff;
-}
-.p-mat {
-  position: relative;
-}
-.p-mat .mk-out {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-}
 /* Only the photo dims: labels and the marker keep full contrast. */
-.rc.out .rc-ph img,
-.tile.out .tile-ph img {
+.rc.out .rc-ph img {
   filter: grayscale(1);
   opacity: 0.6;
 }
@@ -2880,24 +2719,4 @@ button.promo > svg {
   outline: 0;
   border-color: var(--teal-ink);
   box-shadow: 0 0 0 3px rgba(10, 106, 99, 0.18);
-}
-.raffle-legal {
-  margin: 10px 0 0;
-  font-size: 14px;
-  color: var(--ink-2);
-}
-.raffle-legal p {
-  margin: 0 0 6px;
-}
-.raffle-legal a {
-  color: var(--teal-ink);
-  font-weight: 600;
-  text-decoration: underline;
-}
-.ph-empty {
-  display: block;
-  width: 100%;
-  min-height: 120px;
-  aspect-ratio: 1;
-  background: var(--sand, #f1ede6);
 }

@@ -89,7 +89,8 @@ function main() {
   // Self-checks: a build with a gate overlay, an inert #app or a gate cookie in the bundle must fail.
   if (fs.existsSync(distDir)) {
     const tampers = [
-      ["index.html", (s) => s.replace("<body>", '<body><div id="age-gate"></div>')],
+      // <body> carries attributes (class="cg-cards" scopes the shared Rewards cards' styles).
+      ["index.html", (s) => s.replace(/<body([^>]*)>/, '<body$1><div id="age-gate"></div>')],
       ["index.html", (s) => s.replace('<div id="app">', '<div id="app" inert>')],
     ];
     const js = walk(distDir, (f) => f.endsWith(".js"))[0];

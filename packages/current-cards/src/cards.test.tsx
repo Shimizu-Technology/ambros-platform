@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  drawDateLabel,
+  ItemSheetTop,
+  ItemTile,
+  LOW_STOCK_AT,
+  LowStockLine,
+  PICKUP_HOLD,
+  shopItemKicker,
+  shopItemText,
+} from "./index";
+
+afterEach(cleanup);
+
+const PHOTO = { src: "https://media.example.invalid/cap.webp", alt: "A synthetic cap" };
+
+describe("ItemTile", () => {
+  it("is a button with the New marker when it opens something", () => {
+    const onClick = vi.fn();
+    render(<ItemTile name="Cap" points={80} photo={PHOTO} isNew onClick={onClick} testId="t" />);
+    const tile = screen.getByTestId("t");
+    expect(tile.tagName).toBe("BUTTON");
+    expect(tile.className).toBe("tile");
+    expect(tile.textContent).toContain("New");
+    expect(tile.textContent).toContain("80 pts");
+    fireEvent.click(tile);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("is a plain block in the preview, sold out wins over New, and a drawing is per entry", () => {
+    render(<ItemTile name="Cooler" points={20} photo={PHOTO} soldOut isNew drawing testId="t" />);
+    const tile = screen.getByTestId("t");
+    expect(tile.tagName).toBe("DIV");
+    expect(tile.className).toBe("tile out");
+    expect(tile.textContent).toContain("Out of stock");
+    expect(tile.textContent).not.toContain("New");
+    expect(tile.textContent).toContain("20 pts an entry");
+  });
+
+  it("frames the photo and shows the placeholder when there's no photo", () => {
+    const { container } = render(
+      <ItemTile name="Towel" points={9} photo={{ src: null, alt: "Towel", framed: true }} />,
+    );
+    expect(container.querySelector(".tile-ph.fr")).not.toBeNull();
+    expect(screen.getByTestId("item-photo-placeholder")).toBeTruthy();
+    expect(container.querySelector("img")).toBeNull();
+  });
+});
+
+describe("ItemSheetTop", () => {
+  it("shows the photo, kicker, name, points and what comes under them", () => {
+    render(
+      <ItemSheetTop photo={PHOTO} kicker="Rewards" name="Cap" points={80}>
+        <p>Under the points</p>
+      </ItemSheetTop>,
+    );
+    expect(screen.getByRole("img", { name: "A synthetic cap" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Cap" })).toBeTruthy();
+    expect(screen.getByText("Rewards").className).toBe("k");
+    expect(screen.getByText("Under the points")).toBeTruthy();
+  });
+});
+
+describe("LowStockLine", () => {
+  it(`shows at ${LOW_STOCK_AT} or fewer, never above or without a number`, () => {
+    const { rerender, container } = render(<LowStockLine left={LOW_STOCK_AT} />);
+    expect(container.textContent).toBe(`Only ${LOW_STOCK_AT} left`);
+    rerender(<LowStockLine left={LOW_STOCK_AT + 1} />);
+    expect(container.textContent).toBe("");
+    rerender(<LowStockLine left={null} />);
+    expect(container.textContent).toBe("");
+  });
+});
+
+describe("copy", () => {
+  it("calls it a prize drawing, never a raffle", () => {
+    expect(shopItemKicker({ drawing: true, drawWhen: "Sat, Dec 19" })).toBe(
+      "Prize drawing · drawn Sat, Dec 19",
+    );
+    const text = shopItemText({
+      drawing: true,
+      drawWhen: "Sat, Dec 19",
+      demo: true,
+      storeCount: 7,
+      perMemberLimit: 3,
+    });
+    expect(text).toContain("Up to 3 entries per person.");
+    expect(text).toContain("Winners are drawn Sat, Dec 19 (demo date).");
+    expect(text).toContain("contacted directly");
+    expect(text.toLowerCase()).not.toContain("raffle");
+    expect(text).not.toContain("@currentguam");
+  });
+
+  it("puts the description before the pickup line", () => {
+    expect(shopItemKicker({ drawing: false, drawWhen: "", isNew: true })).toBe("New this week");
+    expect(
+      shopItemText({ drawing: false, description: " Soft cap. ", drawWhen: "", storeCount: 7 }),
+    ).toBe(
+      `Soft cap. Pick it up at one of 7 stores with a photo ID that matches your account. ${PICKUP_HOLD}`,
+    );
+    expect(shopItemText({ drawing: false, drawWhen: "", storeCount: 0 })).toBe(
+      "Pickup isn’t available right now.",
+    );
+  });
+
+  it("formats a draw date in Guam time", () => {
+    // 2026-12-19 09:00 UTC is 7 PM on Saturday, Dec 19 in Guam.
+    expect(drawDateLabel("2026-12-19T09:00:00Z")).toBe("Sat, Dec 19");
+    expect(drawDateLabel(null)).toBe("");
+    expect(drawDateLabel("not a date")).toBe("");
+  });
+});

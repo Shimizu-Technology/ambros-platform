@@ -1483,6 +1483,10 @@ export interface AdminRewardItem {
   image_path: string | null;
   image_alt: string | null;
   media_id: number | null;
+  /** A lifestyle photo that fills the tile (true) or a cut-out on a flat tile (false). */
+  image_framed: boolean;
+  /** The photo as the member app gets it: `url` is null when there's none it may show. */
+  image: { path: string | null; url: string | null; alt: string; framed: boolean };
   position: number;
   active: boolean;
   is_sample: boolean;
