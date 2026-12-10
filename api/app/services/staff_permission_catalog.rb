@@ -54,7 +54,7 @@ class StaffPermissionCatalog
     [ "inquiries", "inquiries", "Customer inquiries", "branch", BOTH, false, "customer inquiries" ],
     [ "pickup.fulfill", "pickup", "Look up and fulfill pickups", "store", %w[manage], false, "Rewards pickups" ],
     [ "admin.site_settings", "admin", "Legal copy and compliance settings", "global", BOTH, true, "legal and compliance settings" ],
-    [ "admin.audit_logs", "admin", "Audit log", "global", %w[view], true, "the audit log" ]
+    [ "admin.audit_logs", "admin", "Activity log", "global", %w[view], true, "the activity log" ]
   ].freeze
 
   PERMISSIONS = DEFINITIONS.to_h do |key, area, label, scope, levels, sensitive, noun|
