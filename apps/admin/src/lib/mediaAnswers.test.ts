@@ -8,8 +8,12 @@ import {
   answersFromPhoto,
   attributesFromAnswers,
   changedAttributes,
+  checkAttributesFromAnswers,
   checkPhotoFile,
+  conflictWarnings,
+  conflictsFromDetails,
   focalPointFrom,
+  nameHint,
   parseFocalPoint,
   photoStatus,
   type PhotoAnswers,
@@ -52,6 +56,7 @@ const ANSWERED: PhotoAnswers = {
   oldPhoto: "no",
   alcohol: "no",
   tobacco: "no",
+  people: "yes",
   minors: "no",
   owner: "not_sure",
 };
@@ -81,6 +86,52 @@ describe("photo answers", () => {
     expect(attributesFromAnswers({ ...ANSWERED, minors: "not_sure" }, false).shows_minors).toBe(
       true,
     );
+    // No people in it: nobody under 21, whatever was picked before switching to "No people".
+    expect(
+      attributesFromAnswers({ ...ANSWERED, people: "no", minors: "yes" }, false).shows_minors,
+    ).toBe(false);
+  });
+
+  it("checks only the questions answered so far against the spot", () => {
+    expect(checkAttributesFromAnswers(EMPTY_ANSWERS, false)).toEqual({});
+    expect(checkAttributesFromAnswers({ ...EMPTY_ANSWERS, site: "current" }, false)).toEqual({
+      usage_scope: "current_guam",
+    });
+    // "Yes, there are people" says nothing about age until the next question is answered.
+    expect(checkAttributesFromAnswers({ ...EMPTY_ANSWERS, people: "yes" }, false)).toEqual({});
+    expect(
+      checkAttributesFromAnswers({ ...EMPTY_ANSWERS, people: "yes", minors: "not_sure" }, false),
+    ).toEqual({ shows_minors: true });
+    expect(checkAttributesFromAnswers({ ...EMPTY_ANSWERS, people: "no" }, false)).toEqual({
+      shows_minors: false,
+    });
+    expect(checkAttributesFromAnswers({ ...EMPTY_ANSWERS, tobacco: "yes" }, false)).toEqual({
+      depicts_alcohol_or_tobacco: true,
+    });
+    expect(checkAttributesFromAnswers({ ...EMPTY_ANSWERS, owner: "supplier" }, false)).toEqual({
+      license_status: "needs_rights",
+      needs_supplier_clearance: true,
+    });
+  });
+
+  it("files spot warnings under their question, and reads them back from a refusal", () => {
+    const conflicts = conflictsFromDetails({
+      minors: ["Photos for Rewards items can't show anyone who might be under 21."],
+      photo: ["Tobacco listings never show photos."],
+    });
+    expect(conflicts.map((c) => c.question)).toEqual(["minors", null]);
+    expect(conflictWarnings(conflicts)).toEqual({
+      minors: "Photos for Rewards items can't show anyone who might be under 21.",
+      photo: "Tobacco listings never show photos.",
+    });
+    expect(conflictsFromDetails(undefined)).toEqual([]);
+  });
+
+  it("makes a description from the record's name, or nothing", () => {
+    expect(nameHint("  Synthetic Lager ", "{name} logo")).toBe("Synthetic Lager logo");
+    expect(nameHint("Synthetic Canopy")).toBe("Synthetic Canopy");
+    expect(nameHint("   ", "Portrait of {name}")).toBe("");
+    expect(nameHint(null)).toBe("");
   });
 
   it("only clears a photo for someone who holds the rights permission", () => {
@@ -116,8 +167,11 @@ describe("photo answers", () => {
   it("asks every question, refuses file names and tobacco", () => {
     const errors = answerErrors(EMPTY_ANSWERS);
     expect(Object.keys(errors).sort()).toEqual(
-      ["alcohol", "altText", "minors", "owner", "site", "tobacco"].sort(),
+      ["alcohol", "altText", "owner", "people", "site", "tobacco"].sort(),
     );
+    // The under-21 question is asked only when there are people in the photo.
+    expect(answerErrors({ ...ANSWERED, minors: "" }).minors).toBe("Answer this question.");
+    expect(answerErrors({ ...ANSWERED, people: "no", minors: "" })).toEqual({});
     expect(answerErrors({ ...ANSWERED, altText: "IMG_2231.jpg" }).altText).toBe(
       "Describe what's in the photo, not its file name.",
     );

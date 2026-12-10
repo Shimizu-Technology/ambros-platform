@@ -7,7 +7,12 @@ module Api
       #   POST /admin/media_uploads/:id/finalize   alt text and the classification answers; creates the
       #                                            photo as `processing` (or starts a replacement) and
       #                                            queues MediaProcessingJob. The uploader's alone;
-      #   GET  /admin/media_uploads/:id            the status poll.
+      #   GET  /admin/media_uploads/:id            the status poll;
+      #   POST /admin/media_uploads/check          (slice M-Q0) would these answers fit this slot? The
+      #                                            upload form asks while staff answer, before any
+      #                                            file is sent. Finalize runs the same check and
+      #                                            refuses a conflict unless staff chose to keep the
+      #                                            photo in Photos only (`keep_in_photos`).
       #
       # Who may upload (option (a)): anyone who manages a section with a photo slot, into that slot
       # (`slot`, plus `branch_id` for island slots), or anyone who manages the media library, with or
@@ -71,6 +76,22 @@ module Api
           render json: { media_upload: @upload.payload, media_asset: @upload.media_asset&.admin_payload }
         end
 
+        # The same permission check as starting an upload into this slot; nothing is saved.
+        def check
+          return unless authorize_upload!("create", nil)
+
+          slot_key = params[:slot].to_s
+          return render_plain_error(:unprocessable_content, "unknown_slot", "That photo spot doesn't exist.") unless MediaSlots.key?(slot_key)
+
+          brand = nil
+          if MediaSlots.fetch(slot_key).target == :brand
+            brand = slot_brand(params[:brand_id], params[:brand_category_id])
+            return render_plain_error(:unprocessable_content, "brand_required", "Choose the brand first.") if brand.nil?
+          end
+
+          render json: { slot: slot_key, conflicts: MediaSlots.answer_conflicts(slot_key, classification_params.to_h, brand: brand) }
+        end
+
         def finalize
           return unless authorize_upload!(@upload.purpose, @upload.media_asset)
           return render_not_pending unless @upload.finalizable?
@@ -101,6 +122,8 @@ module Api
           if MediaAsset.new(answers).clearance_change? && !can_clear_rights?
             return render_rights_required
           end
+          conflicts = slot_conflicts(answers)
+          return render_slot_conflict(conflicts) if conflicts.any? && !keep_in_photos?
 
           asset = MediaUploadFinalizer.create!(upload: @upload, staff_user: current_staff_user,
                                                attributes: answers, request_id: request.request_id)
@@ -116,6 +139,33 @@ module Api
             rights_messages: { clearance: MediaAccess::RIGHTS_REQUIRED_MESSAGE, replace: REPLACE_RIGHTS_MESSAGE }
           )
           render_accepted(asset)
+        end
+
+        # The slot this upload was presigned for, checked against the answers it's finalized with,
+        # so a photo meant for a spot it can't fill is never created or processed by accident. A
+        # brand slot whose brand isn't known (a brand not saved yet, with no kind sent) is left to
+        # the brand's own save, which checks the photo again.
+        def slot_conflicts(answers)
+          return [] if @upload.slot.blank?
+
+          brand = nil
+          if MediaSlots.fetch(@upload.slot).target == :brand
+            brand = slot_brand(@upload.brand_id, params[:brand_category_id])
+            return [] if brand.nil?
+          end
+          attributes = MediaAsset.new(answers).attributes.slice(*MediaSlots::CHECKED_ATTRIBUTES)
+          MediaSlots.answer_conflicts(@upload.slot, attributes, brand: brand)
+        end
+
+        def keep_in_photos?
+          ActiveModel::Type::Boolean.new.cast(params[:keep_in_photos]) == true
+        end
+
+        def render_slot_conflict(conflicts)
+          message = "This photo can't be used here. #{conflicts.map { |c| c[:message] }.join(' ')} " \
+                    "Change the answer if it's wrong, choose a different photo, or save it to Photos only."
+          details = conflicts.group_by { |c| c[:question] || "photo" }.transform_values { |list| list.map { |c| c[:message] } }
+          render_plain_error(:unprocessable_content, "slot_conflict", message, conflicts: conflicts, details: details)
         end
 
         def render_accepted(asset)

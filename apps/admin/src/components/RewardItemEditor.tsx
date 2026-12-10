@@ -12,6 +12,7 @@ import type { AdminRewardItem, AdminRewardItemsResponse } from "../types/admin";
 import { Button, Field, InlineStatus, Section, Select, TextArea, TextInput } from "../ui";
 import { OptionList } from "../ui/OptionList";
 import { optionLabel } from "../ui/optionLabel";
+import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { RewardItemPreview } from "./RewardItemPreview";
 import { drawingDemoNotice } from "../lib/rewardPreview";
@@ -405,6 +406,7 @@ export function RewardItemEditor({
                   });
                 }}
                 testId="reward-item-photo"
+                altHint={nameHint(form.title)}
               />
               {form.mediaId === null && form.imagePath.trim() ? (
                 <div className="space-y-2" data-testid="reward-item-legacy-photo">

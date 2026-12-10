@@ -27,6 +27,7 @@ import type {
 } from "../types/admin";
 import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
+import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
 
@@ -405,6 +406,7 @@ function BrandEditorForm({
             brandCategoryId={categoryId}
             onCheckingChange={setFieldChecking("logo")}
             testId="brand-logo"
+            altHint={nameHint(form.name, "{name} logo")}
           />
           <PhotoPicker
             api={api}
@@ -418,6 +420,7 @@ function BrandEditorForm({
             brandCategoryId={categoryId}
             onCheckingChange={setFieldChecking("hero")}
             testId="brand-hero"
+            altHint={nameHint(form.name, "{name} photo")}
           />
         </div>
       )}

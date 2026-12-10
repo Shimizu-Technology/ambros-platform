@@ -20,6 +20,21 @@ module Api
           current_ability.can?("media.rights", :manage)
         end
 
+        # The brand whose rule applies (slice M3): a saved brand, or, while staff create a brand or
+        # change its kind, an unsaved one of the chosen category (the rule only reads the category
+        # and the tobacco flag). The picker, the upload check and finalize all read it this way.
+        def slot_brand(brand_id, brand_category_id)
+          brand = Brand.includes(:brand_category).find_by(id: brand_id) if brand_id.present?
+          return brand if brand_category_id.blank?
+
+          category = BrandCategory.find_by(id: brand_category_id)
+          return brand if category.nil?
+
+          # The kind decides the tobacco flag, as Brand#validate_tobacco_compliance does: a brand moved
+          # out of tobacco is no longer a corporate-only listing.
+          Brand.new(brand_category: category, is_tobacco_corporate_only: category.tobacco?)
+        end
+
         def classification_metadata(asset)
           {
             license_status: asset.license_status,

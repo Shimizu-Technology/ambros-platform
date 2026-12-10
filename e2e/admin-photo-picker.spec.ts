@@ -38,20 +38,29 @@ const PNG = Buffer.from(
   "base64",
 );
 
-async function uploadFromPicker(page: Page, dialog: Locator, alt: string, owner: string) {
+async function answerFromPicker(page: Page, dialog: Locator, alt: string, owner: string) {
   await dialog.getByTestId("photo-picker-upload").click();
   const upload = page.getByTestId("media-upload-dialog");
   await expect(upload).toBeVisible();
   await upload
     .getByTestId("photo-file-input")
     .setInputFiles({ name: "new-photo.png", mimeType: "image/png", buffer: PNG });
-  await upload.getByLabel("Describe the photo for people who can't see it").fill(alt);
-  // The spot's site comes filled in; the rest are the person's answers.
-  await answer(upload, "Is this an old photo for the history pages?", "No");
+  // The spot's site comes filled in (and isn't asked); the rest are the person's answers.
+  await expect(
+    upload.getByRole("radiogroup", { name: "Which website is this photo for?" }),
+  ).toHaveCount(0);
+  await answer(upload, "Are there people in the photo?", "Yes");
+  await answer(upload, "Could anyone in it be under 21?", "No");
   await answer(upload, "Does this photo show alcohol?", "No");
   await answer(upload, "Does it show tobacco or vaping?", "No");
-  await answer(upload, "Could anyone in it be under 21?", "No");
+  await answer(upload, "Is this an old photo for the history pages?", "No");
   await answer(upload, "Who owns this photo?", owner);
+  await upload.getByLabel("Describe the photo for people who can't see it").fill(alt);
+  return upload;
+}
+
+async function uploadFromPicker(page: Page, dialog: Locator, alt: string, owner: string) {
+  const upload = await answerFromPicker(page, dialog, alt, owner);
   await upload.getByRole("button", { name: "Upload photo" }).click();
   return upload;
 }
@@ -167,22 +176,104 @@ for (const width of WIDTHS) {
         "Synthetic island crest on white",
       );
       const sent = await mediaRequests(page);
-      expect(sent[0]).toMatchObject({ kind: "start", body: { slot: "island_crest", branchId: 1 } });
+      expect(sent.find((r) => r.kind === "start")).toMatchObject({
+        body: { slot: "island_crest", branchId: 1 },
+      });
       expect(sent.find((r) => r.kind === "finalize")!.body).toMatchObject({
         usage_scope: "open_corporate",
       });
     });
 
-    test("says why a new upload can't be used here", async ({ page }) => {
+    test("says why a new upload can't be used here, before it uploads", async ({ page }) => {
       await open(page, width, "branches");
       const hero = page.getByTestId("island-hero");
       const dialog = await openPicker(hero);
-      const upload = await uploadFromPicker(page, dialog, "Synthetic pier at noon", "Not sure");
+      const upload = await answerFromPicker(page, dialog, "Synthetic pier at noon", "Not sure");
+      // The harness follows production's rights rule: the warning is at the owner question.
+      await expect(upload.getByTestId("answer-warning-owner")).toContainText(
+        "need their rights cleared first",
+      );
+      await expect(upload.getByRole("button", { name: "Upload photo" })).toHaveCount(0);
+      expect((await mediaRequests(page)).some((r) => r.kind === "start")).toBe(false);
+      await upload.getByRole("button", { name: "Save to Photos only (can't go here)" }).click();
       await expect(upload).toBeHidden({ timeout: 15_000 });
+      expect((await mediaRequests(page)).find((r) => r.kind === "finalize")!.body).toMatchObject({
+        keepInPhotos: true,
+      });
       const note = dialog.getByTestId("photo-picker-upload-note");
       await expect(note).toContainText("Your photo is ready, but it can't be used here.");
       await expect(note).toContainText("rights aren't cleared");
       await expect(hero.getByTestId("island-hero-current")).toHaveText("No photo");
+      expect(await sideways(page)).toBe(0);
+    });
+
+    // Slice M-Q0, Leon's case: a Rewards item photo. The warning comes at the question, before
+    // anything uploads; "No people" goes straight through; the description starts as the item's name.
+    async function openRewardsUpload(page: Page) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${HARNESS}?section=rewards_shop`);
+      await page.getByTestId("reward-item-row").first().waitFor();
+      await page.getByRole("button", { name: /^Edit Synthetic holiday tee/ }).click();
+      const field = page.getByTestId("reward-item-photo");
+      const dialog = await openPicker(field);
+      await dialog.getByTestId("photo-picker-upload").click();
+      const upload = page.getByTestId("media-upload-dialog");
+      await expect(upload).toBeVisible();
+      await upload
+        .getByTestId("photo-file-input")
+        .setInputFiles({ name: "IMG_8791.png", mimeType: "image/png", buffer: PNG });
+      return { field, upload };
+    }
+
+    test("a Rewards photo that may show someone under 21 is warned about before it uploads", async ({
+      page,
+    }) => {
+      const { upload } = await openRewardsUpload(page);
+      await expect(upload.getByLabel("Describe the photo for people who can't see it")).toHaveValue(
+        "Synthetic holiday tee",
+      );
+      await expect(
+        upload.getByRole("radiogroup", { name: "Which website is this photo for?" }),
+      ).toHaveCount(0);
+      await answer(upload, "Are there people in the photo?", "Yes");
+      await answer(upload, "Could anyone in it be under 21?", "Yes");
+      const warning = upload.getByTestId("answer-warning-minors");
+      await expect(warning).toContainText("can't show anyone who might be under 21");
+      await expect(upload.locator("[data-question='minors']")).toContainText(
+        "can't show anyone who might be under 21",
+      );
+      await expect(upload.getByTestId("upload-slot-conflict")).toBeVisible();
+      await expect(upload.getByRole("button", { name: "Upload photo" })).toHaveCount(0);
+      await expect(
+        upload.getByRole("button", { name: "Save to Photos only (can't go here)" }),
+      ).toBeVisible();
+      expect((await mediaRequests(page)).some((r) => r.kind === "start")).toBe(false);
+      expect(await undersized(page, "[data-testid='media-upload-dialog']")).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+    });
+
+    test("a Rewards photo with no people uploads cleanly and is chosen", async ({ page }) => {
+      const { field, upload } = await openRewardsUpload(page);
+      await answer(upload, "Are there people in the photo?", "No people");
+      await expect(
+        upload.getByRole("radiogroup", { name: "Could anyone in it be under 21?" }),
+      ).toHaveCount(0);
+      await answer(upload, "Does this photo show alcohol?", "Yes");
+      await answer(upload, "Does it show tobacco or vaping?", "No");
+      await answer(upload, "Who owns this photo?", "Ambros");
+      // The description came from the item: nothing to type.
+      await upload.getByRole("button", { name: "Upload photo" }).click();
+      await expect(upload).toBeHidden({ timeout: 15_000 });
+      await expect(field.getByTestId("reward-item-photo-current")).toHaveText(
+        "Synthetic holiday tee",
+      );
+      const finalize = (await mediaRequests(page)).find((r) => r.kind === "finalize")!;
+      expect(finalize.body).toMatchObject({
+        alt_text: "Synthetic holiday tee",
+        shows_minors: false,
+        usage_scope: "current_guam",
+        keepInPhotos: false,
+      });
       expect(await sideways(page)).toBe(0);
     });
 

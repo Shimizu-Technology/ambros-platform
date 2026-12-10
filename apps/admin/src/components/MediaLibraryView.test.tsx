@@ -178,6 +178,7 @@ function makeApi(
       media_asset: photo(50, { status: "processing" }),
     }),
     getMediaUpload: vi.fn(),
+    checkMediaUpload: vi.fn().mockResolvedValue({ slot: "", conflicts: [] }),
     ...overrides,
   } as unknown as Omit<AdminApiClient, keyof MediaMocks> & MediaMocks;
 }
@@ -205,6 +206,7 @@ function answerAll(scope: HTMLElement, owner = "Not sure") {
   answer("Is this an old photo for the history pages?", "No", scope);
   answer("Does this photo show alcohol?", "No", scope);
   answer("Does it show tobacco or vaping?", "No", scope);
+  answer("Are there people in the photo?", "Yes", scope);
   answer("Could anyone in it be under 21?", "No", scope);
   answer("Who owns this photo?", owner, scope);
 }
@@ -338,15 +340,19 @@ describe("MediaLibraryView", () => {
       expect.any(Function),
       expect.any(AbortSignal),
     );
-    expect(api.finalizeMediaUpload).toHaveBeenCalledWith("up-1", {
-      alt_text: "Synthetic crew at the dock",
-      credit: null,
-      license_status: "ambros_official",
-      usage_scope: "open_corporate",
-      depicts_alcohol_or_tobacco: false,
-      needs_supplier_clearance: false,
-      shows_minors: false,
-    });
+    expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
+      "up-1",
+      {
+        alt_text: "Synthetic crew at the dock",
+        credit: null,
+        license_status: "ambros_official",
+        usage_scope: "open_corporate",
+        depicts_alcohol_or_tobacco: false,
+        needs_supplier_clearance: false,
+        shows_minors: false,
+      },
+      expect.objectContaining({ keepInPhotos: false }),
+    );
     expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
     expect(api.getMediaUpload).toHaveBeenCalledTimes(2);
     expect(api.listLibraryPhotos.mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -427,6 +433,7 @@ describe("MediaLibraryView", () => {
     expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
       "up-1",
       expect.objectContaining({ license_status: "needs_rights", needs_supplier_clearance: true }),
+      expect.anything(),
     );
     expect(within(dialog).getByText(/until the Owner or a marketing lead checks/)).toBeTruthy();
   });
@@ -633,7 +640,7 @@ describe("MediaLibraryView", () => {
       expect.any(AbortSignal),
     );
     // Answers nobody changed aren't sent again.
-    expect(api.finalizeMediaUpload).toHaveBeenCalledWith("up-1", {});
+    expect(api.finalizeMediaUpload).toHaveBeenCalledWith("up-1", {}, expect.anything());
   });
 
   it("sets the focus point with a click", async () => {

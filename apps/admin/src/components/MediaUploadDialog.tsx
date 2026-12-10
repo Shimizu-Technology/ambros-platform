@@ -8,12 +8,21 @@ import {
   answersFromPhoto,
   attributesFromAnswers,
   changedAttributes,
+  checkAttributesFromAnswers,
   checkPhotoFile,
+  conflictWarnings,
+  conflictsFromDetails,
   nextPollDelay,
   type AnswerErrors,
   type PhotoAnswers,
 } from "../lib/mediaAnswers";
-import type { LibraryPhoto, MediaLibraryAccess, MediaUploadPollResponse } from "../types/admin";
+import type {
+  LibraryPhoto,
+  MediaLibraryAccess,
+  MediaSlotConflict,
+  MediaUploadCheckInput,
+  MediaUploadPollResponse,
+} from "../types/admin";
 import { ApiErrorMessage, Button, Dialog, Field, InlineStatus, OptionList, Select } from "../ui";
 import { cx } from "../ui/cx";
 import { MediaAnswersFields } from "./MediaAnswersFields";
@@ -52,9 +61,22 @@ export interface MediaUploadDialogProps {
    * The spot the photo is for, already known (a PhotoPicker's slot, slice M3): the "Where will
    * this photo go?" question is skipped and the upload is checked against that spot.
    */
-  presetSlot?: { key: string; label: string; branchId?: number | null; brandId?: number | null };
-  /** Answers filled in up front (the slot's site, for example); staff can still change them. */
+  presetSlot?: {
+    key: string;
+    label: string;
+    branchId?: number | null;
+    brandId?: number | null;
+    brandCategoryId?: number | null;
+  };
+  /**
+   * Answers filled in up front (the slot's site, a description from the record); staff can still
+   * change them.
+   */
   presetAnswers?: Partial<PhotoAnswers>;
+  /** The spot decides the website, so the site question isn't asked (slice M-Q0). */
+  siteDecided?: boolean;
+  /** How long the spot check waits for answers to stop changing. */
+  checkDelayMs?: number;
   /** Called when a photo finished (ready or refused) or may have, so the list can refresh. */
   onFinished: (photo: LibraryPhoto | null) => void;
   /** The first status check waits this long; each later one waits longer, up to `maxPollMs`. */
@@ -78,6 +100,8 @@ export function MediaUploadDialog({
   replacing = null,
   presetSlot,
   presetAnswers,
+  siteDecided = false,
+  checkDelayMs = 300,
   onFinished,
   pollMs = 1500,
   maxPollMs = 10_000,
@@ -101,6 +125,9 @@ export function MediaUploadDialog({
   const [stored, setStored] = useState<StoredUpload | null>(null);
   const [result, setResult] = useState<MediaUploadPollResponse | null>(null);
   const [dragging, setDragging] = useState(false);
+  // What the spot check said about the answers (slice M-Q0), and which answers it was about.
+  const [conflicts, setConflicts] = useState<MediaSlotConflict[]>([]);
+  const checkTicketRef = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   // The upload in flight, so Cancel, closing and unmounting can stop it.
   const abortRef = useRef<AbortController | null>(null);
@@ -114,6 +141,59 @@ export function MediaUploadDialog({
     onFinishedRef.current = onFinished;
   });
   const slot = access.upload_slots.find((option) => option.key === slotKey) ?? null;
+
+  // The spot a new photo is for, when one is known: the picker's, or the one staff chose.
+  const checkTarget: Omit<MediaUploadCheckInput, "answers"> | null = replacing
+    ? null
+    : presetSlot
+      ? {
+          slot: presetSlot.key,
+          branchId: presetSlot.branchId ?? null,
+          brandId: presetSlot.brandId ?? null,
+          brandCategoryId: presetSlot.brandCategoryId ?? null,
+        }
+      : needsSlot && slot
+        ? { slot: slot.key, branchId: slot.branches ? branchId : null }
+        : null;
+  const checkAnswers = checkAttributesFromAnswers(answers, access.clear_rights);
+  const checkKey = checkTarget ? JSON.stringify([checkTarget, checkAnswers]) : "";
+  const latestCheckRef = useRef<{ key: string; input: MediaUploadCheckInput | null }>({
+    key: "",
+    input: null,
+  });
+  latestCheckRef.current = {
+    key: checkKey,
+    input: checkTarget ? { ...checkTarget, answers: checkAnswers } : null,
+  };
+
+  /**
+   * Asks the server whether the answers fit the spot. Returns the conflicts, or null when there's
+   * no spot or no answer (the server checks again when the photo is sent).
+   */
+  async function runCheck(): Promise<MediaSlotConflict[] | null> {
+    const { input } = latestCheckRef.current;
+    const ticket = ++checkTicketRef.current;
+    if (!input) {
+      setConflicts([]);
+      return null;
+    }
+    try {
+      const answer = await api.checkMediaUpload(input);
+      if (ticket === checkTicketRef.current && mountedRef.current) setConflicts(answer.conflicts);
+      return answer.conflicts;
+    } catch {
+      return null;
+    }
+  }
+
+  // Each change of answer is checked once typing and tapping settle, before anything uploads.
+  useEffect(() => {
+    if (!open || phase !== "form") return;
+    const timer = window.setTimeout(() => void runCheck(), checkDelayMs);
+    return () => window.clearTimeout(timer);
+    // runCheck reads the latest answers from latestCheckRef; checkKey says when they changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, phase, checkKey, checkDelayMs]);
 
   // Leaving the screen stops an upload and keeps it from finishing behind the person's back.
   useEffect(() => {
@@ -159,6 +239,8 @@ export function MediaUploadDialog({
     setProgress(0);
     setStored(null);
     setResult(null);
+    checkTicketRef.current += 1;
+    setConflicts([]);
   }, [open, replacing, access.upload_slots]);
 
   // The picked photo's preview, released when it changes or the dialog closes.
@@ -261,7 +343,11 @@ export function MediaUploadDialog({
     return stored;
   }
 
-  async function submit() {
+  /**
+   * Upload the photo. `keepInPhotos` is the person's explicit "Save to Photos only" when the
+   * answers mean it can't go in its spot; without it, a conflict stops the upload before it starts.
+   */
+  async function submit(keepInPhotos = false) {
     setApiError(null);
     setNotice(null);
     const nextErrors = answerErrors(answers);
@@ -272,6 +358,11 @@ export function MediaUploadDialog({
     setSlotError(missingSlot);
     if (!file) setFileError("Choose a photo first.");
     if (!file || missingSlot || Object.keys(nextErrors).length > 0) return;
+    // Ask again now, so a last answer the check hasn't seen yet can't slip through.
+    if (!keepInPhotos && checkTarget) {
+      const found = await runCheck();
+      if (found && found.length > 0) return;
+    }
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -324,7 +415,10 @@ export function MediaUploadDialog({
       const attributes = replacing
         ? changedAttributes(replacing, answers, access.clear_rights)
         : attributesFromAnswers(answers, access.clear_rights);
-      await api.finalizeMediaUpload(current.id, attributes);
+      await api.finalizeMediaUpload(current.id, attributes, {
+        keepInPhotos,
+        brandCategoryId: presetSlot?.brandCategoryId ?? null,
+      });
       if (!live()) {
         // The server took it before the person left: the list shows it once it's ready.
         onFinishedRef.current(null);
@@ -344,6 +438,13 @@ export function MediaUploadDialog({
       // the button again reuses it. One the API no longer has starts over.
       if (error instanceof AdminApiError && STALE_UPLOAD_CODES.has(error.code)) current = null;
       setStored(current);
+      // The server's own spot check caught it: show it under the questions, like the form's check.
+      if (error instanceof AdminApiError && error.code === "slot_conflict") {
+        checkTicketRef.current += 1;
+        setConflicts(conflictsFromDetails(error.details));
+        setPhase("form");
+        return;
+      }
       setApiError(error);
       setPhase("form");
     } finally {
@@ -374,40 +475,73 @@ export function MediaUploadDialog({
   const waiting = phase === "processing";
   const percent = Math.round(progress * 100);
   const reusable = phase === "form" && usableStored() !== null;
+  // The answers mean this photo can't go in its spot: uploading is still possible, but only as an
+  // explicit "Save to Photos only".
+  const blocked = conflicts.length > 0 && checkTarget !== null && !done && !waiting;
+  const spotLabel = presetSlot?.label ?? slot?.label ?? "this spot";
 
-  const footer =
-    done || waiting ? (
-      <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        {phase === "refused" && (
-          <Button variant="secondary" onClick={tryAnother} fullWidthOnMobile>
-            Try another photo
-          </Button>
-        )}
-        <Button variant={waiting ? "secondary" : "primary"} onClick={onClose} fullWidthOnMobile>
-          {waiting ? "Close" : "Done"}
+  const footer = blocked ? (
+    <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <Button
+        variant="secondary"
+        onClick={cancel}
+        disabled={phase === "finishing"}
+        fullWidthOnMobile
+      >
+        Cancel
+      </Button>
+      <Button
+        variant="secondary"
+        onClick={() => void submit(true)}
+        loading={busy}
+        loadingLabel={phase === "sending" ? `Uploading… ${percent}%` : "Sending answers…"}
+        data-testid="upload-keep-in-photos"
+        fullWidthOnMobile
+      >
+        Save to Photos only (can't go here)
+      </Button>
+      <Button
+        variant="primary"
+        onClick={() => inputRef.current?.click()}
+        disabled={busy}
+        data-testid="upload-choose-different"
+        fullWidthOnMobile
+      >
+        Choose a different photo
+      </Button>
+    </div>
+  ) : done || waiting ? (
+    <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      {phase === "refused" && (
+        <Button variant="secondary" onClick={tryAnother} fullWidthOnMobile>
+          Try another photo
         </Button>
-      </div>
-    ) : (
-      <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button
-          variant="secondary"
-          onClick={cancel}
-          disabled={phase === "finishing"}
-          fullWidthOnMobile
-        >
-          Cancel
-        </Button>
-        <Button
-          type="submit"
-          variant="primary"
-          loading={busy}
-          loadingLabel={phase === "sending" ? `Uploading… ${percent}%` : "Sending answers…"}
-          fullWidthOnMobile
-        >
-          {replacing ? "Replace photo" : "Upload photo"}
-        </Button>
-      </div>
-    );
+      )}
+      <Button variant={waiting ? "secondary" : "primary"} onClick={onClose} fullWidthOnMobile>
+        {waiting ? "Close" : "Done"}
+      </Button>
+    </div>
+  ) : (
+    <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <Button
+        variant="secondary"
+        onClick={cancel}
+        disabled={phase === "finishing"}
+        fullWidthOnMobile
+      >
+        Cancel
+      </Button>
+      <Button
+        type="submit"
+        variant="primary"
+        loading={busy}
+        loadingLabel={phase === "sending" ? `Uploading… ${percent}%` : "Sending answers…"}
+        fullWidthOnMobile
+      >
+        {replacing ? "Replace photo" : "Upload photo"}
+      </Button>
+    </div>
+  );
 
   return (
     <Dialog
@@ -427,7 +561,7 @@ export function MediaUploadDialog({
             ? `Where it goes: ${presetSlot.label}. Once it's ready, it's chosen for you.`
             : undefined
       }
-      onSubmit={done || waiting ? undefined : () => void submit()}
+      onSubmit={done || waiting || blocked ? undefined : () => void submit()}
       footer={footer}
       data-testid="media-upload-dialog"
     >
@@ -648,7 +782,20 @@ export function MediaUploadDialog({
             canClearRights={access.clear_rights}
             savedOwner={replacing ? answersFromPhoto(replacing).owner : undefined}
             disabled={busy}
+            warnings={conflictWarnings(conflicts)}
+            hideSite={siteDecided}
+            altPrefilled={Boolean(presetAnswers?.altText) && !replacing}
           />
+
+          {blocked && (
+            <InlineStatus tone="warning" data-testid="upload-slot-conflict">
+              <p className="font-semibold">This photo can't be used here ({spotLabel}).</p>
+              <p>
+                See the note under the answer above. Change the answer if it's wrong, choose a
+                different photo, or save this one to Photos only for somewhere else.
+              </p>
+            </InlineStatus>
+          )}
 
           {apiError !== null && (
             <ApiErrorMessage error={apiError} fallback="The photo didn't upload. Try again." />

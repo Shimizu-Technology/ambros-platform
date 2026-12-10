@@ -5,6 +5,8 @@ import type {
   MediaLibraryAccess,
   MediaSlotKey,
   MediaPlaceEligibility,
+  MediaQuestionKey,
+  MediaSlotConflict,
   MediaUploadPollResponse,
   MediaUsage,
 } from "../types/admin";
@@ -16,7 +18,7 @@ import type {
 
 /** Every media call the screen made, for the Playwright checks. */
 export interface MediaRequest {
-  kind: "start" | "storage" | "finalize" | "update" | "archive";
+  kind: "start" | "storage" | "finalize" | "update" | "archive" | "check";
   body?: unknown;
 }
 
@@ -122,6 +124,66 @@ const PICKER_PLACE: Record<MediaSlotKey, string> = {
   reward_item: "reward_item",
 };
 
+function placeFor(slot: MediaSlotKey, brandCategoryId?: number | null): string {
+  return slot === "brand" &&
+    brandCategoryId !== undefined &&
+    brandCategoryId !== null &&
+    ALCOHOL_BRAND_CATEGORY_IDS.has(brandCategoryId)
+    ? "brand_alcohol"
+    : PICKER_PLACE[slot];
+}
+
+/** Which upload question each of the harness's reasons belongs to (the API's answer_conflicts). */
+function questionFor(reason: string): MediaQuestionKey | null {
+  if (reason.includes("under 21")) return "minors";
+  if (reason.includes("Current Guam")) return "site";
+  if (reason.includes("alcohol")) return "alcohol";
+  if (reason.includes("rights") || reason.includes("supplier")) return "owner";
+  return null;
+}
+
+const CONFLICT_MESSAGES: Record<MediaQuestionKey, string> = {
+  minors: "can't show anyone who might be under 21.",
+  site: "must be for the Ambros website, not Current Guam.",
+  alcohol: "can't show alcohol or tobacco.",
+  owner: "need their rights cleared first. Only the Owner or a marketing lead can do that.",
+};
+
+/**
+ * The upload check (slice M-Q0): the answers given so far, as a photo, against the spot's rule.
+ * Unanswered questions count as no problem, as on the API.
+ */
+function slotConflicts(
+  slot: MediaSlotKey,
+  brandCategoryId: number | null | undefined,
+  answers: MediaAnswersInput,
+  label: string,
+): MediaSlotConflict[] {
+  const license = answers.license_status ?? "licensed";
+  const p = photo(0, "check", {
+    usage_scope: answers.usage_scope ?? "open_corporate",
+    depicts_alcohol_or_tobacco: answers.depicts_alcohol_or_tobacco ?? false,
+    needs_supplier_clearance: answers.needs_supplier_clearance ?? false,
+    shows_minors: answers.shows_minors ?? false,
+    license_status: license,
+    cleared_for_live:
+      (license === "licensed" || license === "ambros_official") &&
+      !(answers.needs_supplier_clearance ?? false),
+  });
+  const place = placeFor(slot, brandCategoryId);
+  const verdict = eligibility(p).find((e) => e.key === place)!;
+  const byQuestion = new Map<MediaQuestionKey | null, string[]>();
+  for (const reason of verdict.reasons) {
+    const question = questionFor(reason);
+    byQuestion.set(question, [...(byQuestion.get(question) ?? []), reason]);
+  }
+  return [...byQuestion.entries()].map(([question, reasons]) => ({
+    question,
+    message: question ? `Photos for “${label}” ${CONFLICT_MESSAGES[question]}` : reasons.join(" "),
+    reasons,
+  }));
+}
+
 // One "still processing" answer, then the result (the screen polls every 1.5 seconds).
 const PROCESSING_POLLS = 1;
 
@@ -196,8 +258,11 @@ export function createMediaMock({
       polls: number;
       photoId: number | null;
       replaceId: number | null;
+      slot: MediaSlotKey | null;
     }
   >();
+  const placeLabel = (slot: MediaSlotKey, brandCategoryId?: number | null) =>
+    PLACES.find((p) => p.key === placeFor(slot, brandCategoryId))?.label ?? "Photo";
   let nextId = 100;
 
   const find = (id: number) => {
@@ -259,13 +324,7 @@ export function createMediaMock({
       await wait(60);
       // A brand follows the kind the form chose: beer (id 1 in the harness) may use alcohol
       // brand photos, as the API's brand rule allows.
-      const place =
-        query.slot === "brand" &&
-        query.brandCategoryId !== undefined &&
-        query.brandCategoryId !== null &&
-        ALCOHOL_BRAND_CATEGORY_IDS.has(query.brandCategoryId)
-          ? "brand_alcohol"
-          : PICKER_PLACE[query.slot];
+      const place = placeFor(query.slot, query.brandCategoryId);
       const verdict = (p: LibraryPhoto) => eligibility(p).find((e) => e.key === place)!;
       const option = (p: LibraryPhoto) => ({
         id: p.id,
@@ -380,6 +439,7 @@ export function createMediaMock({
         polls: 0,
         photoId: null,
         replaceId: input.purpose === "replace" ? (input.mediaAssetId ?? null) : null,
+        slot: (input.slot as MediaSlotKey | undefined) ?? null,
       });
       return {
         media_upload: {
@@ -402,9 +462,42 @@ export function createMediaMock({
         onProgress(step);
       }
     },
-    finalizeMediaUpload: async (uploadId, answers) => {
-      requests.push({ kind: "finalize", body: answers });
+    checkMediaUpload: async (input) => {
+      requests.push({ kind: "check", body: input });
+      await wait(40);
+      const slot = input.slot as MediaSlotKey;
+      return {
+        slot,
+        conflicts: slotConflicts(
+          slot,
+          input.brandCategoryId,
+          input.answers,
+          placeLabel(slot, input.brandCategoryId),
+        ),
+      };
+    },
+    finalizeMediaUpload: async (uploadId, answers, options = {}) => {
+      requests.push({
+        kind: "finalize",
+        body: { ...answers, keepInPhotos: !!options.keepInPhotos },
+      });
       const upload = uploads.get(uploadId)!;
+      // The API's own check: a spot's upload that can't go there needs "Save to Photos only".
+      if (upload.slot && upload.replaceId === null && !options.keepInPhotos) {
+        const label = placeLabel(upload.slot, options.brandCategoryId);
+        const found = slotConflicts(upload.slot, options.brandCategoryId, answers, label);
+        if (found.length > 0) {
+          const details: Record<string, string[]> = {};
+          for (const c of found) (details[c.question ?? "photo"] ??= []).push(c.message);
+          throw new AdminApiError({
+            status: 422,
+            error: "validation_failed",
+            code: "slot_conflict",
+            message: `This photo can't be used here. ${found.map((c) => c.message).join(" ")}`,
+            details,
+          });
+        }
+      }
       if (upload.replaceId !== null) {
         const before = find(upload.replaceId);
         if (clears(before, answers) && !access.clear_rights) throw rightsError();

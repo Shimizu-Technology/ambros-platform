@@ -13,6 +13,7 @@ import type {
 } from "../types/admin";
 import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
+import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
 
@@ -421,6 +422,7 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                 }))
               }
               testId="promotion-hero"
+              altHint={nameHint(form.title)}
             />
             <div className="space-y-2 text-sm">
               <label className="flex min-h-10 items-center gap-2">

@@ -9,6 +9,7 @@ import type {
   AdminLeadershipProfileInput,
   AdminMeResponse,
 } from "../types/admin";
+import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
 
@@ -219,6 +220,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             value={form.photo_media_id}
             onChange={(id) => setForm((p) => ({ ...p, photo_media_id: id }))}
             testId="leadership-portrait"
+            altHint={nameHint(form.name, "Portrait of {name}")}
           />
         </div>
         {attachedPhoto && !attachedPhoto.open_page_safe ? (

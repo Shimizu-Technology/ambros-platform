@@ -17,6 +17,7 @@ import type {
 } from "../types/admin";
 import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
+import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
 
@@ -664,6 +665,7 @@ function BranchesAnnouncementsViewBody({
                     fallback={selectedBranch.hero_media ?? null}
                     onChange={(id) => setBranchHeroMediaId(id)}
                     testId="island-hero"
+                    altHint={nameHint(selectedBranch.name, "{name} main photo")}
                     disabled={!canForBranch(me, "ambros.branches", "manage", selectedBranch.id)}
                   />
                   <PhotoPicker
@@ -676,6 +678,7 @@ function BranchesAnnouncementsViewBody({
                     fallback={selectedBranch.crest_media ?? null}
                     onChange={(id) => setBranchCrestMediaId(id)}
                     testId="island-crest"
+                    altHint={nameHint(selectedBranch.name, "{name} crest")}
                     disabled={!canForBranch(me, "ambros.branches", "manage", selectedBranch.id)}
                   />
                 </div>

@@ -79,6 +79,14 @@ class MediaSlots
     ]
   end.index_by(&:key).freeze
 
+  # The answers that decide a slot rule, and what an unanswered one counts as while staff are still
+  # filling in the upload form (nothing is a conflict until it's answered).
+  CHECKED_ATTRIBUTES = %w[usage_scope depicts_alcohol_or_tobacco needs_supplier_clearance shows_minors license_status].freeze
+  UNANSWERED = {
+    "usage_scope" => "open_corporate", "depicts_alcohol_or_tobacco" => false, "needs_supplier_clearance" => false,
+    "shows_minors" => false, "license_status" => "licensed"
+  }.freeze
+
   class UnknownSlot < ArgumentError; end
 
   class << self
@@ -212,7 +220,67 @@ class MediaSlots
       "#{reason[0].upcase}#{reason[1..]}."
     end
 
+    # Slice M-Q0, "know before you upload": would a photo with these answers be refused by this
+    # slot? A pure function of the answers (no photo, no database), built on refusal_reasons so the
+    # upload form and the attach rules can never disagree. One entry per question that causes a
+    # problem: the question's key in the upload form ("minors", "alcohol", "site", "owner", or nil
+    # when no answer can fix it), a plain sentence for staff, and the underlying reasons.
+    def answer_conflicts(key, attributes, brand: nil, mode: PlatformMode.current)
+      slot = fetch(key)
+      answers = attributes.to_h.stringify_keys.slice(*CHECKED_ATTRIBUTES).reject { |_, value| value.nil? || value == "" }
+      asset = MediaAsset.new(UNANSWERED.merge(answers).merge("status" => "ready"))
+      reasons = refusal_reasons(asset, key, brand: brand, mode: mode)
+      reasons.group_by { |reason| conflict_question(reason, asset) }.map do |question, grouped|
+        { question: question, message: conflict_message(slot, question, grouped, brand), reasons: grouped.map { |r| sentence(r) } }
+      end
+    end
+
     private
+
+    def conflict_question(reason, asset)
+      case MediaAsset::GUARD_REASON_FIELDS.find { |fragment, _| reason.include?(fragment) }&.last
+      when :usage_scope then asset.usage_scope == "gated_alcohol" ? "alcohol" : "site"
+      when :depicts_alcohol_or_tobacco then "alcohol"
+      when :shows_minors then "minors"
+      when :needs_supplier_clearance, :license_status then "owner"
+      end
+    end
+
+    def conflict_message(slot, question, reasons, brand)
+      where = slot.rule == :brand_page ? "this brand's page" : slot.phrase
+      case question
+      when "minors" then "Photos for #{where} can't show anyone who might be under 21."
+      when "site" then "Photos for #{where} must be for the Ambros website, not Current Guam."
+      when "alcohol" then alcohol_conflict_message(slot, where, brand)
+      when "owner" then owner_conflict_message(where, reasons)
+      else "#{reasons.map { |r| sentence(r) }.join(' ')} No answer changes that."
+      end
+    end
+
+    def alcohol_conflict_message(slot, where, brand)
+      case slot.rule
+      when :adult_promo then "Photos for #{where} can't show tobacco or vaping."
+      when :brand_page
+        if brand&.alcohol_brand?
+          "Photos for #{where} can show alcohol only when they're for the Ambros website."
+        else
+          "Photos for #{where} can't show alcohol or tobacco, because it isn't a beer, wine or liquor brand."
+        end
+      else "Photos for #{where} can't show alcohol or tobacco."
+      end
+    end
+
+    def owner_conflict_message(where, reasons)
+      messages = []
+      if reasons.any? { |r| r.include?("rights aren't cleared") }
+        messages << "On the live site, photos for #{where} need their rights cleared first. " \
+                    "Only the Owner or a marketing lead can do that."
+      end
+      if reasons.any? { |r| r.include?("supplier approval") }
+        messages << "Photos for #{where} can't be supplier photos that are still waiting on the supplier's approval."
+      end
+      messages.join(" ")
+    end
 
     # An unsaved brand of the place's kind: the brand rule only reads its category.
     def sample_brand(place)

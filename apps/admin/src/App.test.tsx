@@ -568,6 +568,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     startMediaUpload: vi.fn(),
     sendFileToStorage: vi.fn(),
     finalizeMediaUpload: vi.fn(),
+    checkMediaUpload: vi.fn(),
     getMediaUpload: vi.fn(),
     createHistoryMilestone: vi.fn().mockImplementation(async (payload) => {
       const matchedMedia =

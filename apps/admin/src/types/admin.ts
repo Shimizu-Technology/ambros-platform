@@ -695,6 +695,36 @@ export interface MediaUploadStartInput {
   mediaAssetId?: number;
 }
 
+/** The upload question a slot conflict is filed under (slice M-Q0); null when no answer fixes it. */
+export type MediaQuestionKey = "minors" | "alcohol" | "site" | "owner";
+
+/** One reason the answers don't fit the spot, from POST /admin/media_uploads/check. */
+export interface MediaSlotConflict {
+  question: MediaQuestionKey | null;
+  message: string;
+  reasons: string[];
+}
+
+export interface MediaUploadCheckInput {
+  slot: string;
+  branchId?: number | null;
+  brandId?: number | null;
+  brandCategoryId?: number | null;
+  answers: MediaAnswersInput;
+}
+
+export interface MediaUploadCheckResponse {
+  slot: string;
+  conflicts: MediaSlotConflict[];
+}
+
+/** Extra finalize choices: keep a photo that can't go in its spot in Photos only (slice M-Q0). */
+export interface MediaUploadFinalizeOptions {
+  keepInPhotos?: boolean;
+  /** A new brand's kind, so the server checks the right brand rule. */
+  brandCategoryId?: number | null;
+}
+
 /** The presigned POST: the form fields go first, the file last. */
 export interface MediaStorageTarget {
   url: string;
