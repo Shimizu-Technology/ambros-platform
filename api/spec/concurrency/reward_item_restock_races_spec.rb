@@ -138,52 +138,88 @@ RSpec.describe "Rewards item restock concurrency" do
     SQL
   end
 
-  it "a restock of +5 racing a booking of the last one: both land, nothing is overwritten" do
-    store = store!
-    member = member!(61)
-    item = item!(stock: 1)
-
+  # Runs a booking and a restock with a chosen one taking the item lock first: the other racer
+  # starts only once the first holds the lock (its LOCKED event), and the probe keeps the first in
+  # its transaction until the second is seen blocked behind it. Returns [booking, restock, observed].
+  def ordered_race(first:, booking:, restock:)
+    first_event = first == :booking ? RewardRedemptionCreator::LOCKED_EVENT : RewardItem::RESTOCK_LOCKED_EVENT
+    locked = Queue.new
+    # Subscribed before the probe, so the second racer is released before the first waits on it.
+    signal = ActiveSupport::Notifications.subscribe(first_event) { locked << true }
+    wait_then = ->(block) { -> { locked.pop(timeout: 10) || raise("first racer never locked"); block.call } }
     results = nil
     observed = with_lock_probe do
-      results = race(-> { book(member, item, store) }, -> { RewardItem.change_stock!(item.id, 5) })
+      results = first == :booking ? race(booking, wait_then.call(restock)) : race(wait_then.call(booking), restock)
     end
-
-    expect(observed[:blocked_waiter_seen]).to be(true)
-    booking, restock = results
-    expect(booking).to be_a(RewardRedemptionCreator::Result)
-    expect(restock).to be_an(Array)
-    _, before, after = restock
-    # The restock saw either the booking's 0 (it waited) or the original 1 (it went first).
-    expect([ [ 0, 5 ], [ 1, 6 ] ]).to include([ before, after ])
-    expect(item.reload.stock_qty).to eq(5)
-    expect(RewardRedemption.where(reward_item_id: item.id, status: "pending_pickup").count).to eq(1)
+    [ *results, observed ]
+  ensure
+    ActiveSupport::Notifications.unsubscribe(signal) if signal
   end
 
-  it "taking all 3 away racing a booking: exactly one wins and stock never goes below zero" do
+  it "a +5 restock and a booking of the last one, in both orders: both land, nothing is overwritten" do
     store = store!
-    member = member!(62)
+    { booking: [ 0, 5 ], restock: [ 1, 6 ] }.each_with_index do |(first, (before, after)), n|
+      member = member!(61 + n)
+      item = item!(stock: 1)
+      booking, restock, observed = ordered_race(first: first, booking: -> { book(member, item, store) },
+                                                restock: -> { RewardItem.change_stock!(item.id, 5) })
+
+      expect(observed[:first]).to eq(first == :booking ? RewardRedemptionCreator::LOCKED_EVENT : RewardItem::RESTOCK_LOCKED_EVENT)
+      expect(observed[:blocked_waiter_seen]).to be(true), "#{first} first: the other racer never waited"
+      expect(booking).to be_a(RewardRedemptionCreator::Result)
+      expect(restock).to be_a(RewardItem::StockChange)
+      # Booking first: the restock waits and adds to the 0 left. Restock first: 1 → 6, then the booking.
+      expect([ restock.before, restock.after ]).to eq([ before, after ]), "#{first} first"
+      expect(item.reload.stock_qty).to eq(5)
+      expect(RewardRedemption.where(reward_item_id: item.id, status: "pending_pickup").count).to eq(1)
+    end
+  end
+
+  it "taking all 3 away and a booking, in both orders: one wins, stock never goes below zero" do
+    store = store!
+
+    # Booking first: 2 left, so taking 3 away is refused with what's left.
+    member = member!(63)
     item = item!(stock: 3)
-
-    results = nil
-    observed = with_lock_probe do
-      results = race(-> { book(member, item, store) }, -> { RewardItem.change_stock!(item.id, -3) })
-    end
-
+    booking, restock, observed = ordered_race(first: :booking, booking: -> { book(member, item, store) },
+                                              restock: -> { RewardItem.change_stock!(item.id, -3) })
     expect(observed[:blocked_waiter_seen]).to be(true)
-    booking, restock = results
-    booked = booking.is_a?(RewardRedemptionCreator::Result)
-    restocked = restock.is_a?(Array)
-    expect([ booked, restocked ]).to contain_exactly(true, false)
-    if booked
-      # The booking went first: 2 left, so taking 3 away is refused with what's left.
-      expect(restock).to be_a(RewardItem::StockChangeRefused)
-      expect([ restock.reason, restock.stock_qty ]).to eq([ :below_zero, 2 ])
-      expect(item.reload.stock_qty).to eq(2)
-    else
-      expect(booking).to be_a(RewardRedemptionError)
-      expect(booking.code).to eq("out_of_stock")
-      expect(item.reload.stock_qty).to eq(0)
+    expect(booking).to be_a(RewardRedemptionCreator::Result)
+    expect(restock).to be_a(RewardItem::StockChangeRefused)
+    expect([ restock.reason, restock.stock_qty ]).to eq([ :below_zero, 2 ])
+    expect(item.reload.stock_qty).to eq(2)
+
+    # Restock first: 0 left, so the booking is refused as out of stock.
+    member = member!(64)
+    item = item!(stock: 3)
+    booking, restock, observed = ordered_race(first: :restock, booking: -> { book(member, item, store) },
+                                              restock: -> { RewardItem.change_stock!(item.id, -3) })
+    expect(observed[:blocked_waiter_seen]).to be(true)
+    expect(restock).to be_a(RewardItem::StockChange)
+    expect([ restock.before, restock.after ]).to eq([ 3, 0 ])
+    expect(booking).to be_a(RewardRedemptionError)
+    expect(booking.code).to eq("out_of_stock")
+    expect(item.reload.stock_qty).to eq(0)
+  end
+
+  # audit_logs is append-only, so its rows stay; the assertions are scoped to this item.
+  it "the same request key twice at once applies once" do
+    item = item!(stock: 4)
+    key = "spec-key-#{SecureRandom.hex(4)}"
+    restock = lambda do
+      RewardItem.change_stock!(item.id, 5, request_key: key) do |locked, was, now|
+        AuditLog.record!(actor: nil, action: RewardItem::RESTOCK_AUDIT_ACTION, target_type: "RewardItem",
+                         target_id: locked.id, metadata: { change: 5, stock_before: was, stock_after: now, request_key: key })
+      end
     end
+    results = nil
+    observed = with_lock_probe { results = race(restock, restock) }
+    expect(observed[:blocked_waiter_seen]).to be(true)
+    expect(results).to all(be_a(RewardItem::StockChange))
+    expect(results.map(&:replayed)).to contain_exactly(false, true)
+    expect(results.map { |r| [ r.before, r.after ] }).to all(eq([ 4, 9 ]))
+    expect(item.reload.stock_qty).to eq(9)
+    expect(AuditLog.where(action: RewardItem::RESTOCK_AUDIT_ACTION, target_id: item.id.to_s).count).to eq(1)
   end
 
   it "four bookings and three +2 restocks at once: every change counts exactly once" do
@@ -200,7 +236,7 @@ RSpec.describe "Rewards item restock concurrency" do
     expect(observed[:blocked_waiter_seen]).to be(true)
     bookings = results.first(4)
     restocks = results.last(3)
-    expect(restocks).to all(be_an(Array))
+    expect(restocks).to all(be_a(RewardItem::StockChange))
     unexpected = bookings.reject { |r| r.is_a?(RewardRedemptionCreator::Result) || (r.is_a?(RewardRedemptionError) && r.code == "out_of_stock") }
     expect(unexpected).to be_empty
     booked = bookings.count { |r| r.is_a?(RewardRedemptionCreator::Result) }

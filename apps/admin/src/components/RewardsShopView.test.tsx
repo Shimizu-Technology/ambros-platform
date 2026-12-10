@@ -767,7 +767,7 @@ describe("How members will see it (slice R1a)", () => {
       target: { value: "https://example.test/rules" },
     });
     expect(sheet.textContent).toContain(NOTICE);
-    fireEvent.change(screen.getByLabelText("Free entry (SASE/AMOE) instructions"), {
+    fireEvent.change(screen.getByLabelText("Free mail-in entry instructions"), {
       target: { value: "Mail a card." },
     });
     expect(sheet.textContent).not.toContain(NOTICE);

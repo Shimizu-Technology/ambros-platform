@@ -23,8 +23,9 @@ module Api
         def index
           items = RewardItem.includes(:brand, :media).order(:position, :points_cost, :id).limit(500).to_a
           publishable = RewardItem.publishable_media_ids(items.map(&:media_id))
+          visible = PublicVisibility.reward_item_ids(items.map(&:id))
           render json: {
-            reward_items: items.map { |item| serialize(item, publishable_media_ids: publishable) },
+            reward_items: items.map { |item| serialize(item, publishable_media_ids: publishable, visible_ids: visible) },
             eligible_brands: eligible_brands.map { |brand| { id: brand.id, name: brand.name, slug: brand.slug } },
             media_options: Promotion.eligible_hero_media.order(id: :desc).limit(300)
                                     .map { |asset| { id: asset.id, alt_text: asset.alt_text, url: asset.resolved_url } },
@@ -103,22 +104,29 @@ module Api
         # Relative stock change: { change: 5 } adds five, { change: -3 } takes three away, applied to
         # whatever the stock is once the row lock is held (RewardItem.change_stock!). Booked pickups
         # already left stock_qty, so "never below zero" is also "never below what's promised".
+        #
+        # `request_key` (8–64 letters, digits, - or _) makes a retry of the same change safe: the
+        # screen keeps one key per intent, and a repeat returns the first answer (`replayed`).
         def restock
           change = restock_change
           return render_restock_refusal("invalid_change", "Enter how many to add (like 5) or take away (like -3).") if change.nil?
 
-          item, before, = RewardItem.change_stock!(@item.id, change, staff_user_id: current_staff_user.id) do |locked, was, now|
-            audit!("reward_item.restocked", locked, { slug: locked.slug, change: change, stock_before: was, stock_after: now })
+          key = params[:request_key].presence
+          if key && !(key.is_a?(String) && RewardItem::RESTOCK_REQUEST_KEY_FORMAT.match?(key))
+            return render_restock_refusal("invalid_request_key", "That didn't work. Reload the page and try again.")
           end
-          render json: { reward_item: serialize(item.reload), change: change, stock_before: before }
+
+          result = RewardItem.change_stock!(@item.id, change, staff_user_id: current_staff_user.id, request_key: key) do |locked, was, now|
+            audit!(RewardItem::RESTOCK_AUDIT_ACTION, locked,
+                   { slug: locked.slug, change: change, stock_before: was, stock_after: now, request_key: key }.compact)
+          end
+          render json: { reward_item: serialize(result.item.reload), change: change, stock_before: result.before,
+                         replayed: result.replayed }
         rescue RewardItem::StockChangeRefused => e
-          left = e.stock_qty
-          message = if e.reason == :below_zero
-                      "There #{left == 1 ? "is" : "are"} only #{left} in stock, so you can take away at most #{left}."
-          else
-                      "Stock can be at most #{RewardItem::MAX_STAFF_STOCK}."
-          end
-          render_restock_refusal(e.reason == :below_zero ? "stock_below_zero" : "stock_too_high", message, stock_qty: left)
+          render_stock_refusal(e)
+        rescue ActiveRecord::RecordNotFound
+          # Deleted between finding the item and locking it.
+          render json: { error: "not_found", code: "reward_item_not_found", message: "Item not found." }, status: :not_found
         end
 
         # An item anyone has redeemed keeps its row (the redemptions and ledger point at it):
@@ -178,10 +186,28 @@ module Api
           value
         end
 
+        def render_stock_refusal(error)
+          left = error.stock_qty
+          case error.reason
+          when :below_zero
+            render_restock_refusal("stock_below_zero",
+                                   "There #{left == 1 ? "is" : "are"} only #{left} in stock, so you can take away at most #{left}.",
+                                   stock_qty: left)
+          when :too_high
+            render_restock_refusal("stock_too_high", "Stock can be at most #{RewardItem::MAX_STAFF_STOCK}.", stock_qty: left)
+          else
+            render json: {
+              error: "conflict", code: "request_key_reused",
+              message: "That didn't work. Reload the page and try again.", stock_qty: left
+            }, status: :conflict
+          end
+        end
+
         def render_restock_refusal(code, message, stock_qty: nil)
           render json: {
             error: "validation_failed", code: code, message: message,
-            details: { change: [ message ] }, stock_qty: stock_qty
+            # The stock it found, so the screen can show it (also in details for the admin client).
+            details: { change: [ message ], stock_qty: stock_qty && [ stock_qty.to_s ] }.compact, stock_qty: stock_qty
           }.compact, status: :unprocessable_content
         end
 
@@ -192,7 +218,9 @@ module Api
                .order(:name, :id)
         end
 
-        def serialize(item, publishable_media_ids: nil)
+        # `visible_ids`: PublicVisibility.reward_item_ids for the list (looked up per item when nil).
+        def serialize(item, publishable_media_ids: nil, visible_ids: nil)
+          visible_ids ||= PublicVisibility.reward_item_ids([ item.id ])
           RewardShopPayload.item(item, publishable_media_ids: publishable_media_ids).merge(
             id: item.id,
             slug: item.slug,
@@ -204,7 +232,7 @@ module Api
             image_alt: item.image_alt,
             image_framed: item.image_framed,
             prize_content_attested: item.prize_content_attested,
-            publicly_visible: item.publicly_visible?,
+            publicly_visible: visible_ids.include?(item.id),
             position: item.position,
             active: item.active,
             is_sample: item.is_sample,

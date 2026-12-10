@@ -13,7 +13,6 @@ import {
   DEFAULT_LOW_STOCK_AT,
   EMPTY_ITEM,
   formToItem,
-  isLowStock,
   isRunningLow,
   itemToForm,
   MERCH_CATEGORIES,
@@ -75,45 +74,83 @@ function Thumb({ item }: { item: AdminRewardItem }) {
   );
 }
 
-/** Quick restock for one row: add or take away a number, applied to the stock the server has. */
+/**
+ * What counts as a change: the extra categories in any order are the same choice, and whether
+ * the web address was typed by hand isn't a change of its own.
+ */
+function formSignature(form: ItemForm): string {
+  return JSON.stringify({ ...form, slugEdited: null, alsoIn: [...form.alsoIn].sort() });
+}
+
+/** "13 in stock", "1 prize", "3 prizes". */
+function stockWords(item: AdminRewardItem, qty: number): string {
+  if (item.kind === "merch") return `${qty} in stock`;
+  return `${qty} ${qty === 1 ? "prize" : "prizes"}`;
+}
+
+/** One key per restock intent (8–64 letters and digits, as the API asks). */
+function newRequestKey(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return `rs${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * Quick restock for one row: add or take away a number, applied to the stock the server has.
+ * One request key per intent: a retry of the same change (a lost answer, a double tap) sends the
+ * same key and the API applies it once; changing the amount or Add/Take away starts a new one.
+ */
 function RestockForm({
   item,
   onDone,
+  onStock,
   onCancel,
   api,
 }: {
   item: AdminRewardItem;
   api: AdminApiClient;
   onDone: (updated: AdminRewardItem, note: string) => void;
+  /** The server's stock when it refused (more taken away than is left). */
+  onStock: (qty: number) => void;
   onCancel: () => void;
 }) {
   const [mode, setMode] = useState<"add" | "remove">("add");
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const noun = item.kind === "raffle" ? "prizes" : "in stock";
+  // Synchronous, so a second tap before React re-renders can't send a second request.
+  const inFlight = useRef(false);
+  const requestKey = useRef<string | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (inFlight.current) return;
     const n = amount.trim();
     if (!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > 10_000) {
       setError("Enter a whole number from 1 to 10,000.");
       return;
     }
+    inFlight.current = true;
     setBusy(true);
     setError(null);
+    const change = mode === "add" ? Number(n) : -Number(n);
+    requestKey.current ??= newRequestKey();
     try {
-      const change = mode === "add" ? Number(n) : -Number(n);
-      const res = await api.restockRewardItem(item.id, change);
+      const res = await api.restockRewardItem(item.id, change, requestKey.current);
+      requestKey.current = null;
       const now = res.reward_item.stock_qty;
       onDone(
         res.reward_item,
-        `${change > 0 ? `Added ${change}` : `Took away ${-change}`}. Now ${now} ${noun}.`,
+        `${change > 0 ? `Added ${change}` : `Took away ${-change}`}. Now ${stockWords(res.reward_item, now)}.`,
       );
     } catch (err) {
+      if (err instanceof AdminApiError && err.code === "stock_below_zero") {
+        const left = Number(err.details?.stock_qty?.[0]);
+        if (Number.isInteger(left) && left >= 0) onStock(left);
+      }
       setError(message(err, "That didn't work. Try again."));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -127,8 +164,10 @@ function RestockForm({
       data-testid="restock-form"
     >
       <p className="text-sm text-neutral-700">
-        Now {item.stock_qty} {noun}. Your change is added to whatever the stock is when you save, so
-        pickups booked meanwhile still count.
+        Now {stockWords(item, item.stock_qty)}.{" "}
+        {mode === "add"
+          ? "What you add goes on top of whatever the stock is when you save, so pickups booked meanwhile still count."
+          : "What you take away comes off whatever the stock is when you save. It can't go below zero."}
       </p>
       <SegmentedControl
         label="Add or take away"
@@ -137,7 +176,10 @@ function RestockForm({
           { value: "remove", label: "Take away" },
         ]}
         value={mode}
-        onChange={setMode}
+        onChange={(next) => {
+          requestKey.current = null;
+          setMode(next);
+        }}
         name={`restock-mode-${item.id}`}
       />
       <Field label={mode === "add" ? "How many to add" : "How many to take away"} error={error}>
@@ -147,7 +189,10 @@ function RestockForm({
           min={1}
           className="tabular-nums sm:max-w-40"
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={(e) => {
+            requestKey.current = null;
+            setAmount(e.target.value);
+          }}
           autoFocus
         />
       </Field>
@@ -200,17 +245,9 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
     void load();
   }, [load]);
 
-  const [storeCount, setStoreCount] = useState(0);
-  useEffect(() => {
-    let live = true;
-    api
-      .listPickupStores()
-      .then((r) => live && setStoreCount(r.pickup_stores.filter((st) => st.active).length))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [api]);
+  // The item sheet says "one of N stores": the stores members can book, counted by the API with
+  // the list (PickupStore.bookable). Unknown (null) until the list loads, or when it failed.
+  const storeCount = data ? (data.bookable_store_count ?? null) : null;
 
   const manage = canManage && data?.can_manage !== false;
   const lowAt = data?.low_stock_at ?? DEFAULT_LOW_STOCK_AT;
@@ -225,6 +262,9 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
     validateItemForm(f, {
       descriptionMax: data?.description_max,
       needsCheck: data?.prize_check_required,
+      // Like the API: an older description (with HTML, or long) never blocks an unrelated save.
+      descriptionChanged:
+        editingId === "new" || f.description.trim() !== baseline.description.trim(),
     });
   const errors: ItemFormErrors = checked ? check(form) : {};
   const [saving, setSaving] = useState(false);
@@ -239,7 +279,7 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
   const [leave, setLeave] = useState<Leave | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const dirty = editingId !== null && JSON.stringify(form) !== JSON.stringify(baseline);
+  const dirty = editingId !== null && formSignature(form) !== formSignature(baseline);
   useUnsavedChangesWarning(dirty);
   // A layout effect, so the screen knows before the next click whether a tab switch must ask.
   useLayoutEffect(() => {
@@ -340,6 +380,7 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
       setBaseline(next);
       setOpenedAt(found.updated_at);
       setEditingBrand(found.brand);
+      setPreviewPhoto({ src: found.image?.url ?? null, alt: found.image?.alt ?? "" });
       setStale(false);
       setFormError(
         "We loaded the latest version (its stock may have changed). Make your change again and save.",
@@ -415,6 +456,9 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
     try {
       await api.deleteRewardItem(item.id);
       setConfirmDelete(null);
+      // The item open in the editor is gone: close the editor, nothing left to save.
+      if (editingId === item.id) closeEditor();
+      if (restockId === item.id) setRestockId(null);
       await load();
     } catch (err) {
       setConfirmDelete(null);
@@ -465,6 +509,7 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
           previewPhoto={previewPhoto}
           onPreviewPhoto={setPreviewPhoto}
           storeCount={storeCount}
+          onRetryStores={() => void load()}
           onSubmit={() => void save()}
           onCancel={requestClose}
           onLoadLatest={() => void loadLatest()}
@@ -569,7 +614,8 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
             {filtered.map((item) => {
               const merch = item.kind === "merch";
               const out = merch && item.stock_qty <= 0;
-              const low = isLowStock(item, lowAt);
+              // One rule with the filter and the Overview: shown merch at lowAt or fewer.
+              const low = isRunningLow(item, lowAt);
               return (
                 <li
                   key={item.id}
@@ -593,15 +639,13 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
                           className={low ? "font-semibold text-amber-900" : undefined}
                           data-testid="reward-item-stock"
                         >
-                          {merch
-                            ? `${item.stock_qty} in stock`
-                            : `${item.stock_qty} ${item.stock_qty === 1 ? "prize" : "prizes"}`}
+                          {stockWords(item, item.stock_qty)}
                         </span>
                         {item.sizes.length ? ` · ${item.sizes.join("/")}` : ""}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {out ? <Badge tone="danger">Out of stock</Badge> : null}
-                        {low ? <Badge tone="warning">Running low</Badge> : null}
+                        {low && !out ? <Badge tone="warning">Running low</Badge> : null}
                         {item.active ? <Badge tone="success">Shown</Badge> : <Badge>Hidden</Badge>}
                         {item.is_sample ? <Badge tone="warning">Sample</Badge> : null}
                         {!item.prize_content_attested && data?.prize_check_required ? (
@@ -665,6 +709,13 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
                       api={api}
                       item={item}
                       onCancel={() => setRestockId(null)}
+                      onStock={(qty) =>
+                        replaceItem({
+                          ...item,
+                          stock_qty: qty,
+                          out_of_stock: item.kind === "merch" && qty <= 0,
+                        })
+                      }
                       onDone={(updated, note) => {
                         replaceItem(updated);
                         setRestockId(null);

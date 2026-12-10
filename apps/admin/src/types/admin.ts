@@ -1532,6 +1532,8 @@ export interface AdminRewardItemRestockResponse {
   reward_item: AdminRewardItem;
   change: number;
   stock_before: number;
+  /** A retry of a request key that already applied: the first answer, nothing changed again. */
+  replayed?: boolean;
 }
 
 export interface AdminRewardItemsResponse {

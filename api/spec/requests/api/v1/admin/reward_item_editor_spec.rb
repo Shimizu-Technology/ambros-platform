@@ -50,6 +50,10 @@ RSpec.describe "Admin Rewards item editor", type: :request do
       patch "/api/v1/admin/reward_items/#{item.id}", params: { reward_item: { description: "a" * 301 } }.to_json, headers: h
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["message"]).to include("300 characters at most")
+
+      # Far too long still says one thing, not two contradicting limits.
+      patch "/api/v1/admin/reward_items/#{item.id}", params: { reward_item: { description: "a" * 1200 } }.to_json, headers: h
+      expect(response.parsed_body["details"]["description"]).to eq([ "is too long (300 characters at most: one or two sentences)" ])
     end
 
     it "never blocks an unrelated edit on a description saved before these rules" do
@@ -135,6 +139,45 @@ RSpec.describe "Admin Rewards item editor", type: :request do
       )
     end
 
+    it "applies a repeated request key once and answers with the first result" do
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "intent-key-001" }.to_json, headers: h
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("change" => 5, "stock_before" => 4, "replayed" => false)
+
+      # A lost answer and a retry, or a double tap: same key, nothing changes again.
+      expect do
+        post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "intent-key-001" }.to_json, headers: h
+      end.not_to change(AuditLog, :count)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("change" => 5, "stock_before" => 4, "replayed" => true)
+      expect(response.parsed_body["reward_item"]["stock_qty"]).to eq(9)
+      expect(item.reload.stock_qty).to eq(9)
+
+      # The same key for a different change, or from someone else, is refused and changes nothing.
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 3, request_key: "intent-key-001" }.to_json, headers: h
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["code"]).to eq("request_key_reused")
+      other = staff_with_roles!("current-guam-marketing")
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "intent-key-001" }.to_json, headers: h(other)
+      expect(response).to have_http_status(:conflict)
+      expect(item.reload.stock_qty).to eq(9)
+
+      # A new key is a new restock.
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "intent-key-002" }.to_json, headers: h
+      expect(item.reload.stock_qty).to eq(14)
+
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "bad key!" }.to_json, headers: h
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("invalid_request_key")
+    end
+
+    it "answers 404, never 500, when the item is deleted between finding and locking it" do
+      allow(RewardItem).to receive(:change_stock!).and_raise(ActiveRecord::RecordNotFound)
+      restock(1)
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body["code"]).to eq("reward_item_not_found")
+    end
+
     it "refuses going below zero (what's left after booked pickups) and changes nothing" do
       store = shop_store!(slug: "spec-editor-store")
       member = create_active_member!(demo_phone(41))
@@ -145,6 +188,7 @@ RSpec.describe "Admin Rewards item editor", type: :request do
 
       expect { restock(-4) }.not_to change(AuditLog, :count)
       expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["details"]["stock_qty"]).to eq([ "3" ])
       expect(response.parsed_body).to include("code" => "stock_below_zero", "stock_qty" => 3,
                                               "message" => "There are only 3 in stock, so you can take away at most 3.")
       expect(item.reload.stock_qty).to eq(3)

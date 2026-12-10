@@ -183,7 +183,13 @@ export function suggestedSlug(title: string, existing: { slug: string }[]): stri
  */
 export function validateItemForm(
   form: ItemForm,
-  { descriptionMax = DEFAULT_DESCRIPTION_MAX, needsCheck = false } = {},
+  {
+    descriptionMax = DEFAULT_DESCRIPTION_MAX,
+    needsCheck = false,
+    // False for a saved item whose description is untouched: it's checked only when it changes,
+    // as the API does, so older text never blocks hiding or restocking the item.
+    descriptionChanged = true,
+  }: { descriptionMax?: number; needsCheck?: boolean; descriptionChanged?: boolean } = {},
 ): ItemFormErrors {
   const errors: ItemFormErrors = {};
   if (!form.title.trim()) errors.title = "Give the item a name.";
@@ -192,7 +198,9 @@ export function validateItemForm(
   else if (!SLUG_FORMAT.test(form.slug.trim()))
     errors.slug = "Use only small letters, numbers and dashes, like “trucker-hat”.";
   const description = form.description.trim();
-  if (containsRawHtml(description))
+  if (!descriptionChanged) {
+    // Unchanged: nothing to check.
+  } else if (containsRawHtml(description))
     errors.description = "Use plain words only. Take out anything between < and >.";
   else if (description.length > descriptionMax)
     errors.description = `Keep it to one or two sentences (${descriptionMax} characters at most).`;
@@ -220,11 +228,10 @@ export function validateItemForm(
   return errors;
 }
 
-export function isLowStock(item: AdminRewardItem, lowAt: number): boolean {
-  return item.kind === "merch" && item.stock_qty > 0 && item.stock_qty <= lowAt;
-}
-
-/** The Overview's "running low" count: shown merch at or under the number, sold out included. */
+/**
+ * "Running low", the one rule the list's highlight, its filter and the Overview's count share:
+ * shown merch at or under the number, sold out included (a hidden item isn't flagged).
+ */
 export function isRunningLow(item: AdminRewardItem, lowAt: number): boolean {
   return item.active && item.kind === "merch" && item.stock_qty <= lowAt;
 }

@@ -205,7 +205,9 @@ describe("Rewards item list (slice R1a)", () => {
     const form = within(tee).getByTestId("restock-form");
     fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "10" } });
     fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
-    await waitFor(() => expect(api.restockRewardItem).toHaveBeenCalledWith(2, 10));
+    await waitFor(() =>
+      expect(api.restockRewardItem).toHaveBeenCalledWith(2, 10, expect.any(String)),
+    );
     expect(
       await within(rowFor("Synthetic Holiday Tee")).findByText("Added 10. Now 13 in stock."),
     ).toBeTruthy();
@@ -218,7 +220,9 @@ describe("Rewards item list (slice R1a)", () => {
       target: { value: "2" },
     });
     fireEvent.click(within(capForm).getByRole("button", { name: "Update stock" }));
-    await waitFor(() => expect(api.restockRewardItem).toHaveBeenCalledWith(1, -2));
+    await waitFor(() =>
+      expect(api.restockRewardItem).toHaveBeenCalledWith(1, -2, expect.any(String)),
+    );
   });
 
   it("shows the API's plain refusal when a restock would go below zero, and checks the number first", async () => {
@@ -421,5 +425,182 @@ describe("Rewards item editor (slice R1a)", () => {
     expect(within(preview).getByTestId("reward-item-preview-sheet").textContent).toContain(
       "Bright tee for the holidays.",
     );
+  });
+
+  it("checks an older description only once it's changed, so the item can still be hidden", async () => {
+    const legacy = { ...BASE, description: "<b>Old</b> text " + "x".repeat(400) };
+    const api = makeApi({ reward_items: [legacy] });
+    await renderPanel(api);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    fireEvent.click(screen.getByLabelText(/^Show in the shop/));
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ active: false }),
+      ),
+    );
+  });
+
+  it("opens More settings by itself when the web address has a problem", async () => {
+    await renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "New item" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "!!!" } });
+    fireEvent.change(screen.getByLabelText("Short name"), { target: { value: "bang" } });
+    expect((screen.getByTestId("item-more") as HTMLDetailsElement).open).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    expect((screen.getByTestId("item-more") as HTMLDetailsElement).open).toBe(true);
+    expect(screen.getByText("Add a web address, or type a name to fill it in.")).toBeTruthy();
+    expect(screen.getByTestId("item-form-errors").textContent).toBe(
+      "One thing needs fixing above.",
+    );
+  });
+
+  it("isn't changed by ticking an extra category off and on again", async () => {
+    await renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Holiday Tee" }));
+    const alsoIn = screen.getByTestId("also-in");
+    fireEvent.click(within(alsoIn).getByLabelText("Outdoor"));
+    fireEvent.click(within(alsoIn).getByLabelText("Holiday"));
+    fireEvent.click(within(alsoIn).getByLabelText("Holiday"));
+    fireEvent.click(within(alsoIn).getByLabelText("Outdoor"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByTestId("reward-item-editor")).toBeNull();
+  });
+
+  it("closes the editor when the item it's editing is deleted", async () => {
+    const api = await renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Synthetic Cap" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete for good",
+      }),
+    );
+    await waitFor(() => expect(api.deleteRewardItem).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(screen.queryByTestId("reward-item-editor")).toBeNull());
+  });
+
+  it("joins a check box's help and error for screen readers", async () => {
+    await renderPanel(makeApi({ prize_check_required: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    const box = screen.getByTestId("reward-item-attested");
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    const ids = (box.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(ids).toHaveLength(2);
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      "Needed before the item can show in the shop.",
+      "Tick this box before the item can show in the shop.",
+    ]);
+  });
+});
+
+describe("Quick restock safety (Neon review)", () => {
+  it("sends one request for a double tap, and the same key when retrying a lost answer", async () => {
+    const api = makeApi();
+    const restock = api.restockRewardItem as ReturnType<typeof vi.fn>;
+    let fail: (e: unknown) => void = () => {};
+    restock.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    await renderPanel(api);
+    fireEvent.click(screen.getByRole("button", { name: "Restock Synthetic Cap" }));
+    const form = within(rowFor("Synthetic Cap")).getByTestId("restock-form");
+    fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "5" } });
+    const submit = within(form).getByRole("button", { name: "Update stock" });
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(restock).toHaveBeenCalledTimes(1);
+    const firstKey = restock.mock.calls[0]![2] as string;
+    expect(firstKey).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    // The answer is lost (no response): the retry carries the same key, so the API applies it once.
+    fail(
+      new AdminApiError({
+        status: 0,
+        error: "network",
+        code: "api_unreachable",
+        message: "Offline.",
+      }),
+    );
+    await within(form).findByText("Offline.");
+    fireEvent.click(submit);
+    await waitFor(() => expect(restock).toHaveBeenCalledTimes(2));
+    expect(restock.mock.calls[1]![2]).toBe(firstKey);
+  });
+
+  it("starts a new key when the amount or Add/Take away changes", async () => {
+    const api = makeApi();
+    const restock = api.restockRewardItem as ReturnType<typeof vi.fn>;
+    restock.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 0,
+        error: "network",
+        code: "api_unreachable",
+        message: "Offline.",
+      }),
+    );
+    await renderPanel(api);
+    fireEvent.click(screen.getByRole("button", { name: "Restock Synthetic Cap" }));
+    const form = within(rowFor("Synthetic Cap")).getByTestId("restock-form");
+    fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "5" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
+    await within(form).findByText("Offline.");
+    fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "6" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
+    await waitFor(() => expect(restock).toHaveBeenCalledTimes(2));
+    expect(restock.mock.calls[1]![2]).not.toBe(restock.mock.calls[0]![2]);
+  });
+
+  it("words prizes and Take away plainly, and shows the server's stock after a refusal", async () => {
+    const api = makeApi();
+    (api.restockRewardItem as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new AdminApiError({
+        status: 422,
+        error: "validation_failed",
+        code: "stock_below_zero",
+        message: "There are only 2 in stock, so you can take away at most 2.",
+        details: { change: ["…"], stock_qty: ["2"] },
+      }),
+    );
+    await renderPanel(api);
+    fireEvent.click(screen.getByRole("button", { name: "Restock Synthetic Canopy" }));
+    expect(within(rowFor("Synthetic Canopy")).getByTestId("restock-form").textContent).toContain(
+      "Now 1 prize.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Restock Synthetic Holiday Tee" }));
+    const form = within(rowFor("Synthetic Holiday Tee")).getByTestId("restock-form");
+    fireEvent.click(within(form).getByRole("radio", { name: "Take away" }));
+    expect(form.textContent).not.toContain("added");
+    expect(form.textContent).toContain("comes off whatever the stock is");
+    fireEvent.change(within(form).getByLabelText("How many to take away"), {
+      target: { value: "3" },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
+    await waitFor(() =>
+      expect(
+        within(rowFor("Synthetic Holiday Tee")).getByTestId("reward-item-stock").textContent,
+      ).toBe("2 in stock"),
+    );
+  });
+
+  it("doesn't flag a hidden item as running low, matching the filter and the Overview", async () => {
+    const hidden = {
+      ...ITEMS[1]!,
+      id: 9,
+      title: "Synthetic Hidden Tee",
+      active: false,
+      publicly_visible: false,
+    };
+    await renderPanel(makeApi({ reward_items: [...ITEMS, hidden] }));
+    expect(rowFor("Synthetic Hidden Tee").getAttribute("data-low-stock")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Stock to show"), { target: { value: "low" } });
+    expect(rows().map((r) => r.textContent)).toEqual([
+      expect.stringContaining("Synthetic Holiday Tee"),
+    ]);
   });
 });

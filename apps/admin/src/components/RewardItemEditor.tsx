@@ -1,4 +1,4 @@
-import { useId, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { AlertCircle } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import {
@@ -14,6 +14,8 @@ import { OptionList } from "../ui/OptionList";
 import { optionLabel } from "../ui/optionLabel";
 import { PhotoPicker } from "./PhotoPicker";
 import { RewardItemPreview } from "./RewardItemPreview";
+import { drawingDemoNotice } from "../lib/rewardPreview";
+import { currentMediaUrl } from "../lib/siteLinks";
 
 export interface PreviewPhoto {
   src: string | null;
@@ -36,7 +38,10 @@ interface RewardItemEditorProps {
   formError: string | null;
   previewPhoto: PreviewPhoto;
   onPreviewPhoto: (photo: PreviewPhoto) => void;
-  storeCount: number;
+  /** Stores members can book now; null when it isn't known. */
+  storeCount: number | null;
+  /** Asks the API again when the store count isn't known. */
+  onRetryStores: () => void;
   onSubmit: () => void;
   onCancel: () => void;
   onLoadLatest: () => void;
@@ -69,7 +74,10 @@ function CheckRow({
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : help ? `${id}-help` : undefined}
+          aria-describedby={
+            [help ? `${id}-help` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") ||
+            undefined
+          }
           data-testid={testId}
         />
         <span>
@@ -111,10 +119,15 @@ export function RewardItemEditor({
   previewPhoto,
   onPreviewPhoto,
   storeCount,
+  onRetryStores,
   onSubmit,
   onCancel,
   onLoadLatest,
 }: RewardItemEditorProps) {
+  // "More settings" opens by itself while the web address has a problem, so every message the
+  // count below mentions is on screen.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const showMore = moreOpen || Boolean(errors.slug);
   const drawing = form.kind === "raffle";
   const descriptionMax = data?.description_max ?? DEFAULT_DESCRIPTION_MAX;
   const descriptionLength = form.description.trim().length;
@@ -454,7 +467,12 @@ export function RewardItemEditor({
             </div>
           </Section>
 
-          <details className="rounded-xl border border-hairline bg-white" data-testid="item-more">
+          <details
+            className="rounded-xl border border-hairline bg-white"
+            data-testid="item-more"
+            open={showMore}
+            onToggle={(e) => setMoreOpen(e.currentTarget.open)}
+          >
             <summary className="flex min-h-11 cursor-pointer items-center px-5 text-sm font-semibold text-neutral-800">
               More settings
             </summary>
@@ -490,13 +508,21 @@ export function RewardItemEditor({
               stock: form.stock.trim() === "" ? null : Number(form.stock),
               perMemberLimit: form.limit ? Number(form.limit) : null,
               photo: {
-                src: form.mediaId !== null ? previewPhoto.src : null,
+                // A chosen photo, else an older path-only photo where Current shows it from.
+                src: form.mediaId !== null ? previewPhoto.src : currentMediaUrl(form.imagePath),
                 alt: form.imageAlt || previewPhoto.alt,
                 framed: form.framed,
               },
-              demoNotice: drawing ? (data?.raffle_notice ?? null) : null,
+              demoNotice: drawingDemoNotice({
+                drawing,
+                notice: data?.raffle_notice,
+                platformMode: data?.platform_mode,
+                rulesUrl: form.rulesUrl,
+                freeEntry: form.freeEntry,
+              }),
               storeCount,
             }}
+            onRetryStores={onRetryStores}
           />
         </div>
       </div>

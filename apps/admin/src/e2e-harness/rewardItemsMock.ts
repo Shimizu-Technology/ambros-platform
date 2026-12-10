@@ -106,13 +106,19 @@ const SEED: AdminRewardItem[] = [
 
 const HTML = /<[!?]|<\/?[A-Za-z][A-Za-z0-9-]*(?:[ \t\r\n\f/][^>]*)?>/;
 
-function refuse(message: string, code = "validation_failed"): never {
-  throw new AdminApiError({ status: 422, error: "validation_failed", code, message });
+function refuse(
+  message: string,
+  code = "validation_failed",
+  details?: Record<string, string[]>,
+): never {
+  throw new AdminApiError({ status: 422, error: "validation_failed", code, message, details });
 }
 
 export function createRewardItemsMock(): Partial<AdminApiClient> {
   let items = SEED.map((i) => ({ ...i }));
   let nextId = 100;
+  // Restocks already applied, by request key (the API keeps them in the activity log).
+  const applied = new Map<string, { change: number; before: number }>();
 
   function apply(target: AdminRewardItem, input: Partial<AdminRewardItemInput>): AdminRewardItem {
     if (input.description && HTML.test(input.description)) {
@@ -158,6 +164,8 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
       prize_attestation_text:
         "This prize is not an alcoholic beverage, a voucher for alcohol, or a tobacco or nicotine product.",
       prize_check_required: false,
+      bookable_store_count: 7,
+      platform_mode: "preview",
       can_manage: true,
     }),
     createRewardItem: async (input) => {
@@ -182,13 +190,23 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
       items = items.filter((i) => i.id !== id);
       return { deleted: true, id };
     },
-    restockRewardItem: async (id, change) => {
+    restockRewardItem: async (id, change, requestKey) => {
       const found = items.find((i) => i.id === id)!;
+      const prior = requestKey ? applied.get(`${id}:${requestKey}`) : undefined;
+      if (prior) {
+        return {
+          reward_item: { ...found },
+          change: prior.change,
+          stock_before: prior.before,
+          replayed: true,
+        };
+      }
       const before = found.stock_qty;
       if (before + change < 0) {
         refuse(
           `There ${before === 1 ? "is" : "are"} only ${before} in stock, so you can take away at most ${before}.`,
           "stock_below_zero",
+          { stock_qty: [String(before)] },
         );
       }
       const updated = item(id, {
@@ -197,6 +215,7 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
         updated_at: new Date().toISOString(),
       });
       items = items.map((i) => (i.id === id ? updated : i));
+      if (requestKey) applied.set(`${id}:${requestKey}`, { change, before });
       return { reward_item: updated, change, stock_before: before };
     },
   };

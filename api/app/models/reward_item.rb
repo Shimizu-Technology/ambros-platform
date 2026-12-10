@@ -50,7 +50,8 @@ class RewardItem < ApplicationRecord
   belongs_to :updated_by_staff_user, class_name: "StaffUser", optional: true
   has_many :reward_redemptions, dependent: :restrict_with_error
 
-  # A refused restock: :below_zero (more taken away than is left) or :too_high (over the ceiling).
+  # A refused restock: :below_zero (more taken away than is left), :too_high (over the ceiling) or
+  # :request_key_reused (a key already used for a different change or by someone else).
   class StockChangeRefused < StandardError
     attr_reader :reason, :stock_qty
 
@@ -63,6 +64,11 @@ class RewardItem < ApplicationRecord
 
   # Fired once a restock holds the row lock (the race specs use it).
   RESTOCK_LOCKED_EVENT = "locked.reward_item_restock".freeze
+  # The audit entry a restock writes; it also remembers the restock's request key.
+  RESTOCK_AUDIT_ACTION = "reward_item.restocked".freeze
+  RESTOCK_REQUEST_KEY_FORMAT = /\A[A-Za-z0-9_-]{8,64}\z/
+  # What a restock did. `replayed`: a retry of a request key that already applied (nothing new).
+  StockChange = Data.define(:item, :before, :after, :replayed)
 
   # Set by the admin screen's create and update (not by redemptions, refunds or restocks), so the
   # LC-25 confirmation is asked of staff saves only.
@@ -73,7 +79,7 @@ class RewardItem < ApplicationRecord
   validates :slug, presence: true, uniqueness: true, format: { with: SLUG_FORMAT }, length: { maximum: 80 }
   validates :title, presence: true, length: { maximum: 120 }
   validates :short_name, presence: true, length: { maximum: 60 }
-  validates :description, length: { maximum: 1000 }, allow_nil: true
+  # Length and plain text are checked only when the description changes (one rule, one message).
   validate :validate_description_plain_text
   validate :prize_attestation, if: :staff_edit
   validates :kind, inclusion: { in: KINDS }
@@ -122,12 +128,24 @@ class RewardItem < ApplicationRecord
   # queue behind each other and neither overwrites the other. Booked pickups left stock_qty when
   # they were booked, so the floor of zero also keeps every promised pickup. No validations run (a
   # restock changes only the count); CHECK (stock_qty >= 0) backs the floor. Yields the locked
-  # item, the stock before and after inside the transaction (the caller audits there), and returns
-  # [item, before, after].
-  def self.change_stock!(id, change, staff_user_id: nil)
+  # item, the stock before and after inside the transaction (the caller audits there, recording
+  # `request_key` in the entry), and returns a StockChange.
+  #
+  # `request_key` makes a retry safe (a lost answer, a double tap): looked up under the row lock in
+  # the restock audit entries, a key that already applied returns that restock's result
+  # (`replayed`) and changes nothing. The same key for a different change, or from someone else,
+  # is refused. A refused restock writes no entry, so its retry is simply tried again.
+  def self.change_stock!(id, change, staff_user_id: nil, request_key: nil)
     transaction do
       item = lock.find(id)
       ActiveSupport::Notifications.instrument(RESTOCK_LOCKED_EVENT, reward_item_id: item.id)
+      if request_key && (prior = prior_restock(item.id, request_key))
+        meta = prior.metadata_json
+        same = meta["change"] == change && prior.actor_staff_user_id == staff_user_id
+        raise StockChangeRefused.new(:request_key_reused, item.stock_qty) unless same
+
+        next StockChange.new(item: item, before: meta["stock_before"], after: meta["stock_after"], replayed: true)
+      end
       before = item.stock_qty
       after = before + change
       raise StockChangeRefused.new(:below_zero, before) if after.negative?
@@ -136,15 +154,16 @@ class RewardItem < ApplicationRecord
       item.update_columns(stock_qty: after, updated_by_staff_user_id: staff_user_id || item.updated_by_staff_user_id,
                           updated_at: Time.current)
       yield item, before, after if block_given?
-      [ item, before, after ]
+      StockChange.new(item: item, before: before, after: after, replayed: false)
     end
   end
 
-  # Whether Current Guam's shop shows the item: the same rule as the public catalog
-  # (`publicly_visible`), for the admin's "See it on the website" link.
-  def publicly_visible?(mode: PlatformMode.current)
-    active? && (mode.to_s != "production" || !is_sample?)
+  def self.prior_restock(item_id, request_key)
+    AuditLog.where(action: RESTOCK_AUDIT_ACTION, target_type: "RewardItem", target_id: item_id.to_s)
+            .where("metadata_json ->> 'request_key' = ?", request_key)
+            .order(:id).first
   end
+  private_class_method :prior_restock
 
   def merch?
     kind == "merch"

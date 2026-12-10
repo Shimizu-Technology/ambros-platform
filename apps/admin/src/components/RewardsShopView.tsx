@@ -599,7 +599,7 @@ export function RewardsShopView({
             data-section-button
             aria-pressed={tab === t.id}
             onClick={() => chooseTab(t.id)}
-            className={`min-h-10 rounded-lg px-3 py-2 text-sm font-semibold ${
+            className={`min-h-11 rounded-lg px-3 py-2 text-sm font-semibold ${
               tab === t.id
                 ? "bg-neutral-900 text-white"
                 : "border border-neutral-300 text-neutral-800"

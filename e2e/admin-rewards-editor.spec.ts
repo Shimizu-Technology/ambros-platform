@@ -40,6 +40,23 @@ async function undersized(page: Page, scope: string) {
   }, scope);
 }
 
+/** Clicks a sidebar section: in the menu drawer on a phone, in the sidebar on a desktop. */
+async function sidebar(page: Page, name: string) {
+  const menu = page.getByRole("button", { name: "Menu" });
+  if (await menu.isVisible()) {
+    await menu.click();
+    await page
+      .getByRole("dialog", { name: "Menu" })
+      .getByRole("button", { name, exact: true })
+      .click();
+  } else {
+    await page
+      .getByRole("navigation", { name: "Admin sections" })
+      .getByRole("button", { name, exact: true })
+      .click();
+  }
+}
+
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
@@ -186,6 +203,44 @@ for (const width of [390, 1280]) {
         return event.defaultPrevented;
       });
       expect(prevented).toBe(true);
+    });
+
+    test("a sidebar section or Back asks before dropping unsaved changes", async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      // Start on the Overview so Back has somewhere to go.
+      await page.goto(`${HARNESS}?section=dashboard`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+      await sidebar(page, "Rewards shop");
+      await page.getByTestId("reward-item-row").first().waitFor();
+      await page.getByRole("button", { name: /^Edit Synthetic holiday tee/ }).click();
+      const name = page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true });
+      await name.fill("Renamed tee");
+
+      const dialog = page.getByRole("alertdialog", { name: "Leave without saving?" });
+      await sidebar(page, "Overview");
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Keep editing" }).click();
+      await expect(name).toHaveValue("Renamed tee");
+      await expect(page).toHaveURL(/section=rewards_shop/);
+
+      // Back: the address stays on this screen while it asks.
+      await page.goBack();
+      await expect(dialog).toBeVisible();
+      await expect(page).toHaveURL(/section=rewards_shop/);
+      await dialog.getByRole("button", { name: "Keep editing" }).click();
+      await expect(name).toHaveValue("Renamed tee");
+
+      await sidebar(page, "Overview");
+      await dialog.getByRole("button", { name: "Leave without saving" }).click();
+      await expect(page.getByTestId("reward-item-editor")).toHaveCount(0);
+      await expect(page).toHaveURL(/section=dashboard/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+
+      // Nothing unsaved: switching doesn't ask.
+      await sidebar(page, "Rewards shop");
+      await page.getByTestId("reward-item-row").first().waitFor();
+      await sidebar(page, "Overview");
+      await expect(dialog).toHaveCount(0);
     });
   });
 }
