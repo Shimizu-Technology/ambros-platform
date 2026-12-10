@@ -279,7 +279,12 @@ module Api
               result.status
             rescue StandardError => e
               # Anything unexpected while building or sending still ends in the cleanup below,
-              # never as an orphaned person that blocks a retry.
+              # never as an orphaned person that blocks a retry. The log names the class and the
+              # first app frame only: e.message can carry the invitee's name or email.
+              frame = Rails.backtrace_cleaner.clean(e.backtrace || []).first
+              Rails.logger.error(
+                "[StaffUsers] Invite email raised staff_user=#{staff_user.id} error=#{e.class} at=#{frame}"
+              )
               "error_#{e.class}"
             end
 
