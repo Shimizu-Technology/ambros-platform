@@ -1163,6 +1163,21 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.getByRole("button", { name: /Sign Out/i })).toBeTruthy();
   });
 
+  it("adds one history entry per section change, and none for re-picking the current one", async () => {
+    const api = createMockApi();
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    const nav = await screen.findByRole("button", { name: "Activity log" });
+    const pushState = vi.spyOn(window.history, "pushState");
+
+    fireEvent.click(nav);
+    await waitFor(() => expect(window.location.search).toContain("section=audit_logs"));
+    expect(pushState).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Activity log" }));
+    fireEvent.click(screen.getByRole("button", { name: "Activity log" }));
+    expect(pushState).toHaveBeenCalledTimes(1);
+  });
+
   it("renders the Owner shell with the Staff and Person screens, invites with a role, and opens the Activity log", async () => {
     const api = createMockApi();
     render(

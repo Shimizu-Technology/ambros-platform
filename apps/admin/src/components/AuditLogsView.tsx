@@ -88,8 +88,12 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
 
   const change = (patch: Partial<ActivityFilters>) => {
     const next = { ...filters, page: 1, ...patch };
+    const nextUrl = writeFilters(window.location.href, next);
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    // Nothing changed (the same choice picked again): no new history entry, no reload.
+    if (nextUrl === currentUrl && next.from === filters.from && next.to === filters.to) return;
     try {
-      window.history.pushState(null, "", writeFilters(window.location.href, next));
+      window.history.pushState(null, "", nextUrl);
     } catch {
       // History can be unavailable in restricted test environments; the screen still filters.
     }
@@ -352,8 +356,13 @@ function targetText(entry: AuditLogEntry) {
 /** For support: the stored action, target and request id. Closed by default. */
 function TechnicalDetails({ entries }: { entries: AuditLogEntry[] }) {
   return (
-    <details className="min-w-0 basis-full text-sm text-neutral-600 sm:basis-auto sm:flex-1">
-      <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-lg text-sm font-medium text-neutral-600 underline-offset-2 hover:underline focus-visible:outline-2">
+    <details className="group min-w-0 basis-full text-sm text-neutral-600 sm:basis-auto sm:flex-1">
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-lg text-sm font-medium text-neutral-700 underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          className="h-4 w-4 shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none"
+          aria-hidden="true"
+          data-testid="details-chevron"
+        />
         Technical details
       </summary>
       <div className="mt-1 space-y-3 rounded-lg border border-hairline bg-white p-3">

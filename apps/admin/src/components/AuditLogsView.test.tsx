@@ -250,6 +250,34 @@ describe("AuditLogsView", () => {
     expect(alert.textContent).not.toMatch(/500|status/);
   });
 
+  it("marks Technical details as something to open, with a turning chevron", async () => {
+    const { api } = mockApi();
+    const { container } = render(<AuditLogsView api={api} />);
+    await screen.findByText(/Sam Example invited/);
+    const summary = container.querySelector("summary")!;
+    const chevron = within(summary).getByTestId("details-chevron");
+    expect(chevron.getAttribute("aria-hidden")).toBe("true");
+    expect(chevron.getAttribute("class")).toMatch(/group-open:rotate-90/);
+    expect(chevron.getAttribute("class")).toMatch(/motion-reduce:transition-none/);
+    expect(summary.closest("details")!.className).toMatch(/(^|\s)group(\s|$)/);
+  });
+
+  it("adds no history entry and refetches nothing when the same choice is picked again", async () => {
+    setUrl("?section=audit_logs&who=4");
+    const { api, listAuditLogs } = mockApi();
+    render(<AuditLogsView api={api} />);
+    await screen.findByText(/Sam Example invited/);
+    const pushState = vi.spyOn(window.history, "pushState");
+    const calls = listAuditLogs.mock.calls.length;
+
+    fireEvent.change(screen.getByLabelText("Who"), { target: { value: "4" } });
+    expect(pushState).not.toHaveBeenCalled();
+    expect(listAuditLogs.mock.calls.length).toBe(calls);
+
+    fireEvent.change(screen.getByLabelText("Who"), { target: { value: "3" } });
+    expect(pushState).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps every control at 44px or more", async () => {
     const { api } = mockApi(page([entry(1)], { total_pages: 2, total_count: 30 }));
     const { container } = render(<AuditLogsView api={api} />);

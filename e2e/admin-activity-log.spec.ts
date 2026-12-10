@@ -90,6 +90,20 @@ test("reads as plain sentences with no ids, Type#id or raw action names by defau
   await expect(automatic.first()).toContainText("· 2 times");
 });
 
+test("shows the kit focus ring on Technical details from the keyboard", async ({ page }) => {
+  await openLog(page, 1280);
+  const summary = page.getByTestId("activity-row").first().locator("summary");
+  for (let i = 0; i < 40; i += 1) {
+    await page.keyboard.press("Tab");
+    if (await summary.evaluate((node) => node === document.activeElement)) break;
+  }
+  await expect(summary).toBeFocused();
+  const outline = await summary.evaluate((node) => getComputedStyle(node).outlineStyle);
+  expect(outline).toBe("solid");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("activity-row").first().getByText("staff.invited")).toBeVisible();
+});
+
 test("hides automatic entries until switched on", async ({ page }) => {
   await openLog(page, 1280);
   expect((await rowTexts(page)).join("\n")).not.toContain("Automatic:");

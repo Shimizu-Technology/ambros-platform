@@ -79,8 +79,11 @@ export function writeFilters(href: string, filters: ActivityFilters): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
+/** "Pick dates" with no dates picked yet narrows nothing, so it isn't a filter. */
 export function hasActiveFilters(filters: ActivityFilters): boolean {
-  return Boolean(filters.who || filters.area || filters.when);
+  const when =
+    filters.when === "custom" ? Boolean(filters.from || filters.to) : Boolean(filters.when);
+  return Boolean(filters.who || filters.area || when);
 }
 
 /** The server query for these filters; "Last 7 days" counts today, in Guam. */

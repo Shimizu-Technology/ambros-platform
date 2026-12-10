@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AuditLogEntry } from "../types/admin";
 import {
   DEFAULT_FILTERS,
+  hasActiveFilters,
   dayHeading,
   groupByDay,
   guamDayKey,
@@ -69,6 +70,16 @@ describe("URL filters", () => {
         from: "2026-12-01",
       }),
     ).toBe("/?section=audit_logs&when=7d");
+  });
+});
+
+describe("active filters", () => {
+  it("counts Pick dates only once a date is picked", () => {
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, when: "custom" })).toBe(false);
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, when: "custom", from: "2026-12-01" })).toBe(true);
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, when: "custom", to: "2026-12-05" })).toBe(true);
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, when: "7d" })).toBe(true);
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, auto: true })).toBe(false);
   });
 });
 
