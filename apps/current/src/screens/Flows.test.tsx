@@ -25,6 +25,12 @@ afterEach(() => {
 
 const DEMO: Session = { status: "member", kind: "demo" };
 
+/** Slice R6: a row's Cancel asks first; this answers "Cancel pickup". */
+function confirmCancel() {
+  const dialog = screen.getByRole("alertdialog", { name: "Cancel this pickup?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel pickup" }));
+}
+
 function api(overrides: Partial<RewardsApi> = {}): RewardsApi {
   const sent = {
     status: "otp_sent" as const,
@@ -638,6 +644,7 @@ describe("Rewards shop (p2.06)", () => {
 
     const order = await screen.findByTestId(`order-${code}`);
     fireEvent.click(within(order).getByRole("button", { name: `Cancel pickup ${code}` }));
+    confirmCancel();
     await waitFor(() => expect(screen.queryByTestId(`order-${code}`)).toBeNull());
     expect(within(screen.getByTestId("site-header")).getByText("85")).toBeTruthy();
   });
@@ -796,6 +803,42 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
   const restoring = (me = vi.fn(async () => ACCOUNT)) =>
     api({ restore: vi.fn(async () => ACCOUNT), me });
 
+  it("asks before cancelling a pickup, and Keep my pickup leaves it as it was", async () => {
+    const cancelPickup = vi.fn();
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [pickupRow("CG-ASK234", "retired-cap")],
+        balance: 200,
+      })),
+      cancelPickup,
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const order = await screen.findByTestId("order-CG-ASK234");
+    const cancel = within(order).getByRole("button", { name: "Cancel pickup CG-ASK234" });
+    fireEvent.click(cancel);
+    const dialog = screen.getByRole("alertdialog", { name: "Cancel this pickup?" });
+    expect(dialog.textContent).toContain("goes back to the shop and your points come back");
+    // The safe choice has focus, so a second tap or Enter doesn't cancel.
+    expect(document.activeElement?.textContent).toBe("Keep my pickup");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep my pickup" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(cancelPickup).not.toHaveBeenCalled();
+    expect(screen.getByTestId("order-CG-ASK234")).toBeTruthy();
+
+    fireEvent.click(cancel);
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(cancelPickup).not.toHaveBeenCalled();
+  });
+
+  it("shows the member their CGR- member code, and no fixed points-per-entry heading", async () => {
+    renderApp("/rewards", { clients: liveClients(), rewardsApi: restoring() });
+    expect((await screen.findByTestId("member-code")).textContent).toBe(
+      "Member code CGR-SYNTHETIC2",
+    );
+    expect(screen.queryByText("20 pts an entry")).toBeNull();
+  });
+
   it("ignores a booking answer that lands after the member signed out", async () => {
     const clients = createFixtureClients();
     const late = deferred<{ confirmationCode: string; balance: number | null }>();
@@ -926,7 +969,9 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       expect(within(screen.getByTestId("site-header")).getByText("40")).toBeTruthy(),
     );
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-ONE234" }));
+    confirmCancel();
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-TWO234" }));
+    confirmCancel();
     // The second cancel started later but its answer (80) arrives first; the first's (120) is
     // older by start order and is ignored, so only /me can settle it.
     second.resolve({ balance: 80 });
@@ -1101,6 +1146,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     stores = [];
     // A cancel elsewhere refreshes the catalog; the chosen store is gone.
     fireEvent.click(screen.getByRole("button", { name: "Cancel pickup CG-OLD234" }));
+    confirmCancel();
     expect(await screen.findByTestId("pickup-notice")).toBeTruthy();
     expect(screen.queryByTestId("raffle-done")).toBeNull();
   });
@@ -1116,6 +1162,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     });
     renderApp("/rewards", { clients, rewardsApi: restoring() });
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-LTE234" }));
+    confirmCancel();
     fireEvent.click(screen.getAllByRole("button", { name: "Sign out" })[0]!);
     fireEvent.click((await screen.findAllByTestId("demo-member-switch"))[0]!);
     await waitFor(() =>
@@ -1138,6 +1185,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     });
     renderApp("/rewards", { clients, rewardsApi: restoring(me) });
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-NPD234" }));
+    confirmCancel();
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Cancel pickup CG-NPD234" })).toBeNull(),
     );
@@ -1179,7 +1227,9 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       .mockReturnValueOnce(newer.promise);
     renderApp("/rewards", { clients, rewardsApi: restoring() });
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-AAA234" }));
+    confirmCancel();
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-BBB234" }));
+    confirmCancel();
     await waitFor(() => expect(clients.catalog.getCatalog).toHaveBeenCalledTimes(3));
     newer.resolve(base);
     await new Promise((r) => setTimeout(r, 10));
@@ -1207,7 +1257,9 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       rewardsApi: api({ restore: vi.fn(async () => ({ ...ACCOUNT, points_balance: 40 })), me }),
     });
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-ONE234" }));
+    confirmCancel();
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-TWO234" }));
+    confirmCancel();
     second.resolve({ balance: 80 });
     first.resolve({ balance: 120 });
     const stale = await screen.findByTestId("balance-stale");
@@ -1309,6 +1361,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       within(await screen.findByTestId("pickup-done")).getByRole("button", { name: "Done" }),
     );
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-TAB234" }));
+    confirmCancel();
     await waitFor(() => expect(screen.queryByTestId("order-CG-TAB234")).toBeNull());
   });
 
@@ -1342,13 +1395,17 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     });
     // Pair 1 overlaps and starts reconcile #1 (its /me stays pending).
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-AAA234" }));
+    confirmCancel();
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-BBB234" }));
+    confirmCancel();
     a!.resolve({ balance: 80 });
     b!.resolve({ balance: 120 });
     await waitFor(() => expect(me).toHaveBeenCalledTimes(1));
     // Pair 2 overlaps, applies a newer balance, and its reconcile #2 fails.
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-CCC234" }));
+    confirmCancel();
     fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-DDD234" }));
+    confirmCancel();
     c!.resolve({ balance: 160 });
     d!.resolve({ balance: 200 });
     await screen.findByTestId("balance-stale");

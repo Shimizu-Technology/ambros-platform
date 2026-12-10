@@ -441,7 +441,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     const text = isDraw
       ? `Only ${item.made ?? 12} were made, so it’s a draw, not a race. Each entry is ${item.points} points. Winners are drawn ${drawWhen}${demoDate}, contacted directly, and pick up at a store with ID.`
       : isLead && drop && !raffle
-        ? `Red camo, double canopy, made for Guam beaches. ${live ? `${drop.stockLeft} of ${drop.stockTotal} left.` : `Goes live ${dropWhenLong(Date.parse(drop.startsAt))}.`} Pick it up at one of 7 stores with a photo ID that matches your account.`
+        ? `Red camo, double canopy, made for Guam beaches. ${live ? `${drop.stockLeft} of ${drop.stockTotal} left.` : `Goes live ${dropWhenLong(Date.parse(drop.startsAt))}.`} Pick it up at one of 7 stores. Bring a valid 21+ photo ID and your pickup code.`
         : shopItemText({
             drawing: raffle,
             description: item.description,
@@ -657,7 +657,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             >
               <span>
                 <b>{w.label}</b>
-                <span>The redemption team meets you at the store</span>
+                <span>Show your pickup code at the store counter</span>
               </span>
               <i className="rad" />
             </button>
@@ -737,7 +737,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             data-testid="receipt-email"
           />
         </div>
-        <p className="fine pad">Bring a photo ID that matches your account. {PICKUP_HOLD}</p>
+        <p className="fine pad">Bring a valid 21+ photo ID and your pickup code. {PICKUP_HOLD}</p>
         <p className="msg pad" role="alert">
           {error}
         </p>

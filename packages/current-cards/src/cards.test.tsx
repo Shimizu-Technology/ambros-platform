@@ -107,13 +107,13 @@ describe("copy", () => {
     expect(
       shopItemText({ drawing: false, description: " Soft cap. ", drawWhen: "", storeCount: 7 }),
     ).toBe(
-      `Soft cap. Pick it up at one of 7 stores with a photo ID that matches your account. ${PICKUP_HOLD}`,
+      `Soft cap. Pick it up at one of 7 stores. Bring a valid 21+ photo ID and your pickup code. ${PICKUP_HOLD}`,
     );
     expect(shopItemText({ drawing: false, drawWhen: "", storeCount: 0 })).toBe(
       "Pickup isn’t available right now.",
     );
     expect(shopItemText({ drawing: false, drawWhen: "", storeCount: null })).toBe(
-      `Pick it up at a store with a photo ID that matches your account. ${PICKUP_HOLD}`,
+      `Pick it up at a store. Bring a valid 21+ photo ID and your pickup code. ${PICKUP_HOLD}`,
     );
   });
 

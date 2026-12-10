@@ -591,7 +591,18 @@ class AuditLogPresenter
       change = meta["change"].to_i
       item = the("Rewards shop item", "title")
       now = meta["stock_after"].is_a?(Integer) ? " (now #{meta["stock_after"]})" : ""
-      change.negative? ? "took #{-change} off the stock of #{item}#{now}" : "added #{change} to the stock of #{item}#{now}"
+      words = change.negative? ? "took #{-change} off the stock of #{item}#{now}" : "added #{change} to the stock of #{item}#{now}"
+      "#{words}#{restock_reason_words}"
+    end
+
+    # ". Reason: Damaged" or ". Reason: Other (“box was short”)"; nothing for a restock saved
+    # before reasons were asked.
+    def restock_reason_words
+      label = RewardItem::RESTOCK_REASONS[meta["reason"].to_s]
+      return "" unless label
+
+      note = meta["note"].to_s.squish.presence
+      ". Reason: #{label}#{note ? " (#{quote(note)})" : ""}"
     end
 
     def reward_item_words

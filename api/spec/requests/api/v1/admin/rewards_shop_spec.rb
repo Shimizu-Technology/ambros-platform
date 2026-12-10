@@ -24,6 +24,9 @@ RSpec.describe "Admin Rewards shop", type: :request do
 
   def h(user) = staff_headers(user).merge("Content-Type" => "application/json")
 
+  # The version the screen read: a stock change must name it (expected_updated_at).
+  def opened_at(record) = record.reload.updated_at.utc.iso8601(6)
+
   def item_payload(overrides = {})
     {
       reward_item: {
@@ -53,7 +56,7 @@ RSpec.describe "Admin Rewards shop", type: :request do
       created = response.parsed_body["reward_item"]
       expect(created).to include("sizes" => %w[S M L], "also_in" => %w[holiday], "brand_id" => lager.id)
 
-      patch "/api/v1/admin/reward_items/#{created['id']}", params: { reward_item: { stock_qty: 3, sizes: [] } }.to_json, headers: h(marketer)
+      patch "/api/v1/admin/reward_items/#{created['id']}", params: { reward_item: { stock_qty: 3, sizes: [], expected_updated_at: created["updated_at"] } }.to_json, headers: h(marketer)
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["reward_item"]).to include("stock_qty" => 3, "sizes" => [])
 
@@ -133,10 +136,10 @@ RSpec.describe "Admin Rewards shop", type: :request do
     end
 
     it "caps staff stock raises below the column's range, and a cancel at the cap still refunds" do
-      patch "/api/v1/admin/reward_items/#{item.id}", params: { reward_item: { stock_qty: 2_147_483_647 } }.to_json, headers: h(owner)
+      patch "/api/v1/admin/reward_items/#{item.id}", params: { reward_item: { stock_qty: 2_147_483_647, expected_updated_at: opened_at(item) } }.to_json, headers: h(owner)
       expect(response).to have_http_status(:unprocessable_content)
       redemption = pending_redemption!
-      patch "/api/v1/admin/reward_items/#{item.id}", params: { reward_item: { stock_qty: RewardItem::MAX_STAFF_STOCK } }.to_json, headers: h(owner)
+      patch "/api/v1/admin/reward_items/#{item.id}", params: { reward_item: { stock_qty: RewardItem::MAX_STAFF_STOCK, expected_updated_at: opened_at(item) } }.to_json, headers: h(owner)
       expect(response).to have_http_status(:ok)
       post "/api/v1/admin/reward_redemptions/#{redemption.id}/cancel", headers: h(owner)
       expect(response).to have_http_status(:ok)
@@ -144,7 +147,7 @@ RSpec.describe "Admin Rewards shop", type: :request do
     end
 
     it "refuses a negative stock (422)" do
-      patch "/api/v1/admin/reward_items/#{item.id}", params: { reward_item: { stock_qty: -1 } }.to_json, headers: h(owner)
+      patch "/api/v1/admin/reward_items/#{item.id}", params: { reward_item: { stock_qty: -1, expected_updated_at: opened_at(item) } }.to_json, headers: h(owner)
       expect(response).to have_http_status(:unprocessable_content)
       expect(item.reload.stock_qty).to eq(4)
     end

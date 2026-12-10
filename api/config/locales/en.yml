@@ -51,6 +51,7 @@ en:
         sizes_json: "Sizes"
         also_in_categories: "Extra shop categories"
         draw_at: "Draw date"
+        kind: "Type"
         official_rules_url: "Official rules link"
         sase_amoe_instructions: "Free mail-in entry"
         image_alt: "Photo description"

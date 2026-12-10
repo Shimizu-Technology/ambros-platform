@@ -19,7 +19,7 @@ RSpec.describe "Admin Rewards item editor", type: :request do
   end
 
   def restock(change, target = item, user = marketer)
-    post "/api/v1/admin/reward_items/#{target.id}/restock", params: { change: change }.to_json, headers: h(user)
+    post "/api/v1/admin/reward_items/#{target.id}/restock", params: { reason: "shipment_received", change: change }.to_json, headers: h(user)
   end
 
   def activity_sentence(action)
@@ -125,7 +125,7 @@ RSpec.describe "Admin Rewards item editor", type: :request do
       expect(response.parsed_body).to include("change" => 5, "stock_before" => 4)
       expect(response.parsed_body["reward_item"]["stock_qty"]).to eq(9)
       expect(activity_sentence("reward_item.restocked")).to eq(
-        "#{marketer.full_name} added 5 to the stock of the Rewards shop item “Spec Editor Hat” (now 9)"
+        "#{marketer.full_name} added 5 to the stock of the Rewards shop item “Spec Editor Hat” (now 9). Reason: Shipment received"
       )
 
       # Someone redeems one meanwhile: −3 applies to the 8 left, never to the 9 the screen showed.
@@ -135,18 +135,18 @@ RSpec.describe "Admin Rewards item editor", type: :request do
       expect(item.reload.stock_qty).to eq(5)
       expect(item.updated_by_staff_user_id).to eq(marketer.id)
       expect(activity_sentence("reward_item.restocked")).to eq(
-        "#{marketer.full_name} took 3 off the stock of the Rewards shop item “Spec Editor Hat” (now 5)"
+        "#{marketer.full_name} took 3 off the stock of the Rewards shop item “Spec Editor Hat” (now 5). Reason: Shipment received"
       )
     end
 
     it "applies a repeated request key once and answers with the first result" do
-      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "intent-key-001" }.to_json, headers: h
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { reason: "shipment_received", change: 5, request_key: "intent-key-001" }.to_json, headers: h
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body).to include("change" => 5, "stock_before" => 4, "replayed" => false)
 
       # A lost answer and a retry, or a double tap: same key, nothing changes again.
       expect do
-        post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "intent-key-001" }.to_json, headers: h
+        post "/api/v1/admin/reward_items/#{item.id}/restock", params: { reason: "shipment_received", change: 5, request_key: "intent-key-001" }.to_json, headers: h
       end.not_to change(AuditLog, :count)
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body).to include("change" => 5, "stock_before" => 4, "replayed" => true)
@@ -154,19 +154,19 @@ RSpec.describe "Admin Rewards item editor", type: :request do
       expect(item.reload.stock_qty).to eq(9)
 
       # The same key for a different change, or from someone else, is refused and changes nothing.
-      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 3, request_key: "intent-key-001" }.to_json, headers: h
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { reason: "shipment_received", change: 3, request_key: "intent-key-001" }.to_json, headers: h
       expect(response).to have_http_status(:conflict)
       expect(response.parsed_body["code"]).to eq("request_key_reused")
       other = staff_with_roles!("current-guam-marketing")
-      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "intent-key-001" }.to_json, headers: h(other)
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { reason: "shipment_received", change: 5, request_key: "intent-key-001" }.to_json, headers: h(other)
       expect(response).to have_http_status(:conflict)
       expect(item.reload.stock_qty).to eq(9)
 
       # A new key is a new restock.
-      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "intent-key-002" }.to_json, headers: h
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { reason: "shipment_received", change: 5, request_key: "intent-key-002" }.to_json, headers: h
       expect(item.reload.stock_qty).to eq(14)
 
-      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "bad key!" }.to_json, headers: h
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { reason: "shipment_received", change: 5, request_key: "bad key!" }.to_json, headers: h
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("invalid_request_key")
     end
@@ -186,7 +186,7 @@ RSpec.describe "Admin Rewards item editor", type: :request do
     end
 
     it "treats a key that loses the unique-index race as a replay, never a 500" do
-      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "race-key-0001" }.to_json, headers: h
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { reason: "shipment_received", change: 5, request_key: "race-key-0001" }.to_json, headers: h
       calls = 0
       allow(RewardItem).to receive(:change_stock!).and_wrap_original do |original, *args, **kwargs, &block|
         calls += 1
@@ -194,7 +194,7 @@ RSpec.describe "Admin Rewards item editor", type: :request do
 
         original.call(*args, **kwargs, &block)
       end
-      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "race-key-0001" }.to_json, headers: h
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { reason: "shipment_received", change: 5, request_key: "race-key-0001" }.to_json, headers: h
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["replayed"]).to be(true)
       expect(item.reload.stock_qty).to eq(9)
@@ -247,7 +247,7 @@ RSpec.describe "Admin Rewards item editor", type: :request do
       expect(response).to have_http_status(:forbidden)
       expect(item.reload.stock_qty).to eq(4)
 
-      post "/api/v1/admin/reward_items/0/restock", params: { change: 1 }.to_json, headers: h
+      post "/api/v1/admin/reward_items/0/restock", params: { reason: "shipment_received", change: 1 }.to_json, headers: h
       expect(response).to have_http_status(:not_found)
     end
   end

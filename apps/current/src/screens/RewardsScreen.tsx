@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { IconChevron, IconScan } from "../components/Icons";
 import { ItemPhoto } from "../components/Media";
 import { ScreenState } from "../components/ScreenState";
@@ -19,6 +20,11 @@ function PointsHeader() {
   const app = useAppState();
   const { goal } = useDrop();
   const openJoin = useOpenJoin();
+  // The CGR- code store staff can look a member up by. Read it out at the counter or on a call.
+  const memberCode =
+    app.session.status === "member" && app.session.kind === "live"
+      ? app.session.account.public_reference
+      : null;
   if (!app.isMember) {
     return (
       <div className="slim" data-testid="rewards-pitch">
@@ -61,6 +67,11 @@ function PointsHeader() {
             No points yet. Scan the code inside a 12-pack to get your first 10.
           </p>
         ) : null}
+        {memberCode ? (
+          <p className="member-code" data-testid="member-code">
+            Member code <b className="num">{memberCode}</b>
+          </p>
+        ) : null}
       </div>
       <Link className="btn btn-primary btn-sm" to="/scan">
         <IconScan /> Scan
@@ -74,6 +85,8 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
   const app = useAppState();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // One tap opens the question; only "Cancel pickup" in it cancels.
+  const [confirming, setConfirming] = useState(false);
   async function cancel() {
     if (busy) return;
     setBusy(true);
@@ -113,14 +126,29 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
           <button
             type="button"
             className="order-x"
-            onClick={() => void cancel()}
+            onClick={() => setConfirming(true)}
             disabled={busy}
             aria-label={`Cancel pickup ${order.code}`}
+            aria-haspopup="dialog"
           >
             Cancel
           </button>
         ) : null}
       </div>
+      {confirming ? (
+        <ConfirmDialog
+          title="Cancel this pickup?"
+          message={`Your ${order.item.name}${order.size ? ` (${order.size})` : ""} goes back to the shop and your points come back. If you still want it, you’ll need to redeem it again.`}
+          confirmLabel="Cancel pickup"
+          cancelLabel="Keep my pickup"
+          // The question closes on yes; the row's Cancel shows the wait and any error.
+          onConfirm={() => {
+            setConfirming(false);
+            void cancel();
+          }}
+          onCancel={() => setConfirming(false)}
+        />
+      ) : null}
     </li>
   );
 }
@@ -222,7 +250,6 @@ export function RewardsScreen() {
             <h2 className="sh" id="h-dr">
               Raffles
             </h2>
-            <span className="k">20 pts an entry</span>
           </div>
           <ul className="draws">
             {raffles.map((item) => {

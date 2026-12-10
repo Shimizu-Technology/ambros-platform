@@ -30,6 +30,8 @@ module Api
             media_options: Promotion.eligible_hero_media.order(id: :desc).limit(300)
                                     .map { |asset| { id: asset.id, alt_text: asset.alt_text, url: asset.resolved_url } },
             categories: RewardItem::SHOP_CATEGORIES,
+            # The restock form's "Why?" choices, in order.
+            restock_reasons: RewardItem::RESTOCK_REASONS.map { |id, label| { id: id, label: label } },
             raffle_notice: RewardItem::RAFFLE_DEMO_NOTICE,
             # The Overview's "running low" number: the list highlights items at or under it.
             low_stock_at: OverviewController::LOW_STOCK_AT,
@@ -64,35 +66,43 @@ module Api
           render_database_refusal(e)
         end
 
-        # Locks the item row, the same lock a redemption takes, so a stock edit never interleaves
-        # with a redemption's read-check-decrement. The form sends the `expected_updated_at` it was
-        # opened with; if a redemption, refund or another edit changed the item since (stock
-        # included), the save is refused with 409 instead of writing the old stock back.
+        # RewardItem.staff_save! locks the item row, the same lock a redemption takes, so a stock
+        # edit never interleaves with a redemption's read-check-decrement. The form sends the
+        # `expected_updated_at` it was opened with; if a redemption, refund or another edit changed
+        # the item since (stock included), the save is refused with 409 instead of writing the old
+        # stock back. A stock change without it is refused (422 expected_updated_at_required), and
+        # so is a different `kind` (422 kind_locked): the type is chosen when the item is made.
         def update
-          stale = false
-          ActiveRecord::Base.transaction do
-            @item.lock!
-            expected = source[:expected_updated_at].to_s.strip
-            if expected.present? && expected != @item.updated_at.utc.iso8601(6)
-              stale = true
-              raise ActiveRecord::Rollback
-            end
-            @item.assign_attributes(item_attributes)
-            @item.staff_edit = true
-            @item.updated_by_staff_user = current_staff_user
-            changed = @item.changed.sort - %w[updated_by_staff_user_id]
-            @item.save!
-            audit!("reward_item.updated", @item, { slug: @item.slug, updated_fields: changed, stock_qty: @item.stock_qty })
+          result = RewardItem.staff_save!(@item.id, item_attributes, expected_updated_at: source[:expected_updated_at],
+                                                                     staff_user: current_staff_user) do |saved, changed|
+            audit!("reward_item.updated", saved, { slug: saved.slug, updated_fields: changed, stock_qty: saved.stock_qty })
           end
-          if stale
+          refusal = result.refusal
+          case refusal
+          when :stale
             render json: {
               error: "conflict", code: "stale_item",
               message: "This item changed since you opened it (for example, someone redeemed one). Reload it and try again.",
-              reward_item: serialize(@item.reload)
+              reward_item: serialize(result.item.reload)
             }, status: :conflict
-            return
+          when :kind_locked
+            message = "Type #{RewardItem::KIND_LOCKED_MESSAGE}"
+            render json: {
+              error: "validation_failed", code: "kind_locked", message: message,
+              details: { kind: [ RewardItem::KIND_LOCKED_MESSAGE ] }
+            }, status: :unprocessable_content
+          when :expected_required
+            render json: {
+              error: "validation_failed", code: "expected_updated_at_required",
+              message: "Reload the item and try again, so the stock you save starts from the latest count.",
+              details: { expected_updated_at: [ "is required to change the stock" ] }
+            }, status: :unprocessable_content
+          else
+            render json: { reward_item: serialize(result.item.reload) }
           end
-          render json: { reward_item: serialize(@item.reload) }
+        rescue ActiveRecord::RecordNotFound
+          # Deleted between finding the item and locking it.
+          render json: { error: "not_found", code: "reward_item_not_found", message: "Item not found." }, status: :not_found
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -116,10 +126,23 @@ module Api
             return render_restock_refusal("invalid_request_key", "That didn't work. Reload the page and try again.")
           end
 
+          reason = params[:reason]
+          reason = nil unless reason.is_a?(String) && RewardItem::RESTOCK_REASONS.key?(reason)
+          return render_restock_refusal("reason_required", "Pick why the stock is changing.", field: :reason) if reason.nil?
+
+          note = params[:note].is_a?(String) ? params[:note].squish.presence : nil
+          if note && note.length > RewardItem::RESTOCK_NOTE_MAX
+            return render_restock_refusal("note_too_long", "Keep the note to #{RewardItem::RESTOCK_NOTE_MAX} characters.", field: :note)
+          end
+          if reason == "other" && note.nil?
+            return render_restock_refusal("note_required", "Add a short note to say why.", field: :note)
+          end
+
           apply = lambda do
             RewardItem.change_stock!(@item.id, change, staff_user_id: current_staff_user.id, request_key: key) do |locked, was, now|
               audit!(RewardItem::RESTOCK_AUDIT_ACTION, locked,
-                     { slug: locked.slug, change: change, stock_before: was, stock_after: now, request_key: key }.compact)
+                     { slug: locked.slug, change: change, stock_before: was, stock_after: now, request_key: key,
+                       reason: reason, note: note }.compact)
             end
           end
           result = begin
@@ -212,11 +235,11 @@ module Api
           end
         end
 
-        def render_restock_refusal(code, message, stock_qty: nil)
+        def render_restock_refusal(code, message, stock_qty: nil, field: :change)
           render json: {
             error: "validation_failed", code: code, message: message,
             # The stock it found, so the screen can show it (also in details for the admin client).
-            details: { change: [ message ], stock_qty: stock_qty && [ stock_qty.to_s ] }.compact, stock_qty: stock_qty
+            details: { field => [ message ], stock_qty: stock_qty && [ stock_qty.to_s ] }.compact, stock_qty: stock_qty
           }.compact, status: :unprocessable_content
         end
 
@@ -234,7 +257,9 @@ module Api
             id: item.id,
             slug: item.slug,
             brand_id: item.brand_id,
-            brand: item.brand && { id: item.brand.id, name: item.brand.name, slug: item.brand.slug },
+            # `active`: the editor keeps an item's brand as a choice even after it's turned off, and
+            # marks it inactive.
+            brand: item.brand && { id: item.brand.id, name: item.brand.name, slug: item.brand.slug, active: item.brand.active },
             stock_qty: item.stock_qty,
             media_id: item.media_id,
             image_path: item.image_path,

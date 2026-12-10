@@ -2720,3 +2720,58 @@ button.promo > svg {
   border-color: var(--teal-ink);
   box-shadow: 0 0 0 3px rgba(10, 106, 99, 0.18);
 }
+.member-code {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.member-code b {
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+
+/* "Cancel this pickup?": a small centered question over a scrim. */
+.confirm-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--g);
+}
+.confirm-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 10, 10, 0.45);
+}
+.confirm {
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  padding: 20px;
+  border-radius: var(--r-sheet);
+  background: #fff;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+}
+.confirm-t {
+  margin: 0 0 8px;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.confirm-m {
+  margin: 0 0 18px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.confirm-b {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.confirm-b .btn {
+  flex: 1 1 140px;
+}

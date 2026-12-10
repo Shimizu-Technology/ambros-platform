@@ -27,6 +27,7 @@ class RewardItem < ApplicationRecord
     { id: "holiday", label: "Holiday" },
     { id: "raffle", label: "Prize drawings" }
   ].freeze
+  KIND_LOCKED_MESSAGE = "can't change once the item is made. Make a new item of the other type instead.".freeze
   RAFFLE_DEMO_NOTICE = Promotion::RAFFLE_DEMO_NOTICE
   ELIGIBILITY_NOTE = Promotion::ELIGIBILITY_NOTE
   MAX_SIZES = 8
@@ -64,9 +65,23 @@ class RewardItem < ApplicationRecord
 
   # Fired once a restock holds the row lock (the race specs use it).
   RESTOCK_LOCKED_EVENT = "locked.reward_item_restock".freeze
+  # Fired once a staff edit (staff_save!) holds the row lock (the race specs use it).
+  STAFF_SAVE_LOCKED_EVENT = "locked.reward_item_staff_save".freeze
+  # What a staff edit did: the item, and a refusal (nil when saved) or the fields it changed.
+  StaffSave = Data.define(:item, :refusal, :changed)
   # The audit entry a restock writes; it also remembers the restock's request key.
   RESTOCK_AUDIT_ACTION = "reward_item.restocked".freeze
   RESTOCK_REQUEST_KEY_FORMAT = /\A[A-Za-z0-9_-]{8,64}\z/
+  # Why staff moved the stock, kept in the restock's audit entry so a take-away never looks like
+  # missing stock. "Other" needs a short note.
+  RESTOCK_REASONS = {
+    "shipment_received" => "Shipment received",
+    "damaged" => "Damaged",
+    "event_giveaway" => "Event giveaway",
+    "count_fix" => "Inventory count fix",
+    "other" => "Other"
+  }.freeze
+  RESTOCK_NOTE_MAX = 200
   # What a restock did. `replayed`: a retry of a request key that already applied (nothing new).
   StockChange = Data.define(:item, :before, :after, :replayed)
 
@@ -96,6 +111,8 @@ class RewardItem < ApplicationRecord
   validate :validate_official_rules_url
   validates :sase_amoe_instructions, length: { maximum: 4000 }, allow_nil: true
   validate :validate_kind_category
+  validate :kind_fixed_once_created, on: :update
+  validate :drawing_needs_draw_date, if: :staff_edit
   validate :validate_also_in
   validate :validate_sizes
   validate :brand_is_not_tobacco
@@ -158,6 +175,40 @@ class RewardItem < ApplicationRecord
     end
   end
 
+  # A staff edit from the item editor (PATCH), under the same row lock a redemption takes, so an
+  # absolute stock number never lands on top of a booking it didn't see. Refused, with nothing
+  # written, as `refusal`:
+  #   * :stale — `expected_updated_at` (the version the form opened) is no longer the item's;
+  #   * :kind_locked — a different type: it's chosen once, when the item is made;
+  #   * :expected_required — the stock changes and no `expected_updated_at` came with it.
+  # Validation errors raise ActiveRecord::RecordInvalid. Yields the saved item and the fields that
+  # changed inside the transaction (the caller audits there).
+  def self.staff_save!(id, attributes, expected_updated_at:, staff_user: nil)
+    refusal = nil
+    changed = nil
+    item = nil
+    transaction do
+      item = lock.find(id)
+      ActiveSupport::Notifications.instrument(STAFF_SAVE_LOCKED_EVENT, reward_item_id: item.id)
+      expected = expected_updated_at.to_s.strip
+      if expected.present? && expected != item.updated_at.utc.iso8601(6)
+        refusal = :stale
+        raise ActiveRecord::Rollback
+      end
+      item.assign_attributes(attributes)
+      refusal = :kind_locked if item.will_save_change_to_kind?
+      refusal ||= :expected_required if item.will_save_change_to_stock_qty? && expected.blank?
+      raise ActiveRecord::Rollback if refusal
+
+      item.staff_edit = true
+      item.updated_by_staff_user = staff_user if staff_user
+      changed = item.changed.sort - %w[updated_by_staff_user_id]
+      item.save!
+      yield item, changed if block_given?
+    end
+    StaffSave.new(item: item, refusal: refusal, changed: changed)
+  end
+
   # Written to match index_audit_logs_on_restock_request_key (unique, partial), so it's one index
   # probe while the row lock is held.
   def self.prior_restock(item_id, request_key)
@@ -199,10 +250,13 @@ class RewardItem < ApplicationRecord
     false
   end
 
-  # Entries are open everywhere but production; production needs the rules and AMOE first.
+  # Entries are open everywhere but production; production needs the rules, the AMOE and a draw
+  # date first. A drawing with no draw date would take entries forever, so production never opens
+  # one (a staff save now needs the date too; older preview rows keep their demo entries).
   def raffle_entries_open?(mode: PlatformMode.current, at: Time.current)
     return false unless raffle?
     return false if draw_at && at >= draw_at
+    return false if draw_at.nil? && mode.to_s == "production"
 
     mode.to_s != "production" || raffle_rules_ready?
   end
@@ -244,6 +298,22 @@ class RewardItem < ApplicationRecord
     return if (kind == "raffle") == (category == "raffle")
 
     errors.add(:category, kind == "raffle" ? "must be Prize drawings for a prize drawing" : "can't be Prize drawings for merch")
+  end
+
+  # The type decides how the server treats every redemption (stock and pickup for merch, entries
+  # and the draw for a drawing), so it's chosen once, when the item is created.
+  def kind_fixed_once_created
+    return unless will_save_change_to_kind?
+
+    errors.add(:kind, KIND_LOCKED_MESSAGE)
+  end
+
+  # Staff saves only (create and edit), so a redemption, refund or restock on an older drawing
+  # saved before this rule never fails. Editing such a drawing asks for the date.
+  def drawing_needs_draw_date
+    return unless raffle? && draw_at.nil?
+
+    errors.add(:draw_at, "is needed for a prize drawing: pick the day the winners are drawn")
   end
 
   def validate_also_in

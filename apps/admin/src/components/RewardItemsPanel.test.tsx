@@ -85,6 +85,7 @@ const ITEMS: AdminRewardItem[] = [
     kind: "raffle",
     category: "raffle",
     stock_qty: 1,
+    draw_at: "2027-01-20T09:00:00Z",
     raffle_notice: "Synthetic demo notice",
   },
 ];
@@ -132,6 +133,11 @@ async function renderPanel(api = makeApi()) {
 }
 
 const rows = () => screen.getAllByTestId("reward-item-row");
+
+/** Slice R6: every restock says why. */
+function pickReason(form: HTMLElement, reason = "shipment_received") {
+  fireEvent.change(within(form).getByLabelText("Why?"), { target: { value: reason } });
+}
 const rowFor = (title: string) => rows().find((r) => r.textContent?.includes(title))!;
 
 describe("Rewards item list (slice R1a)", () => {
@@ -204,9 +210,13 @@ describe("Rewards item list (slice R1a)", () => {
     fireEvent.click(within(tee).getByRole("button", { name: "Restock Synthetic Holiday Tee" }));
     const form = within(tee).getByTestId("restock-form");
     fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "10" } });
+    pickReason(form);
     fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
     await waitFor(() =>
-      expect(api.restockRewardItem).toHaveBeenCalledWith(2, 10, expect.any(String)),
+      expect(api.restockRewardItem).toHaveBeenCalledWith(2, 10, expect.any(String), {
+        reason: "shipment_received",
+        note: undefined,
+      }),
     );
     expect(
       await within(rowFor("Synthetic Holiday Tee")).findByText("Added 10. Now 13 in stock."),
@@ -219,9 +229,13 @@ describe("Rewards item list (slice R1a)", () => {
     fireEvent.change(within(capForm).getByLabelText("How many to take away"), {
       target: { value: "2" },
     });
+    pickReason(capForm);
     fireEvent.click(within(capForm).getByRole("button", { name: "Update stock" }));
     await waitFor(() =>
-      expect(api.restockRewardItem).toHaveBeenCalledWith(1, -2, expect.any(String)),
+      expect(api.restockRewardItem).toHaveBeenCalledWith(1, -2, expect.any(String), {
+        reason: "shipment_received",
+        note: undefined,
+      }),
     );
   });
 
@@ -246,6 +260,7 @@ describe("Rewards item list (slice R1a)", () => {
     fireEvent.change(within(form).getByLabelText("How many to take away"), {
       target: { value: "5" },
     });
+    pickReason(form);
     fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
     expect(
       await within(form).findByText("There are only 3 in stock, so you can take away at most 3."),
@@ -333,7 +348,7 @@ describe("Rewards item editor (slice R1a)", () => {
 
   it("keeps the web address under More settings, filled in from a new item's name", async () => {
     const api = await renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "New item" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add merch item" }));
     const more = screen.getByTestId("item-more") as HTMLDetailsElement;
     expect(more.open).toBe(false);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Synthetic Cap" } });
@@ -444,7 +459,7 @@ describe("Rewards item editor (slice R1a)", () => {
 
   it("opens More settings by itself when the web address has a problem", async () => {
     await renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "New item" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add merch item" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "!!!" } });
     fireEvent.change(screen.getByLabelText("Short name"), { target: { value: "bang" } });
     expect((screen.getByTestId("item-more") as HTMLDetailsElement).open).toBe(false);
@@ -512,6 +527,7 @@ describe("Quick restock safety (Neon review)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Restock Synthetic Cap" }));
     const form = within(rowFor("Synthetic Cap")).getByTestId("restock-form");
     fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "5" } });
+    pickReason(form);
     const submit = within(form).getByRole("button", { name: "Update stock" });
     fireEvent.submit(form);
     fireEvent.submit(form);
@@ -548,9 +564,11 @@ describe("Quick restock safety (Neon review)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Restock Synthetic Cap" }));
     const form = within(rowFor("Synthetic Cap")).getByTestId("restock-form");
     fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "5" } });
+    pickReason(form);
     fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
     await within(form).findByText("Offline.");
     fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "6" } });
+    pickReason(form);
     fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
     await waitFor(() => expect(restock).toHaveBeenCalledTimes(2));
     expect(restock.mock.calls[1]![2]).not.toBe(restock.mock.calls[0]![2]);
@@ -580,6 +598,7 @@ describe("Quick restock safety (Neon review)", () => {
     fireEvent.change(within(form).getByLabelText("How many to take away"), {
       target: { value: "3" },
     });
+    pickReason(form);
     fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
     await waitFor(() =>
       expect(
@@ -606,7 +625,7 @@ describe("Quick restock safety (Neon review)", () => {
 
   it("reopens More settings on the next Save after staff fold it with the problem still there", async () => {
     await renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "New item" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add merch item" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "!!!" } });
     fireEvent.change(screen.getByLabelText("Short name"), { target: { value: "bang" } });
     const more = screen.getByTestId("item-more") as HTMLDetailsElement;
@@ -655,10 +674,110 @@ describe("Quick restock safety (Neon review)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Restock Synthetic Cap" }));
     const form = within(rowFor("Synthetic Cap")).getByTestId("restock-form");
     fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "5" } });
+    pickReason(form);
     fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
     await waitFor(() =>
       expect(within(form).getByLabelText("How many to add").matches(":disabled")).toBe(true),
     );
     expect(form.querySelector("fieldset")?.disabled).toBe(true);
+  });
+});
+
+describe("Rewards integrity (slice R6)", () => {
+  it("starts a merch item or a prize drawing from its own button, and names the type as plain text", async () => {
+    const api = await renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Add prize drawing" }));
+    const type = screen.getByTestId("reward-item-type");
+    expect(type.textContent).toContain("Prize drawing");
+    expect(type.textContent).toContain("The type can’t change after the item is made.");
+    // Never a choice: no Type dropdown, and no category for a drawing.
+    expect(screen.queryByRole("combobox", { name: "Type" })).toBeNull();
+    expect(screen.queryByLabelText("Category")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Synthetic Cooler Drawing" },
+    });
+    fireEvent.change(screen.getByLabelText("Short name"), { target: { value: "cooler" } });
+
+    // A drawing needs its draw date before it saves.
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    expect(screen.getByText("Pick the day the winners are drawn.")).toBeTruthy();
+    expect(api.createRewardItem).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Draw date"), { target: { value: "2027-02-14" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.createRewardItem).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "raffle",
+          category: "raffle",
+          draw_at: "2027-02-14T19:00:00+10:00",
+        }),
+      ),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add merch item" }));
+    expect(screen.getByTestId("reward-item-type").textContent).toContain("Merch item");
+    expect(screen.getByLabelText("Category")).toBeTruthy();
+  });
+
+  it("shows a saved item's type as text and sends it back unchanged", async () => {
+    const api = await renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Canopy" }));
+    expect(screen.getByTestId("reward-item-type").textContent).toContain("Prize drawing");
+    expect(screen.queryByRole("combobox", { name: "Type" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed canopy" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        4,
+        expect.objectContaining({ kind: "raffle", expected_updated_at: "2026-12-10T00:00:00Z" }),
+      ),
+    );
+  });
+
+  it("asks why the stock moves, and needs a note for Other", async () => {
+    const api = await renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Restock Synthetic Cap" }));
+    const form = within(rowFor("Synthetic Cap")).getByTestId("restock-form");
+    const why = within(form).getByLabelText("Why?") as HTMLSelectElement;
+    expect(Array.from(why.options).map((o) => o.text)).toEqual([
+      "Pick a reason",
+      "Shipment received",
+      "Damaged",
+      "Event giveaway",
+      "Inventory count fix",
+      "Other",
+    ]);
+    fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "4" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
+    expect(within(form).getByText("Pick why the stock is changing.")).toBeTruthy();
+
+    pickReason(form, "other");
+    fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
+    expect(within(form).getByText("Add a short note to say why.")).toBeTruthy();
+    expect(api.restockRewardItem).not.toHaveBeenCalled();
+
+    fireEvent.change(within(form).getByLabelText("Note"), { target: { value: " Found a box " } });
+    fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
+    await waitFor(() =>
+      expect(api.restockRewardItem).toHaveBeenCalledWith(1, 4, expect.any(String), {
+        reason: "other",
+        note: "Found a box",
+      }),
+    );
+  });
+
+  it("keeps an item's turned-off brand as a choice, marked inactive", async () => {
+    const brand = {
+      id: 7,
+      name: "Synthetic Retired Soda",
+      slug: "synthetic-retired",
+      active: false,
+    };
+    const withBrand = { ...BASE, brand_id: 7, brand };
+    await renderPanel(makeApi({ reward_items: [withBrand], eligible_brands: [] }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    const select = screen.getByLabelText("Brand (optional)") as HTMLSelectElement;
+    expect(select.value).toBe("7");
+    expect(select.selectedOptions[0]?.text).toBe("Synthetic Retired Soda (inactive)");
   });
 });
