@@ -16,11 +16,12 @@ import {
   Field,
   InlineStatus,
   ListRow,
-  PageHeader,
+  OptionList,
   Select,
   TextInput,
 } from "../ui";
 import { cx } from "../ui/cx";
+import { ScreenHeader } from "./ScreenHeader";
 import { classifySearch, closedSentence, dayWords, shortDay } from "../lib/pickupDesk";
 
 /**
@@ -526,10 +527,7 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
 
   return (
     <section className="mx-auto max-w-3xl space-y-6" data-testid="rewards-pickup-view">
-      <PageHeader
-        title="Rewards pickup"
-        description="Find the pickup, check a photo ID, then hand over the item."
-      />
+      <ScreenHeader section="rewards_pickup" />
 
       {deskError && !desk ? (
         <InlineStatus
@@ -565,12 +563,11 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
               <option value="" disabled>
                 Pick your store
               </option>
-              {stores.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                  {s.village ? ` (${s.village})` : ""}
-                </option>
-              ))}
+              <OptionList
+                items={stores}
+                getId={(s) => s.id}
+                getText={(s) => (s.village ? `${s.name} (${s.village})` : s.name)}
+              />
             </Select>
           </Field>
         )

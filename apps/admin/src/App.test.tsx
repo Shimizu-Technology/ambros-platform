@@ -3,6 +3,7 @@ import "./test/editorDom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminShell, App } from "./App";
+import { lockScroll, scrollLockCount, unlockScroll } from "./ui";
 import { AdminApiError, type AdminApiClient } from "./lib/api";
 import {
   OWNER_PERMISSIONS,
@@ -1075,7 +1076,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
 
     render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
     await waitFor(() => {
-      expect(screen.getByText("Staff Administration Overview")).toBeTruthy();
+      expect(screen.getByRole("heading", { level: 1, name: "Overview" })).toBeTruthy();
     });
     expect(notify).not.toBeNull();
 
@@ -1093,7 +1094,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     await waitFor(() => {
       expect(screen.getByText("MFA Required")).toBeTruthy();
     });
-    expect(screen.queryByText("Staff Administration Overview")).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "Overview" })).toBeNull();
 
     cleanup();
     expect(unsubscribe).toHaveBeenCalled();
@@ -1218,12 +1219,12 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Staff Administration Overview")).toBeTruthy();
+      expect(screen.getByRole("heading", { level: 1, name: "Overview" })).toBeTruthy();
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Staff" }));
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Staff accounts" })).toBeTruthy();
+      expect(screen.getByRole("heading", { level: 1, name: "Staff" })).toBeTruthy();
       expect(screen.getByText("Synthetic Branch Manager")).toBeTruthy();
     });
     // The Owner-only "Require two-step sign-in" switch sits on the Staff screen, off by default.
@@ -1339,16 +1340,16 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Branches" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Islands" })).toBeTruthy();
     });
     expect(screen.getByRole("button", { name: "Careers" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Staff" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Roles" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Homepage" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Legal pages" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "History Timeline" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "History" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Activity log" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Community & Events" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Community & events" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Applications" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Require two-step sign-in" })).toBeNull();
     expect(api.listStaffUsers).not.toHaveBeenCalled();
@@ -1486,9 +1487,9 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Branches" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Islands" })).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole("button", { name: "Branches" }));
+    fireEvent.click(screen.getByRole("button", { name: "Islands" }));
 
     await waitFor(() => {
       expect(screen.getByTestId("branch-manager-scope-badge")).toBeTruthy();
@@ -1565,7 +1566,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Announcements" })).toBeTruthy();
     });
-    expect(screen.queryByRole("button", { name: "Branches" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Islands" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Announcements" }));
 
@@ -1606,10 +1607,10 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Community & Events" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Community & events" })).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Community & Events" }));
+    fireEvent.click(screen.getByRole("button", { name: "Community & events" }));
 
     await waitFor(() => {
       expect(screen.getByText("i*recycle Guam School Program")).toBeTruthy();
@@ -1697,9 +1698,9 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Community & Events" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Community & events" })).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole("button", { name: "Community & Events" }));
+    fireEvent.click(screen.getByRole("button", { name: "Community & events" }));
 
     await waitFor(() => {
       expect(screen.getByText("Ambros Annual Wine Soiree")).toBeTruthy();
@@ -1744,10 +1745,10 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "History Timeline" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "History" })).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "History Timeline" }));
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
 
     await waitFor(() => {
       expect(screen.getByText("Synthetic Founding Stop")).toBeTruthy();
@@ -1924,9 +1925,9 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "History Timeline" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "History" })).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole("button", { name: "History Timeline" }));
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
 
     await waitFor(() => {
       expect(screen.getByText("Tied Stop Beta")).toBeTruthy();
@@ -1965,7 +1966,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     });
 
     // Switch to Applicant Inbox tab and persist ?tab=applications
-    fireEvent.click(screen.getByRole("tab", { name: "Applicant Inbox" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Applications" }));
     await waitFor(() => {
       expect(screen.getByTestId("admin-application-row-APP-20261209-XYZ789")).toBeTruthy();
     });
@@ -2009,7 +2010,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     });
 
     // Switch to Form Templates tab
-    fireEvent.click(screen.getByRole("tab", { name: "Form Templates" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Form templates" }));
     await waitFor(() => {
       expect(screen.getByTestId("admin-template-row-default-standard-application")).toBeTruthy();
     });
@@ -2061,8 +2062,8 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     await waitFor(() => {
       expect(screen.getByTestId("branch-manager-careers-scope")).toBeTruthy();
     });
-    expect(screen.queryByRole("tab", { name: "Applicant Inbox" })).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Form Templates" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Applications" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Form templates" })).toBeNull();
     expect(bmApi.listJobApplications).not.toHaveBeenCalled();
     expect(bmApi.listApplicationFormTemplates).not.toHaveBeenCalled();
   });
@@ -2205,5 +2206,480 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       }
       cleanup();
     }
+  });
+});
+
+describe("admin shell: grouped sidebar, one name per screen, Overview tasks (slice 1e)", () => {
+  function ownerMe(extra: Partial<AdminMeResponse> = {}): AdminMeResponse {
+    return {
+      staff_user: {
+        id: 1,
+        clerk_user_id: "user_owner",
+        email: "owner@example.test",
+        full_name: "Synthetic Owner",
+        active: true,
+        status: "active",
+        invited_at: null,
+        mfa_required: false,
+        mfa_verified_at: null,
+        deactivated_at: null,
+        roles: [fixtureAssignment("owner", { id: 1 })],
+        created_at: "2026-12-08T00:00:00Z",
+        updated_at: "2026-12-08T00:00:00Z",
+      },
+      mfa_required: false,
+      mfa_verified: true,
+      is_owner: true,
+      permissions: OWNER_PERMISSIONS,
+      active_owner_count: 2,
+      permitted_sections: [
+        "dashboard",
+        "staff",
+        "roles",
+        "homepage",
+        "site_settings",
+        "audit_logs",
+        "branches",
+        "announcements",
+        "inquiries",
+        "brands",
+        "history",
+        "leadership",
+        "contact_desks",
+        "events",
+        "this_week",
+        "careers",
+        "applications",
+        "promotions",
+        "rewards_qr",
+        "rewards_shop",
+        "rewards_pickup",
+      ],
+      ...extra,
+    };
+  }
+
+  function sidebar() {
+    return within(screen.getByRole("navigation", { name: "Admin sections" }));
+  }
+
+  it("groups the Owner's sidebar under plain headings, Settings last, Rewards pickup under Rewards", async () => {
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+
+    const headings = sidebar()
+      .getAllByTestId("nav-group-heading")
+      .map((h) => h.textContent);
+    expect(headings).toEqual([
+      "Ambros website",
+      "Islands & announcements",
+      "Current Guam",
+      "Rewards",
+      "Inquiries & careers",
+      "Settings",
+    ]);
+    const rows = sidebar()
+      .getAllByRole("button")
+      .filter((b) => b.hasAttribute("data-nav-item"))
+      .map((b) => b.textContent);
+    expect(rows).toEqual([
+      "Overview",
+      "Homepage",
+      "Brands",
+      "History",
+      "Leadership",
+      "Community & events",
+      "Islands",
+      "Announcements",
+      "Contact desks",
+      "This Week",
+      "Promotions",
+      "QR cards",
+      "Rewards shop",
+      "Rewards pickup",
+      "Inquiries",
+      "Careers",
+      "Staff",
+      "Roles",
+      "Legal pages",
+      "Activity log",
+    ]);
+    expect(screen.queryByTestId("test-site-label")).toBeNull();
+
+    // Settings folds away, and stays folded next time.
+    fireEvent.click(sidebar().getByRole("button", { name: "Settings" }));
+    expect(sidebar().queryByRole("button", { name: "Staff" })).toBeNull();
+    expect(window.localStorage.getItem("ambros-admin.settings-open")).toBe("0");
+    fireEvent.click(sidebar().getByRole("button", { name: "Settings" }));
+    expect(sidebar().getByRole("button", { name: "Staff" })).toBeTruthy();
+  });
+
+  it("gives every screen one h1, the same words as its sidebar row", async () => {
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const labels = sidebar()
+      .getAllByRole("button")
+      .filter((b) => b.hasAttribute("data-nav-item"))
+      .map((b) => b.textContent ?? "");
+    for (const label of labels) {
+      fireEvent.click(sidebar().getByRole("button", { name: label }));
+      await waitFor(() => {
+        const h1s = screen.getAllByRole("heading", { level: 1 });
+        expect(h1s.map((h) => h.textContent)).toEqual([label]);
+      });
+      expect(sidebar().getByRole("button", { name: label }).getAttribute("aria-current")).toBe(
+        "page",
+      );
+    }
+  });
+
+  it("hides group headings with nothing in them", async () => {
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue(
+        ownerMe({
+          is_owner: false,
+          permissions: permissionMap({ inquiries: EVERYWHERE }),
+          permitted_sections: ["dashboard", "inquiries"],
+        }),
+      ),
+    });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    expect(
+      sidebar()
+        .getAllByTestId("nav-group-heading")
+        .map((h) => h.textContent),
+    ).toEqual(["Inquiries & careers"]);
+  });
+
+  it("opens Announcements in one click from the Overview, and shows the new-inquiry count", async () => {
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue(ownerMe()),
+      listInquiries: vi.fn().mockResolvedValue({
+        inquiries: [],
+        branches: [],
+        assignable_staff: [],
+        can_view_all_branches: true,
+        meta: { page: 1, per_page: 1, total_count: 3, total_pages: 3 },
+        counts: { total: 5, new: 3, assigned: 1, closed: 1, individual_team_requests: 0 },
+      }),
+    });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 2, name: "What do you want to do?" });
+    expect(screen.getByTestId("signed-in-as").textContent).toBe(
+      "You're signed in as Synthetic Owner (Owner).",
+    );
+    expect((await screen.findByTestId("inquiries-count")).textContent).toBe("3 new");
+    expect(api.listInquiries).toHaveBeenCalledWith({ status: "new", per_page: 1 });
+    expect(screen.queryByText(/Phase 2|upcoming/i)).toBeNull();
+    expect(document.querySelector('[data-task="rewards_pickup"]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Post an announcement/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Announcements" })).toBeTruthy();
+    expect(window.location.search).toContain("section=announcements");
+  });
+
+  it("gives pickup-only staff a 'Look up a pickup' tile, and a pickup link opens the desk", async () => {
+    const pickupMe = ownerMe({
+      is_owner: false,
+      staff_user: {
+        ...ownerMe().staff_user,
+        full_name: "Synthetic Pickup Clerk",
+        roles: [fixtureAssignment("pickup-staff", { id: 7 })],
+      },
+      permissions: permissionMap({ "pickup.fulfill": EVERYWHERE }),
+      permitted_sections: ["dashboard", "rewards_pickup"],
+    });
+
+    window.history.replaceState(null, "", "/?section=rewards_pickup");
+    const linked = createMockApi({ getMe: vi.fn().mockResolvedValue(pickupMe) });
+    const first = render(
+      <AdminShell isLoaded={true} isSignedIn={true} api={linked} onSignOut={vi.fn()} />,
+    );
+    expect(await screen.findByRole("heading", { level: 1, name: "Rewards pickup" })).toBeTruthy();
+    expect(
+      sidebar().getByRole("button", { name: "Rewards pickup" }).getAttribute("aria-current"),
+    ).toBe("page");
+    first.unmount();
+
+    window.history.replaceState(null, "", "/");
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(pickupMe) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    expect(screen.queryByText("Nothing to do here yet.")).toBeNull();
+    expect(
+      sidebar()
+        .getAllByTestId("nav-group-heading")
+        .map((h) => h.textContent),
+    ).toEqual(["Rewards"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Look up a pickup/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Rewards pickup" })).toBeTruthy();
+    expect(window.location.search).toContain("section=rewards_pickup");
+  });
+
+  it("labels the test site only when the API runs in preview mode", async () => {
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue(ownerMe({ platform_mode: "preview" })),
+    });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    expect(screen.getAllByTestId("test-site-label")[0]!.textContent).toBe("Test site");
+    cleanup();
+
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        api={createMockApi({
+          getMe: vi.fn().mockResolvedValue(ownerMe({ platform_mode: "production" })),
+        })}
+        onSignOut={vi.fn()}
+      />,
+    );
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    expect(screen.queryByTestId("test-site-label")).toBeNull();
+  });
+
+  it("moves Back and Forward between screens, and a screen's filters come back with it", async () => {
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+
+    fireEvent.click(sidebar().getByRole("button", { name: "Activity log" }));
+    await screen.findByRole("heading", { level: 1, name: "Activity log" });
+    // A filter lives in the URL of the Activity log entry.
+    window.history.replaceState(null, "", "/?section=audit_logs&area=staff");
+    fireEvent.click(sidebar().getByRole("button", { name: "Brands" }));
+    await screen.findByRole("heading", { level: 1, name: "Brands" });
+    expect(window.location.search).not.toContain("area=staff");
+
+    act(() => {
+      window.history.back();
+    });
+    await screen.findByRole("heading", { level: 1, name: "Activity log" });
+    expect(window.location.search).toContain("area=staff");
+
+    act(() => {
+      window.history.forward();
+    });
+    await screen.findByRole("heading", { level: 1, name: "Brands" });
+  });
+
+  it("phone menu: focus moves in, Tab stays inside, the page can't scroll, Escape returns focus", async () => {
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const menu = screen.getByRole("button", { name: "Menu" });
+    menu.focus();
+    fireEvent.click(menu);
+
+    const drawer = await screen.findByRole("dialog", { name: "Menu" });
+    // Pinned in place: iOS ignores overflow: hidden alone.
+    expect(document.body.style.position).toBe("fixed");
+    expect(document.body.style.overflow).toBe("hidden");
+    // Nothing outside the menu can be reached, the skip link included.
+    expect(screen.queryByRole("link", { name: "Skip to main content" })).toBeNull();
+    // Focus lands on the current screen's row.
+    expect(document.activeElement?.textContent).toBe("Overview");
+    expect(drawer.contains(document.activeElement)).toBe(true);
+
+    // Tab from the last control wraps to the first; Shift+Tab from the first wraps to the last.
+    const signOut = within(drawer).getByRole("button", { name: "Sign out" });
+    signOut.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(within(drawer).getByRole("button", { name: "Close menu" }));
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(signOut);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
+    expect(document.body.style.overflow).toBe("");
+    expect(document.body.style.position).toBe("");
+    expect(document.activeElement).toBe(menu);
+    expect(screen.getByRole("link", { name: "Skip to main content" })).toBeTruthy();
+  });
+
+  it("lets someone fold Settings while on a Settings screen, and unfolds it when they open another", async () => {
+    window.localStorage.removeItem("ambros-admin.settings-open");
+    window.history.replaceState(null, "", "/?section=staff");
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Staff" });
+    const toggle = sidebar().getByRole("button", { name: "Settings" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(sidebar().queryByRole("button", { name: "Staff" })).toBeNull();
+    fireEvent.click(toggle);
+    expect(sidebar().getByRole("button", { name: "Staff" })).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(sidebar().queryByRole("button", { name: "Roles" })).toBeNull();
+
+    // Opening Roles from the Overview shows its row again.
+    fireEvent.click(sidebar().getByRole("button", { name: "Overview" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Change what a role can do/ }));
+    await screen.findByRole("heading", { level: 1, name: "Roles" });
+    expect(sidebar().getByRole("button", { name: "Roles" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    window.localStorage.removeItem("ambros-admin.settings-open");
+  });
+
+  it("marks Overview as current when Back lands on a screen that can't open", async () => {
+    const withoutPickup = ownerMe().permitted_sections.filter((id) => id !== "rewards_pickup");
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue(ownerMe({ permitted_sections: withoutPickup })),
+    });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    act(() => {
+      window.history.pushState(null, "", "/?section=rewards_pickup");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeTruthy();
+    expect(sidebar().getByRole("button", { name: "Overview" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+  });
+
+  it("uses look-only wording for staff who can only view, and never asks for counts they can't see", async () => {
+    const VIEW = { all: true, branch_ids: [], pickup_store_ids: [] };
+    const NONE = { all: false, branch_ids: [], pickup_store_ids: [] };
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue(
+        ownerMe({
+          is_owner: false,
+          permissions: {
+            "ambros.events": { view: VIEW, manage: NONE },
+            "current.rewards_catalog": { view: VIEW, manage: NONE },
+          },
+          permitted_sections: ["dashboard", "events", "rewards_shop"],
+        }),
+      ),
+    });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 2, name: "What do you want to do?" });
+    const tiles = within(screen.getByTestId("task-tiles"));
+    expect(tiles.getByRole("button", { name: /^See events and community programs/ })).toBeTruthy();
+    expect(tiles.getByRole("button", { name: /^See the rewards shop/ })).toBeTruthy();
+    expect(tiles.queryByRole("button", { name: /^Add an event/ })).toBeNull();
+    expect(tiles.queryByRole("button", { name: /^Update the rewards shop/ })).toBeNull();
+    expect(api.listInquiries).not.toHaveBeenCalled();
+    expect(api.listJobApplications).not.toHaveBeenCalled();
+  });
+
+  it("gives applicant-only staff the Applications tile with its count, and no job-post tile", async () => {
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue(
+        ownerMe({
+          is_owner: false,
+          permissions: permissionMap({ "careers.applications": EVERYWHERE }),
+          permitted_sections: ["dashboard", "careers", "applications"],
+        }),
+      ),
+    });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    expect((await screen.findByTestId("applications-count")).textContent).toBe("1 new");
+    expect(api.listJobApplications).toHaveBeenCalledWith({ status: "new", perPage: 1 });
+    expect(api.listInquiries).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-task="careers"]')).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Review applications/ }));
+    await screen.findByRole("heading", { level: 1, name: "Careers" });
+    expect(window.location.search).toContain("section=applications");
+  });
+
+  it("picking a screen in the phone menu starts it at the top and doesn't bounce focus to Menu", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    Object.defineProperty(window, "scrollY", { value: 500, configurable: true });
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const menu = screen.getByRole("button", { name: "Menu" });
+    fireEvent.click(menu);
+    const drawer = await screen.findByRole("dialog", { name: "Menu" });
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true }); // pinned
+    fireEvent.click(within(drawer).getByRole("button", { name: "Brands" }));
+    await screen.findByRole("heading", { level: 1, name: "Brands" });
+    expect(scrollTo).not.toHaveBeenCalledWith(0, 500);
+    expect(document.activeElement).not.toBe(menu);
+    expect(document.body.style.position).toBe("");
+    Reflect.deleteProperty(window, "scrollY");
+    scrollTo.mockRestore();
+  });
+
+  it("Back while a dialog is open leaves the new screen where it is", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    window.history.replaceState(null, "", "/?section=staff");
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Staff" });
+    Object.defineProperty(window, "scrollY", { value: 650, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: "Invite staff" }));
+    await screen.findByRole("dialog", { name: "Invite a staff member" });
+    expect(document.body.style.position).toBe("fixed");
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+
+    act(() => {
+      window.history.pushState(null, "", "/?section=brands");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await screen.findByRole("heading", { level: 1, name: "Brands" });
+    expect(screen.queryByRole("dialog", { name: "Invite a staff member" })).toBeNull();
+    expect(document.body.style.position).toBe("");
+    expect(scrollTo).not.toHaveBeenCalledWith(0, 650);
+    Reflect.deleteProperty(window, "scrollY");
+    scrollTo.mockRestore();
+  });
+
+  it("phone menu leaves Escape and focus to a dialog stacked above it", async () => {
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const menu = screen.getByRole("button", { name: "Menu" });
+    fireEvent.click(menu);
+    const drawer = await screen.findByRole("dialog", { name: "Menu" });
+
+    // A dialog opens above the menu (it takes its own lock and focus).
+    lockScroll();
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Menu" })).toBeTruthy();
+
+    // The menu closes while the dialog is still open: focus stays in the dialog.
+    fireEvent.click(within(drawer).getByRole("button", { name: "Close menu" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
+    expect(document.activeElement).toBe(elsewhere);
+    unlockScroll();
+    expect(scrollLockCount()).toBe(0);
+    elsewhere.remove();
+  });
+
+  it("signing out from the phone menu unpins the page without scrolling back or refocusing Menu", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    Object.defineProperty(window, "scrollY", { value: 480, configurable: true });
+    const onSignOut = vi.fn();
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={onSignOut} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const menu = screen.getByRole("button", { name: "Menu" });
+    fireEvent.click(menu);
+    const drawer = await screen.findByRole("dialog", { name: "Menu" });
+    expect(document.body.style.position).toBe("fixed");
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true }); // pinned
+
+    fireEvent.click(within(drawer).getByRole("button", { name: "Sign out" }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
+    expect(document.body.style.position).toBe("");
+    expect(scrollTo).not.toHaveBeenCalledWith(0, 480);
+    expect(document.activeElement).not.toBe(menu);
+    Reflect.deleteProperty(window, "scrollY");
+    scrollTo.mockRestore();
   });
 });

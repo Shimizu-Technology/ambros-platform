@@ -1,6 +1,8 @@
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { guamDayKey } from "../lib/activityLog";
 import { createPickupDeskMock, type PickupDeskRequest } from "./pickupDeskMock";
+import { OWNER_PERMISSIONS, permissionMap } from "../test/roleFixtures";
+import { screenReaders } from "./screenFixtures";
 import type {
   AccessSummary,
   AdminLeadershipProfile,
@@ -440,62 +442,60 @@ export function createHarnessApi(): AdminApiClient {
     },
     pickupRequests: [],
   };
-  // ?persona=pickup: Pickup staff at one store (only the pickup desk); the default is the Owner.
-  const pickupPersona =
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("persona") === "pickup";
   if (typeof window !== "undefined") window.__ambrosHarness = hooks;
 
-  const me: AdminMeResponse = {
-    staff_user: STAFF[0]!,
-    mfa_required: false,
-    mfa_verified: true,
-    is_owner: true,
-    permitted_sections: [
-      "dashboard",
-      "staff",
-      "roles",
-      "site_settings",
-      "leadership",
-      "audit_logs",
-    ],
-    permissions: {
-      "admin.site_settings": {
-        view: { all: true, branch_ids: [], pickup_store_ids: [] },
-        manage: { all: true, branch_ids: [], pickup_store_ids: [] },
-      },
-      "ambros.leadership": {
-        view: { all: true, branch_ids: [], pickup_store_ids: [] },
-        manage: { all: true, branch_ids: [], pickup_store_ids: [] },
-      },
-    },
-    active_owner_count: 1,
-  };
-  me.permitted_sections.push("rewards_pickup");
-  me.permissions = {
-    ...me.permissions,
-    "pickup.fulfill": {
-      view: { all: true, branch_ids: [], pickup_store_ids: [] },
-      manage: { all: true, branch_ids: [], pickup_store_ids: [] },
-    },
-  };
-  const pickupMe: AdminMeResponse = {
-    staff_user: { ...STAFF[1]!, full_name: "Synthetic Pickup Clerk", is_owner: false },
-    mfa_required: false,
-    mfa_verified: true,
-    is_owner: false,
-    permitted_sections: ["dashboard", "rewards_pickup"],
-    permissions: {
-      "pickup.fulfill": {
-        view: { all: false, branch_ids: [], pickup_store_ids: [1] },
-        manage: { all: false, branch_ids: [], pickup_store_ids: [1] },
-      },
-    },
-    active_owner_count: 1,
-  };
+  // `?as=pickup` signs in as pickup-only staff; `?platform=preview` is the test site.
+  const params = new URLSearchParams(window.location.search);
+  const pickupOnly = params.get("as") === "pickup";
+  const platformMode = params.get("platform") === "preview" ? "preview" : "production";
+  const me: AdminMeResponse = pickupOnly
+    ? {
+        staff_user: { ...STAFF[2]!, full_name: "Synthetic Pickup Clerk" },
+        mfa_required: false,
+        mfa_verified: false,
+        is_owner: false,
+        permitted_sections: ["dashboard", "rewards_pickup"],
+        // Pickup staff at one store (store 1), as the role is meant to be assigned.
+        permissions: permissionMap({
+          "pickup.fulfill": { all: false, branch_ids: [], pickup_store_ids: [1] },
+        }),
+        platform_mode: platformMode,
+      }
+    : {
+        staff_user: STAFF[0]!,
+        mfa_required: false,
+        mfa_verified: true,
+        is_owner: true,
+        permitted_sections: [
+          "dashboard",
+          "staff",
+          "roles",
+          "homepage",
+          "site_settings",
+          "audit_logs",
+          "branches",
+          "announcements",
+          "inquiries",
+          "brands",
+          "history",
+          "leadership",
+          "contact_desks",
+          "events",
+          "this_week",
+          "careers",
+          "applications",
+          "promotions",
+          "rewards_qr",
+          "rewards_shop",
+          "rewards_pickup",
+        ],
+        permissions: OWNER_PERMISSIONS,
+        active_owner_count: 1,
+        platform_mode: platformMode,
+      };
   const desk = createPickupDeskMock({
-    staffName: pickupPersona ? pickupMe.staff_user.full_name : me.staff_user.full_name,
-    storeIds: pickupPersona ? [1] : "all",
+    staffName: me.staff_user.full_name,
+    storeIds: pickupOnly ? [1] : "all",
     requests: hooks.pickupRequests,
   });
   const staffList = (): StaffUsersListResponse => ({
@@ -517,14 +517,14 @@ export function createHarnessApi(): AdminApiClient {
   });
 
   const api: Partial<AdminApiClient> = {
-    getMe: async () => (pickupPersona ? pickupMe : me),
+    ...screenReaders(),
+    getMe: async () => me,
     ...desk,
     // A real network wait, so a reload after list_changed can't hide behind a microtask.
     listLeadershipProfiles: async () => {
       await new Promise((resolve) => setTimeout(resolve, 150));
       return { leadership_profiles: [...leaders] };
     },
-    listMediaAssets: async () => ({ media_assets: [] }),
     // Mirrors the API: the order the screen showed must still be the stored one.
     reorderLeadershipProfiles: async (ids, expectedIds) => {
       hooks.reorderRequests.push({ ids, expectedIds });

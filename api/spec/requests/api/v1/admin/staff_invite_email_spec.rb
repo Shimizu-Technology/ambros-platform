@@ -151,11 +151,21 @@ RSpec.describe "Admin staff invite email", type: :request do
   end
 
   it "cleans up the same way when building or sending the email raises unexpectedly" do
-    allow(StaffInviteEmail).to receive(:deliver).and_raise(NoMethodError, "synthetic")
+    allow(StaffInviteEmail).to receive(:deliver).and_raise(NoMethodError, "synthetic-pii invitee@example.test")
+    log = StringIO.new
+    logger = ActiveSupport::Logger.new(log)
+    logger.level = Logger::ERROR
+    allow(Rails).to receive(:logger).and_return(logger)
 
     expect { invite! }.not_to change(StaffUser, :count)
     expect(response).to have_http_status(:bad_gateway)
     expect(clerk_requests.last[:path]).to end_with("/revoke")
+    expect(AuditLog.where(action: "staff.invite_failed").count).to eq(1)
+    # The class is logged so the failure can be traced; the message, which may carry PII, is not.
+    expect(log.string).to match(%r{Invite email raised staff_user=\d+ error=NoMethodError at=\S*app/controllers/api/v1/admin/staff_users_controller\.rb:\d+})
+    expect(log.string).not_to include("synthetic-pii")
+    expect(log.string).not_to include("invitee@example.test")
+    expect(log.string).not_to include("new-hire@example.test")
   end
 
   context "when RESEND_API_KEY is missing where delivery is enforced" do

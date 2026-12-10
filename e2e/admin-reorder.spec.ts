@@ -67,7 +67,9 @@ for (const width of [390, 1280]) {
 
     test("moves with the keyboard alone, one request per move, announced, with Undo", async ({
       page,
+      browserName,
     }) => {
+      test.skip(browserName === "webkit", "WebKit's Tab skips buttons by default (macOS setting).");
       await openLeadership(page, width);
       expect(await names(page)).toEqual([
         "Synthetic Leader One",

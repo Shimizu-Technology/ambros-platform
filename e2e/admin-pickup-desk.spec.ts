@@ -10,9 +10,9 @@ const HARNESS = "/e2e-harness.html";
 // The harness member's reserved demo number (555-01xx), built at runtime like the fixture.
 const MEMBER_PHONE = `(671) 555-${["01", "42"].join("")}`;
 
-async function openDesk(page: Page, width: number, persona?: "pickup") {
+async function openDesk(page: Page, width: number, signIn?: "pickup") {
   await page.setViewportSize({ width, height: 900 });
-  await page.goto(`${HARNESS}?section=rewards_pickup${persona ? `&persona=${persona}` : ""}`);
+  await page.goto(`${HARNESS}?section=rewards_pickup${signIn ? `&as=${signIn}` : ""}`);
   await page.getByTestId("rewards-pickup-view").waitFor();
 }
 

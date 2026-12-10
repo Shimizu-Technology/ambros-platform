@@ -128,6 +128,8 @@ export interface AdminMeResponse {
   permissions?: PermissionMap;
   /** Owners only: active Owners right now (the admin warns below two). */
   active_owner_count?: number;
+  /** The API's PLATFORM_MODE ("preview" on the test site, "production" live). */
+  platform_mode?: string;
 }
 
 /** A role as the staff screens pick it (built-in or custom). */

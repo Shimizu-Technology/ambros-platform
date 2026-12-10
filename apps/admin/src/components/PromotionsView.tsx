@@ -11,6 +11,8 @@ import type {
   AdminPromotionInput,
   AdminPromotionsResponse,
 } from "../types/admin";
+import { ScreenHeader } from "./ScreenHeader";
+import { OptionList } from "../ui/OptionList";
 
 interface PromotionsViewProps {
   api: AdminApiClient;
@@ -271,24 +273,20 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
 
   return (
     <section className="space-y-6" data-testid="promotions-view">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-2xl font-bold text-neutral-950">Current Guam promotions</h2>
-          <p className="max-w-2xl text-sm text-neutral-600">
-            Promotions show on the Current Guam Drop tab while they run. An active promotion goes
-            live as soon as you save it. Tobacco brands can’t be used, and a non-alcoholic line
-            can’t share a promotion with its alcohol variant.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
-        >
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          Refresh
-        </button>
-      </header>
+      <ScreenHeader
+        section="promotions"
+        note="An active promotion goes live as soon as you save it. Tobacco brands can’t be used, and a non-alcoholic line can’t share a promotion with its alcohol variant."
+        actions={
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Refresh
+          </button>
+        }
+      />
 
       {!writable && data ? (
         <p
@@ -306,9 +304,9 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
           className="space-y-5 rounded-xl border p-5"
           style={{ backgroundColor: "var(--ambros-white)", borderColor: "var(--ambros-hairline)" }}
         >
-          <h3 className="text-base font-semibold text-neutral-950">
+          <h2 className="text-base font-semibold text-neutral-950">
             {editingId ? "Edit promotion" : "New promotion"}
-          </h3>
+          </h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="space-y-1.5 text-sm">
               <span className="font-semibold text-neutral-800">Title</span>
@@ -422,12 +420,13 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                 className={INPUT}
               >
                 <option value="">No photo</option>
-                {(data.hero_media_options ?? []).map((media) => (
-                  <option key={media.id} value={media.id}>
-                    {media.alt_text}
-                    {media.needs_supplier_clearance ? " (supplier clearance pending)" : ""}
-                  </option>
-                ))}
+                <OptionList
+                  items={data.hero_media_options ?? []}
+                  getId={(media) => media.id}
+                  getText={(media) =>
+                    `${media.alt_text}${media.needs_supplier_clearance ? " (supplier clearance pending)" : ""}`
+                  }
+                />
               </select>
             </label>
             <div className="space-y-2 text-sm">

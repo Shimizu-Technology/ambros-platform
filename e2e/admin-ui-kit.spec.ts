@@ -198,8 +198,11 @@ test.describe("Staff", () => {
       await expect(person).toBeHidden();
       await expect(row).toBeFocused();
 
+      // From the keyboard, like the row above: Safari doesn't focus a button on click, so focus
+      // return is a keyboard promise.
       const invite = page.getByRole("button", { name: "Invite staff" });
-      await invite.click();
+      await invite.focus();
+      await page.keyboard.press("Enter");
       const dialog = page.getByRole("dialog", { name: "Invite a staff member" });
       await expect(dialog).toBeVisible();
       expect(await undersized(page, '[role="dialog"]')).toEqual([]);

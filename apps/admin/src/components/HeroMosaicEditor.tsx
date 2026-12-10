@@ -2,6 +2,8 @@ import { ImagePlus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { IconButton, ReorderableList } from "../ui";
 import type { AdminMediaAsset, AdminMosaicMediaRef } from "../types/admin";
+import { optionLabel } from "../ui/optionLabel";
+import { OptionList } from "../ui/OptionList";
 
 export interface MosaicTileDraft {
   media_asset_id: number;
@@ -51,7 +53,8 @@ const FOCAL_POINT_PATTERN = /^(100|[1-9]?\d)% (100|[1-9]?\d)%$/;
  * saved ref says "unsafe"; a pending or failed picker request never does.
  */
 function currentPhotoLabel(saved: AdminMosaicMediaRef | null | undefined) {
-  const name = saved ? saved.alt_text || saved.object_key : "Current photo";
+  // The name is shortened before the note, so the note always shows.
+  const name = saved ? optionLabel(saved.alt_text || saved.object_key, 40) : "Current photo";
   if (saved && saved.open_page_safe === false) return `${name} (hidden: no longer open-safe)`;
   return saved ? `${name} (current)` : "Current photo";
 }
@@ -178,11 +181,11 @@ export function HeroMosaicEditor({
               {currentPhotoLabel(targetMedia?.id === targetMediaId ? targetMedia : null)}
             </option>
           ) : null}
-          {eligibleMedia.map((media) => (
-            <option key={media.id} value={media.id}>
-              {media.alt_text || media.object_key}
-            </option>
-          ))}
+          <OptionList
+            items={eligibleMedia}
+            getId={(media) => media.id}
+            getText={(media) => media.alt_text || media.object_key}
+          />
         </select>
       </div>
 
@@ -236,11 +239,11 @@ export function HeroMosaicEditor({
                       {currentPhotoLabel(slot.saved?.id === slot.value ? slot.saved : null)}
                     </option>
                   ) : null}
-                  {eligibleMedia.map((media) => (
-                    <option key={media.id} value={media.id}>
-                      {media.alt_text || media.object_key}
-                    </option>
-                  ))}
+                  <OptionList
+                    items={eligibleMedia}
+                    getId={(media) => media.id}
+                    getText={(media) => media.alt_text || media.object_key}
+                  />
                 </select>
               </div>
             );
@@ -371,11 +374,11 @@ export function HeroMosaicEditor({
               <option value="">
                 {addable.length === 0 ? "No more open-safe photos" : "Choose a photo"}
               </option>
-              {addable.map((media) => (
-                <option key={media.id} value={media.id}>
-                  {media.alt_text || media.object_key}
-                </option>
-              ))}
+              <OptionList
+                items={addable}
+                getId={(media) => media.id}
+                getText={(media) => media.alt_text || media.object_key}
+              />
             </select>
           </div>
           <button

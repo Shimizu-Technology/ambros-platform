@@ -15,6 +15,7 @@ import {
   friendlyApiError,
   useUnsavedChangesWarning,
 } from "../ui";
+import { ScreenHeader } from "./ScreenHeader";
 
 /**
  * Legal pages (`admin.site_settings`, sensitive): the Terms of use, the Privacy policy, the
@@ -53,7 +54,7 @@ const GUAM_DATE = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
 });
 
-export function LegalPagesView({ api, canEdit = true }: LegalPagesViewProps) {
+function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
   const [saved, setSaved] = useState<AdminLegalSettings | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(true);
@@ -306,5 +307,15 @@ export function LegalPagesView({ api, canEdit = true }: LegalPagesViewProps) {
       />
       <Toast message={toast} onDismiss={() => setToast(null)} />
     </form>
+  );
+}
+
+/** The screen: its one header, then the editor (which may still be loading). */
+export function LegalPagesView(props: LegalPagesViewProps) {
+  return (
+    <div className="space-y-6">
+      <ScreenHeader section={"site_settings"} />
+      <LegalPagesViewBody {...props} />
+    </div>
   );
 }

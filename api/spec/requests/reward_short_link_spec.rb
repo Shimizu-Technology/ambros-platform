@@ -27,10 +27,7 @@ RSpec.describe "Rewards QR short link (GET /s/{code})", type: :request do
 
   it "gives every code the same answer, issued or not (no lookup, no existence oracle)" do
     _batch, tokens = create_qr_batch!
-    queries = []
-    callback = ->(*, payload) { queries << payload[:sql] }
-    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/s/#{tokens[0]}" }
-    expect(queries).to be_empty
+    expect(capture_queries { get "/s/#{tokens[0]}" }).to be_empty
     issued = response.headers.except("Location", "X-Request-Id", "X-Runtime")
     get "/s/#{token}"
     expect(response.headers.except("Location", "X-Request-Id", "X-Runtime")).to eq(issued)
