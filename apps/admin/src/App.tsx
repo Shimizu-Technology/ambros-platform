@@ -346,7 +346,17 @@ export function App() {
   }
 
   return (
-    <ClerkProvider publishableKey={publishableKey.trim()}>
+    // Every Clerk redirect stays on the admin. Without these, Clerk falls back to the instance's
+    // hosted Account Portal (accounts.dev on the development instance), so finishing a Google
+    // sign-in landed staff on a second, unfamiliar sign-in page.
+    <ClerkProvider
+      publishableKey={publishableKey.trim()}
+      signInUrl="/"
+      signUpUrl="/"
+      signInFallbackRedirectUrl="/"
+      signUpFallbackRedirectUrl="/"
+      afterSignOutUrl="/"
+    >
       <ClerkAuthenticatedAdmin />
     </ClerkProvider>
   );
