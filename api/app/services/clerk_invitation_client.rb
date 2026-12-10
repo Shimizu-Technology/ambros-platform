@@ -1,3 +1,4 @@
+require "erb"
 require "json"
 require "net/http"
 require "uri"
@@ -20,10 +21,23 @@ class ClerkInvitationClient
 
   # Clerk error codes that mean "this email address is malformed".
   INVALID_EMAIL_CODES = %w[form_param_format_invalid form_identifier_invalid form_email_address_invalid].freeze
+  NETWORK_ERRORS = [
+    SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET, EOFError,
+    Net::HTTPBadResponse, OpenSSL::SSL::SSLError
+  ].freeze
 
-  Result = Data.define(:dispatched, :invitation_id, :status)
+  # url is the sign-up link Clerk returns because we create the invitation with notify: false
+  # (Clerk sends no email; StaffInviteEmail does). expires_at is a Time, or nil if Clerk sent none.
+  Result = Data.define(:dispatched, :invitation_id, :status, :url, :expires_at) do
+    def initialize(dispatched:, invitation_id:, status:, url: nil, expires_at: nil)
+      super
+    end
+  end
 
   INVITATIONS_ENDPOINT = "https://api.clerk.com/v1/invitations".freeze
+  # How long the link works. Sent to Clerk so the email and Clerk agree; the email prefers the
+  # expires_at Clerk returns and falls back to this.
+  EXPIRES_IN_DAYS = 30
   DEFAULT_ADMIN_APP_URL = "https://admin-ambros.shimizu-technology.com".freeze
 
   class << self
@@ -40,22 +54,17 @@ class ClerkInvitationClient
         return Result.new(dispatched: false, invitation_id: nil, status: "skipped_unconfigured")
       end
 
-      uri = URI.parse(INVITATIONS_ENDPOINT)
-      http = Net::HTTP.new(uri.host, uri.port)
-      http.use_ssl = (uri.scheme == "https")
-      http.open_timeout = 5
-      http.read_timeout = 10
-
-      request = Net::HTTP::Post.new(uri.request_uri)
-      request["Authorization"] = "Bearer #{secret_key}"
-      request["Content-Type"] = "application/json"
-      request.body = JSON.generate(
+      # notify: false: Clerk creates the invitation but sends no email of its own; the app sends
+      # the branded StaffInviteEmail with the url Clerk returns.
+      response = post_json(
+        INVITATIONS_ENDPOINT,
+        secret_key,
         email_address: staff_user.email,
         redirect_url: redirect_url,
-        ignore_existing: true
+        ignore_existing: true,
+        notify: false,
+        expires_in_days: EXPIRES_IN_DAYS
       )
-
-      response = http.request(request)
       parsed = parse_json(response.body)
 
       unless response.is_a?(Net::HTTPSuccess)
@@ -69,13 +78,53 @@ class ClerkInvitationClient
       Result.new(
         dispatched: true,
         invitation_id: parsed["id"]&.to_s.presence,
-        status: parsed["status"]&.to_s.presence || "pending"
+        status: parsed["status"]&.to_s.presence || "pending",
+        url: parsed["url"]&.to_s.presence,
+        expires_at: parse_timestamp(parsed["expires_at"])
       )
-    rescue SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET, EOFError, Net::HTTPBadResponse, OpenSSL::SSL::SSLError => e
+    rescue *NETWORK_ERRORS => e
       raise DeliveryError, "Unable to reach Clerk invitation API: #{e.class}"
     end
 
+    # Best effort: used when our own invite email could not be sent, so the unsent link stops
+    # working. Never raises; returns true when Clerk confirmed the revoke.
+    def revoke!(invitation_id, secret_key: ENV["CLERK_SECRET_KEY"])
+      return false if invitation_id.blank? || secret_key.blank?
+
+      response = post_json("#{INVITATIONS_ENDPOINT}/#{ERB::Util.url_encode(invitation_id)}/revoke", secret_key)
+      return true if response.is_a?(Net::HTTPSuccess)
+
+      Rails.logger.warn("[ClerkInvitationClient] Revoke refused for #{invitation_id} (HTTP #{response.code})")
+      false
+    rescue *NETWORK_ERRORS => e
+      Rails.logger.warn("[ClerkInvitationClient] Unable to reach Clerk to revoke #{invitation_id}: #{e.class}")
+      false
+    end
+
     private
+
+    def post_json(url, secret_key, **body)
+      uri = URI.parse(url)
+      http = Net::HTTP.new(uri.host, uri.port)
+      http.use_ssl = (uri.scheme == "https")
+      http.open_timeout = 5
+      http.read_timeout = 10
+
+      request = Net::HTTP::Post.new(uri.request_uri)
+      request["Authorization"] = "Bearer #{secret_key}"
+      request["Content-Type"] = "application/json"
+      request.body = JSON.generate(body)
+      http.request(request)
+    end
+
+    # Clerk documents expires_at as a Unix timestamp; its Backend API sends milliseconds, so
+    # anything that large is read as milliseconds and anything smaller as seconds.
+    def parse_timestamp(value)
+      return nil unless value.is_a?(Numeric) && value.positive?
+
+      seconds = value > 100_000_000_000 ? value / 1000.0 : value
+      Time.zone.at(seconds)
+    end
 
     def default_redirect_url
       ENV["ADMIN_APP_URL"].presence || DEFAULT_ADMIN_APP_URL
