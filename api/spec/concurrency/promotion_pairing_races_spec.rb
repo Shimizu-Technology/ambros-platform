@@ -37,7 +37,8 @@ RSpec.describe "Promotion NA/alcohol pairing races" do
     Promotion.where("slug LIKE 'race-pairing-%'").find_each { |p| p.promotion_brands.delete_all }
     Promotion.where("slug LIKE 'race-pairing-%'").delete_all
     Brand.where("slug LIKE 'race-pairing-%'").delete_all
-    ids = StaffUser.where("email LIKE 'staff-%@example.test'").where(id: @staff_ids || []).pluck(:id)
+    # By id: staff email is encrypted, so it can't be matched with LIKE.
+    ids = @staff_ids || []
     StaffRoleAssignment.where(staff_user_id: ids).delete_all
     StaffUser.where(id: ids).delete_all
   end
