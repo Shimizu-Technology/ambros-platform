@@ -16,7 +16,9 @@ class ResendEmailClient
   # status: "delivered", "rejected_http_<code>" or "network_error".
   Response = Data.define(:delivered, :status, :message_id, :error_class)
 
-  def self.post(envelope:, api_key:, open_timeout: 5, read_timeout: 10)
+  # idempotency_key: Resend's Idempotency-Key header. A repeat POST with the same key within a day
+  # returns the first result instead of sending again (staff alerts retry after network errors).
+  def self.post(envelope:, api_key:, open_timeout: 5, read_timeout: 10, idempotency_key: nil)
     uri = URI.parse(ENDPOINT)
     http = Net::HTTP.new(uri.host, uri.port)
     http.use_ssl = (uri.scheme == "https")
@@ -26,6 +28,7 @@ class ResendEmailClient
     request = Net::HTTP::Post.new(uri.request_uri)
     request["Authorization"] = "Bearer #{api_key}"
     request["Content-Type"] = "application/json"
+    request["Idempotency-Key"] = idempotency_key if idempotency_key.present?
     # html is sent only when a sender built one (StaffInviteEmail); text-only senders are unchanged.
     payload = envelope.slice(:from, :to, :subject, :text)
     payload[:html] = envelope[:html] if envelope[:html].present?

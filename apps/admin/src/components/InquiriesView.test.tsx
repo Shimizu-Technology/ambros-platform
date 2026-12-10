@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminShell } from "../App";
-import type { AdminApiClient } from "../lib/api";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type { AdminInquiry, AdminMeResponse } from "../types/admin";
 import { InquiriesView } from "./InquiriesView";
 import { branchScope, fixtureAssignment, permissionMap } from "../test/roleFixtures";
@@ -247,10 +247,42 @@ describe("Admin InquiriesView & Role Gating", () => {
       public_reference: "INQ-20261201-OLD777",
     };
     window.history.replaceState(null, "", "/?section=inquiries&inquiry=777");
-    const offPage = buildMockApi({ getInquiry: vi.fn().mockResolvedValue({ inquiry: elsewhere }) });
+    const offPage = buildMockApi({
+      getInquiry: vi.fn().mockResolvedValue({ inquiry: elsewhere }),
+      updateInquiry: vi.fn().mockImplementation(async (_id, payload) => ({
+        inquiry: { ...elsewhere, status: payload.status },
+      })),
+    });
     render(<InquiriesView api={offPage} />);
     expect(await screen.findByTestId("inquiry-detail-panel-777")).toBeTruthy();
     expect(offPage.getInquiry).toHaveBeenCalledWith(777);
+
+    // Saving reloads the page of inquiries; the linked one stays, with its "Saved" message.
+    fireEvent.click(screen.getByTestId("inquiry-save-btn-777"));
+    await waitFor(() => expect(offPage.listInquiries).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId("inquiry-save-feedback-777")).toBeTruthy();
+    expect(screen.getByTestId("inquiry-row-777")).toBeTruthy();
+    expect(screen.getByTestId("inquiry-detail-panel-777")).toBeTruthy();
+  });
+
+  it.each([
+    [403, "forbidden", "insufficient_permission"],
+    [404, "not_found", "inquiry_not_found"],
+  ])("says plainly when a linked inquiry answers %i", async (status, error, code) => {
+    window.history.replaceState(null, "", "/?section=inquiries&inquiry=888");
+    const api = buildMockApi({
+      getInquiry: vi
+        .fn()
+        .mockRejectedValue(new AdminApiError({ status, error, code, message: "raw server words" })),
+    });
+    render(<InquiriesView api={api} />);
+    expect(
+      await screen.findByText(
+        "That inquiry couldn't be opened. It may have been removed, or it's for an island you can't see.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("raw server words")).toBeNull();
+    expect(screen.getByTestId("inquiry-row-101")).toBeTruthy();
   });
 
   it("locks branch filter for branch_manager without double initial fetch, drops stale ?inq_branch=, and hides Inquiries nav for hr_manager", async () => {

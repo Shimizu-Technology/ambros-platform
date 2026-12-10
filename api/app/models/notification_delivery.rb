@@ -24,6 +24,7 @@ class NotificationDelivery < ApplicationRecord
     "provider_unavailable" => "The email service couldn't be reached, even after several tries.",
     "record_gone" => "The inquiry or application was deleted before the email went out.",
     "unexpected" => "Something went wrong while sending. Ask Shimizu Technology to check it.",
+    "queue_failed" => "This email couldn't be lined up to send. Ask Shimizu Technology to check it.",
     "stuck" => "This email has been waiting to send for a while. Ask Shimizu Technology to check it."
   }.freeze
 
@@ -39,7 +40,8 @@ class NotificationDelivery < ApplicationRecord
 
   # Records the alert and queues the job. Never raises: the inquiry or application is already
   # saved, and a queue hiccup must not turn the customer's submission into an error. A row that
-  # never reaches the queue stays "queued" and shows up as stuck on the Overview.
+  # was saved but couldn't be queued is marked failed ("queue_failed") for the Owner's Overview;
+  # if even that write fails (the database is down), the error is only logged.
   def self.queue_for!(alert_kind, record)
     delivery = create!(
       alert_kind: alert_kind,
@@ -48,11 +50,24 @@ class NotificationDelivery < ApplicationRecord
       reference: record.public_reference,
       branch_id: record.branch_id
     )
-    StaffAlertJob.perform_later(delivery.id)
+    begin
+      StaffAlertJob.perform_later(delivery.id)
+    rescue StandardError => e
+      log_queue_error(alert_kind, record, e)
+      begin
+        delivery.mark_failed!("queue_failed", e.class.name)
+      rescue StandardError => mark_error
+        log_queue_error(alert_kind, record, mark_error)
+      end
+    end
     delivery
   rescue StandardError => e
-    Rails.logger.error("[NotificationDelivery] Could not queue #{alert_kind} for #{record.try(:public_reference)}: #{e.class}")
+    log_queue_error(alert_kind, record, e)
     delivery
+  end
+
+  def self.log_queue_error(alert_kind, record, error)
+    Rails.logger.error("[NotificationDelivery] Could not queue #{alert_kind} for #{record.try(:public_reference)}: #{error.class}")
   end
 
   def subject_record

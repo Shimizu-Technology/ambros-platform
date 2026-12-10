@@ -33,6 +33,42 @@ function response(
       { key: "sales_accounts", label: "Sales & New Accounts" },
       { key: "island_desk", label: "Island Desk" },
     ],
+    routes: {
+      new_inquiry: [
+        {
+          branch_id: 1,
+          branch_name: "Guam",
+          groups: [
+            {
+              teams: ["Sales & New Accounts"],
+              addresses: ["sales-lead@example.test"],
+              source: "team_island",
+              reason: "Set for this team on this island",
+            },
+            {
+              teams: ["Island Desk"],
+              addresses: ["guam-desk@example.test"],
+              source: "island_contact",
+              reason: "The island's contact email (from the Islands screen)",
+            },
+          ],
+        },
+      ],
+      new_application: [
+        {
+          branch_id: 2,
+          branch_name: "Saipan",
+          groups: [
+            {
+              teams: [],
+              addresses: [],
+              source: "nobody",
+              reason: "Nobody, so this email won't be sent",
+            },
+          ],
+        },
+      ],
+    },
     problems: [],
     last_delivered_at: {},
     test_site: false,
@@ -40,11 +76,13 @@ function response(
   };
 }
 
+/** A small in-memory server: the screen reloads the list after every add and remove. */
 function setup(data = response(), overrides: Partial<AdminApiClient> = {}) {
+  let recipients = [...data.recipients];
   const api = {
-    listNotificationRecipients: vi.fn().mockResolvedValue(data),
-    createNotificationRecipient: vi.fn(async (input) => ({
-      recipient: {
+    listNotificationRecipients: vi.fn(async () => ({ ...data, recipients: [...recipients] })),
+    createNotificationRecipient: vi.fn(async (input) => {
+      const recipient: NotificationRecipient = {
         ...SALES,
         id: 9,
         alert_kind: input.alert_kind,
@@ -53,9 +91,14 @@ function setup(data = response(), overrides: Partial<AdminApiClient> = {}) {
         branch_id: input.branch_id,
         branch_name: input.branch_id ? "Saipan" : null,
         email: input.email,
-      },
-    })),
-    deleteNotificationRecipient: vi.fn().mockResolvedValue({}),
+      };
+      recipients = [...recipients, recipient];
+      return { recipient };
+    }),
+    deleteNotificationRecipient: vi.fn(async (id: number) => {
+      recipients = recipients.filter((r) => r.id !== id);
+      return {};
+    }),
     sendNotificationTest: vi.fn().mockResolvedValue({ sent: true, test_site: false }),
     ...overrides,
   } as unknown as AdminApiClient;
@@ -77,10 +120,64 @@ describe("NotificationRecipientsView", () => {
   it("lists who gets each email in plain words, with 44px controls", async () => {
     setup();
     await screen.findByText("sales@example.test");
-    expect(within(inquiryCard()).getByText("Sales & New Accounts · Guam")).toBeTruthy();
-    expect(within(applicationCard()).getByText(/Nobody yet/)).toBeTruthy();
+    expect(within(inquiryCard()).getByText("Step 1: Sales & New Accounts · Guam")).toBeTruthy();
+    expect(within(applicationCard()).getByText(/Nobody added yet/)).toBeTruthy();
     expect(within(applicationCard()).queryByLabelText("Team")).toBeNull();
     expect(undersizedTargets(screen.getByTestId("notification-recipients"))).toEqual([]);
+  });
+
+  it("shows where each island's emails go now, with the reason, and the order in words", async () => {
+    setup();
+    const inquiries = await screen.findByTestId("routes-new_inquiry");
+    const guam = within(inquiries).getByTestId("route-row");
+    expect(within(guam).getByText("Guam")).toBeTruthy();
+    expect(within(guam).getByText("guam-desk@example.test")).toBeTruthy();
+    expect(
+      within(guam).getByText("The island's contact email (from the Islands screen)"),
+    ).toBeTruthy();
+    const applications = screen.getByTestId("routes-new_application");
+    expect(within(applications).getByText("Nobody, so this email won't be sent")).toBeTruthy();
+
+    // The island's contact email sits before the every-team, every-island step for inquiries,
+    // and last for applications, as the server routes them.
+    const inquiryOrder = within(screen.getByTestId("route-order-new_inquiry")).getAllByRole(
+      "listitem",
+    );
+    expect(inquiryOrder.map((li) => li.textContent)).toEqual([
+      "Someone set for that team on that island.",
+      "Someone set for that team on every island.",
+      "Someone set for every team on that island.",
+      "The island's contact email, from the Islands screen.",
+      "Someone set for every team on every island.",
+    ]);
+    const applicationOrder = within(screen.getByTestId("route-order-new_application")).getAllByRole(
+      "listitem",
+    );
+    expect(applicationOrder.at(-1)?.textContent).toBe(
+      "The island's contact email, from the Islands screen.",
+    );
+  });
+
+  it("offers no Open button when the record was deleted", async () => {
+    setup(
+      response({
+        problems: [
+          {
+            id: 6,
+            alert_kind: "new_application",
+            subject_id: 9,
+            reference: "APP-20261210-GONE01",
+            branch_name: "Guam",
+            problem_code: "record_gone",
+            problem: "The inquiry or application was deleted before the email went out.",
+            attempts: 0,
+            created_at: "2026-12-10T01:00:00Z",
+          },
+        ],
+      }),
+    );
+    const row = await screen.findByTestId("problem-row");
+    expect(within(row).queryByRole("button", { name: "Open it" })).toBeNull();
   });
 
   it("refuses a personal address before saving, and never calls the API for it", async () => {
@@ -113,7 +210,7 @@ describe("NotificationRecipientsView", () => {
       branch_id: 2,
       email: "desk@example.test",
     });
-    expect(within(card).getByText("Island Desk · Saipan")).toBeTruthy();
+    expect(within(card).getByText("Step 1: Island Desk · Saipan")).toBeTruthy();
   });
 
   it("shows the server's words when it refuses an address", async () => {

@@ -6,6 +6,7 @@ import type {
   NotificationAlertKind,
   NotificationProblem,
   NotificationRecipient,
+  NotificationIslandRoute,
   NotificationRecipientsResponse,
 } from "../types/admin";
 import {
@@ -50,24 +51,39 @@ function emailProblem(raw: string): string | null {
   return null;
 }
 
+/**
+ * Each alert's order, the same as StaffAlertEmail::TIERS on the server: the first step that has
+ * someone gets the email, and the steps after it don't.
+ */
 const KINDS: Array<{
   kind: NotificationAlertKind;
   title: string;
   description: string;
+  order: string[];
   noun: string;
 }> = [
   {
     kind: "new_inquiry",
     title: "New inquiries",
-    description:
-      "Who gets an email when a customer sends a message from the website. If you add someone for one team on one island, they get those emails instead of the people set for every team or every island.",
+    description: "An email when a customer sends a message from the website.",
+    order: [
+      "Someone set for that team on that island.",
+      "Someone set for that team on every island.",
+      "Someone set for every team on that island.",
+      "The island's contact email, from the Islands screen.",
+      "Someone set for every team on every island.",
+    ],
     noun: "Inquiry",
   },
   {
     kind: "new_application",
     title: "New job applications",
-    description:
-      "Who gets an email when someone applies for a job. If you add someone for one island, they get that island's emails instead of the people set for every island.",
+    description: "An email when someone applies for a job.",
+    order: [
+      "Someone set for that island.",
+      "Someone set for every island.",
+      "The island's contact email, from the Islands screen.",
+    ],
     noun: "Job application",
   },
 ];
@@ -84,6 +100,67 @@ function whereLabel(recipient: NotificationRecipient): string {
   const island = recipient.branch_name ?? "Every island";
   if (recipient.alert_kind !== "new_inquiry") return island;
   return `${recipient.team_label ?? "Every team"} · ${island}`;
+}
+
+/** Which numbered step a row is, in its alert's order (see KINDS). */
+function stepFor(recipient: NotificationRecipient): number {
+  const island = recipient.branch_id !== null;
+  if (recipient.alert_kind !== "new_inquiry") return island ? 1 : 2;
+  const team = recipient.team !== null;
+  if (team) return island ? 1 : 2;
+  return island ? 3 : 5;
+}
+
+/**
+ * "Where emails go now": for each island, who the next email goes to and why. The server builds
+ * it with the same routing the emails use, so it is never a guess.
+ */
+function RouteTable({
+  kind,
+  routes,
+}: {
+  kind: NotificationAlertKind;
+  routes: NotificationIslandRoute[];
+}) {
+  if (routes.length === 0) return null;
+  return (
+    <div className="space-y-2" data-testid={`routes-${kind}`}>
+      <h3 className="text-[15px] font-semibold text-neutral-950">Where emails go now</h3>
+      <ul className="divide-y divide-hairline rounded-lg border border-hairline">
+        {routes.map((route) => (
+          <li key={route.branch_id} className="space-y-2 px-4 py-3" data-testid="route-row">
+            <p className="text-[15px] font-semibold text-neutral-950">{route.branch_name}</p>
+            <ul className="space-y-2">
+              {route.groups.map((group) => (
+                <li
+                  key={`${group.teams.join("|")}:${group.source}`}
+                  className="text-sm text-neutral-700"
+                >
+                  {group.teams.length > 0 && (
+                    <span className="block font-medium text-neutral-900">
+                      {group.teams.join(", ")}
+                    </span>
+                  )}
+                  {group.addresses.length > 0 ? (
+                    <span className="block break-all text-neutral-950">
+                      {group.addresses.join(", ")}
+                    </span>
+                  ) : null}
+                  <span
+                    className={
+                      group.source === "nobody" ? "block font-medium text-red-700" : "block"
+                    }
+                  >
+                    {group.reason}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 interface NotificationRecipientsViewProps {
@@ -145,6 +222,7 @@ export function NotificationRecipientsView({ api, onNavigate }: NotificationReci
       );
       setToast({ tone: "success", message: `${removing.email} won't get these emails any more.` });
       setRemoving(null);
+      void load();
     } catch (err) {
       setRemoveError(friendlyApiError(err, "That didn't remove. Try again."));
     } finally {
@@ -213,7 +291,8 @@ export function NotificationRecipientsView({ api, onNavigate }: NotificationReci
                   </>
                 }
                 actions={
-                  problem.alert_kind === "new_inquiry" || problem.reference ? (
+                  problem.problem_code !== "record_gone" &&
+                  (problem.alert_kind === "new_inquiry" || problem.reference) ? (
                     <Button onClick={() => openRecord(problem)}>Open it</Button>
                   ) : undefined
                 }
@@ -236,6 +315,8 @@ export function NotificationRecipientsView({ api, onNavigate }: NotificationReci
                 cur ? { ...cur, recipients: [...cur.recipients, recipient] } : cur,
               );
               setToast({ tone: "success", message: `Added ${recipient.email}.` });
+              // "Where emails go now" comes from the server's routing: ask again.
+              void load();
             }}
             onTest={(recipient) => void sendTest(recipient)}
             onRemove={(recipient) => {
@@ -332,11 +413,23 @@ function RecipientCard({
         {lastSent ? `Last email sent ${guamTime(lastSent)} (Guam time).` : "None sent yet."}
       </p>
 
+      <div className="space-y-1 text-[15px] text-neutral-700">
+        <p>For each email, the first of these that has someone gets it. The others don&apos;t:</p>
+        <ol className="list-decimal space-y-0.5 pl-6" data-testid={`route-order-${info.kind}`}>
+          {info.order.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        <p>If none of these has anyone, the email isn&apos;t sent and the Overview tells you.</p>
+      </div>
+
+      <RouteTable kind={info.kind} routes={data.routes[info.kind] ?? []} />
+
+      <h3 className="text-[15px] font-semibold text-neutral-950">People you&apos;ve added</h3>
       {rows.length === 0 ? (
         <p className="rounded-lg border border-dashed border-neutral-300 px-4 py-3 text-[15px] text-neutral-700">
-          Nobody yet. Until you add someone, these emails go to each island&apos;s contact email
-          from the Islands screen. If an island has none, the email isn&apos;t sent and the Overview
-          tells you.
+          Nobody added yet. Until you add someone, &quot;Where emails go now&quot; above shows where
+          each island&apos;s emails go.
         </p>
       ) : (
         <ul className="divide-y divide-hairline rounded-lg border border-hairline">
@@ -345,7 +438,7 @@ function RecipientCard({
               key={recipient.id}
               data-testid="recipient-row"
               title={<span className="break-all">{recipient.email}</span>}
-              meta={whereLabel(recipient)}
+              meta={`Step ${stepFor(recipient)}: ${whereLabel(recipient)}`}
               actions={
                 <div className="flex flex-wrap gap-2">
                   <Button

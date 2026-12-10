@@ -26,24 +26,8 @@ class NotificationRecipient < ApplicationRecord
 
   scope :for_kind, ->(kind) { where(alert_kind: kind) }
 
-  # The addresses for one alert, most specific match first. Each tier is tried in order and the
-  # first with anyone in it wins, so a Guam sales person replaces (not joins) the all-islands
-  # backup for Guam sales inquiries.
-  #
-  #   new_inquiry:     team + island, team + every island, every team + island, every team + every island
-  #   new_application: island, every island
-  def self.tiers_for(kind, branch_id:, team: nil)
-    rows = for_kind(kind).to_a
-    combos =
-      if kind == "new_inquiry"
-        [ [ team, branch_id ], [ team, nil ], [ nil, branch_id ], [ nil, nil ] ]
-      else
-        [ [ nil, branch_id ], [ nil, nil ] ]
-      end
-    combos.uniq.map do |tier_team, tier_branch|
-      rows.select { |r| r.team == tier_team && r.branch_id == tier_branch }.map(&:email)
-    end
-  end
+  # Which rows win for which alert, and where the island's contact email fits, is
+  # StaffAlertEmail::TIERS.
 
   def self.personal_domain?(address)
     PlatformMode::PERSONAL_EMAIL_DOMAINS.include?(address.to_s.split("@", 2).last.to_s.downcase)

@@ -174,9 +174,27 @@ export interface NotificationProblem {
   created_at: string;
 }
 
+/** Who one island's next email goes to, and why. Inquiries group the teams that share a route. */
+export interface NotificationRouteGroup {
+  /** Team names this group covers; empty means every team (or, for applications, no teams). */
+  teams: string[];
+  addresses: string[];
+  source: string;
+  /** Plain words: "Set for every island", "The island's contact email…", "Nobody, so…". */
+  reason: string;
+}
+
+export interface NotificationIslandRoute {
+  branch_id: number;
+  branch_name: string;
+  groups: NotificationRouteGroup[];
+}
+
 export interface NotificationRecipientsResponse {
   recipients: NotificationRecipient[];
   branches: Array<{ id: number; name: string; has_contact_email: boolean }>;
+  /** "Where emails go now": the server's real routing, one row per active island. */
+  routes: Record<NotificationAlertKind, NotificationIslandRoute[]>;
   teams: Array<{ key: string; label: string }>;
   problems: NotificationProblem[];
   last_delivered_at: Partial<Record<NotificationAlertKind, string>>;

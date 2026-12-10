@@ -273,24 +273,44 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       expect(saved.details_hash["estimated_headcount"]).to eq(250)
     end
 
-    it "still returns 201 when notification dispatch raises a transient network error after persistence" do
+    it "still returns 201 when the email service is unreachable, and records the retried, failed alert" do
+      attempts = 0
       StaffAlertEmail.custom_sender = lambda do |_envelope|
+        attempts += 1
         raise Errno::EHOSTUNREACH, "Resend temporarily unreachable"
       end
 
-      post "/api/v1/public/inquiries",
-           params: {
-             kind: "general",
-             branch_id: guam.id,
-             contact_name: "Synthetic Network Resilience",
-             contact_email: "resilient@example.test",
-             message: "Should still persist and return 201 if Resend raises."
-           },
-           as: :json
+      perform_enqueued_jobs do
+        post "/api/v1/public/inquiries",
+             params: {
+               kind: "general",
+               branch_id: guam.id,
+               contact_name: "Synthetic Network Resilience",
+               contact_email: "resilient@example.test",
+               message: "Should still persist and return 201 if Resend raises."
+             },
+             as: :json
+      end
 
       expect(response).to have_http_status(:created)
       expect(Inquiry.count).to eq(1)
-      expect(Inquiry.last.public_reference).to eq(response.parsed_body["public_reference"])
+      inquiry = Inquiry.last
+      expect(inquiry.public_reference).to eq(response.parsed_body["public_reference"])
+      expect(attempts).to be >= 1
+      delivery = NotificationDelivery.find_by!(subject_type: "Inquiry", subject_id: inquiry.id)
+      expect(delivery.attempts).to eq(attempts)
+      expect(delivery.error_code).to eq("provider_unavailable")
+      expect(delivery.status).to eq(attempts >= StaffAlertJob::MAX_ATTEMPTS ? "failed" : "queued")
+    end
+
+    it "still returns 201 when the alert can't even be queued" do
+      allow(StaffAlertJob).to receive(:perform_later).and_raise(ActiveRecord::ConnectionNotEstablished)
+      post "/api/v1/public/inquiries",
+           params: { kind: "general", branch_id: guam.id, contact_name: "Synthetic Queue Outage",
+                     contact_email: "queue@example.test", message: "Queue is down." },
+           as: :json
+      expect(response).to have_http_status(:created)
+      expect(NotificationDelivery.last).to have_attributes(status: "failed", error_code: "queue_failed")
     end
 
     it "distinguishes sponsorship league_or_major_event vs individual_team requests" do

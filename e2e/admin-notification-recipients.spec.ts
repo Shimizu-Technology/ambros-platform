@@ -68,7 +68,7 @@ for (const width of [390, 1280]) {
   test(`adds, tests and removes someone at ${width}px`, async ({ page }) => {
     await open(page, width);
     const card = page.getByTestId("recipients-card-new_application");
-    await expect(card.getByText(/Nobody yet/)).toBeVisible();
+    await expect(card.getByText(/Nobody added yet/)).toBeVisible();
 
     // A personal address is refused before it is sent anywhere.
     await card.getByLabel("Work email address").fill(`someone@${PERSONAL_DOMAIN}`);
@@ -80,7 +80,7 @@ for (const width of [390, 1280]) {
     await card.getByRole("button", { name: "Add" }).click();
     const row = card.getByTestId("recipient-row").filter({ hasText: "hr-desk@example.test" });
     await expect(row).toBeVisible();
-    await expect(row.getByText("Guam", { exact: true })).toBeVisible();
+    await expect(row.getByText("Step 1: Guam", { exact: true })).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
     await row.getByRole("button", { name: "Send a test email to hr-desk@example.test" }).click();
@@ -99,7 +99,19 @@ for (const width of [390, 1280]) {
 test("a long address wraps inside its row on a phone", async ({ page }) => {
   await open(page, 390);
   const row = page.getByTestId("recipient-row").filter({ hasText: "a.very.long.backup.address" });
-  await expect(row.getByText("Every team · Every island")).toBeVisible();
+  await expect(row.getByText("Step 5: Every team · Every island")).toBeVisible();
+  expect(await clipped(page)).toEqual([]);
+});
+
+test("shows where each island's emails go now, with the reason", async ({ page }) => {
+  await open(page, 390);
+  const inquiries = page.getByTestId("routes-new_inquiry");
+  const guam = inquiries.getByTestId("route-row").filter({ hasText: "Guam" });
+  await expect(guam).toContainText("sales-desk@example.test");
+  await expect(guam).toContainText("The island's contact email (from the Islands screen)");
+  const saipan = page.getByTestId("routes-new_application").getByTestId("route-row").nth(1);
+  await expect(saipan).toContainText("Nobody, so this email won't be sent");
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   expect(await clipped(page)).toEqual([]);
 });
 

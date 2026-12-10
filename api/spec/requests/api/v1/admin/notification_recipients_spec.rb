@@ -81,6 +81,52 @@ RSpec.describe "Admin notification recipients", type: :request do
     end
   end
 
+  describe "where emails go now" do
+    def route_row(kind, branch)
+      get path, headers: json(owner)
+      response.parsed_body.dig("routes", kind).find { |r| r["branch_id"] == branch.id }
+    end
+
+    it "is the real routing, one row per active island, with the reason in words" do
+      inactive = Branch.create!(slug: "anr-closed", name: "ANR Closed", territory_code: "PW", timezone: "Pacific/Palau", active: false)
+      guam.update!(contact_email: "guam-desk@ambros.example.test")
+
+      row = route_row("new_application", guam)
+      expect(row["groups"]).to eq([ { "teams" => [], "addresses" => [ "guam-desk@ambros.example.test" ], "source" => "island_contact",
+                                      "reason" => "The island's contact email (from the Islands screen)" } ])
+      get path, headers: json(owner)
+      expect(response.parsed_body.dig("routes", "new_application").map { |r| r["branch_id"] }).not_to include(inactive.id)
+      expect(response.parsed_body["branches"].map { |b| b["id"] }).not_to include(inactive.id)
+
+      # An every-island row beats the island email for applications ...
+      NotificationRecipient.create!(alert_kind: "new_application", email: "hr@ambros.example.test")
+      expect(route_row("new_application", guam)["groups"].first).to include("source" => "every_island", "addresses" => [ "hr@ambros.example.test" ])
+
+      # ... but for inquiries the island email still beats the every-team, every-island default.
+      NotificationRecipient.create!(alert_kind: "new_inquiry", email: "default@ambros.example.test")
+      expect(route_row("new_inquiry", guam)["groups"]).to eq([
+        { "teams" => [], "addresses" => [ "guam-desk@ambros.example.test" ], "source" => "island_contact",
+          "reason" => "The island's contact email (from the Islands screen)" }
+      ])
+
+      # One team set on its own splits that team out.
+      NotificationRecipient.create!(alert_kind: "new_inquiry", team: "sales_accounts", email: "sales@ambros.example.test")
+      groups = route_row("new_inquiry", guam)["groups"]
+      expect(groups.find { |g| g["teams"] == [ "Sales & New Accounts" ] })
+        .to include("addresses" => [ "sales@ambros.example.test" ], "reason" => "Set for this team on every island")
+      expect(groups.find { |g| g["teams"].size == 4 }).to include("source" => "island_contact")
+    end
+
+    it "says plainly when nobody would get it, and why" do
+      row = route_row("new_application", guam)
+      expect(row["groups"]).to eq([ { "teams" => [], "addresses" => [], "source" => "nobody",
+                                      "reason" => "Nobody, so this email won't be sent" } ])
+
+      guam.update_column(:contact_email, "hr@#{PlatformMode::PERSONAL_EMAIL_DOMAINS.first}")
+      expect(route_row("new_application", guam)["groups"].first["reason"]).to include("personal one")
+    end
+  end
+
   describe "adding and removing" do
     it "adds a work address for a team and island, encrypted at rest, and logs it without the address" do
       add!(alert_kind: "new_inquiry", team: "sales_accounts", branch_id: guam.id, email: " Sales@Ambros.Example.test ")
@@ -129,6 +175,20 @@ RSpec.describe "Admin notification recipients", type: :request do
       expect(response).to have_http_status(:created)
     end
 
+    it "answers 422 in plain words when the unique index catches a duplicate" do
+      allow_any_instance_of(NotificationRecipient).to receive(:save).and_raise(ActiveRecord::RecordNotUnique)
+      add!(alert_kind: "new_application", email: "hr@ambros.example.test")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to eq("That email already gets this alert.")
+      expect(AuditLog.where(action: "notification_recipient.added")).to be_empty
+    end
+
+    it "rolls the add back if the audit entry can't be written" do
+      allow(AuditLog).to receive(:record!).and_raise(ActiveRecord::StatementInvalid)
+      expect { add!(alert_kind: "new_application", email: "hr@ambros.example.test") }.to raise_error(ActiveRecord::StatementInvalid)
+      expect(NotificationRecipient.count).to eq(0)
+    end
+
     it "removes a recipient and logs it" do
       row = NotificationRecipient.create!(alert_kind: "new_application", branch: guam, email: "hr@ambros.example.test")
       delete "#{path}/#{row.id}", headers: json(owner)
@@ -150,6 +210,27 @@ RSpec.describe "Admin notification recipients", type: :request do
       expect(response.parsed_body).to eq("sent" => true, "test_site" => true)
       expect(sent.size).to eq(1)
       expect(sent.first[:subject]).to include("Test email from Ambros Staff Admin")
+      log = AuditLog.order(:id).last
+      expect(log).to have_attributes(action: "notification_recipient.test_sent", target_id: row.id.to_s)
+      expect(log.metadata_json).to include("alert_kind" => "new_application", "sent" => true)
+      expect(log.metadata_json.to_json).not_to include("ambros.example.test")
+    end
+
+    it "is limited to 5 tests per 10 minutes from one connection" do
+      original = Rack::Attack.cache.store
+      Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+      begin
+        headers = json(owner).merge("REMOTE_ADDR" => "203.0.113.90")
+        5.times do
+          post "#{path}/#{row.id}/send_test", headers: headers
+          expect(response).to have_http_status(:ok)
+        end
+        post "#{path}/#{row.id}/send_test", headers: headers
+        expect(response).to have_http_status(:too_many_requests)
+        expect(sent.size).to eq(5)
+      ensure
+        Rack::Attack.cache.store = original
+      end
     end
 
     it "explains a failure in plain words" do

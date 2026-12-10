@@ -231,6 +231,17 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
     Record<number, { kind: "success" | "error"; message: string }>
   >({});
 
+  // An inquiry opened from an alert link that isn't on this page: it stays at the top (with its
+  // "Saved" message) through reloads until the filters or page change.
+  const filterKey = JSON.stringify([
+    statusFilter,
+    kindFilter,
+    branchFilter,
+    individualTeamOnly,
+    page,
+  ]);
+  const pinned = useRef<{ inquiry: AdminInquiry; key: string } | null>(null);
+
   const loadInquiries = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -242,7 +253,11 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
         individual_team_only: individualTeamOnly,
         page,
       });
-      setInquiries(data.inquiries);
+      const pin = pinned.current;
+      if (pin && pin.key !== filterKey) pinned.current = null;
+      const keepPin =
+        pinned.current !== null && !data.inquiries.some((item) => item.id === pin?.inquiry.id);
+      setInquiries(keepPin && pin ? [pin.inquiry, ...data.inquiries] : data.inquiries);
       setBranches(data.branches);
       setAssignableStaff(data.assignable_staff);
       if (derivedCanViewAll === null) {
@@ -276,6 +291,7 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
     canViewAllBranches,
     derivedCanViewAll,
     page,
+    filterKey,
   ]);
 
   useEffect(() => {
@@ -317,6 +333,7 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
     Promise.resolve()
       .then(() => api.getInquiry(id))
       .then(({ inquiry }) => {
+        pinned.current = { inquiry, key: filterKey };
         setInquiries((prev) => [inquiry, ...prev.filter((item) => item.id !== inquiry.id)]);
         show(inquiry);
       })
@@ -325,7 +342,7 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
           "That inquiry couldn't be opened. It may have been removed, or it's for an island you can't see.",
         ),
       );
-  }, [api, loading, inquiries]);
+  }, [api, loading, inquiries, filterKey]);
 
   function handleToggleExpand(inquiry: AdminInquiry) {
     if (expandedId === inquiry.id) {
@@ -380,6 +397,9 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
         internal_notes: draft.internalNotes.trim() || null,
       });
 
+      if (pinned.current?.inquiry.id === updated.id) {
+        pinned.current = { ...pinned.current, inquiry: updated };
+      }
       setInquiries((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       setRowDrafts((prev) => ({
         ...prev,

@@ -59,6 +59,17 @@ RSpec.describe StaffAlertEmail do
       guam.update!(contact_email: "guam-contact@ambros.example.test")
       recipient!("new_inquiry", "default@ambros.example.test")
       expect(addresses("new_inquiry", inquiry)).to eq([ "guam-contact@ambros.example.test" ])
+      expect(described_class.route_for("new_inquiry", inquiry).source).to eq(:island_contact)
+    end
+
+    it "skips a malformed island contact email: the next step wins, or nobody" do
+      guam.update_column(:contact_email, "guam desk at ambros")
+      expect(described_class.route_for("new_inquiry", inquiry)).to have_attributes(addresses: [], source: :nobody)
+      expect(described_class.deliver("new_inquiry", inquiry, env: LIVE).error_code).to eq("no_recipient")
+
+      recipient!("new_inquiry", "default@ambros.example.test")
+      expect(described_class.route_for("new_inquiry", inquiry))
+        .to have_attributes(addresses: [ "default@ambros.example.test" ], source: :every_team_every_island)
     end
 
     it "never sends to Shimizu in production: nobody set up is a failed, non-retried result" do
@@ -93,7 +104,7 @@ RSpec.describe StaffAlertEmail do
       recipient!("new_inquiry", "sales@ambros.example.test", team: "sales_accounts")
       result = described_class.deliver("new_inquiry", inquiry, env: PREVIEW)
 
-      expect(result).to have_attributes(status: "delivered", sandboxed: true)
+      expect(result).to have_attributes(status: "delivered", sandboxed: true, recipient_count: 1)
       expect(sent.last[:to]).to eq([ "admin@shimizu-technology.com" ])
       expect(sent.last[:subject]).to start_with("[Test site] ")
       expect(sent.last[:text]).to include("On the live site this would go to: sales@ambros.example.test")
@@ -164,8 +175,41 @@ RSpec.describe StaffAlertEmail do
       allow(ResendEmailClient).to receive(:post).and_return(
         ResendEmailClient::Response.new(delivered: true, status: "delivered", message_id: "re_live", error_class: nil)
       )
-      expect(described_class.deliver("new_inquiry", inquiry, env: LIVE.merge("RESEND_API_KEY" => "re_synthetic"))).to be_delivered
-      expect(ResendEmailClient).to have_received(:post).with(hash_including(api_key: "re_synthetic"))
+      expect(described_class.deliver("new_inquiry", inquiry, env: LIVE.merge("RESEND_API_KEY" => "re_synthetic"),
+                                                    idempotency_key: "staff-alert-7")).to be_delivered
+      expect(ResendEmailClient).to have_received(:post)
+        .with(hash_including(api_key: "re_synthetic", idempotency_key: "staff-alert-7"))
+    end
+
+    it "sends the idempotency key as Resend's Idempotency-Key header" do
+      http = instance_double(Net::HTTP)
+      allow(Net::HTTP).to receive(:new).and_return(http)
+      allow(http).to receive(:use_ssl=)
+      allow(http).to receive(:open_timeout=)
+      allow(http).to receive(:read_timeout=)
+      captured = nil
+      allow(http).to receive(:request) do |request|
+        captured = request
+        Net::HTTPOK.new("1.1", "200", "OK").tap { |r| allow(r).to receive(:body).and_return('{"id":"re_x"}') }
+      end
+      ResendEmailClient.post(envelope: { from: "a@example.test", to: [ "b@example.test" ], subject: "s", text: "t" },
+                             api_key: "re_synthetic", idempotency_key: "staff-alert-9")
+      expect(captured["Idempotency-Key"]).to eq("staff-alert-9")
+      expect(JSON.parse(captured.body)).not_to have_key("idempotency_key")
+    end
+  end
+
+  describe "Branch#contact_email" do
+    it "must look like an email address when set; blank is fine" do
+      expect(guam.update(contact_email: "not an email")).to be(false)
+      expect(guam.errors[:contact_email]).to include("doesn't look like an email address")
+      expect(guam.update(contact_email: "")).to be(true)
+      expect(guam.update(contact_email: "desk@ambros.example.test")).to be(true)
+    end
+
+    it "lets an older row with a bad address be edited without fixing it first" do
+      guam.update_column(:contact_email, "legacy value")
+      expect(guam.reload.update(name: "SAE Guam renamed")).to be(true)
     end
   end
 

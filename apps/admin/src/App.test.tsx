@@ -439,6 +439,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       recipients: [],
       branches: [],
       teams: [],
+      routes: { new_inquiry: [], new_application: [] },
       problems: [],
       last_delivered_at: {},
       test_site: false,

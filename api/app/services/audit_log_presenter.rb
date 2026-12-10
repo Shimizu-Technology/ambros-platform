@@ -52,6 +52,9 @@ class AuditLogPresenter
     },
     "notification_recipient.added" => ->(e) { "added someone to #{e.alert_recipient_phrase}" },
     "notification_recipient.removed" => ->(e) { "removed someone from #{e.alert_recipient_phrase}" },
+    "notification_recipient.test_sent" => lambda { |e|
+      "sent a test email for #{e.alert_recipient_phrase}#{", but it didn't go out" if e.meta["sent"] == false}"
+    },
     "staff_role.created" => lambda { |e|
       copied = e.meta["copied_from_role_slug"].presence
       "created the role #{e.quote(e.role_name)}#{" (a copy of #{e.quote(e.role_name_for_slug(copied))})" if copied}"

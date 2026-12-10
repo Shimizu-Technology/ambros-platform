@@ -30,8 +30,7 @@ class StaffAlertJob < ApplicationJob
     result = send_alert(delivery, record)
 
     if result.delivered?
-      delivery.mark_delivered!(recipient_count: result.recipient_count, sandboxed: result.sandboxed,
-                               message_id: result.message_id)
+      record_delivered(delivery, result)
     elsif result.transient
       delivery.note_retry!(result.error_code, result.detail)
       raise RetryableFailure, result.error_code
@@ -43,10 +42,19 @@ class StaffAlertJob < ApplicationJob
 
   private
 
+  # The email is already out. If saving that fails, log it and stop: raising here would send it
+  # again on a retry (Resend's idempotency key covers a day, but there is no reason to lean on it).
+  def record_delivered(delivery, result)
+    delivery.mark_delivered!(recipient_count: result.recipient_count, sandboxed: result.sandboxed,
+                             message_id: result.message_id)
+  rescue StandardError => e
+    Rails.logger.error("[StaffAlertJob] #{delivery.reference} sent but not recorded: #{e.class}")
+  end
+
   # A bug or an outage we didn't foresee: record the class name (never the message, which can echo
   # an address) and try again like any other passing failure.
   def send_alert(delivery, record)
-    StaffAlertEmail.deliver(delivery.alert_kind, record)
+    StaffAlertEmail.deliver(delivery.alert_kind, record, idempotency_key: "staff-alert-#{delivery.id}")
   rescue StandardError => e
     StaffAlertEmail::Result.new(status: "failed", error_code: "unexpected", detail: e.class.name, transient: true,
                                 recipient_count: 0, sandboxed: false, message_id: nil)

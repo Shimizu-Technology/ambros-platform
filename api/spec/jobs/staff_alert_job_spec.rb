@@ -38,10 +38,11 @@ RSpec.describe StaffAlertJob do
     expect(NotificationDelivery.column_names).not_to include("body", "text", "to", "email")
   end
 
-  it "marks the row delivered on the first try" do
-    StaffAlertEmail.custom_sender = ->(_e) { calls << 1; { status: "delivered", id: "re_ok" } }
+  it "marks the row delivered on the first try, sending an idempotency key per delivery" do
+    StaffAlertEmail.custom_sender = ->(e) { calls << e[:idempotency_key]; { status: "delivered", id: "re_ok" } }
     delivery = queue!
     drain!
+    expect(calls).to eq([ "staff-alert-#{delivery.id}" ])
 
     expect(delivery.reload).to have_attributes(status: "delivered", attempts: 1, recipient_count: 1,
                                                provider_message_id: "re_ok", error_code: nil)
@@ -113,9 +114,29 @@ RSpec.describe StaffAlertJob do
     end
   end
 
-  it "keeps the customer's submission when the queue itself fails" do
+  it "never sends again when recording a successful send fails" do
+    StaffAlertEmail.custom_sender = ->(_e) { calls << 1; { status: "delivered" } }
+    allow_any_instance_of(NotificationDelivery).to receive(:mark_delivered!).and_raise(ActiveRecord::StatementTimeout)
+    queue!
+    expect { drain! }.not_to raise_error
+    expect(calls.size).to eq(1)
+    expect(enqueued_jobs).to be_empty
+  end
+
+  it "marks the row queue_failed when the job can't be queued, and keeps the customer's submission" do
     allow(described_class).to receive(:perform_later).and_raise(ActiveRecord::ConnectionNotEstablished)
     expect { queue! }.not_to raise_error
-    expect(NotificationDelivery.last).to have_attributes(status: "queued", subject_id: inquiry.id)
+    delivery = NotificationDelivery.last
+    expect(delivery).to have_attributes(status: "failed", error_code: "queue_failed", subject_id: inquiry.id)
+    expect(delivery.problem_payload[:problem]).to eq(NotificationDelivery::PROBLEM_WORDS["queue_failed"])
+  end
+
+  it "still returns normally when the database is down for every write" do
+    allow(described_class).to receive(:perform_later).and_raise(ActiveRecord::ConnectionNotEstablished)
+    allow_any_instance_of(NotificationDelivery).to receive(:mark_failed!).and_raise(ActiveRecord::ConnectionNotEstablished)
+    expect { queue! }.not_to raise_error
+
+    allow(NotificationDelivery).to receive(:create!).and_raise(ActiveRecord::ConnectionNotEstablished)
+    expect(queue!).to be_nil
   end
 end

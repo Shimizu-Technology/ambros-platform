@@ -32,6 +32,10 @@ class Branch < ApplicationRecord
   validates :territory_code, presence: true
   validates :timezone, presence: true
   validates :sort_order, numericality: { only_integer: true }
+  # The island's contact email is also where staff alerts go when nobody more exact is set up
+  # (StaffAlertEmail::TIERS). Checked only when it changes, so an older row can still be edited.
+  validates :contact_email, format: { with: PlatformMode::SIMPLE_EMAIL_REGEX, message: "doesn't look like an email address" },
+                            allow_blank: true, if: :will_save_change_to_contact_email?
 
   validate :validate_iana_timezone
   validate :validate_https_urls

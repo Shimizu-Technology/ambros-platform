@@ -66,6 +66,8 @@ RSpec.describe AuditLogPresenter do
                                           "Sam Example added someone to the new inquiry emails (Sales & New Accounts, Saipan Branch)" ],
       "notification_recipient.removed" => [ "NotificationRecipient", 999_011, { alert_kind: "new_application", team: nil, branch_id: nil }, :staff,
                                             "Sam Example removed someone from the new job application emails (every island)" ],
+      "notification_recipient.test_sent" => [ "NotificationRecipient", 999_012, { alert_kind: "new_application", branch_id: saipan.id, sent: false }, :staff,
+                                              "Sam Example sent a test email for the new job application emails (Saipan Branch), but it didn't go out" ],
       "staff_role.created" => [ "StaffRole", 999_002, { role_slug: "saipan-marketing", role_label: "Saipan marketing", copied_from_role_slug: "hr" }, :staff,
                                 "Sam Example created the role “Saipan marketing” (a copy of “HR”)" ],
       "staff_role.updated" => [ "StaffRole", hr.id,

@@ -507,6 +507,68 @@ function createRecipientsMock(testSite: boolean): Partial<AdminApiClient> {
       recipients: [...recipients],
       branches: RECIPIENT_BRANCHES,
       teams: RECIPIENT_TEAMS,
+      // Fixed: the real routing lives on the server (StaffAlertEmail.route). Long names and a
+      // long address check that the table wraps on a phone.
+      routes: {
+        new_inquiry: [
+          {
+            branch_id: 1,
+            branch_name: "Guam",
+            groups: [
+              {
+                teams: ["Sales & New Accounts"],
+                addresses: ["sales-desk@example.test"],
+                source: "team_island",
+                reason: "Set for this team on this island",
+              },
+              {
+                teams: [
+                  "Events & Bulk Orders",
+                  "Marketing & Community",
+                  "Brand Partnerships",
+                  "Island Desk",
+                ],
+                addresses: ["guam-contact@example.test"],
+                source: "island_contact",
+                reason: "The island's contact email (from the Islands screen)",
+              },
+            ],
+          },
+          {
+            branch_id: 2,
+            branch_name: RECIPIENT_BRANCHES[1]!.name,
+            groups: [
+              {
+                teams: [],
+                addresses: ["a.very.long.backup.address.for.every.island@operations.example.test"],
+                source: "every_team_every_island",
+                reason: "Set for every team on every island",
+              },
+            ],
+          },
+        ],
+        new_application: RECIPIENT_BRANCHES.map((b) => ({
+          branch_id: b.id,
+          branch_name: b.name,
+          groups: b.has_contact_email
+            ? [
+                {
+                  teams: [],
+                  addresses: ["guam-contact@example.test"],
+                  source: "island_contact",
+                  reason: "The island's contact email (from the Islands screen)",
+                },
+              ]
+            : [
+                {
+                  teams: [],
+                  addresses: [],
+                  source: "nobody",
+                  reason: "Nobody, so this email won't be sent",
+                },
+              ],
+        })),
+      },
       problems,
       last_delivered_at: { new_inquiry: "2026-12-10T03:00:00Z" },
       test_site: testSite,
