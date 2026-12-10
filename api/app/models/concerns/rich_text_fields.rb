@@ -16,8 +16,8 @@ module RichTextFields
   # - Only the text up to the last ">" is searched, so the scan stays linear.
   # - Whitespace is spelled out so Ruby and JavaScript agree.
   DECLARATION = /<[!?]/
-  # Letters are spelled out instead of /i: Ruby's /i also folds "ſ" (U+017F) and "K" (U+212A)
-  # into ASCII letters, JavaScript's doesn't.
+  # Letters are spelled out instead of /i: Ruby's /i also folds "ſ" (U+017F) and
+  # Kelvin sign "K" (U+212A) into ASCII letters, JavaScript's doesn't.
   TAG = %r{</?[A-Za-z][A-Za-z0-9-]*(?:[ \t\r\n\f/][^>]*)?>}
   MESSAGE = "has formatting pasted as code (text between < and >). " \
             "Use the formatting buttons instead.".freeze

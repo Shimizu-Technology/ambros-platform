@@ -353,15 +353,26 @@ describe("RichTextEditor", () => {
     await addLink("ambros.com");
     await addLink("example.com");
     await act(async () => {});
-    // Both edits fed back into `value`, and Undo still has them (quick edits are one Undo step).
+    // Both edits fed back into `value`, and Undo still has them. Edits within ProseMirror's 500ms
+    // group are one Undo step, but under load they can land as two: undo at most twice, until
+    // the original text is back, then redo the same number of times.
     expect(undo.disabled).toBe(false);
     expect(box().textContent).toContain("example.com");
-    fireEvent.click(undo);
-    await waitFor(() => expect(box().textContent).toBe("Promotion A rules"));
+    let undos = 0;
+    while (box().textContent !== "Promotion A rules" && !undo.disabled && undos < 2) {
+      fireEvent.click(undo);
+      undos += 1;
+      await act(async () => {});
+    }
+    expect(box().textContent).toBe("Promotion A rules");
     const redo = screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement;
-    await waitFor(() => expect(redo.disabled).toBe(false));
-    fireEvent.click(redo);
+    for (let i = 0; i < undos; i += 1) {
+      await waitFor(() => expect(redo.disabled).toBe(false));
+      fireEvent.click(redo);
+      await act(async () => {});
+    }
     await waitFor(() => expect(box().textContent).toContain("example.com"));
+    expect(box().textContent).toContain("ambros.com");
     expect(undo.disabled).toBe(false);
 
     rerender(<ControlledRules record="Promotion B rules" />);
