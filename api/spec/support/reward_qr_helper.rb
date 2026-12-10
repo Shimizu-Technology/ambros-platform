@@ -58,10 +58,13 @@ module RewardQrHelper
 
   # Spec cleanup for committed rows (concurrency specs). The ledger trigger only lets rows go with
   # the purge setting on and a development/test/preview marker, so this sets both for one
-  # transaction and removes the temporary marker again.
+  # transaction and removes the temporary marker again. It asks the table itself whether a marker
+  # exists (exists?, not .first): an example may stub PlatformRuntimeMarker.first, and trusting
+  # the stub would skip the marker and trip the ledger trigger.
   def purge_committed_reward_rows!
     ActiveRecord::Base.transaction do
-      created_marker = PlatformRuntimeMarker.first.nil? && PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "test")
+      created_marker = !PlatformRuntimeMarker.exists? &&
+                       PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "test")
       RewardLedgerEntry.allow_purge_in_current_transaction!
       RewardLedgerEntry.delete_all
       RewardQrCode.delete_all

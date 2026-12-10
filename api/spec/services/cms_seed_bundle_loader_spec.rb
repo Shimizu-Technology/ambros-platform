@@ -289,6 +289,12 @@ RSpec.describe CmsSeedBundleLoader do
   end
 
   it "preserves existing safety flags on partial re-runs (gated NA brand age_gate_21 and MediaAsset clearance/alcohol flags)" do
+    # The brands below serve guam-hq, which a structure-only test database doesn't have.
+    Branch.find_or_create_by!(slug: "guam-hq") do |branch|
+      branch.name = "Ambros Guam HQ"
+      branch.territory_code = "GU"
+      branch.timezone = "Pacific/Guam"
+    end
     na_cat = BrandCategory.find_or_create_by!(slug: "non-alcoholic") do |c|
       c.name = "Non-Alcoholic Beverages"
       c.regulated_category = false

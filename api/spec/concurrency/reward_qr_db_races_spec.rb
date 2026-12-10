@@ -9,13 +9,19 @@ RSpec.describe "Rewards QR database races" do
 
   let(:tobacco_error) { /tobacco/ }
 
-  before { @preexisting_brand_ids = Brand.pluck(:id) }
+  # The test database may be seeded (CI's db:prepare seeds it), so only rows this file created go.
+  # An around hook, so the snapshot comes before the inner around hooks that create rows.
+  around do |example|
+    @preexisting_brand_ids = Brand.pluck(:id)
+    @preexisting_category_ids = BrandCategory.pluck(:id)
+    example.run
+  end
 
   after do
     purge_committed_reward_rows!
     ConsumerAccount.delete_all
-    # By slug too: an around hook can create the brand before the before hook above runs.
-    Brand.where(slug: %w[spec-race-lager spec-race-wine]).or(Brand.where.not(id: @preexisting_brand_ids)).delete_all
+    Brand.where.not(id: @preexisting_brand_ids).delete_all
+    BrandCategory.where.not(id: @preexisting_category_ids).delete_all
   end
 
   def with_conn(&block)
@@ -327,7 +333,14 @@ RSpec.describe "Rewards QR database races" do
       allow(AuditLog).to receive(:record!) # its append-only row would outlive the example
     end
 
-    after { PlatformRuntimeMarker.where(platform_environment: "test").delete_all if @created_marker }
+    # Inner after hooks run before the outer one, so this example's committed rows go here, while
+    # its marker still exists (the ledger trigger needs one), with the real .first back in place.
+    # The marker goes last.
+    after do
+      allow(PlatformRuntimeMarker).to receive(:first).and_call_original
+      purge_committed_reward_rows!
+      PlatformRuntimeMarker.where(id: @created_marker.id).delete_all if @created_marker
+    end
 
     def consistent_claims?
       RewardQrCode.where.not(claimed_at: nil).all? do |code|
