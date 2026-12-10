@@ -50,6 +50,10 @@ module Api
         def update
           forbidden = false
           ActiveRecord::Base.transaction do
+            # Same lock order as `reorder` (island list lock, then desk rows), so a desk moving
+            # between islands can't deadlock with a reorder or an opposite move.
+            target_branch_id = requested_branch_id
+            ListReorder.lock!(:contact_desks, target_branch_id) if target_branch_id
             @desk.lock!
             unless current_ability.manage_contact_desk_branch?(@desk.branch_id)
               forbidden = true
@@ -123,6 +127,15 @@ module Api
         end
 
         private
+
+        # The island this update names, when it exists (an unknown id is left to validation).
+        def requested_branch_id
+          source = params[:contact_desk].is_a?(ActionController::Parameters) ? params[:contact_desk] : params
+          raw = source[:branch_id].to_s
+          return nil unless raw.match?(/\A\d{1,10}\z/) && raw.to_i <= ListReorder::INT4_MAX
+
+          raw.to_i if Branch.exists?(id: raw.to_i)
+        end
 
         def next_desk_position(branch_id)
           ListReorder.next_position(list: :contact_desks, relation: ContactDesk.where(branch_id: branch_id),

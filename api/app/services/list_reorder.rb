@@ -18,7 +18,6 @@ class ListReorder
     community_initiatives: 4
   }.freeze
   STEP = 10
-  MAX_ITEMS = 500
   INT4_MAX = 2_147_483_647
 
   class Invalid < StandardError; end
@@ -31,9 +30,10 @@ class ListReorder
   end
 
   class << self
-    # Integer ids from request params, or Invalid (not a list, not whole numbers, repeats).
+    # Integer ids from request params, or Invalid (not a list, not whole numbers, repeats). There
+    # is no count cap: creation has none, so every list that can exist can be reordered.
     def parse_ids(raw)
-      raise Invalid unless raw.is_a?(Array) && raw.size <= MAX_ITEMS
+      raise Invalid unless raw.is_a?(Array)
 
       ids = raw.map do |value|
         text = value.to_s
@@ -58,10 +58,17 @@ class ListReorder
       ActiveRecord::Base.connection.execute("SELECT pg_advisory_xact_lock(#{key1}, #{key2})")
     end
 
-    # The position for an item added to the end of `relation`. Call inside a transaction.
+    # The position for an item added to the end of `relation`. Call inside a transaction. When
+    # the end is too close to the int4 limit (old data can sit at 2,147,483,647), the list is
+    # renumbered 10, 20, 30… first, keeping its order.
     def next_position(list:, relation:, column:, scope_id: 0)
       lock!(list, scope_id)
-      (relation.maximum(column) || 0) + STEP
+      last = relation.maximum(column) || 0
+      return last + STEP if last + STEP <= INT4_MAX
+
+      ids = relation.reorder(nil).order(column => :asc, id: :asc).lock.pluck(:id)
+      renumber!(relation, column, ids)
+      (ids.size + 1) * STEP
     end
 
     # Must run inside a transaction. Raises ListChanged when `expected_ids` is not the stored order
@@ -74,11 +81,18 @@ class ListReorder
       result = Result.new(before_ids: current_ids, after_ids: ids)
       return result unless result.changed?
 
+      renumber!(relation, column, ids)
+      result
+    end
+
+    # Writes 10, 20, 30… in `ids` order with one UPDATE.
+    def renumber!(relation, column, ids)
+      return if ids.empty?
+
       positions = ids.each_with_index.map { |id, index| "WHEN #{Integer(id)} THEN #{(index + 1) * STEP}" }
       relation.unscope(:order).where(id: ids).update_all(
         [ "#{relation.connection.quote_column_name(column)} = CASE id #{positions.join(' ')} END, updated_at = ?", Time.current ]
       )
-      result
     end
   end
 end

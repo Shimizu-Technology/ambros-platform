@@ -132,6 +132,51 @@ RSpec.describe "List reorder races" do
     expect(LeadershipProfile.ordered.pluck(:id)).to eq(tab_one)
   end
 
+  it "a desk moving to another island takes that island's list lock before locking the desk row" do
+    tag = SecureRandom.hex(3)
+    from, to = %w[from to].each_with_index.map do |name, index|
+      Branch.create!(slug: "race-#{name}-#{tag}", name: "Race #{name}", territory_code: "GU", timezone: "Pacific/Guam",
+                     sort_order: 95 + index, active: true).tap { |branch| @branches << branch }
+    end
+    desk = ContactDesk.create!(slug: "race-move-#{tag}", name: "Race move", branch: from, email: "move@example.test",
+                               position: 10).tap { |d| @desks << d }
+    mover = editor!
+    key = lock_key(:contact_desks, to.id)
+    gate = ActiveRecord::Base.connection
+    gate.execute("SELECT pg_advisory_lock(#{key[0]}, #{key[1]})")
+    thread = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do
+        env = Rack::MockRequest.env_for(
+          "http://www.example.com/api/v1/admin/contact_desks/#{desk.id}",
+          method: "PATCH", input: { contact_desk: { branch_id: to.id } }.to_json,
+          "CONTENT_TYPE" => "application/json", "HTTP_ACCEPT" => "application/json",
+          "HTTP_AUTHORIZATION" => "Bearer #{build_staff_jwt(sub: mover.clerk_user_id)}", "REMOTE_ADDR" => "203.0.113.52"
+        )
+        Rails.application.call(env).first
+      end
+    end
+    row_free = nil
+    begin
+      wait_for_waiters(key, 1)
+      # While the move waits on the island lock, it must not already hold the desk row (the
+      # opposite order is what lets two moves and two reorders deadlock).
+      gate.transaction do
+        row_free = begin
+          gate.select_value("SELECT id FROM contact_desks WHERE id = #{desk.id} FOR UPDATE NOWAIT")
+          true
+        rescue ActiveRecord::LockWaitTimeout, ActiveRecord::StatementInvalid
+          false
+        end
+        raise ActiveRecord::Rollback
+      end
+    ensure
+      gate.execute("SELECT pg_advisory_unlock(#{key[0]}, #{key[1]})")
+    end
+    expect(thread.join(30)&.value).to eq(200)
+    expect(row_free).to be(true)
+    expect(desk.reload.branch_id).to eq(to.id)
+  end
+
   it "two tabs reorder the same island's desks at once: the second gets 409 list_changed" do
     tag = SecureRandom.hex(3)
     guam = Branch.create!(slug: "race-guam-#{tag}", name: "Race Guam", territory_code: "GU", timezone: "Pacific/Guam",

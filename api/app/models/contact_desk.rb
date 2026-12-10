@@ -40,7 +40,9 @@ class ContactDesk < ApplicationRecord
   validate :refuse_personal_email_domain
   validate :refuse_demo_placeholder_in_production
 
-  scope :ordered, -> { joins(:branch).order("branches.sort_order ASC", position: :asc, id: :asc) }
+  # Islands with the same sort_order stay together (branch id breaks the tie), so a list is
+  # always one block of desks per island.
+  scope :ordered, -> { joins(:branch).order("branches.sort_order ASC", "branches.id ASC", position: :asc, id: :asc) }
 
   # Active desks on active branches. Demo placeholders never serve in production mode.
   def self.public_ordered(mode: PlatformMode.current)

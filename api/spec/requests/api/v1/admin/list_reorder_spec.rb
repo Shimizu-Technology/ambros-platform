@@ -196,6 +196,16 @@ RSpec.describe "Admin list reordering", type: :request do
       expect(response).to have_http_status(:not_found)
     end
 
+    it "keeps each island's desks together when two islands share a sort order" do
+      saipan.update_columns(sort_order: guam.sort_order)
+      g1.update_columns(position: 100)
+      g2.update_columns(position: 110)
+      s1.update_columns(position: 20)
+      s2.update_columns(position: 30)
+      get "/api/v1/admin/contact_desks", headers: editor_headers
+      expect(response.parsed_body["contact_desks"].map { |d| d["slug"] }).to eq(%w[g1 g2 s1 s2])
+    end
+
     it "keeps appending desks past 100,000 on an island" do
       g2.update_columns(position: 100_000)
       post "/api/v1/admin/contact_desks",
@@ -257,6 +267,17 @@ RSpec.describe "Admin list reordering", type: :request do
       expect(response.parsed_body["history_milestones"].map { |m| m["era_slug"] }).to eq(%w[1970 1950 1990])
     end
 
+    it "still adds a stop after one sitting at the int4 limit, renumbering the timeline first" do
+      late.update_columns(sort_order: 2_147_483_647)
+      post "/api/v1/admin/history_milestones",
+           params: { year_label: "2020", era_slug: "2020-new", stop_location: "Island Hub", title: "Stop 2020",
+                     body: "Synthetic stop." },
+           headers: editor_headers, as: :json
+      expect(response).to have_http_status(:created)
+      expect(HistoryMilestone.order(:sort_order, :id).pluck(:era_slug)).to eq(%w[1950 1970 1990 2020-new])
+      expect(HistoryMilestone.order(:sort_order, :id).pluck(:sort_order)).to eq([ 10, 20, 30, 40 ])
+    end
+
     it "answers 409 list_changed for a stale order and 403 for view-only staff" do
       reorder("/api/v1/admin/history_milestones/reorder", ids: [ late.id, early.id, middle.id ],
                                                           expected_ids: [ middle.id, early.id, late.id ])
@@ -294,6 +315,21 @@ RSpec.describe "Admin list reordering", type: :request do
            headers: editor_headers, as: :json
       expect(response).to have_http_status(:created)
       expect(CommunityInitiative.order(:sort_order, :id).pluck(:slug)).to eq(%w[second first third])
+    end
+
+    it "reorders a list longer than 500 items (creation has no cap, so neither does reorder)" do
+      now = Time.current
+      CommunityInitiative.insert_all(
+        (1..499).map do |n|
+          { slug: "bulk-#{n}", title: "Bulk #{n}", body: "Synthetic.", sort_order: 1000 + n, active: true,
+            created_at: now, updated_at: now }
+        end
+      )
+      seen = CommunityInitiative.order(:sort_order, :id).pluck(:id)
+      expect(seen.size).to eq(501)
+      reorder("/api/v1/admin/community_initiatives/reorder", ids: seen.reverse, expected_ids: seen)
+      expect(response).to have_http_status(:ok)
+      expect(CommunityInitiative.order(:sort_order, :id).pluck(:id)).to eq(seen.reverse)
     end
 
     it "answers 409 list_changed for a stale order and 403 for view-only staff" do
