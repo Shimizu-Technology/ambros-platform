@@ -213,6 +213,9 @@ export function Dialog({
             noValidate
             onSubmit={(event: FormEvent<HTMLFormElement>) => {
               event.preventDefault();
+              // React bubbles events through the portal: a dialog opened inside a page form must
+              // never submit that form too.
+              event.stopPropagation();
               onSubmit();
             }}
           >

@@ -4,42 +4,31 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type {
   AdminHomepageSettings,
   AdminHomepageUpdateInput,
-  AdminLegalSettings,
-  AdminLegalSettingsUpdateInput,
   AdminMediaAsset,
 } from "../types/admin";
 import { HeroMosaicEditor, isValidFocalPoint, type MosaicTileDraft } from "./HeroMosaicEditor";
 
 /**
- * One singleton record, two screens with separate permissions (spec §3a):
- * - "homepage" edits the Ambros homepage on /admin/homepage (`ambros.homepage`);
- * - "legal" edits legal copy and compliance settings on /admin/site_settings
- *   (`admin.site_settings`, sensitive).
- * Each screen sends only its own fields; the API refuses the other screen's fields with 403.
+ * The Ambros homepage on /admin/homepage (`ambros.homepage`). The same singleton record also
+ * holds the legal pages, which have their own screen and permission (LegalPagesView,
+ * `admin.site_settings`); each screen sends only its own fields and the API refuses the other
+ * screen's fields with 403 (spec §3a).
  */
-export type SettingsMode = "homepage" | "legal";
-
 interface SiteSettingsViewProps {
   api: AdminApiClient;
-  mode: SettingsMode;
   canEdit?: boolean;
 }
 
-type AnySettings = Partial<AdminHomepageSettings & AdminLegalSettings>;
+type AnySettings = Partial<AdminHomepageSettings>;
 
 interface FormState {
-  age_gate_copy_version: string;
   hero_eyebrow: string;
   hero_headline: string;
   hero_subheadline: string;
   hero_then_label: string;
   hero_now_label: string;
-  responsible_drinking_notice: string;
   current_guam_bridge_copy: string;
   footer_greeting: string;
-  terms_markdown: string;
-  privacy_markdown: string;
-  applicant_privacy_notice: string;
   hero_mosaic_target_media_id: number | null;
   hero_mosaic_tiles: MosaicTileDraft[];
   brands_door_media_id: number | null;
@@ -48,22 +37,11 @@ interface FormState {
   team_media_caption: string;
 }
 
-const COPY: Record<
-  SettingsMode,
-  { title: string; save: string; saved: string; loadError: string }
-> = {
-  homepage: {
-    title: "Homepage",
-    save: "Save Homepage",
-    saved: "Homepage saved and recorded in the audit log.",
-    loadError: "Unable to load the homepage settings right now. Please retry.",
-  },
-  legal: {
-    title: "Site Settings",
-    save: "Save Site Settings",
-    saved: "Site settings saved and recorded in the audit log.",
-    loadError: "Unable to load site settings right now. Please retry.",
-  },
+const COPY = {
+  title: "Homepage",
+  save: "Save Homepage",
+  saved: "Homepage saved and recorded in the audit log.",
+  loadError: "Unable to load the homepage settings right now. Please retry.",
 };
 
 /** Stable key for "did the ordered mosaic list change?" (ids, order and focal points). */
@@ -73,18 +51,13 @@ function tilesSignature(tiles: MosaicTileDraft[]): string {
 
 function toFormState(settings: AnySettings): FormState {
   return {
-    age_gate_copy_version: String(settings.age_gate_copy_version ?? 1),
     hero_eyebrow: settings.hero_eyebrow ?? "",
     hero_headline: settings.hero_headline ?? "",
     hero_subheadline: settings.hero_subheadline ?? "",
     hero_then_label: settings.hero_then_label ?? "",
     hero_now_label: settings.hero_now_label ?? "",
-    responsible_drinking_notice: settings.responsible_drinking_notice ?? "",
     current_guam_bridge_copy: settings.current_guam_bridge_copy ?? "",
     footer_greeting: settings.footer_greeting ?? "",
-    terms_markdown: settings.terms_markdown ?? "",
-    privacy_markdown: settings.privacy_markdown ?? "",
-    applicant_privacy_notice: settings.applicant_privacy_notice ?? "",
     hero_mosaic_target_media_id: settings.hero_mosaic_target_media_id ?? null,
     hero_mosaic_tiles: (settings.hero_mosaic_tiles ?? []).map((tile) => ({
       media_asset_id: tile.media_asset_id,
@@ -108,8 +81,8 @@ const SECTION_STYLE = {
   borderColor: "var(--ambros-hairline)",
 };
 
-export function SiteSettingsView({ api, mode, canEdit = true }: SiteSettingsViewProps) {
-  const copy = COPY[mode];
+export function SiteSettingsView({ api, canEdit = true }: SiteSettingsViewProps) {
+  const copy = COPY;
   const [savedRecord, setSavedRecord] = useState<AnySettings | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -143,13 +116,8 @@ export function SiteSettingsView({ api, mode, canEdit = true }: SiteSettingsView
     setLoading(true);
     setLoadError(null);
     try {
-      let record: AnySettings;
-      if (mode === "homepage") {
-        loadMosaicMedia();
-        record = (await api.getHomepage()).homepage;
-      } else {
-        record = (await api.getSiteSettings()).site_settings;
-      }
+      loadMosaicMedia();
+      const record: AnySettings = (await api.getHomepage()).homepage;
       setSavedRecord(record);
       setForm(toFormState(record));
     } catch (err) {
@@ -157,7 +125,7 @@ export function SiteSettingsView({ api, mode, canEdit = true }: SiteSettingsView
     } finally {
       setLoading(false);
     }
-  }, [api, mode, loadMosaicMedia, copy.loadError]);
+  }, [api, loadMosaicMedia, copy.loadError]);
 
   useEffect(() => {
     void loadSettings();
@@ -206,25 +174,6 @@ export function SiteSettingsView({ api, mode, canEdit = true }: SiteSettingsView
     return (await api.updateHomepage(payload)).homepage as AnySettings;
   };
 
-  const saveLegal = async (current: FormState) => {
-    const parsedVersion = Number.parseInt(current.age_gate_copy_version, 10);
-    if (!Number.isInteger(parsedVersion) || parsedVersion < 1) {
-      setFeedback({
-        kind: "error",
-        message: "Age gate copy version must be a whole number of 1 or greater.",
-      });
-      return null;
-    }
-    const payload: AdminLegalSettingsUpdateInput = {
-      age_gate_copy_version: parsedVersion,
-      responsible_drinking_notice: current.responsible_drinking_notice.trim(),
-      terms_markdown: current.terms_markdown.trim(),
-      privacy_markdown: current.privacy_markdown.trim(),
-      applicant_privacy_notice: current.applicant_privacy_notice.trim(),
-    };
-    return (await api.updateSiteSettings(payload)).site_settings as AnySettings;
-  };
-
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!form || !canEdit) return;
@@ -232,7 +181,7 @@ export function SiteSettingsView({ api, mode, canEdit = true }: SiteSettingsView
     setSaving(true);
     setFeedback({ kind: "idle", message: "" });
     try {
-      const record = mode === "homepage" ? await saveHomepage(form) : await saveLegal(form);
+      const record = await saveHomepage(form);
       if (record) {
         setSavedRecord(record);
         setForm(toFormState(record));
@@ -299,7 +248,7 @@ export function SiteSettingsView({ api, mode, canEdit = true }: SiteSettingsView
       )}
       {/* Reloading photos isn't an edit, so read-only staff keep the retry outside the
           disabled fieldset. */}
-      {!canEdit && mode === "homepage" && mosaicMediaStatus === "error" && (
+      {!canEdit && mosaicMediaStatus === "error" && (
         <div role="alert" className="flex flex-wrap items-center gap-3">
           <p className="m-0 text-sm font-medium text-red-700">Unable to load open-safe photos.</p>
           <button
@@ -313,237 +262,152 @@ export function SiteSettingsView({ api, mode, canEdit = true }: SiteSettingsView
         </div>
       )}
       <fieldset disabled={!canEdit} className="space-y-6 min-w-0">
-        {mode === "homepage" ? (
-          <>
-            <section className="rounded-xl border p-6 space-y-5" style={SECTION_STYLE}>
-              <div className="space-y-1">
-                <h2 className="text-lg font-bold tracking-tight text-neutral-950">
-                  Ambros Flagship Hero &amp; Footer Copy
-                </h2>
-                <p className="text-sm text-neutral-600">
-                  Updates hydrate live on the Ambros Inc. public corporate site. Every change is
-                  recorded in the append-only audit log.
-                </p>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5 sm:col-span-2">
-                  <label htmlFor="ss-hero-eyebrow" className={LABEL_CLASS}>
-                    Hero Eyebrow
-                  </label>
-                  <input
-                    id="ss-hero-eyebrow"
-                    type="text"
-                    value={form.hero_eyebrow}
-                    onChange={(e) => updateField("hero_eyebrow", e.target.value)}
-                    className={INPUT_CLASS}
-                  />
-                </div>
-
-                <div className="space-y-1.5 sm:col-span-2">
-                  <label htmlFor="ss-hero-headline" className={LABEL_CLASS}>
-                    Hero Headline
-                  </label>
-                  <input
-                    id="ss-hero-headline"
-                    type="text"
-                    value={form.hero_headline}
-                    onChange={(e) => updateField("hero_headline", e.target.value)}
-                    className={INPUT_CLASS}
-                  />
-                </div>
-
-                <div className="space-y-1.5 sm:col-span-2">
-                  <label htmlFor="ss-hero-subheadline" className={LABEL_CLASS}>
-                    Hero Subheadline
-                  </label>
-                  <textarea
-                    id="ss-hero-subheadline"
-                    rows={3}
-                    value={form.hero_subheadline}
-                    onChange={(e) => updateField("hero_subheadline", e.target.value)}
-                    className={TEXTAREA_CLASS}
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="ss-then-label" className={LABEL_CLASS}>
-                    Then / Now Left Label
-                  </label>
-                  <input
-                    id="ss-then-label"
-                    type="text"
-                    value={form.hero_then_label}
-                    onChange={(e) => updateField("hero_then_label", e.target.value)}
-                    className={INPUT_CLASS}
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="ss-now-label" className={LABEL_CLASS}>
-                    Then / Now Right Label
-                  </label>
-                  <input
-                    id="ss-now-label"
-                    type="text"
-                    value={form.hero_now_label}
-                    onChange={(e) => updateField("hero_now_label", e.target.value)}
-                    className={INPUT_CLASS}
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="ss-footer-greeting" className={LABEL_CLASS}>
-                    Footer Greeting
-                  </label>
-                  <input
-                    id="ss-footer-greeting"
-                    type="text"
-                    value={form.footer_greeting}
-                    onChange={(e) => updateField("footer_greeting", e.target.value)}
-                    className={INPUT_CLASS}
-                  />
-                </div>
-
-                <div className="space-y-1.5 sm:col-span-2">
-                  <label htmlFor="ss-bridge-copy" className={LABEL_CLASS}>
-                    Current Guam Bridge Copy
-                  </label>
-                  <textarea
-                    id="ss-bridge-copy"
-                    rows={3}
-                    value={form.current_guam_bridge_copy}
-                    onChange={(e) => updateField("current_guam_bridge_copy", e.target.value)}
-                    className={TEXTAREA_CLASS}
-                  />
-                </div>
-              </div>
-            </section>
-
-            <HeroMosaicEditor
-              targetMediaId={form.hero_mosaic_target_media_id}
-              targetMedia={savedRecord?.hero_mosaic_target_media ?? null}
-              tiles={form.hero_mosaic_tiles}
-              eligibleMedia={mosaicMedia}
-              mediaStatus={mosaicMediaStatus}
-              onRetryMedia={loadMosaicMedia}
-              showMediaRetry={canEdit}
-              onTargetChange={(id) => updateField("hero_mosaic_target_media_id", id)}
-              onTilesChange={(tiles) => updateField("hero_mosaic_tiles", tiles)}
-              slots={[
-                {
-                  key: "brands_door_media_id",
-                  label: "Brands Door Photo",
-                  value: form.brands_door_media_id,
-                  saved: savedRecord?.brands_door_media ?? null,
-                },
-                {
-                  key: "team_media_id",
-                  label: "Team Band Photo",
-                  value: form.team_media_id,
-                  saved: savedRecord?.team_media ?? null,
-                },
-              ]}
-              onSlotChange={(key, id) => updateField(key, id)}
-              captions={[
-                {
-                  key: "hero_mosaic_caption",
-                  label: "Caption under the hero photo",
-                  value: form.hero_mosaic_caption,
-                },
-                {
-                  key: "team_media_caption",
-                  label: "Caption under the team photo",
-                  value: form.team_media_caption,
-                },
-              ]}
-              onCaptionChange={(key, value) => updateField(key, value)}
-            />
-          </>
-        ) : (
+        <>
           <section className="rounded-xl border p-6 space-y-5" style={SECTION_STYLE}>
             <div className="space-y-1">
               <h2 className="text-lg font-bold tracking-tight text-neutral-950">
-                Compliance &amp; Legal Copy
+                Ambros Flagship Hero &amp; Footer Copy
               </h2>
               <p className="text-sm text-neutral-600">
-                The Ambros site has no age gate. The copy version applies to the Current Guam age
-                gate only: incrementing it asks Current Guam visitors to confirm again under updated
-                wording.
+                Updates hydrate live on the Ambros Inc. public corporate site. Every change is
+                recorded in the append-only audit log.
               </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label htmlFor="ss-age-gate-version" className={LABEL_CLASS}>
-                  Current Guam Age Gate Copy Version
+              <div className="space-y-1.5 sm:col-span-2">
+                <label htmlFor="ss-hero-eyebrow" className={LABEL_CLASS}>
+                  Hero Eyebrow
                 </label>
                 <input
-                  id="ss-age-gate-version"
-                  type="number"
-                  min={1}
-                  step={1}
-                  inputMode="numeric"
-                  value={form.age_gate_copy_version}
-                  onChange={(e) => updateField("age_gate_copy_version", e.target.value)}
-                  className={`${INPUT_CLASS} tabular-nums`}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="ss-responsible-notice" className={LABEL_CLASS}>
-                  Responsible Drinking Notice
-                </label>
-                <input
-                  id="ss-responsible-notice"
+                  id="ss-hero-eyebrow"
                   type="text"
-                  value={form.responsible_drinking_notice}
-                  onChange={(e) => updateField("responsible_drinking_notice", e.target.value)}
+                  value={form.hero_eyebrow}
+                  onChange={(e) => updateField("hero_eyebrow", e.target.value)}
                   className={INPUT_CLASS}
                 />
               </div>
 
               <div className="space-y-1.5 sm:col-span-2">
-                <label htmlFor="ss-applicant-notice" className={LABEL_CLASS}>
-                  Applicant Privacy Notice
+                <label htmlFor="ss-hero-headline" className={LABEL_CLASS}>
+                  Hero Headline
+                </label>
+                <input
+                  id="ss-hero-headline"
+                  type="text"
+                  value={form.hero_headline}
+                  onChange={(e) => updateField("hero_headline", e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <label htmlFor="ss-hero-subheadline" className={LABEL_CLASS}>
+                  Hero Subheadline
                 </label>
                 <textarea
-                  id="ss-applicant-notice"
+                  id="ss-hero-subheadline"
                   rows={3}
-                  value={form.applicant_privacy_notice}
-                  onChange={(e) => updateField("applicant_privacy_notice", e.target.value)}
+                  value={form.hero_subheadline}
+                  onChange={(e) => updateField("hero_subheadline", e.target.value)}
                   className={TEXTAREA_CLASS}
                 />
               </div>
 
-              <div className="space-y-1.5 sm:col-span-2">
-                <label htmlFor="ss-terms-markdown" className={LABEL_CLASS}>
-                  Terms of Use Markdown (IARD)
+              <div className="space-y-1.5">
+                <label htmlFor="ss-then-label" className={LABEL_CLASS}>
+                  Then / Now Left Label
                 </label>
-                <textarea
-                  id="ss-terms-markdown"
-                  rows={6}
-                  value={form.terms_markdown}
-                  onChange={(e) => updateField("terms_markdown", e.target.value)}
-                  className={`${TEXTAREA_CLASS} font-mono text-xs`}
+                <input
+                  id="ss-then-label"
+                  type="text"
+                  value={form.hero_then_label}
+                  onChange={(e) => updateField("hero_then_label", e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="ss-now-label" className={LABEL_CLASS}>
+                  Then / Now Right Label
+                </label>
+                <input
+                  id="ss-now-label"
+                  type="text"
+                  value={form.hero_now_label}
+                  onChange={(e) => updateField("hero_now_label", e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="ss-footer-greeting" className={LABEL_CLASS}>
+                  Footer Greeting
+                </label>
+                <input
+                  id="ss-footer-greeting"
+                  type="text"
+                  value={form.footer_greeting}
+                  onChange={(e) => updateField("footer_greeting", e.target.value)}
+                  className={INPUT_CLASS}
                 />
               </div>
 
               <div className="space-y-1.5 sm:col-span-2">
-                <label htmlFor="ss-privacy-markdown" className={LABEL_CLASS}>
-                  Privacy Policy Markdown
+                <label htmlFor="ss-bridge-copy" className={LABEL_CLASS}>
+                  Current Guam Bridge Copy
                 </label>
                 <textarea
-                  id="ss-privacy-markdown"
-                  rows={6}
-                  value={form.privacy_markdown}
-                  onChange={(e) => updateField("privacy_markdown", e.target.value)}
-                  className={`${TEXTAREA_CLASS} font-mono text-xs`}
+                  id="ss-bridge-copy"
+                  rows={3}
+                  value={form.current_guam_bridge_copy}
+                  onChange={(e) => updateField("current_guam_bridge_copy", e.target.value)}
+                  className={TEXTAREA_CLASS}
                 />
               </div>
             </div>
           </section>
-        )}
+
+          <HeroMosaicEditor
+            targetMediaId={form.hero_mosaic_target_media_id}
+            targetMedia={savedRecord?.hero_mosaic_target_media ?? null}
+            tiles={form.hero_mosaic_tiles}
+            eligibleMedia={mosaicMedia}
+            mediaStatus={mosaicMediaStatus}
+            onRetryMedia={loadMosaicMedia}
+            showMediaRetry={canEdit}
+            onTargetChange={(id) => updateField("hero_mosaic_target_media_id", id)}
+            onTilesChange={(tiles) => updateField("hero_mosaic_tiles", tiles)}
+            slots={[
+              {
+                key: "brands_door_media_id",
+                label: "Brands Door Photo",
+                value: form.brands_door_media_id,
+                saved: savedRecord?.brands_door_media ?? null,
+              },
+              {
+                key: "team_media_id",
+                label: "Team Band Photo",
+                value: form.team_media_id,
+                saved: savedRecord?.team_media ?? null,
+              },
+            ]}
+            onSlotChange={(key, id) => updateField(key, id)}
+            captions={[
+              {
+                key: "hero_mosaic_caption",
+                label: "Caption under the hero photo",
+                value: form.hero_mosaic_caption,
+              },
+              {
+                key: "team_media_caption",
+                label: "Caption under the team photo",
+                value: form.team_media_caption,
+              },
+            ]}
+            onCaptionChange={(key, value) => updateField(key, value)}
+          />
+        </>
       </fieldset>
 
       {canEdit && (
