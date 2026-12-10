@@ -8,6 +8,7 @@ import type {
   MediaQuestionKey,
   MediaSlotConflict,
   MediaUploadPollResponse,
+  MediaUsageScope,
   MediaUsage,
 } from "../types/admin";
 
@@ -133,25 +134,58 @@ function placeFor(slot: MediaSlotKey, brandCategoryId?: number | null): string {
     : PICKER_PLACE[slot];
 }
 
-/** Which upload question each of the harness's reasons belongs to (the API's answer_conflicts). */
-function questionFor(reason: string): MediaQuestionKey | null {
+/** What a harness reason is about (the API's GUARD_REASON_FIELDS). */
+function reasonKind(reason: string): string {
   if (reason.includes("under 21")) return "minors";
-  if (reason.includes("Current Guam")) return "site";
-  if (reason.includes("alcohol")) return "alcohol";
+  if (reason.includes("marked for")) return "scope";
+  if (reason.includes("shows alcohol")) return "depicts";
   if (reason.includes("rights") || reason.includes("supplier")) return "owner";
-  return null;
+  return "other";
+}
+
+/** The upload question that decides a reason, as the API's answer_conflicts files it. */
+function questionFor(
+  reason: string,
+  scope: MediaUsageScope,
+  scopeKnown: boolean,
+): MediaQuestionKey | null {
+  switch (reasonKind(reason)) {
+    case "minors":
+      return "minors";
+    case "scope":
+      return scope === "gated_alcohol" ? "alcohol" : "site";
+    case "depicts":
+      // On Ambros, "shows alcohol" makes an alcohol brand photo: an open scope that shows
+      // "alcohol or tobacco" was answered No to alcohol and Yes to tobacco.
+      return scopeKnown && (scope === "open_corporate" || scope === "archival_corporate")
+        ? "tobacco"
+        : "alcohol";
+    case "owner":
+      return "owner";
+    default:
+      return null;
+  }
 }
 
 const CONFLICT_MESSAGES: Record<MediaQuestionKey, string> = {
   minors: "can't show anyone who might be under 21.",
   site: "must be for the Ambros website, not Current Guam.",
   alcohol: "can't show alcohol or tobacco.",
+  tobacco: "can't show tobacco or vaping.",
   owner: "need their rights cleared first. Only the Owner or a marketing lead can do that.",
 };
 
+const SCOPES: MediaUsageScope[] = [
+  "open_corporate",
+  "gated_alcohol",
+  "archival_corporate",
+  "current_guam",
+];
+
 /**
  * The upload check (slice M-Q0): the answers given so far, as a photo, against the spot's rule.
- * Unanswered questions count as no problem, as on the API.
+ * As on the API, a problem counts only if every answer still to come would have it: missing
+ * flags count as "no", and a missing usage_scope is tried with every scope.
  */
 function slotConflicts(
   slot: MediaSlotKey,
@@ -160,21 +194,28 @@ function slotConflicts(
   label: string,
 ): MediaSlotConflict[] {
   const license = answers.license_status ?? "licensed";
-  const p = photo(0, "check", {
-    usage_scope: answers.usage_scope ?? "open_corporate",
-    depicts_alcohol_or_tobacco: answers.depicts_alcohol_or_tobacco ?? false,
-    needs_supplier_clearance: answers.needs_supplier_clearance ?? false,
-    shows_minors: answers.shows_minors ?? false,
-    license_status: license,
-    cleared_for_live:
-      (license === "licensed" || license === "ambros_official") &&
-      !(answers.needs_supplier_clearance ?? false),
-  });
+  const scopeKnown = answers.usage_scope !== undefined;
   const place = placeFor(slot, brandCategoryId);
-  const verdict = eligibility(p).find((e) => e.key === place)!;
+  const checks = (scopeKnown ? [answers.usage_scope!] : SCOPES).map((scope) => {
+    const p = photo(0, "check", {
+      usage_scope: scope,
+      depicts_alcohol_or_tobacco: answers.depicts_alcohol_or_tobacco ?? false,
+      needs_supplier_clearance: answers.needs_supplier_clearance ?? false,
+      shows_minors: answers.shows_minors ?? false,
+      license_status: license,
+      cleared_for_live:
+        (license === "licensed" || license === "ambros_official") &&
+        !(answers.needs_supplier_clearance ?? false),
+    });
+    return { scope, reasons: eligibility(p).find((e) => e.key === place)!.reasons };
+  });
+  const always = checks
+    .map((c) => new Set(c.reasons.map(reasonKind)))
+    .reduce((a, b) => new Set([...a].filter((kind) => b.has(kind))));
+  const first = checks[0]!;
   const byQuestion = new Map<MediaQuestionKey | null, string[]>();
-  for (const reason of verdict.reasons) {
-    const question = questionFor(reason);
+  for (const reason of first.reasons.filter((r) => always.has(reasonKind(r)))) {
+    const question = questionFor(reason, first.scope, scopeKnown);
     byQuestion.set(question, [...(byQuestion.get(question) ?? []), reason]);
   }
   return [...byQuestion.entries()].map(([question, reasons]) => ({

@@ -132,6 +132,37 @@ describe("photo answers", () => {
     expect(nameHint("Synthetic Canopy")).toBe("Synthetic Canopy");
     expect(nameHint("   ", "Portrait of {name}")).toBe("");
     expect(nameHint(null)).toBe("");
+    // "$&" and "$1" in a name stay as typed.
+    expect(nameHint("Cash $& Carry $1", "{name} logo")).toBe("Cash $& Carry $1 logo");
+  });
+
+  it("puts an alcohol-or-tobacco warning under tobacco when that's the Yes", () => {
+    const conflicts = [
+      { question: "alcohol" as const, message: "Can't show alcohol or tobacco.", reasons: [] },
+    ];
+    expect(conflictWarnings(conflicts, { alcohol: "no", tobacco: "yes" })).toEqual({
+      tobacco: "Can't show alcohol or tobacco.",
+    });
+    expect(conflictWarnings(conflicts, { alcohol: "yes", tobacco: "yes" })).toEqual({
+      alcohol: "Can't show alcohol or tobacco.",
+    });
+  });
+
+  it("leaves where the photo may go out until the website and alcohol answers decide it", () => {
+    expect(
+      checkAttributesFromAnswers({ ...EMPTY_ANSWERS, site: "ambros" }, false).usage_scope,
+    ).toBeUndefined();
+    expect(
+      checkAttributesFromAnswers({ ...EMPTY_ANSWERS, alcohol: "yes" }, false).usage_scope,
+    ).toBeUndefined();
+    expect(
+      checkAttributesFromAnswers({ ...EMPTY_ANSWERS, site: "ambros", alcohol: "yes" }, false)
+        .usage_scope,
+    ).toBe("gated_alcohol");
+    expect(
+      checkAttributesFromAnswers({ ...EMPTY_ANSWERS, site: "ambros", alcohol: "no" }, false)
+        .usage_scope,
+    ).toBe("open_corporate");
   });
 
   it("only clears a photo for someone who holds the rights permission", () => {

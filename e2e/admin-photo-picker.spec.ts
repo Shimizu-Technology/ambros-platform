@@ -201,8 +201,8 @@ for (const width of WIDTHS) {
         keepInPhotos: true,
       });
       const note = dialog.getByTestId("photo-picker-upload-note");
-      await expect(note).toContainText("Your photo is ready, but it can't be used here.");
-      await expect(note).toContainText("rights aren't cleared");
+      // Kept in Photos only, as chosen: never put in this spot.
+      await expect(note).toContainText("Your photo is saved in Photos only.");
       await expect(hero.getByTestId("island-hero-current")).toHaveText("No photo");
       expect(await sideways(page)).toBe(0);
     });
@@ -275,6 +275,31 @@ for (const width of WIDTHS) {
         keepInPhotos: false,
       });
       expect(await sideways(page)).toBe(0);
+    });
+
+    test("a 21+ event doesn't warn about alcohol before the website is answered", async ({
+      page,
+    }) => {
+      await open(page, width, "events");
+      await page.getByRole("tab", { name: /^Curated Events/ }).click();
+      await page.getByRole("button", { name: "New Event" }).click();
+      await page.getByRole("checkbox", { name: /Adults 21 and over only/ }).check();
+      const dialog = await openPicker(page.getByTestId("event-photo"));
+      await dialog.getByTestId("photo-picker-upload").click();
+      const upload = page.getByTestId("media-upload-dialog");
+      await upload
+        .getByTestId("photo-file-input")
+        .setInputFiles({ name: "tasting.png", mimeType: "image/png", buffer: PNG });
+      await answer(upload, "Does this photo show alcohol?", "Yes");
+      await expect
+        .poll(async () =>
+          (await mediaRequests(page)).some(
+            (r) => r.kind === "check" && r.body.answers.depicts_alcohol_or_tobacco === true,
+          ),
+        )
+        .toBe(true);
+      await expect(upload.getByTestId("answer-warning-alcohol")).toHaveCount(0);
+      await expect(upload.getByTestId("upload-slot-conflict")).toHaveCount(0);
     });
 
     test("an event's photo follows its 21+ setting", async ({ page }) => {

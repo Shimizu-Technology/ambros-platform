@@ -120,15 +120,19 @@ function showsMinors(answers: PhotoAnswers): boolean | null {
 }
 
 /**
- * The answers given so far, as the fields the spot check reads (slice M-Q0). A question not
- * answered yet is left out, so it can't cause a warning before staff get to it.
+ * The answers given so far, as the fields the spot check reads (slice M-Q0). A field not decided
+ * yet is left out, and the API reports a problem only if every answer still to come would have
+ * it. Where the photo may be used is decided by the website, and on Ambros by the alcohol answer
+ * too (the "old photo" answer never changes which spots fit).
  */
 export function checkAttributesFromAnswers(
   answers: PhotoAnswers,
   canClearRights: boolean,
 ): MediaAnswersInput {
   const out: MediaAnswersInput = {};
-  if (answers.site) out.usage_scope = usageScopeFor(answers);
+  if (answers.site === "current" || (answers.site === "ambros" && answers.alcohol)) {
+    out.usage_scope = usageScopeFor(answers);
+  }
   if (answers.alcohol || answers.tobacco) {
     out.depicts_alcohol_or_tobacco = answers.alcohol === "yes" || answers.tobacco === "yes";
   }
@@ -144,16 +148,32 @@ export function checkAttributesFromAnswers(
 /** Where each spot warning shows: under its question, or above the questions ("photo"). */
 export type ConflictWarnings = Partial<Record<MediaQuestionKey | "photo", string>>;
 
-export function conflictWarnings(conflicts: MediaSlotConflict[]): ConflictWarnings {
+/**
+ * The warnings by question. The API can't always tell alcohol from tobacco (a Current Guam photo
+ * "shows alcohol or tobacco" either way), so when staff said No to alcohol and Yes to tobacco, an
+ * alcohol warning goes under the tobacco question, where the answer that causes it is.
+ */
+export function conflictWarnings(
+  conflicts: MediaSlotConflict[],
+  answers?: Pick<PhotoAnswers, "alcohol" | "tobacco">,
+): ConflictWarnings {
+  const tobaccoOnly = answers?.alcohol !== "yes" && answers?.tobacco === "yes";
   const out: ConflictWarnings = {};
   for (const conflict of conflicts) {
-    const key = conflict.question ?? "photo";
+    let key: MediaQuestionKey | "photo" = conflict.question ?? "photo";
+    if (key === "alcohol" && tobaccoOnly) key = "tobacco";
     out[key] = out[key] ? `${out[key]} ${conflict.message}` : conflict.message;
   }
   return out;
 }
 
-const CONFLICT_QUESTIONS: ReadonlySet<string> = new Set(["minors", "alcohol", "site", "owner"]);
+const CONFLICT_QUESTIONS: ReadonlySet<string> = new Set([
+  "minors",
+  "alcohol",
+  "tobacco",
+  "site",
+  "owner",
+]);
 
 /** A `slot_conflict` refusal's details ({ minors: [sentence] }) back as conflicts. */
 export function conflictsFromDetails(
@@ -171,7 +191,8 @@ export function conflictsFromDetails(
 /** A record's name as the description to start from ("Synthetic Lager logo"), or "" without one. */
 export function nameHint(name: string | null | undefined, template = "{name}"): string {
   const trimmed = (name ?? "").trim();
-  return trimmed ? template.replace("{name}", trimmed) : "";
+  // A function, so "$&" or "$1" in a name is kept as typed.
+  return trimmed ? template.replace("{name}", () => trimmed) : "";
 }
 
 /**

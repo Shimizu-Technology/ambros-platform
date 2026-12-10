@@ -83,12 +83,8 @@ module Api
           slot_key = params[:slot].to_s
           return render_plain_error(:unprocessable_content, "unknown_slot", "That photo spot doesn't exist.") unless MediaSlots.key?(slot_key)
 
-          brand = nil
-          if MediaSlots.fetch(slot_key).target == :brand
-            brand = slot_brand(params[:brand_id], params[:brand_category_id])
-            return render_plain_error(:unprocessable_content, "brand_required", "Choose the brand first.") if brand.nil?
-          end
-
+          # A brand not chosen yet is checked against the rules every brand shares (answer_conflicts).
+          brand = MediaSlots.fetch(slot_key).target == :brand ? slot_brand(params[:brand_id], params[:brand_category_id]) : nil
           render json: { slot: slot_key, conflicts: MediaSlots.answer_conflicts(slot_key, classification_params.to_h, brand: brand) }
         end
 
@@ -142,16 +138,16 @@ module Api
         end
 
         # The slot this upload was presigned for, checked against the answers it's finalized with,
-        # so a photo meant for a spot it can't fill is never created or processed by accident. A
-        # brand slot whose brand isn't known (a brand not saved yet, with no kind sent) is left to
-        # the brand's own save, which checks the photo again.
+        # so a photo meant for a spot it can't fill is never created or processed by accident. The
+        # brand fixed when the upload started wins; the kind sent now (`brand_category_id`) is
+        # used only for a brand that isn't saved yet. With neither, the rules every brand shares
+        # still apply (answer_conflicts).
         def slot_conflicts(answers)
           return [] if @upload.slot.blank?
 
           brand = nil
           if MediaSlots.fetch(@upload.slot).target == :brand
-            brand = slot_brand(@upload.brand_id, params[:brand_category_id])
-            return [] if brand.nil?
+            brand = @upload.brand_id ? slot_brand(@upload.brand_id, nil) : slot_brand(nil, params[:brand_category_id])
           end
           attributes = MediaAsset.new(answers).attributes.slice(*MediaSlots::CHECKED_ATTRIBUTES)
           MediaSlots.answer_conflicts(@upload.slot, attributes, brand: brand)

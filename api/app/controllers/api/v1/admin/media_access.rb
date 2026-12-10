@@ -24,8 +24,10 @@ module Api
         # change its kind, an unsaved one of the chosen category (the rule only reads the category
         # and the tobacco flag). The picker, the upload check and finalize all read it this way.
         def slot_brand(brand_id, brand_category_id)
-          brand = Brand.includes(:brand_category).find_by(id: brand_id) if brand_id.present?
-          return brand if brand_category_id.blank?
+          brand_id = StaffAbility.strict_id(brand_id)
+          brand_category_id = StaffAbility.strict_id(brand_category_id)
+          brand = Brand.includes(:brand_category).find_by(id: brand_id) if brand_id
+          return brand if brand_category_id.nil?
 
           category = BrandCategory.find_by(id: brand_category_id)
           return brand if category.nil?

@@ -14,9 +14,10 @@ import { Field, SegmentedControl, TextArea, TextInput, type SegmentOption } from
  * Why the answer above means the photo can't go where it's meant to (slice M-Q0), shown the
  * moment the answer is given, before anything uploads.
  */
-function SpotWarning({ text, name }: { text: string; name: string }) {
+function SpotWarning({ text, name, id }: { text: string; name: string; id?: string }) {
   return (
     <p
+      id={id}
       role="status"
       data-testid={`answer-warning-${name}`}
       className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[15px] text-amber-950"
@@ -52,12 +53,24 @@ function Question<T extends string>({
   name,
 }: QuestionProps<T>) {
   const id = useId();
+  // The help, the spot warning and the error are read out with the question's answers.
+  const describedBy = [
+    help ? `${id}-help` : null,
+    warning ? `${id}-warning` : null,
+    error ? `${id}-error` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <div className="space-y-1.5" data-question={name}>
       <p id={`${id}-q`} className="text-sm font-semibold text-neutral-800">
         {question}
       </p>
-      {help && <p className="text-sm text-neutral-600">{help}</p>}
+      {help && (
+        <p id={`${id}-help`} className="text-sm text-neutral-600">
+          {help}
+        </p>
+      )}
       <SegmentedControl
         label={question}
         name={name}
@@ -65,10 +78,12 @@ function Question<T extends string>({
         value={value}
         onChange={onChange}
         disabled={disabled}
+        describedBy={describedBy}
+        invalid={Boolean(error)}
       />
-      {warning && <SpotWarning text={warning} name={name} />}
+      {warning && <SpotWarning text={warning} name={name} id={`${id}-warning`} />}
       {error && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p id={`${id}-error`} role="alert" className="text-sm font-medium text-red-700">
           {error}
         </p>
       )}
@@ -122,7 +137,13 @@ export function MediaAnswersFields({
   const ownerLocked = (value: OwnerAnswer) =>
     !canClearRights && CLEARING_OWNER_ANSWERS.has(value) && savedOwner !== value;
   // A warning about a question that isn't on screen shows above the questions instead.
-  const general = [warnings.photo, hideSite ? warnings.site : undefined].filter(Boolean).join(" ");
+  const general = [
+    warnings.photo,
+    hideSite ? warnings.site : undefined,
+    answers.people === "yes" ? undefined : warnings.minors,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div className="space-y-5">
@@ -174,6 +195,7 @@ export function MediaAnswersFields({
         value={answers.tobacco}
         onChange={(value) => set("tobacco", value)}
         error={errors.tobacco}
+        warning={warnings.tobacco}
         disabled={disabled}
       />
 

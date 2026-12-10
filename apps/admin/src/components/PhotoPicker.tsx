@@ -116,7 +116,12 @@ export function PhotoPickerDialog({
   const [search, setSearch] = useState("");
   const [showIneligible, setShowIneligible] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadNote, setUploadNote] = useState<{ alt: string; reasons: string[] } | null>(null);
+  // A new photo that isn't used here: it didn't fit, or staff chose "Save to Photos only".
+  const [uploadNote, setUploadNote] = useState<{
+    alt: string;
+    reasons: string[];
+    keptInPhotos?: boolean;
+  } | null>(null);
   const [checkingUpload, setCheckingUpload] = useState(false);
   // A new photo that's ready but whose check against this spot didn't get an answer.
   const [uncheckedUpload, setUncheckedUpload] = useState<{ id: number; alt: string } | null>(null);
@@ -232,11 +237,17 @@ export function PhotoPickerDialog({
     setUploadNote({ alt, reasons: option?.reasons ?? [] });
   }
 
-  function uploaded(photo: LibraryPhoto | null) {
+  function uploaded(photo: LibraryPhoto | null, info?: { keptInPhotos: boolean }) {
     // Refused, slow or stopped: the upload dialog says so and stays open.
     if (!photo || photo.status !== "ready") return;
     // The picker closed, or another photo was chosen, since this upload started.
     if (uploadSessionRef.current !== sessionRef.current) return;
+    // Staff chose "Save to Photos only": never put it here, even if it would fit now.
+    if (info?.keptInPhotos) {
+      setUploadOpen(false);
+      setUploadNote({ alt: photo.alt_text, reasons: [], keptInPhotos: true });
+      return;
+    }
     void checkUpload(photo.id, photo.alt_text);
   }
 
@@ -347,7 +358,16 @@ export function PhotoPickerDialog({
             Your photo is ready, but we couldn't check whether it fits here. Check again.
           </InlineStatus>
         )}
-        {uploadNote && (
+        {uploadNote?.keptInPhotos && (
+          <InlineStatus tone="info" data-testid="photo-picker-upload-note">
+            <p className="font-semibold">Your photo is saved in Photos only.</p>
+            <p>
+              “{uploadNote.alt}” isn't used here, as you chose. Choose another photo, or upload a
+              different one.
+            </p>
+          </InlineStatus>
+        )}
+        {uploadNote && !uploadNote.keptInPhotos && (
           <InlineStatus tone="warning" data-testid="photo-picker-upload-note">
             <p className="font-semibold">Your photo is ready, but it can't be used here.</p>
             <p>

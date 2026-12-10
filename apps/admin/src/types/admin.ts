@@ -696,7 +696,7 @@ export interface MediaUploadStartInput {
 }
 
 /** The upload question a slot conflict is filed under (slice M-Q0); null when no answer fixes it. */
-export type MediaQuestionKey = "minors" | "alcohol" | "site" | "owner";
+export type MediaQuestionKey = "minors" | "alcohol" | "tobacco" | "site" | "owner";
 
 /** One reason the answers don't fit the spot, from POST /admin/media_uploads/check. */
 export interface MediaSlotConflict {

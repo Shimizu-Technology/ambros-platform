@@ -340,7 +340,10 @@ export interface AdminApiClient {
     options?: MediaUploadFinalizeOptions,
   ) => Promise<MediaUploadPollResponse>;
   /** Would these answers fit this spot? Asked while staff answer, before anything uploads. */
-  checkMediaUpload: (input: MediaUploadCheckInput) => Promise<MediaUploadCheckResponse>;
+  checkMediaUpload: (
+    input: MediaUploadCheckInput,
+    signal?: AbortSignal,
+  ) => Promise<MediaUploadCheckResponse>;
   getMediaUpload: (uploadId: string) => Promise<MediaUploadPollResponse>;
   createHistoryMilestone: (
     payload: AdminHistoryMilestoneInput,
@@ -897,9 +900,10 @@ export function createAdminApiClient(
           }),
         },
       ),
-    checkMediaUpload: (input) =>
+    checkMediaUpload: (input, signal) =>
       request<MediaUploadCheckResponse>("/api/v1/admin/media_uploads/check", {
         method: "POST",
+        signal,
         body: JSON.stringify({
           slot: input.slot,
           branch_id: input.branchId ?? undefined,

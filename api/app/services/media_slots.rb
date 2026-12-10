@@ -223,24 +223,53 @@ class MediaSlots
     # Slice M-Q0, "know before you upload": would a photo with these answers be refused by this
     # slot? A pure function of the answers (no photo, no database), built on refusal_reasons so the
     # upload form and the attach rules can never disagree. One entry per question that causes a
-    # problem: the question's key in the upload form ("minors", "alcohol", "site", "owner", or nil
-    # when no answer can fix it), a plain sentence for staff, and the underlying reasons.
+    # problem: the question's key in the upload form ("minors", "alcohol", "tobacco", "site",
+    # "owner", or nil when no answer can fix it), a plain sentence for staff, and the reasons.
+    #
+    # Staff answer one question at a time, so some answers may be missing. A problem is reported
+    # only when it holds for every possible answer to the questions still open: a missing flag or
+    # rights answer counts as the one that refuses least (no, cleared), and a missing usage_scope
+    # (the website question, or alcohol on Ambros, not answered yet) is tried with every scope,
+    # keeping only the problems every scope has. A brand slot whose brand isn't known yet is
+    # checked against a beer, wine or liquor brand, the kind that accepts the most photos.
     def answer_conflicts(key, attributes, brand: nil, mode: PlatformMode.current)
       slot = fetch(key)
+      brand ||= any_brand if slot.rule == :brand_page
       answers = attributes.to_h.stringify_keys.slice(*CHECKED_ATTRIBUTES).reject { |_, value| value.nil? || value == "" }
-      asset = MediaAsset.new(UNANSWERED.merge(answers).merge("status" => "ready"))
-      reasons = refusal_reasons(asset, key, brand: brand, mode: mode)
-      reasons.group_by { |reason| conflict_question(reason, asset) }.map do |question, grouped|
+      scope_known = answers.key?("usage_scope")
+      scopes = scope_known ? [ answers["usage_scope"] ] : MediaAsset::USAGE_SCOPES
+      checks = scopes.map do |scope|
+        asset = MediaAsset.new(UNANSWERED.merge(answers).merge("usage_scope" => scope, "status" => "ready"))
+        [ asset, refusal_reasons(asset, key, brand: brand, mode: mode) ]
+      end
+      always = checks.map { |_, reasons| reasons.map { |r| reason_field(r) }.to_set }.reduce(:&)
+      asset, reasons = checks.first
+      reasons.select { |r| always.include?(reason_field(r)) }
+             .group_by { |r| conflict_question(r, asset, scope_known: scope_known) }
+             .map do |question, grouped|
         { question: question, message: conflict_message(slot, question, grouped, brand), reasons: grouped.map { |r| sentence(r) } }
       end
     end
 
     private
 
-    def conflict_question(reason, asset)
-      case MediaAsset::GUARD_REASON_FIELDS.find { |fragment, _| reason.include?(fragment) }&.last
+    def any_brand
+      Brand.new(brand_category: BrandCategory.new(slug: "beer", name: "Beer"), is_tobacco_corporate_only: false)
+    end
+
+    # The field a reason is about (the guard's fragment map); :other for reasons no answer changes.
+    def reason_field(reason)
+      MediaAsset::GUARD_REASON_FIELDS.find { |fragment, _| reason.include?(fragment) }&.last || :other
+    end
+
+    # The upload question that decides a reason. On the Ambros site, "shows alcohol" always makes
+    # the photo an alcohol brand photo (gated_alcohol), so a photo in an open scope that shows
+    # "alcohol or tobacco" was answered "No" to alcohol and "Yes" to tobacco.
+    def conflict_question(reason, asset, scope_known:)
+      case reason_field(reason)
       when :usage_scope then asset.usage_scope == "gated_alcohol" ? "alcohol" : "site"
-      when :depicts_alcohol_or_tobacco then "alcohol"
+      when :depicts_alcohol_or_tobacco
+        scope_known && OPEN_SCOPES.include?(asset.usage_scope) ? "tobacco" : "alcohol"
       when :shows_minors then "minors"
       when :needs_supplier_clearance, :license_status then "owner"
       end
@@ -252,21 +281,19 @@ class MediaSlots
       when "minors" then "Photos for #{where} can't show anyone who might be under 21."
       when "site" then "Photos for #{where} must be for the Ambros website, not Current Guam."
       when "alcohol" then alcohol_conflict_message(slot, where, brand)
+      when "tobacco" then "Photos for #{where} can't show tobacco or vaping."
       when "owner" then owner_conflict_message(where, reasons)
       else "#{reasons.map { |r| sentence(r) }.join(' ')} No answer changes that."
       end
     end
 
     def alcohol_conflict_message(slot, where, brand)
-      case slot.rule
-      when :adult_promo then "Photos for #{where} can't show tobacco or vaping."
-      when :brand_page
-        if brand&.alcohol_brand?
-          "Photos for #{where} can show alcohol only when they're for the Ambros website."
-        else
-          "Photos for #{where} can't show alcohol or tobacco, because it isn't a beer, wine or liquor brand."
-        end
-      else "Photos for #{where} can't show alcohol or tobacco."
+      return "Photos for #{where} can't show alcohol or tobacco." unless slot.rule == :brand_page
+
+      if brand&.alcohol_brand?
+        "Photos for #{where} can show alcohol only when they're for the Ambros website."
+      else
+        "Photos for #{where} can't show alcohol or tobacco, because it isn't a beer, wine or liquor brand."
       end
     end
 

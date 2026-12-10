@@ -106,6 +106,17 @@ RSpec.describe "Admin media upload check", type: :request do
     expect(conflicts.first["message"]).to include("because it isn't a beer, wine or liquor brand")
   end
 
+  it "files a problem under the question that decides it: tobacco, not alcohol" do
+    # Ambros site, alcohol No, tobacco Yes: an open scope that "shows alcohol or tobacco".
+    check(site_editor, slot: "brand", brand_id: lager.id, answers: { usage_scope: "open_corporate", depicts_alcohol_or_tobacco: true })
+    expect(conflicts.map { |c| [ c["question"], c["message"] ] })
+      .to eq([ [ "tobacco", "Photos for this brand's page can't show tobacco or vaping." ] ])
+    check(marketing, slot: "reward_item", answers: { usage_scope: "archival_corporate", depicts_alcohol_or_tobacco: true })
+    expect(questions).to eq([ "tobacco" ])
+    check(owner, slot: "homepage", answers: { usage_scope: "open_corporate", depicts_alcohol_or_tobacco: true })
+    expect(questions).to eq([ "tobacco" ])
+  end
+
   it "treats an unanswered question as no problem yet" do
     check(marketing, slot: "reward_item", answers: {})
     expect(conflicts).to eq([])
@@ -113,13 +124,89 @@ RSpec.describe "Admin media upload check", type: :request do
     expect(conflicts).to eq([])
   end
 
-  it "follows the kind a new brand is being given" do
+  # "Shows alcohol" answered before the website: a problem is reported only when every website
+  # answer still to come would have it.
+  describe "with the website (usage_scope) not answered yet" do
+    it "reports nothing for spots that take alcohol on some site" do
+      %w[event_21 reward_item promotion_hero].each do |slot|
+        check(owner, slot: slot, answers: { depicts_alcohol_or_tobacco: true })
+        expect(conflicts).to eq([]), slot
+      end
+      check(site_editor, slot: "brand", brand_id: lager.id, answers: { depicts_alcohol_or_tobacco: true })
+      expect(conflicts).to eq([])
+      check(site_editor, slot: "brand", brand_category_id: lager.brand_category.id, answers: { depicts_alcohol_or_tobacco: true })
+      expect(conflicts).to eq([])
+    end
+
+    it "still reports what every website answer would have" do
+      check(owner, slot: "homepage", answers: { depicts_alcohol_or_tobacco: true })
+      expect(conflicts.map { |c| [ c["question"], c["message"] ] })
+        .to eq([ [ "alcohol", "Photos for the homepage can't show alcohol or tobacco." ] ])
+      check(site_editor, slot: "brand", brand_id: juice.id, answers: { depicts_alcohol_or_tobacco: true })
+      expect(questions).to eq([ "alcohol" ])
+      check(owner, slot: "event_21", answers: { depicts_alcohol_or_tobacco: true, shows_minors: true })
+      expect(questions).to eq([ "minors" ])
+    end
+  end
+
+  it "follows the kind a new brand is being given, and the rules every brand shares before that" do
     beer = lager.brand_category
     check(site_editor, slot: "brand", brand_category_id: beer.id, answers: { usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true })
     expect(conflicts).to eq([])
-    check(site_editor, slot: "brand", answers: {})
-    expect(response).to have_http_status(:unprocessable_content)
-    expect(response.parsed_body["code"]).to eq("brand_required")
+    check(site_editor, slot: "brand", answers: { usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true })
+    expect(conflicts).to eq([])
+    check(site_editor, slot: "brand", answers: { usage_scope: "gated_alcohol", shows_minors: true })
+    expect(questions).to eq([ "minors" ])
+  end
+
+  # The production rule for rights and supplier approval, for every slot and every rights answer:
+  # the check agrees with MediaSlots.eligible? and with each model's real attach validation.
+  describe "in production" do
+    before { allow(PlatformMode).to receive(:current).and_return("production") }
+
+    def attachers
+      {
+        "homepage" => [ ->(a) { SiteSetting.current.tap { |s| s.hero_then_media = a } }, :hero_then_media ],
+        "leadership" => [ ->(a) { LeadershipProfile.new(slug: "spec-check", name: "Synthetic", title: "Title", photo_media: a) }, :photo_media ],
+        "history" => [ ->(a) { HistoryMilestone.new(era_slug: "spec-check", year_label: "1950", stop_location: "X", title: "X", body: "X", media: a) }, :media ],
+        "history_photo" => [ lambda { |a|
+          HistoryMilestone.new(era_slug: "spec-check", year_label: "1950", stop_location: "X", title: "X", body: "X", photo_media: a)
+        }, :photo_media ],
+        "community" => [ ->(a) { CommunityInitiative.new(slug: "spec-check", title: "X", body: "X", sort_order: 1, media: a) }, :media ],
+        "event" => [ ->(a) { CuratedEvent.new(slug: "spec-check", title: "X", starts_at: 2.days.from_now, summary: "X", media: a) }, :media ],
+        "event_21" => [ lambda { |a|
+          CuratedEvent.new(slug: "spec-check", title: "X", starts_at: 2.days.from_now, summary: "X", age_gate_21: true, media: a)
+        }, :media ],
+        "island_hero" => [ ->(a) { Branch.new(slug: "spec-check", name: "X", territory_code: "GU", timezone: "Pacific/Guam", hero_media: a) }, :hero_media ],
+        "island_crest" => [ ->(a) { Branch.new(slug: "spec-check", name: "X", territory_code: "GU", timezone: "Pacific/Guam", crest_media: a) }, :crest_media ],
+        "brand" => [ ->(a) { Brand.new(brand_category: lager.brand_category, slug: "spec-check-l", name: "X", logo_media_asset: a) }, :logo_media_asset ],
+        "promotion_hero" => [ ->(a) { Promotion.new(promotion_attributes(hero_media: a)) }, :hero_media_id ],
+        "reward_item" => [ lambda { |a|
+          RewardItem.new(slug: "spec-check", title: "X", short_name: "X", kind: "merch", category: "hats", points_cost: 1, stock_qty: 1, media: a)
+        }, :media_id ]
+      }
+    end
+
+    it "agrees with eligible? and the attach validations for every rights answer" do
+      expect(attachers.keys).to match_array(MediaSlots::SLOTS.keys)
+      MediaAsset::LICENSE_STATUSES.product([ true, false ]).each do |license, supplier|
+        answers = { usage_scope: "open_corporate", depicts_alcohol_or_tobacco: false, shows_minors: false,
+                    license_status: license, needs_supplier_clearance: supplier }
+        photo = MediaAsset.create!(answers.merge(object_key: "media/2026/spec-check-#{license}-#{supplier}-large.webp",
+                                                 alt_text: "Synthetic #{license}"))
+        attachers.each do |slot, (build, attribute)|
+          brand = slot == "brand" ? lager : nil
+          label = "#{slot} #{license} supplier=#{supplier}"
+          check(owner, slot: slot, answers: answers, brand_id: brand&.id)
+          expected = MediaSlots.eligible?(photo, slot, brand: brand, mode: "production")
+          expect(conflicts.empty?).to eq(expected), label
+          record = build.call(photo)
+          record.valid?
+          expect(record.errors[attribute].empty?).to eq(expected), "#{label}: #{record.errors[attribute]}"
+          expect(questions.uniq).to eq([ "owner" ]), label unless expected
+        end
+      end
+    end
   end
 
   it "asks for cleared rights in production, at the owner question" do
@@ -214,6 +301,24 @@ RSpec.describe "Admin media upload check", type: :request do
       finalize(island_manager, upload_id, usage_scope: "current_guam", slot: "reward_item")
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["details"].keys).to eq([ "site" ])
+    end
+
+    it "keeps the brand fixed when the upload started, and checks a brand not saved yet" do
+      # A kind sent at finalize can't loosen the rule of the brand the upload was started for.
+      upload_id = upload!(site_editor, slot: "brand", brand_id: juice.id)
+      post "/api/v1/admin/media_uploads/#{upload_id}/finalize",
+           params: { brand_category_id: lager.brand_category.id,
+                     media_asset: { alt_text: "Synthetic pour", license_status: "needs_rights", usage_scope: "gated_alcohol",
+                                    depicts_alcohol_or_tobacco: true, needs_supplier_clearance: false, shows_minors: false } },
+           as: :json, headers: staff_headers(site_editor)
+      expect(response.parsed_body["code"]).to eq("slot_conflict")
+
+      # No brand and no kind: the rules every brand shares still apply.
+      new_brand_id = upload!(site_editor, slot: "brand")
+      expect { finalize(site_editor, new_brand_id, usage_scope: "gated_alcohol", shows_minors: true) }.not_to change(MediaAsset, :count)
+      expect(response.parsed_body["details"].keys).to eq([ "minors" ])
+      finalize(site_editor, new_brand_id, usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true)
+      expect(response).to have_http_status(:accepted), response.body
     end
 
     it "checks a brand upload against the brand's kind" do

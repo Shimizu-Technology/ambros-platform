@@ -28,7 +28,20 @@ import { cx } from "../ui/cx";
 import { MediaAnswersFields } from "./MediaAnswersFields";
 
 type Phase =
-  "form" | "sending" | "finishing" | "processing" | "ready" | "refused" | "slow" | "stopped";
+  | "form"
+  | "checking"
+  | "sending"
+  | "finishing"
+  | "processing"
+  | "ready"
+  | "refused"
+  | "slow"
+  | "stopped";
+
+export const PHOTO_CHANGED_MESSAGE =
+  "You chose a different photo, so nothing was uploaded. Check the answers, then upload again.";
+export const CHECK_FAILED_NOTE =
+  "We couldn't check these answers against this spot just now. They're checked again when you upload.";
 
 /** A file already in storage, waiting for its answers (reused when only the answers failed). */
 interface StoredUpload {
@@ -78,7 +91,7 @@ export interface MediaUploadDialogProps {
   /** How long the spot check waits for answers to stop changing. */
   checkDelayMs?: number;
   /** Called when a photo finished (ready or refused) or may have, so the list can refresh. */
-  onFinished: (photo: LibraryPhoto | null) => void;
+  onFinished: (photo: LibraryPhoto | null, info?: { keptInPhotos: boolean }) => void;
   /** The first status check waits this long; each later one waits longer, up to `maxPollMs`. */
   pollMs?: number;
   maxPollMs?: number;
@@ -125,16 +138,29 @@ export function MediaUploadDialog({
   const [stored, setStored] = useState<StoredUpload | null>(null);
   const [result, setResult] = useState<MediaUploadPollResponse | null>(null);
   const [dragging, setDragging] = useState(false);
-  // What the spot check said about the answers (slice M-Q0), and which answers it was about.
+  // What the spot check said about the answers (slice M-Q0). checkedKeyRef names the answers the
+  // conflicts on screen are about, so the same answers are never checked again over them (a
+  // refusal from finalize stays put); the ticket drops answers to answers that have changed since.
   const [conflicts, setConflicts] = useState<MediaSlotConflict[]>([]);
+  const [checkNote, setCheckNote] = useState<string | null>(null);
   const checkTicketRef = useRef(0);
+  const checkedKeyRef = useRef("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   // The upload in flight, so Cancel, closing and unmounting can stop it.
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
+  // True from the press of the button until the upload ends: a second press does nothing.
+  const submittingRef = useRef(false);
 
   const needsSlot = !access.manage_library && !replacing && !presetSlot;
-  const busy = phase === "sending" || phase === "finishing";
+  // The file is on its way: it can't be swapped. While the answers are only being checked, a
+  // different photo can still be chosen, and that drops the upload in progress.
+  const sending = phase === "sending" || phase === "finishing";
+  const busy = phase === "checking" || sending;
+  // The photo chosen now, read after the check so a photo swapped meanwhile is never sent.
+  const fileRef = useRef<File | null>(null);
+  // "Save to Photos only" was chosen for the upload in flight (told to onFinished).
+  const keptInPhotosRef = useRef(false);
   // The latest callback, so a parent re-render never restarts the status poll.
   const onFinishedRef = useRef(onFinished);
   useEffect(() => {
@@ -152,48 +178,55 @@ export function MediaUploadDialog({
           brandId: presetSlot.brandId ?? null,
           brandCategoryId: presetSlot.brandCategoryId ?? null,
         }
-      : needsSlot && slot
+      : // Staff choosing a spot here: an island spot waits until the island is chosen.
+        needsSlot && slot && !(slot.branches && branchId === null)
         ? { slot: slot.key, branchId: slot.branches ? branchId : null }
         : null;
   const checkAnswers = checkAttributesFromAnswers(answers, access.clear_rights);
-  const checkKey = checkTarget ? JSON.stringify([checkTarget, checkAnswers]) : "";
-  const latestCheckRef = useRef<{ key: string; input: MediaUploadCheckInput | null }>({
-    key: "",
-    input: null,
+  const checkInput: MediaUploadCheckInput | null = checkTarget
+    ? { ...checkTarget, answers: checkAnswers }
+    : null;
+  const checkKey = checkInput ? JSON.stringify(checkInput) : "";
+  // The answers on screen now: an answer to older answers is never shown over them.
+  const latestKeyRef = useRef(checkKey);
+  useEffect(() => {
+    latestKeyRef.current = checkKey;
   });
-  latestCheckRef.current = {
-    key: checkKey,
-    input: checkTarget ? { ...checkTarget, answers: checkAnswers } : null,
-  };
-
-  /**
-   * Asks the server whether the answers fit the spot. Returns the conflicts, or null when there's
-   * no spot or no answer (the server checks again when the photo is sent).
-   */
-  async function runCheck(): Promise<MediaSlotConflict[] | null> {
-    const { input } = latestCheckRef.current;
-    const ticket = ++checkTicketRef.current;
-    if (!input) {
-      setConflicts([]);
-      return null;
-    }
-    try {
-      const answer = await api.checkMediaUpload(input);
-      if (ticket === checkTicketRef.current && mountedRef.current) setConflicts(answer.conflicts);
-      return answer.conflicts;
-    } catch {
-      return null;
-    }
-  }
 
   // Each change of answer is checked once typing and tapping settle, before anything uploads.
+  // Answers already checked aren't asked about again.
   useEffect(() => {
     if (!open || phase !== "form") return;
-    const timer = window.setTimeout(() => void runCheck(), checkDelayMs);
+    if (checkKey === checkedKeyRef.current) return;
+    const ticket = ++checkTicketRef.current;
+    if (!checkInput) {
+      checkedKeyRef.current = "";
+      setConflicts([]);
+      setCheckNote(null);
+      return;
+    }
+    // Still the answers this request was about, and no newer request has started since.
+    const current = () =>
+      ticket === checkTicketRef.current && latestKeyRef.current === checkKey && mountedRef.current;
+    const timer = window.setTimeout(async () => {
+      try {
+        const answer = await api.checkMediaUpload(checkInput);
+        if (!current()) return;
+        checkedKeyRef.current = checkKey;
+        setConflicts(answer.conflicts);
+        setCheckNote(null);
+      } catch {
+        if (!current()) return;
+        // No answer is not a "no": nothing stays locked, and finalize checks again.
+        checkedKeyRef.current = "";
+        setConflicts([]);
+        setCheckNote(CHECK_FAILED_NOTE);
+      }
+    }, checkDelayMs);
     return () => window.clearTimeout(timer);
-    // runCheck reads the latest answers from latestCheckRef; checkKey says when they changed.
+    // checkKey is checkInput as text: a new object with the same answers isn't a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, phase, checkKey, checkDelayMs]);
+  }, [open, phase, checkKey, checkDelayMs, api]);
 
   // Leaving the screen stops an upload and keeps it from finishing behind the person's back.
   useEffect(() => {
@@ -223,6 +256,8 @@ export function MediaUploadDialog({
     if (!open) abortRef.current?.abort();
     if (!opening) return;
     setPhase("form");
+    fileRef.current = null;
+    keptInPhotosRef.current = false;
     setFile(null);
     setFileError(null);
     setAnswers(
@@ -240,7 +275,9 @@ export function MediaUploadDialog({
     setStored(null);
     setResult(null);
     checkTicketRef.current += 1;
+    checkedKeyRef.current = "";
     setConflicts([]);
+    setCheckNote(null);
   }, [open, replacing, access.upload_slots]);
 
   // The picked photo's preview, released when it changes or the dialog closes.
@@ -284,7 +321,7 @@ export function MediaUploadDialog({
         if (status === "ready" || status === "refused" || status === "expired") {
           setResult(answer);
           setPhase(status === "ready" ? "ready" : "refused");
-          onFinishedRef.current(answer.media_asset);
+          onFinishedRef.current(answer.media_asset, { keptInPhotos: keptInPhotosRef.current });
           return;
         }
       } catch (error) {
@@ -314,13 +351,15 @@ export function MediaUploadDialog({
   }, [pollingId, api, pollMs, maxPollMs, slowAfterMs]);
 
   function choose(next: File | null | undefined) {
-    if (!next) return;
+    if (!next || sending) return;
     const checked = checkPhotoFile(next);
     if ("error" in checked) {
+      fileRef.current = null;
       setFile(null);
       setFileError(checked.error);
       return;
     }
+    fileRef.current = next;
     setFile(next);
     setContentType(checked.contentType);
     setFileError(null);
@@ -332,7 +371,6 @@ export function MediaUploadDialog({
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragging(false);
-    if (busy) return;
     choose(event.dataTransfer.files?.[0]);
   }
 
@@ -348,6 +386,7 @@ export function MediaUploadDialog({
    * answers mean it can't go in its spot; without it, a conflict stops the upload before it starts.
    */
   async function submit(keepInPhotos = false) {
+    if (submittingRef.current) return;
     setApiError(null);
     setNotice(null);
     const nextErrors = answerErrors(answers);
@@ -358,12 +397,8 @@ export function MediaUploadDialog({
     setSlotError(missingSlot);
     if (!file) setFileError("Choose a photo first.");
     if (!file || missingSlot || Object.keys(nextErrors).length > 0) return;
-    // Ask again now, so a last answer the check hasn't seen yet can't slip through.
-    if (!keepInPhotos && checkTarget) {
-      const found = await runCheck();
-      if (found && found.length > 0) return;
-    }
 
+    submittingRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
     const session = sessionRef.current;
@@ -378,8 +413,39 @@ export function MediaUploadDialog({
       setPhase("form");
       setNotice(UPLOAD_STOPPED_MESSAGE);
     };
+    // These answers (the form is locked from here on) are the ones checked and the ones sent.
+    const checking = keepInPhotos ? null : checkInput;
+    const checkingKey = checkKey;
     let current = usableStored();
     try {
+      // Ask once more before anything uploads, so an answer the last check hasn't seen yet can't
+      // slip through. No answer from the check isn't a "no": finalize checks again.
+      if (checking) {
+        setPhase("checking");
+        checkTicketRef.current += 1;
+        let found: MediaSlotConflict[] | null = null;
+        try {
+          found = (await api.checkMediaUpload(checking, controller.signal)).conflicts;
+        } catch {
+          found = null;
+        }
+        if (!stillWanted()) return stopped();
+        // A different photo was chosen while the answers were checked: nothing is sent.
+        if (fileRef.current !== file) {
+          setPhase("form");
+          setNotice(PHOTO_CHANGED_MESSAGE);
+          return;
+        }
+        if (found) {
+          checkedKeyRef.current = checkingKey;
+          setConflicts(found);
+          setCheckNote(null);
+          if (found.length > 0) {
+            setPhase("form");
+            return;
+          }
+        }
+      }
       if (!current) {
         setStored(null);
         setPhase("sending");
@@ -415,6 +481,7 @@ export function MediaUploadDialog({
       const attributes = replacing
         ? changedAttributes(replacing, answers, access.clear_rights)
         : attributesFromAnswers(answers, access.clear_rights);
+      keptInPhotosRef.current = keepInPhotos;
       await api.finalizeMediaUpload(current.id, attributes, {
         keepInPhotos,
         brandCategoryId: presetSlot?.brandCategoryId ?? null,
@@ -439,9 +506,12 @@ export function MediaUploadDialog({
       if (error instanceof AdminApiError && STALE_UPLOAD_CODES.has(error.code)) current = null;
       setStored(current);
       // The server's own spot check caught it: show it under the questions, like the form's check.
+      // The background check sees these answers as checked, so it never clears the refusal.
       if (error instanceof AdminApiError && error.code === "slot_conflict") {
         checkTicketRef.current += 1;
+        checkedKeyRef.current = checkingKey;
         setConflicts(conflictsFromDetails(error.details));
+        setCheckNote(null);
         setPhase("form");
         return;
       }
@@ -449,11 +519,13 @@ export function MediaUploadDialog({
       setPhase("form");
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
+      submittingRef.current = false;
     }
   }
 
   function tryAnother() {
     setPhase("form");
+    fileRef.current = null;
     setFile(null);
     setStored(null);
     setResult(null);
@@ -463,7 +535,7 @@ export function MediaUploadDialog({
 
   /** Cancel: stops an upload in flight and goes back to the form; otherwise closes. */
   function cancel() {
-    if (phase === "sending") {
+    if (phase === "sending" || phase === "checking") {
       abortRef.current?.abort();
       return;
     }
@@ -494,7 +566,13 @@ export function MediaUploadDialog({
         variant="secondary"
         onClick={() => void submit(true)}
         loading={busy}
-        loadingLabel={phase === "sending" ? `Uploading… ${percent}%` : "Sending answers…"}
+        loadingLabel={
+          phase === "sending"
+            ? `Uploading… ${percent}%`
+            : phase === "checking"
+              ? "Checking…"
+              : "Sending answers…"
+        }
         data-testid="upload-keep-in-photos"
         fullWidthOnMobile
       >
@@ -503,7 +581,7 @@ export function MediaUploadDialog({
       <Button
         variant="primary"
         onClick={() => inputRef.current?.click()}
-        disabled={busy}
+        disabled={sending}
         data-testid="upload-choose-different"
         fullWidthOnMobile
       >
@@ -535,7 +613,13 @@ export function MediaUploadDialog({
         type="submit"
         variant="primary"
         loading={busy}
-        loadingLabel={phase === "sending" ? `Uploading… ${percent}%` : "Sending answers…"}
+        loadingLabel={
+          phase === "sending"
+            ? `Uploading… ${percent}%`
+            : phase === "checking"
+              ? "Checking…"
+              : "Sending answers…"
+        }
         fullWidthOnMobile
       >
         {replacing ? "Replace photo" : "Upload photo"}
@@ -683,7 +767,7 @@ export function MediaUploadDialog({
               variant="secondary"
               icon={<ImagePlus className="h-4 w-4" aria-hidden="true" />}
               onClick={() => inputRef.current?.click()}
-              disabled={busy}
+              disabled={sending}
             >
               {file ? "Choose a different photo" : "Choose a photo"}
             </Button>
@@ -722,8 +806,17 @@ export function MediaUploadDialog({
 
           {reusable && (
             <InlineStatus tone="info">
-              Your photo is uploaded. Fix the answers below, then press{" "}
-              {replacing ? "Replace photo" : "Upload photo"} again.
+              {blocked
+                ? "Your photo is uploaded. Change the answers below if they're wrong, or save it to Photos only."
+                : `Your photo is uploaded. Fix the answers below, then press ${
+                    replacing ? "Replace photo" : "Upload photo"
+                  } again.`}
+            </InlineStatus>
+          )}
+
+          {checkNote && phase === "form" && (
+            <InlineStatus tone="info" data-testid="upload-check-note">
+              {checkNote}
             </InlineStatus>
           )}
 
@@ -782,7 +875,7 @@ export function MediaUploadDialog({
             canClearRights={access.clear_rights}
             savedOwner={replacing ? answersFromPhoto(replacing).owner : undefined}
             disabled={busy}
-            warnings={conflictWarnings(conflicts)}
+            warnings={conflictWarnings(conflicts, answers)}
             hideSite={siteDecided}
             altPrefilled={Boolean(presetAnswers?.altText) && !replacing}
           />
