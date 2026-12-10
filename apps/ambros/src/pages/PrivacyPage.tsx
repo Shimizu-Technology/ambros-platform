@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { ArrowLeft, Clock, Lock, ShieldCheck } from "lucide-react";
+import { RichText } from "@ambros/rich-text";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { usePageTitle } from "../lib/pageTitle";
 
@@ -41,9 +42,11 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
                 />
                 <span>Applicant privacy &amp; retention notice</span>
               </h2>
-              <p className="m-0 text-[15.5px] leading-[1.65] text-ink">
-                {siteSettings.applicant_privacy_notice}
-              </p>
+              <RichText
+                markdown={siteSettings.applicant_privacy_notice}
+                preset="body"
+                className="rich-text text-[15.5px] leading-[1.65] text-ink"
+              />
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -92,9 +95,12 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
             </div>
           </section>
 
-          <div className="whitespace-pre-line rounded-[10px] border border-line bg-mat p-6 text-[15.5px] leading-[1.65] text-ink">
-            {siteSettings.privacy_markdown}
-          </div>
+          <RichText
+            markdown={siteSettings.privacy_markdown}
+            preset="full"
+            className="rich-text rounded-[10px] border border-line bg-mat p-6 text-[15.5px] leading-[1.65] text-ink"
+            data-testid="privacy-body"
+          />
 
           <div className="flex flex-wrap gap-3 pt-2">
             <Link to="/careers" className="ambros-btn ambros-btn--red h-[44px] px-5 text-[14px]">
