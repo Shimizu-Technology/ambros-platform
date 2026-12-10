@@ -39,3 +39,21 @@ en:
       promotion:
         official_rules_markdown: "Official rules"
         sase_amoe_instructions: "Free mail-in entry"
+      # The Rewards item editor shows these as they are: "Points must be 1 or more".
+      reward_item:
+        title: "Name"
+        short_name: "Short name"
+        slug: "Web address"
+        description: "Description"
+        points_cost: "Points"
+        stock_qty: "Stock"
+        per_member_limit: "Limit per member"
+        sizes_json: "Sizes"
+        also_in_categories: "Extra shop categories"
+        draw_at: "Draw date"
+        official_rules_url: "Official rules link"
+        sase_amoe_instructions: "Free mail-in entry"
+        image_alt: "Photo description"
+        brand_id: "Brand"
+        media_id: "Photo"
+        prize_content_attested: "The prize check"

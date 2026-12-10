@@ -147,6 +147,7 @@ class AuditLogPresenter
     "reward_item.created" => ->(e) { "added #{e.the("Rewards shop item", "title")}" },
     "reward_item.updated" => ->(e) { "edited #{e.the("Rewards shop item", "title")}#{e.fields_parenthetical}" },
     "reward_item.deleted" => ->(e) { "removed #{e.the("Rewards shop item", "title", deleted: true)}" },
+    "reward_item.restocked" => ->(e) { e.restock_words },
     "reward_redemption.cancelled" => ->(e) { "cancelled a Rewards order#{e.reward_item_words}#{e.parenthetical(e.refund_words)}" },
     "reward_redemption.expired" => lambda { |e|
       "closed a Rewards pickup#{e.reward_item_words} nobody collected#{e.parenthetical(e.refund_words)}"
@@ -585,6 +586,14 @@ class AuditLogPresenter
     end
 
     # " for “Beach Towel”" while the shop item exists; nothing once it's gone.
+    # "added 5 to the stock of the Rewards shop item “Beach Towel” (now 25)", or "took 3 off …".
+    def restock_words
+      change = meta["change"].to_i
+      item = the("Rewards shop item", "title")
+      now = meta["stock_after"].is_a?(Integer) ? " (now #{meta["stock_after"]})" : ""
+      change.negative? ? "took #{-change} off the stock of #{item}#{now}" : "added #{change} to the stock of #{item}#{now}"
+    end
+
     def reward_item_words
       title = record("RewardItem", meta["reward_item_id"])&.title.to_s.strip.presence
       title ? " for #{quote(title)}" : ""

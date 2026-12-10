@@ -1027,6 +1027,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     createRewardItem: vi.fn(),
     updateRewardItem: vi.fn(),
     deleteRewardItem: vi.fn(),
+    restockRewardItem: vi.fn(),
     listPickupStores: vi.fn().mockResolvedValue({ pickup_stores: [], can_manage: true }),
     createPickupStore: vi.fn(),
     updatePickupStore: vi.fn(),

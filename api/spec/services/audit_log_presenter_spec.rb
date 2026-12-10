@@ -179,6 +179,8 @@ RSpec.describe AuditLogPresenter do
                                  "Sam Example edited the Rewards shop item “Beach Towel” (stock, points cost)" ],
       "reward_item.deleted" => [ "RewardItem", 999_017, { slug: "beach-towel" }, :staff,
                                  "Sam Example removed the Rewards shop item “Beach Towel”" ],
+      "reward_item.restocked" => [ "RewardItem", 999_017, { slug: "beach-towel", change: 5, stock_before: 20, stock_after: 25 }, :staff,
+                                   "Sam Example added 5 to the stock of the Rewards shop item “Beach Towel” (now 25)" ],
       "reward_redemption.cancelled" => [ "RewardRedemption", 999_018, { source: "member", refunded_points: 40, reward_item_id: 999_017 }, :member,
                                          "A Rewards member cancelled a Rewards order (40 points refunded)" ],
       "reward_redemption.expired" => [ "RewardRedemption", 999_018, { refunded_points: 40, reward_item_id: 999_017 }, :system,

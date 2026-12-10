@@ -134,7 +134,9 @@ Rails.application.routes.draw do
 
         # Current Guam Rewards shop (p2.06): catalog and stores (current.rewards_catalog),
         # redemption oversight (current.redemptions).
-        resources :reward_items, only: %i[index create update destroy]
+        resources :reward_items, only: %i[index create update destroy] do
+          post :restock, on: :member
+        end
         resources :pickup_stores, only: %i[index create update destroy]
         resources :reward_redemptions, only: %i[index] do
           member do

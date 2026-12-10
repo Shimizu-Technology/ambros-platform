@@ -2,6 +2,7 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { guamDayKey } from "../lib/activityLog";
 import { createPickupDeskMock, type PickupDeskRequest } from "./pickupDeskMock";
 import { createMediaMock, harnessMediaAccess, type MediaRequest } from "./mediaMock";
+import { createRewardItemsMock } from "./rewardItemsMock";
 import { OWNER_PERMISSIONS, permissionMap } from "../test/roleFixtures";
 import { screenReaders } from "./screenFixtures";
 import type {
@@ -553,6 +554,7 @@ export function createHarnessApi(): AdminApiClient {
         }
       : {}),
     ...desk,
+    ...createRewardItemsMock(),
     ...createMediaMock({
       access: harnessMediaAccess(photoViewer ? "viewer" : "owner"),
       requests: hooks.mediaRequests,

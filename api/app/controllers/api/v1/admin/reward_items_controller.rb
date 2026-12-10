@@ -5,15 +5,20 @@ module Api
       # `current.rewards_catalog: view`; create, update and delete need `manage`. Everyone else
       # gets 403. The index embeds the non-tobacco brand list and the photos an item may use, so the
       # screen never needs `ambros.brands` or `media.assets`.
+      #
+      # POST :id/restock adds or takes away stock by a relative amount (+N / −N), applied under the
+      # same row lock a redemption takes, so it never overwrites a redemption that lands meanwhile.
       class RewardItemsController < BaseController
         before_action :require_catalog_access!
-        before_action :set_item, only: %i[update destroy]
+        before_action :set_item, only: %i[update destroy restock]
 
         PERMITTED = %i[
           slug title short_name description kind category brand_id points_cost stock_qty per_member_limit
           draw_at official_rules_url sase_amoe_instructions media_id image_path image_alt image_framed is_new
-          on_ladder position active is_sample
+          on_ladder position active is_sample prize_content_attested
         ].freeze
+        # One restock moves stock by at most this much either way (a typo guard, not a business rule).
+        MAX_RESTOCK_CHANGE = 10_000
 
         def index
           items = RewardItem.includes(:brand, :media).order(:position, :points_cost, :id).limit(500).to_a
@@ -25,12 +30,19 @@ module Api
                                     .map { |asset| { id: asset.id, alt_text: asset.alt_text, url: asset.resolved_url } },
             categories: RewardItem::SHOP_CATEGORIES,
             raffle_notice: RewardItem::RAFFLE_DEMO_NOTICE,
+            # The Overview's "running low" number: the list highlights items at or under it.
+            low_stock_at: OverviewController::LOW_STOCK_AT,
+            description_max: RewardItem::DESCRIPTION_MAX,
+            prize_attestation_text: RewardItem::PRIZE_ATTESTATION_TEXT,
+            # Production asks for the prize check before an item can show (RewardItem#prize_attestation).
+            prize_check_required: PlatformMode.current == "production",
             can_manage: current_ability.can?("current.rewards_catalog", :manage)
           }
         end
 
         def create
           item = RewardItem.new(item_attributes)
+          item.staff_edit = true
           item.created_by_staff_user = current_staff_user
           item.updated_by_staff_user = current_staff_user
           ActiveRecord::Base.transaction do
@@ -60,6 +72,7 @@ module Api
               raise ActiveRecord::Rollback
             end
             @item.assign_attributes(item_attributes)
+            @item.staff_edit = true
             @item.updated_by_staff_user = current_staff_user
             changed = @item.changed.sort - %w[updated_by_staff_user_id]
             @item.save!
@@ -80,6 +93,27 @@ module Api
           render_duplicate_slug
         rescue ActiveRecord::CheckViolation => e
           render_database_refusal(e)
+        end
+
+        # Relative stock change: { change: 5 } adds five, { change: -3 } takes three away, applied to
+        # whatever the stock is once the row lock is held (RewardItem.change_stock!). Booked pickups
+        # already left stock_qty, so "never below zero" is also "never below what's promised".
+        def restock
+          change = restock_change
+          return render_restock_refusal("invalid_change", "Enter how many to add (like 5) or take away (like -3).") if change.nil?
+
+          item, before, = RewardItem.change_stock!(@item.id, change, staff_user_id: current_staff_user.id) do |locked, was, now|
+            audit!("reward_item.restocked", locked, { slug: locked.slug, change: change, stock_before: was, stock_after: now })
+          end
+          render json: { reward_item: serialize(item.reload), change: change, stock_before: before }
+        rescue RewardItem::StockChangeRefused => e
+          left = e.stock_qty
+          message = if e.reason == :below_zero
+                      "There #{left == 1 ? "is" : "are"} only #{left} in stock, so you can take away at most #{left}."
+          else
+                      "Stock can be at most #{RewardItem::MAX_STAFF_STOCK}."
+          end
+          render_restock_refusal(e.reason == :below_zero ? "stock_below_zero" : "stock_too_high", message, stock_qty: left)
         end
 
         # An item anyone has redeemed keeps its row (the redemptions and ledger point at it):
@@ -130,6 +164,22 @@ module Api
           attrs
         end
 
+        # A whole number other than zero, sent as a JSON number or a plain "+5" / "-3" string.
+        def restock_change
+          raw = params[:change]
+          value = raw.is_a?(Integer) ? raw : (raw.is_a?(String) && raw.strip.match?(/\A[+-]?\d{1,6}\z/) ? raw.strip.to_i : nil)
+          return nil if value.nil? || value.zero? || value.abs > MAX_RESTOCK_CHANGE
+
+          value
+        end
+
+        def render_restock_refusal(code, message, stock_qty: nil)
+          render json: {
+            error: "validation_failed", code: code, message: message,
+            details: { change: [ message ] }, stock_qty: stock_qty
+          }.compact, status: :unprocessable_content
+        end
+
         def eligible_brands
           Brand.joins(:brand_category)
                .where(active: true, is_tobacco_corporate_only: false)
@@ -148,6 +198,8 @@ module Api
             image_path: item.image_path,
             image_alt: item.image_alt,
             image_framed: item.image_framed,
+            prize_content_attested: item.prize_content_attested,
+            publicly_visible: item.publicly_visible?,
             position: item.position,
             active: item.active,
             is_sample: item.is_sample,

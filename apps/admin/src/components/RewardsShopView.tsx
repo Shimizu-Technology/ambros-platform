@@ -5,17 +5,12 @@ import type {
   AdminPickupStore,
   AdminPickupStoreInput,
   AdminPickupStoresResponse,
-  AdminRewardItem,
-  AdminRewardItemInput,
-  AdminRewardItemsResponse,
   AdminRewardRedemption,
   AdminRewardRedemptionsResponse,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
-import { optionLabel } from "../ui/optionLabel";
-import { OptionList } from "../ui/OptionList";
-import { PhotoPicker } from "./PhotoPicker";
-import { RewardItemPreview } from "./RewardItemPreview";
+import { RewardItemsPanel } from "./RewardItemsPanel";
+import { ConfirmDialog } from "../ui";
 
 /**
  * Current Guam Rewards shop (p2.06). Items and pickup stores need `current.rewards_catalog`;
@@ -40,7 +35,6 @@ const BUTTON =
 const PRIMARY =
   "inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white active:scale-[0.97] disabled:opacity-60";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const CATEGORY_OPTIONS = ["hats", "shirts", "outdoor", "holiday"] as const;
 
 function message(err: unknown, fallback: string) {
   return err instanceof AdminApiError ? err.message : fallback;
@@ -81,689 +75,6 @@ function useLoader<T>(fetcher: () => Promise<T>, fallback: string) {
     void load();
   }, [load]);
   return { data, loading, error, load, setData };
-}
-
-// ---- items ------------------------------------------------------------------------------------
-
-interface ItemForm {
-  title: string;
-  slug: string;
-  shortName: string;
-  description: string;
-  kind: "merch" | "raffle";
-  category: string;
-  brandId: string;
-  points: string;
-  stock: string;
-  limit: string;
-  sizes: string;
-  drawOn: string;
-  /** The stored draw instant, kept as is unless staff changes the date. */
-  drawAt: string | null;
-  rulesUrl: string;
-  freeEntry: string;
-  /** An older item's typed photo file; kept until staff choose a photo. */
-  imagePath: string;
-  mediaId: number | null;
-  imageAlt: string;
-  isNew: boolean;
-  onLadder: boolean;
-  active: boolean;
-}
-
-const EMPTY_ITEM: ItemForm = {
-  title: "",
-  slug: "",
-  shortName: "",
-  description: "",
-  kind: "merch",
-  category: "hats",
-  brandId: "",
-  points: "100",
-  stock: "10",
-  limit: "",
-  sizes: "",
-  drawOn: "",
-  drawAt: null,
-  rulesUrl: "",
-  freeEntry: "",
-  imagePath: "",
-  mediaId: null,
-  imageAlt: "",
-  isNew: false,
-  onLadder: false,
-  active: true,
-};
-
-/** The Guam calendar date (YYYY-MM-DD) of an instant. */
-function guamDateOf(iso: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Pacific/Guam",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(iso));
-}
-
-function itemToForm(item: AdminRewardItem): ItemForm {
-  return {
-    title: item.title,
-    slug: item.slug,
-    shortName: item.short_name,
-    description: item.description ?? "",
-    kind: item.kind,
-    category: item.category,
-    brandId: item.brand_id ? String(item.brand_id) : "",
-    points: String(item.points_cost),
-    stock: String(item.stock_qty),
-    limit: item.per_member_limit ? String(item.per_member_limit) : "",
-    sizes: item.sizes.join(", "),
-    drawOn: item.draw_at ? guamDateOf(item.draw_at) : "",
-    drawAt: item.draw_at,
-    rulesUrl: item.official_rules_url ?? "",
-    freeEntry: item.sase_amoe_instructions ?? "",
-    imagePath: item.image_path ?? "",
-    mediaId: item.media_id ?? null,
-    imageAlt: item.image_alt ?? "",
-    isNew: item.is_new,
-    onLadder: item.on_ladder,
-    active: item.active,
-  };
-}
-
-function formToItem(form: ItemForm): AdminRewardItemInput {
-  const raffle = form.kind === "raffle";
-  return {
-    title: form.title.trim(),
-    slug: form.slug.trim(),
-    short_name: form.shortName.trim(),
-    description: form.description.trim() || null,
-    kind: form.kind,
-    category: raffle ? "raffle" : form.category,
-    brand_id: form.brandId ? Number(form.brandId) : null,
-    points_cost: Number(form.points),
-    stock_qty: Number(form.stock),
-    per_member_limit: form.limit ? Number(form.limit) : null,
-    sizes: raffle
-      ? []
-      : form.sizes
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-    // Unchanged date: keep the stored instant. A new date: 7 PM Guam time (UTC+10).
-    draw_at:
-      raffle && form.drawOn
-        ? form.drawAt && guamDateOf(form.drawAt) === form.drawOn
-          ? form.drawAt
-          : `${form.drawOn}T19:00:00+10:00`
-        : null,
-    official_rules_url: raffle ? form.rulesUrl.trim() || null : null,
-    sase_amoe_instructions: raffle ? form.freeEntry.trim() || null : null,
-    // A chosen photo replaces an older typed photo file.
-    media_id: form.mediaId,
-    image_path: form.mediaId !== null ? null : form.imagePath.trim() || null,
-    image_alt: form.imageAlt.trim() || null,
-    is_new: form.isNew,
-    on_ladder: form.onLadder,
-    active: form.active,
-  };
-}
-
-function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolean }) {
-  const fetcher = useCallback(() => api.listRewardItems(), [api]);
-  const { data, loading, error, load } = useLoader<AdminRewardItemsResponse>(
-    fetcher,
-    "Unable to load the Rewards shop.",
-  );
-  const [editingId, setEditingId] = useState<number | "new" | null>(null);
-  const [form, setForm] = useState<ItemForm>(EMPTY_ITEM);
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [rowError, setRowError] = useState<string | null>(null);
-  const manage = canManage && data?.can_manage !== false;
-
-  const [openedAt, setOpenedAt] = useState<string | null>(null);
-  // A save refused because the item changed meanwhile (409 stale_item): staff reload the latest
-  // version on purpose and reapply their edit; the old stock is never written back silently.
-  const [stale, setStale] = useState(false);
-  // While "Load latest version" is out, the editor can't switch: its answer belongs to this item.
-  const [recovering, setRecovering] = useState(false);
-  const [editingBrand, setEditingBrand] = useState<AdminRewardItem["brand"]>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
-  // The preview's photo: the saved one, then whatever staff choose in the picker.
-  const [previewPhoto, setPreviewPhoto] = useState<{ src: string | null; alt: string }>({
-    src: null,
-    alt: "",
-  });
-  const [previewFramed, setPreviewFramed] = useState(false);
-  // The item sheet says "one of N stores": the stores taking pickups now.
-  const [storeCount, setStoreCount] = useState(0);
-  useEffect(() => {
-    let live = true;
-    api
-      .listPickupStores()
-      .then((r) => live && setStoreCount(r.pickup_stores.filter((st) => st.active).length))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [api]);
-
-  // No switching editors while a save is out: its completion belongs to the editor that sent it.
-  function startEdit(item: AdminRewardItem | null) {
-    if (saving || recovering) return;
-    setFormError(null);
-    setEditingId(item ? item.id : "new");
-    setForm(item ? itemToForm(item) : EMPTY_ITEM);
-    setOpenedAt(item ? item.updated_at : null);
-    setEditingBrand(item?.brand ?? null);
-    setPreviewPhoto({ src: item?.image?.url ?? null, alt: item?.image?.alt ?? "" });
-    setPreviewFramed(item?.image_framed ?? false);
-    setStale(false);
-  }
-
-  async function loadLatest() {
-    if (typeof editingId !== "number" || recovering) return;
-    setRecovering(true);
-    try {
-      const fresh = await api.listRewardItems();
-      const latest = fresh.reward_items.find((i) => i.id === editingId);
-      if (!latest) {
-        setFormError("This item no longer exists.");
-        return;
-      }
-      setForm(itemToForm(latest));
-      setOpenedAt(latest.updated_at);
-      setEditingBrand(latest.brand);
-      setStale(false);
-      setFormError(
-        "Loaded the latest version (its stock may have changed). Reapply your edit and save.",
-      );
-      void load();
-    } catch (err) {
-      setFormError(message(err, "Unable to load the latest version."));
-    } finally {
-      setRecovering(false);
-    }
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (saving || editingId === null) return;
-    setSaving(true);
-    setFormError(null);
-    try {
-      const payload = formToItem(form);
-      if (editingId === "new") await api.createRewardItem(payload);
-      else
-        await api.updateRewardItem(editingId, {
-          ...payload,
-          ...(openedAt ? { expected_updated_at: openedAt } : {}),
-        });
-      setEditingId(null);
-      await load();
-    } catch (err) {
-      setStale(err instanceof AdminApiError && err.code === "stale_item");
-      setFormError(message(err, "Unable to save the item."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function remove(item: AdminRewardItem) {
-    setRowError(null);
-    setConfirmDeleteId(null);
-    try {
-      await api.deleteRewardItem(item.id);
-      await load();
-    } catch (err) {
-      setRowError(message(err, "Unable to delete the item."));
-    }
-  }
-
-  const set = (patch: Partial<ItemForm>) => setForm((prev) => ({ ...prev, ...patch }));
-  const raffle = form.kind === "raffle";
-
-  return (
-    <div className="space-y-4" data-testid="reward-items-panel">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-2xl text-sm text-neutral-600">
-          Merch is picked up at a store; raffle items are entries in a demo draw and always show “
-          {data?.raffle_notice ?? "Demo — Official Rules / AMOE required before live launch"}”.
-          Tobacco brands can’t be used. Stock never goes below zero.
-        </p>
-        <div className="flex gap-2">
-          <button type="button" className={BUTTON} onClick={() => void load()}>
-            <RefreshCw className="h-4 w-4" aria-hidden="true" /> Refresh
-          </button>
-          {manage ? (
-            <button
-              type="button"
-              className={PRIMARY}
-              style={{ backgroundColor: "var(--ambros-crimson)" }}
-              onClick={() => startEdit(null)}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" /> New item
-            </button>
-          ) : null}
-        </div>
-      </div>
-
-      {manage && editingId !== null ? (
-        <form
-          onSubmit={(e) => void submit(e)}
-          aria-label={editingId === "new" ? "New Rewards item" : "Edit Rewards item"}
-          className="space-y-4 rounded-xl border p-5"
-          style={CARD}
-        >
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-            {/* Locked while a save is out, so nothing typed meanwhile is lost when it closes. */}
-            <fieldset disabled={saving} className="space-y-4" data-testid="item-fields">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">Title</span>
-                  <input
-                    required
-                    maxLength={120}
-                    className={INPUT}
-                    value={form.title}
-                    onChange={(e) => set({ title: e.target.value })}
-                  />
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">Slug</span>
-                  <input
-                    required
-                    maxLength={80}
-                    pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                    className={INPUT}
-                    value={form.slug}
-                    onChange={(e) => set({ slug: e.target.value })}
-                  />
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">
-                    Short name (in “15 to the …”)
-                  </span>
-                  <input
-                    required
-                    maxLength={60}
-                    className={INPUT}
-                    value={form.shortName}
-                    onChange={(e) => set({ shortName: e.target.value })}
-                  />
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">Kind</span>
-                  <select
-                    className={INPUT}
-                    value={form.kind}
-                    onChange={(e) => {
-                      const kind = e.target.value as ItemForm["kind"];
-                      // Merch can't keep the Raffles category: fall back to a merch one.
-                      set(
-                        kind === "merch" &&
-                          !(CATEGORY_OPTIONS as readonly string[]).includes(form.category)
-                          ? { kind, category: "hats" }
-                          : { kind },
-                      );
-                    }}
-                  >
-                    <option value="merch">Merch (store pickup)</option>
-                    <option value="raffle">Raffle entry</option>
-                  </select>
-                </label>
-                {!raffle ? (
-                  <label className="space-y-1.5 text-sm">
-                    <span className="font-semibold text-neutral-800">Category</span>
-                    <select
-                      className={INPUT}
-                      value={form.category}
-                      onChange={(e) => set({ category: e.target.value })}
-                    >
-                      {CATEGORY_OPTIONS.map((c) => (
-                        <option key={c} value={c}>
-                          {c[0]!.toUpperCase() + c.slice(1)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <label className="space-y-1.5 text-sm">
-                    <span className="font-semibold text-neutral-800">Draw date (demo)</span>
-                    <input
-                      type="date"
-                      className={INPUT}
-                      value={form.drawOn}
-                      onChange={(e) => set({ drawOn: e.target.value })}
-                    />
-                  </label>
-                )}
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">Brand (optional)</span>
-                  <select
-                    className={INPUT}
-                    value={form.brandId}
-                    onChange={(e) => set({ brandId: e.target.value })}
-                  >
-                    <option value="">No brand</option>
-                    {editingBrand &&
-                    String(editingBrand.id) === form.brandId &&
-                    !(data?.eligible_brands ?? []).some((b) => b.id === editingBrand.id) ? (
-                      <option value={editingBrand.id}>
-                        {optionLabel(editingBrand.name, 40)} (no longer eligible)
-                      </option>
-                    ) : null}
-                    <OptionList
-                      items={data?.eligible_brands ?? []}
-                      getId={(brand) => brand.id}
-                      getText={(brand) => brand.name}
-                    />
-                  </select>
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">
-                    Points{raffle ? " per entry" : ""}
-                  </span>
-                  <input
-                    required
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    className={`${INPUT} tabular-nums`}
-                    value={form.points}
-                    onChange={(e) => set({ points: e.target.value })}
-                  />
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">
-                    {raffle ? "Prizes" : "In stock"}
-                  </span>
-                  <input
-                    required
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    className={`${INPUT} tabular-nums`}
-                    value={form.stock}
-                    onChange={(e) => set({ stock: e.target.value })}
-                  />
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">
-                    Limit per member (optional)
-                  </span>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    className={`${INPUT} tabular-nums`}
-                    value={form.limit}
-                    onChange={(e) => set({ limit: e.target.value })}
-                  />
-                </label>
-                {!raffle ? (
-                  <label className="space-y-1.5 text-sm">
-                    <span className="font-semibold text-neutral-800">Sizes (comma separated)</span>
-                    <input
-                      className={INPUT}
-                      placeholder="S, M, L, XL"
-                      value={form.sizes}
-                      onChange={(e) => set({ sizes: e.target.value })}
-                    />
-                  </label>
-                ) : null}
-                {raffle ? (
-                  <>
-                    <label className="space-y-1.5 text-sm">
-                      <span className="font-semibold text-neutral-800">
-                        Official rules link (https)
-                      </span>
-                      <input
-                        type="url"
-                        inputMode="url"
-                        maxLength={500}
-                        pattern="https://.*"
-                        className={INPUT}
-                        placeholder="https://…"
-                        value={form.rulesUrl}
-                        onChange={(e) => set({ rulesUrl: e.target.value })}
-                      />
-                    </label>
-                    <label className="space-y-1.5 text-sm sm:col-span-2">
-                      <span className="font-semibold text-neutral-800">
-                        Free entry (SASE/AMOE) instructions
-                      </span>
-                      <textarea
-                        rows={3}
-                        maxLength={4000}
-                        className={INPUT}
-                        value={form.freeEntry}
-                        onChange={(e) => set({ freeEntry: e.target.value })}
-                      />
-                    </label>
-                    <p className="text-xs text-neutral-600 sm:col-span-2">
-                      Production refuses entries until both are filled in. Preview keeps demo
-                      entries.
-                    </p>
-                  </>
-                ) : null}
-                <div className="space-y-2 sm:col-span-2">
-                  <PhotoPicker
-                    api={api}
-                    slot="reward_item"
-                    label="Photo"
-                    help="Nobody under 21. Alcohol only in alcohol brand or Current Guam photos."
-                    value={form.mediaId}
-                    // A chosen (or removed) photo replaces the older typed file for good.
-                    onChange={(id, photo) => {
-                      set({ mediaId: id, imagePath: "" });
-                      setPreviewPhoto({
-                        src: photo ? (photo.url ?? photo.thumb_url) : null,
-                        alt: photo?.alt_text ?? "",
-                      });
-                    }}
-                    testId="reward-item-photo"
-                  />
-                  {form.mediaId === null && form.imagePath.trim() && (
-                    <p className="text-sm text-neutral-700" data-testid="reward-item-legacy-photo">
-                      This item still uses an older photo. Choosing a new photo replaces it.{" "}
-                      <button
-                        type="button"
-                        className="inline-flex min-h-11 items-center font-semibold underline"
-                        onClick={() => set({ imagePath: "" })}
-                      >
-                        Remove the older photo
-                      </button>
-                    </p>
-                  )}
-                </div>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-semibold text-neutral-800">Photo description</span>
-                  <input
-                    maxLength={200}
-                    className={INPUT}
-                    value={form.imageAlt}
-                    onChange={(e) => set({ imageAlt: e.target.value })}
-                  />
-                </label>
-              </div>
-              <div className="flex flex-wrap gap-4 text-sm">
-                {(
-                  [
-                    ["active", "Show in the shop"],
-                    ["onLadder", "On the ladder"],
-                    ["isNew", "New this week"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label key={key} className="inline-flex min-h-10 items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={form[key]}
-                      onChange={(e) => set({ [key]: e.target.checked } as Partial<ItemForm>)}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <RewardItemPreview
-              values={{
-                name: form.title,
-                points: form.points.trim() === "" ? null : Number(form.points),
-                description: form.description,
-                drawing: raffle,
-                drawAt: raffle ? formToItem(form).draw_at : null,
-                isNew: form.isNew,
-                stock: form.stock.trim() === "" ? null : Number(form.stock),
-                perMemberLimit: form.limit ? Number(form.limit) : null,
-                photo: {
-                  src: form.mediaId !== null ? previewPhoto.src : null,
-                  alt: form.imageAlt || previewPhoto.alt,
-                  framed: previewFramed,
-                },
-                demoNotice: raffle ? (data?.raffle_notice ?? null) : null,
-                storeCount,
-              }}
-            />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4">
-            <div className="min-w-0 flex-1" aria-live="polite">
-              <ErrorLine text={formError} />
-              {stale ? (
-                <button
-                  type="button"
-                  className={`${BUTTON} mt-2`}
-                  onClick={() => void loadLatest()}
-                >
-                  Load latest version
-                </button>
-              ) : null}
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className={BUTTON}
-                disabled={saving}
-                onClick={() => setEditingId(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className={PRIMARY}
-                style={{ backgroundColor: "var(--ambros-crimson)" }}
-              >
-                {saving ? "Saving…" : "Save item"}
-              </button>
-            </div>
-          </div>
-        </form>
-      ) : null}
-
-      {error ? <ErrorLine text={error} /> : null}
-      <ErrorLine text={rowError} />
-      <div className="overflow-hidden rounded-xl border" style={CARD}>
-        {loading && !data ? (
-          <p className="p-8 text-center text-sm text-neutral-600">Loading items…</p>
-        ) : !data || data.reward_items.length === 0 ? (
-          <p className="p-8 text-center text-sm text-neutral-600">No items in the shop yet.</p>
-        ) : (
-          <ul className="divide-y divide-neutral-200">
-            {data.reward_items.map((item) => (
-              <li
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
-                data-testid="reward-item-row"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <p className="truncate text-sm font-semibold text-neutral-950">
-                    {item.title}
-                    {item.brand ? (
-                      <span className="font-normal text-neutral-500"> · {item.brand.name}</span>
-                    ) : null}
-                  </p>
-                  <p className="text-xs text-neutral-600 tabular-nums">
-                    {item.kind === "raffle" ? "Raffle" : item.category} · {item.points_cost} pts ·{" "}
-                    {item.kind === "raffle"
-                      ? `${item.stock_qty} prize(s)`
-                      : `${item.stock_qty} in stock`}
-                    {item.sizes.length ? ` · ${item.sizes.join("/")}` : ""}
-                  </p>
-                  {item.raffle_notice ? (
-                    <p className="text-xs text-amber-800">{item.raffle_notice}</p>
-                  ) : null}
-                  {item.kind === "raffle" &&
-                  !(item.official_rules_url && item.sase_amoe_instructions) ? (
-                    <p className="text-xs text-neutral-600">
-                      Needs official rules and AMOE before production takes entries.
-                    </p>
-                  ) : null}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {item.kind === "merch" && item.out_of_stock ? (
-                    <span className="rounded-md bg-neutral-200 px-2 py-0.5 text-[11px] font-semibold uppercase text-neutral-800">
-                      Out of stock
-                    </span>
-                  ) : null}
-                  {!item.active ? (
-                    <span className="rounded-md bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold uppercase text-neutral-700">
-                      Hidden
-                    </span>
-                  ) : null}
-                  {item.is_sample ? (
-                    <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase text-amber-800">
-                      Sample
-                    </span>
-                  ) : null}
-                  {manage ? (
-                    <>
-                      <button
-                        type="button"
-                        className={BUTTON}
-                        disabled={saving || recovering}
-                        onClick={() => startEdit(item)}
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit
-                      </button>
-                      {confirmDeleteId === item.id ? (
-                        <>
-                          <button
-                            type="button"
-                            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-red-700 px-3 py-2 text-xs font-semibold text-white"
-                            onClick={() => void remove(item)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete for good
-                          </button>
-                          <button
-                            type="button"
-                            className={BUTTON}
-                            onClick={() => setConfirmDeleteId(null)}
-                          >
-                            Keep
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className={BUTTON}
-                          onClick={() => setConfirmDeleteId(item.id)}
-                          aria-label={`Delete ${item.title}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete
-                        </button>
-                      )}
-                    </>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
 }
 
 // ---- stores -----------------------------------------------------------------------------------
@@ -1070,7 +381,7 @@ const STATUS_LABEL: Record<AdminRewardRedemption["status"], string> = {
   fulfilled: "Picked up",
   cancelled: "Cancelled",
   expired: "Expired",
-  entered: "Raffle entry",
+  entered: "Prize drawing entry",
   no_show: "No-show",
 };
 
@@ -1267,6 +578,14 @@ export function RewardsShopView({
     ...(canViewRedemptions ? [{ id: "pickups" as const, label: "Pickups" }] : []),
   ];
   const [tab, setTab] = useState<Tab>(tabs[0]?.id ?? "items");
+  // The item editor's unsaved changes: switching away asks first.
+  const [itemsDirty, setItemsDirty] = useState(false);
+  const [pendingTab, setPendingTab] = useState<Tab | null>(null);
+  const chooseTab = (next: Tab) => {
+    if (next === tab) return;
+    if (tab === "items" && itemsDirty) setPendingTab(next);
+    else setTab(next);
+  };
 
   return (
     <section className="space-y-6" data-testid="rewards-shop-view">
@@ -1279,7 +598,7 @@ export function RewardsShopView({
             type="button"
             data-section-button
             aria-pressed={tab === t.id}
-            onClick={() => setTab(t.id)}
+            onClick={() => chooseTab(t.id)}
             className={`min-h-10 rounded-lg px-3 py-2 text-sm font-semibold ${
               tab === t.id
                 ? "bg-neutral-900 text-white"
@@ -1291,12 +610,25 @@ export function RewardsShopView({
         ))}
       </div>
       {tab === "items" && canViewCatalog ? (
-        <ItemsPanel api={api} canManage={canManageCatalog} />
+        <RewardItemsPanel api={api} canManage={canManageCatalog} onDirtyChange={setItemsDirty} />
       ) : tab === "stores" && canViewCatalog ? (
         <StoresPanel api={api} canManage={canManageCatalog} />
       ) : tab === "pickups" && canViewRedemptions ? (
         <PickupsPanel api={api} canManage={canManageRedemptions} />
       ) : null}
+      <ConfirmDialog
+        open={pendingTab !== null}
+        title="Leave without saving?"
+        message="Your changes to this item haven't been saved. If you leave now, they're lost."
+        confirmLabel="Leave without saving"
+        cancelLabel="Keep editing"
+        onCancel={() => setPendingTab(null)}
+        onConfirm={() => {
+          if (pendingTab) setTab(pendingTab);
+          setPendingTab(null);
+          setItemsDirty(false);
+        }}
+      />
     </section>
   );
 }

@@ -427,6 +427,7 @@ const REWARD_ITEM: AdminRewardItem = {
   active: true,
   is_sample: false,
   raffle_notice: null,
+  prize_content_attested: true,
   updated_at: T,
 };
 

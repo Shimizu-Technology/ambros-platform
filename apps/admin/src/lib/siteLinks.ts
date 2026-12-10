@@ -119,6 +119,15 @@ export const recordPages = {
       : { site: "ambros", path: "/" };
   },
 
+  /**
+   * A shown Rewards item, on its Shop all category (items open in a sheet there; there's no page
+   * per item). "New this week" items are on the New row too, but always on their own category.
+   */
+  rewardItem: (i: { category: string; publicly_visible?: boolean }): SitePage | null =>
+    i.publicly_visible && i.category
+      ? { site: "current", path: `/rewards/shop/${seg(i.category)}` }
+      : null,
+
   /** Only a running promotion opens at /promos/:slug (Current's PromoLanding). */
   promotion: (p: { slug: string; publicly_visible?: boolean }): SitePage | null =>
     p.publicly_visible && p.slug ? { site: "current", path: `/promos/${seg(p.slug)}` } : null,

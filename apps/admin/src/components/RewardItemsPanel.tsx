@@ -1,0 +1,704 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import { ImageOff, Package, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
+import {
+  DEFAULT_LOW_STOCK_AT,
+  EMPTY_ITEM,
+  formToItem,
+  isLowStock,
+  isRunningLow,
+  itemToForm,
+  MERCH_CATEGORIES,
+  suggestedSlug,
+  validateItemForm,
+  type ItemForm,
+  type ItemFormErrors,
+} from "../lib/rewardItemForm";
+import { recordPages } from "../lib/siteLinks";
+import type { AdminRewardItem, AdminRewardItemsResponse } from "../types/admin";
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  InlineStatus,
+  SegmentedControl,
+  Select,
+  TextInput,
+  useUnsavedChangesWarning,
+} from "../ui";
+import { OpenOnSite } from "./OpenOnSite";
+import { RewardItemEditor, type PreviewPhoto } from "./RewardItemEditor";
+
+type KindFilter = "all" | "merch" | "raffle";
+type StockFilter = "all" | "low" | "out";
+type ShownFilter = "all" | "shown" | "hidden";
+
+const CATEGORY_LABEL: Record<string, string> = {
+  ...Object.fromEntries(MERCH_CATEGORIES.map((c) => [c.id, c.label])),
+  raffle: "Prize drawing",
+};
+
+function message(err: unknown, fallback: string) {
+  return err instanceof AdminApiError ? err.message : fallback;
+}
+
+/** The small photo in a list row: the photo members see, or a quiet placeholder. */
+function Thumb({ item }: { item: AdminRewardItem }) {
+  const src = item.image?.url ?? null;
+  return (
+    <span
+      className={`flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#f2ece2] ${
+        item.image_framed ? "" : "p-1.5"
+      }`}
+    >
+      {src ? (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className={`h-full w-full ${item.image_framed ? "object-cover" : "object-contain"}`}
+        />
+      ) : (
+        <ImageOff className="h-5 w-5 text-neutral-400" aria-hidden="true" />
+      )}
+    </span>
+  );
+}
+
+/** Quick restock for one row: add or take away a number, applied to the stock the server has. */
+function RestockForm({
+  item,
+  onDone,
+  onCancel,
+  api,
+}: {
+  item: AdminRewardItem;
+  api: AdminApiClient;
+  onDone: (updated: AdminRewardItem, note: string) => void;
+  onCancel: () => void;
+}) {
+  const [mode, setMode] = useState<"add" | "remove">("add");
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const noun = item.kind === "raffle" ? "prizes" : "in stock";
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const n = amount.trim();
+    if (!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > 10_000) {
+      setError("Enter a whole number from 1 to 10,000.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const change = mode === "add" ? Number(n) : -Number(n);
+      const res = await api.restockRewardItem(item.id, change);
+      const now = res.reward_item.stock_qty;
+      onDone(
+        res.reward_item,
+        `${change > 0 ? `Added ${change}` : `Took away ${-change}`}. Now ${now} ${noun}.`,
+      );
+    } catch (err) {
+      setError(message(err, "That didn't work. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={(e) => void submit(e)}
+      noValidate
+      className="mt-3 space-y-3 rounded-lg border border-hairline bg-neutral-50 p-3"
+      aria-label={`Restock ${item.title}`}
+      data-testid="restock-form"
+    >
+      <p className="text-sm text-neutral-700">
+        Now {item.stock_qty} {noun}. Your change is added to whatever the stock is when you save, so
+        pickups booked meanwhile still count.
+      </p>
+      <SegmentedControl
+        label="Add or take away"
+        options={[
+          { value: "add", label: "Add" },
+          { value: "remove", label: "Take away" },
+        ]}
+        value={mode}
+        onChange={setMode}
+        name={`restock-mode-${item.id}`}
+      />
+      <Field label={mode === "add" ? "How many to add" : "How many to take away"} error={error}>
+        <TextInput
+          type="number"
+          inputMode="numeric"
+          min={1}
+          className="tabular-nums sm:max-w-40"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          autoFocus
+        />
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" loading={busy} loadingLabel="Saving…">
+          Update stock
+        </Button>
+        <Button onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+interface RewardItemsPanelProps {
+  api: AdminApiClient;
+  canManage: boolean;
+  /** Tells the screen whether the editor holds unsaved changes (it asks before switching tabs). */
+  onDirtyChange?: (dirty: boolean) => void;
+}
+
+/** What to do once staff confirm they're leaving unsaved changes. */
+type Leave = { kind: "close" } | { kind: "edit"; item: AdminRewardItem | null };
+
+/**
+ * The Rewards shop's items (slice R1a): a searchable, filterable list with photos, stock with the
+ * Overview's low-stock highlight, a quick relative restock, and the item editor with its live
+ * member preview. Unsaved edits are never dropped without asking.
+ */
+export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsPanelProps) {
+  const [data, setData] = useState<AdminRewardItemsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const latest = useRef(0);
+  const load = useCallback(async () => {
+    const id = ++latest.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.listRewardItems();
+      if (id === latest.current) setData(res);
+    } catch (err) {
+      if (id === latest.current) setError(message(err, "We couldn't load the Rewards shop."));
+    } finally {
+      if (id === latest.current) setLoading(false);
+    }
+  }, [api]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const [storeCount, setStoreCount] = useState(0);
+  useEffect(() => {
+    let live = true;
+    api
+      .listPickupStores()
+      .then((r) => live && setStoreCount(r.pickup_stores.filter((st) => st.active).length))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [api]);
+
+  const manage = canManage && data?.can_manage !== false;
+  const lowAt = data?.low_stock_at ?? DEFAULT_LOW_STOCK_AT;
+
+  // ---- the editor ----
+  const [editingId, setEditingId] = useState<number | "new" | null>(null);
+  const [form, setForm] = useState<ItemForm>(EMPTY_ITEM);
+  const [baseline, setBaseline] = useState<ItemForm>(EMPTY_ITEM);
+  // After a Save with problems, each field shows its message, and it goes as soon as it's fixed.
+  const [checked, setChecked] = useState(false);
+  const check = (f: ItemForm): ItemFormErrors =>
+    validateItemForm(f, {
+      descriptionMax: data?.description_max,
+      needsCheck: data?.prize_check_required,
+    });
+  const errors: ItemFormErrors = checked ? check(form) : {};
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [openedAt, setOpenedAt] = useState<string | null>(null);
+  // A save refused because the item changed meanwhile (409 stale_item): staff reload the latest
+  // version on purpose and reapply their edit; the old stock is never written back silently.
+  const [stale, setStale] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [editingBrand, setEditingBrand] = useState<AdminRewardItem["brand"]>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<PreviewPhoto>({ src: null, alt: "" });
+  const [leave, setLeave] = useState<Leave | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const dirty = editingId !== null && JSON.stringify(form) !== JSON.stringify(baseline);
+  useUnsavedChangesWarning(dirty);
+  // A layout effect, so the screen knows before the next click whether a tab switch must ask.
+  useLayoutEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  function openEditor(item: AdminRewardItem | null) {
+    const next = item ? itemToForm(item) : EMPTY_ITEM;
+    setFormError(null);
+    setChecked(false);
+    setToast(null);
+    setEditingId(item ? item.id : "new");
+    setForm(next);
+    setBaseline(next);
+    setOpenedAt(item ? item.updated_at : null);
+    setEditingBrand(item?.brand ?? null);
+    setPreviewPhoto({ src: item?.image?.url ?? null, alt: item?.image?.alt ?? "" });
+    setStale(false);
+  }
+
+  function closeEditor() {
+    setEditingId(null);
+    setChecked(false);
+    setFormError(null);
+    setStale(false);
+  }
+
+  // No switching editors while a save is out: its completion belongs to the editor that sent it.
+  function requestEdit(item: AdminRewardItem | null) {
+    if (saving || recovering) return;
+    if (dirty) setLeave({ kind: "edit", item });
+    else openEditor(item);
+  }
+
+  function requestClose() {
+    if (dirty) setLeave({ kind: "close" });
+    else closeEditor();
+  }
+
+  function confirmLeave() {
+    const next = leave;
+    setLeave(null);
+    if (!next) return;
+    if (next.kind === "close") closeEditor();
+    else openEditor(next.item);
+  }
+
+  const change = (patch: Partial<ItemForm>) =>
+    setForm((prev) => {
+      const next = { ...prev, ...patch };
+      // A new item's web address follows its name until staff change it themselves.
+      if (editingId === "new" && patch.title !== undefined && !next.slugEdited) {
+        next.slug = suggestedSlug(next.title, data?.reward_items ?? []);
+      }
+      return next;
+    });
+  async function save() {
+    if (saving || editingId === null) return;
+    const found = check(form);
+    if (Object.keys(found).length > 0) {
+      setChecked(true);
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    try {
+      const payload = formToItem(form);
+      if (editingId === "new") await api.createRewardItem(payload);
+      else
+        await api.updateRewardItem(editingId, {
+          ...payload,
+          ...(openedAt ? { expected_updated_at: openedAt } : {}),
+        });
+      closeEditor();
+      setToast(`Saved “${payload.title}”.`);
+      await load();
+    } catch (err) {
+      setStale(err instanceof AdminApiError && err.code === "stale_item");
+      setFormError(message(err, "We couldn't save the item. Try again."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function loadLatest() {
+    if (typeof editingId !== "number" || recovering) return;
+    setRecovering(true);
+    try {
+      const fresh = await api.listRewardItems();
+      setData(fresh);
+      const found = fresh.reward_items.find((i) => i.id === editingId);
+      if (!found) {
+        setFormError("This item no longer exists.");
+        return;
+      }
+      const next = itemToForm(found);
+      setForm(next);
+      setBaseline(next);
+      setOpenedAt(found.updated_at);
+      setEditingBrand(found.brand);
+      setStale(false);
+      setFormError(
+        "We loaded the latest version (its stock may have changed). Make your change again and save.",
+      );
+    } catch (err) {
+      setFormError(message(err, "We couldn't load the latest version."));
+    } finally {
+      setRecovering(false);
+    }
+  }
+
+  // ---- the list ----
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
+  const [kind, setKind] = useState<KindFilter>("all");
+  const [stock, setStock] = useState<StockFilter>("all");
+  const [shown, setShown] = useState<ShownFilter>("all");
+  const [restockId, setRestockId] = useState<number | null>(null);
+  const [rowNote, setRowNote] = useState<{ id: number; text: string } | null>(null);
+  const [rowError, setRowError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<AdminRewardItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const all = useMemo(() => data?.reward_items ?? [], [data]);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return all.filter((item) => {
+      if (q) {
+        const text = `${item.title} ${item.short_name} ${item.brand?.name ?? ""}`.toLowerCase();
+        if (!text.includes(q)) return false;
+      }
+      if (category !== "all" && item.category !== category && !item.also_in.includes(category))
+        return false;
+      if (kind !== "all" && item.kind !== kind) return false;
+      if (stock === "low" && !isRunningLow(item, lowAt)) return false;
+      if (stock === "out" && !(item.kind === "merch" && item.stock_qty <= 0)) return false;
+      if (shown === "shown" && !item.active) return false;
+      if (shown === "hidden" && item.active) return false;
+      return true;
+    });
+  }, [all, query, category, kind, stock, shown, lowAt]);
+  const filtering =
+    query.trim() !== "" ||
+    category !== "all" ||
+    kind !== "all" ||
+    stock !== "all" ||
+    shown !== "all";
+
+  function clearFilters() {
+    setQuery("");
+    setCategory("all");
+    setKind("all");
+    setStock("all");
+    setShown("all");
+  }
+
+  function replaceItem(updated: AdminRewardItem) {
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            reward_items: prev.reward_items.map((i) => (i.id === updated.id ? updated : i)),
+          }
+        : prev,
+    );
+  }
+
+  async function remove() {
+    const item = confirmDelete;
+    if (!item || deleting) return;
+    setDeleting(true);
+    setRowError(null);
+    try {
+      await api.deleteRewardItem(item.id);
+      setConfirmDelete(null);
+      await load();
+    } catch (err) {
+      setConfirmDelete(null);
+      setRowError(message(err, "We couldn't delete the item."));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4" data-testid="reward-items-panel">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-sm text-neutral-600">
+          Merch is picked up at a store. A prize drawing entry is a chance to win, and shows “
+          {data?.raffle_notice ?? "Demo — Official Rules / AMOE required before live launch"}” until
+          its rules are ready. Tobacco brands can’t be used. Stock never goes below zero.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button icon={<RefreshCw className="h-4 w-4" />} onClick={() => void load()}>
+            Refresh
+          </Button>
+          {manage ? (
+            <Button
+              variant="primary"
+              icon={<Plus className="h-4 w-4" />}
+              disabled={saving || recovering}
+              onClick={() => requestEdit(null)}
+            >
+              New item
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {manage && editingId !== null ? (
+        <RewardItemEditor
+          api={api}
+          isNew={editingId === "new"}
+          form={form}
+          errors={errors}
+          onChange={change}
+          data={data}
+          editingBrand={editingBrand}
+          saving={saving}
+          stale={stale}
+          recovering={recovering}
+          formError={formError}
+          previewPhoto={previewPhoto}
+          onPreviewPhoto={setPreviewPhoto}
+          storeCount={storeCount}
+          onSubmit={() => void save()}
+          onCancel={requestClose}
+          onLoadLatest={() => void loadLatest()}
+        />
+      ) : null}
+
+      {toast ? (
+        <div role="status">
+          <InlineStatus tone="success">{toast}</InlineStatus>
+        </div>
+      ) : null}
+      {error ? (
+        <InlineStatus tone="error" action={<Button onClick={() => void load()}>Try again</Button>}>
+          {error}
+        </InlineStatus>
+      ) : null}
+      {rowError ? <InlineStatus tone="error">{rowError}</InlineStatus> : null}
+
+      <div
+        className="grid gap-3 rounded-xl border border-hairline bg-white p-4 sm:grid-cols-2 lg:grid-cols-5"
+        role="search"
+        aria-label="Find items"
+        data-testid="reward-item-filters"
+      >
+        <Field label="Search" className="sm:col-span-2 lg:col-span-1">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-400"
+              aria-hidden="true"
+            />
+            <TextInput
+              type="search"
+              className="pl-9"
+              placeholder="Name or brand"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+        </Field>
+        <Field label="Category to show">
+          <Select value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="all">All categories</option>
+            {MERCH_CATEGORIES.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+            <option value="raffle">Prize drawings</option>
+          </Select>
+        </Field>
+        <Field label="Type to show">
+          <Select value={kind} onChange={(e) => setKind(e.target.value as KindFilter)}>
+            <option value="all">All types</option>
+            <option value="merch">Merch</option>
+            <option value="raffle">Prize drawing entries</option>
+          </Select>
+        </Field>
+        <Field label="Stock to show">
+          <Select value={stock} onChange={(e) => setStock(e.target.value as StockFilter)}>
+            <option value="all">Any stock</option>
+            <option value="low">Running low ({lowAt} or fewer)</option>
+            <option value="out">Out of stock</option>
+          </Select>
+        </Field>
+        <Field label="Shown or hidden">
+          <Select value={shown} onChange={(e) => setShown(e.target.value as ShownFilter)}>
+            <option value="all">Shown and hidden</option>
+            <option value="shown">Shown in the shop</option>
+            <option value="hidden">Hidden</option>
+          </Select>
+        </Field>
+      </div>
+      {data ? (
+        <div className="flex flex-wrap items-center gap-3 text-sm text-neutral-700">
+          <p aria-live="polite" data-testid="reward-item-count">
+            {filtering
+              ? `Showing ${filtered.length} of ${all.length} items`
+              : `${all.length} ${all.length === 1 ? "item" : "items"}`}
+          </p>
+          {filtering ? (
+            <Button variant="quiet" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="overflow-hidden rounded-xl border border-hairline bg-white">
+        {loading && !data ? (
+          <p className="p-8 text-center text-sm text-neutral-600">Loading items…</p>
+        ) : all.length === 0 ? (
+          <EmptyState icon={<Package className="h-6 w-6" />}>No items in the shop yet.</EmptyState>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={<Search className="h-6 w-6" />}
+            action={<Button onClick={clearFilters}>Clear filters</Button>}
+          >
+            No items match. Try fewer filters.
+          </EmptyState>
+        ) : (
+          <ul className="divide-y divide-neutral-200">
+            {filtered.map((item) => {
+              const merch = item.kind === "merch";
+              const out = merch && item.stock_qty <= 0;
+              const low = isLowStock(item, lowAt);
+              return (
+                <li
+                  key={item.id}
+                  className={`px-4 py-4 sm:px-5 ${low ? "bg-amber-50" : out ? "bg-neutral-50" : ""}`}
+                  data-testid="reward-item-row"
+                  data-low-stock={low ? "true" : undefined}
+                >
+                  <div className="flex flex-wrap items-start gap-3">
+                    <Thumb item={item} />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-sm font-semibold text-neutral-950">
+                        {item.title}
+                        {item.brand ? (
+                          <span className="font-normal text-neutral-500"> · {item.brand.name}</span>
+                        ) : null}
+                      </p>
+                      <p className="text-sm text-neutral-600 tabular-nums">
+                        {CATEGORY_LABEL[item.category] ?? item.category} · {item.points_cost} pts
+                        {merch ? "" : " an entry"} ·{" "}
+                        <span
+                          className={low ? "font-semibold text-amber-900" : undefined}
+                          data-testid="reward-item-stock"
+                        >
+                          {merch
+                            ? `${item.stock_qty} in stock`
+                            : `${item.stock_qty} ${item.stock_qty === 1 ? "prize" : "prizes"}`}
+                        </span>
+                        {item.sizes.length ? ` · ${item.sizes.join("/")}` : ""}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {out ? <Badge tone="danger">Out of stock</Badge> : null}
+                        {low ? <Badge tone="warning">Running low</Badge> : null}
+                        {item.active ? <Badge tone="success">Shown</Badge> : <Badge>Hidden</Badge>}
+                        {item.is_sample ? <Badge tone="warning">Sample</Badge> : null}
+                        {!item.prize_content_attested && data?.prize_check_required ? (
+                          <Badge tone="warning">Needs the prize check</Badge>
+                        ) : null}
+                      </div>
+                      {item.raffle_notice ? (
+                        <p className="text-sm text-amber-800">{item.raffle_notice}</p>
+                      ) : null}
+                      {item.kind === "raffle" &&
+                      !(item.official_rules_url && item.sase_amoe_instructions) ? (
+                        <p className="text-sm text-neutral-600">
+                          Needs official rules and free mail-in entry before the live site takes
+                          entries.
+                        </p>
+                      ) : null}
+                      {rowNote?.id === item.id ? (
+                        <p role="status" className="text-sm font-medium text-green-800">
+                          {rowNote.text}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 sm:pl-[68px]">
+                    {manage ? (
+                      <>
+                        <Button
+                          icon={<Pencil className="h-4 w-4" />}
+                          disabled={saving || recovering}
+                          onClick={() => requestEdit(item)}
+                          aria-label={`Edit ${item.title}`}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          onClick={() => {
+                            setRowNote(null);
+                            setRestockId(restockId === item.id ? null : item.id);
+                          }}
+                          aria-expanded={restockId === item.id}
+                          aria-label={`Restock ${item.title}`}
+                        >
+                          Restock
+                        </Button>
+                      </>
+                    ) : null}
+                    <OpenOnSite page={recordPages.rewardItem(item)} name={item.title} />
+                    {manage ? (
+                      <Button
+                        variant="quiet"
+                        icon={<Trash2 className="h-4 w-4" />}
+                        onClick={() => setConfirmDelete(item)}
+                        aria-label={`Delete ${item.title}`}
+                      >
+                        Delete
+                      </Button>
+                    ) : null}
+                  </div>
+                  {manage && restockId === item.id ? (
+                    <RestockForm
+                      api={api}
+                      item={item}
+                      onCancel={() => setRestockId(null)}
+                      onDone={(updated, note) => {
+                        replaceItem(updated);
+                        setRestockId(null);
+                        setRowNote({ id: updated.id, text: note });
+                      }}
+                    />
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={leave !== null}
+        title="Leave without saving?"
+        message="Your changes to this item haven't been saved. If you leave now, they're lost."
+        confirmLabel="Leave without saving"
+        cancelLabel="Keep editing"
+        onCancel={() => setLeave(null)}
+        onConfirm={confirmLeave}
+      />
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        title={`Delete “${confirmDelete?.title ?? ""}”?`}
+        message="This can't be undone. An item members have already redeemed can't be deleted: hide it instead."
+        confirmLabel="Delete for good"
+        cancelLabel="Keep"
+        busy={deleting}
+        busyLabel="Deleting…"
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => void remove()}
+      />
+    </div>
+  );
+}
