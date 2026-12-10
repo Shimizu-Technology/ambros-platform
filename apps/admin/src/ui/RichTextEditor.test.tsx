@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Editor } from "@tiptap/core";
 import "../test/editorDom";
+import { useState } from "react";
 import { RichTextEditor } from "./RichTextEditor";
 import { editorMarkdown, richTextExtensions, type RichTextPreset } from "./richTextExtensions";
 
@@ -324,40 +325,66 @@ describe("RichTextEditor", () => {
     await waitFor(() => expect(onChange.mock.calls.at(-1)![0]).toContain("https://ambros.com"));
   });
 
-  it("starts a fresh Undo history when a new value comes from outside (another record)", async () => {
-    const onChange = vi.fn();
-    const { rerender } = render(
-      <RichTextEditor label="Official rules" value="Promotion A rules" onChange={onChange} />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Link" }));
-    const dialog = await screen.findByRole("dialog", { name: "Add a link" });
-    fireEvent.change(within(dialog).getByLabelText("Web address"), {
-      target: { value: "ambros.com" },
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add link" }));
-    const undo = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
-    await waitFor(() => expect(undo.disabled).toBe(false));
-    onChange.mockClear();
+  it("keeps Undo through ordinary edits and resets it only when another record opens", async () => {
+    // Like PromotionsView: every change feeds back into `value`, and opening another record
+    // replaces it.
+    function ControlledRules({ record }: { record: string }) {
+      const [value, setValue] = useState(record);
+      const [openRecord, setOpenRecord] = useState(record);
+      if (record !== openRecord) {
+        setOpenRecord(record);
+        setValue(record);
+      }
+      return <RichTextEditor label="Official rules" value={value} onChange={setValue} />;
+    }
+    async function addLink(address: string) {
+      fireEvent.click(screen.getByRole("button", { name: "Link" }));
+      const dialog = await screen.findByRole("dialog", { name: "Add a link" });
+      fireEvent.change(within(dialog).getByLabelText("Web address"), {
+        target: { value: address },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Add link" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+    const box = () => screen.getByRole("textbox", { name: "Official rules" });
 
-    rerender(
-      <RichTextEditor label="Official rules" value="Promotion B rules" onChange={onChange} />,
-    );
-    await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: "Official rules" }).textContent).toBe(
-        "Promotion B rules",
-      ),
-    );
+    const { rerender } = render(<ControlledRules record="Promotion A rules" />);
+    const undo = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    await addLink("ambros.com");
+    await addLink("example.com");
+    await act(async () => {});
+    // Both edits fed back into `value`, and Undo still has them (quick edits are one Undo step).
+    expect(undo.disabled).toBe(false);
+    expect(box().textContent).toContain("example.com");
+    fireEvent.click(undo);
+    await waitFor(() => expect(box().textContent).toBe("Promotion A rules"));
+    const redo = screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement;
+    await waitFor(() => expect(redo.disabled).toBe(false));
+    fireEvent.click(redo);
+    await waitFor(() => expect(box().textContent).toContain("example.com"));
+    expect(undo.disabled).toBe(false);
+
+    rerender(<ControlledRules record="Promotion B rules" />);
+    await waitFor(() => expect(box().textContent).toBe("Promotion B rules"));
     await waitFor(() => expect(undo.disabled).toBe(true));
     // Even the shortcut can't bring promotion A's text back into promotion B.
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Official rules" }), {
-      key: "z",
-      ctrlKey: true,
-    });
+    fireEvent.keyDown(box(), { key: "z", ctrlKey: true });
     await act(async () => {});
-    expect(screen.getByRole("textbox", { name: "Official rules" }).textContent).toBe(
-      "Promotion B rules",
+    expect(box().textContent).toBe("Promotion B rules");
+  });
+
+  it("opening text with a removed unsafe link leaves nothing to undo", async () => {
+    const onChange = vi.fn();
+    render(
+      <RichTextEditor
+        label="Terms of use"
+        value={"Read [this](javascript:alert(1)) now."}
+        onChange={onChange}
+      />,
     );
-    expect(onChange).not.toHaveBeenCalled();
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    await act(async () => {});
+    expect((screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("turns a stored line break in short text into a space when it opens", async () => {

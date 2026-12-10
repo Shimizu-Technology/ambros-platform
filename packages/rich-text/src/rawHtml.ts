@@ -12,7 +12,9 @@
 // Markdown autolinks such as <https://ambros.com/a> and <hr@example.com> are not tags, and prose
 // such as "a < b > c" is accepted.
 const DECLARATION = /<[!?]/;
-const TAG = /<\/?[a-z][a-z0-9-]*(?:[ \t\r\n\f/][^>]*)?>/i;
+// Letters are spelled out instead of using a case-insensitive flag: Ruby's /i also folds "ſ"
+// (U+017F) and "K" (U+212A) into ASCII letters, JavaScript's doesn't.
+const TAG = /<\/?[A-Za-z][A-Za-z0-9-]*(?:[ \t\r\n\f/][^>]*)?>/;
 
 export function containsRawHtml(text: string | null | undefined): boolean {
   if (typeof text !== "string") return false;

@@ -17,7 +17,8 @@
     "<iframe src=\"javascript:alert(1)\" title=\"<\">",
     "<img/alt=\"<\"/onerror=alert(1)>",
     "<IMG\tSRC=x\nONERROR=alert(1)>",
-    "<div\fclass=x>"
+    "<div\fclass=x>",
+    "<img\rsrc=x\ronerror=alert(1)>"
   ],
   "accepted": [
     "<https://ambros.com>",
@@ -28,6 +29,8 @@
     "ages 1 < 2",
     "# Terms\n\n**bold** and [a link](https://ambros.com)",
     "Ages 1 &lt; 2 & Co.",
-    "<img onerror=alert(1)>"
+    "<img onerror=alert(1)>",
+    "<ſ>",
+    "<K>"
   ]
 }

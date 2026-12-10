@@ -133,8 +133,9 @@ export function RichTextEditor({
         );
       }
       // A stored link that isn't allowed (javascript: and the like) is removed right away.
+      // Not an edit: keep it out of the Undo history so Undo isn't enabled on open.
       const clean = sanitizeDocument(created.state.tr, created.state.doc, preset);
-      if (clean) created.view.dispatch(clean);
+      if (clean) created.view.dispatch(clean.setMeta("addToHistory", false));
     },
     onUpdate: ({ editor: updated }) => {
       const next = editorMarkdown(updated);
@@ -335,7 +336,7 @@ export function RichTextEditor({
                   "px-2 sm:px-3",
                   // Every preset has an odd number of formatting buttons ending with Link, so on
                   // phones Link takes a full row and Undo and Redo share the last one.
-                  button.key === "link" && "col-span-2 sm:col-span-auto",
+                  button.key === "link" && "col-span-2",
                   active && "border-neutral-900! bg-neutral-900! text-white! hover:bg-neutral-800!",
                 )}
               >
