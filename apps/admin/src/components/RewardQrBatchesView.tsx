@@ -79,7 +79,7 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
       if (requestId === latestLoad.current) setData(response);
     } catch (err) {
       if (requestId === latestLoad.current) {
-        setLoadError(err instanceof AdminApiError ? err.message : "Unable to load QR batches.");
+        setLoadError(err instanceof AdminApiError ? err.message : "Unable to load QR card sheets.");
       }
     } finally {
       if (requestId === latestLoad.current) setLoading(false);
@@ -123,7 +123,7 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
       setForm((prev) => ({ ...prev, label: "" }));
       void load();
     } catch (err) {
-      setFormError(err instanceof AdminApiError ? err.message : "Unable to create the batch.");
+      setFormError(err instanceof AdminApiError ? err.message : "Unable to create the sheet.");
     } finally {
       setSaving(false);
     }
@@ -136,7 +136,7 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
       setConfirmVoidId(null);
       await load();
     } catch (err) {
-      setLoadError(err instanceof AdminApiError ? err.message : "Unable to void the batch.");
+      setLoadError(err instanceof AdminApiError ? err.message : "Unable to cancel the sheet.");
     } finally {
       setVoidingId(null);
     }
@@ -146,28 +146,22 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
     <section className="space-y-6" data-testid="reward-qr-batches-view">
       <ScreenHeader
         section="rewards_qr"
+        note="Each card can be claimed once. The PDF downloads when you create the sheet and can't be downloaded again, so save or print it right away. Tobacco brands can't be used."
         actions={
-          <>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
-            >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              Refresh
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Refresh
+          </button>
         }
       />
-      <p className="max-w-2xl text-sm text-neutral-600">
-        Print a sheet of Rewards cards for one brand. Each card can be claimed once. The PDF
-        downloads when you create the batch and can't be downloaded again later, so save or print it
-        right away. Tobacco brands can't be used.
-      </p>
 
       <form
         onSubmit={(event) => void handleSubmit(event)}
-        aria-label="Create a QR batch"
+        aria-label="Create a sheet of QR cards"
         className="space-y-4 rounded-xl border p-5"
         style={{ backgroundColor: "var(--ambros-white)", borderColor: "var(--ambros-hairline)" }}
       >
@@ -263,7 +257,7 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
             style={{ backgroundColor: "var(--ambros-crimson)" }}
           >
             <QrCode className="h-4 w-4" aria-hidden="true" />
-            {saving ? "Creating…" : "Create batch and download PDF"}
+            {saving ? "Creating…" : "Create sheet and download PDF"}
           </button>
         </div>
       </form>
@@ -282,10 +276,10 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
         style={{ backgroundColor: "var(--ambros-white)", borderColor: "var(--ambros-hairline)" }}
       >
         {loading && !data ? (
-          <p className="p-8 text-center text-sm text-neutral-600">Loading QR batches…</p>
+          <p className="p-8 text-center text-sm text-neutral-600">Loading QR card sheets…</p>
         ) : !data || data.reward_qr_batches.length === 0 ? (
           <p className="p-8 text-center text-sm text-neutral-600">
-            No QR batches yet. Create one above to print a sheet of cards.
+            No sheets yet. Create one above to print a sheet of cards.
           </p>
         ) : (
           <ul className="divide-y divide-neutral-200">

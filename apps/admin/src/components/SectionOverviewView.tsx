@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import { canAny } from "../lib/permissions";
-import { canOpen } from "../lib/sections";
+import { canOpen, targetFor } from "../lib/sections";
 import { Card, EmptyState } from "../ui";
 import type { AdminMeResponse, AdminSectionId } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
@@ -14,8 +14,10 @@ interface Task {
   /** What it says when they can only look. */
   viewTitle: string;
   hint: string;
-  /** The permission that turns "look" into "change"; none means the screen is always "change". */
-  manageKey?: string;
+  /** Permissions that turn "look" into "change" (any one is enough); none means always "change". */
+  manageKeys?: string[];
+  /** Show the tile only to people who can at least view one of these (beyond opening the screen). */
+  viewKeys?: string[];
   count?: "inquiries" | "applications";
 }
 
@@ -26,7 +28,7 @@ const TASKS: Task[] = [
     title: "Post an announcement",
     viewTitle: "See announcements",
     hint: "A notice at the top of the website, for every island or one island.",
-    manageKey: "ambros.announcements",
+    manageKeys: ["ambros.announcements"],
   },
   {
     section: "inquiries",
@@ -38,9 +40,11 @@ const TASKS: Task[] = [
   {
     section: "careers",
     title: "Add a job",
-    viewTitle: "See job posts",
+    viewTitle: "See job posts and forms",
     hint: "Post an opening on the Careers page.",
-    manageKey: "careers.jobs",
+    manageKeys: ["careers.jobs"],
+    // Applicant-only staff open Careers too; they get the Applications tile instead.
+    viewKeys: ["careers.jobs", "careers.templates"],
   },
   {
     section: "applications",
@@ -54,75 +58,77 @@ const TASKS: Task[] = [
     title: "Edit the homepage",
     viewTitle: "See the homepage settings",
     hint: "The words and photos on the Ambros homepage.",
-    manageKey: "ambros.homepage",
+    manageKeys: ["ambros.homepage"],
   },
   {
     section: "promotions",
     title: "Post a promotion",
     viewTitle: "See promotions",
-    hint: "Deals and drops in the Current Guam app.",
-    manageKey: "current.promotions",
+    hint: "Deals on the Current Guam Drop tab.",
+    manageKeys: ["current.promotions"],
   },
   {
     section: "this_week",
     title: "Pick this week's events",
     viewTitle: "See this week's events",
     hint: "Choose which HåfaPass events Current Guam shows.",
-    manageKey: "current.events",
+    manageKeys: ["current.events"],
   },
   {
     section: "events",
     title: "Add an event or community program",
     viewTitle: "See events and community programs",
     hint: "Shown on the Ambros and Current Guam websites.",
+    manageKeys: ["ambros.events", "current.events", "ambros.community"],
   },
   {
     section: "brands",
     title: "Add or change a brand",
     viewTitle: "See brands",
     hint: "The brands on the Ambros website.",
-    manageKey: "ambros.brands",
+    manageKeys: ["ambros.brands"],
   },
   {
     section: "branches",
     title: "Change island hours or details",
     viewTitle: "See island details",
     hint: "Address, phone and opening hours for each island.",
-    manageKey: "ambros.branches",
+    manageKeys: ["ambros.branches"],
   },
   {
     section: "rewards_qr",
     title: "Print QR cards",
     viewTitle: "See QR cards",
     hint: "Sheets of rewards cards for one brand.",
-    manageKey: "current.qr_batches",
+    manageKeys: ["current.qr_batches"],
   },
   {
     section: "rewards_shop",
     title: "Update the rewards shop",
     viewTitle: "See the rewards shop",
     hint: "Prizes, pickup stores and pickups waiting.",
+    manageKeys: ["current.rewards_catalog", "current.redemptions"],
   },
   {
     section: "contact_desks",
     title: "Update a contact desk",
     viewTitle: "See contact desks",
     hint: "Who customers should contact for what.",
-    manageKey: "ambros.contact_desks",
+    manageKeys: ["ambros.contact_desks"],
   },
   {
     section: "leadership",
     title: "Update leadership",
     viewTitle: "See leadership",
     hint: "The leaders shown on the Ambros website.",
-    manageKey: "ambros.leadership",
+    manageKeys: ["ambros.leadership"],
   },
   {
     section: "history",
     title: "Edit the history timeline",
     viewTitle: "See the history timeline",
     hint: "The stops on the Ambros history page.",
-    manageKey: "ambros.history",
+    manageKeys: ["ambros.history"],
   },
 ];
 
@@ -144,7 +150,7 @@ const SETTINGS_TASKS: Task[] = [
     title: "Edit the legal pages",
     viewTitle: "Read the legal pages",
     hint: "Terms of use, privacy policy and the applicant notice.",
-    manageKey: "admin.site_settings",
+    manageKeys: ["admin.site_settings"],
   },
   {
     section: "audit_logs",
@@ -158,6 +164,7 @@ function tasksFor(me: AdminMeResponse, list: Task[]): Task[] {
   return list.filter((task) => {
     // Applications sits under Careers; its tile shows for anyone who can see applicants.
     if (task.section === "applications") return me.permitted_sections.includes("applications");
+    if (task.viewKeys && !task.viewKeys.some((key) => canAny(me, key, "view"))) return false;
     return canOpen(me, task.section);
   });
 }
@@ -218,7 +225,7 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
   const roles = roleSummary(me);
 
   function tile(task: Task) {
-    const canChange = !task.manageKey || canAny(me, task.manageKey, "manage");
+    const canChange = !task.manageKeys || task.manageKeys.some((key) => canAny(me, key, "manage"));
     const title = canChange ? task.title : task.viewTitle;
     const count = task.count ? counts[task.count] : undefined;
     return (
@@ -226,7 +233,7 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
         <button
           type="button"
           data-task={task.section}
-          onClick={() => onNavigate(task.section)}
+          onClick={() => onNavigate(targetFor(me, task.section))}
           className="group flex h-full min-h-16 w-full items-center gap-3 rounded-xl border border-hairline bg-white px-4 py-3 text-left hover:border-neutral-400 hover:bg-neutral-50 transition-colors duration-150 motion-reduce:transition-none"
         >
           <span className="min-w-0 flex-1">

@@ -128,7 +128,7 @@ export function AdminShell({
     if (typeof window !== "undefined") {
       window.requestAnimationFrame?.(() => {
         document.getElementById("admin-main")?.focus({ preventScroll: true });
-        document.documentElement.scrollTop = 0;
+        if (window.scrollY !== 0) window.scrollTo(0, 0);
       });
     }
   }, []);
@@ -267,15 +267,18 @@ export function AdminShell({
   }
 
   const { me } = gate;
+  // A Back or Forward to a screen this person can't open (or one that isn't built) shows the
+  // Overview, and the sidebar marks Overview as the current row.
+  const shownSection: AdminSectionId = canOpen(me, activeSection) ? activeSection : "dashboard";
 
   return (
     <AdminLayout
       me={me}
-      activeSection={activeSection}
+      activeSection={shownSection}
       onSelectSection={handleSelectSection}
       onSignOut={onSignOut}
     >
-      {!canOpen(me, activeSection) || activeSection === "dashboard" ? (
+      {shownSection === "dashboard" ? (
         <SectionOverviewView me={me} api={api} onNavigate={handleSelectSection} />
       ) : activeSection === "staff" ? (
         <StaffManagementView api={api} currentStaffUserId={me.staff_user.id} />

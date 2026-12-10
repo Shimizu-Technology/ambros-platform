@@ -74,32 +74,139 @@ async function overflow(page: Page) {
   });
 }
 
+// What to open on each screen before measuring, so the add and edit forms (and their date
+// inputs) are measured too. Each step is a button name; a missing button is skipped.
+const STEPS: Record<string, (string | RegExp)[]> = {
+  brands: ["Add Brand"],
+  history: ["Add Milestone"],
+  leadership: ["Add a leader"],
+  contact_desks: ["New desk"],
+  events: ["New Initiative", /^Curated Events/, "New Event"],
+  announcements: [/^Edit$/],
+  this_week: [],
+  promotions: [/^Edit$/],
+  rewards_shop: ["New item", "Pickup stores", "New store", "Pickups"],
+  careers: ["New Job Posting", "Form templates"],
+  applications: [],
+  staff: ["Invite staff"],
+};
+
+/** Everything a phone check measures on the current view. */
+async function phoneProblems(page: Page) {
+  const result = await overflow(page);
+  return page.evaluate(
+    ({ result }) => {
+      const problems: string[] = [];
+      if (result.scrollWidth > result.width) {
+        problems.push(`page is ${result.scrollWidth}px wide`);
+      }
+      problems.push(...result.offenders.map((o: string) => `too wide: ${o}`));
+
+      const visible = (el: Element) => el.getBoundingClientRect().width > 0;
+      // iOS zooms on focus below 16px.
+      for (const el of Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]):not([type="file"]), select, textarea, [contenteditable="true"]',
+        ),
+      ).filter(visible)) {
+        const size = parseFloat(getComputedStyle(el).fontSize);
+        if (size < 16) problems.push(`${el.tagName.toLowerCase()}#${el.id} text is ${size}px`);
+      }
+      // iOS sizes a select from its longest option, whatever the CSS says.
+      for (const option of Array.from(document.querySelectorAll("option"))) {
+        const text = option.textContent ?? "";
+        if (text.length > 80) problems.push(`option ${text.length} chars: ${text.slice(0, 40)}`);
+      }
+      // Header buttons are 44px.
+      for (const button of Array.from(
+        document.querySelectorAll<HTMLElement>('[data-testid="page-header"] button'),
+      ).filter(visible)) {
+        const box = button.getBoundingClientRect();
+        if (box.height < 43.5) {
+          problems.push(
+            `header button "${button.textContent?.trim()}" ${Math.round(box.height)}px`,
+          );
+        }
+      }
+      // Headings never skip a level (h1, then h2, then h3), outside editors and dialogs.
+      let previous = 0;
+      for (const heading of Array.from(
+        document.querySelectorAll<HTMLElement>("main h1, main h2, main h3, main h4"),
+      )) {
+        if (heading.closest(".rt-content, [role='dialog']") || !visible(heading)) continue;
+        const level = Number(heading.tagName[1]);
+        if (previous && level > previous + 1) {
+          problems.push(
+            `h${level} "${heading.textContent?.trim().slice(0, 30)}" after h${previous}`,
+          );
+        }
+        previous = level;
+      }
+      return problems;
+    },
+    { result },
+  );
+}
+
 test.describe("phone width (390px)", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  for (const [section, name] of SCREENS) {
-    test(`${name} (${section}) fits the screen and its inputs are 16px or more`, async ({
-      page,
-    }) => {
-      await open(page, section);
-      const result = await overflow(page);
-      expect(result.scrollWidth).toBeLessThanOrEqual(result.width);
-      expect(result.offenders).toEqual([]);
+  test("the phone guards are in the stylesheet (they matter on iOS, not here)", async ({
+    page,
+  }) => {
+    await open(page, "homepage");
+    const styles = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      probe.innerHTML =
+        '<div class="grid"><span id="g"></span></div><fieldset id="f"></fieldset><select id="s"></select>';
+      document.querySelector("main")!.append(probe);
+      const css = (id: string) => getComputedStyle(document.getElementById(id)!);
+      const out = {
+        gridItemMinWidth: css("g").minWidth,
+        fieldsetMinWidth: css("f").minWidth,
+        selectMinWidth: css("s").minWidth,
+        selectMaxWidth: css("s").maxWidth,
+        wrap: getComputedStyle(document.body).overflowWrap,
+        clip: getComputedStyle(document.documentElement).overflowX,
+      };
+      probe.remove();
+      return out;
+    });
+    expect(styles).toEqual({
+      gridItemMinWidth: "0px",
+      fieldsetMinWidth: "0px",
+      selectMinWidth: "0px",
+      selectMaxWidth: "100%",
+      wrap: "anywhere",
+      clip: "clip",
+    });
+  });
 
-      const small = await page.evaluate(() =>
-        Array.from(
-          document.querySelectorAll<HTMLElement>(
-            'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]):not([type="file"]), select, textarea, [contenteditable="true"]',
-          ),
-        )
-          .filter((el) => el.getBoundingClientRect().width > 0)
-          .map((el) => ({
-            what: `${el.tagName.toLowerCase()}#${el.id || el.getAttribute("aria-label") || ""}`,
-            size: parseFloat(getComputedStyle(el).fontSize),
-          }))
-          .filter((x) => x.size < 16),
-      );
-      expect(small).toEqual([]);
+  test("the Homepage photo lists shorten a very long photo description", async ({ page }) => {
+    await open(page, "homepage");
+    const texts = await page.locator("#ss-mosaic-add option, select option").allTextContents();
+    const long = texts.filter((t) => t.startsWith("Group of about fourteen"));
+    expect(long.length).toBeGreaterThan(0);
+    for (const text of long) {
+      expect(text.length).toBeLessThanOrEqual(61);
+      expect(text.endsWith("…")).toBe(true);
+    }
+  });
+
+  for (const [section, name] of SCREENS) {
+    test(`${name} (${section}) fits the screen, with its forms open`, async ({ page }) => {
+      await open(page, section);
+      const problems = await phoneProblems(page);
+      for (const step of STEPS[section] ?? []) {
+        const button = page
+          .getByRole("button", { name: step, exact: typeof step === "string" })
+          .first();
+        if (!(await button.isVisible().catch(() => false))) continue;
+        await button.click();
+        await page.waitForTimeout(250);
+        problems.push(...(await phoneProblems(page)).map((p) => `after "${step}": ${p}`));
+      }
+      expect([...new Set(problems)]).toEqual([]);
     });
   }
 
@@ -116,7 +223,9 @@ test.describe("phone width (390px)", () => {
     await menu.click();
     const drawer = page.getByRole("dialog", { name: "Menu" });
     await expect(drawer).toBeVisible();
-    await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
+    // The page is pinned in place (iOS ignores overflow: hidden alone).
+    await expect(page.locator("body")).toHaveCSS("position", "fixed");
+    await expect(page.locator("body")).toHaveCSS("top", `-${pageY}px`);
 
     const list = page.getByTestId("nav-drawer-scroll");
     const before = await list.evaluate((el) => el.scrollTop);
@@ -124,7 +233,7 @@ test.describe("phone width (390px)", () => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, 2000);
     await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
-    expect(await page.evaluate(() => window.scrollY)).toBe(pageY);
+    await expect(page.locator("body")).toHaveCSS("top", `-${pageY}px`);
 
     // The last row can be reached and sits inside the visible list; the account stays pinned.
     const last = drawer.locator("[data-nav-item]").last();
@@ -134,7 +243,9 @@ test.describe("phone width (390px)", () => {
     const listBox = (await list.boundingBox())!;
     expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(listBox.y + listBox.height + 1);
     await expect(drawer.getByRole("button", { name: "Sign out" })).toBeInViewport();
-    expect(await page.evaluate(() => window.scrollY)).toBe(pageY);
+    await expect(page.locator("body")).toHaveCSS("top", `-${pageY}px`);
+    // The skip link is out of reach while the menu is open.
+    await expect(page.getByRole("link", { name: "Skip to main content" })).toHaveCount(0);
 
     // Every row and control in the menu is 44px or more.
     const small = await drawer.evaluate((root) =>
@@ -157,7 +268,9 @@ test.describe("phone width (390px)", () => {
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
     await expect(menu).toBeFocused();
-    await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
+    // Unpinned, and back where the person was.
+    await expect(page.locator("body")).not.toHaveCSS("position", "fixed");
+    expect(await page.evaluate(() => window.scrollY)).toBe(pageY);
   });
 
   test("respects reduced motion in the menu", async ({ page }) => {

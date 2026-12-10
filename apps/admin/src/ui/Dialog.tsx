@@ -174,7 +174,9 @@ export function Dialog({
           )}
         </div>
       )}
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">{children}</div>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
+        {children}
+      </div>
       {footer && (
         <div className="flex flex-wrap items-center gap-2 border-t border-hairline px-5 py-4 sm:px-6">
           {footer}

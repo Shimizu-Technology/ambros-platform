@@ -111,8 +111,19 @@ export function AdminLayout({
   const settingsHasActive = groups.some(
     (group) => group.collapsible && group.items.includes(activeItem),
   );
-  const [settingsOpen, setSettingsOpen] = useState(() => readSettingsOpen());
-  const showSettings = settingsOpen || settingsHasActive;
+  // Opening a Settings screen (from a tile, a link or Back) unfolds Settings so its row shows.
+  // After that the person's own click wins: they can fold it even while on a Settings screen.
+  const [settingsOpen, setSettingsOpen] = useState(() => readSettingsOpen() || settingsHasActive);
+  const [unfoldedFor, setUnfoldedFor] = useState<AdminSectionId | null>(
+    settingsHasActive ? activeItem : null,
+  );
+  if (settingsHasActive && unfoldedFor !== activeItem) {
+    setUnfoldedFor(activeItem);
+    setSettingsOpen(true);
+  } else if (!settingsHasActive && unfoldedFor !== null) {
+    setUnfoldedFor(null);
+  }
+  const showSettings = settingsOpen;
 
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
@@ -135,7 +146,8 @@ export function AdminLayout({
     };
   }, [menuOpen]);
 
-  useEffect(() => {
+  // A layout effect, like the focus move: the menu hears Escape and Tab the moment it shows.
+  useLayoutEffect(() => {
     if (!menuOpen) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -277,7 +289,7 @@ export function AdminLayout({
   }
 
   const account = (
-    <div className="shrink-0 border-t border-hairline p-4 space-y-3">
+    <div className="shrink-0 space-y-3 border-t border-hairline p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <div className="min-w-0 space-y-1">
         <p className="truncate text-sm font-semibold text-neutral-950">{me.staff_user.full_name}</p>
         <p className="truncate text-xs text-neutral-600">{me.staff_user.email}</p>
@@ -320,12 +332,15 @@ export function AdminLayout({
       className="min-h-svh min-w-0 lg:flex"
       style={{ backgroundColor: "var(--ambros-stone)", color: "var(--ambros-black)" }}
     >
-      <a
-        href="#admin-main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-lg focus:bg-white focus:px-4 focus:text-sm focus:font-semibold focus:text-neutral-950 focus:shadow-lg"
-      >
-        Skip to main content
-      </a>
+      {/* Hidden while the phone menu is open: everything outside the menu is out of reach then. */}
+      {!menuOpen && (
+        <a
+          href="#admin-main"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-lg focus:bg-white focus:px-4 focus:text-sm focus:font-semibold focus:text-neutral-950 focus:shadow-lg"
+        >
+          Skip to main content
+        </a>
+      )}
 
       {/* Desktop sidebar: the list scrolls on its own, the account stays at the bottom. */}
       <aside
@@ -345,7 +360,7 @@ export function AdminLayout({
       {menuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div
-            className="absolute inset-0 bg-black/40"
+            className="absolute inset-0 touch-none bg-black/40"
             onClick={() => setMenuOpen(false)}
             aria-hidden="true"
           />

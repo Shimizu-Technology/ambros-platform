@@ -5,6 +5,9 @@ import type {
   AdminBrand,
   AdminBrandCategory,
   AdminContactDesk,
+  AdminEventCandidate,
+  AdminPromotion,
+  AdminRewardItem,
   AdminHistoryMilestone,
   AdminInquiry,
   AdminJobApplication,
@@ -33,12 +36,16 @@ const BRANCH_REFS = [
 const LONG_ALT =
   "Modern Ambros Inc. Harmon Industrial Park headquarters building at golden hour with the loading docks";
 
-const MEDIA: AdminMediaAsset[] = [1, 2, 3].map((id) => ({
+// The real-world repro: a photo description far longer than a phone is wide.
+const VERY_LONG_ALT =
+  "Group of about fourteen synthetic managers and family members in matching red logo shirts standing in front of the synthetic headquarters building on a sunny afternoon";
+
+const MEDIA: AdminMediaAsset[] = [1, 2, 3, 4].map((id) => ({
   id,
   object_key: `synthetic/very-long-object-key-for-layout-checks-${id}-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg`,
   public_url: `https://media.example.test/synthetic/very-long-object-key-for-layout-checks-${id}.jpg`,
   url: `https://media.example.test/synthetic/very-long-object-key-for-layout-checks-${id}.jpg`,
-  alt_text: `${LONG_ALT} (${id})`,
+  alt_text: id === 4 ? VERY_LONG_ALT : `${LONG_ALT} (${id})`,
   license_status: "ambros_official",
   depicts_alcohol_or_tobacco: false,
   needs_supplier_clearance: false,
@@ -280,6 +287,99 @@ const APPLICATION: AdminJobApplication = {
   updated_at: T,
 };
 
+const PROMO_BRAND = {
+  id: 1,
+  name: "Synthetic Island Sparkling Water Extra Long Seasonal Name",
+  slug: "synthetic-island-sparkling-water",
+  category_slug: "non-alcoholic",
+  brand_family_id: null,
+};
+
+const PROMOTION: AdminPromotion = {
+  id: 1,
+  slug: "synthetic-holiday-twelve-pack-drop",
+  title: "Synthetic holiday twelve-pack drop for every island store this season",
+  summary: "Synthetic summary that is long enough to wrap on a phone screen twice.",
+  kicker: "Holiday drop",
+  timezone: "Pacific/Guam",
+  starts_at: "2026-12-01T00:00:00Z",
+  ends_at: "2027-01-05T00:00:00Z",
+  status: "live",
+  hero_media_id: null,
+  hero_media: null,
+  official_rules_markdown: "Rules",
+  sase_amoe_instructions: "SASE",
+  og_image_approved: false,
+  og: {
+    title: "Synthetic holiday drop",
+    description: "Synthetic description",
+    image_url: null,
+    image_alt: "",
+    default_card: true,
+  },
+  is_raffle_demo: false,
+  active: true,
+  is_sample: false,
+  brand_ids: [1],
+  brands: [PROMO_BRAND],
+  created_at: T,
+  updated_at: T,
+};
+
+const CANDIDATE: AdminEventCandidate = {
+  id: 1,
+  source: "hafapass",
+  external_id: "hp-synthetic-1",
+  status: "candidate",
+  title: "Synthetic sunset concert on the beach with three island bands and food trucks",
+  slug: "synthetic-sunset-concert",
+  starts_at: "2026-12-12T08:00:00Z",
+  ends_at: "2026-12-12T12:00:00Z",
+  venue: "Synthetic Beach Park Amphitheater, Synthetic Village",
+  summary: "Synthetic summary.",
+  category_label: "Music",
+  organizer_name: "Synthetic Events Collective",
+  price_from_cents: 2500,
+  age_restriction: "21+",
+  adults_only: true,
+  hafapass_url: "https://tickets.example.test/events/synthetic-sunset-concert-with-a-long-path",
+  synced_at: T,
+  decided_at: null,
+  curated_event: null,
+};
+
+const REWARD_ITEM: AdminRewardItem = {
+  id: 1,
+  slug: "synthetic-cap",
+  title: "Synthetic embroidered island cap with an adjustable strap and long name",
+  short_name: "Island cap",
+  description: "Synthetic description.",
+  kind: "merch",
+  category: "hats",
+  also_in: [],
+  brand_id: 1,
+  brand: { id: 1, name: PROMO_BRAND.name, slug: PROMO_BRAND.slug },
+  points_cost: 120,
+  sizes: [],
+  stock_qty: 12,
+  out_of_stock: false,
+  per_member_limit: 1,
+  draw_at: null,
+  official_rules_url: null,
+  sase_amoe_instructions: null,
+  entries_open: null,
+  is_new: true,
+  on_ladder: false,
+  image_path: null,
+  image_alt: null,
+  media_id: null,
+  position: 10,
+  active: true,
+  is_sample: false,
+  raffle_notice: null,
+  updated_at: T,
+};
+
 /** Read endpoints for every screen beyond Staff, Roles, Legal pages, Leadership and Activity log. */
 export function screenReaders(): Partial<AdminApiClient> {
   const brandCategories: AdminBrandCategory[] = [
@@ -351,8 +451,8 @@ export function screenReaders(): Partial<AdminApiClient> {
     }),
     listCuratedEvents: async () => ({ curated_events: [], branches: BRANCH_REFS }),
     listEventCandidates: async () => ({
-      event_candidates: [],
-      counts: {},
+      event_candidates: [CANDIDATE],
+      counts: { candidate: 1 },
       feed: { configured: false, web_base_url: null, last_synced_at: null },
       can_manage: true,
     }),
@@ -394,8 +494,8 @@ export function screenReaders(): Partial<AdminApiClient> {
       meta: { page: 1, per_page: 25, total_count: 1, total_pages: 1 },
     }),
     listPromotions: async () => ({
-      promotions: [],
-      eligible_brands: [],
+      promotions: [PROMOTION],
+      eligible_brands: [PROMO_BRAND],
       hero_media_options: [],
       compliance_template: {
         version: "test",
@@ -428,13 +528,28 @@ export function screenReaders(): Partial<AdminApiClient> {
       limits: { codes_count: { min: 3, max: 5 }, points_value: { min: 1, max: 1000 } },
     }),
     listRewardItems: async () => ({
-      reward_items: [],
-      eligible_brands: [],
-      categories: [],
+      reward_items: [REWARD_ITEM],
+      eligible_brands: [{ id: 1, name: PROMO_BRAND.name, slug: PROMO_BRAND.slug }],
+      categories: [{ id: "hats", label: "Hats" }],
       raffle_notice: "Synthetic raffle notice",
       can_manage: true,
     }),
-    listPickupStores: async () => ({ pickup_stores: [], can_manage: true }),
+    listPickupStores: async () => ({
+      pickup_stores: [
+        {
+          id: 1,
+          slug: "synthetic-store",
+          name: "Synthetic Village Convenience Store And Gas Station",
+          village: "Synthetic Village",
+          address: "100 Synthetic Marine Corps Drive, Synthetic Village 96900",
+          hours_text: "Monday – Saturday, 9:00 AM – 6:00 PM",
+          pickup_weekdays: [1, 3, 5],
+          sort_order: 10,
+          active: true,
+        },
+      ],
+      can_manage: true,
+    }),
     listRewardRedemptions: async () => ({ reward_redemptions: [], can_manage: true }),
   };
 }

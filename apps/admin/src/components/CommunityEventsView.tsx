@@ -487,9 +487,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
         style={isInlineEdit ? undefined : { borderColor: "var(--ambros-hairline)" }}
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-neutral-950">
+          <h2 className="text-base font-bold text-neutral-950">
             {isInlineEdit ? "Edit Community Initiative" : "New Community Initiative"}
-          </h3>
+          </h2>
           <button
             type="button"
             onClick={closeInitiativeForm}
@@ -602,9 +602,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
         style={isInlineEdit ? undefined : { borderColor: "var(--ambros-hairline)" }}
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-neutral-950">
+          <h2 className="text-base font-bold text-neutral-950">
             {isInlineEdit ? "Edit Curated Event" : "New Curated Event"}
-          </h3>
+          </h2>
           <button
             type="button"
             onClick={closeEventForm}
@@ -995,7 +995,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-bold text-neutral-950">{item.title}</h3>
+                        <h2 className="text-base font-bold text-neutral-950">{item.title}</h2>
                         <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
                           {item.slug}
                         </span>
@@ -1130,7 +1130,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                   >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-bold text-neutral-950">{item.title}</h3>
+                        <h2 className="text-base font-bold text-neutral-950">{item.title}</h2>
                         <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
                           {item.slug}
                         </span>

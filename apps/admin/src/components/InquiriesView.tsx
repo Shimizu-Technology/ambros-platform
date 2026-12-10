@@ -650,9 +650,9 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                         {/* Encrypted Contact & Message Details */}
                         <div className="rounded-lg border border-neutral-200 bg-white p-4 space-y-3">
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                          <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
                             Contact &amp; Submission Details
-                          </h3>
+                          </h2>
                           <dl className="space-y-2 text-sm">
                             <div className="flex items-center gap-2 text-neutral-900">
                               <Mail
@@ -707,9 +707,9 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                           data-testid={`inquiry-triage-fields-${inquiry.id}`}
                           className="m-0 min-w-0 rounded-lg border border-neutral-200 bg-white p-4 space-y-4"
                         >
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                          <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
                             Triage &amp; Status Update
-                          </h3>
+                          </h2>
 
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div className="space-y-1">

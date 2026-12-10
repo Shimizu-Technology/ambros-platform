@@ -24,6 +24,7 @@ import type {
   AdminOpenPagePhoto,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
+import { optionLabel } from "../ui/optionLabel";
 
 interface HistoryMilestonesViewProps {
   api: AdminApiClient;
@@ -159,9 +160,9 @@ function MilestoneEditorForm({
       }
     >
       <div className="flex items-center justify-between gap-4 border-b border-neutral-200 pb-3">
-        <h3 className="text-base font-bold text-neutral-950">
+        <h2 className="text-base font-bold text-neutral-950">
           {mode === "create" ? "New History Milestone" : "Edit History Milestone"}
-        </h3>
+        </h2>
         <button
           type="button"
           onClick={onCancel}
@@ -248,13 +249,12 @@ function MilestoneEditorForm({
               <option value="">No media (use archival plate)</option>
               {fallbackAsset && (
                 <option value={String(fallbackAsset.id)}>
-                  {fallbackAsset.alt_text} ({fallbackAsset.usage_scope} · {fallbackAsset.object_key}
-                  )
+                  {optionLabel(fallbackAsset.alt_text, 40)} ({fallbackAsset.usage_scope})
                 </option>
               )}
               {mediaAssets.map((asset) => (
                 <option key={asset.id} value={String(asset.id)}>
-                  {asset.alt_text} ({asset.usage_scope} · {asset.object_key})
+                  {optionLabel(asset.alt_text, 40)} ({asset.usage_scope})
                 </option>
               ))}
             </select>
@@ -323,13 +323,13 @@ function MilestoneEditorForm({
               <option value="">No milestone photo</option>
               {attachedPhoto && !photoAssets.some((asset) => asset.id === attachedPhoto.id) ? (
                 <option value={String(attachedPhoto.id)}>
-                  {attachedPhoto.alt_text} (attached
+                  {optionLabel(attachedPhoto.alt_text, 40)} (attached
                   {attachedPhoto.open_page_safe ? "" : ", hidden: no longer open-safe"})
                 </option>
               ) : null}
               {photoAssets.map((asset) => (
                 <option key={asset.id} value={String(asset.id)}>
-                  {asset.alt_text} ({asset.object_key})
+                  {optionLabel(asset.alt_text)}
                 </option>
               ))}
             </select>

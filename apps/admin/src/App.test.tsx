@@ -2449,7 +2449,11 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     fireEvent.click(menu);
 
     const drawer = await screen.findByRole("dialog", { name: "Menu" });
+    // Pinned in place: iOS ignores overflow: hidden alone.
+    expect(document.body.style.position).toBe("fixed");
     expect(document.body.style.overflow).toBe("hidden");
+    // Nothing outside the menu can be reached, the skip link included.
+    expect(screen.queryByRole("link", { name: "Skip to main content" })).toBeNull();
     // Focus lands on the current screen's row.
     expect(document.activeElement?.textContent).toBe("Overview");
     expect(drawer.contains(document.activeElement)).toBe(true);
@@ -2465,6 +2469,96 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
     expect(document.body.style.overflow).toBe("");
+    expect(document.body.style.position).toBe("");
     expect(document.activeElement).toBe(menu);
+    expect(screen.getByRole("link", { name: "Skip to main content" })).toBeTruthy();
+  });
+
+  it("lets someone fold Settings while on a Settings screen, and unfolds it when they open another", async () => {
+    window.localStorage.removeItem("ambros-admin.settings-open");
+    window.history.replaceState(null, "", "/?section=staff");
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Staff" });
+    const toggle = sidebar().getByRole("button", { name: "Settings" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(sidebar().queryByRole("button", { name: "Staff" })).toBeNull();
+    fireEvent.click(toggle);
+    expect(sidebar().getByRole("button", { name: "Staff" })).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(sidebar().queryByRole("button", { name: "Roles" })).toBeNull();
+
+    // Opening Roles from the Overview shows its row again.
+    fireEvent.click(sidebar().getByRole("button", { name: "Overview" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Change what a role can do/ }));
+    await screen.findByRole("heading", { level: 1, name: "Roles" });
+    expect(sidebar().getByRole("button", { name: "Roles" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    window.localStorage.removeItem("ambros-admin.settings-open");
+  });
+
+  it("marks Overview as current when Back lands on a screen that can't open", async () => {
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    act(() => {
+      window.history.pushState(null, "", "/?section=rewards_pickup");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeTruthy();
+    expect(sidebar().getByRole("button", { name: "Overview" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+  });
+
+  it("uses look-only wording for staff who can only view, and never asks for counts they can't see", async () => {
+    const VIEW = { all: true, branch_ids: [], pickup_store_ids: [] };
+    const NONE = { all: false, branch_ids: [], pickup_store_ids: [] };
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue(
+        ownerMe({
+          is_owner: false,
+          permissions: {
+            "ambros.events": { view: VIEW, manage: NONE },
+            "current.rewards_catalog": { view: VIEW, manage: NONE },
+          },
+          permitted_sections: ["dashboard", "events", "rewards_shop"],
+        }),
+      ),
+    });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 2, name: "What do you want to do?" });
+    const tiles = within(screen.getByTestId("task-tiles"));
+    expect(tiles.getByRole("button", { name: /^See events and community programs/ })).toBeTruthy();
+    expect(tiles.getByRole("button", { name: /^See the rewards shop/ })).toBeTruthy();
+    expect(tiles.queryByRole("button", { name: /^Add an event/ })).toBeNull();
+    expect(tiles.queryByRole("button", { name: /^Update the rewards shop/ })).toBeNull();
+    expect(api.listInquiries).not.toHaveBeenCalled();
+    expect(api.listJobApplications).not.toHaveBeenCalled();
+  });
+
+  it("gives applicant-only staff the Applications tile with its count, and no job-post tile", async () => {
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue(
+        ownerMe({
+          is_owner: false,
+          permissions: permissionMap({ "careers.applications": EVERYWHERE }),
+          permitted_sections: ["dashboard", "careers", "applications"],
+        }),
+      ),
+    });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    expect((await screen.findByTestId("applications-count")).textContent).toBe("1 new");
+    expect(api.listJobApplications).toHaveBeenCalledWith({ status: "new", perPage: 1 });
+    expect(api.listInquiries).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-task="careers"]')).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Review applications/ }));
+    await screen.findByRole("heading", { level: 1, name: "Careers" });
+    expect(window.location.search).toContain("section=applications");
   });
 });

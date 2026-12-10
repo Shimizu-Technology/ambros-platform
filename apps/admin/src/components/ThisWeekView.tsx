@@ -194,24 +194,18 @@ export function ThisWeekView({ api, canManage }: ThisWeekViewProps) {
     <section className="space-y-6" data-testid="this-week-view">
       <ScreenHeader
         section="this_week"
+        note="Nothing from HåfaPass shows on its own, and events you promoted stay live if HåfaPass is down."
         actions={
-          <>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
-            >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              Refresh
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Refresh
+          </button>
         }
       />
-      <p className="max-w-2xl text-sm text-neutral-600">
-        HåfaPass events wait here until someone on the Current Guam team promotes them. Nothing from
-        HåfaPass shows on Current Guam on its own. If HåfaPass is down, the events you already
-        promoted stay live.
-      </p>
 
       {feed ? (
         <p className="text-sm text-neutral-700" data-testid="feed-status">
@@ -303,9 +297,9 @@ export function ThisWeekView({ api, canManage }: ThisWeekViewProps) {
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
-                    <h3 className="break-words text-lg font-bold text-neutral-950">
+                    <h2 className="break-words text-lg font-bold text-neutral-950">
                       {candidate.title ?? "Untitled HåfaPass event"}
-                    </h3>
+                    </h2>
                     <p className="text-sm text-neutral-700">{guamWhen(candidate.starts_at)}</p>
                     {meta.length ? (
                       <p className="break-words text-sm text-neutral-600">{meta.join(" · ")}</p>
@@ -416,9 +410,9 @@ export function ThisWeekView({ api, canManage }: ThisWeekViewProps) {
       )}
 
       <section className="space-y-3" aria-labelledby="clicks-heading">
-        <h3 id="clicks-heading" className="text-lg font-bold text-neutral-950">
+        <h2 id="clicks-heading" className="text-lg font-bold text-neutral-950">
           Ticket and golf link taps
-        </h3>
+        </h2>
         <p className="text-sm text-neutral-600">
           Taps on HåfaPass and HafaGolf links from the This Week tab. Counts only: no names, phone
           numbers or IP addresses are kept.

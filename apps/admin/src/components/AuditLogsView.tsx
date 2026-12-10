@@ -265,12 +265,12 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
           <div className="space-y-6">
             {days.map((day) => (
               <section key={day.key} aria-labelledby={`activity-day-${day.key}`}>
-                <h3
+                <h2
                   id={`activity-day-${day.key}`}
                   className="mb-2 text-sm font-semibold text-neutral-700"
                 >
                   {day.heading}
-                </h3>
+                </h2>
                 <ol className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-white">
                   {day.rows.map((row) => (
                     <ActivityRowItem key={row.entry.id} row={row} />

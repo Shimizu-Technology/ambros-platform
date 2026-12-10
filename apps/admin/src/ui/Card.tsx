@@ -29,7 +29,7 @@ export function Section({
   description,
   aside,
   footer,
-  headingLevel = "h3",
+  headingLevel = "h2",
   className,
   children,
   ...rest
@@ -76,7 +76,10 @@ export interface PageHeaderProps {
  */
 export function PageHeader({ title, description, actions }: PageHeaderProps) {
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div
+      data-testid="page-header"
+      className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
+    >
       <div className="min-w-0 flex-1">
         <h1 className="text-2xl font-bold tracking-tight text-neutral-950">{title}</h1>
         {description && (

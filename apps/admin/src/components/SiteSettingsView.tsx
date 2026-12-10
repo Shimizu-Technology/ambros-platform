@@ -205,7 +205,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
     return (
       <section aria-busy="true" className="rounded-xl border p-6 space-y-4" style={SECTION_STYLE}>
         <div className="h-6 w-48 rounded bg-neutral-200" />
-        <div className="h-4 w-80 rounded bg-neutral-100" />
+        <div className="h-4 w-80 max-w-full rounded bg-neutral-100" />
         <div className="grid gap-4 pt-2 sm:grid-cols-2">
           <div className="h-12 rounded bg-neutral-100" />
           <div className="h-12 rounded bg-neutral-100" />

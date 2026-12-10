@@ -524,9 +524,9 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
 
           <aside className="space-y-6">
             <Card className="space-y-3">
-              <h3 className="text-base font-bold text-neutral-950">
+              <h2 className="text-base font-bold text-neutral-950">
                 Who has it ({selected.holders.length})
-              </h3>
+              </h2>
               {selected.holders.length === 0 ? (
                 <p className="text-[15px] text-neutral-600">Nobody yet.</p>
               ) : (
@@ -547,7 +547,7 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
 
             <Card className="space-y-4">
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-neutral-950">Preview as role</h3>
+                <h2 className="text-base font-bold text-neutral-950">Preview as role</h2>
                 <p className="text-sm text-neutral-600">
                   See what someone with this role would see, without signing in as them. Uses the
                   saved role.

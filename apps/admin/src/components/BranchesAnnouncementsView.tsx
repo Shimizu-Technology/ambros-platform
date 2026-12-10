@@ -481,9 +481,9 @@ function BranchesAnnouncementsViewBody({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
             <div className="flex items-center gap-2">
               <Building2 className="h-5 w-5 text-[#E22526]" aria-hidden="true" />
-              <h3 className="text-base font-bold text-neutral-950">
+              <h2 className="text-base font-bold text-neutral-950">
                 Island Hub Profile &amp; Hours
-              </h3>
+              </h2>
             </div>
 
             {branches.length > 1 && (
@@ -755,9 +755,9 @@ function BranchesAnnouncementsViewBody({
         >
           <div className="flex items-center gap-2 border-b border-neutral-200 pb-4">
             <Megaphone className="h-5 w-5 text-[#E22526]" aria-hidden="true" />
-            <h3 className="text-base font-bold text-neutral-950">
+            <h2 className="text-base font-bold text-neutral-950">
               Live &amp; Scheduled Announcements
-            </h3>
+            </h2>
           </div>
 
           {announcementsLoadError && (
@@ -777,9 +777,9 @@ function BranchesAnnouncementsViewBody({
               className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 sm:p-5 space-y-4"
             >
               <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm font-bold text-neutral-950">
+                <h3 className="text-sm font-bold text-neutral-950">
                   {editingAnnouncementId ? "Edit Announcement" : "New Announcement"}
-                </h4>
+                </h3>
                 {editingAnnouncementId && (
                   <button
                     type="button"

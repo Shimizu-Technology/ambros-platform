@@ -60,7 +60,7 @@ export const SECTIONS: Record<AdminSectionId, SectionInfo> = {
   promotions: {
     id: "promotions",
     label: "Promotions",
-    description: "Deals and drops shown in the Current Guam app.",
+    description: "Deals on the Current Guam Drop tab.",
   },
   rewards_qr: {
     id: "rewards_qr",
