@@ -247,6 +247,9 @@ export function DropScreen() {
         </section>
       </div>
     );
+  } else if (data.promotionsStatus === "loading") {
+    // Drops and promotions are still on their way: hold the hero's place, don't say "soon".
+    top = <div className="wrap rew sk" aria-busy="true" data-testid="drop-hero-loading" />;
   } else {
     top = (
       <div className="wrap rew" data-testid="drop-hero" data-phase="over">
@@ -392,16 +395,21 @@ export function PromoLanding() {
   const sheet = useSheet();
   const navigate = useNavigate();
   const opened = useRef<string | null>(null);
-  const { status } = app.data;
+  const { promotionsStatus } = app.data;
   const promotions = app.data.promotions.promotions;
 
   useEffect(() => {
-    if (status !== "ready" || !slug || opened.current === slug) return;
+    if (promotionsStatus === "loading" || !slug || opened.current === slug) return;
     opened.current = slug;
-    const promo = promotions.find((p) => p.slug === slug);
+    // Only a promotion running right now opens; an ended or not-yet-started one falls back to
+    // the Drop tab like any promotion that's gone.
+    const now = Date.now();
+    const promo = promotions.find(
+      (p) => p.slug === slug && Date.parse(p.startsAt) <= now && now < Date.parse(p.endsAt),
+    );
     if (promo) sheet.open(<PromoSheet promo={promo} />, "Promotion");
     else navigate("/", { replace: true });
-  }, [status, slug, promotions, sheet, navigate]);
+  }, [promotionsStatus, slug, promotions, sheet, navigate]);
 
   return <DropScreen />;
 }

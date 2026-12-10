@@ -5,11 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { createFixtureClients, type DataClients } from "../data/clients";
 import type { Promotion } from "../data/types";
+import { rulesParagraphs } from "../flows/PromoSheet";
 import type { RewardsApi } from "../lib/rewardsApi";
 
 afterEach(() => {
   cleanup();
   Reflect.deleteProperty(navigator, "share");
+  Reflect.deleteProperty(navigator, "clipboard");
 });
 
 const DAY = 86_400_000;
@@ -39,16 +41,17 @@ function livePromo(): Promotion {
   };
 }
 
-function clients(): DataClients {
+function clients(
+  promotions: Promotion[] = [livePromo()],
+  getPromotions?: DataClients["promotions"]["getPromotions"],
+): DataClients {
   const base = createFixtureClients();
   return {
     ...base,
     promotions: {
       source: "live",
-      getPromotions: async () => ({
-        ...(await base.promotions.getPromotions()),
-        promotions: [livePromo()],
-      }),
+      getPromotions:
+        getPromotions ?? (async () => ({ ...(await base.promotions.getPromotions()), promotions })),
       requestDropNotify: base.promotions.requestDropNotify,
     },
   };
@@ -59,13 +62,16 @@ const rewardsApi = {
   restore: vi.fn(async () => null),
 } as unknown as RewardsApi;
 
-function renderAt(path: string) {
+function renderAt(path: string, appClients: DataClients = clients()) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <App clients={clients()} rewardsApi={rewardsApi} />
+      <App clients={appClients} rewardsApi={rewardsApi} />
     </MemoryRouter>,
   );
 }
+
+const ogImage = () =>
+  document.head.querySelector('meta[property="og:image"]')?.getAttribute("content");
 
 describe("Promotions on the Drop tab (p2.03)", () => {
   it("opens a multi-brand promo with its rules, free entry, 21+ note and the share advisory", async () => {
@@ -119,4 +125,98 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(await screen.findByTestId("drop-hero")).toBeTruthy();
     expect(screen.queryByTestId("promo-sheet")).toBeNull();
   });
+});
+
+describe("promotion review fixes", () => {
+  it("splits rules into paragraphs in linear time, even across very long whitespace", () => {
+    expect(rulesParagraphs("  **Rules.**  \n  line two \n\n\n  Second   \n")).toEqual([
+      "**Rules.** line two",
+      "Second",
+    ]);
+    // The old backtracking regex took about 4.5s on this input; the linear split takes ~0ms.
+    const spaces = " ".repeat(30_000);
+    const started = performance.now();
+    const out = rulesParagraphs(`a${spaces}b\n${spaces}\n${spaces}c${spaces}`);
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(out).toEqual([`a${spaces}b`, "c"]);
+  });
+
+  it("shows the promo's own link to copy when share and copy both fail, starting from the Drop tab", async () => {
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: async () => {
+        throw new Error("not allowed");
+      },
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new Error("denied");
+        },
+      },
+    });
+    renderAt("/");
+    fireEvent.click(await screen.findByTestId("promo-row"));
+    fireEvent.click(await screen.findByTestId("promo-share"));
+    const url = (await screen.findByTestId("share-url")) as HTMLInputElement;
+    expect(url.value).toBe(`${window.location.origin}/promos/synthetic-flyaway`);
+    expect(url.readOnly).toBe(true);
+    expect(screen.getByTestId("share-note").textContent).toContain("Copy this link");
+  });
+
+  it("puts the page's social tags back when the sheet closes, while its content stays mounted", async () => {
+    document.head.innerHTML = '<meta property="og:image" content="/og-site.png">';
+    renderAt("/");
+    fireEvent.click(await screen.findByTestId("promo-row"));
+    await screen.findByTestId("promo-sheet");
+    await waitFor(() => expect(ogImage()).toBe(`${window.location.origin}/og-default.png`));
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(ogImage()).toBe("/og-site.png"));
+    expect(screen.getByTestId("promo-sheet")).toBeTruthy();
+    expect(document.head.querySelector('meta[property="og:url"]')).toBeNull();
+  });
+
+  it("a shared link to a promo that has ended or hasn't started lands on the Drop tab", async () => {
+    const now = Date.now();
+    const ended = {
+      ...livePromo(),
+      id: "p-ended",
+      slug: "synthetic-ended",
+      startsAt: new Date(now - 10 * DAY).toISOString(),
+      endsAt: new Date(now - DAY).toISOString(),
+    };
+    const later = {
+      ...livePromo(),
+      id: "p-later",
+      slug: "synthetic-later",
+      startsAt: new Date(now + DAY).toISOString(),
+      endsAt: new Date(now + 9 * DAY).toISOString(),
+    };
+    for (const slug of ["synthetic-ended", "synthetic-later"]) {
+      renderAt(`/promos/${slug}`, clients([ended, later]));
+      expect(await screen.findByTestId("drop-hero")).toBeTruthy();
+      expect(screen.queryByTestId("promo-sheet")).toBeNull();
+      cleanup();
+    }
+  });
+
+  for (const [label, getPromotions] of [
+    ["stalls", () => new Promise<never>(() => {})],
+    ["fails", () => Promise.reject(new Error("promotions down"))],
+  ] as const) {
+    it(`Drop, Rewards and Events still load when the promotions request ${label}`, async () => {
+      renderAt("/", clients([], getPromotions));
+      expect(await screen.findByTestId("points-strip")).toBeTruthy();
+      cleanup();
+
+      renderAt("/rewards", clients([], getPromotions));
+      expect(await screen.findByTestId("rewards-pitch")).toBeTruthy();
+      cleanup();
+
+      renderAt("/events", clients([], getPromotions));
+      expect((await screen.findAllByTestId(/^event-row-/)).length).toBeGreaterThan(0);
+    });
+  }
 });

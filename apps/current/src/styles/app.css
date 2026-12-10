@@ -2786,3 +2786,14 @@ button.promo > svg {
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
+.share-url {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+  background: #fff;
+}

@@ -2,7 +2,14 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { IconClock, IconShare, IconTicket } from "../components/Icons";
 import { Photo } from "../components/Media";
 import type { Promotion } from "../data/types";
-import { applyPromoOg, SHARE_ADVISORY, sharePromotion, type ShareOutcome } from "../lib/promoShare";
+import { useSheet } from "../components/Sheet";
+import {
+  applyPromoOg,
+  promoShareUrl,
+  SHARE_ADVISORY,
+  sharePromotion,
+  type ShareOutcome,
+} from "../lib/promoShare";
 import { dropWhenLong } from "../lib/time";
 
 const ELIGIBILITY = "Rewards are for Guam residents 21 and older.";
@@ -20,12 +27,28 @@ function inline(text: string): ReactNode[] {
   });
 }
 
-/** Simple Markdown: blank lines split paragraphs. */
+/**
+ * Simple Markdown: blank lines split paragraphs, other line breaks become spaces. Linear: one
+ * split on "\n", each line trimmed once (no backtracking regex over long whitespace).
+ */
+export function rulesParagraphs(text: string): string[] {
+  const paragraphs: string[] = [];
+  let current: string[] = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line) {
+      current.push(line);
+    } else if (current.length) {
+      paragraphs.push(current.join(" "));
+      current = [];
+    }
+  }
+  if (current.length) paragraphs.push(current.join(" "));
+  return paragraphs;
+}
+
 export function RulesText({ text, testId }: { text: string; testId?: string }) {
-  const paragraphs = text
-    .split(/\n\s*\n/)
-    .map((p) => p.replace(/\s*\n\s*/g, " ").trim())
-    .filter(Boolean);
+  const paragraphs = rulesParagraphs(text);
   return (
     <div className="rules" data-testid={testId}>
       {paragraphs.map((p, i) => (
@@ -37,23 +60,25 @@ export function RulesText({ text, testId }: { text: string; testId?: string }) {
 
 const SHARE_NOTE: Partial<Record<ShareOutcome, string>> = {
   copied: "Link copied.",
-  failed: "Couldn’t share from this browser. Copy the address from the address bar.",
+  failed: "Couldn’t share from this browser. Copy this link:",
 };
 
 export function PromoSheet({ promo }: { promo: Promotion }) {
-  const [shareNote, setShareNote] = useState<string | null>(null);
+  const [shareOutcome, setShareOutcome] = useState<ShareOutcome | null>(null);
+  const { isOpen } = useSheet();
   const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const shareNote = shareOutcome ? (SHARE_NOTE[shareOutcome] ?? null) : null;
 
   // While the sheet is open, the page's social tags describe this promo: its approved hero, or
-  // the default "21+ · Enjoy responsibly" card.
+  // the default "21+ · Enjoy responsibly" card. Closing the sheet keeps this content mounted, so
+  // the tags go back on close as well as when another sheet replaces this one.
   useEffect(() => {
-    if (typeof document === "undefined") return undefined;
+    if (typeof document === "undefined" || !isOpen) return undefined;
     return applyPromoOg(document, promo, window.location.origin);
-  }, [promo]);
+  }, [promo, isOpen]);
 
   const share = async () => {
-    const outcome = await sharePromotion(promo, origin);
-    setShareNote(SHARE_NOTE[outcome] ?? null);
+    setShareOutcome(await sharePromotion(promo, origin));
   };
 
   const starts = Date.parse(promo.startsAt);
@@ -127,6 +152,16 @@ export function PromoSheet({ promo }: { promo: Promotion }) {
             {shareNote ?? ""}
           </span>
         </p>
+        {shareOutcome === "failed" ? (
+          <input
+            className="share-url"
+            readOnly
+            aria-label="Promotion link"
+            value={promoShareUrl(promo, origin)}
+            onFocus={(e) => e.currentTarget.select()}
+            data-testid="share-url"
+          />
+        ) : null}
       </div>
     </div>
   );

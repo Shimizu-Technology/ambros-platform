@@ -7,18 +7,29 @@ import { promotionRow, stubPromotionsFeed, type PromotionRow } from "./fixtures/
 
 const ADVISORY = "Please don't share with anyone under 21";
 
+// One shared "now" for every row, so the feed's run windows are fixed for the whole file.
+const NOW = Date.now();
+
 const FEED: PromotionRow[] = [
-  promotionRow(7, {
-    title: "Synthetic Watch Party Flyaway with a deliberately long title to wrap",
-    slug: "synthetic-watch-party",
-  }),
-  promotionRow(8, {
-    title: "Synthetic scan and spin night",
-    slug: "synthetic-spin-night",
-    kicker: "Synthetic Island Lager 01 × Synthetic Island Tea 01 × Synthetic Island Crunch 01",
-    is_raffle_demo: false,
-    raffle_demo_notice: null,
-  }),
+  promotionRow(
+    7,
+    {
+      title: "Synthetic Watch Party Flyaway with a deliberately long title to wrap",
+      slug: "synthetic-watch-party",
+    },
+    NOW,
+  ),
+  promotionRow(
+    8,
+    {
+      title: "Synthetic scan and spin night",
+      slug: "synthetic-spin-night",
+      kicker: "Synthetic Island Lager 01 × Synthetic Island Tea 01 × Synthetic Island Crunch 01",
+      is_raffle_demo: false,
+      raffle_demo_notice: null,
+    },
+    NOW,
+  ),
 ];
 
 async function open(page: Page, path: string, rows: PromotionRow[] | null = FEED) {

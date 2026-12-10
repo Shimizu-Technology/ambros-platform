@@ -61,6 +61,11 @@ export interface AppData {
    */
   eventsStatus: "loading" | "ready" | "error";
   events: CurrentEvent[];
+  /**
+   * Promotions (and the demo drops) load on their own too (p2.03), starting from an empty list:
+   * a stalled or failed promotions feed never holds up Drop, Rewards, Shop or Events.
+   */
+  promotionsStatus: "loading" | "ready" | "error";
   promotions: PromotionsPayload;
   catalog: Catalog;
   stores: PickupStore[];
@@ -70,6 +75,7 @@ const EMPTY: AppData = {
   status: "loading",
   eventsStatus: "loading",
   events: [],
+  promotionsStatus: "loading",
   promotions: { drops: [], promotions: [], pastDrops: [] },
   catalog: { items: [], ladderIds: [], raffleIds: [], categories: [] },
   stores: [],
@@ -220,18 +226,29 @@ export function AppStateProvider({
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      clients.promotions.getPromotions(),
-      clients.catalog.getCatalog(),
-      clients.pickup.listStores(),
-    ])
-      .then(([promotions, catalog, stores]) => {
-        if (!cancelled)
-          setData((prev) => ({ ...prev, status: "ready", promotions, catalog, stores }));
+    Promise.all([clients.catalog.getCatalog(), clients.pickup.listStores()])
+      .then(([catalog, stores]) => {
+        if (!cancelled) setData((prev) => ({ ...prev, status: "ready", catalog, stores }));
       })
       .catch(() => {
         if (!cancelled) setData((prev) => ({ ...prev, status: "error" }));
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [clients, attempt]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setData((prev) => ({ ...prev, promotionsStatus: "loading" }));
+    clients.promotions.getPromotions().then(
+      (promotions) => {
+        if (!cancelled) setData((prev) => ({ ...prev, promotionsStatus: "ready", promotions }));
+      },
+      () => {
+        if (!cancelled) setData((prev) => ({ ...prev, promotionsStatus: "error" }));
+      },
+    );
     return () => {
       cancelled = true;
     };
