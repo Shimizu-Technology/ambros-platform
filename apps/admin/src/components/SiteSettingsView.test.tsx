@@ -214,7 +214,7 @@ describe("SiteSettingsView read-only homepage", () => {
   });
 
   it("shows view-only staff no mosaic move arrows or drag handles", async () => {
-    render(<SiteSettingsView api={mockApi()} mode="homepage" canEdit={false} />);
+    render(<SiteSettingsView api={mockApi()} canEdit={false} />);
     await waitFor(() => expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy());
     expect(screen.queryByRole("button", { name: /^Move / })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Drag to move/ })).toBeNull();
@@ -226,7 +226,7 @@ describe("SiteSettingsView read-only homepage", () => {
     (api.updateHomepage as ReturnType<typeof vi.fn>).mockImplementation(
       () => new Promise((resolve) => (finish = resolve)),
     );
-    render(<SiteSettingsView api={api} mode="homepage" />);
+    render(<SiteSettingsView api={api} />);
     await waitFor(() => expect(screen.getByTestId("mosaic-tile-3")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Move Synthetic photo 3 up" }));
     expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
@@ -244,7 +244,7 @@ describe("SiteSettingsView read-only homepage", () => {
 
   it("drops Undo once a mosaic photo is removed after a move, instead of crashing", async () => {
     const api = mockApi();
-    render(<SiteSettingsView api={api} mode="homepage" />);
+    render(<SiteSettingsView api={api} />);
     await waitFor(() => expect(screen.getByTestId("mosaic-tile-3")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Move Synthetic photo 3 up" }));
     expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
