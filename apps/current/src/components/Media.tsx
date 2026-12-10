@@ -38,7 +38,7 @@ export function Photo({
   return (
     <img
       className={className}
-      src={mediaUrl(media.path)}
+      src={media.url ?? mediaUrl(media.path)}
       alt={media.alt}
       width={media.width}
       height={media.height}

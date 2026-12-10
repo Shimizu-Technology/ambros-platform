@@ -7,7 +7,7 @@ import type { DataClients } from "./data/clients";
 import { readDemoParams } from "./lib/config";
 import type { DropPhase } from "./lib/dropState";
 import type { RewardsApi } from "./lib/rewardsApi";
-import { DropScreen } from "./screens/DropScreen";
+import { DropScreen, PromoLanding } from "./screens/DropScreen";
 import { EventsScreen } from "./screens/EventsScreen";
 import { NotFoundPage, PrivacyPage, TermsPage } from "./screens/LegalPages";
 import { RewardsScreen } from "./screens/RewardsScreen";
@@ -44,6 +44,7 @@ function Shell() {
       <main id="main">
         <Routes>
           <Route path="/" element={<DropScreen />} />
+          <Route path="/promos/:slug" element={<PromoLanding />} />
           <Route path="/events" element={<EventsScreen />} />
           <Route path="/scan" element={<ScanScreen />} />
           <Route path="/s/:code" element={<ShortLinkRedirect />} />

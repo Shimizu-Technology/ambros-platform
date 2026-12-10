@@ -15,7 +15,7 @@ export const TABS = [
 
 /** Which tab a path belongs to: Shop all sits under Rewards, /s/:code under Scan. */
 export function tabFor(pathname: string): string | null {
-  if (pathname === "/") return "/";
+  if (pathname === "/" || pathname.startsWith("/promos/")) return "/";
   if (pathname.startsWith("/events")) return "/events";
   if (pathname.startsWith("/scan") || pathname.startsWith("/s/")) return "/scan";
   if (pathname.startsWith("/rewards")) return "/rewards";

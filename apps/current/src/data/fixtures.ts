@@ -24,6 +24,12 @@ const HAFAPASS_DEMO_URL =
 
 const iso = (at: number) => new Date(at).toISOString();
 
+/** Demo copy for the promo sheet. Real promos carry the admin's rules (p2.03). */
+const DEMO_RULES =
+  "**NO PURCHASE NECESSARY TO ENTER OR WIN.** Demo promotion: open to Guam residents 21 or older.\n\n_Demo wording. Ambros counsel approves the final official rules before a live launch._";
+const DEMO_FREE_ENTRY =
+  "Free entry by mail: hand-print your name, mailing address and phone number on a 3 × 5 inch card and mail it with a self-addressed stamped envelope (SASE). Demo address to be confirmed.";
+
 function at(dayStart: number, hour: number, minute = 0): number {
   const d = guamDay(dayStart);
   return guamTime(d.year, d.month, d.day, hour, minute);
@@ -396,6 +402,11 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       {
         id: "nfl-flyaway",
         kind: "promotion",
+        slug: "nfl-flyaway",
+        brands: ["Bud Light"],
+        rules: DEMO_RULES,
+        freeEntry: DEMO_FREE_ENTRY,
+        raffleNotice: "Demo — Official Rules / AMOE required before live launch",
         kicker: "Giveaway · Bud Light",
         title: "Super Bowl LXI Flyaway",
         line: "Scan to enter the live drawing at Monday’s watch party.",
@@ -409,6 +420,10 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       {
         id: "spin-night",
         kind: "promotion",
+        slug: "spin-night",
+        brands: ["Budweiser", "Bud Light"],
+        rules: DEMO_RULES,
+        freeEntry: DEMO_FREE_ENTRY,
         kicker: "In store · All Bud Family",
         title: "Scan & spin with the promo team",
         line: "Bring your 12-pack codes to a promo night and spin for merch.",

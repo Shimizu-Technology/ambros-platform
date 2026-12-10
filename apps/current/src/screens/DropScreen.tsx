@@ -1,4 +1,5 @@
-import { Link } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { EventRow } from "../components/EventRow";
 import { IconBell, IconCheck, IconChevron, IconScan } from "../components/Icons";
 import { Photo } from "../components/Media";
@@ -7,6 +8,8 @@ import { useSheet } from "../components/Sheet";
 import { ScreenState } from "../components/ScreenState";
 import { ItemFlow } from "../flows/ItemFlow";
 import { JoinFlow } from "../flows/JoinFlow";
+import { PromoSheet } from "../flows/PromoSheet";
+import type { Promotion } from "../data/types";
 import { mediaUrl } from "../lib/config";
 import { countdownTo, promoRows, type DropPhase } from "../lib/dropState";
 import { filterEvents } from "../lib/events";
@@ -72,6 +75,7 @@ export function DropScreen() {
   const sheet = useSheet();
   const openJoin = useOpenJoin();
   const { data } = app;
+  const openPromo = (promo: Promotion) => sheet.open(<PromoSheet promo={promo} />, "Promotion");
 
   if (data.status !== "ready") return <ScreenState status={data.status} onRetry={app.reload} />;
 
@@ -205,6 +209,14 @@ export function DropScreen() {
               {p.title}
             </h1>
             <p className="line hero-l">{p.line}</p>
+            <button
+              type="button"
+              className="btn btn-ghost-w btn-sm hero-more"
+              onClick={() => openPromo(p)}
+              data-testid="hero-promo-details"
+            >
+              Details &amp; rules
+            </button>
           </div>
         </section>
         <section className="cd" aria-label="Drop status">
@@ -280,17 +292,29 @@ export function DropScreen() {
           <section className="promos" aria-label="Promotions">
             <ul className="promo-rows">
               {promos.map((p) => (
-                <li key={p.id} className="promo">
-                  {p.photo ? (
-                    <span className="promo-ph">
-                      <img src={mediaUrl(p.photo.path)} alt="" loading="lazy" />
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    className="promo"
+                    onClick={() => openPromo(p)}
+                    data-testid="promo-row"
+                  >
+                    {p.photo ? (
+                      <span className="promo-ph">
+                        <img src={p.photo.url ?? mediaUrl(p.photo.path)} alt="" loading="lazy" />
+                      </span>
+                    ) : (
+                      <span className="promo-ph promo-ph-blank" aria-hidden="true">
+                        21+
+                      </span>
+                    )}
+                    <span className="promo-m">
+                      <span className="k">{p.kicker}</span>
+                      <b>{p.title}</b>
+                      <span>{p.line}</span>
                     </span>
-                  ) : null}
-                  <span className="promo-m">
-                    <span className="k">{p.kicker}</span>
-                    <b>{p.title}</b>
-                    <span>{p.line}</span>
-                  </span>
+                    <IconChevron />
+                  </button>
                 </li>
               ))}
             </ul>
@@ -356,4 +380,28 @@ export function DropScreen() {
       </div>
     </div>
   );
+}
+
+/**
+ * `/promos/:slug`, the link a promo share sends: the Drop tab with that promo's sheet open. A
+ * promo that is no longer running (or never existed) lands on the Drop tab.
+ */
+export function PromoLanding() {
+  const { slug } = useParams();
+  const app = useAppState();
+  const sheet = useSheet();
+  const navigate = useNavigate();
+  const opened = useRef<string | null>(null);
+  const { status } = app.data;
+  const promotions = app.data.promotions.promotions;
+
+  useEffect(() => {
+    if (status !== "ready" || !slug || opened.current === slug) return;
+    opened.current = slug;
+    const promo = promotions.find((p) => p.slug === slug);
+    if (promo) sheet.open(<PromoSheet promo={promo} />, "Promotion");
+    else navigate("/", { replace: true });
+  }, [status, slug, promotions, sheet, navigate]);
+
+  return <DropScreen />;
 }

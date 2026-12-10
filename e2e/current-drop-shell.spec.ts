@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
+import { promotionRow, stubPromotionsFeed } from "./fixtures/current-promotions";
 
 // p2.01: Current Guam "Drop" shell. Hermetic: the build's API and media hosts are `.invalid`, and
 // every Rewards API call is stubbed here. No real phone numbers or birth dates of real people.
@@ -62,6 +63,10 @@ test.beforeEach(async ({ page }) => {
   await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
   // The events feed (p2.02) is live in this build: serve a small synthetic list.
   await stubEventsFeed(page, () => relativeFeed());
+  // So is the promotions feed (p2.03); drops stay demo until the p2.06 catalog.
+  await stubPromotionsFeed(page, () => [
+    promotionRow(1, { title: "Synthetic Watch Party Flyaway" }),
+  ]);
 });
 
 test.describe("open browsing, no age gate", () => {
@@ -321,7 +326,9 @@ test.describe("drop states and the scan moment", () => {
     await seg.getByRole("button", { name: "Over" }).click();
     await expect(page.getByTestId("drop-hero")).toHaveAttribute("data-phase", "over");
     await expect(page.getByTestId("drop-over")).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Super Bowl LXI Flyaway");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Synthetic Watch Party Flyaway",
+    );
   });
 
   test("scan count-up shows its end state at once under reduced motion", async ({ browser }) => {
