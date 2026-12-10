@@ -9,6 +9,12 @@ import { ScreenHeader } from "./ScreenHeader";
 
 interface Task {
   section: AdminSectionId;
+  /** Tells two tiles for one screen apart (defaults to the section). */
+  id?: string;
+  /** Show the tile only to people who hold every one of these (the API's own rule for its count). */
+  requires?: Array<[string, "view" | "manage"]>;
+  /** A filter the screen opens with (read once from the address, then dropped). */
+  query?: Record<string, string>;
   /** What the tile says when the person can make changes there. */
   title: string;
   /** What it says when they can only look. */
@@ -56,6 +62,40 @@ const TASKS: Task[] = [
     viewTitle: "Review applications",
     hint: "People who applied for a job.",
     count: { key: "new_applications", words: NEW },
+  },
+  {
+    // Library staff and anyone who can upload into a section's photo spot (island managers too).
+    section: "media",
+    title: "Add a photo",
+    viewTitle: "See photos",
+    hint: "Upload a photo, describe it, and see where it can be used.",
+    manageKeys: [
+      "media.assets",
+      "ambros.homepage",
+      "ambros.leadership",
+      "ambros.history",
+      "ambros.community",
+      "ambros.events",
+      "current.events",
+      "ambros.branches",
+      "ambros.brands",
+      "current.promotions",
+      "current.rewards_catalog",
+    ],
+  },
+  {
+    // The Owner and marketing leads: photos waiting for someone to check who owns them.
+    id: "photos_to_clear",
+    section: "media",
+    title: "Clear photos for the live site",
+    viewTitle: "Clear photos for the live site",
+    hint: "Check who owns new photos so they can show on the live site.",
+    requires: [
+      ["media.rights", "manage"],
+      ["media.assets", "view"],
+    ],
+    count: { key: "photos_to_clear", words: (n) => `${n} waiting` },
+    query: { status: "not_cleared" },
   },
   {
     section: "homepage",
@@ -179,6 +219,9 @@ function tasksFor(me: AdminMeResponse, list: Task[]): Task[] {
     // Applications sits under Careers; its tile shows for anyone who can see applicants.
     if (task.section === "applications") return me.permitted_sections.includes("applications");
     if (task.viewKeys && !task.viewKeys.some((key) => canAny(me, key, "view"))) return false;
+    if (task.requires && !task.requires.every(([key, level]) => canAny(me, key, level))) {
+      return false;
+    }
     return canOpen(me, task.section);
   });
 }
@@ -227,12 +270,23 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
     const canChange = !task.manageKeys || task.manageKeys.some((key) => canAny(me, key, "manage"));
     const title = canChange ? task.title : task.viewTitle;
     const count = task.count ? counts[task.count.key] : undefined;
+    const id = task.id ?? task.section;
     return (
-      <li key={task.section}>
+      <li key={id}>
         <button
           type="button"
-          data-task={task.section}
-          onClick={() => onNavigate(targetFor(me, task.section))}
+          data-task={id}
+          onClick={() => {
+            onNavigate(targetFor(me, task.section));
+            // The new screen's own history entry carries its starting filter.
+            if (task.query && typeof window !== "undefined") {
+              const url = new URL(window.location.href);
+              Object.entries(task.query).forEach(([key, value]) =>
+                url.searchParams.set(key, value),
+              );
+              window.history.replaceState(window.history.state, "", url);
+            }
+          }}
           className="group flex h-full min-h-16 w-full items-center gap-3 rounded-xl border border-hairline bg-white px-4 py-3 text-left hover:border-neutral-400 hover:bg-neutral-50 transition-colors duration-150 motion-reduce:transition-none"
         >
           <span className="min-w-0 flex-1">
@@ -240,7 +294,7 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
               <span className="text-base font-semibold text-neutral-950">{title}</span>
               {task.count && count !== undefined && count > 0 && (
                 <span
-                  data-testid={`${task.section}-count`}
+                  data-testid={`${id}-count`}
                   className="inline-flex items-center rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-white"
                 >
                   {task.count.words(count)}

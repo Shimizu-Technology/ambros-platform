@@ -1,0 +1,212 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+// Slice M2 acceptance in a real browser, on a 390px phone and a 1280px desktop: the Photos screen
+// uploads a photo straight to storage and waits until it's ready, shows the plain refusal reason,
+// opens a photo's detail panel, refuses to archive a photo that's in use (naming the places), and
+// is read-only for someone who can only look. Every target is 44px or more and nothing scrolls
+// sideways. The harness API is synthetic (apps/admin/src/e2e-harness/mediaMock.ts).
+
+const HARNESS = "/e2e-harness.html";
+const WIDTHS = [390, 1280];
+
+async function openPhotos(page: Page, width: number, as?: "viewer") {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto(`${HARNESS}?section=media${as ? `&as=${as}` : ""}`);
+  await page.getByTestId("media-library-view").waitFor();
+  await page.getByTestId("photo-grid").waitFor();
+}
+
+/** A question's answer: big buttons when they fit, the native select when the space is narrow. */
+async function answer(scope: Locator, question: string, option: string) {
+  const group = scope.getByRole("radiogroup", { name: question });
+  if (await group.isVisible().catch(() => false)) {
+    await group.getByRole("radio", { name: option, exact: true }).click();
+  } else {
+    await scope.getByRole("combobox", { name: question }).selectOption({ label: option });
+  }
+}
+
+async function answerAll(dialog: Locator, owner = "Ambros") {
+  await dialog
+    .getByLabel("Describe the photo for people who can't see it")
+    .fill("Synthetic crew stacking crates at the dock");
+  await answer(dialog, "Which website is this photo for?", "Ambros");
+  await answer(dialog, "Is this an old photo for the history pages?", "No");
+  await answer(dialog, "Does this photo show alcohol?", "No");
+  await answer(dialog, "Does it show tobacco or vaping?", "No");
+  await answer(dialog, "Could anyone in it be under 21?", "No");
+  await answer(dialog, "Who owns this photo?", owner);
+}
+
+// A tiny valid PNG (1x1), so the file input gets real bytes.
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+async function choosePhoto(page: Page, name: string) {
+  await page
+    .getByTestId("photo-file-input")
+    .setInputFiles({ name, mimeType: "image/png", buffer: PNG });
+}
+
+/** Interactive elements inside `scope` that are visible and smaller than 44px tall (or wide). */
+async function undersized(page: Page, scope: string) {
+  return page.evaluate((selector) => {
+    const out: string[] = [];
+    for (const root of Array.from(document.querySelectorAll(selector))) {
+      const nodes = root.querySelectorAll<HTMLElement>(
+        'button, select, textarea, a[href], input:not([type="hidden"]):not([type="file"]):not([type="checkbox"])',
+      );
+      for (const node of nodes) {
+        const box = node.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) continue;
+        if (box.height < 44 - 0.5 || box.width < 44 - 0.5) {
+          out.push(
+            `${node.tagName.toLowerCase()} "${node.getAttribute("aria-label") ?? node.textContent?.trim()}" ${Math.round(box.width)}x${Math.round(box.height)}`,
+          );
+        }
+      }
+    }
+    return out;
+  }, scope);
+}
+
+const sideways = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+const mediaRequests = (page: Page) =>
+  page.evaluate(() =>
+    window.__ambrosHarness!.mediaRequests.map((r) => JSON.parse(JSON.stringify(r))),
+  );
+
+for (const width of WIDTHS) {
+  test.describe(`Photos at ${width}px`, () => {
+    test("layout: plain chips, 44px targets and no sideways scroll", async ({ page }) => {
+      await openPhotos(page, width);
+      const tiles = page.getByTestId("photo-tile");
+      await expect(tiles).toHaveCount(6);
+      await expect(page.getByTestId("photo-grid")).toContainText("Not cleared for the live site");
+      await expect(page.getByTestId("photo-grid")).toContainText("Refused");
+      await expect(page.getByTestId("photo-grid")).toContainText(
+        "This file isn't a photo we can use. Try a JPG or PNG.",
+      );
+      await expect(page.locator("body")).not.toContainText("media/2026");
+      await expect(page.locator("body")).not.toContainText("open_corporate");
+      expect(await undersized(page, "main")).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+
+      // The sidebar has a Photos row (on phones, behind the menu button).
+      if (width >= 1024) {
+        await expect(
+          page.getByRole("navigation").getByText("Photos", { exact: true }),
+        ).toBeVisible();
+      }
+    });
+
+    test("upload: straight to storage, then “Getting your photo ready…”, then ready", async ({
+      page,
+    }) => {
+      await openPhotos(page, width);
+      await page.getByRole("button", { name: "Add a photo" }).click();
+      const dialog = page.getByTestId("media-upload-dialog");
+      await expect(dialog).toBeVisible();
+      await choosePhoto(page, "dock-crates.png");
+      await expect(dialog).toContainText("dock-crates.png");
+      await answerAll(dialog);
+      expect(await undersized(page, "[data-testid='media-upload-dialog']")).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+
+      await dialog.getByRole("button", { name: "Upload photo" }).click();
+      await expect(dialog.getByText("Getting your photo ready…")).toBeVisible();
+      await expect(dialog.getByText("Your photo is ready.")).toBeVisible({ timeout: 15_000 });
+
+      const sent = await mediaRequests(page);
+      expect(sent.map((r) => r.kind)).toEqual(["start", "storage", "finalize"]);
+      expect(sent[0].body).toMatchObject({ purpose: "create", filename: "dock-crates.png" });
+      expect(sent[1].body).toMatchObject({ url: "https://storage.example.test/" });
+      expect(sent[2].body).toMatchObject({
+        alt_text: "Synthetic crew stacking crates at the dock",
+        license_status: "ambros_official",
+        usage_scope: "open_corporate",
+        depicts_alcohol_or_tobacco: false,
+        shows_minors: false,
+      });
+
+      await dialog.getByRole("button", { name: "Done" }).click();
+      await expect(dialog).toBeHidden();
+      const first = page.getByTestId("photo-tile").first();
+      await expect(first).toContainText("Synthetic crew stacking crates at the dock");
+      await expect(first).toContainText("Ready");
+    });
+
+    test("a refused upload shows the plain reason", async ({ page }) => {
+      await openPhotos(page, width);
+      await page.getByRole("button", { name: "Add a photo" }).click();
+      const dialog = page.getByTestId("media-upload-dialog");
+      await choosePhoto(page, "not-a-photo.png");
+      await answerAll(dialog, "Not sure");
+      await dialog.getByRole("button", { name: "Upload photo" }).click();
+      const refused = dialog.getByTestId("upload-refused");
+      await expect(refused).toContainText("We couldn't use this photo.", { timeout: 15_000 });
+      await expect(refused).toContainText("This file isn't a photo we can use. Try a JPG or PNG.");
+      await expect(dialog.getByRole("button", { name: "Try another photo" })).toBeVisible();
+      expect(await sideways(page)).toBe(0);
+    });
+
+    test("detail panel: where it can be used, where it's used, and archive refused while in use", async ({
+      page,
+    }) => {
+      await openPhotos(page, width);
+      await page.getByTestId("photo-tile").filter({ hasText: "Synthetic warehouse team" }).click();
+      const panel = page.getByTestId("media-detail-dialog");
+      await expect(panel.getByRole("heading", { name: "Can be used on" })).toBeVisible();
+      await expect(panel).toContainText("Beer, wine and liquor brand pages");
+      await expect(panel.getByRole("link", { name: "Homepage: team photo" })).toBeVisible();
+      await expect(
+        panel.getByRole("link", { name: "Brand: Synthetic Island Lager (main photo)" }),
+      ).toBeVisible();
+      await expect(panel.getByRole("slider", { name: "Focus point" })).toBeVisible();
+      expect(await undersized(page, "[data-testid='media-detail-dialog']")).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+
+      // A change that would break the homepage is refused with the place named.
+      await answer(panel, "Does this photo show alcohol?", "Yes");
+      await panel.getByRole("button", { name: "Save changes" }).click();
+      await expect(panel).toContainText(
+        "Homepage: team photo uses this photo, and it shows alcohol or tobacco. Choose a different photo there first.",
+      );
+
+      await panel.getByRole("button", { name: "Archive" }).click();
+      const confirm = page.getByRole("alertdialog", { name: "Archive this photo?" });
+      await confirm.getByRole("button", { name: "Archive" }).click();
+      await expect(confirm).toContainText(
+        "This photo is still used in 2 places: Homepage: team photo; Brand: Synthetic Island Lager (main photo). Choose a different photo there first, then archive it.",
+      );
+      await confirm.getByRole("button", { name: "Cancel" }).click();
+      await expect(confirm).toBeHidden();
+
+      // The usage link opens that screen.
+      await panel.getByRole("link", { name: "Homepage: team photo" }).click();
+      await expect(page).toHaveURL(/section=homepage/);
+    });
+
+    test("read-only for someone who can only look", async ({ page }) => {
+      await openPhotos(page, width, "viewer");
+      await expect(page.getByRole("button", { name: "Add a photo" })).toHaveCount(0);
+      await expect(page.getByTestId("media-library-view")).toContainText(
+        "You can look, but not change anything.",
+      );
+      await page.getByTestId("photo-tile").first().click();
+      const panel = page.getByTestId("media-detail-dialog");
+      await expect(panel.getByRole("heading", { name: "Can be used on" })).toBeVisible();
+      await expect(panel.getByText("Who owns it")).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: "Archive" })).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: "Replace photo" })).toHaveCount(0);
+      await expect(panel.getByRole("slider", { name: "Focus point" })).toHaveCount(0);
+      expect(await mediaRequests(page)).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+    });
+  });
+}

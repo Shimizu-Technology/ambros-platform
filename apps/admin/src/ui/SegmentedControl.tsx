@@ -137,6 +137,12 @@ export function SegmentedControl<T extends string>({
           onChange={(event) => onChange(event.target.value as T)}
           className="min-h-11 w-full rounded-lg border border-neutral-300 bg-white px-3 text-base text-neutral-950 disabled:bg-neutral-100"
         >
+          {/* Nothing chosen yet: say so, rather than showing the first option as if it were. */}
+          {!visible.some((option) => option.value === value) && (
+            <option value="" disabled>
+              Choose…
+            </option>
+          )}
           {visible.map((option) => (
             <option key={option.value} value={option.value} disabled={option.disabled}>
               {option.disabled && option.disabledReason

@@ -369,14 +369,15 @@ RSpec.describe "Admin RBAC request-matrix parity", type: :request do
       end
     end
 
-    it "lists exactly one intended widening: migrated marketing gains ambros.homepage",
+    it "lists exactly the intended widenings: marketing gains ambros.homepage, island managers their own uploads",
        skip: (ParityStaff::MIGRATED ? false : "the golden file is recorded before the migration") do
       widened = ParityStaff::INTENDED_DIFFERENCES.flat_map do |persona, rows|
         rows.map { |key, entry| [ persona, key, golden.dig(persona, key, "status"), entry["status"] ] }
       end
       expect(widened).to contain_exactly(
         [ "marketing", "homepage.show", 403, 200 ],
-        [ "marketing", "homepage.update", 403, 200 ]
+        [ "marketing", "homepage.update", 403, 200 ],
+        [ "branch_manager_saipan", "media_assets.index", 403, 200 ]
       )
     end
   end

@@ -57,6 +57,36 @@ describe("SegmentedControl", () => {
     expect(select.value).toBe("manage");
   });
 
+  it("says “Choose…” in its select form while nothing is chosen, never the first option", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(120);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 240,
+    } as DOMRect);
+    function Unanswered() {
+      const [value, setValue] = useState<"" | "yes" | "no">("");
+      return (
+        <SegmentedControl
+          label="Shows alcohol?"
+          options={[
+            { value: "yes", label: "Yes" },
+            { value: "no", label: "No" },
+          ]}
+          value={value}
+          onChange={setValue}
+        />
+      );
+    }
+    render(<Unanswered />);
+    const select = screen.getByRole("combobox", { name: "Shows alcohol?" }) as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(select.selectedOptions[0]!.textContent).toBe("Choose…");
+    expect(select.options[0]!.disabled).toBe(true);
+    fireEvent.change(select, { target: { value: "no" } });
+    expect(select.value).toBe("no");
+    // Once answered, the placeholder goes away.
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["Yes", "No"]);
+  });
+
   it("steps from the first usable option when the selected one is disabled", () => {
     const onChange = vi.fn();
     render(

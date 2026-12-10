@@ -8,6 +8,7 @@ import {
   Gift,
   History,
   Home,
+  Image,
   Inbox,
   KeyRound,
   LayoutDashboard,
@@ -34,6 +35,7 @@ import { cx } from "../ui/cx";
 
 const ICONS: Partial<Record<AdminSectionId, LucideIcon>> = {
   dashboard: LayoutDashboard,
+  media: Image,
   homepage: Home,
   brands: Package,
   history: History,

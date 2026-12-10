@@ -301,6 +301,7 @@ class MediaAsset < ApplicationRecord
       shows_minors: shows_minors,
       usage_scope: usage_scope,
       serveable_in_current_mode: serveable_in_current_mode?,
+      cleared_for_live: cleared_for_live?,
       mosaic_safe: open_page_safe?,
       open_page_safe: open_page_safe?,
       processed_at: processed_at&.iso8601,

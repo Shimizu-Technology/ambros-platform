@@ -280,7 +280,13 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
 
       [ hr_headers, branch_headers, rewards_headers ].each do |headers|
         get "/api/v1/admin/media_assets", headers: headers
-        expect(response).to have_http_status(:forbidden)
+        if headers.equal?(branch_headers)
+          # Slice M2: an island manager can upload island photos, so lists their own uploads only.
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["media_assets"]).to eq([])
+        else
+          expect(response).to have_http_status(:forbidden)
+        end
 
         post "/api/v1/admin/media_assets",
              params: {

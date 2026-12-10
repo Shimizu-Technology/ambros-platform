@@ -12,6 +12,11 @@ export interface SectionInfo {
 
 export const SECTIONS: Record<AdminSectionId, SectionInfo> = {
   dashboard: { id: "dashboard", label: "Overview", description: "Your tasks, one click each." },
+  media: {
+    id: "media",
+    label: "Photos",
+    description: "Add photos, describe them, and see where each one can be used.",
+  },
   homepage: {
     id: "homepage",
     label: "Homepage",
@@ -121,10 +126,12 @@ export interface NavGroup {
 
 /**
  * The sidebar, top to bottom. Careers is one row: it opens the Careers screen, whose tabs are
- * Jobs, Applications and Form templates.
+ * Jobs, Applications and Form templates. Photos sits under Overview, outside every group: one
+ * library feeds both websites (Ambros pages, brands, Current Guam promotions and Rewards), and
+ * island managers who only upload their island's photos find it without opening a group.
  */
 export const NAV_GROUPS: NavGroup[] = [
-  { label: null, items: ["dashboard"] },
+  { label: null, items: ["dashboard", "media"] },
   {
     label: "Ambros website",
     items: ["homepage", "brands", "history", "leadership", "events"],
