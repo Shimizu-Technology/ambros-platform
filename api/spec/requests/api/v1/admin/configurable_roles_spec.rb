@@ -420,7 +420,9 @@ RSpec.describe "Admin configurable staff roles", type: :request do
     end
   end
 
-  describe "MFA for the whole session" do
+  describe "MFA for the whole session (switch on)" do
+    before { require_staff_mfa! }
+
     it "requires two-step sign-in for view-level sensitive access on every admin request" do
       viewer = staff_with_roles!(custom_role!("Applicant viewer", "careers.applications" => "view", "ambros.brands" => "view"))
       [ "/api/v1/admin/me", "/api/v1/admin/brands", "/api/v1/admin/job_applications" ].each do |path|

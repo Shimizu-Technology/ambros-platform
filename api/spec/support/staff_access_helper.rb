@@ -29,6 +29,12 @@ module StaffAccessHelper
     StaffAbility.new(StaffUser.with_access.find(user.id))
   end
 
+  # The Owner's "Require two-step sign-in" switch (staff_security_settings, off by default).
+  # Specs that test MFA enforcement turn it on.
+  def require_staff_mfa!(enabled = true)
+    StaffSecuritySetting.ensure_defaults!.update!(require_staff_mfa: enabled)
+  end
+
   def staff_headers(user, mfa: true)
     auth_headers(build_staff_jwt(sub: user.clerk_user_id, mfa: mfa))
   end

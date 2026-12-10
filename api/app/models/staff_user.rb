@@ -65,10 +65,12 @@ class StaffUser < ApplicationRecord
     active? && clerk_user_id.present? && owner_assignment?
   end
 
-  # Two-step sign-in is required when effective access (after scope) includes Owner or any
-  # sensitive permission (spec §3a). Computed from the loaded rows, never from a stored flag.
-  def mfa_required?
-    StaffAbility.new(self, active: true).mfa_required?
+  # Two-step sign-in is required while the Owner switch is on and effective access (after scope)
+  # includes Owner or any sensitive permission (spec §3a; StaffAbility#mfa_required?). Computed
+  # from the loaded rows, never from a stored flag. Pass mfa_enforced when the caller has already
+  # read the switch this request, so a list of people doesn't read it once per person.
+  def mfa_required?(mfa_enforced: nil)
+    StaffAbility.new(self, active: true, mfa_enforced: mfa_enforced).mfa_required?
   end
 
   # The audit actor_role: the role slug, with `owner` first.
