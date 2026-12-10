@@ -37,7 +37,13 @@ export interface RewardItemPreviewValues {
 export function RewardItemPreview({ values }: { values: RewardItemPreviewValues }) {
   const name = values.name.trim() || "Item name";
   const points = values.points !== null && values.points > 0 ? values.points : 0;
-  const soldOut = !values.drawing && values.stock !== null && values.stock <= 0;
+  // A half-typed number ("", "-", "1e") is no number at all, never "NaN left".
+  const stock = values.stock !== null && Number.isFinite(values.stock) ? values.stock : null;
+  const limit =
+    values.perMemberLimit !== null && Number.isFinite(values.perMemberLimit)
+      ? values.perMemberLimit
+      : null;
+  const soldOut = !values.drawing && stock !== null && stock <= 0;
   const drawWhen = values.drawing ? drawDateLabel(values.drawAt) : "";
   const demo = values.drawing && values.demoNotice !== null;
   const photo = { ...values.photo, alt: values.photo.alt.trim() || name };
@@ -87,7 +93,7 @@ export function RewardItemPreview({ values }: { values: RewardItemPreviewValues 
             points={points}
             drawing={values.drawing}
           >
-            {!values.drawing && !soldOut ? <LowStockLine left={values.stock} /> : null}
+            {!values.drawing && !soldOut ? <LowStockLine left={stock} /> : null}
             {demo ? <p className="demo-note">{values.demoNotice}</p> : null}
             <p className="p-text">
               {shopItemText({
@@ -96,7 +102,7 @@ export function RewardItemPreview({ values }: { values: RewardItemPreviewValues 
                 drawWhen,
                 demo,
                 storeCount: values.storeCount,
-                perMemberLimit: values.perMemberLimit,
+                perMemberLimit: limit,
               })}
             </p>
           </ItemSheetTop>

@@ -54,7 +54,10 @@ export function shopItemText({
   const lead = description?.trim() ? `${description.trim()} ` : "";
   if (drawing) {
     const when = drawWhen ? ` Winners are drawn ${drawWhen}${demo ? " (demo date)" : ""}.` : "";
-    const limit = perMemberLimit ? ` Up to ${perMemberLimit} entries per person.` : "";
+    const limit =
+      typeof perMemberLimit === "number" && Number.isInteger(perMemberLimit) && perMemberLimit > 0
+        ? ` Up to ${perMemberLimit} ${perMemberLimit === 1 ? "entry" : "entries"} per person.`
+        : "";
     return `${lead}One entry in a prize drawing. You’re not buying the item.${limit}${when} Winners are contacted directly and listed on the drawing’s rules page.`;
   }
   return `${lead}${

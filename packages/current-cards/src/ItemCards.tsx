@@ -158,9 +158,13 @@ export function ItemSheetTop({
   );
 }
 
-/** "Only 3 left" at LOW_STOCK_AT or fewer. Callers show it for merch that isn't sold out. */
+/**
+ * "Only 3 left" at 1 to LOW_STOCK_AT. Nothing for none left (the sold-out marker says that), a
+ * number that isn't one, or more. Callers show it for merch.
+ */
 export function LowStockLine({ left }: { left: number | null | undefined }) {
-  if (typeof left !== "number" || left > LOW_STOCK_AT) return null;
+  if (typeof left !== "number" || !Number.isFinite(left) || left <= 0 || left > LOW_STOCK_AT)
+    return null;
   return (
     <p className="p-limit" data-testid="item-low-stock">
       <span>Only {left} left</span>

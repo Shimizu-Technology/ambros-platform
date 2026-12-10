@@ -71,6 +71,10 @@ describe("LowStockLine", () => {
     expect(container.textContent).toBe("");
     rerender(<LowStockLine left={null} />);
     expect(container.textContent).toBe("");
+    for (const left of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) {
+      rerender(<LowStockLine left={left} />);
+      expect(container.textContent).toBe("");
+    }
   });
 });
 
@@ -87,6 +91,11 @@ describe("copy", () => {
       perMemberLimit: 3,
     });
     expect(text).toContain("Up to 3 entries per person.");
+    const one = (limit: number | null) =>
+      shopItemText({ drawing: true, drawWhen: "", storeCount: 7, perMemberLimit: limit });
+    expect(one(1)).toContain("Up to 1 entry per person.");
+    expect(one(-1)).not.toContain("Up to");
+    expect(one(Number.NaN)).not.toContain("Up to");
     expect(text).toContain("Winners are drawn Sat, Dec 19 (demo date).");
     expect(text).toContain("contacted directly");
     expect(text.toLowerCase()).not.toContain("raffle");
