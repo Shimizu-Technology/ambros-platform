@@ -12,6 +12,7 @@ import type {
   AdminRewardRedemptionsResponse,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
+import { optionLabel } from "../ui/optionLabel";
 
 /**
  * Current Guam Rewards shop (p2.06). Items and pickup stores need `current.rewards_catalog`;
@@ -420,12 +421,12 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
                   String(editingBrand.id) === form.brandId &&
                   !(data?.eligible_brands ?? []).some((b) => b.id === editingBrand.id) ? (
                     <option value={editingBrand.id}>
-                      {editingBrand.name} (no longer eligible)
+                      {optionLabel(editingBrand.name, 40)} (no longer eligible)
                     </option>
                   ) : null}
                   {(data?.eligible_brands ?? []).map((brand) => (
                     <option key={brand.id} value={brand.id}>
-                      {brand.name}
+                      {optionLabel(brand.name)}
                     </option>
                   ))}
                 </select>

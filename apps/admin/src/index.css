@@ -59,7 +59,8 @@ textarea {
 }
 /* Safari (and iOS) draws a native select at about 23px tall and ignores its min-height, so a
    select was never the 44px target the kit asks for. Draw it ourselves, with a chevron. */
-select:not([multiple]) {
+select:not([multiple]):not([size]),
+select[size="1"]:not([multiple]) {
   -webkit-appearance: none;
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23525252' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -67,6 +68,20 @@ select:not([multiple]) {
   background-position: right 0.75rem center;
   background-size: 1rem;
   padding-right: 2.25rem;
+}
+/* Windows high contrast: give the select back to the system, which draws its own arrow. */
+@media (forced-colors: active) {
+  select:not([multiple]):not([size]),
+  select[size="1"]:not([multiple]) {
+    -webkit-appearance: auto;
+    appearance: auto;
+    background-image: none;
+    padding-right: revert;
+  }
+}
+/* The admin is light only: native controls (date pickers, select menus) match it. */
+:root {
+  color-scheme: light;
 }
 /* Grid items size to their column, not to their widest child. */
 .grid > * {

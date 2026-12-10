@@ -29,7 +29,7 @@ import {
 import type { AdminMeResponse, AdminSectionId } from "../types/admin";
 import { assignmentLabel } from "../lib/permissions";
 import { SECTIONS, navItemFor, targetFor, visibleNavGroups } from "../lib/sections";
-import { lockScroll, unlockScroll } from "../ui";
+import { lockScroll, scrollLockCount, unlockScroll } from "../ui";
 import { cx } from "../ui/cx";
 
 const ICONS: Partial<Record<AdminSectionId, LucideIcon>> = {
@@ -132,8 +132,12 @@ export function AdminLayout({
 
   // Phone menu: the page behind can't scroll or take focus, Tab stays inside, Escape closes it,
   // and focus goes back to the Menu button.
+  // Why the menu is closing: "navigate" (a screen was picked, or sign out) leaves the new screen
+  // at its top and lets the screen take focus; anything else returns to the Menu button.
+  const closeReasonRef = useRef<"navigate" | "dismiss">("dismiss");
   useLayoutEffect(() => {
     if (!menuOpen) return;
+    closeReasonRef.current = "dismiss";
     lockScroll();
     const current = drawerRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
     (current ?? closeButtonRef.current)?.focus();
@@ -141,8 +145,10 @@ export function AdminLayout({
     current?.scrollIntoView?.({ block: "nearest" });
     const opener = menuButtonRef.current;
     return () => {
-      unlockScroll();
-      if (opener?.isConnected) opener.focus();
+      const navigating = closeReasonRef.current === "navigate";
+      unlockScroll({ restoreScroll: !navigating });
+      // A dialog still open above keeps focus; so does a newly picked screen.
+      if (!navigating && scrollLockCount() === 0 && opener?.isConnected) opener.focus();
     };
   }, [menuOpen]);
 
@@ -150,6 +156,8 @@ export function AdminLayout({
   useLayoutEffect(() => {
     if (!menuOpen) return;
     function onKeyDown(event: KeyboardEvent) {
+      // A dialog stacked above the menu (it holds its own lock) handles its own keys.
+      if (scrollLockCount() > 1) return;
       if (event.key === "Escape") {
         event.preventDefault();
         setMenuOpen(false);
@@ -184,9 +192,19 @@ export function AdminLayout({
     return () => wide.removeEventListener?.("change", onChange);
   }, [menuOpen]);
 
+  function closeForNavigation() {
+    if (menuOpen) closeReasonRef.current = "navigate";
+    setMenuOpen(false);
+  }
+
   function go(item: AdminSectionId) {
     onSelectSection(targetFor(me, item));
-    setMenuOpen(false);
+    closeForNavigation();
+  }
+
+  function signOut() {
+    closeForNavigation();
+    onSignOut();
   }
 
   function toggleSettings() {
@@ -306,7 +324,7 @@ export function AdminLayout({
       </div>
       <button
         type="button"
-        onClick={onSignOut}
+        onClick={signOut}
         className="flex w-full min-h-11 items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
       >
         <LogOut className="h-4 w-4" aria-hidden="true" />

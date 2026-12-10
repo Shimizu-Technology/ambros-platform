@@ -75,20 +75,26 @@ async function overflow(page: Page) {
 }
 
 // What to open on each screen before measuring, so the add and edit forms (and their date
-// inputs) are measured too. Each step is a button name; a missing button is skipped.
-const STEPS: Record<string, (string | RegExp)[]> = {
-  brands: ["Add Brand"],
-  history: ["Add Milestone"],
-  leadership: ["Add a leader"],
-  contact_desks: ["New desk"],
-  events: ["New Initiative", /^Curated Events/, "New Event"],
-  announcements: [/^Edit$/],
-  this_week: [],
-  promotions: [/^Edit$/],
-  rewards_shop: ["New item", "Pickup stores", "New store", "Pickups"],
-  careers: ["New Job Posting", "Form templates"],
-  applications: [],
-  staff: ["Invite staff"],
+// inputs) are measured too. A step that can't be found fails the test.
+type Step = { role: "button" | "tab"; name: string | RegExp };
+const button = (name: string | RegExp): Step => ({ role: "button", name });
+const tab = (name: string | RegExp): Step => ({ role: "tab", name });
+const STEPS: Record<string, Step[]> = {
+  brands: [button("Add Brand")],
+  history: [button("Add Milestone")],
+  leadership: [button("Add a leader")],
+  contact_desks: [button("New desk")],
+  events: [button("New Initiative"), tab(/^Curated Events/), button("New Event")],
+  announcements: [button(/^Edit/)],
+  promotions: [button(/^Edit /)],
+  rewards_shop: [
+    button("New item"),
+    button("Pickup stores"),
+    button("New store"),
+    button("Pickups"),
+  ],
+  careers: [button("New Job Posting"), tab("Form templates")],
+  staff: [button("Invite staff")],
 };
 
 /** Everything a phone check measures on the current view. */
@@ -158,7 +164,7 @@ test.describe("phone width (390px)", () => {
     const styles = await page.evaluate(() => {
       const probe = document.createElement("div");
       probe.innerHTML =
-        '<div class="grid"><span id="g"></span></div><fieldset id="f"></fieldset><select id="s"></select>';
+        '<div class="grid"><span id="g"></span></div><fieldset id="f"></fieldset><select id="s"></select><select id="l" size="4"></select><select id="m" multiple></select>';
       document.querySelector("main")!.append(probe);
       const css = (id: string) => getComputedStyle(document.getElementById(id)!);
       const out = {
@@ -168,6 +174,10 @@ test.describe("phone width (390px)", () => {
         selectMaxWidth: css("s").maxWidth,
         wrap: getComputedStyle(document.body).overflowWrap,
         clip: getComputedStyle(document.documentElement).overflowX,
+        scheme: getComputedStyle(document.documentElement).colorScheme,
+        selectDrawn: css("s").appearance,
+        listBoxNative: css("l").appearance,
+        multipleNative: css("m").appearance,
       };
       probe.remove();
       return out;
@@ -179,7 +189,20 @@ test.describe("phone width (390px)", () => {
       selectMaxWidth: "100%",
       wrap: "anywhere",
       clip: "clip",
+      scheme: "light",
+      selectDrawn: "none",
+      listBoxNative: "auto",
+      multipleNative: "auto",
     });
+  });
+
+  test("high-contrast mode gets the system's own select back", async ({ page, browserName }) => {
+    test.skip(browserName === "webkit", "Playwright emulates forced colors in Chromium only.");
+    await page.emulateMedia({ forcedColors: "active" });
+    await open(page, "audit_logs");
+    const select = page.getByLabel("Who");
+    await expect(select).toHaveCSS("appearance", "auto");
+    await expect(select).toHaveCSS("background-image", "none");
   });
 
   test("the Homepage photo lists shorten a very long photo description", async ({ page }) => {
@@ -198,13 +221,15 @@ test.describe("phone width (390px)", () => {
       await open(page, section);
       const problems = await phoneProblems(page);
       for (const step of STEPS[section] ?? []) {
-        const button = page
-          .getByRole("button", { name: step, exact: typeof step === "string" })
+        const control = page
+          .getByRole(step.role, { name: step.name, exact: typeof step.name === "string" })
           .first();
-        if (!(await button.isVisible().catch(() => false))) continue;
-        await button.click();
+        await expect(control, `step ${step.role} ${String(step.name)}`).toBeVisible();
+        await control.click();
         await page.waitForTimeout(250);
-        problems.push(...(await phoneProblems(page)).map((p) => `after "${step}": ${p}`));
+        problems.push(
+          ...(await phoneProblems(page)).map((p) => `after "${String(step.name)}": ${p}`),
+        );
       }
       expect([...new Set(problems)]).toEqual([]);
     });
@@ -271,6 +296,18 @@ test.describe("phone width (390px)", () => {
     // Unpinned, and back where the person was.
     await expect(page.locator("body")).not.toHaveCSS("position", "fixed");
     expect(await page.evaluate(() => window.scrollY)).toBe(pageY);
+  });
+
+  test("picking a screen in the menu opens it at the top", async ({ page }) => {
+    await open(page, "homepage");
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await page.getByRole("button", { name: "Menu" }).click();
+    const drawer = page.getByRole("dialog", { name: "Menu" });
+    await drawer.getByRole("button", { name: "Brands", exact: true }).click();
+    await expect(title(page)).toHaveText("Brands");
+    await expect(page.locator("body")).not.toHaveCSS("position", "fixed");
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.getByRole("button", { name: "Menu" })).not.toBeFocused();
   });
 
   test("respects reduced motion in the menu", async ({ page }) => {

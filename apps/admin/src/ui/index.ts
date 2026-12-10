@@ -25,5 +25,5 @@ export { RichTextEditor } from "./RichTextEditor";
 export type { RichTextEditorProps } from "./RichTextEditor";
 export { useReplyOrder, StaleReplyError } from "./useReplyOrder";
 export type { LoadResult, ReplyKind, ReplyTicket } from "./useReplyOrder";
-export { lockScroll, unlockScroll, scrollLockCount } from "./scrollLock";
+export { lockScroll, unlockScroll, scrollLockCount, forgetScrollPosition } from "./scrollLock";
 export { optionLabel, OPTION_LABEL_MAX } from "./optionLabel";

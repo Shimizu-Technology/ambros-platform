@@ -36,6 +36,7 @@ import type {
   PermissionKey,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
+import { optionLabel } from "../ui/optionLabel";
 
 type CareersTabId = "postings" | "applications" | "templates";
 
@@ -1063,7 +1064,7 @@ export function CareersView({
                     <option value="">None (custom questions only)</option>
                     {templateRefs.map((tpl) => (
                       <option key={tpl.id} value={tpl.id}>
-                        {tpl.name}
+                        {optionLabel(tpl.name)}
                       </option>
                     ))}
                   </select>
@@ -1356,7 +1357,7 @@ export function CareersView({
                               <option value="">None</option>
                               {templateRefs.map((tpl) => (
                                 <option key={tpl.id} value={tpl.id}>
-                                  {tpl.name}
+                                  {optionLabel(tpl.name)}
                                 </option>
                               ))}
                             </select>

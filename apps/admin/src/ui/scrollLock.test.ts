@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lockScroll, scrollLockCount, unlockScroll } from "./scrollLock";
+import { forgetScrollPosition, lockScroll, scrollLockCount, unlockScroll } from "./scrollLock";
 
 function setScrollY(y: number) {
   Object.defineProperty(window, "scrollY", { value: y, configurable: true });
@@ -45,5 +45,30 @@ describe("scroll lock", () => {
     expect(scrollLockCount()).toBe(0);
     lockScroll();
     expect(scrollLockCount()).toBe(1);
+  });
+
+  it("leaves a newly picked screen at its top instead of jumping back", () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    setScrollY(500);
+    lockScroll();
+    unlockScroll({ restoreScroll: false }); // a screen was picked in the menu
+    expect(document.body.style.position).toBe("");
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    // The next ordinary lock restores again.
+    lockScroll();
+    setScrollY(0); // a pinned page reports 0
+    unlockScroll();
+    expect(scrollTo).toHaveBeenCalledWith(0, 500);
+  });
+
+  it("forgets the old position after Back or Forward while a dialog holds the page", () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    setScrollY(700);
+    lockScroll(); // a dialog
+    forgetScrollPosition(); // Back
+    setScrollY(0);
+    unlockScroll(); // the dialog unmounts with the old screen
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });

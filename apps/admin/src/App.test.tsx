@@ -3,6 +3,7 @@ import "./test/editorDom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminShell, App } from "./App";
+import { lockScroll, scrollLockCount, unlockScroll } from "./ui";
 import { AdminApiError, type AdminApiClient } from "./lib/api";
 import {
   OWNER_PERMISSIONS,
@@ -2560,5 +2561,73 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     fireEvent.click(screen.getByRole("button", { name: /^Review applications/ }));
     await screen.findByRole("heading", { level: 1, name: "Careers" });
     expect(window.location.search).toContain("section=applications");
+  });
+
+  it("picking a screen in the phone menu starts it at the top and doesn't bounce focus to Menu", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    Object.defineProperty(window, "scrollY", { value: 500, configurable: true });
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const menu = screen.getByRole("button", { name: "Menu" });
+    fireEvent.click(menu);
+    const drawer = await screen.findByRole("dialog", { name: "Menu" });
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true }); // pinned
+    fireEvent.click(within(drawer).getByRole("button", { name: "Brands" }));
+    await screen.findByRole("heading", { level: 1, name: "Brands" });
+    expect(scrollTo).not.toHaveBeenCalledWith(0, 500);
+    expect(document.activeElement).not.toBe(menu);
+    expect(document.body.style.position).toBe("");
+    Reflect.deleteProperty(window, "scrollY");
+    scrollTo.mockRestore();
+  });
+
+  it("Back while a dialog is open leaves the new screen where it is", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    window.history.replaceState(null, "", "/?section=staff");
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Staff" });
+    Object.defineProperty(window, "scrollY", { value: 650, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: "Invite staff" }));
+    await screen.findByRole("dialog", { name: "Invite a staff member" });
+    expect(document.body.style.position).toBe("fixed");
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+
+    act(() => {
+      window.history.pushState(null, "", "/?section=brands");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await screen.findByRole("heading", { level: 1, name: "Brands" });
+    expect(screen.queryByRole("dialog", { name: "Invite a staff member" })).toBeNull();
+    expect(document.body.style.position).toBe("");
+    expect(scrollTo).not.toHaveBeenCalledWith(0, 650);
+    Reflect.deleteProperty(window, "scrollY");
+    scrollTo.mockRestore();
+  });
+
+  it("phone menu leaves Escape and focus to a dialog stacked above it", async () => {
+    const api = createMockApi({ getMe: vi.fn().mockResolvedValue(ownerMe()) });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    const menu = screen.getByRole("button", { name: "Menu" });
+    fireEvent.click(menu);
+    const drawer = await screen.findByRole("dialog", { name: "Menu" });
+
+    // A dialog opens above the menu (it takes its own lock and focus).
+    lockScroll();
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Menu" })).toBeTruthy();
+
+    // The menu closes while the dialog is still open: focus stays in the dialog.
+    fireEvent.click(within(drawer).getByRole("button", { name: "Close menu" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
+    expect(document.activeElement).toBe(elsewhere);
+    unlockScroll();
+    expect(scrollLockCount()).toBe(0);
+    elsewhere.remove();
   });
 });

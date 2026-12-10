@@ -496,7 +496,17 @@ export function screenReaders(): Partial<AdminApiClient> {
     listPromotions: async () => ({
       promotions: [PROMOTION],
       eligible_brands: [PROMO_BRAND],
-      hero_media_options: [],
+      hero_media_options: [
+        {
+          id: 4,
+          alt_text: VERY_LONG_ALT,
+          usage_scope: "open_corporate",
+          license_status: "ambros_official",
+          depicts_alcohol_or_tobacco: false,
+          needs_supplier_clearance: true,
+          url: null,
+        },
+      ],
       compliance_template: {
         version: "test",
         placeholders: [],

@@ -9,6 +9,7 @@ import type {
   RoleAssignmentInput,
   StaffRoleOption,
 } from "../types/admin";
+import { optionLabel } from "../ui/optionLabel";
 
 interface ScopeRef {
   id: number;
@@ -157,7 +158,7 @@ export function AssignmentsEditor({
                 >
                   {roles.map((option) => (
                     <option key={option.id} value={option.id}>
-                      {option.name}
+                      {optionLabel(option.name)}
                     </option>
                   ))}
                 </Select>

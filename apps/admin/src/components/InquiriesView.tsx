@@ -26,6 +26,7 @@ import type {
   AdminMeResponse,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
+import { optionLabel } from "../ui/optionLabel";
 
 interface InquiriesViewProps {
   api: AdminApiClient;
@@ -762,7 +763,7 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                                   )
                                   .map((staff) => (
                                     <option key={staff.id} value={staff.id}>
-                                      {staff.full_name}
+                                      {optionLabel(staff.full_name)}
                                     </option>
                                   ))}
                               </select>

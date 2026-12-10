@@ -26,6 +26,7 @@ import { ACTIVITY_URL_KEYS } from "./lib/activityLog";
 import { STAFF_SIGN_IN_APPEARANCE } from "./lib/clerkAppearance";
 import { canAny } from "./lib/permissions";
 import { canOpen } from "./lib/sections";
+import { forgetScrollPosition } from "./ui";
 import type { AdminMeResponse, AdminSectionId } from "./types/admin";
 
 export interface AdminShellSessionProps {
@@ -188,7 +189,11 @@ export function AdminShell({
   // Screens that keep filters in the URL push history entries (the Activity log); Back to one of
   // those entries shows that screen again.
   useEffect(() => {
-    const onPop = () => setActiveSection(parseSectionFromUrl());
+    const onPop = () => {
+      // A dialog or the phone menu may still be open: the new screen keeps its own scroll.
+      forgetScrollPosition();
+      setActiveSection(parseSectionFromUrl());
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);

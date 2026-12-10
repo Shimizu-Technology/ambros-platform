@@ -28,6 +28,7 @@ import {
 } from "../ui";
 import { ScreenHeader } from "./ScreenHeader";
 import { cx } from "../ui/cx";
+import { optionLabel } from "../ui/optionLabel";
 
 interface AuditLogsViewProps {
   api: AdminApiClient;
@@ -144,7 +145,7 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
               <option value="member">Rewards members</option>
               {people.map((p) => (
                 <option key={p.id} value={String(p.id)}>
-                  {p.name}
+                  {optionLabel(p.name)}
                 </option>
               ))}
               {!whoKnown && (

@@ -12,6 +12,7 @@ import type {
   AdminPromotionsResponse,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
+import { optionLabel } from "../ui/optionLabel";
 
 interface PromotionsViewProps {
   api: AdminApiClient;
@@ -421,7 +422,7 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                 <option value="">No photo</option>
                 {(data.hero_media_options ?? []).map((media) => (
                   <option key={media.id} value={media.id}>
-                    {media.alt_text}
+                    {optionLabel(media.alt_text, 40)}
                     {media.needs_supplier_clearance ? " (supplier clearance pending)" : ""}
                   </option>
                 ))}

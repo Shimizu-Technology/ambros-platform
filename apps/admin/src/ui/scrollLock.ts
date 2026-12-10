@@ -9,6 +9,9 @@ type Pinned = (typeof PINNED)[number];
 let scrollLocks = 0;
 let savedY = 0;
 let saved: Record<Pinned, string> | null = null;
+// False once something navigated while the page was pinned: the new screen starts at its top,
+// so the last unlock must not jump back to where the old screen was.
+let restore = true;
 
 export function lockScroll() {
   if (scrollLocks === 0) {
@@ -21,18 +24,29 @@ export function lockScroll() {
     style.right = "0";
     style.width = "100%";
     style.overflow = "hidden";
+    restore = true;
   }
   scrollLocks += 1;
 }
 
-export function unlockScroll() {
+export function unlockScroll({ restoreScroll = true }: { restoreScroll?: boolean } = {}) {
   if (scrollLocks === 0) return;
+  if (!restoreScroll) restore = false;
   scrollLocks -= 1;
   if (scrollLocks > 0 || !saved) return;
   const style = document.body.style;
   for (const key of PINNED) style[key] = saved[key];
   saved = null;
-  if (window.scrollY !== savedY) window.scrollTo(0, savedY);
+  if (restore && window.scrollY !== savedY) window.scrollTo(0, savedY);
+  restore = true;
+}
+
+/**
+ * The person moved to another screen (Back, Forward) while the page is pinned: when the last
+ * lock lets go, leave the new screen where it is instead of scrolling to the old position.
+ */
+export function forgetScrollPosition() {
+  if (scrollLocks > 0) restore = false;
 }
 
 /** Open locks right now (tests). */
