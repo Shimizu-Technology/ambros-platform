@@ -60,7 +60,11 @@ RSpec.describe "Admin legal pages rich text", type: :request do
       "<input/onfocus=alert(1)/autofocus>",
       "<a/href=\"javascript:alert(1)\">x",
       "<!DOCTYPE html>",
-      "<?xml version=\"1.0\"?>"
+      "<?xml version=\"1.0\"?>",
+      "<img alt=\"<\" src=x onerror=alert(1)>",
+      "<svg title=\"<\" onload=alert(1)>",
+      "<iframe src=\"javascript:alert(1)\" title=\"<\">",
+      "<img/alt=\"<\"/onerror=alert(1)>"
     ].each do |value|
       patch "/api/v1/admin/site_settings", params: { terms_markdown: "Text #{value} more" }, as: :json, headers: headers
       expect(response).to have_http_status(:unprocessable_content), value

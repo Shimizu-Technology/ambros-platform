@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { RichText } from "./RichText";
-import { containsRawHtml, normalizeLinkInput, safeHref } from "./index";
+import { normalizeLinkInput, safeHref } from "./index";
 
 // The seeded Terms of Use (api/app/models/site_setting.rb), shortened.
 const SEED_TERMS = [
@@ -226,35 +226,5 @@ describe("normalizeLinkInput", () => {
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.message).not.toMatch(/javascript|protocol|scheme/i);
     }
-  });
-});
-
-describe("containsRawHtml", () => {
-  it("spots tags and comments but not autolinks or comparisons", () => {
-    expect(containsRawHtml("a <b>bold</b>")).toBe(true);
-    expect(containsRawHtml('<img src="x">')).toBe(true);
-    expect(containsRawHtml("<br/>")).toBe(true);
-    expect(containsRawHtml("<!-- hidden -->")).toBe(true);
-    expect(containsRawHtml("<https://ambros.com>")).toBe(false);
-    expect(containsRawHtml("<hr@example.com>")).toBe(false);
-    expect(containsRawHtml("ages 1 < 2 and 3 > 2")).toBe(false);
-    expect(containsRawHtml("# Terms\n\n**bold**")).toBe(false);
-  });
-
-  it.each([
-    "<svg/onload=alert(1)>",
-    "<img/src=x onerror=alert(1)>",
-    "<input/onfocus=alert(1)/autofocus>",
-    '<a/href="javascript:alert(1)">x',
-    "<!DOCTYPE html>",
-    '<?xml version="1.0"?>',
-  ])("spots the HTML5 slash and declaration form %j", (value) => {
-    expect(containsRawHtml(`Text ${value} more`)).toBe(true);
-  });
-
-  it("still accepts autolinks with paths and comparisons", () => {
-    expect(containsRawHtml("<https://ambros.com/a/b>")).toBe(false);
-    expect(containsRawHtml("<hr@example.com>")).toBe(false);
-    expect(containsRawHtml("1 < 2 and 3 > 2")).toBe(false);
   });
 });

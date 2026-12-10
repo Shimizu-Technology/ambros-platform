@@ -8,14 +8,24 @@
 module RichTextFields
   extend ActiveSupport::Concern
 
-  # A tag name followed by whitespace, "/" (HTML5 allows <svg/onload=...>) or ">", or any "<!"
-  # (comments, doctype) or "<?" (processing instructions).
-  RAW_HTML = %r{</?[a-z][a-z0-9-]*(?:[\s/][^<>]*)?>|<!|<\?}i
+  # Same rule as packages/rich-text/src/rawHtml.ts; both run the shared cases in
+  # packages/rich-text/src/raw-html-cases.json.
+  # - Any "<!" or "<?" is refused (comments, doctypes, processing instructions).
+  # - A tag is "<" or "</", a letter-led name, then ">" or ASCII whitespace or "/" followed by
+  #   anything up to a ">". Attribute values may contain "<" (<img alt="<" onerror=...>).
+  # - Only the text up to the last ">" is searched, so the scan stays linear.
+  # - Whitespace is spelled out so Ruby and JavaScript agree.
+  DECLARATION = /<[!?]/
+  TAG = %r{</?[a-z][a-z0-9-]*(?:[ \t\r\n\f/][^>]*)?>}i
   MESSAGE = "has formatting pasted as code (text between < and >). " \
             "Use the formatting buttons instead.".freeze
 
   def self.raw_html?(value)
-    value.is_a?(String) && RAW_HTML.match?(value)
+    return false unless value.is_a?(String)
+    return true if DECLARATION.match?(value)
+
+    last = value.rindex(">")
+    !last.nil? && TAG.match?(value[0..last])
   end
 
   class_methods do
