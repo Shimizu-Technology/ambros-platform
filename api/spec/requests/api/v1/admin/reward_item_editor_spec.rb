@@ -171,6 +171,35 @@ RSpec.describe "Admin Rewards item editor", type: :request do
       expect(response.parsed_body["code"]).to eq("invalid_request_key")
     end
 
+    it "keeps request keys unique per item in the database, and looks them up through that index" do
+      record = ->(target) { AuditLog.record!(actor: marketer, action: "reward_item.restocked", target_type: "RewardItem", target_id: target, metadata: { change: 1, request_key: "db-key-0001" }) }
+      record.call(item.id)
+      expect { record.call(item.id) }.to raise_error(ActiveRecord::RecordNotUnique)
+      other = shop_item!(slug: "spec-editor-other")
+      expect { record.call(other.id) }.not_to raise_error
+
+      plan = ActiveRecord::Base.transaction do
+        ActiveRecord::Base.connection.execute("SET LOCAL enable_seqscan = off")
+        RewardItem.send(:prior_restock_relation, item.id, "db-key-0001").explain.inspect
+      end
+      expect(plan).to include("index_audit_logs_on_restock_request_key")
+    end
+
+    it "treats a key that loses the unique-index race as a replay, never a 500" do
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "race-key-0001" }.to_json, headers: h
+      calls = 0
+      allow(RewardItem).to receive(:change_stock!).and_wrap_original do |original, *args, **kwargs, &block|
+        calls += 1
+        raise ActiveRecord::RecordNotUnique, "duplicate key" if calls == 1
+
+        original.call(*args, **kwargs, &block)
+      end
+      post "/api/v1/admin/reward_items/#{item.id}/restock", params: { change: 5, request_key: "race-key-0001" }.to_json, headers: h
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["replayed"]).to be(true)
+      expect(item.reload.stock_qty).to eq(9)
+    end
+
     it "answers 404, never 500, when the item is deleted between finding and locking it" do
       allow(RewardItem).to receive(:change_stock!).and_raise(ActiveRecord::RecordNotFound)
       restock(1)

@@ -120,7 +120,7 @@ function syncFiltersToUrl(filters: {
 
   const nextQuery = params.toString();
   const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}${window.location.hash}`;
-  window.history.replaceState(null, "", nextUrl);
+  window.history.replaceState(window.history.state, "", nextUrl);
 }
 
 function staffCanViewAllBranches(me?: Pick<AdminMeResponse, "permissions">): boolean | null {

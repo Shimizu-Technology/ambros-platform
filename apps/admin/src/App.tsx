@@ -25,6 +25,7 @@ import { StaffManagementView } from "./components/StaffManagementView";
 import { ThisWeekView } from "./components/ThisWeekView";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "./lib/api";
 import { ACTIVITY_URL_KEYS } from "./lib/activityLog";
+import { ensureShellIndex, pushShellEntry, shellIndex } from "./lib/shellHistory";
 import { STAFF_SIGN_IN_APPEARANCE } from "./lib/clerkAppearance";
 import { canAny } from "./lib/permissions";
 import { canOpen } from "./lib/sections";
@@ -106,7 +107,7 @@ function syncSectionToUrl(section: AdminSectionId, clearSectionParams: boolean) 
     // filters) they left. Re-picking the screen they're on adds nothing.
     const next = `${url.pathname}${url.search}${url.hash}`;
     const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (next !== current) window.history.pushState(null, "", next);
+    if (next !== current) pushShellEntry(next);
   } catch {
     // Ignore history errors in restricted test environments
   }
@@ -138,16 +139,29 @@ export function AdminShell({
     [],
   );
   const [pendingLeave, setPendingLeave] = useState<
-    { kind: "select"; section: AdminSectionId } | { kind: "pop"; url: string } | null
+    { kind: "select"; section: AdminSectionId } | { kind: "pop"; steps: number } | null
   >(null);
-  // The address the screen on view belongs to, so a Back/Forward the person cancels can put it back.
-  const shownUrl = useRef(typeof window === "undefined" ? "" : window.location.href);
+  // The history position of the screen on view (lib/shellHistory), so a Back/Forward the person
+  // cancels can be undone, and one they confirm done again, by moving with history.go.
+  const shownIdx = useRef<number | null>(null);
+  // The section on view, for the popstate listener (registered once).
+  const activeRef = useRef(activeSection);
+  activeRef.current = activeSection;
+  // The next popstate is one the shell caused itself (history.go): run this instead of asking.
+  const ownPop = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    try {
+      shownIdx.current = ensureShellIndex();
+    } catch {
+      // Ignore history errors in restricted test environments
+    }
+  }, []);
 
   const showSection = useCallback((nextSection: AdminSectionId) => {
     setActiveSection(nextSection);
     setSectionSelectTick((tick) => tick + 1);
     syncSectionToUrl(nextSection, true);
-    if (typeof window !== "undefined") shownUrl.current = window.location.href;
+    if (typeof window !== "undefined") shownIdx.current = shellIndex();
     // A new screen starts at its top, with keyboard and screen-reader focus on its content.
     if (typeof window !== "undefined") {
       window.requestAnimationFrame?.(() => {
@@ -159,7 +173,9 @@ export function AdminShell({
 
   const handleSelectSection = useCallback(
     (nextSection: AdminSectionId) => {
-      if (dirtyKeys.current.size > 0) setPendingLeave({ kind: "select", section: nextSection });
+      // Picking the screen already on view replaces nothing, so it never asks.
+      if (dirtyKeys.current.size > 0 && nextSection !== activeRef.current)
+        setPendingLeave({ kind: "select", section: nextSection });
       else showSection(nextSection);
     },
     [showSection],
@@ -169,20 +185,18 @@ export function AdminShell({
     const next = pendingLeave;
     setPendingLeave(null);
     if (!next) return;
-    // The screen unmounts, so its changes go; nothing is dirty any more.
-    dirtyKeys.current.clear();
+    // The screen unmounts, and its own cleanup (useShellUnsaved) takes it off the dirty list.
     if (next.kind === "select") {
       showSection(next.section);
       return;
     }
-    try {
-      window.history.replaceState(null, "", next.url);
-    } catch {
-      // Ignore history errors in restricted test environments
-    }
-    shownUrl.current = window.location.href;
-    forgetScrollPosition();
-    setActiveSection(parseSectionFromUrl());
+    // Do the Back/Forward again, then show where it lands.
+    ownPop.current = () => {
+      forgetScrollPosition();
+      shownIdx.current = shellIndex();
+      setActiveSection(parseSectionFromUrl());
+    };
+    window.history.go(next.steps);
   };
 
   const loadAuthorization = useCallback(async () => {
@@ -240,22 +254,34 @@ export function AdminShell({
   // Screens that keep filters in the URL push history entries (the Activity log); Back to one of
   // those entries shows that screen again.
   useEffect(() => {
-    const onPop = () => {
-      if (dirtyKeys.current.size > 0) {
-        // Unsaved changes: put the address of the screen on view back, then ask.
-        const wanted = window.location.href;
-        try {
-          window.history.pushState(null, "", shownUrl.current);
-        } catch {
-          // Ignore history errors in restricted test environments
-        }
-        setPendingLeave({ kind: "pop", url: wanted });
+    const onPop = (event: PopStateEvent) => {
+      const own = ownPop.current;
+      if (own) {
+        ownPop.current = null;
+        own();
+        return;
+      }
+      const popped = shellIndex(event.state);
+      const from = shownIdx.current;
+      const section = parseSectionFromUrl();
+      // Unsaved changes, and the Back/Forward would replace the screen: go back to where it was
+      // (history.go by the difference, so the list stays as it was), then ask.
+      if (
+        dirtyKeys.current.size > 0 &&
+        section !== activeRef.current &&
+        popped !== null &&
+        from !== null &&
+        popped !== from
+      ) {
+        ownPop.current = () => {};
+        window.history.go(from - popped);
+        setPendingLeave({ kind: "pop", steps: popped - from });
         return;
       }
       // A dialog or the phone menu may still be open: the new screen keeps its own scroll.
       forgetScrollPosition();
-      shownUrl.current = window.location.href;
-      setActiveSection(parseSectionFromUrl());
+      shownIdx.current = popped;
+      setActiveSection(section);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);

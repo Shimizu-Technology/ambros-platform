@@ -1,3 +1,4 @@
+import { pushShellEntry } from "../lib/shellHistory";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw, ScrollText, Settings } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
@@ -103,7 +104,7 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
     // Nothing changed (the same choice picked again): no new history entry, no reload.
     if (nextUrl === currentUrl && next.from === filters.from && next.to === filters.to) return;
     try {
-      window.history.pushState(null, "", nextUrl);
+      pushShellEntry(nextUrl);
     } catch {
       // History can be unavailable in restricted test environments; the screen still filters.
     }

@@ -3767,6 +3767,13 @@ CREATE INDEX index_audit_logs_on_created_at ON public.audit_logs USING btree (cr
 
 
 --
+-- Name: index_audit_logs_on_restock_request_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_audit_logs_on_restock_request_key ON public.audit_logs USING btree (target_id, ((metadata_json ->> 'request_key'::text))) WHERE (((action)::text = 'reward_item.restocked'::text) AND ((target_type)::text = 'RewardItem'::text) AND (metadata_json ? 'request_key'::text));
+
+
+--
 -- Name: index_audit_logs_on_target_type_and_target_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5840,6 +5847,7 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211061000'),
 ('20261211060000'),
 ('20261211050000'),
 ('20261211042000'),

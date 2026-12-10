@@ -158,12 +158,18 @@ class RewardItem < ApplicationRecord
     end
   end
 
+  # Written to match index_audit_logs_on_restock_request_key (unique, partial), so it's one index
+  # probe while the row lock is held.
   def self.prior_restock(item_id, request_key)
-    AuditLog.where(action: RESTOCK_AUDIT_ACTION, target_type: "RewardItem", target_id: item_id.to_s)
-            .where("metadata_json ->> 'request_key' = ?", request_key)
-            .order(:id).first
+    prior_restock_relation(item_id, request_key).take
   end
-  private_class_method :prior_restock
+
+  def self.prior_restock_relation(item_id, request_key)
+    AuditLog.where(action: RESTOCK_AUDIT_ACTION, target_type: "RewardItem", target_id: item_id.to_s)
+            .where(Arel.sql("metadata_json ? 'request_key'"))
+            .where("metadata_json ->> 'request_key' = ?", request_key)
+  end
+  private_class_method :prior_restock, :prior_restock_relation
 
   def merch?
     kind == "merch"

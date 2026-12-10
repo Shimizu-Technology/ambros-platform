@@ -1,5 +1,6 @@
 import { containsRawHtml } from "@ambros/rich-text";
 import type { AdminRewardItem, AdminRewardItemInput } from "../types/admin";
+import { openableRulesUrl } from "./rewardPreview";
 import { slugify, uniqueSlug } from "./slug";
 
 /**
@@ -220,7 +221,7 @@ export function validateItemForm(
     if (sizes.length > MAX_SIZES || !sizes.every((s) => SIZE_FORMAT.test(s)))
       errors.sizes = "List up to 8 short sizes, separated by commas, like “S, M, L”.";
   } else {
-    if (form.rulesUrl.trim() && !/^https:\/\/\S+$/.test(form.rulesUrl.trim()))
+    if (form.rulesUrl.trim() && !openableRulesUrl(form.rulesUrl))
       errors.rulesUrl = "The rules link must start with https://";
   }
   if (needsCheck && form.active && !form.attested)

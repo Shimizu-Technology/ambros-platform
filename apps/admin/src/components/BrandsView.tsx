@@ -79,7 +79,7 @@ function writeUrlState(next: { tab: ActiveTab; category: string; q: string }): v
   else url.searchParams.delete("brand_category");
   if (next.q.trim()) url.searchParams.set("brand_q", next.q.trim());
   else url.searchParams.delete("brand_q");
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 function createEmptyBrandForm(defaultCategory: AdminBrandCategory | null): BrandFormState {

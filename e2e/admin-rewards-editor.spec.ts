@@ -57,6 +57,13 @@ async function sidebar(page: Page, name: string) {
   }
 }
 
+/** Opens the holiday tee in the editor and changes its name (an unsaved change). */
+async function editTee(page: Page, name: string) {
+  await page.getByTestId("reward-item-row").first().waitFor();
+  await page.getByRole("button", { name: /^Edit Synthetic holiday tee/ }).click();
+  await page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true }).fill(name);
+}
+
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
@@ -205,30 +212,30 @@ for (const width of [390, 1280]) {
       expect(prevented).toBe(true);
     });
 
-    test("a sidebar section or Back asks before dropping unsaved changes", async ({ page }) => {
+    test("a sidebar section asks before dropping unsaved changes, but the current one doesn't", async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height: 900 });
-      // Start on the Overview so Back has somewhere to go.
       await page.goto(`${HARNESS}?section=dashboard`);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
       await sidebar(page, "Rewards shop");
-      await page.getByTestId("reward-item-row").first().waitFor();
-      await page.getByRole("button", { name: /^Edit Synthetic holiday tee/ }).click();
-      const name = page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true });
-      await name.fill("Renamed tee");
-
+      await editTee(page, "Renamed tee");
       const dialog = page.getByRole("alertdialog", { name: "Leave without saving?" });
+
+      // The section already on view: nothing is replaced, so nothing asks, and the guard stays on.
+      await sidebar(page, "Rewards shop");
+      await expect(dialog).toHaveCount(0);
+      await expect(
+        page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true }),
+      ).toHaveValue("Renamed tee");
+
       await sidebar(page, "Overview");
       await expect(dialog).toBeVisible();
       await dialog.getByRole("button", { name: "Keep editing" }).click();
-      await expect(name).toHaveValue("Renamed tee");
+      await expect(
+        page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true }),
+      ).toHaveValue("Renamed tee");
       await expect(page).toHaveURL(/section=rewards_shop/);
-
-      // Back: the address stays on this screen while it asks.
-      await page.goBack();
-      await expect(dialog).toBeVisible();
-      await expect(page).toHaveURL(/section=rewards_shop/);
-      await dialog.getByRole("button", { name: "Keep editing" }).click();
-      await expect(name).toHaveValue("Renamed tee");
 
       await sidebar(page, "Overview");
       await dialog.getByRole("button", { name: "Leave without saving" }).click();
@@ -241,6 +248,78 @@ for (const width of [390, 1280]) {
       await page.getByTestId("reward-item-row").first().waitFor();
       await sidebar(page, "Overview");
       await expect(dialog).toHaveCount(0);
+    });
+
+    test("Back asks; Leave lands where Back pointed and the history still works", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      // History: Overview, Brands, Rewards shop.
+      await page.goto(`${HARNESS}?section=dashboard`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+      await sidebar(page, "Brands");
+      await expect(page).toHaveURL(/section=brands/);
+      await sidebar(page, "Rewards shop");
+      await editTee(page, "Renamed tee");
+      const dialog = page.getByRole("alertdialog", { name: "Leave without saving?" });
+
+      // Back, then stay: the address goes back to this screen and the edit stays.
+      await page.goBack();
+      await expect(dialog).toBeVisible();
+      await expect(page).toHaveURL(/section=rewards_shop/);
+      await dialog.getByRole("button", { name: "Keep editing" }).click();
+      await expect(
+        page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true }),
+      ).toHaveValue("Renamed tee");
+
+      // Back, then leave: Brands, and Back again reaches the Overview (nothing doubled up).
+      await page.goBack();
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Leave without saving" }).click();
+      await expect(page).toHaveURL(/section=brands/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Brands");
+      await page.goBack();
+      await expect(page).toHaveURL(/section=dashboard/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+      // And Forward still steps through Brands, then the Rewards shop.
+      await page.goForward();
+      await expect(page).toHaveURL(/section=brands/);
+      await page.goForward();
+      await expect(page).toHaveURL(/section=rewards_shop/);
+    });
+
+    test("Forward asks; Keep editing leaves the history in order", async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      // History: Overview, Rewards shop, Brands; then Back to the Rewards shop.
+      await page.goto(`${HARNESS}?section=dashboard`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+      await sidebar(page, "Rewards shop");
+      await page.getByTestId("reward-item-row").first().waitFor();
+      await sidebar(page, "Brands");
+      await expect(page).toHaveURL(/section=brands/);
+      await page.goBack();
+      await expect(page).toHaveURL(/section=rewards_shop/);
+      await editTee(page, "Renamed tee");
+      const dialog = page.getByRole("alertdialog", { name: "Leave without saving?" });
+
+      await page.goForward();
+      await expect(dialog).toBeVisible();
+      await expect(page).toHaveURL(/section=rewards_shop/);
+      await dialog.getByRole("button", { name: "Keep editing" }).click();
+      await expect(
+        page.getByTestId("reward-item-editor").getByLabel("Name", { exact: true }),
+      ).toHaveValue("Renamed tee");
+
+      // Back still means the Overview, one step, not a stray copy of this screen.
+      await page.goBack();
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Leave without saving" }).click();
+      await expect(page).toHaveURL(/section=dashboard/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+      await page.goForward();
+      await expect(page).toHaveURL(/section=rewards_shop/);
+      await page.goForward();
+      await expect(page).toHaveURL(/section=brands/);
     });
   });
 }

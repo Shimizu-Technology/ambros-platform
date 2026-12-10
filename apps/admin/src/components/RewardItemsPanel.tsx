@@ -21,7 +21,7 @@ import {
   type ItemForm,
   type ItemFormErrors,
 } from "../lib/rewardItemForm";
-import { recordPages } from "../lib/siteLinks";
+import { currentMediaUrl, recordPages } from "../lib/siteLinks";
 import type { AdminRewardItem, AdminRewardItemsResponse } from "../types/admin";
 import {
   Badge,
@@ -52,8 +52,10 @@ function message(err: unknown, fallback: string) {
 }
 
 /** The small photo in a list row: the photo members see, or a quiet placeholder. */
-function Thumb({ item }: { item: AdminRewardItem }) {
-  const src = item.image?.url ?? null;
+function Thumb({ item, platformMode }: { item: AdminRewardItem; platformMode?: string }) {
+  // A chosen photo, else an older path-only photo where Current shows it from.
+  const src =
+    item.image?.url ?? (item.image?.path ? currentMediaUrl(item.image.path, platformMode) : null);
   return (
     <span
       className={`flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#f2ece2] ${
@@ -169,33 +171,36 @@ function RestockForm({
           ? "What you add goes on top of whatever the stock is when you save, so pickups booked meanwhile still count."
           : "What you take away comes off whatever the stock is when you save. It can't go below zero."}
       </p>
-      <SegmentedControl
-        label="Add or take away"
-        options={[
-          { value: "add", label: "Add" },
-          { value: "remove", label: "Take away" },
-        ]}
-        value={mode}
-        onChange={(next) => {
-          requestKey.current = null;
-          setMode(next);
-        }}
-        name={`restock-mode-${item.id}`}
-      />
-      <Field label={mode === "add" ? "How many to add" : "How many to take away"} error={error}>
-        <TextInput
-          type="number"
-          inputMode="numeric"
-          min={1}
-          className="tabular-nums sm:max-w-40"
-          value={amount}
-          onChange={(e) => {
+      {/* Locked while a restock is out, so its intent (and its key) can't change under it. */}
+      <fieldset disabled={busy} className="space-y-3">
+        <SegmentedControl
+          label="Add or take away"
+          options={[
+            { value: "add", label: "Add" },
+            { value: "remove", label: "Take away" },
+          ]}
+          value={mode}
+          onChange={(next) => {
             requestKey.current = null;
-            setAmount(e.target.value);
+            setMode(next);
           }}
-          autoFocus
+          name={`restock-mode-${item.id}`}
         />
-      </Field>
+        <Field label={mode === "add" ? "How many to add" : "How many to take away"} error={error}>
+          <TextInput
+            type="number"
+            inputMode="numeric"
+            min={1}
+            className="tabular-nums sm:max-w-40"
+            value={amount}
+            onChange={(e) => {
+              requestKey.current = null;
+              setAmount(e.target.value);
+            }}
+            autoFocus
+          />
+        </Field>
+      </fieldset>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" loading={busy} loadingLabel="Saving…">
           Update stock
@@ -258,6 +263,7 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
   const [baseline, setBaseline] = useState<ItemForm>(EMPTY_ITEM);
   // After a Save with problems, each field shows its message, and it goes as soon as it's fixed.
   const [checked, setChecked] = useState(false);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
   const check = (f: ItemForm): ItemFormErrors =>
     validateItemForm(f, {
       descriptionMax: data?.description_max,
@@ -341,6 +347,7 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
     const found = check(form);
     if (Object.keys(found).length > 0) {
       setChecked(true);
+      setSubmitAttempt((n) => n + 1);
       return;
     }
     setSaving(true);
@@ -495,6 +502,9 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
 
       {manage && editingId !== null ? (
         <RewardItemEditor
+          // A new editor (and its folded sections) for each item.
+          key={editingId}
+          submitAttempt={submitAttempt}
           api={api}
           isNew={editingId === "new"}
           form={form}
@@ -586,7 +596,7 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
         <div className="flex flex-wrap items-center gap-3 text-sm text-neutral-700">
           <p aria-live="polite" data-testid="reward-item-count">
             {filtering
-              ? `Showing ${filtered.length} of ${all.length} items`
+              ? `Showing ${filtered.length} of ${all.length} ${all.length === 1 ? "item" : "items"}`
               : `${all.length} ${all.length === 1 ? "item" : "items"}`}
           </p>
           {filtering ? (
@@ -624,7 +634,7 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
                   data-low-stock={low ? "true" : undefined}
                 >
                   <div className="flex flex-wrap items-start gap-3">
-                    <Thumb item={item} />
+                    <Thumb item={item} platformMode={data?.platform_mode} />
                     <div className="min-w-0 flex-1 space-y-1">
                       <p className="text-sm font-semibold text-neutral-950">
                         {item.title}

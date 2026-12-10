@@ -603,4 +603,62 @@ describe("Quick restock safety (Neon review)", () => {
       expect.stringContaining("Synthetic Holiday Tee"),
     ]);
   });
+
+  it("reopens More settings on the next Save after staff fold it with the problem still there", async () => {
+    await renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "New item" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "!!!" } });
+    fireEvent.change(screen.getByLabelText("Short name"), { target: { value: "bang" } });
+    const more = screen.getByTestId("item-more") as HTMLDetailsElement;
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    expect(more.open).toBe(true);
+    more.open = false;
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    expect(more.open).toBe(true);
+  });
+
+  it("starts each item with More settings folded", async () => {
+    await renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    (screen.getByTestId("item-more") as HTMLDetailsElement).open = true;
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Towel" }));
+    expect((screen.getByTestId("item-more") as HTMLDetailsElement).open).toBe(false);
+  });
+
+  it("refuses a rules link the API wouldn't open (port 0)", async () => {
+    await renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Canopy" }));
+    fireEvent.change(screen.getByLabelText("Official rules link (https)"), {
+      target: { value: "https://rules.example.test:0/drawing" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    expect(screen.getByText("The rules link must start with https://")).toBeTruthy();
+  });
+
+  it("shows an older path-only photo in the list and says 1 item", async () => {
+    const pathOnly = {
+      ...BASE,
+      image: { path: "merch/cap.webp", url: null, alt: "Cap", framed: false },
+    };
+    await renderPanel(makeApi({ reward_items: [pathOnly] }));
+    expect(rowFor("Synthetic Cap").querySelector("img")?.getAttribute("src")).toBe(
+      "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com/poc-v1/current-guam/merch/cap.webp",
+    );
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "cap" } });
+    expect(screen.getByTestId("reward-item-count").textContent).toBe("Showing 1 of 1 item");
+  });
+
+  it("locks Add/Take away and the amount while a restock is out", async () => {
+    const api = makeApi();
+    (api.restockRewardItem as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+    await renderPanel(api);
+    fireEvent.click(screen.getByRole("button", { name: "Restock Synthetic Cap" }));
+    const form = within(rowFor("Synthetic Cap")).getByTestId("restock-form");
+    fireEvent.change(within(form).getByLabelText("How many to add"), { target: { value: "5" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Update stock" }));
+    await waitFor(() =>
+      expect(within(form).getByLabelText("How many to add").matches(":disabled")).toBe(true),
+    );
+    expect(form.querySelector("fieldset")?.disabled).toBe(true);
+  });
 });

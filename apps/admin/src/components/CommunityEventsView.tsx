@@ -135,7 +135,7 @@ function writeTabToUrl(tab: ActiveTab): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
   url.searchParams.set("tab", tab);
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {

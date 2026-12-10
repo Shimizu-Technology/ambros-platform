@@ -104,7 +104,11 @@ function persistTabToUrl(tab: CareersTabId) {
     if (tab !== "applications") {
       url.searchParams.delete("ref");
     }
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
   } catch {
     // Ignore history errors in restricted test environments
   }
@@ -125,7 +129,11 @@ function persistRefToUrl(ref: string) {
     } else {
       url.searchParams.delete("ref");
     }
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
   } catch {
     // Ignore history errors in restricted test environments
   }

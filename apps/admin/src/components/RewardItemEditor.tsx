@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, type FormEvent } from "react";
 import { AlertCircle } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import {
@@ -45,6 +45,8 @@ interface RewardItemEditorProps {
   onSubmit: () => void;
   onCancel: () => void;
   onLoadLatest: () => void;
+  /** Counts Saves refused by the form's own checks (each one reopens More settings if needed). */
+  submitAttempt: number;
 }
 
 /** A checkbox row with a 44px target and the words beside it. */
@@ -120,14 +122,17 @@ export function RewardItemEditor({
   onPreviewPhoto,
   storeCount,
   onRetryStores,
+  submitAttempt,
   onSubmit,
   onCancel,
   onLoadLatest,
 }: RewardItemEditorProps) {
-  // "More settings" opens by itself while the web address has a problem, so every message the
-  // count below mentions is on screen.
-  const [moreOpen, setMoreOpen] = useState(false);
-  const showMore = moreOpen || Boolean(errors.slug);
+  // "More settings" opens by itself on every Save that finds a problem with the web address (even
+  // after staff folded it), so every message the count below mentions is on screen.
+  const moreRef = useRef<HTMLDetailsElement | null>(null);
+  useEffect(() => {
+    if (errors.slug && moreRef.current) moreRef.current.open = true;
+  }, [errors.slug, submitAttempt]);
   const drawing = form.kind === "raffle";
   const descriptionMax = data?.description_max ?? DEFAULT_DESCRIPTION_MAX;
   const descriptionLength = form.description.trim().length;
@@ -470,8 +475,7 @@ export function RewardItemEditor({
           <details
             className="rounded-xl border border-hairline bg-white"
             data-testid="item-more"
-            open={showMore}
-            onToggle={(e) => setMoreOpen(e.currentTarget.open)}
+            ref={moreRef}
           >
             <summary className="flex min-h-11 cursor-pointer items-center px-5 text-sm font-semibold text-neutral-800">
               More settings
@@ -509,7 +513,10 @@ export function RewardItemEditor({
               perMemberLimit: form.limit ? Number(form.limit) : null,
               photo: {
                 // A chosen photo, else an older path-only photo where Current shows it from.
-                src: form.mediaId !== null ? previewPhoto.src : currentMediaUrl(form.imagePath),
+                src:
+                  form.mediaId !== null
+                    ? previewPhoto.src
+                    : currentMediaUrl(form.imagePath, data?.platform_mode),
                 alt: form.imageAlt || previewPhoto.alt,
                 framed: form.framed,
               },

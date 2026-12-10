@@ -3,13 +3,14 @@
  * the unsaved form (apps/admin RewardItemPreview).
  */
 
-/** An https link with a real host: the API's RewardItem.openable_rules_url?. */
+/** An https link with a real host and a port a browser accepts: RewardItem.openable_rules_url?. */
 export function openableRulesUrl(url: string): boolean {
   const text = url.trim();
   if (!/^https:\/\/\S+$/.test(text)) return false;
   try {
     const parsed = new URL(text);
-    return parsed.protocol === "https:" && parsed.hostname !== "";
+    // An explicit ":0" leaves `port` "0"; Ruby accepts 1–65535 (the URL parser refuses larger).
+    return parsed.protocol === "https:" && parsed.hostname !== "" && parsed.port !== "0";
   } catch {
     return false;
   }

@@ -116,9 +116,18 @@ module Api
             return render_restock_refusal("invalid_request_key", "That didn't work. Reload the page and try again.")
           end
 
-          result = RewardItem.change_stock!(@item.id, change, staff_user_id: current_staff_user.id, request_key: key) do |locked, was, now|
-            audit!(RewardItem::RESTOCK_AUDIT_ACTION, locked,
-                   { slug: locked.slug, change: change, stock_before: was, stock_after: now, request_key: key }.compact)
+          apply = lambda do
+            RewardItem.change_stock!(@item.id, change, staff_user_id: current_staff_user.id, request_key: key) do |locked, was, now|
+              audit!(RewardItem::RESTOCK_AUDIT_ACTION, locked,
+                     { slug: locked.slug, change: change, stock_before: was, stock_after: now, request_key: key }.compact)
+            end
+          end
+          result = begin
+            apply.call
+          rescue ActiveRecord::RecordNotUnique
+            # The key's entry landed first (the unique index caught it, the stock change rolled
+            # back): ask again, and the lookup answers it as a replay or a reused key.
+            apply.call
           end
           render json: { reward_item: serialize(result.item.reload), change: change, stock_before: result.before,
                          replayed: result.replayed }
