@@ -14,6 +14,7 @@ import { InquiriesView } from "./components/InquiriesView";
 import { LeadershipView } from "./components/LeadershipView";
 import { PromotionsView } from "./components/PromotionsView";
 import { RewardQrBatchesView } from "./components/RewardQrBatchesView";
+import { RewardsPickupView } from "./components/RewardsPickupView";
 import { RewardsShopView } from "./components/RewardsShopView";
 import { RolesView } from "./components/RolesView";
 import { SectionOverviewView } from "./components/SectionOverviewView";
@@ -308,6 +309,8 @@ export function AdminShell({
           canViewRedemptions={canAny(me, "current.redemptions", "view")}
           canManageRedemptions={canAny(me, "current.redemptions", "manage")}
         />
+      ) : activeSection === "rewards_pickup" && me.permitted_sections.includes("rewards_pickup") ? (
+        <RewardsPickupView api={api} />
       ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (
         <CareersView api={api} me={me} initialTab="postings" resetNonce={sectionSelectTick} />
       ) : activeSection === "applications" && me.permitted_sections.includes("applications") ? (

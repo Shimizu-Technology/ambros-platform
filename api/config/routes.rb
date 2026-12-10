@@ -129,6 +129,12 @@ Rails.application.routes.draw do
             post :cancel
           end
         end
+
+        # The Rewards pickup desk (p2.07, pickup.fulfill, store-scoped).
+        get "pickup_desk", to: "pickup_desk#show"
+        post "pickup_desk/lookup", to: "pickup_desk#lookup"
+        post "pickup_desk/pickups/:id/fulfill", to: "pickup_desk#fulfill", as: :pickup_desk_fulfill
+        post "pickup_desk/pickups/:id/no_show", to: "pickup_desk#no_show", as: :pickup_desk_no_show
       end
     end
   end

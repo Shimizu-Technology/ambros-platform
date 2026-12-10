@@ -95,8 +95,8 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
     summary: "Manage the merch and raffle catalog, the pickup stores, and pending pickups.",
   },
   rewards_pickup: {
-    title: "Rewards Pickup Fulfillment",
-    summary: "21+ ID check confirmation code lookup and fulfillment ship in Phase 2.",
+    title: "Rewards pickup",
+    summary: "Find a member's pickup, check their photo ID, and hand over the item.",
   },
 };
 

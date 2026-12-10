@@ -995,6 +995,7 @@ const STATUS_LABEL: Record<AdminRewardRedemption["status"], string> = {
   cancelled: "Cancelled",
   expired: "Expired",
   entered: "Raffle entry",
+  no_show: "No-show",
 };
 
 function PickupsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolean }) {

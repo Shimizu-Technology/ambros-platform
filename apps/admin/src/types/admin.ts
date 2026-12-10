@@ -1343,7 +1343,7 @@ export interface AdminRewardRedemption {
   id: number;
   confirmation_code: string;
   kind: "pickup" | "raffle_entry";
-  status: "pending_pickup" | "fulfilled" | "cancelled" | "expired" | "entered";
+  status: "pending_pickup" | "fulfilled" | "cancelled" | "expired" | "entered" | "no_show";
   member_reference: string;
   item: { id: number; slug: string; title: string };
   selected_size: string | null;
@@ -1356,10 +1356,63 @@ export interface AdminRewardRedemption {
   cancelled_at: string | null;
   cancel_source: string | null;
   expired_at: string | null;
+  collected_at?: string | null;
+  no_show_at?: string | null;
   created_at: string;
 }
 
 export interface AdminRewardRedemptionsResponse {
   reward_redemptions: AdminRewardRedemption[];
   can_manage: boolean;
+}
+
+/** One pickup at the Rewards pickup desk (p2.07): only what the counter needs. */
+export interface PickupDeskPickup {
+  id: number;
+  confirmation_code: string;
+  status: "pending_pickup" | "fulfilled" | "cancelled" | "expired" | "no_show";
+  /** Masked, for example "CGR-•••••3XQ". Never a phone number or email. */
+  member_reference: string;
+  item_title: string;
+  selected_size: string | null;
+  pickup_store: { id: number; name: string } | null;
+  pickup_date: string | null;
+  pickup_window_label: string | null;
+  pickup_window_ends_at: string | null;
+  /** True once the pickup window has ended (no-show allowed without a warning). */
+  window_over: boolean;
+  expires_at: string | null;
+  collected_at: string | null;
+  collected_by: string | null;
+  no_show_at: string | null;
+  no_show_by: string | null;
+  cancelled_at: string | null;
+  expired_at: string | null;
+}
+
+export interface PickupDeskStore {
+  id: number;
+  name: string;
+  village: string | null;
+  active: boolean;
+}
+
+export interface PickupDeskResponse {
+  stores: PickupDeskStore[];
+  /** True when the person works exactly one store (it's shown, not picked). */
+  store_fixed: boolean;
+  store_id: number | null;
+  /** Today's date in Guam, YYYY-MM-DD. */
+  today: string;
+  pending?: PickupDeskPickup[];
+  done_today?: PickupDeskPickup[];
+}
+
+export type PickupDeskLookup = { storeId: number | null } & (
+  { code: string; phone?: never } | { phone: string; code?: never }
+);
+
+export interface PickupDeskActionResponse {
+  pickup: PickupDeskPickup;
+  replayed: boolean;
 }

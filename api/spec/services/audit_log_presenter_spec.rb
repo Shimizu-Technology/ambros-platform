@@ -161,6 +161,14 @@ RSpec.describe AuditLogPresenter do
                                          "A Rewards member cancelled a Rewards order (40 points refunded)" ],
       "reward_redemption.expired" => [ "RewardRedemption", 999_018, { refunded_points: 40, reward_item_id: 999_017 }, :system,
                                        "Automatic: closed a Rewards pickup nobody collected (40 points refunded)" ],
+      "reward_redemption.fulfilled" => [ "RewardRedemption", 999_018,
+                                         { confirmation_code: "CG-ABC234", reward_item_id: 999_017, pickup_store_id: 999_016, id_checked: true }, :staff,
+                                         "Sam Example handed over Rewards pickup CG-ABC234 after a 21+ photo ID check" ],
+      "reward_redemption.no_show" => [ "RewardRedemption", 999_018,
+                                       { confirmation_code: "CG-ABC234", reward_item_id: 999_017, refunded_points: 40, before_window_end: false }, :staff,
+                                       "Sam Example marked Rewards pickup CG-ABC234 as a no-show (40 points refunded)" ],
+      "pickup_desk.member_lookup" => [ "PickupStore", 999_016, { method: "phone", member_found: true }, :staff,
+                                       "Sam Example looked up a Rewards member by phone number at a pickup store that was later deleted" ],
       "careers.job_posting.created" => [ "JobPosting", 999_019, { slug: "warehouse-associate", branch_id: saipan.id, status: "draft" }, :staff,
                                          "Sam Example added the job “Warehouse Associate” (Saipan Branch, draft)" ],
       "careers.job_posting.updated" => [ "JobPosting", 999_019, { slug: "warehouse-associate", status: "open", updated_fields: %w[published_at status] }, :staff,
@@ -200,9 +208,10 @@ RSpec.describe AuditLogPresenter do
   end
 
   describe "coverage" do
-    # The audit counted 60; the call sites hold 59, plus 8 from the Rewards shop (#64).
-    it "finds every recorded action (67 today)" do
-      expect(recorded_actions.size).to be >= 67
+    # The audit counted 60; the call sites hold 59, plus 8 from the Rewards shop (#64) and 3 from
+    # the pickup desk (p2.07).
+    it "finds every recorded action (70 today)" do
+      expect(recorded_actions.size).to be >= 70
       expect(recorded_actions).to include("staff.invited", "cms.seed_bundle_loaded", "careers.retention_purge", "homepage.updated")
     end
 
@@ -268,6 +277,20 @@ RSpec.describe AuditLogPresenter do
                                                      metadata: { refunded_points: 40, reward_item_id: item.id }, by: :system)
       expect(sentence_for(cancelled)).to eq("A Rewards member cancelled a Rewards order for “Beach Towel” (40 points refunded)")
       expect(sentence_for(expired)).to eq("Automatic: closed a Rewards pickup for “Beach Towel” nobody collected (40 points refunded)")
+    end
+
+    it "names the item and store in pickup desk entries, and says when a no-show came early" do
+      item = shop_item!(slug: "beach-towel")
+      store = shop_store!(slug: "tamuning-pickup-point")
+      handed = record!("reward_redemption.fulfilled", target_type: "RewardRedemption", target_id: 999_052,
+                                                      metadata: { confirmation_code: "CG-XYZ789", reward_item_id: item.id, pickup_store_id: store.id })
+      early = record!("reward_redemption.no_show", target_type: "RewardRedemption", target_id: 999_053,
+                                                   metadata: { confirmation_code: "CG-XYZ789", reward_item_id: item.id, refunded_points: 40, before_window_end: true })
+      lookup = record!("pickup_desk.member_lookup", target_type: "PickupStore", target_id: store.id,
+                                                    metadata: { method: "reference", member_found: false })
+      expect(sentence_for(handed)).to eq("Sam Example handed over Rewards pickup CG-XYZ789 for “Beach Towel” at Tamuning Pickup Point after a 21+ photo ID check")
+      expect(sentence_for(early)).to eq("Sam Example marked Rewards pickup CG-XYZ789 for “Beach Towel” as a no-show before its pickup time ended (40 points refunded)")
+      expect(sentence_for(lookup)).to eq("Sam Example looked up a Rewards member by member reference at the pickup store Tamuning Pickup Point (no match)")
     end
 
     it "labels the Rewards shop item and pickup store fields in plain words" do

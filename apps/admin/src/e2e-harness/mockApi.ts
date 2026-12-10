@@ -1,5 +1,6 @@
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { guamDayKey } from "../lib/activityLog";
+import { createPickupDeskMock, type PickupDeskRequest } from "./pickupDeskMock";
 import type {
   AccessSummary,
   AdminLeadershipProfile,
@@ -240,6 +241,8 @@ const LEADERS: AdminLeadershipProfile[] = [
 export interface HarnessHooks {
   reorderRequests: { ids: number[]; expectedIds: number[] }[];
   reorderLeadersElsewhere: (ids: number[]) => void;
+  /** Every pickup desk action (e2e/admin-pickup-desk.spec.ts). */
+  pickupRequests: PickupDeskRequest[];
 }
 
 declare global {
@@ -435,7 +438,12 @@ export function createHarnessApi(): AdminApiClient {
     reorderLeadersElsewhere: (ids) => {
       leaders = ids.map((id) => leaders.find((l) => l.id === id)!);
     },
+    pickupRequests: [],
   };
+  // ?persona=pickup: Pickup staff at one store (only the pickup desk); the default is the Owner.
+  const pickupPersona =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("persona") === "pickup";
   if (typeof window !== "undefined") window.__ambrosHarness = hooks;
 
   const me: AdminMeResponse = {
@@ -463,6 +471,33 @@ export function createHarnessApi(): AdminApiClient {
     },
     active_owner_count: 1,
   };
+  me.permitted_sections.push("rewards_pickup");
+  me.permissions = {
+    ...me.permissions,
+    "pickup.fulfill": {
+      view: { all: true, branch_ids: [], pickup_store_ids: [] },
+      manage: { all: true, branch_ids: [], pickup_store_ids: [] },
+    },
+  };
+  const pickupMe: AdminMeResponse = {
+    staff_user: { ...STAFF[1]!, full_name: "Synthetic Pickup Clerk", is_owner: false },
+    mfa_required: false,
+    mfa_verified: true,
+    is_owner: false,
+    permitted_sections: ["dashboard", "rewards_pickup"],
+    permissions: {
+      "pickup.fulfill": {
+        view: { all: false, branch_ids: [], pickup_store_ids: [1] },
+        manage: { all: false, branch_ids: [], pickup_store_ids: [1] },
+      },
+    },
+    active_owner_count: 1,
+  };
+  const desk = createPickupDeskMock({
+    staffName: pickupPersona ? pickupMe.staff_user.full_name : me.staff_user.full_name,
+    storeIds: pickupPersona ? [1] : "all",
+    requests: hooks.pickupRequests,
+  });
   const staffList = (): StaffUsersListResponse => ({
     staff_users: STAFF,
     roles: OPTIONS,
@@ -482,7 +517,8 @@ export function createHarnessApi(): AdminApiClient {
   });
 
   const api: Partial<AdminApiClient> = {
-    getMe: async () => me,
+    getMe: async () => (pickupPersona ? pickupMe : me),
+    ...desk,
     // A real network wait, so a reload after list_changed can't hide behind a microtask.
     listLeadershipProfiles: async () => {
       await new Promise((resolve) => setTimeout(resolve, 150));

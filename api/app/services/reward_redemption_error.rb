@@ -22,15 +22,29 @@ class RewardRedemptionError < StandardError
     invalid_email: [ :unprocessable_content, "validation_failed", "Enter a valid email address or leave it blank." ],
     redemption_not_found: [ :not_found, "not_found", "We couldn't find that pickup." ],
     not_pending: [ :conflict, "redemption_not_pending", "This pickup was already cancelled, expired or picked up." ],
-    not_cancellable: [ :unprocessable_content, "not_cancellable", "Raffle entries can't be cancelled." ]
+    not_cancellable: [ :unprocessable_content, "not_cancellable", "Raffle entries can't be cancelled." ],
+    # The pickup desk (p2.07). Most of these carry a more specific message (who collected it and
+    # when, which store it's for) from RewardPickupDesk.
+    already_collected: [ :conflict, "already_collected", "This pickup was already collected." ],
+    not_collectable: [ :unprocessable_content, "not_collectable",
+                       "This pickup can't be handed over: it was cancelled, expired or marked as a no-show, and the points went back to the member." ],
+    id_check_required: [ :unprocessable_content, "id_check_required",
+                         "Tick the box to confirm you checked a photo ID and they are 21 or older." ],
+    window_not_over: [ :unprocessable_content, "window_not_over",
+                       "Their pickup time hasn't ended yet. Wait until it ends, or confirm the early no-show." ],
+    wrong_store: [ :forbidden, "wrong_store", "This pickup is for another store." ],
+    action_key_reused: [ :conflict, "request_key_reused", "That request was already used for a different action. Refresh and try again." ],
+    lookup_limited: [ :too_many_requests, "rate_limited", "Too many phone lookups in a short time. Wait a few minutes, or search by pickup code." ],
+    invalid_phone: [ :unprocessable_content, "invalid_phone", "Type the member's whole phone number, with the area code." ]
   }.freeze
 
   attr_reader :status, :error, :code
 
-  def initialize(code)
+  # `message` replaces the default sentence with a more specific one (never personal data).
+  def initialize(code, message: nil)
     @code = code.to_s
-    @status, @error, message = REFUSALS.fetch(code.to_sym)
-    super(message)
+    @status, @error, default_message = REFUSALS.fetch(code.to_sym)
+    super(message || default_message)
   end
 
   def as_json(*)
