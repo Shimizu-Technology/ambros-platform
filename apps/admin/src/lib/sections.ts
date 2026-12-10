@@ -75,7 +75,8 @@ export const SECTIONS: Record<AdminSectionId, SectionInfo> = {
   rewards_pickup: {
     id: "rewards_pickup",
     label: "Rewards pickup",
-    description: "Look up a pickup code and hand over the prize.",
+    description:
+      "Look up a pickup by its code or the member's phone, check a photo ID, then hand over the prize.",
   },
   inquiries: {
     id: "inquiries",
@@ -107,8 +108,8 @@ export const SECTIONS: Record<AdminSectionId, SectionInfo> = {
   },
 };
 
-/** Screens that aren't built yet: never in the sidebar or on the Overview. */
-export const UNBUILT_SECTIONS: ReadonlySet<AdminSectionId> = new Set(["rewards_pickup"]);
+/** Screens that aren't built yet: never in the sidebar or on the Overview. (None right now.) */
+export const UNBUILT_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId>();
 
 export interface NavGroup {
   /** Null for the ungrouped Overview row at the top. */

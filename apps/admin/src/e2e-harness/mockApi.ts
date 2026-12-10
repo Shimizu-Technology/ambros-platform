@@ -1,6 +1,7 @@
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { guamDayKey } from "../lib/activityLog";
-import { OWNER_PERMISSIONS, permissionMap, EVERYWHERE } from "../test/roleFixtures";
+import { createPickupDeskMock, type PickupDeskRequest } from "./pickupDeskMock";
+import { OWNER_PERMISSIONS, permissionMap } from "../test/roleFixtures";
 import { screenReaders } from "./screenFixtures";
 import type {
   AccessSummary,
@@ -242,6 +243,8 @@ const LEADERS: AdminLeadershipProfile[] = [
 export interface HarnessHooks {
   reorderRequests: { ids: number[]; expectedIds: number[] }[];
   reorderLeadersElsewhere: (ids: number[]) => void;
+  /** Every pickup desk action (e2e/admin-pickup-desk.spec.ts). */
+  pickupRequests: PickupDeskRequest[];
 }
 
 declare global {
@@ -437,6 +440,7 @@ export function createHarnessApi(): AdminApiClient {
     reorderLeadersElsewhere: (ids) => {
       leaders = ids.map((id) => leaders.find((l) => l.id === id)!);
     },
+    pickupRequests: [],
   };
   if (typeof window !== "undefined") window.__ambrosHarness = hooks;
 
@@ -451,7 +455,10 @@ export function createHarnessApi(): AdminApiClient {
         mfa_verified: false,
         is_owner: false,
         permitted_sections: ["dashboard", "rewards_pickup"],
-        permissions: permissionMap({ "pickup.fulfill": EVERYWHERE }),
+        // Pickup staff at one store (store 1), as the role is meant to be assigned.
+        permissions: permissionMap({
+          "pickup.fulfill": { all: false, branch_ids: [], pickup_store_ids: [1] },
+        }),
         platform_mode: platformMode,
       }
     : {
@@ -486,6 +493,11 @@ export function createHarnessApi(): AdminApiClient {
         active_owner_count: 1,
         platform_mode: platformMode,
       };
+  const desk = createPickupDeskMock({
+    staffName: me.staff_user.full_name,
+    storeIds: pickupOnly ? [1] : "all",
+    requests: hooks.pickupRequests,
+  });
   const staffList = (): StaffUsersListResponse => ({
     staff_users: STAFF,
     roles: OPTIONS,
@@ -507,6 +519,7 @@ export function createHarnessApi(): AdminApiClient {
   const api: Partial<AdminApiClient> = {
     ...screenReaders(),
     getMe: async () => me,
+    ...desk,
     // A real network wait, so a reload after list_changed can't hide behind a microtask.
     listLeadershipProfiles: async () => {
       await new Promise((resolve) => setTimeout(resolve, 150));

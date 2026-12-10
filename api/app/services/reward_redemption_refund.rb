@@ -1,8 +1,12 @@
-# Cancels or expires a pending pickup, refunding its points and putting the item back in stock.
-# Three ways in, one path:
+# Cancels, no-shows or expires a pending pickup, refunding its points and putting the item back in
+# stock. Four ways in, one path:
 #   * the member cancels (POST /api/v1/rewards/redemptions/:code/cancel);
 #   * staff with current.redemptions: manage cancel (POST /api/v1/admin/reward_redemptions/:id/cancel);
+#   * pickup desk staff mark a no-show (RewardPickupDesk.no_show!, p2.07);
 #   * RewardRedemptionExpiryJob expires a pickup 7 days after its window ended.
+#
+# RewardPickupDesk.fulfill! takes the same locks (.with_lock), so a hand-over and any of these never
+# both win.
 #
 # Lock order, inside one transaction (the same order as RewardRedemptionCreator, so they never
 # deadlock): ConsumerAuthLock for the member (advisory lock, then the consumer_accounts row), then
@@ -15,6 +19,8 @@
 # idempotency_key and the partial unique index on (reward_redemption_id, entry_kind) back this up.
 class RewardRedemptionRefund
   Result = Data.define(:redemption, :refund_entry, :balance)
+
+  REFUND_REASON = { "cancelled" => "Cancelled", "expired" => "Expired", "no_show" => "No-show" }.freeze
 
   BEFORE_LOCK_EVENT = "before_lock.reward_redemption_refund".freeze
   LOCKED_EVENT = "locked.reward_redemption_refund".freeze
@@ -60,6 +66,18 @@ class RewardRedemptionRefund
     end
   end
 
+  # Called by RewardPickupDesk.no_show! inside .with_lock, after its checks (status, window,
+  # idempotency key). Refunds exactly like a cancel.
+  def self.no_show_refund!(locked, at, staff_user:, action_key:)
+    refund!(locked, at, "no_show", no_show_at: at, no_show_by_staff_user_id: staff_user&.id, staff_action_key: action_key)
+  end
+
+  # The one lock order for every state change on a redemption: the member's ConsumerAuthLock, then
+  # the redemption row FOR UPDATE. Yields the locked row and the time read after the locks.
+  def self.with_lock(redemption, now: nil, &block)
+    run(redemption, now: now, &block)
+  end
+
   def self.run(redemption, now:)
     account = ConsumerAccount.find_by(id: redemption.consumer_account_id)
     raise RewardRedemptionError.new(:redemption_not_found) if account.nil?
@@ -82,7 +100,7 @@ class RewardRedemptionRefund
       delta_points: locked.points_spent,
       idempotency_key: RewardLedgerEntry.redemption_refund_key(locked.id),
       reward_redemption: locked,
-      reason: "#{status == 'expired' ? 'Expired' : 'Cancelled'} pickup #{locked.confirmation_code}",
+      reason: "#{REFUND_REASON.fetch(status)} pickup #{locked.confirmation_code}",
       created_at: at
     )
     moved = RewardRedemption.where(id: locked.id, status: "pending_pickup")

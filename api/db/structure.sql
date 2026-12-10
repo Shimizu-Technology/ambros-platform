@@ -1979,17 +1979,22 @@ CREATE TABLE public.reward_redemptions (
     request_key character varying,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    no_show_at timestamp(6) without time zone,
+    no_show_by_staff_user_id bigint,
+    staff_action_key character varying,
     CONSTRAINT reward_redemptions_cancelled_at_present CHECK ((((status)::text <> 'cancelled'::text) OR (cancelled_at IS NOT NULL))),
     CONSTRAINT reward_redemptions_confirmation_code_format CHECK (((confirmation_code)::text ~ '^CG-[A-Z0-9]{6}$'::text)),
     CONSTRAINT reward_redemptions_entries_range CHECK (((entries >= 1) AND (entries <= 10))),
     CONSTRAINT reward_redemptions_expired_at_present CHECK ((((status)::text <> 'expired'::text) OR (expired_at IS NOT NULL))),
+    CONSTRAINT reward_redemptions_no_show_at_present CHECK ((((status)::text <> 'no_show'::text) OR (no_show_at IS NOT NULL))),
     CONSTRAINT reward_redemptions_pickup_shape CHECK ((((kind)::text <> 'pickup'::text) OR ((entries = 1) AND ((status)::text <> 'entered'::text) AND (pickup_store_id IS NOT NULL) AND (pickup_date IS NOT NULL) AND (pickup_window IS NOT NULL) AND (pickup_window_ends_at IS NOT NULL) AND (expires_at IS NOT NULL) AND (expires_at = (pickup_window_ends_at + '7 days'::interval))))),
     CONSTRAINT reward_redemptions_points_positive CHECK ((points_spent > 0)),
     CONSTRAINT reward_redemptions_raffle_entry_shape CHECK ((((kind)::text <> 'raffle_entry'::text) OR (((status)::text = 'entered'::text) AND (pickup_store_id IS NULL) AND (pickup_date IS NULL) AND (pickup_window IS NULL) AND (pickup_window_ends_at IS NULL) AND (expires_at IS NULL) AND (selected_size IS NULL)))),
     CONSTRAINT reward_redemptions_request_key_format CHECK (((request_key IS NULL) OR ((request_key)::text ~ '^[A-Za-z0-9_-]{8,64}$'::text))),
+    CONSTRAINT reward_redemptions_staff_action_key_format CHECK (((staff_action_key IS NULL) OR ((staff_action_key)::text ~ '^[A-Za-z0-9_-]{8,64}$'::text))),
     CONSTRAINT reward_redemptions_valid_cancel_source CHECK (((cancel_source IS NULL) OR ((cancel_source)::text = ANY ((ARRAY['consumer'::character varying, 'staff'::character varying])::text[])))),
     CONSTRAINT reward_redemptions_valid_kind CHECK (((kind)::text = ANY ((ARRAY['pickup'::character varying, 'raffle_entry'::character varying])::text[]))),
-    CONSTRAINT reward_redemptions_valid_status CHECK (((status)::text = ANY ((ARRAY['pending_pickup'::character varying, 'fulfilled'::character varying, 'cancelled'::character varying, 'expired'::character varying, 'entered'::character varying])::text[]))),
+    CONSTRAINT reward_redemptions_valid_status CHECK (((status)::text = ANY ((ARRAY['pending_pickup'::character varying, 'fulfilled'::character varying, 'cancelled'::character varying, 'expired'::character varying, 'entered'::character varying, 'no_show'::character varying])::text[]))),
     CONSTRAINT reward_redemptions_valid_window CHECK (((pickup_window IS NULL) OR ((pickup_window)::text = ANY ((ARRAY['am'::character varying, 'mid'::character varying, 'pm'::character varying])::text[]))))
 );
 
@@ -3409,6 +3414,14 @@ ALTER TABLE ONLY public.reward_qr_codes
 
 
 --
+-- Name: reward_redemptions reward_redemptions_fulfilled_id_checked; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.reward_redemptions
+    ADD CONSTRAINT reward_redemptions_fulfilled_id_checked CHECK ((((status)::text <> 'fulfilled'::text) OR (id_checked_at IS NOT NULL))) NOT VALID;
+
+
+--
 -- Name: reward_redemptions reward_redemptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3645,6 +3658,13 @@ CREATE UNIQUE INDEX index_application_form_templates_on_slug ON public.applicati
 --
 
 CREATE INDEX index_audit_logs_on_action ON public.audit_logs USING btree (action);
+
+
+--
+-- Name: index_audit_logs_on_actor_action_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_audit_logs_on_actor_action_created_at ON public.audit_logs USING btree (actor_staff_user_id, action, created_at);
 
 
 --
@@ -4453,6 +4473,13 @@ CREATE INDEX index_reward_redemptions_on_id_checked_by_staff_user_id ON public.r
 
 
 --
+-- Name: index_reward_redemptions_on_no_show_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_redemptions_on_no_show_by_staff_user_id ON public.reward_redemptions USING btree (no_show_by_staff_user_id);
+
+
+--
 -- Name: index_reward_redemptions_on_pickup_store_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4478,6 +4505,13 @@ CREATE INDEX index_reward_redemptions_on_reward_item_id ON public.reward_redempt
 --
 
 CREATE INDEX index_reward_redemptions_on_status_and_expires_at ON public.reward_redemptions USING btree (status, expires_at);
+
+
+--
+-- Name: index_reward_redemptions_on_store_status_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_redemptions_on_store_status_date ON public.reward_redemptions USING btree (pickup_store_id, status, pickup_date);
 
 
 --
@@ -5370,6 +5404,14 @@ ALTER TABLE ONLY public.site_settings
 
 
 --
+-- Name: reward_redemptions fk_rails_959f86230a; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_redemptions
+    ADD CONSTRAINT fk_rails_959f86230a FOREIGN KEY (no_show_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: history_milestones fk_rails_9635354aaa; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5640,6 +5682,8 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211041000'),
+('20261211040000'),
 ('20261211030000'),
 ('20261211020000'),
 ('20261211010000'),
