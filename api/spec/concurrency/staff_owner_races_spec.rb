@@ -45,6 +45,20 @@ RSpec.describe "Owner removal races" do
     [ status, (JSON.parse(text) rescue {}) ]
   end
 
+  def mfa_switch_request(actor, enabled)
+    env = Rack::MockRequest.env_for(
+      "http://www.example.com/api/v1/admin/staff_security_settings",
+      method: "PATCH", input: { require_staff_mfa: enabled }.to_json,
+      "CONTENT_TYPE" => "application/json", "HTTP_ACCEPT" => "application/json",
+      "HTTP_AUTHORIZATION" => "Bearer #{token_for(actor)}", "REMOTE_ADDR" => "203.0.113.42"
+    )
+    status, _headers, rack_body = Rails.application.call(env)
+    text = +""
+    rack_body.each { |chunk| text << chunk }
+    rack_body.close if rack_body.respond_to?(:close)
+    [ status, (JSON.parse(text) rescue {}) ]
+  end
+
   def lock_waiters
     ActiveRecord::Base.connection.select_value(<<~SQL).to_i
       SELECT count(*) FROM pg_locks
@@ -126,5 +140,23 @@ RSpec.describe "Owner removal races" do
     expect(b_status).to eq(403)
     expect(b_body["code"]).to eq("owner_required")
     expect(StaffUser.active_owners.where(id: [ a.id, b.id, c.id ]).pluck(:id)).to contain_exactly(a.id, c.id)
+  end
+
+  it "an Owner removed while waiting on the lock can't turn on two-step sign-in: 403, the switch stays off" do
+    StaffSecuritySetting.ensure_defaults!.update!(require_staff_mfa: false, updated_by_staff_user: nil)
+    a = owner!("a")
+    b = owner!("b")
+
+    (a_status, _), (b_status, b_body) = race_in_order(
+      -> { remove_owner_request(a, b) },
+      -> { mfa_switch_request(b, true) }
+    )
+
+    expect(a_status).to eq(200)
+    expect(b_status).to eq(403)
+    expect(b_body["code"]).to eq("owner_required")
+    expect(StaffSecuritySetting.require_staff_mfa?).to be(false)
+  ensure
+    StaffSecuritySetting.update_all(require_staff_mfa: false, updated_by_staff_user_id: nil)
   end
 end

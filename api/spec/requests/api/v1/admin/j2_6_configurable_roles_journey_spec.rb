@@ -63,6 +63,7 @@ RSpec.describe "J2.6 configurable roles journey", type: :request do
       /api/v1/admin/announcements /api/v1/admin/branches /api/v1/admin/inquiries /api/v1/admin/job_postings
       /api/v1/admin/job_applications /api/v1/admin/application_form_templates /api/v1/admin/reward_qr_batches
       /api/v1/admin/site_settings /api/v1/admin/audit_logs /api/v1/admin/staff_users /api/v1/admin/staff_roles
+      /api/v1/admin/staff_security_settings
     ].each do |path|
       get path, headers: member_headers
       expect(response).to have_http_status(:forbidden), "#{path} answered #{response.status}"

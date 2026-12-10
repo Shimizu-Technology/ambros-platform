@@ -38,7 +38,9 @@ RSpec.describe "Admin configurable staff roles", type: :request do
           [ :patch, "/api/v1/admin/staff_roles/#{role.id}", { name: "Renamed" } ],
           [ :post, "/api/v1/admin/staff_roles/#{role.id}/reset", nil ],
           [ :delete, "/api/v1/admin/staff_roles/#{role.id}", nil ],
-          [ :get, "/api/v1/admin/staff_roles/#{role.id}/preview", nil ]
+          [ :get, "/api/v1/admin/staff_roles/#{role.id}/preview", nil ],
+          [ :get, "/api/v1/admin/staff_security_settings", nil ],
+          [ :patch, "/api/v1/admin/staff_security_settings", { require_staff_mfa: true } ]
         ]
         requests.each do |method, path, params|
           send(method, path, params: params&.to_json, headers: json_headers(headers))

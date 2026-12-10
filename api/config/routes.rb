@@ -93,6 +93,9 @@ Rails.application.routes.draw do
           end
         end
 
+        # Owner-only staff security switches ("Require two-step sign-in", off by default).
+        resource :staff_security_settings, only: %i[show update]
+
         resources :audit_logs, only: %i[index]
 
         # Current Guam multi-brand promotions (current.promotions, p2.03).

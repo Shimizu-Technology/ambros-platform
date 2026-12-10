@@ -22,6 +22,7 @@ module Api
           render json: {
             staff_roles: roles.map { |role| serialize_role(role) },
             catalog: StaffPermissionCatalog.as_json_catalog,
+            staff_security: { require_staff_mfa: staff_mfa_enforced? },
             branches: Branch.active.order(:name).map { |b| { id: b.id, slug: b.slug, name: b.name } },
             pickup_stores: PickupStore.active.order(:name).map { |s| { id: s.id, slug: s.slug, name: s.name } }
           }
@@ -136,7 +137,8 @@ module Api
             raise StaffAccessAdmin::Invalid.new("assignment_scope_invalid", "That pickup store doesn't exist.")
           end
 
-          ability = StaffAbility.for_role_preview(@role, branch_id: branch_id, pickup_store_id: pickup_store_id)
+          ability = StaffAbility.for_role_preview(@role, branch_id: branch_id, pickup_store_id: pickup_store_id,
+                                                         mfa_enforced: staff_mfa_enforced?)
           render json: {
             preview: {
               read_only: true,
