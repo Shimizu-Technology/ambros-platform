@@ -20,13 +20,14 @@ module Api
         class InvalidFilter < StandardError; end
 
         def index
-          page = [ params.fetch(:page, 1).to_i, 1 ].max
           per_page = params.fetch(:per_page, DEFAULT_PER_PAGE).to_i.clamp(1, MAX_PER_PAGE)
 
           scope = filtered_scope(AuditLog.order(created_at: :desc, id: :desc))
 
           total_count = scope.count
           total_pages = [ (total_count.to_f / per_page).ceil, 1 ].max
+          # A page past the end (an old link, or entries filtered away) shows the last page instead.
+          page = params.fetch(:page, 1).to_i.clamp(1, total_pages)
           logs = scope.offset((page - 1) * per_page).limit(per_page).to_a
           presented = AuditLogPresenter.present(logs)
 

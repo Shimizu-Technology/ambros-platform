@@ -108,6 +108,13 @@ RSpec.describe "Admin activity log", type: :request do
       expect(ids).not_to include(fixtures[:seed].id, fixtures[:purge].id)
     end
 
+    it "shows the last page when asked for one past the end" do
+      body = fetch(per_page: 2, page: 99)
+      expect(body["pagination"]).to include("page" => 3, "total_pages" => 3)
+      expect(body["audit_logs"].size).to eq(2)
+      expect(fetch(per_page: 2, page: -4)["pagination"]["page"]).to eq(1)
+    end
+
     it "combines filters and counts pages from the filtered total" do
       body = fetch(area: "careers", actor: owner.id, from: "2019-03-09", to: "2019-03-10", per_page: 1)
       expect(actions(body)).to eq([ "careers.job_posting.created" ])
