@@ -219,6 +219,9 @@ class Brand < ApplicationRecord
     return if new_record?
     return unless will_save_change_to_brand_family_id? || will_save_change_to_brand_category_id?
 
+    # Serialized with promotion brand-set changes and other family/division edits; every read
+    # below happens inside the lock, so it sees whatever those writes committed.
+    Promotion.lock_brand_pairing!
     PromotionBrand.where(brand_id: id).distinct.pluck(:promotion_id).each do |promotion_id|
       siblings = Brand.includes(:brand_category)
                       .joins(:promotion_brands)

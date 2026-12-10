@@ -9,7 +9,13 @@ module Api
         LIMIT = 50
 
         def index
-          promotions = base_scope.not_ended.order(starts_at: :desc, id: :desc).limit(LIMIT)
+          # Running promotions first, so scheduled ones can never push a live one past the limit.
+          now = Time.current
+          running = base_scope.not_ended(at: now).where("promotions.starts_at <= ?", now)
+                              .order(starts_at: :desc, id: :desc).limit(LIMIT).to_a
+          scheduled = base_scope.where("promotions.starts_at > ?", now)
+                                .order(:starts_at, :id).limit(LIMIT - running.size).to_a
+          promotions = running + scheduled
 
           response.headers["Cache-Control"] = "public, max-age=60"
           render json: { promotions: promotions.map { |promotion| serialize(promotion) } }

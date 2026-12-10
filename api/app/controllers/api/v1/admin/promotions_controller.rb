@@ -159,13 +159,9 @@ module Api
                .order(:name, :id)
         end
 
-        # Photos a promotion hero may use: no minors, alcohol imagery only in an alcohol or Current
-        # Guam scope (the same rule Promotion#hero_refusal_reasons applies on save).
+        # Photos a promotion hero may use: filtered in SQL first, newest first, then limited.
         def hero_media_options
-          probe = Promotion.new
-          MediaAsset.where(shows_minors: false).order(:id).limit(300).select do |asset|
-            probe.hero_refusal_reasons(asset).empty? && asset.serveable_in_current_mode?
-          end
+          Promotion.eligible_hero_media.order(id: :desc).limit(300)
         end
 
         def audit!(action, promotion, metadata)

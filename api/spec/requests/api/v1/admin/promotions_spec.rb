@@ -86,6 +86,36 @@ RSpec.describe "Current Guam promotions", type: :request do
       expect(response).to have_http_status(:not_found)
     end
 
+    it "lists a running promotion even when more scheduled ones than the feed limit start later" do
+      stub_const("Api::V1::Public::PromotionsController::LIMIT", 3)
+      4.times { |i| create_promotion!(brands: [ lager ], slug: "spec-scheduled-#{i}", starts_at: (i + 2).days.from_now, ends_at: 40.days.from_now) }
+      create_promotion!(brands: [ lager ], slug: "spec-running-now", starts_at: 2.days.ago, ends_at: 5.days.from_now)
+
+      get "/api/v1/public/promotions"
+      slugs = response.parsed_body["promotions"].map { |p| p["slug"] }
+      expect(slugs.size).to eq(3)
+      expect(slugs.first).to eq("spec-running-now")
+      expect(slugs.drop(1)).to eq(%w[spec-scheduled-0 spec-scheduled-1])
+    end
+
+    it "offers an eligible hero photo even behind more ineligible older photos than the list limit" do
+      now = Time.current
+      rows = Array.new(305) do |i|
+        # Alcohol imagery in an archival scope: never a promotion hero.
+        { object_key: "spec/archival-#{i}.jpg", alt_text: "Synthetic archival #{i}", license_status: "licensed",
+          usage_scope: "archival_corporate", depicts_alcohol_or_tobacco: true, created_at: now, updated_at: now }
+      end
+      MediaAsset.insert_all!(rows)
+      # Created after the 305 ineligible photos, so it sorts after all of them by id.
+      eligible = MediaAsset.create!(object_key: "spec/eligible-hero.jpg", alt_text: "Synthetic eligible hero",
+                                    license_status: "licensed", usage_scope: "current_guam")
+
+      get "/api/v1/admin/promotions", headers: h(marketer)
+      ids = response.parsed_body["hero_media_options"].map { |m| m["id"] }
+      expect(ids).to include(eligible.id)
+      expect(MediaAsset.where(id: ids, usage_scope: "archival_corporate", depicts_alcohol_or_tobacco: true)).to be_empty
+    end
+
     it "replaces the brand set on update, in the order given, and records it" do
       create_promo(marketer)
       id = response.parsed_body.dig("promotion", "id")

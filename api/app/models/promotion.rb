@@ -29,6 +29,11 @@ class Promotion < ApplicationRecord
   RAFFLE_DEMO_NOTICE = "Demo — Official Rules / AMOE required before live launch".freeze
   DEFAULT_OG_DESCRIPTION = "21+ · Enjoy responsibly.".freeze
   DEFAULT_OG_IMAGE_ALT = "Current Guam. 21+ · Enjoy responsibly.".freeze
+  # Every write that can create an NA/alcohol pair (a promotion's brand set, a brand's family or
+  # division) takes this transaction-scoped advisory lock, then re-reads the brands and re-checks
+  # inside it. Under READ COMMITTED two such writes could otherwise each pass their check against
+  # the other's old data and together leave a pair on a promotion.
+  BRAND_PAIRING_LOCK_KEY = 7_203_001
 
   belongs_to :hero_media, class_name: "MediaAsset", optional: true
   belongs_to :created_by_staff_user, class_name: "StaffUser", optional: true
@@ -59,6 +64,27 @@ class Promotion < ApplicationRecord
     rel
   }
   scope :not_ended, ->(at: Time.current) { where("promotions.ends_at > ?", at) }
+
+  # Serializes pairing-sensitive writes (see BRAND_PAIRING_LOCK_KEY). Held until the surrounding
+  # transaction ends; a no-op outside one (a bare `valid?` writes nothing).
+  def self.lock_brand_pairing!
+    return unless connection.transaction_open?
+
+    connection.execute("SELECT pg_advisory_xact_lock(#{BRAND_PAIRING_LOCK_KEY})")
+  end
+
+  # Media a promotion hero may use, filtered in SQL so a result limit never drops an eligible photo
+  # behind ineligible ones. Same rule as #hero_refusal_reasons plus the production license check.
+  def self.eligible_hero_media(mode: PlatformMode.current)
+    rel = MediaAsset.where(shows_minors: false)
+                    .where("media_assets.depicts_alcohol_or_tobacco = FALSE OR media_assets.usage_scope IN (?)",
+                           ALCOHOL_IMAGERY_SCOPES)
+    if mode.to_s == "production"
+      rel = rel.where.not(license_status: MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES)
+               .where(needs_supplier_clearance: false)
+    end
+    rel
+  end
 
   # Brand ids pairing a beer-branded NA line with its alcohol variant, grouped by family:
   # [[na_brand, alcohol_brand, ...], ...]. Empty when the set is fine.
@@ -179,7 +205,11 @@ class Promotion < ApplicationRecord
       errors.add(:brand_ids, "cannot include a tobacco brand (#{tobacco.map(&:name).join(', ')}): tobacco is never on promotions")
     end
 
-    self.class.na_alcohol_conflicts(brands).each do |family|
+    # Under the pairing lock, read every brand's family and division as committed now, not as
+    # they were when the request loaded them.
+    self.class.lock_brand_pairing!
+    fresh = Brand.includes(:brand_category).where(id: brands.map(&:id)).to_a
+    self.class.na_alcohol_conflicts(fresh).each do |family|
       errors.add(
         :brand_ids,
         "cannot pair a non-alcoholic line with its alcohol variant in one promotion (#{family.map(&:name).join(' and ')})"
