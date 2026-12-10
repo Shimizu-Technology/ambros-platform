@@ -39,7 +39,7 @@ RSpec.describe MediaAsset, "lifecycle" do
     attached = photo("attached")
     branch.update!(hero_media: attached)
     attached.update_columns(status: "refused")
-    expect(branch.update(phone: "+1 671 555 0100")).to be(true)
+    expect(branch.update(phone: "+1 (671) 000-1951")).to be(true)
   end
 
   it "keeps unfinished photos out of public payloads and every eligible scope" do
