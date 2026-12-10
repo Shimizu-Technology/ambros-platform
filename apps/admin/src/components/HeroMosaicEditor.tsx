@@ -1,5 +1,6 @@
-import { ArrowDown, ArrowUp, ImagePlus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { ImagePlus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { IconButton, ReorderableList } from "../ui";
 import type { AdminMediaAsset, AdminMosaicMediaRef } from "../types/admin";
 
 export interface MosaicTileDraft {
@@ -99,14 +100,6 @@ export function HeroMosaicEditor({
   const usedIds = new Set(tiles.map((tile) => tile.media_asset_id));
   const addable = eligibleMedia.filter((media) => !usedIds.has(media.id));
   const targetInList = eligibleMedia.some((media) => media.id === targetMediaId);
-
-  const move = (index: number, delta: number) => {
-    const next = [...tiles];
-    const swapWith = index + delta;
-    if (swapWith < 0 || swapWith >= next.length) return;
-    [next[index], next[swapWith]] = [next[swapWith]!, next[index]!];
-    onTilesChange(next);
-  };
 
   const addTile = () => {
     const id = Number.parseInt(pendingAddId, 10);
@@ -264,17 +257,24 @@ export function HeroMosaicEditor({
             No mosaic photos yet. The homepage shows the hero photo on its own.
           </p>
         ) : (
-          <ol className="m-0 list-none space-y-2 p-0" aria-label="Mosaic photo order">
-            {tiles.map((tile, index) => {
+          <ReorderableList
+            items={tiles}
+            getId={(tile) => tile.media_asset_id}
+            getLabel={(tile) => labelFor(tile.media, tile.media_asset_id)}
+            label="Mosaic photo order"
+            // The mosaic saves with the homepage form, so a move only changes the draft.
+            savedMessage="Order changed. Save the homepage to publish it."
+            onReorder={(ids) => {
+              const byId = new Map(tiles.map((tile) => [tile.media_asset_id, tile]));
+              onTilesChange(ids.map((id) => byId.get(id)!));
+            }}
+            itemTestId={(tile) => `mosaic-tile-${tile.media_asset_id}`}
+            renderItem={(tile, index) => {
               const blockers = mosaicBlockers(tile.media);
               const label = labelFor(tile.media, tile.media_asset_id);
               const focalInvalid = !isValidFocalPoint(tile.focal_point);
               return (
-                <li
-                  key={tile.media_asset_id}
-                  data-testid={`mosaic-tile-${tile.media_asset_id}`}
-                  className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-200 bg-white p-2.5"
-                >
+                <div className="flex flex-wrap items-center gap-3">
                   <span className="w-6 text-center text-xs font-semibold tabular-nums text-neutral-500">
                     {index + 1}
                   </span>
@@ -311,50 +311,33 @@ export function HeroMosaicEditor({
                       aria-invalid={focalInvalid}
                       onChange={(e) =>
                         onTilesChange(
-                          tiles.map((t, i) =>
-                            i === index ? { ...t, focal_point: e.target.value } : t,
+                          tiles.map((t) =>
+                            t.media_asset_id === tile.media_asset_id
+                              ? { ...t, focal_point: e.target.value }
+                              : t,
                           ),
                         )
                       }
-                      className={`w-full min-h-10 rounded-lg border bg-white px-2.5 text-sm tabular-nums text-neutral-950 focus:outline-none ${
+                      className={`w-full min-h-11 rounded-lg border bg-white px-2.5 text-sm tabular-nums text-neutral-950 focus:outline-none ${
                         focalInvalid
                           ? "border-red-500"
                           : "border-neutral-300 focus:border-neutral-950"
                       }`}
                     />
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => move(index, -1)}
-                      disabled={index === 0}
-                      aria-label={`Move ${label} up`}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 text-neutral-800 disabled:opacity-40"
-                    >
-                      <ArrowUp className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => move(index, 1)}
-                      disabled={index === tiles.length - 1}
-                      aria-label={`Move ${label} down`}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 text-neutral-800 disabled:opacity-40"
-                    >
-                      <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onTilesChange(tiles.filter((_, i) => i !== index))}
-                      aria-label={`Remove ${label} from the mosaic`}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 text-red-700"
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </li>
+                  <IconButton
+                    label={`Remove ${label} from the mosaic`}
+                    variant="secondary"
+                    className="text-red-700"
+                    icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                    onClick={() =>
+                      onTilesChange(tiles.filter((t) => t.media_asset_id !== tile.media_asset_id))
+                    }
+                  />
+                </div>
               );
-            })}
-          </ol>
+            }}
+          />
         )}
 
         <div className="flex flex-wrap items-end gap-2">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { AlertCircle, CheckCircle2, Pencil, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canForBranch } from "../lib/permissions";
+import { Button, ReorderableList } from "../ui";
 import { slugify } from "../lib/slug";
 import type {
   AdminContactDesk,
@@ -28,7 +29,6 @@ interface DeskFormState {
   email: string;
   uses_main_line: boolean;
   display_contact_name: string;
-  position: string;
   active: boolean;
   is_demo_placeholder: boolean;
 }
@@ -36,7 +36,7 @@ interface DeskFormState {
 const INPUT =
   "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950";
 
-function emptyForm(branchId: number | null, position: number): DeskFormState {
+function emptyForm(branchId: number | null): DeskFormState {
   return {
     name: "",
     slug: "",
@@ -49,7 +49,6 @@ function emptyForm(branchId: number | null, position: number): DeskFormState {
     email: "",
     uses_main_line: false,
     display_contact_name: "",
-    position: String(position),
     active: true,
     is_demo_placeholder: false,
   };
@@ -68,7 +67,6 @@ function toForm(desk: AdminContactDesk): DeskFormState {
     email: desk.email ?? "",
     uses_main_line: desk.uses_main_line,
     display_contact_name: desk.display_contact_name ?? "",
-    position: String(desk.position),
     active: desk.active,
     is_demo_placeholder: desk.is_demo_placeholder,
   };
@@ -95,7 +93,7 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
-  const [form, setForm] = useState<DeskFormState>(() => emptyForm(null, 10));
+  const [form, setForm] = useState<DeskFormState>(() => emptyForm(null));
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
@@ -120,6 +118,37 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
   }, [load]);
 
   const desks = useMemo(() => data?.contact_desks ?? [], [data]);
+  // Desks are ordered per island: one list per island, in the API's island order.
+  const islands = useMemo(() => {
+    const groups = new Map<number, { name: string; desks: AdminContactDesk[] }>();
+    for (const desk of desks) {
+      const group = groups.get(desk.branch_id) ?? {
+        name: desk.branch?.name ?? "Unknown island",
+        desks: [],
+      };
+      group.desks.push(desk);
+      groups.set(desk.branch_id, group);
+    }
+    return [...groups.entries()].map(([branchId, group]) => ({ branchId, ...group }));
+  }, [desks]);
+
+  const saveIslandOrder = async (branchId: number, ids: number[], previousIds: number[]) => {
+    const res = await api.reorderContactDesks(branchId, ids, previousIds);
+    setData((prev) => {
+      if (!prev) return prev;
+      const at = prev.contact_desks.findIndex((desk) => desk.branch_id === branchId);
+      const others = prev.contact_desks.filter((desk) => desk.branch_id !== branchId);
+      const insertAt = at < 0 ? others.length : at;
+      return {
+        ...prev,
+        contact_desks: [
+          ...others.slice(0, insertAt),
+          ...res.contact_desks,
+          ...others.slice(insertAt),
+        ],
+      };
+    });
+  };
   const branches = data?.branches ?? [];
   const canManageDesk = (branchId: number | null) =>
     !me?.permissions || canForBranch(me, "ambros.contact_desks", "manage", branchId);
@@ -127,9 +156,9 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
   const categories = data?.brand_categories ?? [];
   const selectedBranch = branches.find((b) => String(b.id) === form.branch_id) ?? null;
 
+  // A new desk goes to the end of its island's list (the API places it).
   const openCreate = () => {
-    const maxPosition = desks.reduce((max, d) => Math.max(max, d.position), 0);
-    setForm(emptyForm(manageableBranches[0]?.id ?? null, maxPosition + 10));
+    setForm(emptyForm(manageableBranches[0]?.id ?? null));
     setEditingId("new");
     setFormError(null);
     setFeedback(null);
@@ -150,11 +179,6 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
-    const position = Number.parseInt(form.position, 10);
-    if (!Number.isInteger(position) || position < 0) {
-      setFormError("Position must be a whole number, 0 or more.");
-      return;
-    }
     const branchId = Number.parseInt(form.branch_id, 10);
     if (!Number.isInteger(branchId)) {
       setFormError("Choose the branch this desk belongs to.");
@@ -177,7 +201,6 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
       email: optional(form.email),
       uses_main_line: form.uses_main_line,
       display_contact_name: optional(form.display_contact_name),
-      position,
       active: form.active,
       is_demo_placeholder: form.is_demo_placeholder,
     };
@@ -353,16 +376,6 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
             className={INPUT}
           />
         </label>
-        <label className="space-y-1.5 text-sm">
-          <span className="font-semibold text-neutral-800">Position</span>
-          <input
-            type="number"
-            min={0}
-            value={form.position}
-            onChange={(e) => setForm((p) => ({ ...p, position: e.target.value }))}
-            className={`${INPUT} tabular-nums`}
-          />
-        </label>
 
         <div className="space-y-2 text-sm sm:col-span-2">
           <label className="flex items-center gap-2.5 font-semibold text-neutral-800">
@@ -498,68 +511,94 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
       ) : desks.length === 0 ? (
         <p className="text-sm text-neutral-600">No desks yet. Add the first one.</p>
       ) : (
-        <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white">
-          {desks.map((desk) => (
-            <li key={desk.id} className="p-4" data-testid={`admin-desk-${desk.slug}`}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <p className="font-semibold text-neutral-950">
-                    {desk.name}
-                    {desk.is_demo_placeholder ? " · demo number" : ""}
-                    {desk.active ? "" : " · hidden"}
+        <div className="space-y-6">
+          {islands.map((island) => (
+            <section
+              key={island.branchId}
+              className="space-y-2"
+              aria-labelledby={`desk-island-${island.branchId}`}
+              data-testid={`desk-island-${island.branchId}`}
+            >
+              <div className="space-y-0.5">
+                <h3
+                  id={`desk-island-${island.branchId}`}
+                  className="text-base font-bold text-neutral-950"
+                >
+                  {island.name}
+                </h3>
+                {canManageDesk(island.branchId) && island.desks.length > 1 ? (
+                  <p className="text-sm text-neutral-600">
+                    Desks show on the site in this order. Use the arrows to move one; each change
+                    saves right away.
                   </p>
-                  <p className="text-xs text-neutral-600">
-                    {desk.branch?.name ?? "Unknown branch"}
-                    {desk.brand_category_slugs.length > 0
-                      ? ` · ${desk.brand_category_slugs.join(", ")}`
-                      : ""}
-                  </p>
-                  <p className="text-xs text-neutral-700">{channelSummary(desk)}</p>
-                </div>
-                {canManageDesk(desk.branch_id) ? (
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(desk)}
-                      disabled={saving}
-                      className="inline-flex min-h-9 disabled:opacity-50 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold"
-                    >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                      Edit
-                    </button>
-                    {confirmDeleteId === desk.id ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(desk)}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white"
-                      >
-                        Confirm delete
-                      </button>
+                ) : null}
+              </div>
+              <ReorderableList
+                items={island.desks}
+                getId={(desk) => desk.id}
+                getLabel={(desk) => desk.name}
+                label={`${island.name} desks order`}
+                canReorder={canManageDesk(island.branchId)}
+                onReorder={(ids, previousIds) => saveIslandOrder(island.branchId, ids, previousIds)}
+                onListChanged={load}
+                itemTestId={(desk) => `admin-desk-${desk.slug}`}
+                renderBelow={(desk) =>
+                  editingId === desk.id ? <div className="px-4 pb-4">{formEl}</div> : null
+                }
+                renderItem={(desk) => (
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <p className="font-semibold text-neutral-950">
+                        {desk.name}
+                        {desk.is_demo_placeholder ? " · demo number" : ""}
+                        {desk.active ? "" : " · hidden"}
+                      </p>
+                      <p className="text-xs text-neutral-600">
+                        {desk.branch?.name ?? "Unknown branch"}
+                        {desk.brand_category_slugs.length > 0
+                          ? ` · ${desk.brand_category_slugs.join(", ")}`
+                          : ""}
+                      </p>
+                      <p className="text-xs text-neutral-700">{channelSummary(desk)}</p>
+                    </div>
+                    {canManageDesk(desk.branch_id) ? (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          onClick={() => openEdit(desk)}
+                          disabled={saving}
+                          icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
+                        >
+                          Edit
+                        </Button>
+                        {confirmDeleteId === desk.id ? (
+                          <Button variant="danger" onClick={() => void handleDelete(desk)}>
+                            Confirm delete
+                          </Button>
+                        ) : (
+                          <Button
+                            onClick={() => setConfirmDeleteId(desk.id)}
+                            aria-label={`Delete ${desk.name}`}
+                            className="text-red-800"
+                            icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                          >
+                            Delete
+                          </Button>
+                        )}
+                      </div>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(desk.id)}
-                        aria-label={`Delete ${desk.name}`}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-red-800"
+                      <span
+                        data-testid={`desk-view-only-${desk.id}`}
+                        className="text-xs font-medium text-neutral-500"
                       >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Delete
-                      </button>
+                        View only
+                      </span>
                     )}
                   </div>
-                ) : (
-                  <span
-                    data-testid={`desk-view-only-${desk.id}`}
-                    className="text-xs font-medium text-neutral-500"
-                  >
-                    View only
-                  </span>
                 )}
-              </div>
-              {editingId === desk.id ? formEl : null}
-            </li>
+              />
+            </section>
           ))}
-        </ul>
+        </div>
       )}
     </section>
   );

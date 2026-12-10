@@ -49,11 +49,14 @@ interface BrandFormState {
   service_market_ids: number[];
   external_url: string;
   featured: boolean;
-  sort_order: string;
   active: boolean;
 }
 
-const MAX_SORT_ORDER = 2_147_483_647;
+/** Featured brands first, then A to Z (the same order as the API and the public directory). */
+function compareBrands(a: Pick<AdminBrand, "featured" | "name" | "id">, b: typeof a): number {
+  if (a.featured !== b.featured) return a.featured ? -1 : 1;
+  return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id - b.id;
+}
 const OPEN_MEDIA_SCOPES = new Set(["open_corporate", "archival_corporate"]);
 // Spec v8 §4.0: beer, wine and liquor brands may show alcohol imagery (gated_alcohol scope)
 // on the brands directory and their detail page. The API enforces the same rule.
@@ -112,7 +115,6 @@ function createEmptyBrandForm(defaultCategory: AdminBrandCategory | null): Brand
     service_market_ids: [],
     external_url: "",
     featured: false,
-    sort_order: "10",
     active: true,
   };
 }
@@ -137,7 +139,6 @@ function brandToFormState(brand: AdminBrand): BrandFormState {
     service_market_ids: [...brand.service_market_ids],
     external_url: brand.external_url ?? "",
     featured: brand.featured,
-    sort_order: String(brand.sort_order),
     active: brand.active,
   };
 }
@@ -342,19 +343,6 @@ function BrandEditorForm({
               Guam today: {guamDate} (Pacific/Guam)
             </span>
           )}
-        </label>
-
-        <label className="space-y-1.5 text-sm">
-          <span className="font-semibold text-neutral-800">Sort Order</span>
-          <input
-            type="number"
-            required
-            min={0}
-            max={MAX_SORT_ORDER}
-            value={form.sort_order}
-            onChange={(e) => setForm((prev) => ({ ...prev, sort_order: e.target.value }))}
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm tabular-nums text-neutral-950"
-          />
         </label>
 
         {!isTobacco && (
@@ -635,14 +623,16 @@ export function BrandsView({ api }: BrandsViewProps) {
 
   const filteredBrands = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return brands.filter((brand) => {
-      if (categoryFilter && brand.category_slug !== categoryFilter) return false;
-      if (q) {
-        const hay = `${brand.name} ${brand.slug} ${brand.supplier_name ?? ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    return brands
+      .filter((brand) => {
+        if (categoryFilter && brand.category_slug !== categoryFilter) return false;
+        if (q) {
+          const hay = `${brand.name} ${brand.slug} ${brand.supplier_name ?? ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort(compareBrands);
   }, [brands, categoryFilter, searchQuery]);
 
   function openCreateForm() {
@@ -703,7 +693,6 @@ export function BrandsView({ api }: BrandsViewProps) {
       service_market_ids: brandForm.service_market_ids,
       external_url: isTobacco ? null : brandForm.external_url.trim() || null,
       featured: brandForm.featured,
-      sort_order: Number.parseInt(brandForm.sort_order, 10) || 0,
       active: brandForm.active,
     };
 

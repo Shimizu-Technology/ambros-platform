@@ -181,6 +181,31 @@ function buildMockApi(): AdminApiClient {
 }
 
 describe("BrandsView Staff Admin CRUD & Compliance", () => {
+  it("lists Featured brands first, then A to Z, and has no Sort Order field (admin UX slice 1d)", async () => {
+    const api = buildMockApi();
+    render(<BrandsView api={api} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("admin-brand-row-synthetic-na-beer-01")).toBeTruthy();
+    });
+    const rows = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-testid^='admin-brand-row-']"),
+    );
+    // The API sent the unfeatured brand first; the featured one is pinned to the top.
+    expect(rows.map((row) => row.dataset.testid)).toEqual([
+      "admin-brand-row-synthetic-beer-01",
+      "admin-brand-row-synthetic-na-beer-01",
+    ]);
+
+    fireEvent.click(
+      within(screen.getByTestId("admin-brand-row-synthetic-na-beer-01")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    const form = screen.getByTestId("inline-edit-brand-form-10");
+    expect(form.textContent).not.toMatch(/Sort Order/i);
+    expect(within(form).queryByRole("spinbutton")).toBeNull();
+  });
+
   it("renders single-row division filter chips (UI-01), persists URL params (UX-05), supports inline edit below the edited row (UI-07), and inline delete without window.confirm", async () => {
     const api = buildMockApi();
     render(<BrandsView api={api} />);

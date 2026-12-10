@@ -255,3 +255,46 @@ describe("CommunityEventsView giveaway flag (p2.02)", () => {
     expect(update.mock.calls[1]![1]).toMatchObject({ giveaway: true });
   });
 });
+
+describe("Community initiatives order (admin UX slice 1d)", () => {
+  const initiative = (id: number, title: string) => ({
+    id,
+    slug: `synthetic-${id}`,
+    title,
+    metric_highlight: null,
+    body: "Synthetic body.",
+    media_id: null,
+    sort_order: id * 10,
+    active: true,
+    created_at: "2026-12-09T00:00:00Z",
+    updated_at: "2026-12-09T00:00:00Z",
+  });
+
+  it("moves an initiative with one reorder request and has no Sort Order field", async () => {
+    const first = initiative(1, "Synthetic First");
+    const second = initiative(2, "Synthetic Second");
+    const api = {
+      ...mockApi(),
+      listCommunityInitiatives: vi
+        .fn()
+        .mockResolvedValue({ community_initiatives: [first, second] }),
+      reorderCommunityInitiatives: vi
+        .fn()
+        .mockResolvedValue({ community_initiatives: [second, first] }),
+      updateCommunityInitiative: vi.fn(),
+    } as unknown as AdminApiClient;
+    render(<CommunityEventsView api={api} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Second up" }));
+    await waitFor(() =>
+      expect(api.reorderCommunityInitiatives).toHaveBeenCalledWith([2, 1], [1, 2]),
+    );
+    expect(api.reorderCommunityInitiatives).toHaveBeenCalledTimes(1);
+    expect(api.updateCommunityInitiative).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /New Initiative/ }));
+    const form = screen.getByTestId("initiative-create-form");
+    expect(form.textContent).not.toMatch(/Sort Order/i);
+    expect(within(form).queryByRole("spinbutton")).toBeNull();
+  });
+});

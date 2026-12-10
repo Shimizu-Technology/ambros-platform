@@ -252,6 +252,153 @@ describe("LeadershipView", () => {
   });
 });
 
+const LEADER = {
+  slug: "synthetic-leader",
+  title: "General Manager",
+  generation_label: null,
+  photo_media_id: null,
+  photo: null,
+  active: true,
+  created_at: "2026-12-09T00:00:00Z",
+  updated_at: "2026-12-09T00:00:00Z",
+};
+const LEADERS = [
+  { ...LEADER, id: 1, slug: "synthetic-ana", name: "Synthetic Ana", position: 10 },
+  { ...LEADER, id: 2, slug: "synthetic-ben", name: "Synthetic Ben", position: 20 },
+];
+
+describe("reordering instead of number fields (admin UX slice 1d)", () => {
+  it("Leadership has no Position field and saves a move with one reorder request", async () => {
+    const api = {
+      listLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: LEADERS }),
+      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
+      reorderLeadershipProfiles: vi.fn().mockResolvedValue({
+        leadership_profiles: [LEADERS[1], LEADERS[0]],
+      }),
+      updateLeadershipProfile: vi.fn(),
+      createLeadershipProfile: vi.fn().mockResolvedValue({ leadership_profile: LEADERS[0] }),
+    } as unknown as AdminApiClient;
+    render(<LeadershipView api={api} />);
+    await screen.findByTestId("admin-leader-synthetic-ben");
+
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Ben up" }));
+    await waitFor(() => expect(api.reorderLeadershipProfiles).toHaveBeenCalledWith([2, 1], [1, 2]));
+    expect(api.reorderLeadershipProfiles).toHaveBeenCalledTimes(1);
+    expect(api.updateLeadershipProfile).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getAllByTestId(/^admin-leader-/).map((row) => row.dataset.testid)).toEqual([
+        "admin-leader-synthetic-ben",
+        "admin-leader-synthetic-ana",
+      ]),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Add a leader/ }));
+    const form = screen.getByTestId("leadership-form");
+    expect(form.textContent).not.toMatch(/Position/);
+    expect(within(form).queryByRole("spinbutton")).toBeNull();
+    const inputs = within(form).getAllByRole("textbox");
+    fireEvent.change(inputs[0]!, { target: { value: "Synthetic Cy" } });
+    fireEvent.change(inputs[1]!, { target: { value: "Director" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api.createLeadershipProfile).toHaveBeenCalled());
+    expect(
+      (api.createLeadershipProfile as ReturnType<typeof vi.fn>).mock.calls[0]![0],
+    ).not.toHaveProperty("position");
+  });
+
+  it("Leadership reloads the list and says so in plain words when another tab moved it", async () => {
+    const listLeadershipProfiles = vi
+      .fn()
+      .mockResolvedValueOnce({ leadership_profiles: LEADERS })
+      .mockResolvedValue({ leadership_profiles: [LEADERS[1], LEADERS[0]] });
+    const api = {
+      listLeadershipProfiles,
+      listMediaAssets: vi.fn().mockResolvedValue({ media_assets: [] }),
+      reorderLeadershipProfiles: vi.fn().mockRejectedValue(
+        new AdminApiError({
+          status: 409,
+          error: "conflict",
+          code: "list_changed",
+          message:
+            "Someone else changed this list at the same time. We reloaded it, so check the order and try again.",
+        }),
+      ),
+    } as unknown as AdminApiClient;
+    render(<LeadershipView api={api} />);
+    await screen.findByTestId("admin-leader-synthetic-ben");
+
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Ana down" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Someone else changed this list at the same time.",
+    );
+    await waitFor(() => expect(listLeadershipProfiles).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.getAllByTestId(/^admin-leader-/).map((row) => row.dataset.testid)).toEqual([
+        "admin-leader-synthetic-ben",
+        "admin-leader-synthetic-ana",
+      ]),
+    );
+  });
+
+  it("Contact desks are reordered per island, sending that island with one request", async () => {
+    const second = { ...DESK, id: 7, slug: "synthetic-desk-two", name: "Synthetic Second Desk" };
+    const guam = {
+      ...DESK,
+      id: 9,
+      slug: "synthetic-guam-desk",
+      name: "Synthetic Guam Desk",
+      branch_id: 1,
+      branch: { slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU" },
+    };
+    const api = deskApi({
+      listContactDesks: vi.fn().mockResolvedValue({
+        contact_desks: [guam, DESK, second],
+        branches: [
+          { id: 1, slug: "guam-hq", name: "Synthetic Guam", phone: null },
+          { id: 2, slug: "saipan-marpac", name: "Synthetic Saipan", phone: null },
+        ],
+        brand_categories: [],
+        can_manage_all_branches: false,
+      }),
+      reorderContactDesks: vi
+        .fn()
+        .mockResolvedValue({ branch_id: 2, contact_desks: [second, DESK] }),
+    });
+    render(
+      <ContactDesksView
+        api={api}
+        me={{
+          permissions: { "ambros.contact_desks": { view: EVERYWHERE, manage: branchScope(2) } },
+        }}
+      />,
+    );
+    const saipan = await screen.findByTestId("desk-island-2");
+    expect(within(saipan).getByRole("heading", { name: "Synthetic Saipan" })).toBeTruthy();
+    // Guam is view-only for this person: no arrows there.
+    expect(
+      within(screen.getByTestId("desk-island-1")).queryByRole("button", { name: /^Move / }),
+    ).toBeNull();
+
+    fireEvent.click(within(saipan).getByRole("button", { name: "Move Synthetic Second Desk up" }));
+    await waitFor(() => expect(api.reorderContactDesks).toHaveBeenCalledWith(2, [7, 5], [5, 7]));
+    expect(api.reorderContactDesks).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("desk-island-2"))
+          .getAllByTestId(/^admin-desk-/)
+          .map((row) => row.dataset.testid),
+      ).toEqual(["admin-desk-synthetic-desk-two", "admin-desk-synthetic-desk"]),
+    );
+    // Islands keep their places.
+    expect(screen.getAllByTestId(/^desk-island-/).map((section) => section.dataset.testid)).toEqual(
+      ["desk-island-1", "desk-island-2"],
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /New desk/ }));
+    expect(screen.getByTestId("contact-desk-form").textContent).not.toMatch(/Position/);
+  });
+});
+
 describe("view-only access to desks and leadership", () => {
   const none = { all: false, branch_ids: [], pickup_store_ids: [] };
 
