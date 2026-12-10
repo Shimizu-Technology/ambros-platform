@@ -116,6 +116,28 @@ RSpec.describe "Current Guam promotions", type: :request do
       expect(MediaAsset.where(id: ids, usage_scope: "archival_corporate", depicts_alcohol_or_tobacco: true)).to be_empty
     end
 
+    it "offers an older eligible hero photo behind more newer photos than the limit that production can't serve" do
+      allow(PlatformMode).to receive(:current).and_return("production")
+      # Created first, so every ineligible photo below is newer and sorts ahead of it by id desc.
+      eligible = MediaAsset.create!(object_key: "spec/old-eligible-hero.jpg", alt_text: "Synthetic cleared hero",
+                                    license_status: "licensed", usage_scope: "current_guam")
+      now = Time.current
+      rows = Array.new(305) do |i|
+        # Production-only refusals: an unlicensed photo, or one still waiting on supplier clearance.
+        unlicensed = i.even?
+        { object_key: "spec/prod-blocked-#{i}.jpg", alt_text: "Synthetic blocked #{i}",
+          license_status: unlicensed ? %w[placeholder needs_rights][i % 4 / 2] : "licensed",
+          needs_supplier_clearance: !unlicensed, usage_scope: "current_guam", created_at: now, updated_at: now }
+      end
+      MediaAsset.insert_all!(rows)
+      expect(MediaAsset.where("object_key LIKE 'spec/prod-blocked-%'").none?(&:serveable_in_production?)).to be(true)
+
+      get "/api/v1/admin/promotions", headers: h(marketer)
+      ids = response.parsed_body["hero_media_options"].map { |m| m["id"] }
+      expect(ids).to include(eligible.id)
+      expect(MediaAsset.where(id: ids).where("object_key LIKE 'spec/prod-blocked-%'")).to be_empty
+    end
+
     it "replaces the brand set on update, in the order given, and records it" do
       create_promo(marketer)
       id = response.parsed_body.dig("promotion", "id")

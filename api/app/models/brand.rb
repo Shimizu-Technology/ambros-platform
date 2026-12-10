@@ -16,6 +16,9 @@ class Brand < ApplicationRecord
   has_many :promotion_brands, dependent: :restrict_with_error
 
   ALCOHOL_CATEGORY_SLUGS = %w[beer wine liquor].freeze
+  # The columns the NA/alcohol pairing rule reads (family, and the division that makes a brand NA
+  # or alcohol).
+  PAIRING_ATTRIBUTES = %w[brand_family_id brand_category_id].freeze
 
   before_validation :normalize_fields
   before_validation :sync_regulated_age_gate_flag
@@ -222,17 +225,32 @@ class Brand < ApplicationRecord
     # Serialized with promotion brand-set changes and other family/division edits; every read
     # below happens inside the lock, so it sees whatever those writes committed.
     Promotion.lock_brand_pairing!
+    # The brand as it will be after this save: its committed row (read inside the lock, so a
+    # concurrent edit to this same brand that committed first is included) with only this save's
+    # own family and division changes applied on top. `self` may hold stale values for whatever
+    # this request didn't change.
+    merged = pairing_state_after_save
     PromotionBrand.where(brand_id: id).distinct.pluck(:promotion_id).each do |promotion_id|
       siblings = Brand.includes(:brand_category)
                       .joins(:promotion_brands)
                       .where(promotion_brands: { promotion_id: promotion_id })
                       .where.not(id: id)
                       .to_a
-      next if Promotion.na_alcohol_conflicts(siblings + [ self ]).empty?
+      next if Promotion.na_alcohol_conflicts(siblings + [ merged ]).empty?
 
       errors.add(:brand_family_id, "would pair a non-alcoholic line with its alcohol variant on a Current Guam promotion")
       break
     end
+  end
+
+  def pairing_state_after_save
+    committed = Brand.includes(:brand_category).find_by(id: id)
+    return self if committed.nil?
+
+    PAIRING_ATTRIBUTES.each do |attribute|
+      committed[attribute] = self[attribute] if will_save_change_to_attribute?(attribute)
+    end
+    committed
   end
 
   def validate_tobacco_compliance

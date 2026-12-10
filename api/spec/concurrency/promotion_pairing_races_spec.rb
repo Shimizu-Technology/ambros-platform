@@ -73,6 +73,11 @@ RSpec.describe "Promotion NA/alcohol pairing races" do
     -> { call(marketer, "PATCH", "/api/v1/admin/promotions/#{promotion.id}", { promotion: { brand_ids: brands.map(&:id) } }) }
   end
 
+  def set_category(brand, slug)
+    category = reward_category(slug)
+    -> { call(editor, "PATCH", "/api/v1/admin/brands/#{brand.id}", { brand_category_id: category.id }) }
+  end
+
   def set_family(brand, family)
     -> { call(editor, "PATCH", "/api/v1/admin/brands/#{brand.id}", { brand_family_id: family }) }
   end
@@ -149,5 +154,27 @@ RSpec.describe "Promotion NA/alcohol pairing races" do
     expect(body["message"]).to include("alcohol variant")
     expect(pairs_on(promo)).to be_empty
     expect(pairs_on(elsewhere)).to be_empty
+  end
+
+  # Two edits to the SAME brand: one moves it into beer, the other puts it in the NA line's
+  # family. Each is fine alone; together the promotion would pair the NA line with its alcohol
+  # variant. The second edit must check the brand's committed row plus its own change, not the
+  # stale values it loaded.
+  [ [ "division first", :category ], [ "family first", :family ] ].each do |label, first_change|
+    it "two edits to the same brand (#{label}) that together create a pair: one 422, no pair" do
+      zero = brand!("zero-#{first_change}", "non-alcoholic", family: FAMILY)
+      snack = brand!("snack-#{first_change}", "sweets-snacks")
+      promo = promotion!("d-#{first_change}", [ zero, snack ])
+      to_beer = set_category(snack, "beer")
+      to_family = set_family(snack, FAMILY)
+
+      (first, _), (second, _) = first_change == :category ? race(to_beer, to_family) : race(to_family, to_beer)
+
+      expect(first).to eq(200)
+      expect(second).to eq(422)
+      expect(pairs_on(promo)).to be_empty
+      expect(Brand.find(snack.id).slice(:brand_family_id, :brand_category_id).values)
+        .not_to eq([ FAMILY, reward_category("beer").id ])
+    end
   end
 end
