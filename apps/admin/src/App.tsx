@@ -93,7 +93,11 @@ function syncSectionToUrl(section: AdminSectionId, clearSectionParams: boolean) 
     if (clearSectionParams && section !== "audit_logs") {
       ACTIVITY_URL_KEYS.forEach((key) => url.searchParams.delete(key));
     }
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    // A section the person picks is a new history entry, so Back returns to the screen (and the
+    // filters) they left. Re-picking the screen they're on adds nothing.
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next !== current) window.history.pushState(null, "", next);
   } catch {
     // Ignore history errors in restricted test environments
   }

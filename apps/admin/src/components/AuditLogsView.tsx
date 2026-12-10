@@ -245,7 +245,7 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
         ) : days.length === 0 && !error ? (
           <Card>
             <EmptyState icon={<ScrollText aria-hidden="true" />}>
-              {filtered || filters.auto
+              {filtered
                 ? "Nothing matches these filters. Try a wider date range or another person."
                 : "Nothing has been changed yet. Changes staff make will show up here."}
             </EmptyState>

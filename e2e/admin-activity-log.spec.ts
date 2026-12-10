@@ -77,6 +77,14 @@ test("reads as plain sentences with no ids, Type#id or raw action names by defau
   expect(shown).toContain("Synthetic Owner deleted the brand Island Lager 01");
   expect(shown).not.toMatch(/#\d|[A-Za-z]+#\d|\b[a-z_]+\.[a-z_]+\b|req-\d/);
 
+  // The raw action and target show only once Technical details is opened.
+  const firstRow = page.getByTestId("activity-row").first();
+  await expect(firstRow.getByText("staff.invited")).toBeHidden();
+  await expect(firstRow.getByText("StaffUser 101")).toBeHidden();
+  await firstRow.getByText("Technical details").click();
+  await expect(firstRow.getByText("staff.invited")).toBeVisible();
+  await expect(firstRow.getByText("StaffUser 101")).toBeVisible();
+
   // Automatic repeats sit on one quiet line.
   const automatic = page.locator('[data-testid="activity-row"][data-automatic]');
   await expect(automatic.first()).toContainText("· 2 times");
@@ -120,4 +128,26 @@ test("keeps who, area and date filters through reload and Back", async ({ page }
   await page.goBack();
   await expect(page.getByLabel("Who")).toHaveValue("");
   await expect(page.getByTestId("activity-row")).toHaveCount(all);
+});
+
+test("brings the filtered log back after visiting another screen and pressing Back", async ({
+  page,
+}) => {
+  await openLog(page, 1280);
+  await page.getByLabel("Who").selectOption({ label: "Synthetic Owner" });
+  await page.getByLabel("Area").selectOption({ label: "Ambros site" });
+  await expect(page.getByTestId("activity-row")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Staff", exact: true }).click();
+  await expect(page).toHaveURL(/section=staff/);
+  await expect(page).not.toHaveURL(/who=|area=/);
+  await page.getByRole("button", { name: /^Open Synthetic Owner$/ }).waitFor();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/section=audit_logs.*who=1.*area=ambros/);
+  await expect(page.getByRole("heading", { name: "Activity log", level: 2 })).toBeVisible();
+  await expect(page.getByLabel("Who")).toHaveValue("1");
+  await expect(page.getByLabel("Area")).toHaveValue("ambros");
+  await expect(page.getByTestId("activity-row")).toHaveCount(1);
+  await expect(page.getByTestId("activity-row")).toContainText("deleted the brand Island Lager 01");
 });

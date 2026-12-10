@@ -224,6 +224,19 @@ describe("AuditLogsView", () => {
     render(<AuditLogsView api={api} />);
     expect(await screen.findByText(/Nothing has been changed yet/)).toBeTruthy();
 
+    // Showing automatic entries is not a filter: an empty log still says nothing has changed.
+    fireEvent.click(screen.getByRole("switch", { name: "Show automatic entries" }));
+    await waitFor(() =>
+      expect(listAuditLogs).toHaveBeenLastCalledWith(
+        expect.objectContaining({ includeAutomatic: true }),
+      ),
+    );
+    expect(await screen.findByText(/Nothing has been changed yet/)).toBeTruthy();
+    expect(screen.queryByText(/Nothing matches these filters/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Area"), { target: { value: "rewards" } });
+    expect(await screen.findByText(/Nothing matches these filters/)).toBeTruthy();
+
     listAuditLogs.mockRejectedValueOnce(
       new AdminApiError({
         status: 500,
