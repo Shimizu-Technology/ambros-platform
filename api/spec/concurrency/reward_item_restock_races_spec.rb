@@ -117,7 +117,8 @@ RSpec.describe "Rewards item restock concurrency" do
         sleep 0.01
       end
     end
-    subscriptions = [ RewardRedemptionCreator::LOCKED_EVENT, RewardItem::RESTOCK_LOCKED_EVENT ].map do |event|
+    events = [ RewardRedemptionCreator::LOCKED_EVENT, RewardItem::RESTOCK_LOCKED_EVENT, RewardItem::STAFF_SAVE_LOCKED_EVENT ]
+    subscriptions = events.map do |event|
       ActiveSupport::Notifications.subscribe(event, &probe)
     end
     yield
@@ -141,8 +142,9 @@ RSpec.describe "Rewards item restock concurrency" do
   # Runs a booking and a restock with a chosen one taking the item lock first: the other racer
   # starts only once the first holds the lock (its LOCKED event), and the probe keeps the first in
   # its transaction until the second is seen blocked behind it. Returns [booking, restock, observed].
-  def ordered_race(first:, booking:, restock:)
-    first_event = first == :booking ? RewardRedemptionCreator::LOCKED_EVENT : RewardItem::RESTOCK_LOCKED_EVENT
+  # `staff_event`: the lock event of the staff racer (a restock, or an editor save).
+  def ordered_race(first:, booking:, restock:, staff_event: RewardItem::RESTOCK_LOCKED_EVENT)
+    first_event = first == :booking ? RewardRedemptionCreator::LOCKED_EVENT : staff_event
     locked = Queue.new
     # Subscribed before the probe, so the second racer is released before the first waits on it.
     signal = ActiveSupport::Notifications.subscribe(first_event) { locked << true }
@@ -200,6 +202,31 @@ RSpec.describe "Rewards item restock concurrency" do
     expect(booking).to be_a(RewardRedemptionError)
     expect(booking.code).to eq("out_of_stock")
     expect(item.reload.stock_qty).to eq(0)
+  end
+
+  # Slice R6: the editor's absolute stock save, opened before a booking lands. Whichever takes the
+  # item lock first, the booking is never written over: a save that waited behind the booking finds
+  # a newer version than the one it opened and is refused (stale), and a save that went first sets
+  # the stock the booking then takes one from.
+  it "an editor stock save opened before a booking, in both orders: the booking is never overwritten" do
+    store = store!
+    { booking: [ :stale, 4 ], save: [ nil, 9 ] }.each_with_index do |(first, (refusal, stock_after)), n|
+      member = member!(67 + n)
+      item = item!(stock: 5)
+      opened = item.reload.updated_at.utc.iso8601(6)
+      save = -> { RewardItem.staff_save!(item.id, { stock_qty: 10 }, expected_updated_at: opened) }
+      booking, saved, observed = ordered_race(first: first == :save ? :restock : :booking,
+                                              booking: -> { book(member, item, store) }, restock: save,
+                                              staff_event: RewardItem::STAFF_SAVE_LOCKED_EVENT)
+
+      expect(observed[:blocked_waiter_seen]).to be(true), "#{first} first: the other racer never waited"
+      expect(booking).to be_a(RewardRedemptionCreator::Result)
+      expect(saved).to be_a(RewardItem::StaffSave)
+      expect(saved.refusal).to eq(refusal), "#{first} first"
+      # Booking first: 5 → 4 and the save of 10 is refused. Save first: 5 → 10, then the booking → 9.
+      expect(item.reload.stock_qty).to eq(stock_after), "#{first} first"
+      expect(RewardRedemption.where(reward_item_id: item.id, status: "pending_pickup").count).to eq(1)
+    end
   end
 
   # audit_logs is append-only, so its rows stay; the assertions are scoped to this item.

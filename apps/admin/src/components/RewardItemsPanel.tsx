@@ -7,12 +7,13 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { ImageOff, Package, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Gift, ImageOff, Package, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import {
   DEFAULT_LOW_STOCK_AT,
   EMPTY_ITEM,
   formToItem,
+  newItemForm,
   isRunningLow,
   itemToForm,
   MERCH_CATEGORIES,
@@ -39,6 +40,16 @@ import { OpenOnSite } from "./OpenOnSite";
 import { RewardItemEditor, type PreviewPhoto } from "./RewardItemEditor";
 
 type KindFilter = "all" | "merch" | "raffle";
+
+/** Used when the API doesn't send its list (it always does today). */
+const DEFAULT_RESTOCK_REASONS = [
+  { id: "shipment_received", label: "Shipment received" },
+  { id: "damaged", label: "Damaged" },
+  { id: "event_giveaway", label: "Event giveaway" },
+  { id: "count_fix", label: "Inventory count fix" },
+  { id: "other", label: "Other" },
+];
+const RESTOCK_NOTE_MAX = 200;
 type StockFilter = "all" | "low" | "out";
 type ShownFilter = "all" | "shown" | "hidden";
 
@@ -90,6 +101,23 @@ function stockWords(item: AdminRewardItem, qty: number): string {
   return `${qty} ${qty === 1 ? "prize" : "prizes"}`;
 }
 
+/**
+ * What a drawing still needs before the live site takes entries, in one sentence: "Needs a draw
+ * date, official rules and free mail-in entry before the live site takes entries."
+ */
+function drawingNeeds(item: AdminRewardItem): string {
+  const missing = [
+    item.draw_at ? null : "a draw date",
+    item.official_rules_url ? null : "official rules",
+    item.sase_amoe_instructions ? null : "free mail-in entry",
+  ].filter((x): x is string => x !== null);
+  const list =
+    missing.length > 1
+      ? `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`
+      : missing[0];
+  return `Needs ${list} before the live site takes entries.`;
+}
+
 /** One key per restock intent (8–64 letters and digits, as the API asks). */
 function newRequestKey(): string {
   const bytes = new Uint8Array(16);
@@ -104,12 +132,15 @@ function newRequestKey(): string {
  */
 function RestockForm({
   item,
+  reasons,
   onDone,
   onStock,
   onCancel,
   api,
 }: {
   item: AdminRewardItem;
+  /** The "Why?" choices, from the API. */
+  reasons: { id: string; label: string }[];
   api: AdminApiClient;
   onDone: (updated: AdminRewardItem, note: string) => void;
   /** The server's stock when it refused (more taken away than is left). */
@@ -118,8 +149,12 @@ function RestockForm({
 }) {
   const [mode, setMode] = useState<"add" | "remove">("add");
   const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const [noteError, setNoteError] = useState<string | null>(null);
   // Synchronous, so a second tap before React re-renders can't send a second request.
   const inFlight = useRef(false);
   const requestKey = useRef<string | null>(null);
@@ -128,17 +163,23 @@ function RestockForm({
     event.preventDefault();
     if (inFlight.current) return;
     const n = amount.trim();
-    if (!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > 10_000) {
-      setError("Enter a whole number from 1 to 10,000.");
-      return;
-    }
+    const badAmount = !/^\d+$/.test(n) || Number(n) < 1 || Number(n) > 10_000;
+    const missingReason = !reason;
+    const missingNote = reason === "other" && !note.trim();
+    setError(badAmount ? "Enter a whole number from 1 to 10,000." : null);
+    setReasonError(missingReason ? "Pick why the stock is changing." : null);
+    setNoteError(missingNote ? "Add a short note to say why." : null);
+    if (badAmount || missingReason || missingNote) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     const change = mode === "add" ? Number(n) : -Number(n);
     requestKey.current ??= newRequestKey();
     try {
-      const res = await api.restockRewardItem(item.id, change, requestKey.current);
+      const res = await api.restockRewardItem(item.id, change, requestKey.current, {
+        reason,
+        note: note.trim() || undefined,
+      });
       requestKey.current = null;
       const now = res.reward_item.stock_qty;
       onDone(
@@ -150,7 +191,17 @@ function RestockForm({
         const left = Number(err.details?.stock_qty?.[0]);
         if (Number.isInteger(left) && left >= 0) onStock(left);
       }
-      setError(message(err, "That didn't work. Try again."));
+      // The API's reason and note refusals go under their own fields.
+      const field =
+        err instanceof AdminApiError && err.details?.reason
+          ? "reason"
+          : err instanceof AdminApiError && err.details?.note
+            ? "note"
+            : null;
+      const text = message(err, "That didn't work. Try again.");
+      if (field === "reason") setReasonError(text);
+      else if (field === "note") setNoteError(text);
+      else setError(text);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -187,6 +238,39 @@ function RestockForm({
           name={`restock-mode-${item.id}`}
           disabled={busy}
         />
+        <Field label="Why?" error={reasonError}>
+          <Select
+            className="sm:max-w-72"
+            value={reason}
+            onChange={(e) => {
+              requestKey.current = null;
+              setReason(e.target.value);
+              setReasonError(null);
+            }}
+          >
+            <option value="">Pick a reason</option>
+            {reasons.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          label={reason === "other" ? "Note" : "Note (optional)"}
+          help="A few words that show in the activity log."
+          error={noteError}
+        >
+          <TextInput
+            maxLength={RESTOCK_NOTE_MAX}
+            value={note}
+            onChange={(e) => {
+              requestKey.current = null;
+              setNote(e.target.value);
+              setNoteError(null);
+            }}
+          />
+        </Field>
         <Field label={mode === "add" ? "How many to add" : "How many to take away"} error={error}>
           <TextInput
             type="number"
@@ -222,7 +306,8 @@ interface RewardItemsPanelProps {
 }
 
 /** What to do once staff confirm they're leaving unsaved changes. */
-type Leave = { kind: "close" } | { kind: "edit"; item: AdminRewardItem | null };
+type Leave =
+  { kind: "close" } | { kind: "edit"; item: AdminRewardItem | null; newKind: ItemForm["kind"] };
 
 /**
  * The Rewards shop's items (slice R1a): a searchable, filterable list with photos, stock with the
@@ -293,8 +378,8 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
-  function openEditor(item: AdminRewardItem | null) {
-    const next = item ? itemToForm(item) : EMPTY_ITEM;
+  function openEditor(item: AdminRewardItem | null, newKind: ItemForm["kind"] = "merch") {
+    const next = item ? itemToForm(item) : newItemForm(newKind);
     setFormError(null);
     setChecked(false);
     setToast(null);
@@ -315,10 +400,11 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
   }
 
   // No switching editors while a save is out: its completion belongs to the editor that sent it.
-  function requestEdit(item: AdminRewardItem | null) {
+  // `newKind`: the type a new item starts as (the button staff pressed); it never changes after.
+  function requestEdit(item: AdminRewardItem | null, newKind: ItemForm["kind"] = "merch") {
     if (saving || recovering) return;
-    if (dirty) setLeave({ kind: "edit", item });
-    else openEditor(item);
+    if (dirty) setLeave({ kind: "edit", item, newKind });
+    else openEditor(item, newKind);
   }
 
   function requestClose() {
@@ -331,7 +417,7 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
     setLeave(null);
     if (!next) return;
     if (next.kind === "close") closeEditor();
-    else openEditor(next.item);
+    else openEditor(next.item, next.newKind);
   }
 
   const change = (patch: Partial<ItemForm>) =>
@@ -489,14 +575,24 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
             Refresh
           </Button>
           {manage ? (
-            <Button
-              variant="primary"
-              icon={<Plus className="h-4 w-4" />}
-              disabled={saving || recovering}
-              onClick={() => requestEdit(null)}
-            >
-              New item
-            </Button>
+            <>
+              <Button
+                variant="primary"
+                icon={<Plus className="h-4 w-4" />}
+                disabled={saving || recovering}
+                onClick={() => requestEdit(null, "merch")}
+              >
+                Add merch item
+              </Button>
+              <Button
+                variant="primary"
+                icon={<Gift className="h-4 w-4" />}
+                disabled={saving || recovering}
+                onClick={() => requestEdit(null, "raffle")}
+              >
+                Add prize drawing
+              </Button>
+            </>
           ) : null}
         </div>
       </div>
@@ -504,7 +600,7 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
       {manage && editingId !== null ? (
         <RewardItemEditor
           // A new editor (and its folded sections) for each item.
-          key={editingId}
+          key={editingId === "new" ? `new-${form.kind}` : editingId}
           submitAttempt={submitAttempt}
           api={api}
           isNew={editingId === "new"}
@@ -667,10 +763,9 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
                         <p className="text-sm text-amber-800">{item.raffle_notice}</p>
                       ) : null}
                       {item.kind === "raffle" &&
-                      !(item.official_rules_url && item.sase_amoe_instructions) ? (
-                        <p className="text-sm text-neutral-600">
-                          Needs official rules and free mail-in entry before the live site takes
-                          entries.
+                      !(item.official_rules_url && item.sase_amoe_instructions && item.draw_at) ? (
+                        <p className="text-sm text-neutral-600" data-testid="drawing-needs">
+                          {drawingNeeds(item)}
                         </p>
                       ) : null}
                       {rowNote?.id === item.id ? (
@@ -719,6 +814,7 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
                     <RestockForm
                       api={api}
                       item={item}
+                      reasons={data?.restock_reasons ?? DEFAULT_RESTOCK_REASONS}
                       onCancel={() => setRestockId(null)}
                       onStock={(qty) =>
                         replaceItem({

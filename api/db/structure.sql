@@ -2139,6 +2139,7 @@ CREATE TABLE public.reward_redemptions (
     CONSTRAINT reward_redemptions_confirmation_code_format CHECK (((confirmation_code)::text ~ '^CG-[A-Z0-9]{6}$'::text)),
     CONSTRAINT reward_redemptions_entries_range CHECK (((entries >= 1) AND (entries <= 10))),
     CONSTRAINT reward_redemptions_expired_at_present CHECK ((((status)::text <> 'expired'::text) OR (expired_at IS NOT NULL))),
+    CONSTRAINT reward_redemptions_fulfilled_id_checked CHECK ((((status)::text <> 'fulfilled'::text) OR (id_checked_at IS NOT NULL))),
     CONSTRAINT reward_redemptions_no_show_at_present CHECK ((((status)::text <> 'no_show'::text) OR (no_show_at IS NOT NULL))),
     CONSTRAINT reward_redemptions_pickup_shape CHECK ((((kind)::text <> 'pickup'::text) OR ((entries = 1) AND ((status)::text <> 'entered'::text) AND (pickup_store_id IS NOT NULL) AND (pickup_date IS NOT NULL) AND (pickup_window IS NOT NULL) AND (pickup_window_ends_at IS NOT NULL) AND (expires_at IS NOT NULL) AND (expires_at = (pickup_window_ends_at + '7 days'::interval))))),
     CONSTRAINT reward_redemptions_points_positive CHECK ((points_spent > 0)),
@@ -3609,14 +3610,6 @@ ALTER TABLE ONLY public.reward_qr_batches
 
 ALTER TABLE ONLY public.reward_qr_codes
     ADD CONSTRAINT reward_qr_codes_pkey PRIMARY KEY (id);
-
-
---
--- Name: reward_redemptions reward_redemptions_fulfilled_id_checked; Type: CHECK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE public.reward_redemptions
-    ADD CONSTRAINT reward_redemptions_fulfilled_id_checked CHECK ((((status)::text <> 'fulfilled'::text) OR (id_checked_at IS NOT NULL))) NOT VALID;
 
 
 --
@@ -6027,6 +6020,7 @@ SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261211120000'),
+('20261211110000'),
 ('20261211061000'),
 ('20261211060000'),
 ('20261211050000'),
