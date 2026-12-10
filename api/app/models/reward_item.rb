@@ -9,6 +9,7 @@ require "uri"
 #     PLATFORM_MODE=production refuses raffle entries until the item has both its official rules
 #     URL and its free-entry (SASE/AMOE) instructions. Preview and development keep demo entries.
 class RewardItem < ApplicationRecord
+  include MediaSlotAttachment
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
   KINDS = %w[merch raffle].freeze
   CATEGORIES = %w[hats shirts outdoor holiday raffle].freeze
@@ -213,10 +214,7 @@ class RewardItem < ApplicationRecord
 
   # Same photo rule as a promotion hero: never minors or tobacco, cleared for production.
   def validate_media
-    return if media_id.nil?
-    return if Promotion.eligible_hero_media.exists?(id: media_id)
-
-    errors.add(:media_id, "can't be used on a Rewards item (minors, tobacco or uncleared rights)")
+    validate_media_slot(:media_id, slot: "reward_item", attribute: :media_id)
   end
 
   def refuse_sample_in_production

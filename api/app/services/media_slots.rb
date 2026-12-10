@@ -8,9 +8,10 @@
 # MediaAsset all read this table, so a slot can't be added in one place and missed in another.
 # The rules mirror the model checks they sit beside (MediaAsset#open_page_refusal_reasons,
 # #open_corporate_refusal_reasons, #brand_page_refusal_reasons, Promotion#hero_refusal_reasons);
-# spec/services/media_slots_spec.rb keeps them in agreement.
+# spec/models/media_asset_slot_guard_spec.rb keeps them, the SQL picker scope and every model's
+# attach validation in agreement.
 class MediaSlots
-  Slot = Data.define(:key, :label, :permissions, :target, :rule)
+  Slot = Data.define(:key, :label, :phrase, :permissions, :target, :rule)
   Usage = Data.define(:slot, :label, :section, :record_type, :record_id, :brand)
   Attachment = Data.define(:model, :column, :slot, :field_label, :section, :record_label)
 
@@ -18,18 +19,18 @@ class MediaSlots
   EVENT_PERMISSIONS = %w[ambros.events current.events].freeze
 
   SLOTS = [
-    Slot.new(key: "homepage", label: "Homepage", permissions: %w[ambros.homepage], target: nil, rule: :open_page),
-    Slot.new(key: "leadership", label: "Leadership portrait", permissions: %w[ambros.leadership], target: nil, rule: :open_page),
-    Slot.new(key: "history", label: "History main photo", permissions: %w[ambros.history], target: nil, rule: :open_corporate),
-    Slot.new(key: "history_photo", label: "History small photo", permissions: %w[ambros.history], target: nil, rule: :open_page),
-    Slot.new(key: "community", label: "Community program", permissions: %w[ambros.community], target: nil, rule: :open_corporate),
-    Slot.new(key: "event", label: "Event", permissions: EVENT_PERMISSIONS, target: nil, rule: :open_corporate),
-    Slot.new(key: "event_21", label: "21+ event", permissions: EVENT_PERMISSIONS, target: nil, rule: :adult_promo),
-    Slot.new(key: "island_hero", label: "Island main photo", permissions: %w[ambros.branches], target: :branch, rule: :open_corporate),
-    Slot.new(key: "island_crest", label: "Island crest", permissions: %w[ambros.branches], target: :branch, rule: :open_page),
-    Slot.new(key: "brand", label: "Brand page", permissions: %w[ambros.brands], target: :brand, rule: :brand_page),
-    Slot.new(key: "promotion_hero", label: "Promotion", permissions: %w[current.promotions], target: nil, rule: :adult_promo),
-    Slot.new(key: "reward_item", label: "Rewards item", permissions: %w[current.rewards_catalog], target: nil, rule: :adult_promo)
+    Slot.new(key: "homepage", label: "Homepage", phrase: "the homepage", permissions: %w[ambros.homepage], target: nil, rule: :open_page),
+    Slot.new(key: "leadership", label: "Leadership portrait", phrase: "leadership portraits", permissions: %w[ambros.leadership], target: nil, rule: :open_page),
+    Slot.new(key: "history", label: "History main photo", phrase: "history main photos", permissions: %w[ambros.history], target: nil, rule: :open_corporate),
+    Slot.new(key: "history_photo", label: "History small photo", phrase: "history small photos", permissions: %w[ambros.history], target: nil, rule: :open_page),
+    Slot.new(key: "community", label: "Community program", phrase: "community programs", permissions: %w[ambros.community], target: nil, rule: :open_corporate),
+    Slot.new(key: "event", label: "Event", phrase: "events", permissions: EVENT_PERMISSIONS, target: nil, rule: :open_corporate),
+    Slot.new(key: "event_21", label: "21+ event", phrase: "21+ events", permissions: EVENT_PERMISSIONS, target: nil, rule: :adult_promo),
+    Slot.new(key: "island_hero", label: "Island main photo", phrase: "island main photos", permissions: %w[ambros.branches], target: :branch, rule: :open_corporate),
+    Slot.new(key: "island_crest", label: "Island crest", phrase: "island crests", permissions: %w[ambros.branches], target: :branch, rule: :open_page),
+    Slot.new(key: "brand", label: "Brand page", phrase: "brand pages", permissions: %w[ambros.brands], target: :brand, rule: :brand_page),
+    Slot.new(key: "promotion_hero", label: "Promotion", phrase: "promotions", permissions: %w[current.promotions], target: nil, rule: :adult_promo),
+    Slot.new(key: "reward_item", label: "Rewards item", phrase: "Rewards items", permissions: %w[current.rewards_catalog], target: nil, rule: :adult_promo)
   ].index_by(&:key).freeze
 
   # The 17 foreign keys into media_assets (structure.sql). A curated event's slot depends on its
@@ -91,8 +92,53 @@ class MediaSlots
       slot = fetch(key)
       reasons = status_reasons(asset)
       reasons.concat(rule_reasons(asset, slot.rule, brand: brand))
-      reasons << "its rights aren't cleared for the live site yet" unless asset.serveable_in_current_mode?(mode: mode)
+      # Production needs cleared rights and supplier approval, as two separate reasons: one edit
+      # must never hide behind the other in the guard's before/after comparison.
+      if mode.to_s == "production"
+        if MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES.include?(asset.license_status)
+          reasons << "its rights aren't cleared for the live site yet"
+        end
+        reasons << "it's waiting on supplier approval" if asset.needs_supplier_clearance?
+      end
       reasons.uniq
+    end
+
+    # The photos eligible for a slot, as SQL, so a picker limit never crowds them out. Same rule
+    # as refusal_reasons (the guard spec checks every combination).
+    def eligible_scope(key, brand: nil, mode: PlatformMode.current)
+      slot = fetch(key)
+      relation = MediaAsset.ready
+      relation =
+        case slot.rule
+        when :open_page
+          relation.where(usage_scope: OPEN_SCOPES, depicts_alcohol_or_tobacco: false, needs_supplier_clearance: false, shows_minors: false)
+        when :open_corporate
+          relation.where(usage_scope: OPEN_SCOPES, depicts_alcohol_or_tobacco: false, shows_minors: false)
+        when :adult_promo
+          relation.where(shows_minors: false)
+                  .where("media_assets.depicts_alcohol_or_tobacco = FALSE OR media_assets.usage_scope IN (?)", Promotion::ALCOHOL_IMAGERY_SCOPES)
+        when :brand_page
+          return MediaAsset.none if brand.nil? || brand.tobacco_listing?
+
+          open_ok = relation.where(usage_scope: OPEN_SCOPES, depicts_alcohol_or_tobacco: false)
+          open_ok = open_ok.or(relation.where(usage_scope: MediaAsset::BRAND_PAGE_ALCOHOL_SCOPES)) if brand.alcohol_brand?
+          open_ok.where(shows_minors: false)
+        end
+      if mode.to_s == "production"
+        relation = relation.where.not(license_status: MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES)
+                           .where(needs_supplier_clearance: false)
+      end
+      relation
+    end
+
+    # The usage scopes a slot can ever accept: what a picker shows staff outside the media library
+    # among the photos that don't fit (with their own uploads).
+    def relevant_scopes(key)
+      case fetch(key).rule
+      when :open_page, :open_corporate then OPEN_SCOPES
+      when :adult_promo then OPEN_SCOPES + Promotion::ALCOHOL_IMAGERY_SCOPES
+      when :brand_page then OPEN_SCOPES + MediaAsset::BRAND_PAGE_ALCOHOL_SCOPES
+      end
     end
 
     def eligible?(asset, key, brand: nil, mode: PlatformMode.current)

@@ -324,6 +324,12 @@ RSpec.describe AuditLogPresenter do
     end
   end
 
+  it "words the start of a replacement upload with the photo's name" do
+    log = record!("media_upload.created", target_type: "MediaUpload", target_id: "00000000-0000-4000-8000-000000000002",
+                                          metadata: { purpose: "replace", media_asset_id: photo.id })
+    expect(sentence_for(log)).to eq("Sam Example started uploading a new file for the photo “Harmon warehouse”")
+  end
+
   describe "unknown actions" do
     it "says someone made a change in the action's area" do
       log = record!("reward_widget.spun", target_type: "RewardWidget", target_id: 1, by: :system)

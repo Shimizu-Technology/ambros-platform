@@ -18,6 +18,7 @@ module Api
         LIBRARY_PER_PAGE = 60
         LIBRARY_MAX_PER_PAGE = 200
         PICKER_LIMIT = 300
+        PICKER_INELIGIBLE_LIMIT = 60
 
         before_action :require_media_access!, except: %i[picker]
         before_action :set_media_asset, only: %i[show update archive usages]
@@ -49,6 +50,9 @@ module Api
           render json: { usages: usages_payload(@media_asset) }
         end
 
+        # Eligible photos come first, straight from SQL, so the limit never crowds them out. The
+        # rest follow, greyed with their reasons: every ready photo for people who can see the
+        # library, otherwise only photos in scopes this slot can ever take, plus their own uploads.
         def picker
           slot_key = params[:slot].to_s
           return render_plain_error(:unprocessable_content, "unknown_slot", "That photo spot doesn't exist.") unless MediaSlots.key?(slot_key)
@@ -56,7 +60,7 @@ module Api
           slot = MediaSlots.fetch(slot_key)
           unless current_ability.can?("media.assets", :manage) ||
                  MediaSlots.manageable?(current_ability, slot_key, branch_id: params[:branch_id])
-            return render_permission_denied("You can't choose photos for #{slot.label.downcase}.")
+            return render_permission_denied("You can't choose photos for #{slot.phrase}.")
           end
 
           brand = nil
@@ -65,8 +69,16 @@ module Api
             return render_plain_error(:unprocessable_content, "brand_required", "Choose the brand first.") if brand.nil?
           end
 
-          assets = search(MediaAsset.ready.order(created_at: :desc, id: :desc)).limit(PICKER_LIMIT)
-          options = assets.map { |asset| picker_option(asset, slot_key, brand) }
+          newest = { created_at: :desc, id: :desc }
+          eligible = search(MediaSlots.eligible_scope(slot_key, brand: brand)).order(newest).limit(PICKER_LIMIT).to_a
+          others = search(MediaAsset.ready).where.not(id: eligible.map(&:id)).order(newest)
+          unless current_ability.can?("media.assets", :view)
+            others = others.where(usage_scope: MediaSlots.relevant_scopes(slot_key))
+                           .or(others.where(uploaded_by_staff_user_id: current_staff_user.id))
+          end
+          others = others.limit([ PICKER_LIMIT - eligible.size, PICKER_INELIGIBLE_LIMIT ].max).to_a
+
+          options = (eligible + others).map { |asset| picker_option(asset, slot_key, brand) }
           render json: { slot: slot_key, label: slot.label, options: options.partition { |o| o[:eligible] }.flatten }
         end
 
@@ -118,29 +130,32 @@ module Api
         # Hides a photo from every picker and public page. Refused while anything uses it, so an
         # attached photo never disappears from a live page without someone choosing a replacement.
         def archive
-          if @media_asset.status == "archived"
-            return render_plain_error(:unprocessable_content, "already_archived", "This photo is already archived.")
-          end
+          # The row lock keeps an attaching save, the guard and a replacement's swap from crossing it.
+          @media_asset.with_lock do
+            if @media_asset.status == "archived"
+              render_plain_error(:unprocessable_content, "already_archived", "This photo is already archived.")
+              next
+            end
 
-          usages = MediaSlots.usages_for(@media_asset)
-          if usages.any?
-            places = usages.map(&:label)
-            return render_plain_error(
-              :conflict, "media_in_use",
-              "This photo is still used in #{places.size == 1 ? 'one place' : "#{places.size} places"}: " \
-              "#{places.join('; ')}. Choose a different photo there first, then archive it.",
-              usages: usages_payload(@media_asset, usages)
-            )
-          end
+            usages = MediaSlots.usages_for(@media_asset)
+            if usages.any?
+              places = usages.map(&:label)
+              render_plain_error(
+                :conflict, "media_in_use",
+                "This photo is still used in #{places.size == 1 ? 'one place' : "#{places.size} places"}: " \
+                "#{places.join('; ')}. Choose a different photo there first, then archive it.",
+                usages: usages_payload(@media_asset, usages)
+              )
+              next
+            end
 
-          previous_status = @media_asset.status
-          ActiveRecord::Base.transaction do
+            previous_status = @media_asset.status
             @media_asset.update!(status: "archived", archived_at: Time.current)
             AuditLog.record!(actor: current_staff_user, action: "media_asset.archived", target_type: "MediaAsset",
                              target_id: @media_asset.id, metadata: { status_before: previous_status },
                              request_id: request.request_id)
+            render json: { media_asset: @media_asset.admin_payload }
           end
-          render json: { media_asset: @media_asset.admin_payload }
         rescue ActiveRecord::RecordInvalid => e
           render_media_validation_error(e.record)
         end

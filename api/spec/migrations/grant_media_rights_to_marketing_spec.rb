@@ -24,6 +24,13 @@ RSpec.describe GrantMediaRightsToMarketing do
     expect(rights_level).to eq("manage")
   end
 
+  it "re-runs quietly once media.rights is there, without calling the role edited" do
+    migrate(:down)
+    migrate(:up)
+    expect { described_class.new.migrate(:up) }.not_to output(/edited by an Owner/).to_stdout
+    expect(rights_level).to eq("manage")
+  end
+
   it "leaves a marketing role an Owner edited alone" do
     migrate(:down)
     marketing.staff_role_permissions.find_by!(permission_key: "current.qr_batches").destroy!

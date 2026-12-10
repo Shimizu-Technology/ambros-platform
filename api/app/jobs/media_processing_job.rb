@@ -28,6 +28,9 @@ class MediaProcessingJob < ApplicationJob
   STORAGE_DOWN = "We couldn't reach photo storage. Try uploading it again in a few minutes.".freeze
   PHOTO_CHANGED = "This photo was archived or replaced while the new file was processing, so nothing was replaced.".freeze
 
+  # Test seam: runs inside the swap's locks, before the re-check (spec/concurrency).
+  class_attribute :inside_swap_lock_hook, default: nil
+
   class SwapRefused < StandardError
     attr_reader :code
 
@@ -130,6 +133,7 @@ class MediaProcessingJob < ApplicationJob
     ActiveRecord::Base.transaction do
       upload.lock!
       asset = MediaAsset.lock.find(upload.media_asset_id)
+      inside_swap_lock_hook&.call(upload, asset)
       raise SwapRefused.new("photo_changed", PHOTO_CHANGED) unless upload.status == "processing" && asset.ready?
 
       old_keys = asset.variants.is_a?(Hash) && asset.variants.any? ? asset.variants.values : [ asset.object_key ]

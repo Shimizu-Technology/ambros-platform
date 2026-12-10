@@ -144,6 +144,77 @@ RSpec.describe MediaAsset, "attachment guard" do
     end
   end
 
+  # Every model's real attach validation (MediaSlotAttachment) and the picker's SQL scope must
+  # accept exactly what MediaSlots.eligible? accepts, for every slot and every combination of
+  # answers, so a picker never offers a photo the save then refuses (or the reverse).
+  it "matches the model attach validations and the picker SQL to MediaSlots for every slot" do
+    attach = {
+      "homepage" => [ ->(a) { SiteSetting.current.tap { |s| s.hero_then_media = a } }, :hero_then_media ],
+      "homepage (team)" => [ ->(a) { SiteSetting.current.tap { |s| s.team_media = a } }, :team_media ],
+      "homepage (mosaic)" => [ ->(a) { HeroMosaicTile.new(media_asset: a, sort_order: 0) }, :media_asset ],
+      "leadership" => [ ->(a) { LeadershipProfile.new(slug: "spec-agree", name: "Synthetic", title: "Title", photo_media: a) }, :photo_media ],
+      "history" => [ ->(a) { HistoryMilestone.new(era_slug: "spec-agree", year_label: "1950", stop_location: "X", title: "X", body: "X", media: a) }, :media ],
+      "history_photo" => [ lambda { |a|
+        HistoryMilestone.new(era_slug: "spec-agree", year_label: "1950", stop_location: "X", title: "X", body: "X", photo_media: a)
+      }, :photo_media ],
+      "community" => [ ->(a) { CommunityInitiative.new(slug: "spec-agree", title: "X", body: "X", sort_order: 1, media: a) }, :media ],
+      "event" => [ ->(a) { CuratedEvent.new(slug: "spec-agree", title: "X", starts_at: 2.days.from_now, summary: "X", media: a) }, :media ],
+      "event_21" => [ lambda { |a|
+        CuratedEvent.new(slug: "spec-agree", title: "X", starts_at: 2.days.from_now, summary: "X", age_gate_21: true, media: a)
+      }, :media ],
+      "island_hero" => [ ->(a) { Branch.new(slug: "spec-agree", name: "X", territory_code: "GU", timezone: "Pacific/Guam", hero_media: a) }, :hero_media ],
+      "island_crest" => [ ->(a) { Branch.new(slug: "spec-agree", name: "X", territory_code: "GU", timezone: "Pacific/Guam", crest_media: a) }, :crest_media ],
+      "brand (juice)" => [ ->(a) { Brand.new(brand_category: juice.brand_category, slug: "spec-agree-j", name: "X", logo_media_asset: a) }, :logo_media_asset ],
+      "brand (lager)" => [ ->(a) { Brand.new(brand_category: lager.brand_category, slug: "spec-agree-l", name: "X", hero_media_asset: a) }, :hero_media_asset ],
+      "promotion_hero" => [ ->(a) { Promotion.new(promotion_attributes(hero_media: a)) }, :hero_media_id ],
+      "reward_item" => [ lambda { |a|
+        RewardItem.new(slug: "spec-agree", title: "X", short_name: "X", kind: "merch", category: "hats", points_cost: 1, stock_qty: 1, media: a)
+      }, :media_id ]
+    }
+    photos = MediaAsset::USAGE_SCOPES.product([ true, false ], [ true, false ], [ true, false ]).filter_map do |scope, alcohol, supplier, minors|
+      next if scope == "open_corporate" && alcohol # the database refuses this combination
+
+      clean_photo("agree-#{scope}-#{alcohol}-#{supplier}-#{minors}", usage_scope: scope, depicts_alcohol_or_tobacco: alcohol,
+                                                                      needs_supplier_clearance: supplier, shows_minors: minors)
+    end
+    photos << clean_photo("agree-processing", status: "processing")
+
+    attach.each do |label, (build, attribute)|
+      slot = label.split(" ").first
+      brand = { "brand (juice)" => juice, "brand (lager)" => lager }[label]
+      eligible_sql = MediaSlots.eligible_scope(slot, brand: brand).where(id: photos.map(&:id)).pluck(:id).to_set
+      photos.each do |photo|
+        record = build.call(photo)
+        record.valid?
+        expected = MediaSlots.eligible?(photo, slot, brand: brand)
+        expect(record.errors[attribute].empty?).to eq(expected), "#{label} model vs MediaSlots for #{photo.object_key}: #{record.errors[attribute]}"
+        expect(eligible_sql.include?(photo.id)).to eq(expected), "#{label} SQL vs MediaSlots for #{photo.object_key}"
+      end
+    end
+  end
+
+  describe "production reasons for rights and supplier approval" do
+    before { allow(PlatformMode).to receive(:current).and_return("production") }
+
+    it "refuses a rights downgrade even when the photo was already waiting on a supplier" do
+      photo = clean_photo("prod-supplier-first")
+      SiteSetting.current.update_columns(team_media_id: photo.id)
+      photo.update_columns(needs_supplier_clearance: true)
+
+      expect(photo.update(license_status: "needs_rights")).to be(false)
+      expect(photo.errors[:license_status].join).to include("its rights aren't cleared for the live site yet")
+    end
+
+    it "refuses a supplier flag even when the photo's rights were already uncleared" do
+      photo = clean_photo("prod-rights-first")
+      branch.update_columns(hero_media_id: photo.id)
+      photo.update_columns(license_status: "needs_rights")
+
+      expect(photo.update(needs_supplier_clearance: true)).to be(false)
+      expect(photo.errors[:needs_supplier_clearance].join).to include("it's waiting on supplier approval")
+    end
+  end
+
   describe "what each slot still allows" do
     it "lets an open-corporate slot keep a photo waiting on supplier approval, but not an open-page one" do
       hero = clean_photo("hero-supplier")

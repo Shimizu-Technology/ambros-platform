@@ -530,7 +530,8 @@ class AuditLogPresenter
       "hidden_content" => "something besides a photo was hidden inside it", "too_many_pixels" => "it's over 50 megapixels",
       "too_large_file" => "it's over 25 MB", "unreadable" => "it couldn't be read",
       "missing_file" => "the file never arrived", "storage_unavailable" => "photo storage couldn't be reached",
-      "slot_rules" => "a page that uses the photo doesn't allow the new answers"
+      "slot_rules" => "a page that uses the photo doesn't allow the new answers",
+      "photo_changed" => "the photo was archived or replaced meanwhile"
     }.freeze
 
     def refusal_words

@@ -13,6 +13,7 @@ require "tzinfo"
 #   * only an explicitly approved hero (og_image_approved) becomes the social card. Every other
 #     promotion shares the default "21+ · Enjoy responsibly" card.
 class Promotion < ApplicationRecord
+  include MediaSlotAttachment
   include RichTextFields
 
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
@@ -221,20 +222,7 @@ class Promotion < ApplicationRecord
   end
 
   def validate_hero_media
-    return if hero_media_id.nil?
-
-    if hero_media.nil?
-      errors.add(:hero_media_id, "must reference an existing media asset")
-      return
-    end
-
-    hero_refusal_reasons(hero_media).each { |reason| errors.add(:hero_media_id, reason) }
-    return if hero_media.serveable_in_current_mode?
-
-    errors.add(
-      :hero_media_id,
-      "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
-    )
+    validate_media_slot(:hero_media_id, slot: "promotion_hero", attribute: :hero_media_id)
   end
 
   def refuse_sample_in_production

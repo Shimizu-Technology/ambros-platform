@@ -138,7 +138,7 @@ RSpec.describe "Brand page media slots (spec v8 §4.0 split)", type: :request do
       unknown = create_media("flagged-archival", usage_scope: "archival_corporate", depicts_alcohol_or_tobacco: true)
       attach_logo(lager, unknown)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body.dig("details", "logo_media_asset").join).to include("gated_alcohol")
+      expect(response.parsed_body.dig("details", "logo_media_asset").join).to include("without being marked as an alcohol brand photo")
 
       current_guam = create_media("current-guam-only", usage_scope: "current_guam")
       attach_logo(lager, current_guam)

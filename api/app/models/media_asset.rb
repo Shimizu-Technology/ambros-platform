@@ -63,7 +63,7 @@ class MediaAsset < ApplicationRecord
   scope :ready, -> { where(status: "ready") }
 
   scope :open_corporate_eligible, lambda { |mode: PlatformMode.current|
-    relation = ready.where(usage_scope: OPEN_CORPORATE_HERO_SCOPES, depicts_alcohol_or_tobacco: false)
+    relation = ready.where(usage_scope: OPEN_CORPORATE_HERO_SCOPES, depicts_alcohol_or_tobacco: false, shows_minors: false)
     if mode.to_s == "production"
       relation = relation
         .where.not(license_status: UNSERVEABLE_PRODUCTION_LICENSE_STATUSES)
@@ -413,6 +413,9 @@ class MediaAsset < ApplicationRecord
     return unless will_save_change_to_attribute?(:status) ||
                   (REBUILD_ATTRIBUTES - %w[public_url object_key]).any? { |attr| will_save_change_to_attribute?(attr) }
 
+    # Lock this photo's row before looking for attachments: an attaching save re-reads the photo
+    # FOR SHARE (MediaSlotAttachment), so the two serialize and neither misses the other.
+    self.class.lock.where(id: id).pick(:id)
     before = dup.tap { |copy| copy.assign_attributes(changed_attributes) }
     MediaSlots.usages_for(self).each do |usage|
       introduced = MediaSlots.refusal_reasons(self, usage.slot, brand: usage.brand) -

@@ -79,19 +79,55 @@ RSpec.describe "Admin media library", type: :request do
 
       expect(response).to have_http_status(:ok)
       options = response.parsed_body["options"]
-      expect(options.map { |o| o["id"] }).to eq([ harbor.id, lager_shot.id, crate.id ])
+      # Outside the library, the photos that don't fit are limited to ones this slot could ever
+      # take: no alcohol-brand or Current Guam creative.
+      expect(options.map { |o| o["id"] }).to eq([ harbor.id, crate.id ])
       expect(options.first).to include("eligible" => true, "reasons" => [], "thumb_url" => "https://media.example.test/media/2026/spec-lib-harbor-thumb.webp")
       expect(options.find { |o| o["id"] == crate.id }["reasons"]).to eq([ "It's waiting on supplier approval." ])
+    end
+
+    it "shows a library viewer every finished photo, with reasons for the ones that don't fit" do
+      get "/api/v1/admin/media_assets/picker", params: { slot: "island_crest", branch_id: guam.id }, headers: staff_headers(site_editor)
+      options = response.parsed_body["options"]
+      expect(options.map { |o| o["id"] }).to eq([ harbor.id, lager_shot.id, crate.id ])
       expect(options.find { |o| o["id"] == lager_shot.id }["reasons"])
         .to eq([ "It's marked for alcohol brand photos, not open pages.", "It shows alcohol or tobacco." ])
+    end
+
+    it "shows staff outside the library their own uploads even when they don't fit" do
+      own = photo("own-gated", alt_text: "Synthetic own upload", usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true,
+                               uploaded_by_staff_user: island_manager)
+      get "/api/v1/admin/media_assets/picker", params: { slot: "island_crest", branch_id: guam.id }, headers: staff_headers(island_manager)
+      expect(response.parsed_body["options"].map { |o| o["id"] }).to include(own.id)
+      expect(response.parsed_body["options"].map { |o| o["id"] }).not_to include(lager_shot.id)
+    end
+
+    it "lists eligible photos first even when the limit is smaller than the library" do
+      stub_const("Api::V1::Admin::MediaAssetsController::PICKER_LIMIT", 2)
+      stub_const("Api::V1::Admin::MediaAssetsController::PICKER_INELIGIBLE_LIMIT", 0)
+      3.times { |n| photo("crowd-#{n}", alt_text: "Synthetic crowd #{n}", usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true) }
+      get "/api/v1/admin/media_assets/picker", params: { slot: "island_crest", branch_id: guam.id }, headers: staff_headers(site_editor)
+      expect(response.parsed_body["options"].select { |o| o["eligible"] }.map { |o| o["id"] }).to eq([ harbor.id ])
     end
 
     it "keeps island managers to their own island and their own sections" do
       get "/api/v1/admin/media_assets/picker", params: { slot: "island_hero", branch_id: saipan.id }, headers: staff_headers(island_manager)
       expect(response).to have_http_status(:forbidden)
-      expect(response.parsed_body["message"]).to eq("You can't choose photos for island main photo.")
+      expect(response.parsed_body["message"]).to eq("You can't choose photos for island main photos.")
       get "/api/v1/admin/media_assets/picker", params: { slot: "homepage" }, headers: staff_headers(island_manager)
       expect(response).to have_http_status(:forbidden)
+    end
+
+    it "keeps read-only staff out, and serves open and 21+ event pickers to events staff" do
+      get "/api/v1/admin/media_assets/picker", params: { slot: "homepage" }, headers: staff_headers(staff_with_roles!("read-only"))
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["message"]).to eq("You can't choose photos for the homepage.")
+
+      events = staff_with_roles!(custom_role!("Spec events picker", "current.events" => "manage"))
+      get "/api/v1/admin/media_assets/picker", params: { slot: "event" }, headers: staff_headers(events)
+      expect(response.parsed_body["options"].select { |o| o["eligible"] }.map { |o| o["id"] }).to contain_exactly(harbor.id, crate.id)
+      get "/api/v1/admin/media_assets/picker", params: { slot: "event_21" }, headers: staff_headers(events)
+      expect(response.parsed_body["options"].select { |o| o["eligible"] }.map { |o| o["id"] }).to contain_exactly(harbor.id, crate.id, lager_shot.id)
     end
 
     it "keeps HR out, and follows a custom role" do
@@ -148,6 +184,17 @@ RSpec.describe "Admin media library", type: :request do
       expect(response).to have_http_status(:ok)
       patch "/api/v1/admin/media_assets/#{harbor.id}", params: { needs_supplier_clearance: false }, as: :json, headers: staff_headers(owner)
       expect(response).to have_http_status(:ok)
+    end
+
+    it "doesn't let trailing spaces slip a cleared license past the rights check" do
+      patch "/api/v1/admin/media_assets/#{crate.id}", params: { license_status: "licensed " }, as: :json, headers: staff_headers(site_editor)
+      expect(response).to have_http_status(:forbidden)
+      expect(crate.reload.license_status).to eq("needs_rights")
+
+      post "/api/v1/admin/media_assets", params: { object_key: "media/2026/spec-lib-sneaky.jpg", alt_text: "Synthetic", license_status: " ambros_official" },
+                                         as: :json, headers: staff_headers(site_editor)
+      expect(response).to have_http_status(:forbidden)
+      expect(MediaAsset.where(object_key: "media/2026/spec-lib-sneaky.jpg")).to be_empty
     end
 
     it "applies the same rule to the developer create path" do

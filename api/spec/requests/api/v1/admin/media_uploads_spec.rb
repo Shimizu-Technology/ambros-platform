@@ -336,6 +336,35 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(response).to have_http_status(:created)
     end
 
+    it "keeps read-only staff out of uploads" do
+      read_only = staff_with_roles!("read-only")
+      %w[homepage island_hero event].each do |slot|
+        presign(read_only, slot: slot, branch_id: guam.id)
+        expect(response).to have_http_status(:forbidden), slot
+      end
+    end
+
+    it "lets events staff upload for open and 21+ events" do
+      events = staff_with_roles!(custom_role!("Spec events editor", "ambros.events" => "manage"))
+      %w[event event_21].each do |slot|
+        upload_id = upload!(events, slot: slot)
+        finalize(events, upload_id)
+        expect(response).to have_http_status(:accepted), slot
+      end
+      presign(events, slot: "homepage")
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "doesn't let trailing spaces slip a cleared license past the rights check" do
+      upload_id = upload!(island_manager, slot: "island_hero", branch_id: guam.id)
+      [ "licensed ", " ambros_official", "licensed\t" ].each do |sneaky|
+        finalize(island_manager, upload_id, license_status: sneaky)
+        expect(response).to have_http_status(:forbidden), sneaky.inspect
+        expect(response.parsed_body["code"]).to eq("media_rights_required")
+      end
+      expect(MediaAsset.count).to eq(0)
+    end
+
     it "keeps marking a photo cleared for the live site to the Owner and marketing leads" do
       upload_id = upload!(island_manager, slot: "island_hero", branch_id: guam.id)
       finalize(island_manager, upload_id, license_status: "licensed")
@@ -405,7 +434,34 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(photo.object_key).to eq("media/2026/spec-replace-old-large.webp")
       expect(photo.shows_minors).to be(false)
       expect(public_storage.objects.keys).to match_array(photo.variants.values)
-      expect(AuditLog.where(action: "media_asset.replace_refused").count).to eq(1)
+      expect(AuditLog.where(action: "media_asset.replace_refused", target_id: photo.id.to_s).count).to eq(1)
+    end
+
+    it "keeps replacing the file of a photo cleared for the live site to the Owner and marketing leads" do
+      expect(photo).to be_cleared_for_live
+      presign(site_editor, purpose: "replace", media_asset_id: photo.id)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("media_rights_required")
+
+      # Cleared after the upload started: finalize checks again, under the photo's lock.
+      uncleared = ready_photo("spec-replace-later", license_status: "needs_rights")
+      upload_id = upload!(site_editor, purpose: "replace", media_asset_id: uncleared.id)
+      uncleared.update_columns(license_status: "licensed")
+      finalize(site_editor, upload_id, alt_text: uncleared.alt_text, license_status: "licensed")
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["message"]).to start_with("Only the Owner or a marketing lead can replace a photo that's cleared")
+      expect(enqueued_jobs).to be_empty
+
+      # Nor can the new answers clear it.
+      other = ready_photo("spec-replace-answers", license_status: "needs_rights")
+      upload_id = upload!(site_editor, purpose: "replace", media_asset_id: other.id)
+      finalize(site_editor, upload_id, alt_text: other.alt_text, license_status: "licensed ")
+      expect(response.parsed_body["code"]).to eq("media_rights_required")
+
+      marketing_replace = staff_with_roles!("current-guam-marketing", "ambros-site-editor")
+      upload_id = upload!(marketing_replace, purpose: "replace", media_asset_id: photo.id)
+      finalize(marketing_replace, upload_id, alt_text: photo.alt_text, license_status: photo.license_status)
+      expect(response).to have_http_status(:accepted)
     end
 
     it "is library management: island managers and section editors can't replace" do

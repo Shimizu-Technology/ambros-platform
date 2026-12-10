@@ -17,6 +17,9 @@ class GrantMediaRightsToMarketing < ActiveRecord::Migration[8.1]
     current = select_rows(<<~SQL.squish).to_h
       SELECT permission_key, level FROM public.staff_role_permissions WHERE staff_role_id = #{role_id.to_i}
     SQL
+    # Already granted (a re-run, or the role was seeded with it): nothing to do, nothing to report.
+    return if current.key?("media.rights")
+
     if current != MARKETING_SEEDED_PERMISSIONS
       say "#{MARKETING_SLUG} was edited by an Owner; media.rights not added (grant it on the Roles screen)."
       return

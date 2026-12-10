@@ -312,7 +312,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
            headers: sa_headers
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["message"]).to include("open_corporate")
+      expect(response.parsed_body["message"]).to start_with("A photo that shows alcohol or tobacco can't be marked for open Ambros pages.")
     end
 
     it "refuses attaching depicts_alcohol_or_tobacco=true media to site_settings hero slots (422)" do
@@ -370,9 +370,15 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
         needs_supplier_clearance: false
       )
 
-      # In preview/test mode, attaching placeholder or clearance-pending media succeeds
+      # Then/now are homepage slots (slice M1c): a photo waiting on supplier approval is refused
+      # even in preview, like every other homepage photo...
+      patch "/api/v1/admin/homepage", params: { hero_then_media_id: clearance_asset.id }, as: :json, headers: sa_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include("it's waiting on supplier approval")
+
+      # ...while uncleared rights are fine until production.
       patch "/api/v1/admin/homepage",
-            params: { hero_then_media_id: clearance_asset.id, hero_now_media_id: cleared_asset.id },
+            params: { hero_then_media_id: needs_rights_asset.id, hero_now_media_id: cleared_asset.id },
             as: :json,
             headers: sa_headers
       expect(response).to have_http_status(:ok)
@@ -390,13 +396,15 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       expect(public_settings.dig("hero_now_media", "url")).to eq("https://media.ambros.example.test/corporate/cleared-harmon-hq.webp")
 
       # Attempting to attach placeholder, needs_rights, or needs_supplier_clearance media in production MUST return 422
+      # (Empty the slot first: an unchanged photo isn't re-checked on save.)
+      SiteSetting.current.update_columns(hero_then_media_id: nil)
       [ placeholder_asset, needs_rights_asset, clearance_asset ].each do |blocked_asset|
         patch "/api/v1/admin/homepage",
               params: { hero_then_media_id: blocked_asset.id },
               as: :json,
               headers: sa_headers
         expect(response).to have_http_status(:unprocessable_content)
-        expect(response.parsed_body["message"]).to include("production")
+        expect(response.parsed_body["message"]).to match(/its rights aren't cleared for the live site yet|it's waiting on supplier approval/)
       end
 
       # Downgrading an attached cleared asset in production MUST return 422
@@ -479,7 +487,7 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
               as: :json,
               headers: sa_headers
         expect(response).to have_http_status(:unprocessable_content)
-        expect(response.parsed_body["message"]).to include("usage_scope")
+        expect(response.parsed_body["message"]).to match(/it's marked for (alcohol brand photos|Current Guam), not open pages/)
       end
 
       clean_hero_asset = MediaAsset.create!(

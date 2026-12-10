@@ -1,4 +1,5 @@
 class HeroMosaicTile < ApplicationRecord
+  include MediaSlotAttachment
   include TriggersNetlifyRebuild
 
   FOCAL_POINT_FORMAT = /\A(100|[1-9]?\d)% (100|[1-9]?\d)%\z/
@@ -46,20 +47,6 @@ class HeroMosaicTile < ApplicationRecord
   end
 
   def media_asset_must_be_mosaic_safe
-    if media_asset.nil?
-      errors.add(:media_asset, "must reference an existing media asset") if media_asset_id.present?
-      return
-    end
-
-    media_asset.mosaic_refusal_reasons.each do |reason|
-      errors.add(:media_asset, "#{reason} on the open homepage mosaic")
-    end
-
-    unless media_asset.serveable_in_current_mode?
-      errors.add(
-        :media_asset,
-        "cannot be added to the mosaic in production until license_status is licensed or ambros_official"
-      )
-    end
+    validate_media_slot(:media_asset_id, slot: "homepage")
   end
 end

@@ -398,7 +398,7 @@ RSpec.describe CmsSeedBundleLoader do
       it "errors and rolls back the whole load when a tile is #{label}" do
         expect do
           described_class.load!(bundle_data: mosaic_bundle(mosaic_media("unsafe", **flags)))
-        end.to raise_error(ActiveRecord::RecordInvalid, /open homepage/)
+        end.to raise_error(ActiveRecord::RecordInvalid, /can't use this photo because/)
 
         expect(HeroMosaicTile.count).to eq(0)
         expect(MediaAsset.where(object_key: "seed/mosaic/unsafe.jpg")).to be_empty
@@ -411,7 +411,7 @@ RSpec.describe CmsSeedBundleLoader do
 
         expect do
           described_class.load!(bundle_data: bundle)
-        end.to raise_error(ActiveRecord::RecordInvalid, /open homepage/)
+        end.to raise_error(ActiveRecord::RecordInvalid, /can't use this photo because/)
       end
     end
   end
@@ -471,7 +471,7 @@ RSpec.describe CmsSeedBundleLoader do
           "media_assets" => [ unsafe ],
           "site_settings" => { "team_media_object_key" => unsafe["object_key"] }
         })
-      end.to raise_error(ActiveRecord::RecordInvalid, /cannot show minors/)
+      end.to raise_error(ActiveRecord::RecordInvalid, /can't use this photo because/)
       expect(SiteSetting.current.team_media.object_key).to eq(safe["object_key"])
     end
   end
@@ -499,7 +499,7 @@ RSpec.describe CmsSeedBundleLoader do
             }
           ]
         })
-      end.to raise_error(ActiveRecord::RecordInvalid, /company crest/)
+      end.to raise_error(ActiveRecord::RecordInvalid, /can't use this photo because/)
     end
   end
 
@@ -562,7 +562,7 @@ RSpec.describe CmsSeedBundleLoader do
                 "photo_media_object_key" => "seed/p114/unsafe.jpg" }
             ]
           })
-        end.to raise_error(ActiveRecord::RecordInvalid, /leadership profile/)
+        end.to raise_error(ActiveRecord::RecordInvalid, /can't use this photo because/)
         expect(LeadershipProfile.exists?(slug: "leader-unsafe")).to be(false)
 
         expect do
@@ -572,7 +572,7 @@ RSpec.describe CmsSeedBundleLoader do
               { "era_slug" => HistoryMilestone.first.era_slug, "photo_media_object_key" => "seed/p114/unsafe.jpg" }
             ]
           })
-        end.to raise_error(ActiveRecord::RecordInvalid, /milestone photo/)
+        end.to raise_error(ActiveRecord::RecordInvalid, /can't use this photo because/)
       end
     end
 
