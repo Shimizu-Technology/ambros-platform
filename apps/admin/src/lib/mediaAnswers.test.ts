@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sendToStorage } from "./api";
+import { STORAGE_UPLOAD_TIMEOUT_MS, UPLOAD_ABORTED_CODE, sendToStorage } from "./api";
 import {
   EMPTY_ANSWERS,
   TOBACCO_REFUSAL,
@@ -158,21 +158,38 @@ describe("photo answers", () => {
 describe("sendToStorage (the presigned POST)", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  function fakeXhr(status: number) {
-    const sent: { method?: string; url?: string; body?: FormData } = {};
+  /** A stand-in XMLHttpRequest. `hold` keeps the request open until aborted or timed out. */
+  function fakeXhr(status: number, { hold = false }: { hold?: boolean } = {}) {
+    const sent: {
+      method?: string;
+      url?: string;
+      body?: FormData;
+      timeout?: number;
+      aborted: boolean;
+      xhr?: { ontimeout: (() => void) | null };
+    } = { aborted: false };
     class FakeXhr {
       status = 0;
+      timeout = 0;
       upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
       onload: (() => void) | null = null;
       onerror: (() => void) | null = null;
       onabort: (() => void) | null = null;
+      ontimeout: (() => void) | null = null;
       open(method: string, url: string) {
         sent.method = method;
         sent.url = url;
       }
+      abort() {
+        sent.aborted = true;
+        this.onabort?.();
+      }
       send(body: FormData) {
         sent.body = body;
+        sent.timeout = this.timeout;
+        sent.xhr = this;
         this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 } as ProgressEvent);
+        if (hold) return;
         this.status = status;
         this.onload?.();
       }
@@ -206,6 +223,53 @@ describe("sendToStorage (the presigned POST)", () => {
       ),
     ).rejects.toMatchObject({
       message: "The photo didn't finish uploading. Check your connection and try again.",
+    });
+  });
+
+  it("stops the request when the signal fires, and has a time limit", async () => {
+    const sent = fakeXhr(204, { hold: true });
+    const controller = new AbortController();
+    const upload = sendToStorage(
+      { url: "https://storage.example.test/", fields: {} },
+      new File(["a"], "a.jpg"),
+      () => {},
+      controller.signal,
+    );
+    expect(sent.timeout).toBe(STORAGE_UPLOAD_TIMEOUT_MS);
+    controller.abort();
+    await expect(upload).rejects.toMatchObject({ code: UPLOAD_ABORTED_CODE });
+    expect(sent.aborted).toBe(true);
+  });
+
+  it("never starts when the signal already fired", async () => {
+    const sent = fakeXhr(204);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      sendToStorage(
+        { url: "https://storage.example.test/", fields: {} },
+        new File(["a"], "a.jpg"),
+        () => {},
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ code: UPLOAD_ABORTED_CODE });
+    expect(sent.method).toBeUndefined();
+  });
+
+  it("says plainly when the upload times out", async () => {
+    const sent = fakeXhr(204, { hold: true });
+    const upload = sendToStorage(
+      { url: "https://storage.example.test/", fields: {} },
+      new File(["a"], "a.jpg"),
+      () => {},
+      undefined,
+      50,
+    );
+    expect(sent.timeout).toBe(50);
+    sent.xhr!.ontimeout?.();
+    await expect(upload).rejects.toMatchObject({
+      code: "storage_upload_timeout",
+      message: "The upload took too long. Check your connection, then try again.",
     });
   });
 });

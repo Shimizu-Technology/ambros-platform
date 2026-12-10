@@ -219,3 +219,8 @@ export function parseFocalPoint(value: string | null | undefined): [number, numb
   if (!match) return [50, 50];
   return [Number(match[1]), Number(match[2])];
 }
+
+/** The wait before the next upload status check: a little longer each time, up to `maxMs`. */
+export function nextPollDelay(delay: number, maxMs: number): number {
+  return Math.min(Math.round(delay * 1.5), maxMs);
+}

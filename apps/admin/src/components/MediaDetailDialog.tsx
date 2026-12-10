@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { Archive, Check, ImageOff, RefreshCw, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import {
@@ -18,7 +25,15 @@ import type {
   MediaLibraryAccess,
   MediaPhotoDetail,
 } from "../types/admin";
-import { ApiErrorMessage, Badge, Button, ConfirmDialog, Dialog, InlineStatus } from "../ui";
+import {
+  ApiErrorMessage,
+  Badge,
+  Button,
+  ConfirmDialog,
+  Dialog,
+  InlineStatus,
+  forgetScrollPosition,
+} from "../ui";
 import { MediaAnswersFields, MediaAnswersSummary } from "./MediaAnswersFields";
 
 export const REPLACE_RIGHTS_REASON =
@@ -67,17 +82,22 @@ export function MediaDetailDialog({
   const [archiving, setArchiving] = useState(false);
   const [archiveError, setArchiveError] = useState<unknown>(null);
 
+  // Each load gets a ticket; a slow answer for an earlier photo (or an earlier load) is dropped.
+  const ticketRef = useRef(0);
   const load = useCallback(async () => {
+    const ticket = ++ticketRef.current;
     if (photoId === null) return;
     setLoadError(null);
     try {
       const next = await api.getLibraryPhoto(photoId);
+      if (ticket !== ticketRef.current) return;
       setDetail(next);
       setAnswers(answersFromPhoto(next.media_asset));
       setFocal(next.media_asset.focal_point);
       setErrors({});
       setSaveError(null);
     } catch (error) {
+      if (ticket !== ticketRef.current) return;
       setLoadError(error);
     }
   }, [api, photoId]);
@@ -103,6 +123,8 @@ export function MediaDetailDialog({
     setSaveError(null);
     if (Object.keys(nextErrors).length > 0) return;
     const changes = changedAttributes(photo, answers, access.clear_rights);
+    // A focus point moved but not saved on its own goes with the answers, never lost by them.
+    if (focalChanged && focal) changes.focal_point = focal;
     if (Object.keys(changes).length === 0) {
       onChanged("Nothing changed.");
       return;
@@ -124,8 +146,14 @@ export function MediaDetailDialog({
     setFocalSaving(true);
     setFocalError(null);
     try {
-      await api.updateLibraryPhoto(photo.id, { focal_point: focal });
-      await load();
+      // Only the photo and its focus point change: answers being edited stay as they are.
+      const saved = await api.updateLibraryPhoto(photo.id, { focal_point: focal });
+      setDetail((current) =>
+        current && current.media_asset.id === saved.media_asset.id
+          ? { ...current, media_asset: saved.media_asset }
+          : current,
+      );
+      setFocal(saved.media_asset.focal_point);
       onChanged("Focus point saved.");
     } catch (error) {
       setFocalError(error);
@@ -366,6 +394,8 @@ export function MediaDetailDialog({
                             href={`?section=${section}`}
                             onClick={(event) => {
                               event.preventDefault();
+                              // A new screen starts at its top: closing must not scroll back.
+                              forgetScrollPosition();
                               onClose();
                               onNavigate(section);
                             }}

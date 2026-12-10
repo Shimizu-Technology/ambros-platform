@@ -166,10 +166,20 @@ export function MediaLibraryView({
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
   const filtered =
     q !== "" || status !== "current" || place !== "" || showsAlcohol || waitingOnSupplier || mine;
-  const onFinished = useCallback(() => {
-    void load();
-    setDetailReload((n) => n + 1);
-  }, [load]);
+  // The photo open in the detail panel, read by the upload callback without re-creating it.
+  const openIdRef = useRef(openId);
+  useEffect(() => {
+    openIdRef.current = openId;
+  }, [openId]);
+  // An upload finished (possibly in the background): refresh the list, and reload the detail
+  // panel only when it shows that same photo, so edits to another photo are never wiped.
+  const onFinished = useCallback(
+    (finished: LibraryPhoto | null) => {
+      void load();
+      if (finished && finished.id === openIdRef.current) setDetailReload((n) => n + 1);
+    },
+    [load],
+  );
 
   return (
     <div className="space-y-6" data-testid="media-library-view">

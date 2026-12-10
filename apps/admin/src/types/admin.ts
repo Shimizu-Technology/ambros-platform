@@ -611,6 +611,8 @@ export interface MediaUploadState {
   status: MediaUploadStatus;
   refusal_reason: string | null;
   media_asset_id: number | null;
+  /** When the presigned upload stops being accepted (then a new one starts). */
+  expires_at?: string;
 }
 
 export interface MediaUploadStartInput {

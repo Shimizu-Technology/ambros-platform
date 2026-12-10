@@ -122,44 +122,81 @@ export interface AdminDownloadedDocumentBlob {
 
 export type TokenProvider = () => Promise<string | null>;
 
+/** The code a storage upload fails with when the person stopped it (not a real error). */
+export const UPLOAD_ABORTED_CODE = "upload_aborted";
+/** Long enough for a 25 MB photo on slow store Wi-Fi; a stalled upload still ends. */
+export const STORAGE_UPLOAD_TIMEOUT_MS = 10 * 60_000;
+
 /**
  * The browser's half of a photo upload: a multipart POST of the presigned fields, then the file,
  * straight to storage (never through the API). XMLHttpRequest, because fetch can't report upload
- * progress. Any failure is one plain sentence.
+ * progress. `signal` stops it (Cancel, closing the dialog, leaving the screen). Any failure is one
+ * plain sentence.
  */
 export function sendToStorage(
   target: MediaStorageTarget,
   file: File,
   onProgress: (fraction: number) => void,
+  signal?: AbortSignal,
+  timeoutMs: number = STORAGE_UPLOAD_TIMEOUT_MS,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    const failure = (code: string, message: string) =>
+      new AdminApiError({ status: 0, error: "upload_failed", code, message });
+    const aborted = () =>
+      failure(UPLOAD_ABORTED_CODE, "The upload was stopped. Nothing was saved.");
+    if (signal?.aborted) {
+      reject(aborted());
+      return;
+    }
     const form = new FormData();
     Object.entries(target.fields).forEach(([key, value]) => form.append(key, value));
     form.append("file", file);
     const xhr = new XMLHttpRequest();
-    const fail = () =>
-      reject(
-        new AdminApiError({
-          status: 0,
-          error: "upload_failed",
-          code: "storage_upload_failed",
-          message: "The photo didn't finish uploading. Check your connection and try again.",
-        }),
-      );
+    const stop = () => xhr.abort();
+    const finish = () => signal?.removeEventListener("abort", stop);
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
     };
     xhr.onload = () => {
+      finish();
       if (xhr.status >= 200 && xhr.status < 300) {
         onProgress(1);
         resolve();
       } else {
-        fail();
+        reject(
+          failure(
+            "storage_upload_failed",
+            "The photo didn't finish uploading. Check your connection and try again.",
+          ),
+        );
       }
     };
-    xhr.onerror = fail;
-    xhr.onabort = fail;
+    xhr.onerror = () => {
+      finish();
+      reject(
+        failure(
+          "storage_upload_failed",
+          "The photo didn't finish uploading. Check your connection and try again.",
+        ),
+      );
+    };
+    xhr.onabort = () => {
+      finish();
+      reject(aborted());
+    };
+    xhr.ontimeout = () => {
+      finish();
+      reject(
+        failure(
+          "storage_upload_timeout",
+          "The upload took too long. Check your connection, then try again.",
+        ),
+      );
+    };
+    signal?.addEventListener("abort", stop, { once: true });
     xhr.open("POST", target.url);
+    xhr.timeout = timeoutMs;
     xhr.send(form);
   });
 }
@@ -280,6 +317,7 @@ export interface AdminApiClient {
     target: MediaStorageTarget,
     file: File,
     onProgress: (fraction: number) => void,
+    signal?: AbortSignal,
   ) => Promise<void>;
   finalizeMediaUpload: (
     uploadId: string,
@@ -815,7 +853,8 @@ export function createAdminApiClient(
           media_asset_id: input.mediaAssetId,
         }),
       }),
-    sendFileToStorage: (target, file, onProgress) => sendToStorage(target, file, onProgress),
+    sendFileToStorage: (target, file, onProgress, signal) =>
+      sendToStorage(target, file, onProgress, signal),
     finalizeMediaUpload: (uploadId, answers) =>
       request<MediaUploadPollResponse>(
         `/api/v1/admin/media_uploads/${encodeURIComponent(uploadId)}/finalize`,

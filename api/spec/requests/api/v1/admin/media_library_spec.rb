@@ -141,6 +141,38 @@ RSpec.describe "Admin media library", type: :request do
       expect(response).to have_http_status(:forbidden)
     end
 
+    it "keeps an island manager to their own uploads through every filter, search and page" do
+      own_clear = photo("island-clear", alt_text: "Synthetic island dock", uploaded_by_staff_user: island_manager)
+      own_pending = photo("island-pending", alt_text: "Synthetic island supplier box", needs_supplier_clearance: true,
+                                            uploaded_by_staff_user: island_manager)
+      others = [ harbor, crate, lager_shot ].map(&:id)
+      headers = staff_headers(island_manager)
+
+      get "/api/v1/admin/media_assets", params: { not_cleared: true, page: 1 }, headers: headers
+      expect(ids).to eq([ own_pending.id ]) # crate is not cleared too, but someone else's
+      get "/api/v1/admin/media_assets", params: { place: "homepage", page: 1 }, headers: headers
+      expect(ids).to eq([ own_clear.id ]) # harbor fits the homepage, but isn't theirs
+      get "/api/v1/admin/media_assets", params: { q: "synthetic", page: 1 }, headers: headers
+      expect(ids).to eq([ own_pending.id, own_clear.id ])
+      get "/api/v1/admin/media_assets", params: { q: "harbor", page: 1 }, headers: headers
+      expect(ids).to eq([])
+      get "/api/v1/admin/media_assets", params: { mine: false, status: "all", per_page: 1, page: 2 }, headers: headers
+      expect(ids).to eq([ own_clear.id ])
+      expect(response.parsed_body["meta"]).to include("total" => 2)
+      expect(ids & others).to be_empty
+
+      get "/api/v1/admin/media_assets", params: { eligible_for: "open_page" }, headers: headers
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["message"]).to eq("You don't have access to the media library.")
+
+      guam.update!(hero_media: own_clear)
+      get "/api/v1/admin/media_assets/#{own_clear.id}/usages", headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["usages"].map { |u| u["label"] }).to eq([ "Island: Synthetic Guam (main photo)" ])
+      get "/api/v1/admin/media_assets/#{crate.id}/usages", headers: headers
+      expect(response).to have_http_status(:not_found)
+    end
+
     it "opens the Photos screen for library staff and slot uploaders only" do
       get "/api/v1/admin/me", headers: staff_headers(island_manager)
       expect(response.parsed_body["permitted_sections"]).to include("media")
