@@ -145,9 +145,15 @@ export function MediaDetailDialog({
     if (!photo || !focal) return;
     setFocalSaving(true);
     setFocalError(null);
+    // Another photo (or a fresh load) since the save began: its answer must not land there.
+    const ticket = ticketRef.current;
     try {
       // Only the photo and its focus point change: answers being edited stay as they are.
       const saved = await api.updateLibraryPhoto(photo.id, { focal_point: focal });
+      if (ticket !== ticketRef.current) {
+        onChanged("Focus point saved.");
+        return;
+      }
       setDetail((current) =>
         current && current.media_asset.id === saved.media_asset.id
           ? { ...current, media_asset: saved.media_asset }
@@ -156,7 +162,7 @@ export function MediaDetailDialog({
       setFocal(saved.media_asset.focal_point);
       onChanged("Focus point saved.");
     } catch (error) {
-      setFocalError(error);
+      if (ticket === ticketRef.current) setFocalError(error);
     } finally {
       setFocalSaving(false);
     }

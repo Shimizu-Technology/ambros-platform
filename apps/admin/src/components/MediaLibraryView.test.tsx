@@ -9,6 +9,8 @@ import type {
   AdminMeResponse,
   LibraryPhoto,
   MediaLibraryAccess,
+  MediaUploadPollResponse,
+  MediaUploadStartResponse,
   MediaPhotoDetail,
 } from "../types/admin";
 import { MediaLibraryView } from "./MediaLibraryView";
@@ -318,15 +320,18 @@ describe("MediaLibraryView", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
 
     expect(await within(dialog).findByText("Getting your photo ready…")).toBeTruthy();
-    expect(api.startMediaUpload).toHaveBeenCalledWith({
-      purpose: "create",
-      filename: "dock.jpg",
-      contentType: "image/jpeg",
-      byteSize: 9,
-      slot: undefined,
-      branchId: undefined,
-      mediaAssetId: undefined,
-    });
+    expect(api.startMediaUpload).toHaveBeenCalledWith(
+      {
+        purpose: "create",
+        filename: "dock.jpg",
+        contentType: "image/jpeg",
+        byteSize: 9,
+        slot: undefined,
+        branchId: undefined,
+        mediaAssetId: undefined,
+      },
+      expect.any(AbortSignal),
+    );
     expect(api.sendFileToStorage).toHaveBeenCalledWith(
       { url: "https://storage.example.test/", fields: { key: "incoming/up-1" } },
       expect.any(File),
@@ -475,6 +480,7 @@ describe("MediaLibraryView", () => {
     await waitFor(() =>
       expect(api.startMediaUpload).toHaveBeenCalledWith(
         expect.objectContaining({ slot: "island_hero", branchId: 2 }),
+        expect.any(AbortSignal),
       ),
     );
   });
@@ -624,6 +630,7 @@ describe("MediaLibraryView", () => {
     expect(await within(dialog).findByText(/It now shows everywhere the old one did/)).toBeTruthy();
     expect(api.startMediaUpload).toHaveBeenCalledWith(
       expect.objectContaining({ purpose: "replace", mediaAssetId: 1 }),
+      expect.any(AbortSignal),
     );
     // Answers nobody changed aren't sent again.
     expect(api.finalizeMediaUpload).toHaveBeenCalledWith("up-1", {});
@@ -920,6 +927,7 @@ describe("MediaLibraryView upload flow (review fixes)", () => {
     expect(api.startMediaUpload).toHaveBeenCalledTimes(2);
     expect(api.startMediaUpload).toHaveBeenLastCalledWith(
       expect.objectContaining({ slot: "island_hero", branchId: 2 }),
+      expect.any(AbortSignal),
     );
   });
 
@@ -1123,5 +1131,134 @@ describe("MediaDetailDialog (review fixes)", () => {
     // The lock helpers still work for the next dialog.
     lockScroll();
     unlockScroll();
+  });
+});
+
+describe("MediaUploadDialog session state (re-review fixes)", () => {
+  /** A promise the test settles by hand. */
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  const STARTED: MediaUploadStartResponse = {
+    media_upload: {
+      id: "up-1",
+      purpose: "create",
+      status: "pending",
+      refusal_reason: null,
+      media_asset_id: null,
+    },
+    upload: { url: "https://storage.example.test/", fields: {} },
+  };
+
+  it("returns to the form when Cancel is pressed while the upload is still being set up", async () => {
+    const start = deferred<MediaUploadStartResponse>();
+    const api = makeApi(OWNER_ACCESS, [], { startMediaUpload: vi.fn(() => start.promise) });
+    const dialog = await startUpload(api);
+    await waitFor(() => expect(api.startMediaUpload).toHaveBeenCalled());
+    expect(api.startMediaUpload.mock.calls[0]![1]).toBeInstanceOf(AbortSignal);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(api.startMediaUpload.mock.calls[0]![1].aborted).toBe(true);
+    // The API answers anyway (a request that ignored the signal).
+    start.resolve(STARTED);
+    expect(
+      await within(dialog).findByText("The upload was stopped. Nothing was saved."),
+    ).toBeTruthy();
+    const upload = within(dialog).getByRole("button", {
+      name: "Upload photo",
+    }) as HTMLButtonElement;
+    expect(upload.disabled).toBe(false);
+    expect(api.sendFileToStorage).not.toHaveBeenCalled();
+  });
+
+  it("returns to the form when Cancel lands just as the file finishes sending", async () => {
+    const send = deferred<void>();
+    const api = makeApi(OWNER_ACCESS, [], { sendFileToStorage: vi.fn(() => send.promise) });
+    const dialog = await startUpload(api);
+    await waitFor(() => expect(api.sendFileToStorage).toHaveBeenCalled());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    send.resolve(); // storage finished before it heard the abort
+    expect(
+      await within(dialog).findByText("The upload was stopped. Nothing was saved."),
+    ).toBeTruthy();
+    expect(
+      (within(dialog).getByRole("button", { name: "Upload photo" }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
+  });
+
+  it("stays open while the answers are with the server, even on Escape", async () => {
+    const finalize = deferred<MediaUploadPollResponse>();
+    const api = makeApi(OWNER_ACCESS, [], { finalizeMediaUpload: vi.fn(() => finalize.promise) });
+    api.getMediaUpload.mockResolvedValue(READY);
+    const dialog = await startUpload(api);
+    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalled());
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByTestId("media-upload-dialog")).toBe(dialog);
+    finalize.resolve(PROCESSING as MediaUploadPollResponse);
+    expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
+  });
+
+  it("keeps a request from an earlier opening out of the next one", async () => {
+    const start = deferred<MediaUploadStartResponse>();
+    const api = makeApi(OWNER_ACCESS, [], { startMediaUpload: vi.fn(() => start.promise) });
+    await startUpload(api);
+    await waitFor(() => expect(api.startMediaUpload).toHaveBeenCalled());
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("media-upload-dialog")).toBeNull());
+    const reopened = await openUpload();
+    start.reject(new TypeError("Failed to fetch"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(within(reopened).queryByText("The upload was stopped. Nothing was saved.")).toBeNull();
+    expect(within(reopened).queryByRole("alert")).toBeNull();
+    expect(
+      (within(reopened).getByRole("button", { name: "Upload photo" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
+
+  it("never puts a slow focus point save on the photo opened since", async () => {
+    const save = deferred<{ media_asset: LibraryPhoto }>();
+    const photos = [photo(2), photo(1)];
+    const api = makeApi(OWNER_ACCESS, photos, { updateLibraryPhoto: vi.fn(() => save.promise) });
+    renderView(api);
+    const tiles = await screen.findAllByTestId("photo-tile");
+    fireEvent.click(tiles[1]!); // photo 1
+    let panel = await screen.findByTestId("media-detail-dialog");
+    const area = await within(panel).findByRole("slider", { name: "Focus point" });
+    area.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 200,
+        height: 100,
+        right: 200,
+        bottom: 100,
+        x: 0,
+        y: 0,
+        toJSON() {},
+      }) as DOMRect;
+    fireEvent.click(area, { clientX: 50, clientY: 25 });
+    fireEvent.click(within(panel).getByRole("button", { name: "Save focus point" }));
+    fireEvent.click(within(panel).getAllByRole("button", { name: "Close" }).at(-1)!);
+    fireEvent.click(tiles[0]!); // photo 2
+    panel = await screen.findByTestId("media-detail-dialog");
+    const second = await within(panel).findByRole("slider", { name: "Focus point" });
+    expect(second.getAttribute("aria-valuetext")).toBe("50% across, 50% down");
+    save.resolve({ media_asset: photo(1, { focal_point: "25% 25%" }) });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(
+      within(panel).getByRole("slider", { name: "Focus point" }).getAttribute("aria-valuetext"),
+    ).toBe("50% across, 50% down");
+    expect(
+      (within(panel).getByRole("button", { name: "Save focus point" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
   });
 });

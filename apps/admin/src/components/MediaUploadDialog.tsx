@@ -118,8 +118,12 @@ export function MediaUploadDialog({
   // A fresh form every time the dialog opens (and only then: the list refreshing behind it, with
   // a new access object, must not reset a finished upload). Closing stops an upload in flight.
   const wasOpen = useRef(false);
+  // Bumped each time the dialog opens or closes: a request from an earlier session never touches
+  // the state of a later one (the dialog stays mounted while closed).
+  const sessionRef = useRef(0);
   useEffect(() => {
     const opening = open && !wasOpen.current;
+    if (open !== wasOpen.current) sessionRef.current += 1;
     wasOpen.current = open;
     if (!open) abortRef.current?.abort();
     if (!opening) return;
@@ -254,26 +258,39 @@ export function MediaUploadDialog({
 
     const controller = new AbortController();
     abortRef.current = controller;
+    const session = sessionRef.current;
+    // This dialog session is still on screen (not closed, reopened or unmounted since).
+    const live = () => mountedRef.current && sessionRef.current === session;
     // False once the person cancelled, closed the dialog or left the screen.
-    const stillWanted = () => mountedRef.current && !controller.signal.aborted;
+    const stillWanted = () => live() && !controller.signal.aborted;
+    // The one way back to the form after a stop, whatever step it happened at.
+    const stopped = () => {
+      if (!live()) return;
+      setStored(null);
+      setPhase("form");
+      setNotice(UPLOAD_STOPPED_MESSAGE);
+    };
     let current = usableStored();
     try {
       if (!current) {
         setStored(null);
         setPhase("sending");
         setProgress(0);
-        const started = await api.startMediaUpload({
-          purpose: replacing ? "replace" : "create",
-          filename: file.name,
-          contentType,
-          byteSize: file.size,
-          slot: needsSlot ? slot!.key : undefined,
-          branchId: needsSlot && slot?.branches ? (branchId ?? undefined) : undefined,
-          mediaAssetId: replacing?.id,
-        });
-        if (!stillWanted()) return;
+        const started = await api.startMediaUpload(
+          {
+            purpose: replacing ? "replace" : "create",
+            filename: file.name,
+            contentType,
+            byteSize: file.size,
+            slot: needsSlot ? slot!.key : undefined,
+            branchId: needsSlot && slot?.branches ? (branchId ?? undefined) : undefined,
+            mediaAssetId: replacing?.id,
+          },
+          controller.signal,
+        );
+        if (!stillWanted()) return stopped();
         await api.sendFileToStorage(started.upload, file, setProgress, controller.signal);
-        if (!stillWanted()) return;
+        if (!stillWanted()) return stopped();
         const expires = Date.parse(started.media_upload.expires_at ?? "");
         current = {
           id: started.media_upload.id,
@@ -286,21 +303,19 @@ export function MediaUploadDialog({
         ? changedAttributes(replacing, answers, access.clear_rights)
         : attributesFromAnswers(answers, access.clear_rights);
       await api.finalizeMediaUpload(current.id, attributes);
-      if (!stillWanted()) {
+      if (!live()) {
         // The server took it before the person left: the list shows it once it's ready.
         onFinishedRef.current(null);
         return;
       }
       setPhase("processing");
     } catch (error) {
-      if (!mountedRef.current) return;
+      if (!live()) return;
       if (
         controller.signal.aborted ||
         (error instanceof AdminApiError && error.code === UPLOAD_ABORTED_CODE)
       ) {
-        setStored(null);
-        setPhase("form");
-        setNotice(UPLOAD_STOPPED_MESSAGE);
+        stopped();
         return;
       }
       // The file is already stored when only the answers were refused: fixing them and pressing
@@ -376,6 +391,8 @@ export function MediaUploadDialog({
     <Dialog
       open={open}
       onClose={() => {
+        // The answers are with the server: wait for it (a second or two), like Cancel does.
+        if (phase === "finishing") return;
         // Escape, the X or the backdrop: stop anything in flight, then close.
         abortRef.current?.abort();
         onClose();

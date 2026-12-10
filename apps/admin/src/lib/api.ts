@@ -311,7 +311,11 @@ export interface AdminApiClient {
     answers: MediaAnswersInput,
   ) => Promise<{ media_asset: LibraryPhoto }>;
   archiveLibraryPhoto: (id: number) => Promise<{ media_asset: LibraryPhoto }>;
-  startMediaUpload: (input: MediaUploadStartInput) => Promise<MediaUploadStartResponse>;
+  /** `signal` stops the request when the person cancels or closes the upload. */
+  startMediaUpload: (
+    input: MediaUploadStartInput,
+    signal?: AbortSignal,
+  ) => Promise<MediaUploadStartResponse>;
   /** Sends the file straight to storage with the presigned POST; reports progress from 0 to 1. */
   sendFileToStorage: (
     target: MediaStorageTarget,
@@ -840,9 +844,10 @@ export function createAdminApiClient(
       request<{ media_asset: LibraryPhoto }>(`/api/v1/admin/media_assets/${id}/archive`, {
         method: "POST",
       }),
-    startMediaUpload: (input) =>
+    startMediaUpload: (input, signal) =>
       request<MediaUploadStartResponse>("/api/v1/admin/media_uploads", {
         method: "POST",
+        signal,
         body: JSON.stringify({
           purpose: input.purpose,
           filename: input.filename,
