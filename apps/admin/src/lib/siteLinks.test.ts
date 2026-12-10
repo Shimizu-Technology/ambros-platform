@@ -166,5 +166,16 @@ describe("older Rewards photos saved as a path", () => {
       "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com/poc-v1/current-guam/merch/hat.webp",
     );
     expect(currentMediaUrl("merch/hat.webp", "production", {})).toBeNull();
+    for (const base of [
+      "http://media.example.test",
+      "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com",
+    ]) {
+      expect(
+        currentMediaUrl("merch/hat.webp", "production", { VITE_CURRENT_MEDIA_BASE_URL: base }),
+      ).toBeNull();
+      expect(
+        currentMediaUrl("merch/hat.webp", "preview", { VITE_CURRENT_MEDIA_BASE_URL: base }),
+      ).toContain("/poc-v1/current-guam/merch/hat.webp");
+    }
   });
 });
