@@ -29,3 +29,10 @@
 
 en:
   hello: "Hello world"
+  # Plain names for the formatted-text fields, used in validation messages staff read.
+  activerecord:
+    attributes:
+      site_setting:
+        terms_markdown: "Terms of use"
+        privacy_markdown: "Privacy policy"
+        applicant_privacy_notice: "Applicant privacy notice"
