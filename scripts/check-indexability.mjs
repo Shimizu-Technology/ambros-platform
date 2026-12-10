@@ -36,6 +36,15 @@ for (const app of APPS) {
   const appDir = path.join(repoRoot, app.name);
   const distDir = path.join(appDir, "dist");
 
+  // 0. The admin Playwright harness (apps/admin/e2e-harness.html, a synthetic in-memory API) is
+  // dev-server only and must never ship in a build.
+  if (app.name === "apps/admin") {
+    check(
+      !fs.existsSync(path.join(distDir, "e2e-harness.html")),
+      `${app.name}: dist/e2e-harness.html must not be built (dev-server test harness only)`,
+    );
+  }
+
   // 1. Verify preview build artifacts enforce four-layer noindex protection
   const indexHtmlPath = path.join(distDir, "index.html");
   check(

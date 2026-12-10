@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Ambros Staff Admin — UI test harness</title>
+  </head>
+  <body>
+    <!-- Dev-server only (Playwright): the real admin shell on a synthetic in-memory API.
+         Not part of `vite build`, which only bundles index.html. -->
+    <div id="root"></div>
+    <script type="module" src="/src/e2e-harness/main.tsx"></script>
+  </body>
+</html>

@@ -6,8 +6,9 @@ const localBaseUrl = `http://127.0.0.1:${localPort}`;
 
 export default defineConfig({
   testDir: "./e2e",
-  // Current Guam specs run under playwright.current.config.ts against the apps/current build.
-  testIgnore: /current-.*\.spec\.ts$/,
+  // Current Guam specs run under playwright.current.config.ts against the apps/current build, and
+  // admin specs under playwright.admin.config.ts against the admin harness.
+  testIgnore: /(current|admin)-.*\.spec\.ts$/,
   fullyParallel: false,
   workers: 1,
   retries: 0,

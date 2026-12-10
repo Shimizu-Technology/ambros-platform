@@ -408,6 +408,53 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
 
       expect(response).to have_http_status(:bad_gateway)
       expect(response.parsed_body["code"]).to eq("clerk_invitation_failed")
+      # Staff read a plain sentence; the Clerk detail stays in the log.
+      expect(response.parsed_body["message"]).to eq("We couldn't send the invite just now. Wait a minute and try again.")
+      expect(response.parsed_body["message"]).not_to match(/Clerk|HTTP|\d{3}/)
+    end
+
+    it "answers a mistyped email that Clerk rejects (422 is invalid) with a plain 422 and leaves nothing behind" do
+      allow(ENV).to receive(:[]).with("CLERK_SECRET_KEY").and_return("synthetic-clerk-secret-placeholder")
+
+      invalid_response = instance_double(
+        Net::HTTPUnprocessableEntity,
+        code: "422",
+        body: JSON.generate(
+          {
+            errors: [
+              {
+                message: "is invalid",
+                long_message: "email_address must be a valid email address.",
+                code: "form_param_format_invalid",
+                meta: { param_name: "email_address" }
+              }
+            ]
+          }
+        )
+      )
+      allow(invalid_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(false)
+      http_double = instance_double(Net::HTTP)
+      allow(http_double).to receive(:use_ssl=)
+      allow(http_double).to receive(:open_timeout=)
+      allow(http_double).to receive(:read_timeout=)
+      allow(http_double).to receive(:request).and_return(invalid_response)
+      allow(Net::HTTP).to receive(:new).with("api.clerk.com", 443).and_return(http_double)
+
+      expect do
+        post "/api/v1/admin/staff_users",
+             params: {
+               email: "synthetic-typo@exmaple.test",
+               full_name: "Synthetic Typo",
+               role_assignments: [ { role_slug: "ambros-site-editor" } ]
+             },
+             as: :json,
+             headers: sa_headers
+      end.not_to change(StaffUser, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("invite_email_invalid")
+      expect(response.parsed_body["message"]).to eq("That email address doesn't look right. Check it for typos.")
+      expect(response.parsed_body["message"]).not_to match(/Clerk|HTTP|422/)
     end
   end
 

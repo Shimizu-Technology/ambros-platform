@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { RolesView } from "./RolesView";
 import type { AdminApiClient } from "../lib/api";
 import type { AdminStaffRole, StaffRolesResponse } from "../types/admin";
+import { canClip, undersizedTargets } from "../test/touchTargets";
 
 const CATALOG: StaffRolesResponse["catalog"] = {
   areas: [
@@ -153,7 +154,7 @@ describe("RolesView", () => {
       within(pickup)
         .getAllByRole("radio")
         .map((r) => r.textContent),
-    ).toEqual(["None", "Manage"]);
+    ).toEqual(["None", "Edit"]);
     const audit = within(checklist).getByRole("radiogroup", { name: "Audit log" });
     expect(
       within(audit)
@@ -163,7 +164,7 @@ describe("RolesView", () => {
     expect(within(checklist).getByText("Needs two-step sign-in")).toBeTruthy();
 
     expect(screen.getByTestId("role-holders").textContent).toContain(
-      "Synthetic Marketer · Everything",
+      "Synthetic Marketer · Everywhere",
     );
     expect(screen.queryByTestId("owner-count-warning")).toBeNull();
   });
@@ -214,13 +215,14 @@ describe("RolesView", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: /Owner/ }));
     expect(screen.queryByTestId("role-checklist")).toBeNull();
-    expect(screen.getByText(/Owner holds everything and is fixed/)).toBeTruthy();
+    expect(screen.getByText(/Owner can do everything and is fixed/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Save role/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /Reset to default/i })).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: /CG events team/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Delete$/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Confirm delete/i }));
+    const confirm = screen.getByRole("alertdialog", { name: 'Delete the "CG events team" role?' });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Delete role" }));
     await waitFor(() => {
       expect(api.deleteStaffRole).toHaveBeenCalledWith(12);
     });
@@ -231,10 +233,8 @@ describe("RolesView", () => {
     render(<RolesView api={api} />);
     await screen.findByTestId("role-checklist");
 
-    fireEvent.click(screen.getByRole("radio", { name: "One branch" }));
-    expect(screen.getByText(/At this scope the role loses/).textContent).toContain(
-      "Current Guam events",
-    );
+    fireEvent.click(screen.getByRole("radio", { name: "One island" }));
+    expect(screen.getByText(/this role can't do/).textContent).toContain("Current Guam events");
     fireEvent.click(screen.getByRole("button", { name: /^Preview$/ }));
     await waitFor(() => {
       expect(api.previewStaffRole).toHaveBeenCalledWith(3, { branch_id: 2, pickup_store_id: null });
@@ -265,7 +265,7 @@ describe("RolesView", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("resets the preview scope for Owner and disables scopes with nothing to pick", async () => {
+  it("resets the preview scope for Owner and explains scopes with nothing to pick", async () => {
     const api = mockApi();
     (api.listStaffRoles as ReturnType<typeof vi.fn>).mockResolvedValue({
       staff_roles: [OWNER, CG, CUSTOM],
@@ -276,14 +276,21 @@ describe("RolesView", () => {
     render(<RolesView api={api} />);
     await screen.findByTestId("role-checklist");
 
-    expect((screen.getByRole("radio", { name: "One store" }) as HTMLButtonElement).disabled).toBe(
-      true,
+    expect(
+      (screen.getByRole("radio", { name: "One pickup store" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    // A disabled option says why in visible text, not a hover title.
+    expect(screen.getByTestId("segment-reasons").textContent).toBe(
+      "One pickup store: No pickup stores set up yet.",
     );
-    fireEvent.click(screen.getByRole("radio", { name: "One branch" }));
+    fireEvent.click(screen.getByRole("radio", { name: "One island" }));
     fireEvent.click(screen.getByRole("tab", { name: /Owner/ }));
-    expect(screen.getByRole("radio", { name: "Everything" }).getAttribute("aria-checked")).toBe(
+    expect(screen.getByRole("radio", { name: "Everywhere" }).getAttribute("aria-checked")).toBe(
       "true",
     );
+    // Owner always works everywhere, so the other choices are hidden with a note instead.
+    expect(screen.queryByRole("radio", { name: "One island" })).toBeNull();
+    expect(screen.getByText("Owner always works everywhere.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Preview$/ }));
     await waitFor(() => {
       expect(api.previewStaffRole).toHaveBeenCalledWith(1, {
@@ -308,5 +315,117 @@ describe("RolesView", () => {
       expect(screen.queryByRole("button", { name: "Refresh roles" })).toBeNull();
     });
     expect(api.updateStaffRole).toHaveBeenCalledTimes(1);
+  });
+  it("asks before dropping unsaved role edits when switching roles, creating or copying", async () => {
+    const api = mockApi();
+    render(<RolesView api={api} />);
+    await screen.findByTestId("role-checklist");
+    expect(screen.queryByTestId("unsaved-note")).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Brands and brand categories: Edit" }));
+    expect(screen.getByTestId("unsaved-note").textContent).toBe("You have unsaved changes.");
+
+    // Keep editing: still on the same role, edit intact.
+    fireEvent.click(screen.getByRole("tab", { name: /CG events team/ }));
+    let prompt = screen.getByRole("alertdialog", { name: "Leave without saving?" });
+    expect(prompt.textContent).toContain("You changed Current Guam marketing");
+    fireEvent.click(within(prompt).getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(
+      screen.getByRole("tab", { name: /Current Guam marketing/ }).getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(
+      screen
+        .getByRole("radio", { name: "Brands and brand categories: Edit" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+
+    // New role and Copy ask too, and nothing is created until the Owner agrees.
+    fireEvent.click(screen.getByRole("button", { name: "New role" }));
+    prompt = screen.getByRole("alertdialog", { name: "Leave without saving?" });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.createStaffRole).not.toHaveBeenCalled();
+
+    // Discard: switches and drops the edit.
+    fireEvent.click(screen.getByRole("tab", { name: /CG events team/ }));
+    prompt = screen.getByRole("alertdialog", { name: "Leave without saving?" });
+    fireEvent.click(within(prompt).getByRole("button", { name: "Discard changes" }));
+    expect(screen.getByRole("tab", { name: /CG events team/ }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(screen.queryByTestId("unsaved-note")).toBeNull();
+
+    // Switching back with no edits doesn't ask.
+    fireEvent.click(screen.getByRole("tab", { name: /Current Guam marketing/ }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(
+      screen
+        .getByRole("radio", { name: "Brands and brand categories: No access" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("closes the delete confirm with Escape and returns focus to Delete", async () => {
+    const api = mockApi();
+    render(<RolesView api={api} />);
+    await screen.findByTestId("role-checklist");
+    fireEvent.click(screen.getByRole("tab", { name: /CG events team/ }));
+
+    const deleteButton = screen.getByRole("button", { name: /^Delete$/ });
+    deleteButton.focus();
+    fireEvent.click(deleteButton);
+    const confirm = screen.getByRole("alertdialog", { name: 'Delete the "CG events team" role?' });
+    // Focus starts on Cancel, so Enter never deletes by accident.
+    expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "Cancel" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).toBe(deleteButton);
+    expect(api.deleteStaffRole).not.toHaveBeenCalled();
+  });
+
+  it("shows why Delete is unavailable in visible text when people still have the role", async () => {
+    const api = mockApi();
+    const inUse = { ...CUSTOM, holders: CG.holders };
+    (api.listStaffRoles as ReturnType<typeof vi.fn>).mockResolvedValue({
+      staff_roles: [OWNER, CG, inUse],
+      catalog: CATALOG,
+      branches: [],
+      pickup_stores: [],
+    });
+    render(<RolesView api={api} />);
+    await screen.findByTestId("role-checklist");
+    fireEvent.click(screen.getByRole("tab", { name: /CG events team/ }));
+    const deleteButton = screen.getByRole("button", { name: /^Delete$/ }) as HTMLButtonElement;
+    expect(deleteButton.disabled).toBe(true);
+    expect(deleteButton.getAttribute("title")).toBeNull();
+    expect(screen.getByTestId("disabled-reason").textContent).toBe(
+      "To delete this role, remove it from everyone who has it first.",
+    );
+  });
+
+  it("keeps every target at 44px or more, and never clips a level label or wraps New role", async () => {
+    const api = mockApi();
+    render(<RolesView api={api} activeOwnerCount={1} />);
+    const checklist = await screen.findByTestId("role-checklist");
+
+    expect(undersizedTargets()).toEqual([]);
+
+    const newRole = screen.getByRole("button", { name: "New role" });
+    expect(canClip(newRole, document.body)).toBe(false);
+
+    const rows = within(checklist).getAllByTestId("permission-row");
+    expect(rows).toHaveLength(CATALOG.permissions.length);
+    for (const row of rows) {
+      for (const segment of within(row).getAllByRole("radio")) {
+        expect(["None", "View", "Edit"]).toContain(segment.textContent);
+        expect(canClip(segment, row)).toBe(false);
+      }
+    }
+
+    // The preview dialog's targets too.
+    fireEvent.click(screen.getByRole("button", { name: /^Preview$/ }));
+    await screen.findByRole("dialog", { name: "Preview: Current Guam marketing" });
+    expect(undersizedTargets()).toEqual([]);
   });
 });
