@@ -16,7 +16,6 @@
     "@clerk/react": "^6.20.1",
     "@tiptap/core": "3.35.0",
     "@tiptap/extension-code": "3.35.0",
-    "@tiptap/extension-document": "3.35.0",
     "@tiptap/markdown": "3.35.0",
     "@tiptap/pm": "3.35.0",
     "@tiptap/react": "3.35.0",

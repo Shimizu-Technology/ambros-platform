@@ -95,19 +95,22 @@ export function sanitizeDocument(
   }
 
   if (preset === "short") {
-    const blocks = doc.content.content;
-    const onlyParagraphs = blocks.every((node) => node.type === paragraph);
-    if (!onlyParagraphs) {
-      // Flatten lists and headings into plain paragraphs, keeping bold, italic and links.
-      const paragraphs: PMNode[] = [];
+    const single = doc.childCount === 1 && doc.firstChild?.type === paragraph;
+    if (!single) {
+      // One paragraph only: every line, list item or heading (typed or pasted) joins into one
+      // paragraph with a space between, keeping bold, italic and links.
+      const parts: PMNode[] = [];
       tr.doc.descendants((node) => {
         if (node.isTextblock) {
-          paragraphs.push(paragraph.create(null, node.content));
+          if (node.content.size > 0) {
+            if (parts.length) parts.push(schema.text(" "));
+            node.content.forEach((child) => parts.push(child));
+          }
           return false;
         }
         return true;
       });
-      tr.replaceWith(0, tr.doc.content.size, paragraphs.length ? paragraphs : [paragraph.create()]);
+      tr.replaceWith(0, tr.doc.content.size, paragraph.create(null, parts));
       changed = true;
     }
   } else if (!tools.headings && schema.nodes.heading) {

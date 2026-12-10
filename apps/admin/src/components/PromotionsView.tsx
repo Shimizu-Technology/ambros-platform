@@ -484,7 +484,7 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
               data-testid="promotion-rules-editor"
             />
             <RichTextEditor
-              label="Free entry by mail (SASE / AMOE)"
+              label="Free mail-in entry (no purchase needed)"
               value={form.saseAmoe}
               onChange={(value) => update("saseAmoe", value)}
               preset="body"

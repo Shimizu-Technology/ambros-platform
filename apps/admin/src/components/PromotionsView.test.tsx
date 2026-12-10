@@ -117,9 +117,9 @@ describe("PromotionsView", () => {
     expect(rules.textContent).toContain("with Synthetic Lager, Synthetic Light");
     expect(rules.textContent).not.toMatch(/\{\{|\*\*/);
     expect(rules.querySelector("strong")?.textContent).toBe("NO PURCHASE NECESSARY.");
-    expect(screen.getByRole("textbox", { name: /Free entry by mail/ }).textContent).toContain(
-      "[Mailing address to be confirmed by Ambros before launch]",
-    );
+    expect(
+      screen.getByRole("textbox", { name: "Free mail-in entry (no purchase needed)" }).textContent,
+    ).toContain("[Mailing address to be confirmed by Ambros before launch]");
 
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(api.createPromotion).toHaveBeenCalledTimes(1));

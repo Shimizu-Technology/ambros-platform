@@ -185,13 +185,15 @@ describe("rich text editor: pasted Word and web content", () => {
     expect(editorMarkdown(editor)).toBe("Title\n\n**Bold** text\n\n- item");
   });
 
-  it("keeps short text to plain paragraphs with bold, italic and links", () => {
+  it("keeps short text to one paragraph with bold, italic and links, joined by spaces", () => {
     const editor = makeEditor("start", "short");
     paste(
       editor,
       '<h1>Title</h1><ul><li><em>item</em></li></ul><p><a href="https://ambros.com">link</a></p>',
     );
-    expect(editorMarkdown(editor)).toBe("Title\n\n*item*\n\n[link](https://ambros.com)");
+    expect(editorMarkdown(editor)).toBe("Title *item* [link](https://ambros.com)");
+    paste(editor, "<p>Line one</p><p>Line two</p>");
+    expect(editorMarkdown(editor)).toBe("Line one Line two");
   });
 });
 
@@ -266,6 +268,8 @@ describe("RichTextEditor", () => {
       "Bulleted list",
       "Numbered list",
       "Link",
+      "Undo",
+      "Redo",
     ]);
     const buttons = within(toolbar).getAllByRole("button");
     expect(buttons.filter((b) => b.tabIndex === 0)).toHaveLength(1);
@@ -281,7 +285,7 @@ describe("RichTextEditor", () => {
       within(screen.getByRole("toolbar"))
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Bold", "Italic", "Bulleted list", "Numbered list", "Link"]);
+    ).toEqual(["Bold", "Italic", "Bulleted list", "Numbered list", "Link", "Undo", "Redo"]);
     cleanup();
 
     render(<RichTextEditor label="Message" preset="short" value="" onChange={() => {}} />);
@@ -289,7 +293,41 @@ describe("RichTextEditor", () => {
       within(screen.getByRole("toolbar"))
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Bold", "Italic", "Link"]);
+    ).toEqual(["Bold", "Italic", "Link", "Undo", "Redo"]);
+  });
+
+  it("has Undo and Redo buttons, disabled until there is something to undo or redo", async () => {
+    const onChange = vi.fn();
+    render(<RichTextEditor label="Terms of use" value="Hello" onChange={onChange} />);
+    const undo = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    const redo = screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement;
+    expect(undo.disabled).toBe(true);
+    expect(redo.disabled).toBe(true);
+    expect(undo.getAttribute("aria-pressed")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Link" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a link" });
+    fireEvent.change(within(dialog).getByLabelText("Web address"), {
+      target: { value: "ambros.com" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add link" }));
+    await waitFor(() => expect(undo.disabled).toBe(false));
+    expect(onChange.mock.calls.at(-1)![0]).toContain("[ambros.com](https://ambros.com)");
+
+    fireEvent.click(undo);
+    await waitFor(() => expect(onChange.mock.calls.at(-1)![0]).toBe("Hello"));
+    await waitFor(() => expect(redo.disabled).toBe(false));
+    fireEvent.click(redo);
+    await waitFor(() => expect(onChange.mock.calls.at(-1)![0]).toContain("https://ambros.com"));
+  });
+
+  it("never opens the link box from Ctrl+K on read-only text", async () => {
+    render(<RichTextEditor label="Terms of use" value="Hello" onChange={() => {}} disabled />);
+    const box = await screen.findByRole("textbox", { name: "Terms of use" });
+    fireEvent.keyDown(box, { key: "k", ctrlKey: true });
+    fireEvent.keyDown(box, { key: "k", metaKey: true });
+    await act(async () => {});
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("marks the active formatting as pressed", async () => {

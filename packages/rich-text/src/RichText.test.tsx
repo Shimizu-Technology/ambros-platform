@@ -124,6 +124,12 @@ describe("RichText", () => {
     );
     expect(short.querySelector("p, ul, li")).toBeNull();
     expect(short.querySelector("span > strong")?.textContent).toBe("hours");
+    cleanup();
+
+    const twoLines = html(<RichText preset="short" inline markdown={"Line one\n\nLine two"} />);
+    // Paragraphs are separated by whitespace (never "Line oneLine two"); the banner shows it as
+    // one space.
+    expect(twoLines.textContent?.replace(/\s+/g, " ").trim()).toBe("Line one Line two");
   });
 
   it("can start headings lower inside a section that has its own heading", () => {

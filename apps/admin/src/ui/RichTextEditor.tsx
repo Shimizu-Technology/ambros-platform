@@ -8,6 +8,8 @@ import {
   Link as LinkIcon,
   List,
   ListOrdered,
+  Redo2,
+  Undo2,
 } from "lucide-react";
 import { normalizeLinkInput } from "@ambros/rich-text";
 import { Button } from "./Button";
@@ -47,6 +49,8 @@ interface ToolState {
   bulletList: boolean;
   orderedList: boolean;
   link: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 /**
@@ -102,7 +106,9 @@ export function RichTextEditor({
           MIN_HEIGHT[size],
         ),
       },
-      handleKeyDown: (_view, event) => {
+      handleKeyDown: (view, event) => {
+        // Read-only text never opens the link box.
+        if (!view.editable) return false;
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
           event.preventDefault();
           setLinkOpen(true);
@@ -160,6 +166,8 @@ export function RichTextEditor({
             bulletList: current.isActive("bulletList"),
             orderedList: current.isActive("orderedList"),
             link: current.isActive("link"),
+            canUndo: current.can().undo(),
+            canRedo: current.can().redo(),
           }
         : null,
   });
@@ -175,6 +183,9 @@ export function RichTextEditor({
     icon: ReactNode;
     show: boolean;
     onClick: () => void;
+    /** Undo and Redo are actions, not on/off formatting: no pressed state, and disabled when
+     * there is nothing to undo or redo. */
+    action?: boolean;
   }> = [
     {
       key: "bold",
@@ -225,25 +236,48 @@ export function RichTextEditor({
       show: true,
       onClick: () => setLinkOpen(true),
     },
+    {
+      key: "canUndo",
+      label: "Undo",
+      icon: <Undo2 className="h-4 w-4 shrink-0" aria-hidden="true" />,
+      show: true,
+      action: true,
+      onClick: () => run((c) => c.undo()),
+    },
+    {
+      key: "canRedo",
+      label: "Redo",
+      icon: <Redo2 className="h-4 w-4 shrink-0" aria-hidden="true" />,
+      show: true,
+      action: true,
+      onClick: () => run((c) => c.redo()),
+    },
   ];
   const shown = buttons.filter((b) => b.show);
+  const isEnabled = (button: (typeof shown)[number]) =>
+    !disabled && Boolean(editor) && (!button.action || Boolean(state?.[button.key]));
 
-  // One Tab stop for the whole toolbar; arrow keys move between its buttons (WAI-ARIA toolbar).
+  // One Tab stop for the whole toolbar; arrow keys move between its enabled buttons (WAI-ARIA
+  // toolbar). If the remembered stop becomes disabled (nothing left to undo), Bold takes it.
   const [focusIndex, setFocusIndex] = useState(0);
+  const tabStop = shown[focusIndex] && isEnabled(shown[focusIndex]!) ? focusIndex : 0;
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const onToolbarKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const enabled = Array.from(
+      toolbarRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [],
+    );
+    if (enabled.length === 0) return;
+    const current = Math.max(0, enabled.indexOf(document.activeElement as HTMLButtonElement));
     const keys: Record<string, (i: number) => number> = {
-      ArrowRight: (i) => (i + 1) % shown.length,
-      ArrowLeft: (i) => (i - 1 + shown.length) % shown.length,
+      ArrowRight: (i) => (i + 1) % enabled.length,
+      ArrowLeft: (i) => (i - 1 + enabled.length) % enabled.length,
       Home: () => 0,
-      End: () => shown.length - 1,
+      End: () => enabled.length - 1,
     };
     const move = keys[event.key];
     if (!move) return;
     event.preventDefault();
-    const next = move(focusIndex);
-    setFocusIndex(next);
-    toolbarRef.current?.querySelectorAll<HTMLButtonElement>("button")[next]?.focus();
+    enabled[move(current)]?.focus();
   };
 
   return (
@@ -276,14 +310,14 @@ export function RichTextEditor({
           className="grid grid-cols-2 gap-2 border-b border-neutral-200 bg-neutral-50 p-2 sm:flex sm:flex-wrap"
         >
           {shown.map((button, index) => {
-            const active = Boolean(state?.[button.key]);
+            const active = !button.action && Boolean(state?.[button.key]);
             return (
               <Button
                 key={button.key}
                 icon={button.icon}
-                aria-pressed={active}
-                tabIndex={index === focusIndex ? 0 : -1}
-                disabled={disabled || !editor}
+                aria-pressed={button.action ? undefined : active}
+                tabIndex={index === tabStop ? 0 : -1}
+                disabled={!isEnabled(button)}
                 onFocus={() => setFocusIndex(index)}
                 // Keep the selection in the text while clicking a button.
                 onMouseDown={(event) => event.preventDefault()}
