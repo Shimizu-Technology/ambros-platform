@@ -48,7 +48,8 @@ export function shopItemText({
   drawWhen: string;
   /** A demo drawing: its date is marked "(demo date)". */
   demo?: boolean;
-  storeCount: number;
+  /** Stores taking pickups now; null when it isn't known (the sentence leaves the number out). */
+  storeCount: number | null;
   perMemberLimit?: number | null;
 }): string {
   const lead = description?.trim() ? `${description.trim()} ` : "";
@@ -63,6 +64,6 @@ export function shopItemText({
   return `${lead}${
     storeCount === 0
       ? "Pickup isn’t available right now."
-      : `Pick it up at one of ${storeCount} stores with a photo ID that matches your account. ${PICKUP_HOLD}`
+      : `Pick it up at ${storeCount === null ? "a store" : `one of ${storeCount} stores`} with a photo ID that matches your account. ${PICKUP_HOLD}`
   }`;
 }

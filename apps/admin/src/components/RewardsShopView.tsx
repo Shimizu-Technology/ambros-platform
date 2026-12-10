@@ -16,6 +16,8 @@ import { optionLabel } from "../ui/optionLabel";
 import { OptionList } from "../ui/OptionList";
 import { PhotoPicker } from "./PhotoPicker";
 import { RewardItemPreview } from "./RewardItemPreview";
+import { drawingDemoNotice } from "../lib/rewardPreview";
+import { currentMediaUrl } from "../lib/siteLinks";
 
 /**
  * Current Guam Rewards shop (p2.06). Items and pickup stores need `current.rewards_catalog`;
@@ -236,18 +238,9 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
     alt: "",
   });
   const [previewFramed, setPreviewFramed] = useState(false);
-  // The item sheet says "one of N stores": the stores taking pickups now.
-  const [storeCount, setStoreCount] = useState(0);
-  useEffect(() => {
-    let live = true;
-    api
-      .listPickupStores()
-      .then((r) => live && setStoreCount(r.pickup_stores.filter((st) => st.active).length))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [api]);
+  // The item sheet says "one of N stores": the stores members can book, counted by the API with
+  // the list (PickupStore.bookable). Unknown (null) until the list loads, or when it failed.
+  const storeCount = data ? (data.bookable_store_count ?? null) : null;
 
   // No switching editors while a save is out: its completion belongs to the editor that sent it.
   function startEdit(item: AdminRewardItem | null) {
@@ -275,6 +268,8 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
       setForm(itemToForm(latest));
       setOpenedAt(latest.updated_at);
       setEditingBrand(latest.brand);
+      setPreviewPhoto({ src: latest.image?.url ?? null, alt: latest.image?.alt ?? "" });
+      setPreviewFramed(latest.image_framed ?? false);
       setStale(false);
       setFormError(
         "Loaded the latest version (its stock may have changed). Reapply your edit and save.",
@@ -618,13 +613,21 @@ function ItemsPanel({ api, canManage }: { api: AdminApiClient; canManage: boolea
                 stock: form.stock.trim() === "" ? null : Number(form.stock),
                 perMemberLimit: form.limit ? Number(form.limit) : null,
                 photo: {
-                  src: form.mediaId !== null ? previewPhoto.src : null,
+                  // A chosen photo, else an older path-only photo where Current shows it from.
+                  src: form.mediaId !== null ? previewPhoto.src : currentMediaUrl(form.imagePath),
                   alt: form.imageAlt || previewPhoto.alt,
                   framed: previewFramed,
                 },
-                demoNotice: raffle ? (data?.raffle_notice ?? null) : null,
+                demoNotice: drawingDemoNotice({
+                  drawing: raffle,
+                  notice: data?.raffle_notice,
+                  platformMode: data?.platform_mode,
+                  rulesUrl: form.rulesUrl,
+                  freeEntry: form.freeEntry,
+                }),
                 storeCount,
               }}
+              onRetryStores={() => void load()}
             />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4">

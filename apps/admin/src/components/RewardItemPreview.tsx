@@ -7,6 +7,7 @@ import {
   shopItemText,
 } from "@ambros/current-cards";
 import "@ambros/current-cards/fonts.css";
+import { Button } from "../ui";
 import "@ambros/current-cards/cards.css";
 
 /** What the editor has typed so far (unsaved), in the shapes the member app shows. */
@@ -25,8 +26,8 @@ export interface RewardItemPreviewValues {
   photo: { src: string | null; alt: string; framed: boolean };
   /** The demo notice a drawing carries until its rules and free entry are published, or null. */
   demoNotice: string | null;
-  /** How many stores take pickups right now (the sheet says "one of 7 stores"). */
-  storeCount: number;
+  /** Stores members can book now ("one of 7 stores"); null when the list couldn't be loaded. */
+  storeCount: number | null;
 }
 
 /**
@@ -34,7 +35,14 @@ export interface RewardItemPreviewValues {
  * the member app's own components (@ambros/current-cards) from the form's unsaved values, at
  * phone width. Nothing here is saved or sent anywhere.
  */
-export function RewardItemPreview({ values }: { values: RewardItemPreviewValues }) {
+export function RewardItemPreview({
+  values,
+  onRetryStores,
+}: {
+  values: RewardItemPreviewValues;
+  /** Shown with a note when the store count isn't known: asks again. */
+  onRetryStores?: () => void;
+}) {
   const name = values.name.trim() || "Item name";
   const points = values.points !== null && values.points > 0 ? values.points : 0;
   // A half-typed number ("", "-", "1e") is no number at all, never "NaN left".
@@ -60,6 +68,14 @@ export function RewardItemPreview({ values }: { values: RewardItemPreviewValues 
         <p className="text-sm text-neutral-600">
           It changes as you type. Nothing is saved until you press Save item.
         </p>
+        {values.storeCount === null && !values.drawing ? (
+          <div className="space-y-2 pt-1" data-testid="reward-item-preview-stores-unknown">
+            <p className="text-sm text-neutral-700">
+              We couldn’t check which stores take pickups, so the number of stores is left out.
+            </p>
+            {onRetryStores ? <Button onClick={onRetryStores}>Check again</Button> : null}
+          </div>
+        ) : null}
       </div>
       <div
         className="cg-cards cg-cards-frame mx-auto w-full max-w-[360px] overflow-hidden rounded-xl border border-hairline"
