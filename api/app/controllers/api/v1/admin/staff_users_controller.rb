@@ -72,8 +72,7 @@ module Api
           render json: { error: "validation_failed", code: "duplicate_record", message: "A staff user with that email or duplicate role assignment already exists." },
                  status: :unprocessable_content
         rescue ClerkInvitationClient::DeliveryError => e
-          render json: { error: "upstream_error", code: "clerk_invitation_failed", message: e.message },
-                 status: :bad_gateway
+          render_invitation_failure(e)
         end
 
         def update
@@ -151,8 +150,7 @@ module Api
 
           render json: { staff_user: serialize_staff_user(reloaded(target), include_access: true) }
         rescue ClerkInvitationClient::DeliveryError => e
-          render json: { error: "upstream_error", code: "clerk_invitation_failed", message: e.message },
-                 status: :bad_gateway
+          render_invitation_failure(e)
         end
 
         def deactivate
@@ -219,6 +217,22 @@ module Api
           @staff_user = StaffUser.with_access.find(params[:id])
         rescue ActiveRecord::RecordNotFound
           render json: { error: "not_found", code: "staff_not_found", message: "Staff user not found." }, status: :not_found
+        end
+
+        # Staff see a plain sentence; the technical Clerk detail goes to the log only. A mistyped
+        # email is the person's to fix (422); anything else is Clerk's side (502).
+        def render_invitation_failure(error)
+          Rails.logger.warn("[StaffUsers] Clerk invitation failed (#{error.reason}): #{error.message}")
+          if error.invalid_email?
+            render json: { error: "validation_failed", code: "invite_email_invalid",
+                           message: "That email address doesn't look right. Check it for typos.",
+                           details: { email: [ "doesn't look right" ] } },
+                   status: :unprocessable_content
+          else
+            render json: { error: "upstream_error", code: "clerk_invitation_failed",
+                           message: "We couldn't send the invite just now. Wait a minute and try again." },
+                   status: :bad_gateway
+          end
         end
 
         # Calls Clerk outside any transaction. On failure: audits `staff.invite_failed`, removes a

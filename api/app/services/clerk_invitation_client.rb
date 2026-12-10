@@ -3,7 +3,23 @@ require "net/http"
 require "uri"
 
 class ClerkInvitationClient
-  class DeliveryError < StandardError; end
+  # `reason` is :invalid_email when Clerk rejected the address itself (a typo), so the admin can
+  # say so in plain words; anything else is :upstream (Clerk down, misconfigured, rate limited).
+  class DeliveryError < StandardError
+    attr_reader :reason
+
+    def initialize(message = nil, reason: :upstream)
+      super(message)
+      @reason = reason
+    end
+
+    def invalid_email?
+      reason == :invalid_email
+    end
+  end
+
+  # Clerk error codes that mean "this email address is malformed".
+  INVALID_EMAIL_CODES = %w[form_param_format_invalid form_identifier_invalid form_email_address_invalid].freeze
 
   Result = Data.define(:dispatched, :invitation_id, :status)
 
@@ -44,7 +60,10 @@ class ClerkInvitationClient
 
       unless response.is_a?(Net::HTTPSuccess)
         detail = extract_error_detail(parsed)
-        raise DeliveryError, "Clerk invitation API rejected request (HTTP #{response.code}#{detail})."
+        raise DeliveryError.new(
+          "Clerk invitation API rejected request (HTTP #{response.code}#{detail}).",
+          reason: invalid_email_rejection?(response.code, parsed) ? :invalid_email : :upstream
+        )
       end
 
       Result.new(
@@ -68,6 +87,19 @@ class ClerkInvitationClient
       JSON.parse(body)
     rescue JSON::ParserError
       {}
+    end
+
+    # A 422 about the email_address param ("is invalid"), not about a duplicate or the request.
+    def invalid_email_rejection?(status, parsed)
+      return false unless status.to_s == "422"
+
+      Array(parsed["errors"]).any? do |error|
+        next false unless error.is_a?(Hash)
+
+        param = error.dig("meta", "param_name").to_s
+        about_email = param.empty? || param == "email_address"
+        about_email && (INVALID_EMAIL_CODES.include?(error["code"].to_s) || error["message"].to_s.match?(/\bis invalid\b/i))
+      end
     end
 
     def extract_error_detail(parsed)
