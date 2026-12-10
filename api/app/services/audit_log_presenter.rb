@@ -139,6 +139,18 @@ class AuditLogPresenter
     "reward_redemption.expired" => lambda { |e|
       "closed a Rewards pickup#{e.reward_item_words} nobody collected#{e.parenthetical(e.refund_words)}"
     },
+    "reward_redemption.fulfilled" => lambda { |e|
+      "handed over #{e.pickup_words}#{e.reward_item_words}#{e.pickup_store_words} after a 21+ photo ID check"
+    },
+    "reward_redemption.no_show" => lambda { |e|
+      "marked #{e.pickup_words}#{e.reward_item_words} as a no-show" \
+        "#{e.meta["before_window_end"] ? " before its pickup time ended" : ""}#{e.parenthetical(e.refund_words)}"
+    },
+    "pickup_desk.member_lookup" => lambda { |e|
+      how = e.meta["method"] == "reference" ? "member reference" : "phone number"
+      "looked up a Rewards member by #{how} at #{e.the("pickup store", quoted: false)}" \
+        "#{e.parenthetical(e.meta["has_pending_pickup"] ? nil : "nothing waiting")}"
+    },
 
     # HR & careers
     "careers.job_posting.created" => lambda { |e|
@@ -202,6 +214,7 @@ class AuditLogPresenter
       wanted["StaffUser"] << meta["assigned_to_staff_user_id"] if meta["assigned_to_staff_user_id"]
       wanted["CuratedEvent"] << meta["curated_event_id"] if meta["curated_event_id"]
       wanted["RewardItem"] << meta["reward_item_id"] if meta["reward_item_id"]
+      wanted["PickupStore"] << meta["pickup_store_id"] if meta["pickup_store_id"]
       %w[assignments assignments_before assignments_after assignments_restored].each do |key|
         Array(meta[key]).each do |assignment|
           next unless assignment.is_a?(Hash)
@@ -552,6 +565,18 @@ class AuditLogPresenter
     def reward_item_words
       title = record("RewardItem", meta["reward_item_id"])&.title.to_s.strip.presence
       title ? " for #{quote(title)}" : ""
+    end
+
+    # "Rewards pickup CG-7K3QXM" (the code is a plain reference, never personal data).
+    def pickup_words
+      code = meta["confirmation_code"].to_s.strip
+      code.empty? ? "a Rewards pickup" : "Rewards pickup #{code}"
+    end
+
+    # " at Tamuning Store" while the store exists.
+    def pickup_store_words
+      name = record("PickupStore", meta["pickup_store_id"])&.name.to_s.strip.presence
+      name ? " at #{name}" : ""
     end
 
     def refund_words

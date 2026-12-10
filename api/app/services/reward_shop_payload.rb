@@ -114,7 +114,40 @@ module RewardShopPayload
       cancelled_at: redemption.cancelled_at&.iso8601,
       cancel_source: redemption.cancel_source,
       expired_at: redemption.expired_at&.iso8601,
+      collected_at: redemption.id_checked_at&.iso8601,
+      no_show_at: redemption.no_show_at&.iso8601,
       created_at: redemption.created_at.iso8601
     }
+  end
+
+  # The pickup desk (p2.07, `pickup.fulfill`): only what the counter needs. The confirmation code,
+  # item and size, store and window, a masked member reference, and the pickup's state (who
+  # collected it and when). Never a phone, email, date of birth or points balance.
+  def desk_pickup(redemption, now: Time.current)
+    store = redemption.pickup_store
+    {
+      id: redemption.id,
+      confirmation_code: redemption.confirmation_code,
+      status: redemption.status,
+      member_reference: redemption.masked_member_reference,
+      item_title: redemption.reward_item.title,
+      selected_size: redemption.selected_size,
+      pickup_store: store && { id: store.id, name: store.name },
+      pickup_date: redemption.pickup_date&.iso8601,
+      pickup_window_label: redemption.window_label,
+      pickup_window_ends_at: redemption.pickup_window_ends_at&.iso8601,
+      window_over: redemption.window_over?(now),
+      expires_at: redemption.expires_at&.iso8601,
+      collected_at: redemption.id_checked_at&.iso8601,
+      collected_by: redemption.status == "fulfilled" ? staff_name(redemption.id_checked_by_staff_user) : nil,
+      no_show_at: redemption.no_show_at&.iso8601,
+      no_show_by: redemption.status == "no_show" ? staff_name(redemption.no_show_by_staff_user) : nil,
+      cancelled_at: redemption.cancelled_at&.iso8601,
+      expired_at: redemption.expired_at&.iso8601
+    }
+  end
+
+  def staff_name(staff)
+    staff&.full_name.to_s.strip.presence || (staff ? "a staff member" : nil)
   end
 end

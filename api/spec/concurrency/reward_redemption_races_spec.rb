@@ -327,6 +327,153 @@ RSpec.describe "Rewards shop redemption concurrency" do
     expect(%w[cancelled expired]).to include(redemption.reload.status)
   end
 
+  # p2.07: the pickup desk takes the same locks (member, then the redemption row), so a hand-over
+  # and a cancel, a no-show or the expiry never both win.
+  def desk_staff!
+    staff = StaffUser.create!(email: "desk-staff-#{SecureRandom.hex(3)}@example.test", full_name: "Synthetic Desk Staff")
+    (@desk_staff_ids ||= []) << staff.id
+    staff
+  end
+
+  def fulfill_at_desk(redemption, staff, key: "desk-#{SecureRandom.hex(6)}")
+    RewardPickupDesk.fulfill!(redemption: redemption, staff_user: staff, action_key: key, id_checked: true)
+  end
+
+  after { StaffUser.where(id: @desk_staff_ids).delete_all if @desk_staff_ids }
+
+  it "a hand-over racing a staff cancel: exactly one wins (409 for a cancel that lost, 422 for a hand-over that lost)" do
+    store = store!
+    member = member!(65, points: 100)
+    item = item!(slug: "spec-race-desk-cancel", points: 40, stock: 2)
+    redemption = redeem(member, item, store).redemption
+    clerk = desk_staff!
+
+    results = nil
+    observed = refund_probes(2) do
+      results = race(
+        -> { fulfill_at_desk(redemption, clerk) },
+        -> { RewardRedemptionRefund.cancel!(redemption: redemption, source: "staff", staff_user: clerk) }
+      )
+    end
+
+    expect(unexpected_errors(results)).to be_empty
+    expect(observed[:arrived_together]).to be(true)
+    expect(observed[:blocked_waiter_seen]).to be(true), "no racer was ever blocked: hand-over and cancel did not overlap"
+    expect(results.count { |r| r.is_a?(RewardPickupDesk::Result) || r.is_a?(RewardRedemptionRefund::Result) }).to eq(1)
+    refusal = results.grep(RewardRedemptionError).sole
+    if redemption.reload.status == "fulfilled"
+      expect([ refusal.code, refusal.status ]).to eq([ "not_pending", :conflict ])
+      expect(refund_count(redemption)).to eq(0)
+      expect(item.reload.stock_qty).to eq(1)
+      expect(RewardLedgerEntry.balance_for(member.id)).to eq(60)
+    else
+      expect(redemption.status).to eq("cancelled")
+      expect([ refusal.code, refusal.status ]).to eq([ "not_collectable", :unprocessable_content ])
+      expect(refund_count(redemption)).to eq(1)
+      expect(item.reload.stock_qty).to eq(2)
+      expect(redemption.id_checked_at).to be_nil
+    end
+  end
+
+  it "a hand-over racing the 7-day expiry: exactly one wins and a collected pickup is never refunded" do
+    store = store!
+    member = member!(66, points: 100)
+    item = item!(slug: "spec-race-desk-expiry", points: 40, stock: 2)
+    redemption = redeem(member, item, store, now: 12.days.ago).redemption
+    clerk = desk_staff!
+
+    results = nil
+    observed = refund_probes(2) do
+      results = race(-> { fulfill_at_desk(redemption, clerk) }, -> { RewardRedemptionRefund.expire!(redemption: redemption) })
+    end
+
+    expect(unexpected_errors(results)).to be_empty
+    expect(observed[:blocked_waiter_seen]).to be(true), "no racer was ever blocked: hand-over and expiry did not overlap"
+    if redemption.reload.status == "fulfilled"
+      expect(results.last).to be_nil
+      expect(refund_count(redemption)).to eq(0)
+      expect(RewardLedgerEntry.balance_for(member.id)).to eq(60)
+    else
+      expect(redemption.status).to eq("expired")
+      expect([ results.first.code, results.first.status ]).to eq([ "not_collectable", :unprocessable_content ])
+      expect(refund_count(redemption)).to eq(1)
+      expect(RewardLedgerEntry.balance_for(member.id)).to eq(100)
+    end
+  end
+
+  it "two devices handing over the same pickup: one hand-over, the other 409 already collected" do
+    store = store!
+    member = member!(67, points: 100)
+    item = item!(slug: "spec-race-desk-two", points: 40, stock: 2)
+    redemption = redeem(member, item, store).redemption
+    first = desk_staff!
+    second = desk_staff!
+
+    results = nil
+    observed = refund_probes(2) do
+      results = race(-> { fulfill_at_desk(redemption, first) }, -> { fulfill_at_desk(redemption, second) })
+    end
+
+    expect(unexpected_errors(results)).to be_empty
+    expect(observed[:blocked_waiter_seen]).to be(true), "the second device never waited on the first"
+    expect(results.grep(RewardPickupDesk::Result).size).to eq(1)
+    refusal = results.grep(RewardRedemptionError).sole
+    expect([ refusal.code, refusal.status ]).to eq([ "already_collected", :conflict ])
+    expect(refusal.message).to match(/\AAlready collected at \d{1,2}:\d{2} [AP]M by Synthetic Desk Staff\.\z/)
+    expect(AuditLog.where(action: "reward_redemption.fulfilled", target_id: redemption.id.to_s).count).to eq(1)
+  end
+
+  it "a double tap (the same key twice at once) hands over once and replays the other" do
+    store = store!
+    member = member!(68, points: 100)
+    item = item!(slug: "spec-race-desk-tap", points: 40, stock: 2)
+    redemption = redeem(member, item, store).redemption
+    clerk = desk_staff!
+    key = "tap-#{SecureRandom.hex(6)}"
+
+    results = nil
+    observed = refund_probes(2) do
+      results = race(-> { fulfill_at_desk(redemption, clerk, key: key) }, -> { fulfill_at_desk(redemption, clerk, key: key) })
+    end
+
+    expect(unexpected_errors(results)).to be_empty
+    expect(observed[:blocked_waiter_seen]).to be(true), "the retry never waited on the first tap"
+    expect(results.map(&:replayed)).to contain_exactly(false, true)
+    expect(AuditLog.where(action: "reward_redemption.fulfilled", target_id: redemption.id.to_s).count).to eq(1)
+    expect(redemption.reload).to have_attributes(status: "fulfilled", staff_action_key: key)
+  end
+
+  it "a no-show racing a hand-over: exactly one wins and the points come back at most once" do
+    store = store!
+    member = member!(69, points: 100)
+    item = item!(slug: "spec-race-desk-noshow", points: 40, stock: 2)
+    redemption = redeem(member, item, store, now: 3.days.ago).redemption
+    clerk = desk_staff!
+
+    results = nil
+    observed = refund_probes(2) do
+      results = race(
+        -> { fulfill_at_desk(redemption, clerk) },
+        -> { RewardPickupDesk.no_show!(redemption: redemption, staff_user: clerk, action_key: "ns-#{SecureRandom.hex(6)}") }
+      )
+    end
+
+    expect(unexpected_errors(results)).to be_empty
+    expect(observed[:blocked_waiter_seen]).to be(true), "no racer was ever blocked: hand-over and no-show did not overlap"
+    expect(results.grep(RewardPickupDesk::Result).size).to eq(1)
+    refusal = results.grep(RewardRedemptionError).sole
+    if redemption.reload.status == "fulfilled"
+      expect([ refusal.code, refusal.status ]).to eq([ "already_collected", :conflict ])
+      expect(refund_count(redemption)).to eq(0)
+    else
+      expect(redemption.status).to eq("no_show")
+      expect([ refusal.code, refusal.status ]).to eq([ "not_collectable", :unprocessable_content ])
+      expect(refund_count(redemption)).to eq(1)
+      expect(RewardLedgerEntry.balance_for(member.id)).to eq(100)
+      expect(item.reload.stock_qty).to eq(2)
+    end
+  end
+
   # Both workers run the job's real refund path (RewardRedemptionRefund.expire!) on this example's
   # own pickup only, so another due pickup in the database can't change the outcome. Both must
   # reach the pickup before either refunds it.

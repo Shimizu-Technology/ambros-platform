@@ -60,6 +60,25 @@ export interface RedeemResult {
   receiptQueued?: boolean | null;
 }
 
+/**
+ * What to tell a member whose retried booking comes back already closed (the first try went
+ * through, then the pickup ended before the retry's answer arrived).
+ */
+export function replayedBookingMessage(status: ApiRedemption["status"]): string {
+  switch (status) {
+    case "fulfilled":
+      return "This pickup was already booked, and it has since been picked up.";
+    case "no_show":
+      return "This pickup was already booked, and it was since marked as not collected. Your points came back.";
+    case "expired":
+      return "This pickup was already booked, and it has since expired. Your points came back.";
+    case "cancelled":
+      return "This pickup was already booked, and it has since been cancelled. Your points came back.";
+    default:
+      return "This pickup was already booked, and it has since ended.";
+  }
+}
+
 /** A member's pickup or raffle entry, as the Rewards tab lists it. */
 export interface MemberRedemption {
   code: string;

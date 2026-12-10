@@ -240,7 +240,7 @@ export interface RewardsApi {
 export interface ApiRedemption {
   confirmation_code: string;
   kind: "pickup" | "raffle_entry";
-  status: "pending_pickup" | "fulfilled" | "cancelled" | "expired" | "entered";
+  status: "pending_pickup" | "fulfilled" | "cancelled" | "expired" | "entered" | "no_show";
   item: {
     id: string;
     title: string;

@@ -96,6 +96,14 @@ const TASKS: Task[] = [
     manageKeys: ["ambros.branches"],
   },
   {
+    // The store counter's one job. Pickup-only staff see just this tile.
+    section: "rewards_pickup",
+    title: "Look up a pickup",
+    viewTitle: "Look up a pickup",
+    hint: "Find a member's pickup, check their photo ID and hand over the prize.",
+    manageKeys: ["pickup.fulfill"],
+  },
+  {
     section: "rewards_qr",
     title: "Print QR cards",
     viewTitle: "See QR cards",
