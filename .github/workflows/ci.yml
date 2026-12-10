@@ -22,7 +22,8 @@ jobs:
   api-test:
     name: API Tests & RuboCop
     if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
-    runs-on: ubuntu-latest
+    # Pinned: the ubuntu-26.04 image has neither libvips42t64 nor libvips42 (Dec 2026).
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
