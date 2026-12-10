@@ -670,6 +670,16 @@ describe("How members will see it (slice R1a)", () => {
     expect(sheet.textContent).toContain("New this week");
   });
 
+  it("never shows a stock line for a half-typed or zero stock", async () => {
+    const preview = await editHat(makeApi(true));
+    const sheet = within(preview).getByTestId("reward-item-preview-sheet");
+    for (const value of ["-", "1e", "0", "-3"]) {
+      fireEvent.change(screen.getByLabelText("In stock"), { target: { value } });
+      expect(within(sheet).queryByTestId("item-low-stock")).toBeNull();
+      expect(sheet.textContent).not.toContain("NaN");
+    }
+  });
+
   it("shows a prize drawing per entry with its demo notice, and the chosen photo", async () => {
     const api = makeApi(true);
     const preview = await editHat(api);
