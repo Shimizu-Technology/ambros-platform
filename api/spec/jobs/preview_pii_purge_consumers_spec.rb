@@ -113,4 +113,32 @@ RSpec.describe PreviewPiiPurgeJob, "Rewards consumer rows" do
       expect(RewardQrCode.where.not(claimed_at: nil).count).to eq(2)
     end
   end
+
+  # p2.06 keeps the purge working once members have shop redemptions (p2.08 extends the cascade):
+  # a still-pending pickup gives its item back, and the redemptions and their ledger rows go.
+  describe "Rewards shop redemptions" do
+    it "restores stock for purged pending pickups and deletes the redemptions with their ledger rows" do
+      PlatformRuntimeMarker.delete_all
+      PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")
+      store = shop_store!(slug: "spec-purge-store")
+      item = shop_item!(slug: "spec-purge-hat", points: 20, stock: 5)
+      member = create_active_member!(demo_phone(5))
+      grant_points!(member, 100)
+      book = lambda do
+        RewardRedemptionCreator.call(account: member, item_ref: item.slug, pickup_store_ref: store.slug,
+                                     pickup_date: next_pickup_date(store).iso8601, pickup_window: "am").redemption
+      end
+      book.call
+      cancelled = book.call
+      RewardRedemptionRefund.cancel!(redemption: cancelled, source: "consumer")
+      expect(item.reload.stock_qty).to eq(4)
+
+      described_class.perform_now(purge_all: true, env: { "PLATFORM_MODE" => "preview" })
+
+      expect(item.reload.stock_qty).to eq(5)
+      expect(RewardRedemption.where(consumer_account_id: member.id)).to be_empty
+      expect(RewardLedgerEntry.where(consumer_account_id: member.id)).to be_empty
+      expect(ConsumerAccount.exists?(member.id)).to be(false)
+    end
+  end
 end

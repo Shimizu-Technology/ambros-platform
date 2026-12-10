@@ -256,7 +256,11 @@ RSpec.describe "Rewards QR and ledger database constraints" do
       set_marker("preview")
       expect { savepoint { connection.execute("DELETE FROM reward_ledger_entries") } }
         .to raise_error(ActiveRecord::StatementInvalid, /append-only; DELETE operations are forbidden/)
+      # Since p2.06 reward_redemptions.refunded_ledger_entry_id references the ledger, so a bare
+      # TRUNCATE is refused by that foreign key first; truncating both reaches the trigger.
       expect { savepoint { connection.execute("TRUNCATE reward_ledger_entries") } }
+        .to raise_error(ActiveRecord::StatementInvalid)
+      expect { savepoint { connection.execute("TRUNCATE reward_ledger_entries, reward_redemptions") } }
         .to raise_error(ActiveRecord::StatementInvalid, /append-only; TRUNCATE operations are forbidden/)
       expect { entry.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord)
     end

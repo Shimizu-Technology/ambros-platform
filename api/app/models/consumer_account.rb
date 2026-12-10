@@ -16,6 +16,7 @@ class ConsumerAccount < ApplicationRecord
   has_many :consumer_sessions, dependent: :delete_all
   # Kept on closure (the account row stays, anonymized); the FK restricts deleting the account.
   has_many :reward_ledger_entries, dependent: :restrict_with_exception
+  has_many :reward_redemptions, dependent: :restrict_with_exception
 
   before_validation :assign_public_reference, on: :create
 

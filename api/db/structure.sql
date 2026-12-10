@@ -77,6 +77,44 @@ $$;
 
 
 --
+-- Name: enforce_reward_item_brand_not_tobacco(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.enforce_reward_item_brand_not_tobacco() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  category_id bigint;
+  category_slug text;
+  corporate_only boolean;
+BEGIN
+  IF NEW.brand_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT brand_category_id, is_tobacco_corporate_only
+    INTO category_id, corporate_only
+    FROM public.brands
+   WHERE id = NEW.brand_id
+     FOR SHARE;
+  IF NOT FOUND THEN
+    RETURN NEW; -- the brand_id foreign key reports a missing brand
+  END IF;
+
+  SELECT slug INTO category_slug FROM public.brand_categories WHERE id = category_id FOR KEY SHARE;
+
+  IF category_slug IS NULL OR category_slug = 'tobacco' OR corporate_only IS NOT FALSE THEN
+    RAISE EXCEPTION 'reward_items cannot reference a tobacco brand'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: enforce_reward_qr_batch_brand_not_tobacco(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -245,6 +283,53 @@ BEGIN
     RAISE EXCEPTION 'platform_runtime_markers cannot be truncated when protected environment marker exists';
   END IF;
   RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: prevent_reward_item_brand_tobacco_reclassification(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_reward_item_brand_tobacco_reclassification() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  category_slug text;
+BEGIN
+  SELECT slug INTO category_slug FROM public.brand_categories WHERE id = NEW.brand_category_id FOR KEY SHARE;
+
+  IF (category_slug = 'tobacco' OR NEW.is_tobacco_corporate_only IS TRUE)
+     AND EXISTS (SELECT 1 FROM public.reward_items WHERE brand_id = NEW.id) THEN
+    RAISE EXCEPTION 'brand % is referenced by reward_items and cannot be reclassified as tobacco', NEW.id
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: prevent_reward_item_category_tobacco_reclassification(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.prevent_reward_item_category_tobacco_reclassification() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF NEW.slug = 'tobacco' AND OLD.slug IS DISTINCT FROM 'tobacco' AND EXISTS (
+    SELECT 1 FROM public.reward_items AS item
+    JOIN public.brands AS brand ON brand.id = item.brand_id
+    WHERE brand.brand_category_id = NEW.id
+  ) THEN
+    RAISE EXCEPTION 'brand category % holds brands referenced by reward_items and cannot become tobacco', NEW.id
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
 END;
 $$;
 
@@ -1525,7 +1610,13 @@ CREATE TABLE public.pickup_stores (
     village character varying NOT NULL,
     active boolean DEFAULT true NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL,
+    address character varying,
+    hours_text character varying,
+    pickup_weekdays integer[] DEFAULT '{1,2,3,4,5,6}'::integer[] NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_sample boolean DEFAULT false NOT NULL,
+    CONSTRAINT pickup_stores_valid_weekdays CHECK ((((cardinality(pickup_weekdays) >= 1) AND (cardinality(pickup_weekdays) <= 7)) AND (pickup_weekdays <@ ARRAY[0, 1, 2, 3, 4, 5, 6])))
 );
 
 
@@ -1667,6 +1758,75 @@ ALTER SEQUENCE public.promotions_id_seq OWNED BY public.promotions.id;
 
 
 --
+-- Name: reward_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reward_items (
+    id bigint NOT NULL,
+    slug character varying NOT NULL,
+    title character varying NOT NULL,
+    short_name character varying NOT NULL,
+    description text,
+    kind character varying NOT NULL,
+    category character varying NOT NULL,
+    also_in_categories character varying[] DEFAULT '{}'::character varying[] NOT NULL,
+    brand_id bigint,
+    points_cost integer NOT NULL,
+    sizes_json jsonb DEFAULT '[]'::jsonb NOT NULL,
+    stock_qty integer DEFAULT 0 NOT NULL,
+    per_member_limit integer,
+    draw_at timestamp(6) without time zone,
+    official_rules_url character varying,
+    sase_amoe_instructions text,
+    media_id bigint,
+    image_path character varying,
+    image_alt character varying,
+    image_framed boolean DEFAULT false NOT NULL,
+    is_new boolean DEFAULT false NOT NULL,
+    on_ladder boolean DEFAULT false NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    is_sample boolean DEFAULT false NOT NULL,
+    created_by_staff_user_id bigint,
+    updated_by_staff_user_id bigint,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT reward_items_draw_only_for_raffles CHECK (((draw_at IS NULL) OR ((kind)::text = 'raffle'::text))),
+    CONSTRAINT reward_items_image_path_format CHECK (((image_path IS NULL) OR (((image_path)::text ~ '^[a-z0-9][a-z0-9/._-]{0,200}$'::text) AND ((image_path)::text !~ '(^|/)[.]{1,2}(/|$)'::text) AND ((image_path)::text !~ '//'::text)))),
+    CONSTRAINT reward_items_official_rules_url_https CHECK (((official_rules_url IS NULL) OR ((official_rules_url)::text ~ '^https://[^/?#[:space:]]+([/?#][^[:space:]]*)?$'::text))),
+    CONSTRAINT reward_items_per_member_limit_positive CHECK (((per_member_limit IS NULL) OR (per_member_limit >= 1))),
+    CONSTRAINT reward_items_points_cost_range CHECK (((points_cost >= 1) AND (points_cost <= 100000))),
+    CONSTRAINT reward_items_raffle_category_matches_kind CHECK ((((kind)::text = 'raffle'::text) = ((category)::text = 'raffle'::text))),
+    CONSTRAINT reward_items_short_name_length CHECK (((char_length((short_name)::text) >= 1) AND (char_length((short_name)::text) <= 60))),
+    CONSTRAINT reward_items_sizes_array CHECK ((jsonb_typeof(sizes_json) = 'array'::text)),
+    CONSTRAINT reward_items_stock_qty_non_negative CHECK ((stock_qty >= 0)),
+    CONSTRAINT reward_items_title_length CHECK (((char_length((title)::text) >= 1) AND (char_length((title)::text) <= 120))),
+    CONSTRAINT reward_items_valid_also_in_categories CHECK ((also_in_categories <@ ARRAY['hats'::character varying, 'shirts'::character varying, 'outdoor'::character varying, 'holiday'::character varying])),
+    CONSTRAINT reward_items_valid_category CHECK (((category)::text = ANY ((ARRAY['hats'::character varying, 'shirts'::character varying, 'outdoor'::character varying, 'holiday'::character varying, 'raffle'::character varying])::text[]))),
+    CONSTRAINT reward_items_valid_kind CHECK (((kind)::text = ANY ((ARRAY['merch'::character varying, 'raffle'::character varying])::text[])))
+);
+
+
+--
+-- Name: reward_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.reward_items_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: reward_items_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.reward_items_id_seq OWNED BY public.reward_items.id;
+
+
+--
 -- Name: reward_ledger_entries; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1679,9 +1839,12 @@ CREATE TABLE public.reward_ledger_entries (
     reward_qr_code_id bigint,
     reason character varying NOT NULL,
     created_at timestamp(6) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    reward_redemption_id bigint,
     CONSTRAINT reward_ledger_entries_nonzero_delta CHECK ((delta_points <> 0)),
     CONSTRAINT reward_ledger_entries_qr_claim_shape CHECK ((((entry_kind)::text <> 'qr_claim'::text) OR ((reward_qr_code_id IS NOT NULL) AND (delta_points > 0)))),
-    CONSTRAINT reward_ledger_entries_valid_kind CHECK (((entry_kind)::text = 'qr_claim'::text))
+    CONSTRAINT reward_ledger_entries_redemption_refund_shape CHECK ((((entry_kind)::text <> 'redemption_refund'::text) OR ((reward_redemption_id IS NOT NULL) AND (delta_points > 0) AND (reward_qr_code_id IS NULL)))),
+    CONSTRAINT reward_ledger_entries_redemption_shape CHECK ((((entry_kind)::text <> 'redemption'::text) OR ((reward_redemption_id IS NOT NULL) AND (delta_points < 0) AND (reward_qr_code_id IS NULL)))),
+    CONSTRAINT reward_ledger_entries_valid_kind CHECK (((entry_kind)::text = ANY ((ARRAY['qr_claim'::character varying, 'redemption'::character varying, 'redemption_refund'::character varying])::text[])))
 );
 
 
@@ -1785,6 +1948,69 @@ CREATE SEQUENCE public.reward_qr_codes_id_seq
 --
 
 ALTER SEQUENCE public.reward_qr_codes_id_seq OWNED BY public.reward_qr_codes.id;
+
+
+--
+-- Name: reward_redemptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reward_redemptions (
+    id bigint NOT NULL,
+    confirmation_code character varying NOT NULL,
+    consumer_account_id bigint NOT NULL,
+    reward_item_id bigint NOT NULL,
+    kind character varying NOT NULL,
+    entries integer DEFAULT 1 NOT NULL,
+    points_spent integer NOT NULL,
+    selected_size character varying,
+    pickup_store_id bigint,
+    pickup_date date,
+    pickup_window character varying,
+    pickup_window_ends_at timestamp(6) without time zone,
+    expires_at timestamp(6) without time zone,
+    status character varying NOT NULL,
+    id_checked_by_staff_user_id bigint,
+    id_checked_at timestamp(6) without time zone,
+    cancelled_at timestamp(6) without time zone,
+    cancelled_by_staff_user_id bigint,
+    cancel_source character varying,
+    expired_at timestamp(6) without time zone,
+    refunded_ledger_entry_id bigint,
+    request_key character varying,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT reward_redemptions_cancelled_at_present CHECK ((((status)::text <> 'cancelled'::text) OR (cancelled_at IS NOT NULL))),
+    CONSTRAINT reward_redemptions_confirmation_code_format CHECK (((confirmation_code)::text ~ '^CG-[A-Z0-9]{6}$'::text)),
+    CONSTRAINT reward_redemptions_entries_range CHECK (((entries >= 1) AND (entries <= 10))),
+    CONSTRAINT reward_redemptions_expired_at_present CHECK ((((status)::text <> 'expired'::text) OR (expired_at IS NOT NULL))),
+    CONSTRAINT reward_redemptions_pickup_shape CHECK ((((kind)::text <> 'pickup'::text) OR ((entries = 1) AND ((status)::text <> 'entered'::text) AND (pickup_store_id IS NOT NULL) AND (pickup_date IS NOT NULL) AND (pickup_window IS NOT NULL) AND (pickup_window_ends_at IS NOT NULL) AND (expires_at IS NOT NULL) AND (expires_at = (pickup_window_ends_at + '7 days'::interval))))),
+    CONSTRAINT reward_redemptions_points_positive CHECK ((points_spent > 0)),
+    CONSTRAINT reward_redemptions_raffle_entry_shape CHECK ((((kind)::text <> 'raffle_entry'::text) OR (((status)::text = 'entered'::text) AND (pickup_store_id IS NULL) AND (pickup_date IS NULL) AND (pickup_window IS NULL) AND (pickup_window_ends_at IS NULL) AND (expires_at IS NULL) AND (selected_size IS NULL)))),
+    CONSTRAINT reward_redemptions_request_key_format CHECK (((request_key IS NULL) OR ((request_key)::text ~ '^[A-Za-z0-9_-]{8,64}$'::text))),
+    CONSTRAINT reward_redemptions_valid_cancel_source CHECK (((cancel_source IS NULL) OR ((cancel_source)::text = ANY ((ARRAY['consumer'::character varying, 'staff'::character varying])::text[])))),
+    CONSTRAINT reward_redemptions_valid_kind CHECK (((kind)::text = ANY ((ARRAY['pickup'::character varying, 'raffle_entry'::character varying])::text[]))),
+    CONSTRAINT reward_redemptions_valid_status CHECK (((status)::text = ANY ((ARRAY['pending_pickup'::character varying, 'fulfilled'::character varying, 'cancelled'::character varying, 'expired'::character varying, 'entered'::character varying])::text[]))),
+    CONSTRAINT reward_redemptions_valid_window CHECK (((pickup_window IS NULL) OR ((pickup_window)::text = ANY ((ARRAY['am'::character varying, 'mid'::character varying, 'pm'::character varying])::text[]))))
+);
+
+
+--
+-- Name: reward_redemptions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.reward_redemptions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: reward_redemptions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.reward_redemptions_id_seq OWNED BY public.reward_redemptions.id;
 
 
 --
@@ -2720,6 +2946,13 @@ ALTER TABLE ONLY public.promotions ALTER COLUMN id SET DEFAULT nextval('public.p
 
 
 --
+-- Name: reward_items id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_items ALTER COLUMN id SET DEFAULT nextval('public.reward_items_id_seq'::regclass);
+
+
+--
 -- Name: reward_ledger_entries id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2738,6 +2971,13 @@ ALTER TABLE ONLY public.reward_qr_batches ALTER COLUMN id SET DEFAULT nextval('p
 --
 
 ALTER TABLE ONLY public.reward_qr_codes ALTER COLUMN id SET DEFAULT nextval('public.reward_qr_codes_id_seq'::regclass);
+
+
+--
+-- Name: reward_redemptions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_redemptions ALTER COLUMN id SET DEFAULT nextval('public.reward_redemptions_id_seq'::regclass);
 
 
 --
@@ -3097,6 +3337,14 @@ ALTER TABLE ONLY public.pending_uploads
 
 
 --
+-- Name: pickup_stores pickup_stores_name_length; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.pickup_stores
+    ADD CONSTRAINT pickup_stores_name_length CHECK (((char_length((name)::text) >= 1) AND (char_length((name)::text) <= 120))) NOT VALID;
+
+
+--
 -- Name: pickup_stores pickup_stores_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3129,6 +3377,14 @@ ALTER TABLE ONLY public.promotions
 
 
 --
+-- Name: reward_items reward_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_items
+    ADD CONSTRAINT reward_items_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: reward_ledger_entries reward_ledger_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3150,6 +3406,14 @@ ALTER TABLE ONLY public.reward_qr_batches
 
 ALTER TABLE ONLY public.reward_qr_codes
     ADD CONSTRAINT reward_qr_codes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reward_redemptions reward_redemptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_redemptions
+    ADD CONSTRAINT reward_redemptions_pkey PRIMARY KEY (id);
 
 
 --
@@ -3318,6 +3582,13 @@ ALTER TABLE ONLY public.staff_security_settings
 
 ALTER TABLE ONLY public.staff_users
     ADD CONSTRAINT staff_users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: idx_on_consumer_account_id_reward_item_id_ecb67a2a8d; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_on_consumer_account_id_reward_item_id_ecb67a2a8d ON public.reward_redemptions USING btree (consumer_account_id, reward_item_id);
 
 
 --
@@ -4028,6 +4299,48 @@ CREATE INDEX index_promotions_on_updated_by_staff_user_id ON public.promotions U
 
 
 --
+-- Name: index_reward_items_on_active_and_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_items_on_active_and_position ON public.reward_items USING btree (active, "position");
+
+
+--
+-- Name: index_reward_items_on_brand_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_items_on_brand_id ON public.reward_items USING btree (brand_id);
+
+
+--
+-- Name: index_reward_items_on_created_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_items_on_created_by_staff_user_id ON public.reward_items USING btree (created_by_staff_user_id);
+
+
+--
+-- Name: index_reward_items_on_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_items_on_media_id ON public.reward_items USING btree (media_id);
+
+
+--
+-- Name: index_reward_items_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_items_on_slug ON public.reward_items USING btree (slug);
+
+
+--
+-- Name: index_reward_items_on_updated_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_items_on_updated_by_staff_user_id ON public.reward_items USING btree (updated_by_staff_user_id);
+
+
+--
 -- Name: index_reward_ledger_entries_on_consumer_account_id_and_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4046,6 +4359,13 @@ CREATE UNIQUE INDEX index_reward_ledger_entries_on_idempotency_key ON public.rew
 --
 
 CREATE UNIQUE INDEX index_reward_ledger_entries_one_per_qr_code ON public.reward_ledger_entries USING btree (reward_qr_code_id) WHERE (reward_qr_code_id IS NOT NULL);
+
+
+--
+-- Name: index_reward_ledger_entries_one_per_redemption_kind; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_ledger_entries_one_per_redemption_kind ON public.reward_ledger_entries USING btree (reward_redemption_id, entry_kind) WHERE (reward_redemption_id IS NOT NULL);
 
 
 --
@@ -4102,6 +4422,69 @@ CREATE UNIQUE INDEX index_reward_qr_codes_on_code_hmac_hash ON public.reward_qr_
 --
 
 CREATE UNIQUE INDEX index_reward_qr_codes_on_reward_qr_batch_id_and_serial ON public.reward_qr_codes USING btree (reward_qr_batch_id, serial);
+
+
+--
+-- Name: index_reward_redemptions_on_cancelled_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_redemptions_on_cancelled_by_staff_user_id ON public.reward_redemptions USING btree (cancelled_by_staff_user_id);
+
+
+--
+-- Name: index_reward_redemptions_on_confirmation_code; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_redemptions_on_confirmation_code ON public.reward_redemptions USING btree (confirmation_code);
+
+
+--
+-- Name: index_reward_redemptions_on_consumer_account_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_redemptions_on_consumer_account_id ON public.reward_redemptions USING btree (consumer_account_id);
+
+
+--
+-- Name: index_reward_redemptions_on_id_checked_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_redemptions_on_id_checked_by_staff_user_id ON public.reward_redemptions USING btree (id_checked_by_staff_user_id);
+
+
+--
+-- Name: index_reward_redemptions_on_pickup_store_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_redemptions_on_pickup_store_id ON public.reward_redemptions USING btree (pickup_store_id);
+
+
+--
+-- Name: index_reward_redemptions_on_refunded_ledger_entry_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_redemptions_on_refunded_ledger_entry_id ON public.reward_redemptions USING btree (refunded_ledger_entry_id) WHERE (refunded_ledger_entry_id IS NOT NULL);
+
+
+--
+-- Name: index_reward_redemptions_on_reward_item_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_redemptions_on_reward_item_id ON public.reward_redemptions USING btree (reward_item_id);
+
+
+--
+-- Name: index_reward_redemptions_on_status_and_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_redemptions_on_status_and_expires_at ON public.reward_redemptions USING btree (status, expires_at);
+
+
+--
+-- Name: index_reward_redemptions_one_per_request_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_redemptions_one_per_request_key ON public.reward_redemptions USING btree (consumer_account_id, request_key) WHERE (request_key IS NOT NULL);
 
 
 --
@@ -4532,6 +4915,13 @@ CREATE TRIGGER enforce_promotion_brand_not_tobacco BEFORE INSERT OR UPDATE OF br
 
 
 --
+-- Name: reward_items enforce_reward_item_brand_not_tobacco; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER enforce_reward_item_brand_not_tobacco BEFORE INSERT OR UPDATE OF brand_id ON public.reward_items FOR EACH ROW EXECUTE FUNCTION public.enforce_reward_item_brand_not_tobacco();
+
+
+--
 -- Name: reward_qr_batches enforce_reward_qr_batch_brand_not_tobacco; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -4571,6 +4961,20 @@ CREATE TRIGGER prevent_promotion_brand_tobacco_reclassification BEFORE UPDATE OF
 --
 
 CREATE TRIGGER prevent_promotion_category_tobacco_reclassification BEFORE UPDATE OF slug ON public.brand_categories FOR EACH ROW EXECUTE FUNCTION public.prevent_promotion_category_tobacco_reclassification();
+
+
+--
+-- Name: brands prevent_reward_item_brand_tobacco_reclassification; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER prevent_reward_item_brand_tobacco_reclassification BEFORE UPDATE OF brand_category_id, is_tobacco_corporate_only ON public.brands FOR EACH ROW EXECUTE FUNCTION public.prevent_reward_item_brand_tobacco_reclassification();
+
+
+--
+-- Name: brand_categories prevent_reward_item_category_tobacco_reclassification; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER prevent_reward_item_category_tobacco_reclassification BEFORE UPDATE OF slug ON public.brand_categories FOR EACH ROW EXECUTE FUNCTION public.prevent_reward_item_category_tobacco_reclassification();
 
 
 --
@@ -4718,6 +5122,14 @@ ALTER TABLE ONLY public.solid_queue_recurring_executions
 
 
 --
+-- Name: reward_redemptions fk_rails_31a3a4fbcd; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_redemptions
+    ADD CONSTRAINT fk_rails_31a3a4fbcd FOREIGN KEY (reward_item_id) REFERENCES public.reward_items(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: reward_qr_batches fk_rails_35ad48162e; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4774,6 +5186,30 @@ ALTER TABLE ONLY public.branches
 
 
 --
+-- Name: reward_redemptions fk_rails_4996047496; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_redemptions
+    ADD CONSTRAINT fk_rails_4996047496 FOREIGN KEY (consumer_account_id) REFERENCES public.consumer_accounts(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: reward_redemptions fk_rails_49f0588419; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_redemptions
+    ADD CONSTRAINT fk_rails_49f0588419 FOREIGN KEY (pickup_store_id) REFERENCES public.pickup_stores(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: reward_ledger_entries fk_rails_4a3d378369; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_ledger_entries
+    ADD CONSTRAINT fk_rails_4a3d378369 FOREIGN KEY (reward_redemption_id) REFERENCES public.reward_redemptions(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: solid_queue_blocked_executions fk_rails_4cd34e2228; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4790,11 +5226,27 @@ ALTER TABLE ONLY public.promotions
 
 
 --
+-- Name: reward_items fk_rails_620408ff74; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_items
+    ADD CONSTRAINT fk_rails_620408ff74 FOREIGN KEY (updated_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: site_settings fk_rails_6ab47449c7; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.site_settings
     ADD CONSTRAINT fk_rails_6ab47449c7 FOREIGN KEY (hero_now_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: reward_redemptions fk_rails_6b39d65fcc; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_redemptions
+    ADD CONSTRAINT fk_rails_6b39d65fcc FOREIGN KEY (id_checked_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
 
 
 --
@@ -4819,6 +5271,14 @@ ALTER TABLE ONLY public.brands
 
 ALTER TABLE ONLY public.community_initiatives
     ADD CONSTRAINT fk_rails_763e140f50 FOREIGN KEY (media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: reward_redemptions fk_rails_7984101c01; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_redemptions
+    ADD CONSTRAINT fk_rails_7984101c01 FOREIGN KEY (cancelled_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
 
 
 --
@@ -5022,6 +5482,14 @@ ALTER TABLE ONLY public.staff_role_assignments
 
 
 --
+-- Name: reward_items fk_rails_c237b292b8; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_items
+    ADD CONSTRAINT fk_rails_c237b292b8 FOREIGN KEY (media_id) REFERENCES public.media_assets(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: solid_queue_scheduled_executions fk_rails_c4316f352d; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5070,11 +5538,27 @@ ALTER TABLE ONLY public.site_settings
 
 
 --
+-- Name: reward_items fk_rails_d7d9b9f6ae; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_items
+    ADD CONSTRAINT fk_rails_d7d9b9f6ae FOREIGN KEY (created_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: brands fk_rails_df2ce9f173; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.brands
     ADD CONSTRAINT fk_rails_df2ce9f173 FOREIGN KEY (logo_media_asset_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: reward_items fk_rails_dfb4b5e2c2; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_items
+    ADD CONSTRAINT fk_rails_dfb4b5e2c2 FOREIGN KEY (brand_id) REFERENCES public.brands(id) ON DELETE RESTRICT;
 
 
 --
@@ -5091,6 +5575,14 @@ ALTER TABLE ONLY public.curated_events
 
 ALTER TABLE ONLY public.reward_qr_batches
     ADD CONSTRAINT fk_rails_e8cf9bd8e2 FOREIGN KEY (brand_id) REFERENCES public.brands(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: reward_redemptions fk_rails_eeb014fb5a; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_redemptions
+    ADD CONSTRAINT fk_rails_eeb014fb5a FOREIGN KEY (refunded_ledger_entry_id) REFERENCES public.reward_ledger_entries(id) ON DELETE RESTRICT;
 
 
 --
@@ -5148,6 +5640,7 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211030000'),
 ('20261211020000'),
 ('20261211010000'),
 ('20261211000000'),

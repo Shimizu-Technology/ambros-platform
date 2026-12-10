@@ -16,6 +16,8 @@ Rails.application.routes.draw do
         resources :current_events, only: %i[index]
         # Current Guam promotions for the Drop tab (p2.03).
         resources :promotions, only: %i[index show], param: :slug
+        # Current Guam Rewards shop (p2.06): items, pickup stores and windows.
+        resource :rewards_catalog, only: %i[show], controller: "rewards_catalog"
         get "outbound/events/:id", to: "outbound_clicks#show", as: :outbound_event
         resources :branches, only: %i[index show], param: :slug
         resources :announcements, only: %i[index]
@@ -43,6 +45,9 @@ Rails.application.routes.draw do
         get :me, to: "me#show"
         delete :me, to: "me#destroy"
         post :claims, to: "claims#create"
+        get :redemptions, to: "redemptions#index"
+        post :redemptions, to: "redemptions#create"
+        post "redemptions/:confirmation_code/cancel", to: "redemptions#cancel", as: :redemption_cancel
       end
 
       namespace :admin do
@@ -104,6 +109,16 @@ Rails.application.routes.draw do
         resources :reward_qr_batches, only: %i[index create] do
           member do
             post :void
+          end
+        end
+
+        # Current Guam Rewards shop (p2.06): catalog and stores (current.rewards_catalog),
+        # redemption oversight (current.redemptions).
+        resources :reward_items, only: %i[index create update destroy]
+        resources :pickup_stores, only: %i[index create update destroy]
+        resources :reward_redemptions, only: %i[index] do
+          member do
+            post :cancel
           end
         end
       end

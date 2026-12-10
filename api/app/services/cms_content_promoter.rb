@@ -9,7 +9,9 @@ class CmsContentPromoter
   DEFAULT_S3_KEY = "promotions/ambros-evergreen-latest.json".freeze
 
   # Strict allowlist of evergreen CMS tables eligible for preview -> production promotion.
-  # Campaign tables (announcements, curated_events, promotions, promotion_brands) and ALL PII/staff/transactional/operational tables
+  # Campaign tables (announcements, curated_events, promotions, promotion_brands, reward_items) and
+  # ALL PII/staff/transactional/operational tables (consumer_accounts, reward_redemptions,
+  # reward_ledger_entries, reward_qr_batches, reward_qr_codes and the ones below)
   # (staff_users, staff_roles, staff_role_permissions, staff_role_assignments, job_applications,
   # job_application_documents, pending_uploads,
   # inquiries, audit_logs, platform_runtime_markers) are strictly excluded. contact_desks (POC demo
@@ -165,11 +167,19 @@ class CmsContentPromoter
       }
     end
 
-    data["pickup_stores"] = PickupStore.order(:slug, :id).map do |store|
+    # Synthetic sample stores never reach production (they'd be bookable there).
+    store_scope = PickupStore.order(:slug, :id)
+    store_scope = store_scope.where(is_sample: false) unless include_samples
+    data["pickup_stores"] = store_scope.map do |store|
       {
         "slug" => store.slug,
         "name" => store.name,
         "village" => store.village,
+        "address" => store.address,
+        "hours_text" => store.hours_text,
+        "pickup_weekdays" => store.pickup_weekdays,
+        "sort_order" => store.sort_order,
+        "is_sample" => store.is_sample?,
         "active" => store.active?
       }
     end

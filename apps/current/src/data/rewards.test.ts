@@ -1,0 +1,322 @@
+import { describe, expect, it, vi } from "vitest";
+import { RewardsApiError, type RewardsApi } from "../lib/rewardsApi";
+import { catalogFromApi, createShopClients, type ApiCatalog, type ApiCatalogItem } from "./rewards";
+
+const MEDIA = "https://media.example.test";
+
+function row(overrides: Partial<ApiCatalogItem> = {}): ApiCatalogItem {
+  return {
+    id: "spec-hat",
+    title: "Spec Hat",
+    short_name: "hat",
+    description: null,
+    kind: "merch",
+    category: "hats",
+    also_in: [],
+    points_cost: 80,
+    sizes: [],
+    stock_qty: 4,
+    out_of_stock: false,
+    per_member_limit: null,
+    draw_at: null,
+    is_new: false,
+    on_ladder: false,
+    image: { path: "merch/spec-hat.webp", url: null, alt: "A hat", framed: false },
+    raffle_notice: null,
+    ...overrides,
+  };
+}
+
+function catalog(items: ApiCatalogItem[]): ApiCatalog {
+  return {
+    items,
+    categories: [
+      { id: "new", label: "New this week" },
+      { id: "hats", label: "Hats" },
+      { id: "bogus", label: "Nope" },
+    ],
+    stores: [
+      {
+        id: "spec-store",
+        name: "Spec Store",
+        village: "Tamuning",
+        address: "Synthetic",
+        hours_text: "10–6",
+        pickup_weekdays: [1, 3],
+      },
+    ],
+    pickup_windows: [{ id: "am", label: "10 AM – 12 PM" }],
+  };
+}
+
+describe("catalogFromApi", () => {
+  it("maps items, the ladder, raffles, stores and windows", () => {
+    const out = catalogFromApi(
+      catalog([
+        row({
+          id: "tee",
+          points_cost: 140,
+          on_ladder: true,
+          sizes: ["S", "M"],
+          category: "shirts",
+        }),
+        row({ id: "towel", points_cost: 40, on_ladder: true, category: "outdoor" }),
+        row({
+          id: "canopy",
+          kind: "raffle",
+          category: "raffle",
+          points_cost: 20,
+          stock_qty: null,
+          draw_at: "2027-01-10T09:00:00Z",
+        }),
+        row({ id: "gone", out_of_stock: true, stock_qty: 0 }),
+      ]),
+      MEDIA,
+    );
+    expect(out.catalog.ladderIds).toEqual(["towel", "tee"]);
+    expect(out.catalog.raffleIds).toEqual(["canopy"]);
+    expect(out.catalog.categories.map((c) => c.id)).toEqual(["new", "hats"]);
+    const tee = out.catalog.items.find((i) => i.id === "tee")!;
+    expect(tee).toMatchObject({
+      hasSizes: true,
+      sizes: ["S", "M"],
+      category: "shirts",
+      stockLeft: 4,
+    });
+    const gone = out.catalog.items.find((i) => i.id === "gone")!;
+    expect(gone).toMatchObject({ soldOut: true, stockLeft: 0 });
+    const canopy = out.catalog.items.find((i) => i.id === "canopy")!;
+    expect(canopy).toMatchObject({
+      category: "raffle",
+      drawAt: "2027-01-10T09:00:00Z",
+      soldOut: false,
+    });
+    expect(out.stores).toEqual([
+      {
+        id: "spec-store",
+        name: "Spec Store",
+        area: "Tamuning",
+        address: "Synthetic",
+        hours: "10–6",
+        weekdays: [1, 3],
+      },
+    ]);
+    expect(out.windows).toEqual([{ id: "am", label: "10 AM – 12 PM" }]);
+  });
+
+  it("maps a raffle's rules link (https only), free-entry text and closed entries", () => {
+    const out = catalogFromApi(
+      catalog([
+        row({
+          id: "open",
+          kind: "raffle",
+          category: "raffle",
+          official_rules_url: "https://example.test/rules",
+          sase_amoe_instructions: "Mail a card.",
+          entries_open: true,
+        }),
+        row({
+          id: "closed",
+          kind: "raffle",
+          category: "raffle",
+          official_rules_url: "javascript:alert(1)",
+          entries_open: false,
+        }),
+      ]),
+      MEDIA,
+    );
+    expect(out.catalog.items.find((i) => i.id === "open")).toMatchObject({
+      officialRulesUrl: "https://example.test/rules",
+      freeEntry: "Mail a card.",
+      entriesOpen: true,
+    });
+    expect(out.catalog.items.find((i) => i.id === "closed")).toMatchObject({
+      officialRulesUrl: null,
+      entriesOpen: false,
+    });
+  });
+
+  it("keeps an image URL only when it's on the media origin", () => {
+    const out = catalogFromApi(
+      catalog([
+        row({ id: "ok", image: { path: null, url: `${MEDIA}/a.jpg`, alt: "a", framed: true } }),
+        row({
+          id: "off",
+          image: {
+            path: "merch/b.webp",
+            url: "https://elsewhere.test/b.jpg",
+            alt: "b",
+            framed: false,
+          },
+        }),
+      ]),
+      MEDIA,
+    );
+    expect(out.catalog.items.find((i) => i.id === "ok")!.image.url).toBe(`${MEDIA}/a.jpg`);
+    expect(out.catalog.items.find((i) => i.id === "off")!.image.url).toBeUndefined();
+  });
+});
+
+describe("createShopClients", () => {
+  const fixtures = {
+    catalog: { items: [], ladderIds: [], raffleIds: [], categories: [] },
+    stores: [],
+    windows: [],
+  };
+
+  it("uses the demo fixtures without an API base", async () => {
+    const shop = createShopClients(fixtures, "");
+    expect(shop.catalog.source).toBe("demo");
+    expect(shop.pickup.source).toBe("demo");
+    expect(
+      (
+        await shop.pickup.bookPickup({
+          itemId: "x",
+          storeId: "s",
+          day: "2027-01-04",
+          windowId: "am",
+        })
+      ).balance,
+    ).toBeNull();
+  });
+
+  it("loads the catalog and stores from one request, and books through the member API", async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify(catalog([row()])), { status: 200 }),
+    ) as unknown as typeof fetch;
+    const redeem = vi.fn(async () => ({
+      redemption: { confirmation_code: "CG-ABC234" },
+      points_balance: 5,
+      receipt_queued: true,
+    }));
+    const api = { redeem } as unknown as RewardsApi;
+    const shop = createShopClients(fixtures, "https://api.example.test", api, fetchImpl);
+
+    const [cat, stores] = await Promise.all([shop.catalog.getCatalog(), shop.pickup.listStores()]);
+    expect(cat.items.map((i) => i.id)).toEqual(["spec-hat"]);
+    expect(stores.map((s) => s.id)).toEqual(["spec-store"]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(shop.pickup.windows()).toEqual([{ id: "am", label: "10 AM – 12 PM" }]);
+
+    const res = await shop.pickup.bookPickup({
+      itemId: "spec-hat",
+      storeId: "spec-store",
+      day: "2027-01-04",
+      windowId: "am",
+      size: null,
+      receiptEmail: "member@example.test",
+    });
+    expect(res).toMatchObject({ confirmationCode: "CG-ABC234", balance: 5, receiptQueued: true });
+    expect(redeem).toHaveBeenCalledWith({
+      itemId: "spec-hat",
+      storeId: "spec-store",
+      day: "2027-01-04",
+      windowId: "am",
+      size: null,
+      receiptEmail: "member@example.test",
+      kind: "pickup",
+      expectedPoints: undefined,
+      requestKey: undefined,
+    });
+  });
+});
+
+describe("catalog cache after bookings (p2.06 round 2)", () => {
+  const fixtures = {
+    catalog: { items: [], ladderIds: [], raffleIds: [], categories: [] },
+    stores: [],
+    windows: [],
+  };
+  const body = () => new Response(JSON.stringify(catalog([row()])), { status: 200 });
+
+  it("revalidates the HTTP cache on the first read after a booking", async () => {
+    const fetchImpl = vi.fn(async () => body()) as unknown as ReturnType<typeof vi.fn>;
+    const api = {
+      redeem: vi.fn(async () => ({
+        redemption: { confirmation_code: "CG-AAA234" },
+        points_balance: 1,
+        receipt_queued: false,
+      })),
+    } as unknown as RewardsApi;
+    const shop = createShopClients(
+      fixtures,
+      "https://api.example.test",
+      api,
+      fetchImpl as unknown as typeof fetch,
+    );
+    await shop.catalog.getCatalog();
+    await shop.pickup.bookPickup({
+      itemId: "spec-hat",
+      storeId: "spec-store",
+      day: "2027-01-04",
+      windowId: "am",
+    });
+    await shop.catalog.getCatalog();
+    const modes = fetchImpl.mock.calls.map((c) => (c[1] as RequestInit).cache);
+    expect(modes).toEqual(["default", "no-cache"]);
+  });
+
+  it("an older load failing late doesn't drop the newer one", async () => {
+    let failOld: (e: unknown) => void = () => {};
+    const fetchImpl = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise((_, reject) => (failOld = reject)))
+      .mockImplementation(async () => body());
+    const api = {
+      redeem: vi.fn(async () => ({
+        redemption: { confirmation_code: "CG-AAA234" },
+        points_balance: 1,
+        receipt_queued: false,
+      })),
+    } as unknown as RewardsApi;
+    const shop = createShopClients(
+      fixtures,
+      "https://api.example.test",
+      api,
+      fetchImpl as unknown as typeof fetch,
+    );
+    const old = shop.catalog.getCatalog().catch(() => null);
+    await shop.pickup.bookPickup({
+      itemId: "spec-hat",
+      storeId: "spec-store",
+      day: "2027-01-04",
+      windowId: "am",
+    });
+    await shop.catalog.getCatalog(); // the newer load
+    failOld(new Error("late failure"));
+    await old;
+    await shop.catalog.getCatalog(); // still the newer load: no extra request
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("conflicts refresh the catalog (p2.06 round 3)", () => {
+  it("drops the cached catalog and revalidates after a price change refusal", async () => {
+    const fixtures = {
+      catalog: { items: [], ladderIds: [], raffleIds: [], categories: [] },
+      stores: [],
+      windows: [],
+    };
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify(catalog([row()])), { status: 200 }),
+    );
+    const api = {
+      redeem: vi.fn(async () => {
+        throw new RewardsApiError("price_changed", 409);
+      }),
+    } as unknown as RewardsApi;
+    const shop = createShopClients(
+      fixtures,
+      "https://api.example.test",
+      api,
+      fetchImpl as unknown as typeof fetch,
+    );
+    await shop.catalog.getCatalog();
+    await expect(
+      shop.pickup.enterRaffle("spec-raffle", 1, { expectedPoints: 20 }),
+    ).rejects.toMatchObject({ code: "price_changed" });
+    await shop.catalog.getCatalog();
+    const modes = fetchImpl.mock.calls.map((c) => ((c as unknown[])[1] as RequestInit).cache);
+    expect(modes).toEqual(["default", "no-cache"]);
+  });
+});

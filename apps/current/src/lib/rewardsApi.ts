@@ -6,6 +6,9 @@
  *   POST   /api/v1/rewards/token/refresh   refresh_token → 200 { session } (rotates)
  *   GET    /api/v1/rewards/me              Bearer → 200 { consumer, age_verified, points_balance }
  *   DELETE /api/v1/rewards/session         refresh_token → 204 (signs this device out)
+ *   GET    /api/v1/rewards/redemptions     Bearer → 200 { redemptions, points_balance } (p2.06)
+ *   POST   /api/v1/rewards/redemptions     Bearer, item + pickup (or raffle entries) → 201
+ *   POST   /api/v1/rewards/redemptions/:code/cancel  Bearer → 200 (points back) or 409
  * Errors are `{ error, code, message }`; under-21 is 422 `under_21` and creates nothing.
  *
  * Tokens: the access token lives in memory only. The API returns the refresh token in the JSON
@@ -67,6 +70,23 @@ export type RewardsErrorCode =
   | "invalid_refresh_token"
   | "invalid_consumer_token"
   | "missing_consumer_token"
+  | "insufficient_points"
+  | "out_of_stock"
+  | "per_member_limit"
+  | "size_required"
+  | "item_unavailable"
+  | "invalid_pickup_store"
+  | "invalid_pickup_day"
+  | "invalid_pickup_window"
+  | "invalid_entries"
+  | "not_pending"
+  | "not_cancellable"
+  | "not_found"
+  | "session_changed"
+  | "price_changed"
+  | "item_changed"
+  | "raffle_closed"
+  | "request_key_reused"
   | "network"
   | "service_unavailable"
   | "unavailable"
@@ -92,6 +112,24 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   invalid_refresh_token: "Your Rewards session ended. Sign in again.",
   invalid_consumer_token: "Your Rewards session ended. Sign in again.",
   missing_consumer_token: "Sign in to Current Guam Rewards to continue.",
+  insufficient_points: "You don’t have enough points for that yet. Your points weren’t used.",
+  out_of_stock: "That one just ran out. Your points weren’t used.",
+  per_member_limit: "You’ve already got the most this item allows per member.",
+  size_required: "Pick a size first.",
+  item_unavailable: "That item isn’t available right now. Your points weren’t used.",
+  invalid_pickup_store: "That store isn’t taking pickups right now. Pick another store.",
+  invalid_pickup_day: "That day isn’t open for pickups any more. Pick another day.",
+  invalid_pickup_window: "Pick one of the pickup times.",
+  invalid_entries: "Enter between 1 and 10 entries.",
+  not_pending: "This pickup was already cancelled, expired or picked up.",
+  not_cancellable: "Raffle entries can’t be cancelled.",
+  not_found: "We couldn’t find that. Refresh and try again.",
+  session_changed: "You signed in or out while that was sending. Nothing changed; try again.",
+  price_changed:
+    "The points price changed since you checked it. Look at the new price and confirm again.",
+  item_changed: "This item changed since you opened it. Close it and open it again.",
+  raffle_closed: "This draw has closed. No points were used.",
+  request_key_reused: "Something went wrong. Close this and try again.",
   network: "We couldn’t reach Rewards. Check your connection and try again.",
   unavailable: "Rewards sign-up isn’t available in this preview right now.",
   unknown: "Something went wrong. Try again.",
@@ -190,6 +228,74 @@ export interface RewardsApi {
    */
   refresh(): Promise<RefreshOutcome>;
   signOut(): Promise<void>;
+  /** The member's pickups and raffle entries (p2.06). */
+  redemptions(): Promise<ApiRedemptionList>;
+  /** Redeems an item: a pickup (store, day, window) or raffle entries. */
+  redeem(input: RedeemInput): Promise<ApiRedemptionCreated>;
+  /** Cancels a pending pickup; the points come back. */
+  cancelRedemption(confirmationCode: string): Promise<ApiRedemptionCancelled>;
+}
+
+/** One row of the member's redemptions (`RewardShopPayload.consumer_redemption`). */
+export interface ApiRedemption {
+  confirmation_code: string;
+  kind: "pickup" | "raffle_entry";
+  status: "pending_pickup" | "fulfilled" | "cancelled" | "expired" | "entered";
+  item: {
+    id: string;
+    title: string;
+    short_name: string;
+    kind: string;
+    points_cost?: number;
+    image_path?: string | null;
+    image_alt?: string | null;
+  };
+  selected_size: string | null;
+  entries: number;
+  points_spent: number;
+  pickup_store: { id: string; name: string; village: string; address: string | null } | null;
+  pickup_date: string | null;
+  pickup_window: string | null;
+  pickup_window_label: string | null;
+  expires_at: string | null;
+  cancellable: boolean;
+  created_at: string;
+}
+
+export interface ApiRedemptionList {
+  redemptions: ApiRedemption[];
+  points_balance: number;
+}
+
+export interface ApiRedemptionCreated {
+  redemption: ApiRedemption;
+  points_balance: number;
+  /** null on a replay: the first request's receipt outcome isn't known (the address isn't kept). */
+  receipt_queued: boolean | null;
+  replayed?: boolean;
+}
+
+export interface ApiRedemptionCancelled {
+  redemption: ApiRedemption;
+  points_balance: number;
+  refunded_points: number;
+}
+
+export interface RedeemInput {
+  itemId: string;
+  size?: string | null;
+  storeId?: string;
+  /** YYYY-MM-DD in Guam. */
+  day?: string;
+  windowId?: string;
+  entries?: number;
+  /** Optional receipt address. Sent once, never stored by the app. */
+  receiptEmail?: string;
+  /** What the member confirmed: a pickup or raffle entries, and the total points shown. */
+  kind?: "pickup" | "raffle_entry";
+  expectedPoints?: number;
+  /** One key per confirmation intent: a retry after a lost response returns the original. */
+  requestKey?: string;
 }
 
 export function createRewardsApi(
@@ -242,13 +348,9 @@ export function createRewardsApi(
     points_balance: typeof balance === "number" ? balance : null,
   });
 
+  /** The member and balance. Session-bound: an expired access token is refreshed and retried. */
   async function me(): Promise<ConsumerSummary> {
-    const res = await call<{ consumer: ConsumerSummary; points_balance?: unknown }>(
-      "GET",
-      "/me",
-      undefined,
-      true,
-    );
+    const res = await authed<{ consumer: ConsumerSummary; points_balance?: unknown }>("GET", "/me");
     return toSummary(res.consumer, res.points_balance);
   }
 
@@ -296,8 +398,69 @@ export function createRewardsApi(
     return run;
   }
 
+  /**
+   * A member call: refreshes first when there's no access token, and once more on a 401, then
+   * retries once. A session that has ended surfaces as `invalid_consumer_token` (401).
+   */
+  /**
+   * Bound to the session it started in: if a sign-out or another sign-in lands while it is out,
+   * it stops with `session_changed` (status 0) instead of retrying under the next member's token,
+   * and never reports a 401 that would end the new session.
+   */
+  async function authed<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const session = tokenStore.session;
+    const changed = () => new RewardsApiError("session_changed", 0);
+    const renew = async () => {
+      const outcome = await refresh();
+      // "ended": this session's own refresh was refused and cleared it (which also bumps the
+      // session counter): that's an expired session, not someone else's sign-in.
+      if (outcome === "ended") throw new RewardsApiError("invalid_consumer_token", 401);
+      if (outcome === "superseded" || tokenStore.session !== session) throw changed();
+    };
+    if (!tokenStore.access) await renew();
+    try {
+      if (tokenStore.session !== session) throw changed();
+      return await call<T>(method, path, body, true);
+    } catch (error) {
+      if (!(error instanceof RewardsApiError) || error.status !== 401) throw error;
+      if (tokenStore.session !== session) throw changed();
+      await renew();
+      try {
+        return await call<T>(method, path, body, true);
+      } catch (retryError) {
+        // A late 401 on the retry after a sign-out or new sign-in belongs to the old session.
+        if (
+          retryError instanceof RewardsApiError &&
+          retryError.status === 401 &&
+          tokenStore.session !== session
+        ) {
+          throw changed();
+        }
+        throw retryError;
+      }
+    }
+  }
+
   return {
     available,
+    redemptions: () => authed<ApiRedemptionList>("GET", "/redemptions"),
+    redeem: (input) =>
+      authed<ApiRedemptionCreated>("POST", "/redemptions", {
+        reward_item_id: input.itemId,
+        ...(input.size ? { size: input.size } : {}),
+        ...(input.storeId ? { pickup_store_id: input.storeId } : {}),
+        ...(input.day ? { pickup_date: input.day } : {}),
+        ...(input.windowId ? { pickup_window: input.windowId } : {}),
+        ...(input.entries ? { entries: input.entries } : {}),
+        ...(input.receiptEmail ? { receipt_email: input.receiptEmail } : {}),
+        ...(input.kind ? { kind: input.kind } : {}),
+        ...(typeof input.expectedPoints === "number"
+          ? { expected_points: input.expectedPoints }
+          : {}),
+        ...(input.requestKey ? { request_key: input.requestKey } : {}),
+      }),
+    cancelRedemption: (code) =>
+      authed<ApiRedemptionCancelled>("POST", `/redemptions/${encodeURIComponent(code)}/cancel`),
     signup(input) {
       // The birth date goes to the server once; nothing here stores or logs it.
       return call<OtpSent>("POST", "/signup", {
