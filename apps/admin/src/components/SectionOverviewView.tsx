@@ -84,7 +84,7 @@ const SECTION_DESCRIPTIONS: Record<AdminSectionId, { title: string; summary: str
   },
   promotions: {
     title: "Current Guam Promotions",
-    summary: "Promotions, QR batches, and rewards catalog management ship in Phase 2.",
+    summary: "Publish multi-brand promotions to the Current Guam Drop tab.",
   },
   rewards_qr: {
     title: "Current Guam QR Batches",
