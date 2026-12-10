@@ -1,15 +1,17 @@
 require "rails_helper"
 
-# Staff photo uploads (slice M1a): presign, finalize, background processing on real libvips, the
-# status poll, and who may upload. S3 is the repo's in-memory adapters.
+# Staff photo uploads (slice M1): presign, finalize, background processing on real libvips, the
+# status poll, replacing a file, and who may do each. S3 is the repo's in-memory adapters.
 RSpec.describe "Admin media uploads", type: :request do
   include ActiveJob::TestHelper
 
   let!(:private_storage) { PrivateDocumentStorage::MemoryAdapter.new }
   let!(:public_storage) { PublicMediaStorage::MemoryAdapter.new }
   let!(:guam) { Branch.create!(slug: "spec-media-guam", name: "Synthetic Guam", territory_code: "GU", timezone: "Pacific/Guam") }
+  let!(:saipan) { Branch.create!(slug: "spec-media-saipan", name: "Synthetic Saipan", territory_code: "MP", timezone: "Pacific/Saipan") }
   let(:owner) { staff_with_roles!("owner") }
   let(:site_editor) { staff_with_roles!("ambros-site-editor") }
+  let(:marketing) { staff_with_roles!("current-guam-marketing") }
   let(:island_manager) { staff_with_roles!([ "island-manager", { branch: guam } ]) }
   let(:hr) { staff_with_roles!("hr") }
   let(:photo_bytes) { jpeg_with_gps(width: 64, height: 48) }
@@ -52,6 +54,13 @@ RSpec.describe "Admin media uploads", type: :request do
   def poll(user, upload_id)
     get "/api/v1/admin/media_uploads/#{upload_id}", headers: staff_headers(user)
     response.parsed_body
+  end
+
+  def ready_photo(key, **attrs)
+    MediaAsset.create!({ object_key: "media/2026/#{key}-large.webp", alt_text: "Synthetic #{key}", license_status: "licensed",
+                         usage_scope: "open_corporate",
+                         variants: { "thumb" => "media/2026/#{key}-thumb.webp", "medium" => "media/2026/#{key}-medium.webp",
+                                     "large" => "media/2026/#{key}-large.webp" } }.merge(attrs))
   end
 
   describe "presign" do
@@ -124,7 +133,7 @@ RSpec.describe "Admin media uploads", type: :request do
 
   describe "finalize and processing" do
     it "creates the photo as processing, then the job strips GPS and publishes immutable WebP sizes" do
-      upload_id = upload!(owner)
+      upload_id = upload!(owner, slot: "homepage")
       incoming_key = MediaUpload.find_by!(public_id: upload_id).incoming_object_key
 
       expect { finalize(owner, upload_id, license_status: "ambros_official", focal_point: "50% 40%") }
@@ -156,6 +165,7 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(body.dig("media_upload", "status")).to eq("ready")
       expect(body.dig("media_asset", "thumb_url")).to eq("https://media.example.test/#{asset.variants['thumb']}")
       expect(AuditLog.where(target_id: asset.id.to_s).pluck(:action)).to include("media_asset.uploaded", "media_asset.ready")
+      expect(AuditLog.find_by!(action: "media_asset.uploaded", target_id: asset.id.to_s).metadata_json["slot"]).to eq("homepage")
       expect(MediaAsset.open_page_safe).to include(asset)
     end
 
@@ -254,12 +264,12 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(response.parsed_body["message"]).to eq("This upload took too long and expired. Upload the photo again.")
     end
 
-    it "keeps each upload's status to its uploader and people with the library" do
-      upload_id = upload!(site_editor)
+    it "keeps each person's uploads to themselves unless they manage the library" do
+      upload_id = upload!(island_manager, slot: "island_hero", branch_id: guam.id)
       expect(poll(hr, upload_id)["code"]).to eq("media_upload_not_found")
       finalize(hr, upload_id)
       expect(response).to have_http_status(:not_found)
-      expect(poll(staff_with_roles!("read-only"), upload_id).dig("media_upload", "id")).to eq(upload_id)
+      expect(poll(site_editor, upload_id).dig("media_upload", "id")).to eq(upload_id)
     end
 
     it "lets only the uploader finalize, even against another library manager or the Owner" do
@@ -273,6 +283,18 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(MediaAsset.count).to eq(0)
     end
 
+    it "authorizes finalize by the slot the upload was presigned for, not one sent at finalize" do
+      library_role = custom_role!("Spec library only", "media.assets" => "manage")
+      homepage_role = custom_role!("Spec homepage only", "ambros.homepage" => "manage")
+      editor = staff_with_roles!(library_role, homepage_role)
+      upload_id = upload!(editor) # no slot: allowed through the media library
+      editor.staff_role_assignments.find_by!(staff_role: library_role).destroy!
+
+      finalize(editor, upload_id, slot: "homepage")
+      expect(response).to have_http_status(:forbidden)
+      expect(MediaUpload.find_by!(public_id: upload_id).status).to eq("pending")
+    end
+
     it "checks permission before saying an upload is finished" do
       upload_id = upload!(site_editor)
       finalize(site_editor, upload_id)
@@ -282,18 +304,201 @@ RSpec.describe "Admin media uploads", type: :request do
     end
   end
 
-  describe "who may upload" do
-    it "is people who manage the media library, and the Owner" do
-      presign(owner)
+  describe "who may upload (option (a): manage a section with a photo slot)" do
+    it "lets an island manager upload for their own island's photos only" do
+      presign(island_manager, slot: "island_hero", branch_id: guam.id)
       expect(response).to have_http_status(:created)
-      presign(site_editor)
+      presign(island_manager, slot: "island_crest", branch_id: guam.id)
       expect(response).to have_http_status(:created)
 
-      [ island_manager, hr, staff_with_roles!("read-only") ].each do |user|
-        presign(user)
-        expect(response).to have_http_status(:forbidden)
-        expect(response.parsed_body["message"]).to eq("Only people who manage the media library can add photos.")
+      presign(island_manager, slot: "island_hero", branch_id: saipan.id)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["message"]).to eq("You can't add photos there.")
+      presign(island_manager, slot: "homepage")
+      expect(response).to have_http_status(:forbidden)
+      presign(island_manager)
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "keeps HR, who manage no section with photos, out" do
+      %w[homepage island_hero reward_item].each do |slot|
+        presign(hr, slot: slot, branch_id: guam.id)
+        expect(response).to have_http_status(:forbidden), slot
       end
+    end
+
+    it "follows a custom role's section permissions" do
+      leadership_only = staff_with_roles!(custom_role!("Spec leadership editor", "ambros.leadership" => "manage"))
+      presign(leadership_only, slot: "leadership")
+      expect(response).to have_http_status(:created)
+      presign(leadership_only, slot: "homepage")
+      expect(response).to have_http_status(:forbidden)
+
+      viewer = staff_with_roles!(custom_role!("Spec homepage viewer", "ambros.homepage" => "view"))
+      presign(viewer, slot: "homepage")
+      expect(response).to have_http_status(:forbidden)
+
+      presign(leadership_only, slot: "no_such_spot")
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "lets the Owner and library managers upload with or without a slot" do
+      presign(owner)
+      expect(response).to have_http_status(:created)
+      presign(site_editor, slot: "brand", brand_id: 1)
+      expect(response).to have_http_status(:created)
+    end
+
+    it "keeps read-only staff out of uploads" do
+      read_only = staff_with_roles!("read-only")
+      %w[homepage island_hero event].each do |slot|
+        presign(read_only, slot: slot, branch_id: guam.id)
+        expect(response).to have_http_status(:forbidden), slot
+      end
+    end
+
+    it "lets events staff upload for open and 21+ events" do
+      events = staff_with_roles!(custom_role!("Spec events editor", "ambros.events" => "manage"))
+      %w[event event_21].each do |slot|
+        upload_id = upload!(events, slot: slot)
+        finalize(events, upload_id)
+        expect(response).to have_http_status(:accepted), slot
+      end
+      presign(events, slot: "homepage")
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "doesn't let trailing spaces slip a cleared license past the rights check" do
+      upload_id = upload!(island_manager, slot: "island_hero", branch_id: guam.id)
+      [ "licensed ", " ambros_official", "licensed\t" ].each do |sneaky|
+        finalize(island_manager, upload_id, license_status: sneaky)
+        expect(response).to have_http_status(:forbidden), sneaky.inspect
+        expect(response.parsed_body["code"]).to eq("media_rights_required")
+      end
+      expect(MediaAsset.count).to eq(0)
+    end
+
+    it "keeps marking a photo cleared for the live site to the Owner and marketing leads" do
+      upload_id = upload!(island_manager, slot: "island_hero", branch_id: guam.id)
+      finalize(island_manager, upload_id, license_status: "licensed")
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("media_rights_required")
+      expect(response.parsed_body["message"]).to start_with("Only the Owner or a marketing lead")
+
+      finalize(island_manager, upload_id, license_status: "needs_rights")
+      expect(response).to have_http_status(:accepted)
+
+      marketing_id = upload!(marketing, slot: "promotion_hero")
+      finalize(marketing, marketing_id, license_status: "licensed", usage_scope: "current_guam")
+      expect(response).to have_http_status(:accepted)
+    end
+  end
+
+  describe "replace" do
+    let!(:photo) { ready_photo("spec-replace-old") }
+
+    before do
+      photo.variants.each_value { |key| public_storage.put_object(key: key, body: "old", content_type: "image/webp") }
+      SiteSetting.current.update!(team_media: photo)
+    end
+
+    def start_replace(user, **answers)
+      upload_id = upload!(user, purpose: "replace", media_asset_id: photo.id)
+      finalize(user, upload_id, **{ alt_text: photo.alt_text, license_status: photo.license_status }.merge(answers))
+      upload_id
+    end
+
+    it "swaps the file behind the same photo, so every page using it updates, and keeps the old one for 30 days" do
+      old_keys = photo.variants.values
+      upload_id = start_replace(owner, alt_text: "Synthetic new harbor")
+      expect(response).to have_http_status(:accepted)
+      expect(photo.reload.object_key).to eq("media/2026/spec-replace-old-large.webp")
+
+      perform_enqueued_jobs
+
+      photo.reload
+      expect(photo.status).to eq("ready")
+      expect(photo.alt_text).to eq("Synthetic new harbor")
+      expect(photo.object_key).not_to eq(old_keys.last)
+      expect(photo.replaced_at).to be_present
+      expect(SiteSetting.current.team_media_id).to eq(photo.id)
+      old_keys.each { |key| expect(public_storage.objects).to have_key("replaced/#{key}") }
+      expect(public_storage.objects.keys & old_keys).to eq([])
+      expect(poll(owner, upload_id).dig("media_upload", "status")).to eq("ready")
+      expect(AuditLog.where(target_id: photo.id.to_s).pluck(:action)).to include("media_asset.replace_started", "media_asset.replaced")
+    end
+
+    it "refuses answers that would break a page using the photo, before processing" do
+      start_replace(owner, shows_minors: true)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include("Homepage: team photo uses this photo, and it may show someone under 21")
+      expect(enqueued_jobs).to be_empty
+    end
+
+    it "refuses the swap and keeps the old file when a page started using the photo meanwhile" do
+      SiteSetting.current.update!(team_media: nil)
+      start_replace(owner, shows_minors: true)
+      expect(response).to have_http_status(:accepted)
+      SiteSetting.current.update!(team_media: photo)
+
+      perform_enqueued_jobs
+
+      photo.reload
+      expect(photo.object_key).to eq("media/2026/spec-replace-old-large.webp")
+      expect(photo.shows_minors).to be(false)
+      expect(public_storage.objects.keys).to match_array(photo.variants.values)
+      expect(AuditLog.where(action: "media_asset.replace_refused", target_id: photo.id.to_s).count).to eq(1)
+    end
+
+    it "keeps replacing the file of a photo cleared for the live site to the Owner and marketing leads" do
+      expect(photo).to be_cleared_for_live
+      presign(site_editor, purpose: "replace", media_asset_id: photo.id)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("media_rights_required")
+
+      # Cleared after the upload started: finalize checks again, under the photo's lock.
+      uncleared = ready_photo("spec-replace-later", license_status: "needs_rights")
+      upload_id = upload!(site_editor, purpose: "replace", media_asset_id: uncleared.id)
+      uncleared.update_columns(license_status: "licensed")
+      finalize(site_editor, upload_id, alt_text: uncleared.alt_text, license_status: "licensed")
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["message"]).to start_with("Only the Owner or a marketing lead can replace a photo that's cleared")
+      expect(enqueued_jobs).to be_empty
+
+      # Nor can the new answers clear it.
+      other = ready_photo("spec-replace-answers", license_status: "needs_rights")
+      upload_id = upload!(site_editor, purpose: "replace", media_asset_id: other.id)
+      finalize(site_editor, upload_id, alt_text: other.alt_text, license_status: "licensed ")
+      expect(response.parsed_body["code"]).to eq("media_rights_required")
+
+      marketing_replace = staff_with_roles!("current-guam-marketing", "ambros-site-editor")
+      upload_id = upload!(marketing_replace, purpose: "replace", media_asset_id: photo.id)
+      finalize(marketing_replace, upload_id, alt_text: photo.alt_text, license_status: photo.license_status)
+      expect(response).to have_http_status(:accepted)
+    end
+
+    it "refuses the swap if the photo was cleared for the live site after a replacement by someone without media.rights" do
+      uncleared = ready_photo("spec-replace-cleared-meanwhile", license_status: "needs_rights")
+      upload_id = upload!(site_editor, purpose: "replace", media_asset_id: uncleared.id)
+      finalize(site_editor, upload_id, alt_text: uncleared.alt_text, license_status: "needs_rights")
+      expect(response).to have_http_status(:accepted)
+
+      uncleared.update!(license_status: "licensed") # an Owner clears it before the job runs
+      perform_enqueued_jobs
+
+      upload = MediaUpload.find_by!(public_id: upload_id)
+      expect(upload.status).to eq("refused")
+      expect(upload.refusal_reason).to eq(MediaProcessingJob::PHOTO_CHANGED)
+      expect(uncleared.reload.object_key).to eq("media/2026/spec-replace-cleared-meanwhile-large.webp")
+      expect(public_storage.objects.keys & MediaProcessingJob.variant_keys(upload).values).to eq([])
+    end
+
+    it "is library management: island managers and section editors can't replace" do
+      presign(island_manager, purpose: "replace", media_asset_id: photo.id)
+      expect(response).to have_http_status(:forbidden)
+      uncleared = ready_photo("spec-replace-uncleared", license_status: "needs_rights")
+      presign(site_editor, purpose: "replace", media_asset_id: uncleared.id)
+      expect(response).to have_http_status(:created)
     end
   end
 end

@@ -1,4 +1,5 @@
 class HistoryMilestone < ApplicationRecord
+  include MediaSlotAttachment
   include TriggersNetlifyRebuild
   include OpenPagePhotoSlot
 
@@ -8,7 +9,7 @@ class HistoryMilestone < ApplicationRecord
   # `media` is the archival plate (logos, mounted prints; spec §2 item 6 rules). The small
   # milestone photo is a separate, stricter slot: open-safe media only (p1.14).
   belongs_to :media, class_name: "MediaAsset", optional: true
-  open_page_photo_slot :photo_media, label: "a heritage road milestone photo"
+  open_page_photo_slot :photo_media, label: "a heritage road milestone photo", slot: "history_photo"
 
   before_validation :normalize_fields
 
@@ -76,27 +77,6 @@ class HistoryMilestone < ApplicationRecord
   end
 
   def validate_open_corporate_media_compliance
-    return if media_id.nil?
-
-    if media.nil?
-      errors.add(:media, "must reference an existing media asset")
-      return
-    end
-    errors.add(:media, MediaAsset::NOT_READY_MESSAGE) if !media.ready? && (new_record? || will_save_change_to_media_id?)
-
-    unless MediaAsset::OPEN_CORPORATE_HERO_SCOPES.include?(media.usage_scope)
-      errors.add(:media, "must use open_corporate or archival_corporate usage_scope on an open corporate history milestone")
-    end
-
-    if media.depicts_alcohol_or_tobacco?
-      errors.add(:media, "cannot depict alcohol or tobacco on an open corporate history milestone")
-    end
-
-    return if media.serveable_in_current_mode?
-
-    errors.add(
-      :media,
-      "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
-    )
+    validate_media_slot(:media_id, slot: "history")
   end
 end

@@ -7,7 +7,7 @@ class LeadershipProfile < ApplicationRecord
 
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
 
-  open_page_photo_slot :photo_media, label: "a leadership profile"
+  open_page_photo_slot :photo_media, label: "a leadership profile", slot: "leadership"
 
   # A person's name is PII, so it is encrypted at rest like every other PII column.
   encrypts :name

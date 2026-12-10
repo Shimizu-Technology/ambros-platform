@@ -29,7 +29,7 @@ RSpec.describe "J2.6 configurable roles journey", type: :request do
     patch "/api/v1/admin/staff_roles/#{role['id']}", params: { permissions: trimmed }.to_json, headers: owner_headers
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.dig("staff_role", "permissions"))
-      .to eq("current.events" => "manage", "current.promotions" => "manage", "media.assets" => "manage")
+      .to eq("current.events" => "manage", "current.promotions" => "manage", "media.assets" => "manage", "media.rights" => "manage")
 
     # 2. Invite a test staff member with it.
     post "/api/v1/admin/staff_users",
@@ -45,7 +45,7 @@ RSpec.describe "J2.6 configurable roles journey", type: :request do
     expect(response).to have_http_status(:ok)
     me = response.parsed_body
     expect(me["permitted_sections"]).to eq(%w[dashboard events this_week promotions])
-    expect(me["permissions"].keys).to contain_exactly("current.events", "current.promotions", "media.assets")
+    expect(me["permissions"].keys).to contain_exactly("current.events", "current.promotions", "media.assets", "media.rights")
     expect(me["mfa_required"]).to be(false)
 
     # Only Current Guam events appear in the events screen; the media library is still there.
@@ -77,7 +77,7 @@ RSpec.describe "J2.6 configurable roles journey", type: :request do
     person = response.parsed_body["staff_users"].find { |u| u["id"] == member_id }
     expect(person["roles"].map { |r| r["role_name"] }).to eq([ "CG events team" ])
     sentences = person.dig("access_summary", "sentences")
-    expect(sentences).to include("Can edit Current Guam events, Current Guam promotions and the media library.")
+    expect(sentences).to include("Can edit Current Guam events, Current Guam promotions, the media library and photo clearance for the live site.")
     expect(sentences.last).to start_with("Can't see the Ambros site, HR, inquiries, Rewards pickup, admin settings")
     expect(sentences.join(" ")).not_to include("Rewards shop")
 

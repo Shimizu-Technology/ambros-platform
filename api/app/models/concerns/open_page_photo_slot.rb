@@ -7,32 +7,14 @@
 #     after it was attached disappears from the public payload at once.
 module OpenPagePhotoSlot
   extend ActiveSupport::Concern
+  include MediaSlotAttachment
 
   class_methods do
-    def open_page_photo_slot(association, label:)
+    # slot: the MediaSlots key ("leadership", "history_photo"); label is kept for callers.
+    def open_page_photo_slot(association, label:, slot:)
       belongs_to association, class_name: "MediaAsset", optional: true
 
-      validate do
-        foreign_key = "#{association}_id"
-        next if public_send(foreign_key).nil?
-
-        asset = public_send(association)
-        if asset.nil?
-          errors.add(association, "must reference an existing media asset")
-          next
-        end
-        next unless new_record? || will_save_change_to_attribute?(foreign_key)
-
-        asset.open_page_refusal_reasons.each do |reason|
-          errors.add(association, "#{reason} on #{label} (open page)")
-        end
-        unless asset.serveable_in_current_mode?
-          errors.add(
-            association,
-            "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
-          )
-        end
-      end
+      validate { validate_media_slot(:"#{association}_id", slot: slot) }
 
       define_method(:"public_#{association}") do |mode: PlatformMode.current|
         public_send(association)&.open_page_payload(mode: mode)

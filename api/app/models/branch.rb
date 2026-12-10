@@ -2,6 +2,7 @@ require "uri"
 require "tzinfo"
 
 class Branch < ApplicationRecord
+  include MediaSlotAttachment
   include TriggersNetlifyRebuild
 
   ALLOWED_HOURS_KEYS = %w[warehouse office].freeze
@@ -136,48 +137,7 @@ class Branch < ApplicationRecord
   end
 
   def validate_open_corporate_media_slots
-    validate_open_corporate_slot(:crest_media, crest_media_id, crest_media)
-    validate_open_corporate_slot(:hero_media, hero_media_id, hero_media)
-    validate_crest_open_page_rule
-  end
-
-  # Crests show on the homepage companies row and follow the heritage road, so a crest must
-  # pass the same open-page rule as the other homepage-owned photos (MediaAsset#open_page_safe?).
-  # Like those slots, it is checked when the crest is set or changed, so a branch manager's
-  # hours edit never fails because a crest was flagged later (the public read hides it).
-  def validate_crest_open_page_rule
-    return if crest_media_id.nil? || crest_media.nil?
-    return unless new_record? || will_save_change_to_crest_media_id?
-
-    crest_media.open_page_refusal_reasons.each do |reason|
-      errors.add(:crest_media, "#{reason} on a company crest (open homepage)")
-    end
-  end
-
-  def validate_open_corporate_slot(attribute_name, media_id, media_asset)
-    return if media_id.nil?
-
-    if media_asset.nil?
-      errors.add(attribute_name, "must reference an existing media asset")
-      return
-    end
-    if !media_asset.ready? && (new_record? || will_save_change_to_attribute?("#{attribute_name}_id"))
-      errors.add(attribute_name, MediaAsset::NOT_READY_MESSAGE)
-    end
-
-    unless MediaAsset::OPEN_CORPORATE_HERO_SCOPES.include?(media_asset.usage_scope)
-      errors.add(attribute_name, "must use open_corporate or archival_corporate usage_scope on an open corporate branch slot")
-    end
-
-    if media_asset.depicts_alcohol_or_tobacco?
-      errors.add(attribute_name, "cannot depict alcohol or tobacco on an open corporate branch slot")
-    end
-
-    unless media_asset.serveable_in_current_mode?
-      errors.add(
-        attribute_name,
-        "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
-      )
-    end
+    validate_media_slot(:hero_media_id, slot: "island_hero")
+    validate_media_slot(:crest_media_id, slot: "island_crest")
   end
 end

@@ -3,8 +3,13 @@
 # the public bucket and marks the photo ready, or refused with a plain reason. The original is
 # deleted either way.
 #
-# The processing row becomes ready with its new keys. (Replacing the file behind an existing photo
-# arrives with the complete attachment guard in slice M1c.)
+# - create: the processing row becomes ready with its new keys.
+# - replace: the ready row keeps serving its old file until the new one is processed, then swaps
+#   keys (and any answers staff changed) in one save, so the attachment guard re-checks every slot
+#   that uses it. The swap locks the upload and the photo and re-reads both: if the photo was
+#   archived or replaced meanwhile, or the guard refuses, the new files are deleted and nothing
+#   changes. The old files move under replaced/ (expired by the bucket lifecycle after 30 days),
+#   only after the swap commits.
 #
 # Keys are derived from the upload (media/{yyyy}/{upload uuid}-{size}.webp, the year the upload
 # started), so a retry overwrites what an earlier attempt wrote instead of leaving orphans in
@@ -21,6 +26,20 @@ class MediaProcessingJob < ApplicationJob
   CONFIGURATION_ERRORS = [ PrivateDocumentStorage::ConfigurationError, PublicMediaStorage::ConfigurationError ].freeze
   MISSING_FILE = "We didn't receive the file. Try uploading it again.".freeze
   STORAGE_DOWN = "We couldn't reach photo storage. Try uploading it again in a few minutes.".freeze
+  PHOTO_CHANGED = "This photo was archived, replaced or cleared for the live site while the new file was processing, " \
+                  "so nothing was replaced.".freeze
+
+  # Test seam: runs inside the swap's locks, before the re-check (spec/concurrency).
+  class_attribute :inside_swap_lock_hook, default: nil
+
+  class SwapRefused < StandardError
+    attr_reader :code
+
+    def initialize(code, message)
+      @code = code
+      super(message)
+    end
+  end
 
   retry_on(*STORAGE_ERRORS, wait: 30.seconds, attempts: 3) do |job, _error|
     upload = MediaUpload.find_by(id: job.arguments.first)
@@ -36,7 +55,7 @@ class MediaProcessingJob < ApplicationJob
 
     result = MediaImageProcessor.call(object[:bytes], declared_content_type: upload.declared_content_type)
     keys = write_variants(upload, result)
-    publish!(upload, result, keys)
+    upload.replace? ? swap!(upload, result, keys) : publish!(upload, result, keys)
     delete_incoming(upload)
   rescue *CONFIGURATION_ERRORS
     refuse!(upload, "storage_unavailable", STORAGE_DOWN)
@@ -51,10 +70,10 @@ class MediaProcessingJob < ApplicationJob
     asset = upload.media_asset
     ActiveRecord::Base.transaction do
       upload.update!(status: "refused", refusal_reason: message)
-      asset&.update!(status: "refused", refusal_reason: message)
+      asset.update!(status: "refused", refusal_reason: message) if asset && !upload.replace?
       AuditLog.record!(
         actor: nil, actor_role: "system",
-        action: "media_asset.upload_refused",
+        action: upload.replace? ? "media_asset.replace_refused" : "media_asset.upload_refused",
         target_type: "MediaAsset", target_id: asset&.id,
         metadata: { media_upload_id: upload.public_id, refusal_code: code }
       )
@@ -62,12 +81,12 @@ class MediaProcessingJob < ApplicationJob
     delete_incoming(upload)
   end
 
-  private
-
   def self.variant_keys(upload)
     stem = "media/#{upload.created_at.year}/#{upload.public_id}"
     MediaAsset::VARIANT_NAMES.to_h { |name| [ name, "#{stem}-#{name}.webp" ] }
   end
+
+  private
 
   def write_variants(upload, result)
     keys = self.class.variant_keys(upload)
@@ -108,6 +127,44 @@ class MediaProcessingJob < ApplicationJob
                        target_type: "MediaAsset", target_id: asset.id,
                        metadata: { media_upload_id: upload.public_id, width: result.width, height: result.height })
     end
+  end
+
+  def swap!(upload, result, keys)
+    old_keys = nil
+    ActiveRecord::Base.transaction do
+      upload.lock!
+      asset = MediaAsset.lock.find(upload.media_asset_id)
+      inside_swap_lock_hook&.call(upload, asset)
+      raise SwapRefused.new("photo_changed", PHOTO_CHANGED) unless upload.status == "processing" && asset.ready?
+
+      old_keys = asset.variants.is_a?(Hash) && asset.variants.any? ? asset.variants.values : [ asset.object_key ]
+      asset.assign_attributes(upload.pending_attributes.slice(*MediaAsset::CLASSIFICATION_ATTRIBUTES))
+      asset.assign_attributes(file_attributes(result, keys).merge(replaced_at: Time.current))
+      # Finalize checked media.rights against the photo as it was then. If someone cleared it for
+      # the live site since, the new, unreviewed file must not ride on that clearance.
+      raise SwapRefused.new("photo_changed", PHOTO_CHANGED) if asset.cleared_for_live? && !uploader_can_clear_rights?(upload)
+      raise SwapRefused.new("slot_rules", asset.plain_error_messages.join(" ")) unless asset.valid?
+
+      asset.save!
+      upload.update!(status: "ready")
+      AuditLog.record!(actor: nil, actor_role: "system", action: "media_asset.replaced",
+                       target_type: "MediaAsset", target_id: asset.id,
+                       metadata: { media_upload_id: upload.public_id, updated_fields: upload.pending_attributes.keys.sort })
+    end
+    # Only after the new keys are committed: pages keep the old URLs until they rebuild.
+    (old_keys.compact.uniq - keys.values).each { |key| PublicMediaStorage.move_to_replaced(key) }
+  rescue SwapRefused => e
+    upload.reload
+    return delete_variants(upload) unless upload.status == "processing"
+
+    refuse!(upload, e.code, e.message)
+  end
+
+  def uploader_can_clear_rights?(upload)
+    return false if upload.staff_user_id.nil?
+
+    staff = StaffUser.with_access.find_by(id: upload.staff_user_id)
+    staff.present? && StaffAbility.new(staff).can?("media.rights", :manage)
   end
 
   def delete_incoming(upload)

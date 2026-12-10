@@ -20,8 +20,9 @@ module Api
             hero_subheadline: setting.hero_subheadline,
             hero_then_label: setting.hero_then_label,
             hero_now_label: setting.hero_now_label,
-            hero_then_media: setting.hero_then_media&.public_payload(for_open_corporate: true),
-            hero_now_media: setting.hero_now_media&.public_payload(for_open_corporate: true),
+            # Then/now are homepage photos: the same open-page rule as their attach check.
+            hero_then_media: setting.hero_then_media&.open_page_payload,
+            hero_now_media: setting.hero_now_media&.open_page_payload,
             hero_mosaic: setting.public_hero_mosaic,
             brands_door_media: setting.public_open_page_media(:brands_door_media),
             team_media: setting.public_open_page_media(:team_media),

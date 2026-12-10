@@ -208,9 +208,9 @@ RSpec.describe "Admin Rewards shop", type: :request do
 
     it "refuses downgrading or flagging a photo a Rewards item uses" do
       expect(photo.update(license_status: "needs_rights")).to be(false)
-      expect(photo.errors[:license_status].join).to include("Rewards shop item")
+      expect(photo.errors[:license_status].join).to include("Rewards item: Spec Admin Hat (photo) uses this photo")
       expect(photo.reload.update(shows_minors: true)).to be(false)
-      expect(photo.errors[:shows_minors].join).to include("Rewards shop item")
+      expect(photo.errors[:shows_minors].join).to include("Rewards item: Spec Admin Hat (photo) uses this photo")
     end
   end
 

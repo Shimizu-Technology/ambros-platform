@@ -1,4 +1,5 @@
 class SiteSetting < ApplicationRecord
+  include MediaSlotAttachment
   include TriggersNetlifyRebuild
   include RichTextFields
 
@@ -121,60 +122,14 @@ class SiteSetting < ApplicationRecord
     self.team_media_caption = team_media_caption.to_s.strip.presence
   end
 
+  # Every homepage photo (then/now, hero, brands door, team) uses the homepage slot's open-page
+  # rule, checked when the photo is set or changed (MediaSlotAttachment).
   def validate_open_page_media_slots
-    OPEN_PAGE_MEDIA_SLOTS.each do |slot, label|
-      next if public_send("#{slot}_id").nil?
-
-      asset = public_send(slot)
-      if asset.nil?
-        errors.add(slot, "must reference an existing media asset")
-        next
-      end
-      # Only re-check a slot that is being changed, so an unrelated save never fails because
-      # an already-attached photo was flagged later (the read-time filter hides it instead).
-      next unless new_record? || will_save_change_to_attribute?("#{slot}_id")
-
-      asset.open_page_refusal_reasons.each do |reason|
-        errors.add(slot, "#{reason} on #{label} (open homepage)")
-      end
-      unless asset.serveable_in_current_mode?
-        errors.add(
-          slot,
-          "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
-        )
-      end
-    end
+    OPEN_PAGE_MEDIA_SLOTS.each_key { |slot| validate_media_slot(:"#{slot}_id", slot: "homepage") }
   end
 
   def validate_hero_media_compliance
-    validate_open_hero_slot(:hero_then_media, hero_then_media_id, hero_then_media)
-    validate_open_hero_slot(:hero_now_media, hero_now_media_id, hero_now_media)
-  end
-
-  def validate_open_hero_slot(attribute_name, media_id, media_asset)
-    return if media_id.nil?
-
-    if media_asset.nil?
-      errors.add(attribute_name, "must reference an existing media asset")
-      return
-    end
-    if !media_asset.ready? && (new_record? || will_save_change_to_attribute?("#{attribute_name}_id"))
-      errors.add(attribute_name, MediaAsset::NOT_READY_MESSAGE)
-    end
-
-    unless MediaAsset::OPEN_CORPORATE_HERO_SCOPES.include?(media_asset.usage_scope)
-      errors.add(attribute_name, "must use open_corporate or archival_corporate usage_scope on an open corporate hero slot")
-    end
-
-    if media_asset.depicts_alcohol_or_tobacco?
-      errors.add(attribute_name, "cannot depict alcohol or tobacco on an open corporate hero slot")
-    end
-
-    unless media_asset.serveable_in_current_mode?
-      errors.add(
-        attribute_name,
-        "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
-      )
-    end
+    validate_media_slot(:hero_then_media_id, slot: "homepage")
+    validate_media_slot(:hero_now_media_id, slot: "homepage")
   end
 end

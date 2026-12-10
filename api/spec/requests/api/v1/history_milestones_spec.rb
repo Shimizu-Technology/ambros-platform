@@ -355,7 +355,7 @@ RSpec.describe "History Milestones API", type: :request do
             headers: marketing_headers
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["message"]).to include("history milestone")
+      expect(response.parsed_body["message"]).to include("(main photo) uses this photo, and it shows alcohol or tobacco")
 
       # Attempting to move attached media to gated_alcohol must fail 422
       patch "/api/v1/admin/media_assets/#{clean_archival_media.id}",

@@ -138,7 +138,7 @@ RSpec.describe "Brand page media slots (spec v8 §4.0 split)", type: :request do
       unknown = create_media("flagged-archival", usage_scope: "archival_corporate", depicts_alcohol_or_tobacco: true)
       attach_logo(lager, unknown)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body.dig("details", "logo_media_asset").join).to include("gated_alcohol")
+      expect(response.parsed_body.dig("details", "logo_media_asset").join).to include("without being marked as an alcohol brand photo")
 
       current_guam = create_media("current-guam-only", usage_scope: "current_guam")
       attach_logo(lager, current_guam)
@@ -162,7 +162,7 @@ RSpec.describe "Brand page media slots (spec v8 §4.0 split)", type: :request do
   end
 
   describe "an asset attached to an open slot and a brand at once" do
-    it "still runs the brand check, and a license downgrade gets one error" do
+    it "still runs the brand check, and a license downgrade names each place it's used" do
       shared = create_media("shared-open-and-brand")
       CommunityInitiative.create!(slug: "spec-split-initiative", title: "Synthetic", metric_highlight: "1",
                                   body: "Synthetic.", media: shared)
@@ -172,14 +172,19 @@ RSpec.describe "Brand page media slots (spec v8 §4.0 split)", type: :request do
       # The open-slot path alone allows minors; the brand rule refuses them.
       patch "/api/v1/admin/media_assets/#{shared.id}", params: { shows_minors: true }, as: :json, headers: sa_headers
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["message"]).to include("cannot show minors while attached to the brand spec-split-juice")
+      expect(response.parsed_body["message"]).to include("Brand: #{juice.name} (logo) uses this photo, and it may show someone under 21")
       expect(shared.reload.shows_minors).to be(false)
 
+      # Preview serves uncleared photos, so a downgrade is fine there; production refuses it.
       expect(shared.update(license_status: "needs_rights")).to be(true)
+      shared.update_columns(license_status: "licensed")
       allow(PlatformMode).to receive(:current).and_return("production")
       expect(shared.update(license_status: "placeholder")).to be(false)
-      expect(shared.errors[:license_status].size).to eq(1)
-      expect(shared.errors[:license_status].first).to include("an open community or event slot")
+      expect(shared.errors[:license_status].size).to eq(2)
+      expect(shared.errors[:license_status]).to include(
+        a_string_including("Community: Synthetic (photo) uses this photo, and its rights aren't cleared"),
+        a_string_including("Brand: #{juice.name} (logo) uses this photo")
+      )
     end
   end
 

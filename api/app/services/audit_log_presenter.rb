@@ -105,12 +105,24 @@ class AuditLogPresenter
     "media_asset.updated" => ->(e) { e.photo_updated },
     # Photo uploads (slice M1). Processing runs in the background, so its outcomes read as whole
     # sentences with no actor.
-    "media_upload.created" => ->(_e) { "started uploading a photo" },
-    "media_asset.uploaded" => ->(e) { "uploaded #{e.photo_phrase}" },
+    "media_upload.created" => lambda { |e|
+      if e.meta["purpose"] == "replace"
+        "started uploading a new file for #{e.photo_phrase(e.meta_record("MediaAsset", "media_asset_id"))}"
+      else
+        "started uploading a photo#{e.parenthetical(e.slot_words)}"
+      end
+    },
+    "media_asset.uploaded" => ->(e) { "uploaded #{e.photo_phrase}#{e.parenthetical(e.slot_words)}" },
     "media_asset.ready" => ->(e) { Whole.new("#{e.photo_phrase} finished processing and is ready to use") },
     "media_asset.upload_refused" => lambda { |e|
       Whole.new("The upload of #{e.photo_phrase} was refused#{e.parenthetical(e.refusal_words)}")
     },
+    "media_asset.replace_started" => ->(e) { "started replacing the file for #{e.photo_phrase}" },
+    "media_asset.replaced" => ->(e) { Whole.new("The new file for #{e.photo_phrase} is ready and replaced the old one") },
+    "media_asset.replace_refused" => lambda { |e|
+      Whole.new("The new file for #{e.photo_phrase} was refused, so the old one stays#{e.parenthetical(e.refusal_words)}")
+    },
+    "media_asset.archived" => ->(e) { "archived #{e.photo_phrase}" },
 
     # Current Guam
     "event_candidate.promoted" => ->(e) { "put #{e.candidate_phrase} on This Week" },
@@ -214,6 +226,7 @@ class AuditLogPresenter
       wanted["StaffUser"] << meta["assigned_to_staff_user_id"] if meta["assigned_to_staff_user_id"]
       wanted["CuratedEvent"] << meta["curated_event_id"] if meta["curated_event_id"]
       wanted["RewardItem"] << meta["reward_item_id"] if meta["reward_item_id"]
+      wanted["MediaAsset"] << meta["media_asset_id"] if meta["media_asset_id"]
       wanted["PickupStore"] << meta["pickup_store_id"] if meta["pickup_store_id"]
       %w[assignments assignments_before assignments_after assignments_restored].each do |key|
         Array(meta[key]).each do |assignment|
@@ -512,16 +525,26 @@ class AuditLogPresenter
       deleted ? "a contact desk" : "a contact desk that was later deleted"
     end
 
-    def photo_phrase
-      alt = target_record&.alt_text.to_s.strip.presence
+    def photo_phrase(asset = target_record)
+      alt = asset.respond_to?(:alt_text) ? asset.alt_text.to_s.strip.presence : nil
       alt ? "the photo #{quote(alt)}" : "a photo"
+    end
+
+    def meta_record(type, key)
+      meta[key] ? record(type, meta[key]) : nil
+    end
+
+    def slot_words
+      MediaSlots.key?(meta["slot"]) ? "for the #{MediaSlots.fetch(meta["slot"]).label.downcase}" : nil
     end
 
     REFUSAL_WORDS = {
       "not_a_photo" => "it isn't a photo we can use", "type_mismatch" => "it isn't the kind of photo its name says",
       "hidden_content" => "something besides a photo was hidden inside it", "too_many_pixels" => "it's over 50 megapixels",
       "too_large_file" => "it's over 25 MB", "unreadable" => "it couldn't be read",
-      "missing_file" => "the file never arrived", "storage_unavailable" => "photo storage couldn't be reached"
+      "missing_file" => "the file never arrived", "storage_unavailable" => "photo storage couldn't be reached",
+      "slot_rules" => "a page that uses the photo doesn't allow the new answers",
+      "photo_changed" => "the photo was archived, replaced or cleared meanwhile"
     }.freeze
 
     def refusal_words

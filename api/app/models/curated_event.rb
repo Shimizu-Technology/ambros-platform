@@ -2,6 +2,7 @@ require "uri"
 require "tzinfo"
 
 class CuratedEvent < ApplicationRecord
+  include MediaSlotAttachment
   include TriggersNetlifyRebuild
 
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
@@ -158,31 +159,9 @@ class CuratedEvent < ApplicationRecord
     errors.add(:branch, "must reference an existing branch")
   end
 
+  # A 21+ event may show alcohol imagery marked as such; switching the 21+ setting re-checks the photo.
   def validate_media_compliance
-    return if media_id.nil?
-
-    if media.nil?
-      errors.add(:media, "must reference an existing media asset")
-      return
-    end
-    errors.add(:media, MediaAsset::NOT_READY_MESSAGE) if !media.ready? && (new_record? || will_save_change_to_media_id?)
-
-    unless age_gate_21?
-      unless MediaAsset::OPEN_CORPORATE_HERO_SCOPES.include?(media.usage_scope)
-        errors.add(:media, "must use open_corporate or archival_corporate usage_scope for ungated events")
-      end
-
-      if media.depicts_alcohol_or_tobacco?
-        errors.add(:media, "cannot depict alcohol or tobacco on an ungated event")
-      end
-    end
-
-    return if media.serveable_in_current_mode?
-
-    errors.add(
-      :media,
-      "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
-    )
+    validate_media_slot(:media_id, slot: age_gate_21? ? "event_21" : "event", always: will_save_change_to_age_gate_21?)
   end
 
   def refuse_sample_in_production

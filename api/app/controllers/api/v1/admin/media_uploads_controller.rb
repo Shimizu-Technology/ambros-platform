@@ -5,26 +5,44 @@ module Api
       #   POST /admin/media_uploads                one presigned POST of the original to the private
       #                                            bucket's incoming/ prefix (never publicly readable);
       #   POST /admin/media_uploads/:id/finalize   alt text and the classification answers; creates the
-      #                                            photo as `processing` and queues MediaProcessingJob;
+      #                                            photo as `processing` (or starts a replacement) and
+      #                                            queues MediaProcessingJob. The uploader's alone;
       #   GET  /admin/media_uploads/:id            the status poll.
       #
-      # Uploading needs media.assets manage. Slice M1c opens uploads to anyone who manages a section
-      # with a photo slot, adds replacing a file, and the media.rights rule for clearing photos.
+      # Who may upload (option (a)): anyone who manages a section with a photo slot, into that slot
+      # (`slot`, plus `branch_id` for island slots), or anyone who manages the media library, with or
+      # without a slot. Replacing a photo is library management (media.assets manage). Marking a
+      # photo cleared for the live site, or replacing the file of one that is, also needs media.rights.
       class MediaUploadsController < BaseController
         include MediaAccess
+
+        REPLACE_RIGHTS_MESSAGE =
+          "Only the Owner or a marketing lead can replace a photo that's cleared for the live site, because " \
+          "the new file needs their check too. Mark it as not cleared yet first, or ask them to replace it.".freeze
 
         before_action :set_upload, only: %i[show]
         before_action :set_own_upload, only: %i[finalize]
 
         def create
-          return unless authorize_upload!
+          purpose = params[:purpose].to_s.presence || "create"
+          unless MediaUpload::PURPOSES.include?(purpose)
+            return render_plain_error(:unprocessable_content, "invalid_purpose", "Choose whether this is a new photo or a replacement.")
+          end
+
+          target = purpose == "replace" ? MediaAsset.find_by(id: params[:media_asset_id]) : nil
+          return unless authorize_upload!(purpose, target)
+          if purpose == "replace" && target.cleared_for_live? && !can_clear_rights?
+            return render_plain_error(:forbidden, "media_rights_required", REPLACE_RIGHTS_MESSAGE)
+          end
           # Fail before anyone uploads a file the job could never publish.
           return render_storage_unavailable unless PublicMediaStorage.configured?
 
           upload = MediaUpload.build_for(
-            staff_user: current_staff_user, purpose: "create",
+            staff_user: current_staff_user, purpose: purpose, media_asset: target,
             original_filename: params[:filename], declared_content_type: params[:content_type],
-            declared_byte_size: params[:byte_size].to_s.match?(/\A\d+\z/) ? params[:byte_size].to_i : nil
+            declared_byte_size: params[:byte_size].to_s.match?(/\A\d+\z/) ? params[:byte_size].to_i : nil,
+            slot: params[:slot].presence, branch_id: StaffAbility.strict_id(params[:branch_id]),
+            brand_id: StaffAbility.strict_id(params[:brand_id])
           )
           return render_upload_invalid(upload) unless upload.valid?
 
@@ -37,7 +55,8 @@ module Api
             upload.save!
             AuditLog.record!(actor: current_staff_user, action: "media_upload.created", target_type: "MediaUpload",
                              target_id: upload.public_id,
-                             metadata: { purpose: upload.purpose, declared_content_type: upload.declared_content_type,
+                             metadata: { purpose: purpose, slot: upload.slot, media_asset_id: target&.id,
+                                         declared_content_type: upload.declared_content_type,
                                          declared_byte_size: upload.declared_byte_size },
                              request_id: request.request_id)
           end
@@ -53,7 +72,7 @@ module Api
         end
 
         def finalize
-          return unless authorize_upload!
+          return unless authorize_upload!(@upload.purpose, @upload.media_asset)
           return render_not_pending unless @upload.finalizable?
 
           stored = PrivateDocumentStorage.head_object(key: @upload.incoming_object_key)
@@ -62,11 +81,13 @@ module Api
             return render_plain_error(:unprocessable_content, "upload_too_large", MediaImageProcessor::MESSAGES.fetch("too_large_file"))
           end
 
-          asset = MediaUploadFinalizer.create!(upload: @upload, staff_user: current_staff_user,
-                                               attributes: classification_params, request_id: request.request_id)
-          render_accepted(asset)
+          @upload.replace? ? finalize_replace : finalize_create
         rescue MediaUploadFinalizer::NotPending
           render_not_pending
+        rescue MediaUploadFinalizer::NotReplaceable
+          render_plain_error(:unprocessable_content, "media_asset_not_ready", "Only a finished photo that isn't archived can be replaced.")
+        rescue MediaUploadFinalizer::RightsRequired => e
+          render_plain_error(:forbidden, "media_rights_required", e.message)
         rescue ActiveRecord::RecordInvalid => e
           render_media_validation_error(e.record)
         rescue PrivateDocumentStorage::Error
@@ -74,6 +95,32 @@ module Api
         end
 
         private
+
+        def finalize_create
+          answers = classification_params
+          if MediaAsset.new(answers).clearance_change? && !can_clear_rights?
+            return render_rights_required
+          end
+
+          asset = MediaUploadFinalizer.create!(upload: @upload, staff_user: current_staff_user,
+                                               attributes: answers, request_id: request.request_id)
+          render_accepted(asset)
+        end
+
+        # The answers are checked now (rights, slot guard) so staff hear about a problem before the
+        # file is processed; the job applies them together with the new file.
+        def finalize_replace
+          asset = MediaUploadFinalizer.replace!(
+            upload: @upload, staff_user: current_staff_user, attributes: classification_params,
+            can_clear_rights: can_clear_rights?, request_id: request.request_id,
+            rights_messages: { clearance: MediaAccess::RIGHTS_REQUIRED_MESSAGE, replace: REPLACE_RIGHTS_MESSAGE }
+          )
+          render_accepted(asset)
+        end
+
+        def render_accepted(asset)
+          render json: { media_upload: @upload.payload, media_asset: asset.admin_payload }, status: :accepted
+        end
 
         def render_not_pending
           message =
@@ -85,14 +132,33 @@ module Api
           render_plain_error(:unprocessable_content, "upload_not_pending", message)
         end
 
-        def render_accepted(asset)
-          render json: { media_upload: @upload.payload, media_asset: asset.admin_payload }, status: :accepted
-        end
+        def authorize_upload!(purpose, target)
+          if purpose == "replace"
+            if !current_ability.can?("media.assets", :manage)
+              render_permission_denied("Only people who manage the media library can replace a photo.")
+            elsif target.nil?
+              render_plain_error(:not_found, "media_asset_not_found", "That photo doesn't exist.")
+            elsif target.status != "ready"
+              render_plain_error(:unprocessable_content, "media_asset_not_ready", "Only a finished photo that isn't archived can be replaced.")
+            end
+            return !performed?
+          end
 
-        def authorize_upload!
+          # An upload keeps the slot it was presigned for; only a new one reads it from the request.
+          slot = (@upload ? @upload.slot : params[:slot]).presence
+          branch_id = @upload ? @upload.branch_id : params[:branch_id]
           return true if current_ability.can?("media.assets", :manage)
+          if slot.nil?
+            render_permission_denied("Choose where the photo goes, or ask someone who manages the media library.")
+            return false
+          end
+          unless MediaSlots.key?(slot)
+            render_plain_error(:unprocessable_content, "unknown_slot", "That photo spot doesn't exist.")
+            return false
+          end
+          return true if MediaSlots.manageable?(current_ability, slot, branch_id: branch_id)
 
-          render_permission_denied("Only people who manage the media library can add photos.")
+          render_permission_denied("You can't add photos there.")
           false
         end
 
@@ -120,6 +186,7 @@ module Api
             if upload.errors.include?(:declared_content_type) then "Upload a JPG, PNG, WebP or HEIC photo."
             elsif size.nil? || size < MediaUpload::MIN_BYTE_SIZE then "This file is empty. Choose the photo again."
             elsif upload.errors.include?(:declared_byte_size) then "Photos can be up to 25 MB."
+            elsif upload.errors.include?(:slot) then "That photo spot doesn't exist."
             else "Something about this upload isn't right. Choose the photo again."
             end
           render_plain_error(:unprocessable_content, "invalid_upload", message)

@@ -1,4 +1,5 @@
 class CommunityInitiative < ApplicationRecord
+  include MediaSlotAttachment
   include TriggersNetlifyRebuild
 
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
@@ -27,27 +28,6 @@ class CommunityInitiative < ApplicationRecord
   end
 
   def validate_open_corporate_media
-    return if media_id.nil?
-
-    if media.nil?
-      errors.add(:media, "must reference an existing media asset")
-      return
-    end
-    errors.add(:media, MediaAsset::NOT_READY_MESSAGE) if !media.ready? && (new_record? || will_save_change_to_media_id?)
-
-    unless MediaAsset::OPEN_CORPORATE_HERO_SCOPES.include?(media.usage_scope)
-      errors.add(:media, "must use open_corporate or archival_corporate usage_scope for community initiatives")
-    end
-
-    if media.depicts_alcohol_or_tobacco?
-      errors.add(:media, "cannot depict alcohol or tobacco on an open community initiative")
-    end
-
-    unless media.serveable_in_current_mode?
-      errors.add(
-        :media,
-        "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
-      )
-    end
+    validate_media_slot(:media_id, slot: "community")
   end
 end

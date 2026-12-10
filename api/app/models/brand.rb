@@ -1,6 +1,7 @@
 require "uri"
 
 class Brand < ApplicationRecord
+  include MediaSlotAttachment
   include TriggersNetlifyRebuild
 
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
@@ -341,31 +342,14 @@ class Brand < ApplicationRecord
     errors.add(:service_market_ids, "contains unknown service market IDs: #{missing.join(', ')}")
   end
 
+  # Tobacco listings refuse any media in validate_tobacco_compliance. A division or tobacco change
+  # re-checks attached photos, because the brand-page rule depends on them.
   def validate_media_assets_compliance
-    validate_media_slot(:logo_media_asset, logo_media_asset_id, logo_media_asset)
-    validate_media_slot(:hero_media_asset, hero_media_asset_id, hero_media_asset)
-  end
-
-  def validate_media_slot(attribute, media_id, asset)
-    return if media_id.nil?
-    # Tobacco listings refuse any media in validate_tobacco_compliance.
     return if tobacco_listing?
 
-    if asset.nil?
-      errors.add(attribute, "must reference an existing media asset")
-      return
-    end
-
-    asset.brand_page_refusal_reasons(self).each do |reason|
-      errors.add(attribute, reason)
-    end
-
-    return if asset.serveable_in_current_mode?
-
-    errors.add(
-      attribute,
-      "cannot be attached in production until license_status is licensed or ambros_official and supplier clearance is complete"
-    )
+    rule_changed = will_save_change_to_brand_category_id? || will_save_change_to_is_tobacco_corporate_only?
+    validate_media_slot(:logo_media_asset_id, slot: "brand", brand: self, always: rule_changed)
+    validate_media_slot(:hero_media_asset_id, slot: "brand", brand: self, always: rule_changed)
   end
 
   def refuse_sample_in_production

@@ -5839,6 +5839,7 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211050000'),
 ('20261211042000'),
 ('20261211041000'),
 ('20261211040000'),

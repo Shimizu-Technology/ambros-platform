@@ -95,8 +95,12 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
             as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
 
+      # The attachment guard refuses flagging an attached photo through the admin...
       patch "/api/v1/admin/media_assets/#{team.id}", params: { shows_minors: true }, as: :json, headers: marketing_headers
-      expect(response).to have_http_status(:ok)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include("Homepage: team photo uses this photo, and it may show someone under 21")
+      # ...and the read-time filter still hides one flagged behind the model's back.
+      team.update_columns(shows_minors: true)
 
       settings = public_settings
       expect(settings["team_media"]).to be_nil
@@ -115,7 +119,8 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
             params: { hero_mosaic_target_media_id: racks.id, hero_mosaic_tiles: [] },
             as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
-      racks.update!(needs_supplier_clearance: true)
+      # The attachment guard refuses this edit now; write behind it to test the read-time filter.
+      racks.update_columns(needs_supplier_clearance: true)
 
       mosaic = public_settings["hero_mosaic"]
       expect(mosaic).to eq("target" => nil, "tiles" => [])
@@ -136,7 +141,8 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
       row = response.parsed_body["branches"].find { |b| b["slug"] == "saipan-marpac" }
       expect(row.dig("crest_media", "object_key")).to eq(crest.object_key)
 
-      crest.update!(needs_supplier_clearance: true)
+      # The attachment guard refuses this edit now; write behind it to test the read-time filter.
+      crest.update_columns(needs_supplier_clearance: true)
       get "/api/v1/public/branches"
       row = response.parsed_body["branches"].find { |b| b["slug"] == "saipan-marpac" }
       expect(row["crest_media"]).to be_nil
@@ -168,7 +174,8 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
     it "still lets an unrelated branch edit save after the attached crest is flagged" do
       crest = create_media("palau-crest")
       branch.update!(crest_media: crest)
-      crest.update!(shows_minors: true)
+      # The attachment guard refuses this edit now; write behind it to test the read-time filter.
+      crest.update_columns(shows_minors: true)
 
       patch "/api/v1/admin/branches/#{branch.id}", params: { phone: "+1 680-000-0000" }, as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
