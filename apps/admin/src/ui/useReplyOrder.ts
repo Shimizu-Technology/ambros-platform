@@ -35,9 +35,11 @@ const overlaps = (a: ReplyTicket, b: ReplyTicket) =>
  * One rule for replies that arrive late, shared by every reorderable screen. Each request takes
  * a ticket when it starts; a reply may only be applied if nothing started after it that it could
  * overwrite:
- * - a load is overtaken by any later request on the same list. If the later request is itself
- *   a load, that load owns the list and this one stops quietly; if it is a write or a move,
- *   this load fetches again (at most 3 times), so it never shows rows from before that change;
+ * - a load is overtaken by any later request on the same list. If a later load covers it (the
+ *   same list, or every list "*"), that load owns the list and this one stops quietly;
+ *   otherwise (a write, a move, or a narrower load such as one island during a full load) this
+ *   load fetches again (at most 3 times), so it never shows rows from before that change and a
+ *   full load always finishes (and clears its loading state);
  * - a move reply is overtaken by a later move or load of the same list (a later write is fine:
  *   `applyOrder` keeps its rows);
  * - a write reply is always applied.
@@ -91,7 +93,10 @@ export function useReplyOrder() {
         }
         if (!mounted.current) return null;
         if (isCurrent(ticket)) return result;
-        if (laterOn(ticket).some((other) => other.kind === "load")) return null;
+        const covered = laterOn(ticket).some(
+          (other) => other.kind === "load" && (other.key === "*" || other.key === ticket.key),
+        );
+        if (covered) return null;
       }
       return { ok: false, error: new StaleReplyError() };
     };

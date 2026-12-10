@@ -32,6 +32,41 @@ describe("useReplyOrder", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("a narrower load during a full load doesn't stop the full load: it reads again and finishes", async () => {
+    const { result } = renderHook(() => useReplyOrder());
+    const fullFirst = deferred<string>();
+    const fetchAll = vi
+      .fn()
+      .mockImplementationOnce(() => fullFirst.promise)
+      .mockResolvedValue("everything, read again");
+    const fetchList = vi.fn().mockResolvedValue("one list");
+
+    const full = result.current.loadLatest("*", fetchAll);
+    const narrow = result.current.loadLatest("list", fetchList);
+    expect(await narrow).toEqual({ ok: true, value: "one list" });
+    fullFirst.resolve("everything, first read");
+
+    // Not null: the full load still owns its loading state, so it must finish.
+    expect(await full).toEqual({ ok: true, value: "everything, read again" });
+    expect(fetchAll).toHaveBeenCalledTimes(2);
+  });
+
+  it("when the older load stops quietly and the newer one fails, the failure still comes through", async () => {
+    const { result } = renderHook(() => useReplyOrder());
+    const older = deferred<string>();
+    const offline = new TypeError("offline");
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce(() => older.promise)
+      .mockImplementationOnce(() => Promise.reject(offline));
+
+    const first = result.current.loadLatest("list", fetch);
+    const second = result.current.refreshLatest("list", fetch, vi.fn());
+    await expect(second).rejects.toBe(offline);
+    older.resolve("old rows");
+    expect(await first).toBeNull();
+  });
+
   it("a load overtaken by a write fetches again, and gives up after three tries", async () => {
     const { result } = renderHook(() => useReplyOrder());
     const fetch = vi.fn(async () => {

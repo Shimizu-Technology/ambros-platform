@@ -366,6 +366,34 @@ describe("BrandsView Staff Admin CRUD & Compliance", () => {
     expect(screen.queryByText(/didn't update/)).toBeNull();
   });
 
+  it("a Refresh during a save never leaves the loading skeleton up", async () => {
+    const base = SAMPLE_BRANDS[0]!;
+    const alpha = { ...base, id: 51, slug: "synthetic-alpha", name: "Synthetic Alpha" };
+    const api = buildMockApi();
+    const listed = await api.listBrands();
+    let finishRefreshButton: (value: unknown) => void = () => {};
+    let finishSave: (value: unknown) => void = () => {};
+    (api.listBrands as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ ...listed, brands: [alpha] })
+      .mockImplementationOnce(() => new Promise((resolve) => (finishRefreshButton = resolve)))
+      .mockResolvedValue({ ...listed, brands: [alpha] });
+    (api.updateBrand as ReturnType<typeof vi.fn>).mockImplementation(
+      () => new Promise((resolve) => (finishSave = resolve)),
+    );
+    render(<BrandsView api={api} />);
+    const row = await screen.findByTestId("admin-brand-row-synthetic-alpha");
+    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    fireEvent.submit(screen.getByTestId("inline-edit-brand-form-51"));
+
+    // Refresh while the save is out; then the save lands and starts its own list refresh.
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    await act(async () => finishSave({ brand: alpha }));
+    await act(async () => finishRefreshButton({ ...listed, brands: [alpha] }));
+
+    await waitFor(() => expect(document.querySelector(".animate-pulse")).toBeNull());
+    expect(screen.getByTestId("admin-brand-row-synthetic-alpha")).toBeTruthy();
+  });
+
   it("renders single-row division filter chips (UI-01), persists URL params (UX-05), supports inline edit below the edited row (UI-07), and inline delete without window.confirm", async () => {
     const api = buildMockApi();
     render(<BrandsView api={api} />);

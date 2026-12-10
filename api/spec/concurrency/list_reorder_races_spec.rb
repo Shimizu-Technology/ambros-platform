@@ -65,20 +65,17 @@ RSpec.describe "List reorder races" do
     SQL
   end
 
-  # Waits outside Rails' code-loading lock, so a request thread that loads a class for the first
-  # time is never stuck behind this polling thread.
   def wait_for_waiters(key, count, timeout = 15)
-    ActiveSupport::Dependencies.interlock.permit_concurrent_loads do
-      deadline = Time.now + timeout
-      sleep 0.02 until lock_waiters(key) >= count || Time.now > deadline
-    end
+    deadline = Time.now + timeout
+    sleep 0.02 until lock_waiters(key) >= count || Time.now > deadline
     raise "only #{lock_waiters(key)} racer(s) queued on the list lock" if lock_waiters(key) < count
   end
 
-  # Holds every racer's lock, starts the racers one by one (each only once PostgreSQL shows it
-  # queued on its lock), then releases them all. `racers` is [[lock key, request], ...]. Each
-  # racer's error is captured and re-raised here; every started thread is joined (and killed if
-  # it hangs) on every exit path, so fixture teardown never runs under a live request.
+  # Holds every racer's lock, starts the racers one at a time (the next starts only once
+  # PostgreSQL shows the previous one queued on its lock), then releases them all. `racers` is
+  # [[lock key, request], ...]. Every started thread is joined (and killed if it hangs) on every
+  # exit path, so fixture teardown never runs under a live request. A racer's own error wins over
+  # a wait timeout, since it is usually why the racer never queued.
   def race_on_locks(racers)
     gate = ActiveRecord::Base.connection
     keys = racers.map(&:first).uniq
@@ -109,8 +106,9 @@ RSpec.describe "List reorder races" do
       end
     end
 
-    outcomes = threads.map { |thread| thread.value || [ :error, RuntimeError.new("racer was killed") ] }
-    failure ||= outcomes.find { |kind, _| kind == :error }&.last
+    # A killed racer has no value; the timeout message above already explains it.
+    outcomes = threads.map { |thread| thread.value || [ :killed, nil ] }
+    failure = outcomes.find { |kind, _| kind == :error }&.last || failure
     raise failure if failure
 
     outcomes.map(&:last)
