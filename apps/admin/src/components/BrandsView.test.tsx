@@ -332,6 +332,40 @@ describe("BrandsView Staff Admin CRUD & Compliance", () => {
     expect(row().textContent).not.toContain("Synthetic First");
   });
 
+  it("two quick saves on a first-in-first-out network: two refreshes, no false error", async () => {
+    const base = SAMPLE_BRANDS[0]!;
+    const alpha = { ...base, id: 51, slug: "synthetic-alpha", name: "Synthetic Alpha" };
+    const beta = { ...base, id: 52, slug: "synthetic-beta", name: "Synthetic Beta" };
+    const api = buildMockApi();
+    const listed = await api.listBrands();
+    const refreshes: Array<(value: unknown) => void> = [];
+    (api.listBrands as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ ...listed, brands: [alpha, beta] })
+      .mockImplementation(() => new Promise((resolve) => refreshes.push(resolve)));
+    (api.updateBrand as ReturnType<typeof vi.fn>).mockImplementation(async (id: number) => ({
+      brand: id === 51 ? alpha : beta,
+    }));
+    render(<BrandsView api={api} />);
+    await screen.findByTestId("admin-brand-row-synthetic-alpha");
+
+    for (const [slug, id] of [
+      ["synthetic-alpha", 51],
+      ["synthetic-beta", 52],
+    ] as const) {
+      fireEvent.click(
+        within(screen.getByTestId(`admin-brand-row-${slug}`)).getByRole("button", { name: "Edit" }),
+      );
+      fireEvent.submit(screen.getByTestId(`inline-edit-brand-form-${id}`));
+      await waitFor(() => expect(refreshes.length).toBe(id - 50));
+    }
+    // Replies arrive in the order they were sent.
+    await act(async () => refreshes[0]!({ ...listed, brands: [alpha, beta] }));
+    await act(async () => refreshes[1]!({ ...listed, brands: [alpha, beta] }));
+
+    expect(api.listBrands).toHaveBeenCalledTimes(4); // the test's own call, the load, two refreshes
+    expect(screen.queryByText(/didn't update/)).toBeNull();
+  });
+
   it("renders single-row division filter chips (UI-01), persists URL params (UX-05), supports inline edit below the edited row (UI-07), and inline delete without window.confirm", async () => {
     const api = buildMockApi();
     render(<BrandsView api={api} />);

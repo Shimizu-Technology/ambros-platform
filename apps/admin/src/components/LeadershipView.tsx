@@ -77,13 +77,22 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   const replies = useReplyOrder();
 
   const load = useCallback(async () => {
-    replies.begin("load", "*");
     setLoading(true);
     setLoadError(null);
-    const [profilesResult, mediaResult] = await Promise.allSettled([
-      api.listLeadershipProfiles(),
-      api.listMediaAssets({ eligibleFor: "open_page" }),
-    ]);
+    const result = await replies.loadLatest("*", () =>
+      Promise.allSettled([
+        api.listLeadershipProfiles(),
+        api.listMediaAssets({ eligibleFor: "open_page" }),
+      ]),
+    );
+    // A newer load owns the list (and its loading state).
+    if (result === null) return;
+    if (!result.ok) {
+      setLoadError("Unable to load leadership.");
+      setLoading(false);
+      return;
+    }
+    const [profilesResult, mediaResult] = result.value;
     if (profilesResult.status === "fulfilled") {
       setProfiles(profilesResult.value.leadership_profiles);
     } else {
@@ -138,7 +147,6 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    replies.begin("write");
     setFormError(null);
     const photoId = form.photo_media_id ? Number.parseInt(form.photo_media_id, 10) : null;
     const payload: AdminLeadershipProfileInput = {
@@ -150,6 +158,8 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
       active: form.active,
     };
     setSaving(true);
+    // Only a request that is really sent takes a ticket (validation above may stop here).
+    replies.begin("write");
     try {
       if (editingId === "new") {
         await api.createLeadershipProfile(payload);

@@ -69,11 +69,13 @@ class ListReorder
       ActiveRecord::Base.connection.execute("SELECT pg_advisory_xact_lock(#{key1}, #{key2})")
     end
 
-    # The position for an item added to the end of `relation`. Call inside a transaction. At the
-    # int4 limit (old data can sit at 2,147,483,647) the new item takes the limit too: every list
-    # orders ties by id, so it still comes last, and the next reorder renumbers 10, 20, 30…. No
-    # other rows are locked or rewritten here, so two desks crossing between islands at the
-    # limit can't deadlock on each other's rows.
+    # The position for an item added to the end of `relation`. Call inside a transaction.
+    #
+    # Old data can already sit at the int4 limit (2,147,483,647). Then the new item gets the
+    # limit too, so several items share that position. Every list sorts by position and then by
+    # id, and a new item always has the highest id, so it still shows last; the next reorder
+    # renumbers the list 10, 20, 30…. Nothing else is locked or rewritten here, which is what
+    # keeps two desks crossing between islands at the limit from deadlocking on each other.
     def next_position(list:, relation:, column:, scope_id: 0)
       lock!(list, scope_id)
       [ (relation.maximum(column) || 0) + STEP, INT4_MAX ].min

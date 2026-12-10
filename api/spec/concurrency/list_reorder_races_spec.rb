@@ -65,30 +65,41 @@ RSpec.describe "List reorder races" do
     SQL
   end
 
+  # Waits outside Rails' code-loading lock, so a request thread that loads a class for the first
+  # time is never stuck behind this polling thread.
   def wait_for_waiters(key, count, timeout = 15)
-    deadline = Time.now + timeout
-    sleep 0.02 until lock_waiters(key) >= count || Time.now > deadline
+    ActiveSupport::Dependencies.interlock.permit_concurrent_loads do
+      deadline = Time.now + timeout
+      sleep 0.02 until lock_waiters(key) >= count || Time.now > deadline
+    end
     raise "only #{lock_waiters(key)} racer(s) queued on the list lock" if lock_waiters(key) < count
   end
 
-  def race_in_order(key, *requests)
+  # Holds every racer's lock, starts the racers one by one (each only once PostgreSQL shows it
+  # queued on its lock), then releases them all. `racers` is [[lock key, request], ...]. Each
+  # racer's error is captured and re-raised here; every started thread is joined (and killed if
+  # it hangs) on every exit path, so fixture teardown never runs under a live request.
+  def race_on_locks(racers)
     gate = ActiveRecord::Base.connection
-    gate.execute("SELECT pg_advisory_lock(#{key[0]}, #{key[1]})")
+    keys = racers.map(&:first).uniq
+    keys.each { |key| gate.execute("SELECT pg_advisory_lock(#{key[0]}, #{key[1]})") }
+    queued = Hash.new(0)
     threads = []
     failure = nil
     begin
-      requests.each_with_index do |request, index|
+      racers.each do |key, request|
         threads << Thread.new do
           ActiveRecord::Base.connection_pool.with_connection { [ :ok, request.call ] }
         rescue Exception => e # rubocop:disable Lint/RescueException
           [ :error, e ]
         end
-        wait_for_waiters(key, index + 1)
+        queued[key] += 1
+        wait_for_waiters(key, queued[key])
       end
     rescue StandardError => e
       failure = e
     ensure
-      gate.execute("SELECT pg_advisory_unlock(#{key[0]}, #{key[1]})")
+      keys.each { |key| gate.execute("SELECT pg_advisory_unlock(#{key[0]}, #{key[1]})") }
       threads.each do |thread|
         next if thread.join(30)
 
@@ -103,6 +114,10 @@ RSpec.describe "List reorder races" do
     raise failure if failure
 
     outcomes.map(&:last)
+  end
+
+  def race_in_order(key, *requests)
+    race_on_locks(requests.map { |request| [ key, request ] })
   end
 
   it "two tabs reorder Leadership at once: the first wins, the second gets 409 list_changed" do
@@ -207,35 +222,10 @@ RSpec.describe "List reorder races" do
       Rails.application.call(env).first
     end
 
-    # Load the classes the moves use before they start: two request threads loading a class
-    # for the first time while one already waits on an island lock would stall on Rails' code
-    # loading lock instead of on the island locks this spec is about.
-    [ Api::V1::Admin::ContactDesksController, Api::V1::Admin::ListReordering, ListReorder ].each(&:name)
-    [ first_mover, second_mover ].each do |actor|
-      env = Rack::MockRequest.env_for(
-        "http://www.example.com/api/v1/admin/contact_desks", method: "GET", "HTTP_ACCEPT" => "application/json",
-        "HTTP_AUTHORIZATION" => "Bearer #{build_staff_jwt(sub: actor.clerk_user_id)}", "REMOTE_ADDR" => "203.0.113.53"
-      )
-      expect(Rails.application.call(env).first).to eq(200)
-    end
-
-    # Hold both island locks so the two moves start together, each on the other's island.
-    gate = ActiveRecord::Base.connection
-    keys = [ lock_key(:contact_desks, saipan.id), lock_key(:contact_desks, guam.id) ]
-    keys.each { |key| gate.execute("SELECT pg_advisory_lock(#{key[0]}, #{key[1]})") }
-    threads = [
-      Thread.new { ActiveRecord::Base.connection_pool.with_connection { move.call(first_mover, x, saipan) } },
-      Thread.new { ActiveRecord::Base.connection_pool.with_connection { move.call(second_mover, y, guam) } }
-    ]
-    begin
-      # Give both request threads a moment to start before polling for them (polling at once
-      # can starve their first queries); then wait until PostgreSQL shows each one queued.
-      sleep 1
-      keys.each { |key| wait_for_waiters(key, 1) }
-    ensure
-      keys.each { |key| gate.execute("SELECT pg_advisory_unlock(#{key[0]}, #{key[1]})") }
-    end
-    statuses = threads.map { |thread| thread.join(30)&.value }
+    statuses = race_on_locks([
+      [ lock_key(:contact_desks, saipan.id), -> { move.call(first_mover, x, saipan) } ],
+      [ lock_key(:contact_desks, guam.id), -> { move.call(second_mover, y, guam) } ]
+    ])
 
     expect(statuses).to eq([ 200, 200 ])
     expect([ x.reload.branch_id, y.reload.branch_id ]).to eq([ saipan.id, guam.id ])

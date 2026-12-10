@@ -352,6 +352,8 @@ export function ReorderableList<T>({
       // A move made with the arrow buttons (move() set the focus target before calling save).
       const fromArrow = focusAfterMove.current !== null;
       const succeed = () => {
+        // A list unmounted while its request was out (Refresh, a tab switch) does nothing more.
+        if (!mountedRef.current) return;
         if (isUndo) {
           setAnnouncement("Order restored.");
           setUndo(null);
@@ -368,16 +370,21 @@ export function ReorderableList<T>({
           if (savedMessage !== null) setToast({ tone: "success", message: savedMessage });
         }
       };
+      // Errors are announced by the alert toast alone (role="alert"); the status region is for
+      // moves, so a conflict is never read out twice.
       const fail = async (err: unknown) => {
+        // A list unmounted while its request was out never reloads: the screen's newer list
+        // (and any newer move on it) must not be invalidated by this late answer.
+        if (!mountedRef.current) return;
         const message = friendlyApiError(err, "The new order didn't save. Try again.");
         setUndo(null);
+        setAnnouncement("");
         if (err instanceof AdminApiError && err.code === LIST_CHANGED_CODE) {
           // While the reload runs the list stays busy and says only that it is reloading;
           // "We reloaded it" comes once the reload has worked, and a failed or missing reload
           // says to reload the page.
           let shown = message;
           if (onListChanged) {
-            setAnnouncement(RELOADING_MESSAGE);
             setToast({ tone: "error", message: RELOADING_MESSAGE });
             try {
               await onListChanged();
@@ -387,11 +394,10 @@ export function ReorderableList<T>({
           } else {
             shown = RELOAD_FAILED_MESSAGE;
           }
-          setAnnouncement(shown);
+          if (!mountedRef.current) return;
           setToast({ tone: "error", message: shown });
           return;
         }
-        setAnnouncement(message);
         setToast({ tone: "error", message });
       };
 

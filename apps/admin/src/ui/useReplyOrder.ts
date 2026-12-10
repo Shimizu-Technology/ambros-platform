@@ -1,8 +1,8 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 /**
  * What a request does to a list screen:
- * - `load`: replaces the list with what the server has (a reload or refresh);
+ * - `load`: replaces the list with what the server has (a full load or a conflict reload);
  * - `order`: a reorder whose reply is applied with `applyOrder`;
  * - `write`: a create, edit, hide or delete whose own reply is always applied.
  */
@@ -15,7 +15,7 @@ export interface ReplyTicket {
   key: string;
 }
 
-/** Thrown by `refreshLatest` when every attempt was overtaken by a newer request. */
+/** A load that kept being overtaken by writes or moves, so it never got a clean read. */
 export class StaleReplyError extends Error {
   constructor() {
     super("The list kept changing while it reloaded.");
@@ -23,21 +23,36 @@ export class StaleReplyError extends Error {
   }
 }
 
+export type LoadResult<R> = { ok: true; value: R } | { ok: false; error: unknown };
+
 const KEEP = 200;
+const ATTEMPTS = 3;
+
+const overlaps = (a: ReplyTicket, b: ReplyTicket) =>
+  a.key === b.key || a.key === "*" || b.key === "*";
 
 /**
  * One rule for replies that arrive late, shared by every reorderable screen. Each request takes
- * a ticket when it starts. A reply is applied only if nothing started after it that it could
+ * a ticket when it starts; a reply may only be applied if nothing started after it that it could
  * overwrite:
- * - a `load` reply is dropped if any request on the same list started after it (it may hold
- *   rows from before that write or move);
- * - an `order` reply is dropped if a later move or load of the same list started (a later
- *   write is fine: `applyOrder` keeps its rows);
- * - a `write` reply is always applied.
- * The tickets live in the screen, so they survive the list remounting (a tab switch, Refresh).
+ * - a load is overtaken by any later request on the same list. If the later request is itself
+ *   a load, that load owns the list and this one stops quietly; if it is a write or a move,
+ *   this load fetches again (at most 3 times), so it never shows rows from before that change;
+ * - a move reply is overtaken by a later move or load of the same list (a later write is fine:
+ *   `applyOrder` keeps its rows);
+ * - a write reply is always applied.
+ * Nothing is applied after the screen unmounts. The tickets live in the screen, so they survive
+ * a list remounting (a tab switch, Refresh).
  */
 export function useReplyOrder() {
   const state = useRef<{ next: number; issued: ReplyTicket[] }>({ next: 0, issued: [] });
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   return useMemo(() => {
     const begin = (kind: ReplyKind, key = "list"): ReplyTicket => {
@@ -48,37 +63,54 @@ export function useReplyOrder() {
       return ticket;
     };
 
+    const laterOn = (ticket: ReplyTicket) =>
+      state.current.issued.filter((other) => other.id > ticket.id && overlaps(other, ticket));
+
     const isCurrent = (ticket: ReplyTicket): boolean => {
+      if (!mounted.current) return false;
       if (ticket.kind === "write") return true;
-      return !state.current.issued.some(
-        (other) =>
-          other.id > ticket.id &&
-          (other.key === ticket.key || other.key === "*" || ticket.key === "*") &&
-          (ticket.kind === "load" || other.kind !== "write"),
-      );
+      return !laterOn(ticket).some((other) => ticket.kind === "load" || other.kind !== "write");
     };
 
     /**
-     * Reloads a list, applying the reply only if it is still current; when a newer request
-     * overtook it, fetches again (up to `attempts` times) so recovery still lands.
+     * Loads a list under the rule above. Resolves to the reply (or the fetch error) when it may
+     * be applied, or to null when a newer load owns the list or the screen unmounted; the
+     * caller then does nothing, not even clear its loading state (the newer load will).
+     */
+    const loadLatest = async <R>(
+      key: string,
+      fetch: () => Promise<R>,
+    ): Promise<LoadResult<R> | null> => {
+      for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+        const ticket = begin("load", key);
+        let result: LoadResult<R>;
+        try {
+          result = { ok: true, value: await fetch() };
+        } catch (error) {
+          result = { ok: false, error };
+        }
+        if (!mounted.current) return null;
+        if (isCurrent(ticket)) return result;
+        if (laterOn(ticket).some((other) => other.kind === "load")) return null;
+      }
+      return { ok: false, error: new StaleReplyError() };
+    };
+
+    /**
+     * A conflict reload for `ReorderableList.onListChanged`: applies the reply when it may,
+     * stops quietly when a newer load owns the list, and throws when the reload failed.
      */
     const refreshLatest = async <R>(
       key: string,
       fetch: () => Promise<R>,
       apply: (reply: R) => void,
-      attempts = 3,
     ): Promise<void> => {
-      for (let attempt = 0; attempt < attempts; attempt += 1) {
-        const ticket = begin("load", key);
-        const reply = await fetch();
-        if (isCurrent(ticket)) {
-          apply(reply);
-          return;
-        }
-      }
-      throw new StaleReplyError();
+      const result = await loadLatest(key, fetch);
+      if (result === null) return;
+      if (!result.ok) throw result.error;
+      apply(result.value);
     };
 
-    return { begin, isCurrent, refreshLatest };
+    return { begin, isCurrent, loadLatest, refreshLatest };
   }, []);
 }

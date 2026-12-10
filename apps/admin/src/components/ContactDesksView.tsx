@@ -147,18 +147,21 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
   const replies = useReplyOrder();
 
   const load = useCallback(async () => {
-    replies.begin("load", "*");
     setLoading(true);
     setLoadError(null);
-    try {
-      setData(await api.listContactDesks());
-    } catch (err) {
+    const result = await replies.loadLatest("*", () => api.listContactDesks());
+    // A newer load owns the desks (and the loading state).
+    if (result === null) return;
+    if (result.ok) {
+      setData(result.value);
+    } else {
       setLoadError(
-        err instanceof AdminApiError ? err.message : "Unable to load contact desks right now.",
+        result.error instanceof AdminApiError
+          ? result.error.message
+          : "Unable to load contact desks right now.",
       );
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, [api, replies]);
 
   useEffect(() => {
@@ -200,11 +203,22 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
       groups.set(desk.branch_id, group);
     }
     // Islands this person edits stay listed with no desks, so an island emptied by a reload
-    // keeps its list (and any conflict message) on screen.
-    for (const branch of data?.branches ?? []) {
-      if (!groups.has(branch.id)) groups.set(branch.id, { name: branch.name, desks: [] });
-    }
-    return [...groups.entries()].map(([branchId, group]) => ({ branchId, ...group }));
+    // keeps its list (and any conflict message) on screen, in its place in the API's island
+    // order: right after the island before it, or first.
+    const ordered = [...groups.entries()].map(([branchId, group]) => ({ branchId, ...group }));
+    const branchOrder = data?.branches ?? [];
+    branchOrder.forEach((branch, index) => {
+      if (groups.has(branch.id)) return;
+      const before = branchOrder
+        .slice(0, index)
+        .reverse()
+        .map((earlier) => ordered.findIndex((island) => island.branchId === earlier.id))
+        .find((at) => at >= 0);
+      const empty = { branchId: branch.id, name: branch.name, desks: [] as AdminContactDesk[] };
+      ordered.splice(before === undefined ? 0 : before + 1, 0, empty);
+      groups.set(branch.id, empty);
+    });
+    return ordered;
   }, [desks, data?.branches]);
 
   const saveIslandOrder = async (branchId: number, ids: number[], previousIds: number[]) => {
@@ -256,7 +270,6 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    replies.begin("write", "*");
     setFormError(null);
     const branchId = Number.parseInt(form.branch_id, 10);
     if (!Number.isInteger(branchId)) {
@@ -285,6 +298,8 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
     };
 
     setSaving(true);
+    // Only a request that is really sent takes a ticket (validation above may stop here).
+    replies.begin("write", "*");
     try {
       if (editingId === "new") {
         const res = await api.createContactDesk(payload);

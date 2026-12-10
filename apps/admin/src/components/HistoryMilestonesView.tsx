@@ -89,6 +89,8 @@ interface MilestoneEditorFormProps {
   photoLoadError?: string | null;
   onRetryPhotos?: () => void;
   saving: boolean;
+  /** True while a move is out: Save waits, but keeps its own label. */
+  waiting?: boolean;
   formError: string | null;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onCancel: () => void;
@@ -106,6 +108,7 @@ function MilestoneEditorForm({
   photoLoadError = null,
   onRetryPhotos,
   saving,
+  waiting = false,
   formError,
   onSubmit,
   onCancel,
@@ -401,7 +404,7 @@ function MilestoneEditorForm({
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || waiting}
             className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
             style={{ backgroundColor: "var(--ambros-crimson)" }}
           >
@@ -450,16 +453,25 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   }>({ kind: "idle", message: "" });
 
   const loadData = useCallback(async () => {
-    replies.begin("load", "*");
     setLoading(true);
     setLoadError(null);
     setMediaLoadError(null);
 
-    const [milestonesResult, mediaResult, photoResult] = await Promise.allSettled([
-      api.listHistoryMilestones(),
-      api.listMediaAssets({ eligibleFor: "open_corporate" }),
-      api.listMediaAssets({ eligibleFor: "open_page" }),
-    ]);
+    const result = await replies.loadLatest("*", () =>
+      Promise.allSettled([
+        api.listHistoryMilestones(),
+        api.listMediaAssets({ eligibleFor: "open_corporate" }),
+        api.listMediaAssets({ eligibleFor: "open_page" }),
+      ]),
+    );
+    // A newer load owns the list (and its loading state).
+    if (result === null) return;
+    if (!result.ok) {
+      setLoadError("Unable to load history milestones right now. Please retry.");
+      setLoading(false);
+      return;
+    }
+    const [milestonesResult, mediaResult, photoResult] = result.value;
     if (photoResult.status === "fulfilled") {
       setPhotoAssets(photoResult.value.media_assets);
       setPhotoLoadError(null);
@@ -538,7 +550,6 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
     // A save waits for a move in flight (and moves wait for a save: the list is locked), so
     // neither reply can put back an older order.
     if (reordering) return;
-    replies.begin("write");
     setFormError(null);
 
     const trimmedMedia = form.media_id.trim();
@@ -579,6 +590,8 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
     setSaving(true);
     setFeedback({ kind: "idle", message: "" });
 
+    // Only a request that is really sent takes a ticket (validation above may stop here).
+    replies.begin("write");
     try {
       if (editingId === null) {
         const res = await api.createHistoryMilestone(payload);
@@ -767,7 +780,8 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
           photoAssets={photoAssets}
           photoLoadError={photoLoadError}
           onRetryPhotos={() => void loadPhotos()}
-          saving={saving || reordering}
+          saving={saving}
+          waiting={reordering}
           formError={formError}
           onSubmit={(e) => void handleSubmit(e)}
           onCancel={closeForm}
@@ -971,7 +985,8 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                       attachedPhoto={milestone.photo ?? null}
                       photoLoadError={photoLoadError}
                       onRetryPhotos={() => void loadPhotos()}
-                      saving={saving || reordering}
+                      saving={saving}
+                      waiting={reordering}
                       formError={formError}
                       onSubmit={(e) => void handleSubmit(e)}
                       onCancel={closeForm}

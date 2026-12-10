@@ -590,27 +590,30 @@ export function BrandsView({ api }: BrandsViewProps) {
   const replies = useReplyOrder();
 
   const loadAll = useCallback(async () => {
-    replies.begin("load", "*");
     setLoading(true);
-    try {
-      const [brandsRes, mediaRes] = await Promise.all([
-        api.listBrands(),
-        api.listMediaAssets().catch(() => ({ media_assets: [] })),
-      ]);
+    const result = await replies.loadLatest("*", () =>
+      Promise.all([api.listBrands(), api.listMediaAssets().catch(() => ({ media_assets: [] }))]),
+    );
+    // A newer load owns the list (and the loading state).
+    if (result === null) return;
+    if (result.ok) {
+      const [brandsRes, mediaRes] = result.value;
       setBrands(brandsRes.brands);
       setCategories(brandsRes.brand_categories);
       setBranches(brandsRes.branches);
       setServiceMarkets(brandsRes.service_markets);
       setGuamDate(brandsRes.guam_date);
       setMediaAssets(mediaRes.media_assets);
-    } catch (err) {
+    } else {
       setStatusMessage({
         kind: "error",
-        text: err instanceof AdminApiError ? err.message : "Unable to load brands portfolio.",
+        text:
+          result.error instanceof AdminApiError
+            ? result.error.message
+            : "Unable to load brands portfolio.",
       });
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, [api, replies]);
 
   useEffect(() => {
@@ -622,13 +625,12 @@ export function BrandsView({ api }: BrandsViewProps) {
   // it is and the message says the save worked but the order needs a Refresh.
   const refreshBrandOrder = useCallback(
     async (saved: string) => {
-      try {
-        await replies.refreshLatest(
-          "list",
-          () => api.listBrands(),
-          (res) => setBrands(res.brands),
-        );
-      } catch {
+      const result = await replies.loadLatest("list", () => api.listBrands());
+      // null: a newer load (another save's refresh) owns the list, so this one says nothing.
+      if (result === null) return;
+      if (result.ok) {
+        setBrands(result.value.brands);
+      } else {
         setStatusMessage({
           kind: "error",
           text: `${saved} The list order didn't update. Press Refresh to see it in its place.`,
@@ -683,7 +685,6 @@ export function BrandsView({ api }: BrandsViewProps) {
 
   async function handleSubmitBrand(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    replies.begin("write");
     setSaving(true);
     setFormError(null);
     setStatusMessage(null);
@@ -716,6 +717,8 @@ export function BrandsView({ api }: BrandsViewProps) {
       active: brandForm.active,
     };
 
+    // Only a request that is really sent takes a ticket (validation above may stop here).
+    replies.begin("write");
     try {
       let saved: string;
       if (brandForm.id !== null) {

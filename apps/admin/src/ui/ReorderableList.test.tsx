@@ -153,9 +153,8 @@ describe("ReorderableList", () => {
       ),
     );
     expect(screen.getByRole("alert").textContent).not.toContain("We reloaded it");
-    expect(screen.getByTestId("reorder-announcement").textContent).toBe(
-      "Someone else changed this list at the same time. Reload the page and try again.",
-    );
+    // The alert announces it; the status region stays quiet, so it isn't read out twice.
+    expect(screen.getByTestId("reorder-announcement").textContent).toBe("");
   });
 
   it("says 'We reloaded it' only after the reload works, and stays busy until then", async () => {
@@ -174,14 +173,14 @@ describe("ReorderableList", () => {
     // list is busy.
     expect(screen.getByRole("alert").textContent).toContain("Reloading it…");
     expect(screen.getByRole("alert").textContent).not.toContain("We reloaded it");
-    expect(screen.getByTestId("reorder-announcement").textContent).toContain("Reloading it…");
+    expect(screen.getByTestId("reorder-announcement").textContent).toBe("");
     expect(screen.getByRole("list", { name: "People order" }).getAttribute("aria-busy")).toBe(
       "true",
     );
 
     await act(async () => finishReload());
     expect(screen.getByRole("alert").textContent).toContain("We reloaded it");
-    expect(screen.getByTestId("reorder-announcement").textContent).toContain("We reloaded it");
+    expect(screen.getByTestId("reorder-announcement").textContent).toBe("");
     expect(screen.getByRole("list", { name: "People order" }).getAttribute("aria-busy")).toBeNull();
   });
 
@@ -528,6 +527,42 @@ describe("ReorderableList after the list changes under it", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Move Synthetic Ana down" }),
     );
+  });
+
+  it("a list unmounted while its move was out doesn't reload when the late answer is a conflict", async () => {
+    let answer: (err: unknown) => void = () => {};
+    const reload = vi.fn();
+    function Toggle() {
+      const [show, setShow] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setShow(false)}>
+            Leave
+          </button>
+          {show ? (
+            <ReorderableList
+              items={PEOPLE}
+              getId={(p) => p.id}
+              getLabel={(p) => p.name}
+              label="People order"
+              onReorder={() => new Promise<void>((_resolve, reject) => (answer = reject))}
+              onListChanged={reload}
+              renderItem={(p) => <span>{p.name}</span>}
+            />
+          ) : null}
+        </>
+      );
+    }
+    render(<Toggle />);
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Cy up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    await act(async () =>
+      answer(
+        new AdminApiError({ status: 409, error: "conflict", code: "list_changed", message: "x" }),
+      ),
+    );
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("restarts the toast timer on each move, even when the message repeats", async () => {

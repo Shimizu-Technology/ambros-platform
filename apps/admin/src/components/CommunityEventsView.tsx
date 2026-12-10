@@ -181,27 +181,30 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   );
 
   const loadAll = useCallback(async () => {
-    replies.begin("load", "*");
     setLoading(true);
-    try {
-      const [ciRes, evRes] = await Promise.all([
+    const result = await replies.loadLatest("*", () =>
+      Promise.all([
         access.initiatives ? api.listCommunityInitiatives() : Promise.resolve(null),
         access.events ? api.listCuratedEvents() : Promise.resolve(null),
-      ]);
+      ]),
+    );
+    // A newer load owns the lists (and the loading state).
+    if (result === null) return;
+    if (result.ok) {
+      const [ciRes, evRes] = result.value;
       setInitiatives(ciRes?.community_initiatives ?? []);
       setEvents(evRes?.curated_events ?? []);
       setBranches(evRes?.branches ?? []);
-    } catch (err) {
+    } else {
       setStatusMessage({
         kind: "error",
         text:
-          err instanceof AdminApiError
-            ? err.message
+          result.error instanceof AdminApiError
+            ? result.error.message
             : "Unable to load community initiatives and events.",
       });
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, [api, access.initiatives, access.events, replies]);
 
   useEffect(() => {
@@ -262,7 +265,6 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   async function handleSaveInitiative(event: FormEvent) {
     event.preventDefault();
-    replies.begin("write");
     setSaving(true);
     setStatusMessage(null);
 
@@ -274,6 +276,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       active: initiativeForm.active,
     };
 
+    // Only a request that is really sent takes a ticket (validation above may stop here).
+    replies.begin("write");
     try {
       if (initiativeForm.id !== null) {
         const res = await api.updateCommunityInitiative(initiativeForm.id, payload);

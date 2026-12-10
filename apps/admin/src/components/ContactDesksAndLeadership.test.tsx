@@ -828,7 +828,8 @@ describe("second review round", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Second Stop up" }));
     expect(api.reorderHistoryMilestones).toHaveBeenCalledTimes(1);
     const save = within(screen.getByTestId("inline-edit-milestone-form")).getByRole("button", {
-      name: /Saving|Save Milestone/,
+      // Waiting, not saving: it keeps its own label.
+      name: "Save Milestone",
     }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.submit(form);
@@ -930,7 +931,8 @@ describe("CodeRabbit round 2", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Ana down" }));
     await waitFor(() => expect(screen.getByText(/No leaders listed/)).toBeTruthy());
     expect(screen.getByRole("alert").textContent).toContain("We reloaded it");
-    expect(screen.getByTestId("reorder-announcement").textContent).toContain("We reloaded it");
+    // Announced once, by the alert.
+    expect(screen.getByTestId("reorder-announcement").textContent).toBe("");
   });
 
   it("Contact desks: an island emptied by the reload stays listed with its conflict message", async () => {
@@ -1087,6 +1089,91 @@ describe("CodeRabbit round 2", () => {
       "admin-desk-synthetic-desk-two",
       "admin-desk-synthetic-desk",
       "admin-desk-synthetic-desk-three",
+    ]);
+  });
+});
+
+describe("Gemini round 4", () => {
+  const listing = (
+    desks: AdminContactDesk[],
+    branches = [{ id: 2, slug: "saipan-marpac", name: "Synthetic Saipan", phone: null }],
+  ): AdminContactDesksResponse => ({
+    contact_desks: desks,
+    branches,
+    brand_categories: [],
+    can_manage_all_branches: true,
+  });
+
+  it("Contact desks: a slower full load from an earlier Refresh can't replace a later one", async () => {
+    const second = { ...DESK, id: 7, slug: "synthetic-desk-two", name: "Synthetic Second Desk" };
+    const earlier = deferred<AdminContactDesksResponse>();
+    const later = deferred<AdminContactDesksResponse>();
+    const api = deskApi({
+      listContactDesks: vi
+        .fn()
+        .mockResolvedValueOnce(listing([DESK, second]))
+        .mockImplementationOnce(() => earlier.promise)
+        .mockImplementationOnce(() => later.promise),
+    });
+    render(<ContactDesksView api={api} />);
+    await screen.findByTestId("admin-desk-synthetic-desk-two");
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+
+    await act(async () => later.resolve(listing([second, DESK])));
+    await waitFor(() =>
+      expect(rowIds(/^admin-desk-/)).toEqual([
+        "admin-desk-synthetic-desk-two",
+        "admin-desk-synthetic-desk",
+      ]),
+    );
+    await act(async () => earlier.resolve(listing([DESK])));
+    expect(rowIds(/^admin-desk-/)).toEqual([
+      "admin-desk-synthetic-desk-two",
+      "admin-desk-synthetic-desk",
+    ]);
+    expect(screen.queryByText(/Loading contact desks/)).toBeNull();
+  });
+
+  it("Contact desks: an island emptied by a reload keeps its place in the island order", async () => {
+    const branch = (id: number, name: string) => ({ slug: `b-${id}`, name, territory_code: "GU" });
+    const desk = (id: number, branchId: number, name: string) => ({
+      ...DESK,
+      id,
+      slug: `desk-${id}`,
+      name,
+      branch_id: branchId,
+      branch: branch(branchId, `Island ${branchId}`),
+    });
+    const branches = [1, 2, 3].map((id) => ({
+      id,
+      slug: `b-${id}`,
+      name: `Island ${id}`,
+      phone: null,
+    }));
+    const api = deskApi({
+      listContactDesks: vi
+        .fn()
+        .mockResolvedValueOnce(
+          listing(
+            [desk(11, 1, "One"), desk(21, 2, "Two A"), desk(22, 2, "Two B"), desk(31, 3, "Three")],
+            branches,
+          ),
+        )
+        .mockResolvedValue(listing([desk(11, 1, "One"), desk(31, 3, "Three")], branches)),
+      reorderContactDesks: vi.fn().mockRejectedValue(CONFLICT),
+    });
+    render(<ContactDesksView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Two B up" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("desk-island-2")).getByText("No desks on this island yet."),
+      ).toBeTruthy(),
+    );
+    expect(screen.getAllByTestId(/^desk-island-/).map((s) => s.dataset.testid)).toEqual([
+      "desk-island-1",
+      "desk-island-2",
+      "desk-island-3",
     ]);
   });
 });
