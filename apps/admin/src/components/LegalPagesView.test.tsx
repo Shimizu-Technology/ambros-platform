@@ -116,6 +116,21 @@ describe("LegalPagesView", () => {
     expect(await screen.findByText(/Terms of use has formatting pasted as code/)).toBeTruthy();
   });
 
+  it("adding a link never saves the page (the link box is its own form)", async () => {
+    const api = mockApi();
+    render(<LegalPagesView api={api} />);
+    await screen.findByRole("textbox", { name: "Terms of use text" });
+    const toolbar = screen.getAllByRole("toolbar", { name: "Formatting" })[0]!;
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Link" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a link" });
+    fireEvent.change(within(dialog).getByLabelText("Web address"), {
+      target: { value: "ambros.com" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add link" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.updateSiteSettings).not.toHaveBeenCalled();
+  });
+
   it("is read-only for view-level access", async () => {
     render(<LegalPagesView api={mockApi()} canEdit={false} />);
     const terms = await screen.findByRole("textbox", { name: "Terms of use text" });
