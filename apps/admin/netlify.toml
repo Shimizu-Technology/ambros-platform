@@ -6,6 +6,8 @@
 [build.environment]
   NODE_VERSION = "22"
   SITE_INDEXABLE = "false"
+  # The test site. vite.config.ts fails closed on anything but "preview" or "production".
+  PLATFORM_MODE = "preview"
   SITE_URL = "https://admin-ambros.shimizu-technology.com"
   VITE_API_BASE_URL = "https://ambros-api.shimizu-technology.com"
   # "See it on the website" links (slice F0). Leave one unset to hide that site's links.
