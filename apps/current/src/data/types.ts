@@ -1,7 +1,8 @@
 /**
  * Current Guam domain types. They follow the spec's data shapes (design-brief-cg-v3 "Data the mix
  * implies") so the later API tickets can return them as-is:
- *   events → p2.02, promotions and drops → p2.03, QR claims → p2.05, shop and pickup → p2.06.
+ *   events → p2.02, promotions and drops → p2.03, QR claims → p2.05, shop and pickup → p2.06
+ *   (live: GET /api/v1/public/rewards_catalog and /api/v1/rewards/redemptions, data/rewards.ts).
  * Times are ISO 8601 strings with an offset, evaluated in Pacific/Guam.
  */
 
@@ -74,6 +75,25 @@ export interface RewardItem {
   /** Limited items (drops): how many were made. */
   made?: number;
   perMemberLimit?: number;
+  /** The sizes on offer (live catalog). Demo items with `hasSizes` use the standard run. */
+  sizes?: string[];
+  /** Merch left in stock (live catalog). Unknown for demo items. */
+  stockLeft?: number | null;
+  /** No stock left: shows "Out of stock" and can't be redeemed. */
+  soldOut?: boolean;
+  description?: string | null;
+  /** Raffles: the official rules link and free-entry (SASE/AMOE) method, once published. */
+  officialRulesUrl?: string | null;
+  freeEntry?: string | null;
+  /** Raffles: false when entries are closed (production, until rules and AMOE exist). */
+  entriesOpen?: boolean;
+  /** Why entries are closed: the draw passed, or the rules and AMOE aren't published yet. */
+  entriesClosedReason?: "draw_passed" | "rules_required" | null;
+  /**
+   * Raffles: the demo notice, or null for a live raffle (rules and AMOE published, production).
+   * Undefined (demo fixtures) counts as demo.
+   */
+  raffleNotice?: string | null;
 }
 
 /** A drop is a promotion (`kind: drop`) with reward items attached and a release window. */
@@ -157,6 +177,8 @@ export interface PickupStore {
   id: string;
   name: string;
   area?: string;
+  address?: string | null;
+  hours?: string | null;
   /** Weekdays with pickup (0 = Sunday). */
   weekdays: number[];
 }

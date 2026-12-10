@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
+import { stubCatalog } from "./fixtures/current-catalog";
 
 // p2.05: the Scan tab on the live claims API (PR #54 contract), stubbed. Hermetic: the build's API
 // and media hosts are `.invalid`, and every API call is stubbed here or aborted by the catch-all.
@@ -157,6 +158,8 @@ test.beforeEach(async ({ page }) => {
   await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
   // Catch-all: any API call a test doesn't stub fails fast. Later routes take precedence.
   await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+  // The Rewards shop catalog (p2.06) is live in this build too.
+  await stubCatalog(page);
   await page.setViewportSize({ width: 390, height: 844 });
 });
 

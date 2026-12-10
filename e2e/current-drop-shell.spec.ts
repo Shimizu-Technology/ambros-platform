@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { stubCatalog } from "./fixtures/current-catalog";
 import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
 import { promotionRow, stubPromotionsFeed } from "./fixtures/current-promotions";
 
@@ -61,6 +62,8 @@ test.beforeEach(async ({ page }) => {
   // Catch-all: any API call a test doesn't stub fails fast instead of waiting on DNS. Routes added
   // later in a test take precedence over this one.
   await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+  // The Rewards shop catalog (p2.06) is live in this build too.
+  await stubCatalog(page);
   // The events feed (p2.02) is live in this build: serve a small synthetic list.
   await stubEventsFeed(page, () => relativeFeed());
   // So is the promotions feed (p2.03); drops stay demo until the p2.06 catalog.
@@ -341,6 +344,8 @@ test.describe("drop states and the scan moment", () => {
       // A fresh context skips beforeEach's routes, so block media and the API here too.
       await blockMedia(page);
       await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+      // The Rewards shop catalog (p2.06) is live in this build too.
+      await stubCatalog(page);
       await page.goto("/scan?as=member");
       await page.getByTestId("scan-shutter").click();
       await expect(page.getByTestId("scan-result")).toBeVisible();

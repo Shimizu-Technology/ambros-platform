@@ -2,11 +2,12 @@
 # The database refuses UPDATE always, and DELETE or TRUNCATE outside the preview purge
 # (protect_reward_ledger_entries); these model guards fail the same way, earlier.
 class RewardLedgerEntry < ApplicationRecord
-  ENTRY_KINDS = %w[qr_claim].freeze
+  ENTRY_KINDS = %w[qr_claim redemption redemption_refund].freeze
   PURGE_SETTING = "ambros.reward_ledger_purge".freeze
 
   belongs_to :consumer_account
   belongs_to :reward_qr_code, optional: true
+  belongs_to :reward_redemption, optional: true
 
   validates :entry_kind, inclusion: { in: ENTRY_KINDS }
   validates :delta_points, numericality: { only_integer: true, other_than: 0 }
@@ -21,6 +22,16 @@ class RewardLedgerEntry < ApplicationRecord
 
   def self.qr_claim_key(reward_qr_code_id)
     "qr_claim:#{reward_qr_code_id}"
+  end
+
+  # One spend and at most one refund per redemption; the unique idempotency_key and the partial
+  # unique index on (reward_redemption_id, entry_kind) back both up in the database.
+  def self.redemption_key(reward_redemption_id)
+    "redemption:#{reward_redemption_id}"
+  end
+
+  def self.redemption_refund_key(reward_redemption_id)
+    "redemption_refund:#{reward_redemption_id}"
   end
 
   # Opens the database's purge window for the rest of the CURRENT transaction (SET LOCAL). The

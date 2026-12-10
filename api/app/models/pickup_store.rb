@@ -1,9 +1,66 @@
+# One of the Guam stores where members collect Rewards shop items (spec §3 pickup_stores). Staff
+# role assignments can be scoped to a store (pickup.fulfill, p2.07).
 class PickupStore < ApplicationRecord
-  has_many :staff_role_assignments, dependent: :restrict_with_exception
+  SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
+  WEEKDAYS = (0..6).to_a.freeze
+  WEEKDAY_STRING = /\A[0-6]\z/
 
-  validates :slug, presence: true, uniqueness: true
-  validates :name, presence: true
-  validates :village, presence: true
+  has_many :staff_role_assignments, dependent: :restrict_with_exception
+  has_many :reward_redemptions, dependent: :restrict_with_error
+
+  before_validation :normalize_fields
+
+  validates :slug, presence: true, uniqueness: true, format: { with: SLUG_FORMAT }
+  validates :name, presence: true, length: { maximum: 120 }
+  validates :village, presence: true, length: { maximum: 80 }
+  validates :address, length: { maximum: 200 }, allow_nil: true
+  validates :hours_text, length: { maximum: 120 }, allow_nil: true
+  validates :sort_order, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+  validate :validate_pickup_weekdays
 
   scope :active, -> { where(active: true) }
+  # Stores members can see and book: active, and never a synthetic sample store in production.
+  scope :bookable, lambda { |mode: PlatformMode.current|
+    rel = active
+    rel = rel.where(is_sample: false) if mode.to_s == "production"
+    rel
+  }
+  scope :ordered, -> { order(:sort_order, :name, :id) }
+
+  def pickup_on?(date)
+    pickup_weekdays.include?(date.wday)
+  end
+
+  private
+
+  def normalize_fields
+    self.slug = slug.to_s.strip.downcase.presence
+    self.address = address.to_s.strip.presence
+    self.hours_text = hours_text.to_s.strip.presence
+    # Read the raw input: the integer-array cast already turned "garbage" into 0 and "1.5" into 1.
+    @invalid_weekdays = false
+    raw = pickup_weekdays_before_type_cast
+    return unless raw.is_a?(Array) # a value read from the database ("{1,2}"), already valid
+
+    @invalid_weekdays = !raw.all? do |day|
+      (day.is_a?(Integer) && WEEKDAYS.include?(day)) || (day.is_a?(String) && WEEKDAY_STRING.match?(day.strip))
+    end
+    self.pickup_weekdays = raw.map { |day| Integer(day.to_s.strip, 10) }.uniq.sort unless @invalid_weekdays
+  end
+
+  # Checked on the raw input: the integer-array cast turns "garbage" into 0 and "1.5" into 1,
+  # which would silently save a different schedule.
+  def validate_pickup_weekdays
+    if @invalid_weekdays
+      errors.add(:pickup_weekdays, "must be weekdays 0 (Sunday) to 6 (Saturday)")
+      return
+    end
+
+    days = Array(pickup_weekdays)
+    if days.empty?
+      errors.add(:pickup_weekdays, "needs at least one pickup day")
+    elsif !days.all? { |day| WEEKDAYS.include?(day) }
+      errors.add(:pickup_weekdays, "must be weekdays 0 (Sunday) to 6 (Saturday)")
+    end
+  end
 end

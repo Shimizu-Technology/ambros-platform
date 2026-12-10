@@ -728,4 +728,74 @@ RSpec.describe CmsContentPromoter do
       described_class.import!(bundle_data: bad_bundle)
     end.to raise_error(described_class::InvalidBundleError, /non-evergreen table/)
   end
+
+  # p2.06: the 7 pickup stores are evergreen content and promote; the shop catalog (a campaign
+  # table) and every redemption and ledger row never do.
+  describe "pickup_stores (p2.06)" do
+    it "keeps pickup_stores on the allowlist and reward_items, reward_redemptions and the ledger off it" do
+      expect(described_class::EVERGREEN_TABLES).to include("pickup_stores")
+      expect(described_class::EVERGREEN_TABLES).not_to include("reward_items", "reward_redemptions", "reward_ledger_entries",
+                                                               "reward_qr_batches", "reward_qr_codes", "consumer_accounts")
+    end
+
+    it "exports every store with its pickup fields and none of the shop's items or redemptions, and imports them back" do
+      store = shop_store!(slug: "promote-pickup-store", weekdays: [ 2, 4, 6 ])
+      store.update!(hours_text: "Pickups 10 AM – 6 PM", sort_order: 30)
+      member = create_active_member!(demo_phone(71))
+      member.update!(email: "promote-member@example.test")
+      grant_points!(member, 100)
+      item = shop_item!(slug: "promote-shop-hat", title: "Promote Shop Hat", points: 30)
+      redemption = RewardRedemptionCreator.call(account: member, item_ref: item.slug, pickup_store_ref: store.slug,
+                                                pickup_date: next_pickup_date(store).iso8601, pickup_window: "am").redemption
+
+      bundle = described_class.export(s3_key: "promotions/test-pickup-stores.json", storage_adapter: memory_storage)
+      expect(bundle["data"].keys).to include("pickup_stores")
+      expect(bundle["data"].keys).not_to include("reward_items", "reward_redemptions", "reward_ledger_entries")
+      row = bundle["data"]["pickup_stores"].find { |s| s["slug"] == "promote-pickup-store" }
+      expect(row).to include("name" => store.name, "village" => "Tamuning", "address" => "Synthetic address",
+                             "hours_text" => "Pickups 10 AM – 6 PM", "pickup_weekdays" => [ 2, 4, 6 ],
+                             "sort_order" => 30, "active" => true)
+      strings = collect_all_strings(bundle)
+      expect(strings).not_to include("Promote Shop Hat", redemption.confirmation_code, "promote-member@example.test",
+                                     member.public_reference)
+
+      store.update_columns(hours_text: nil, pickup_weekdays: [ 1 ], address: nil)
+      described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+      expect(store.reload).to have_attributes(hours_text: "Pickups 10 AM – 6 PM", pickup_weekdays: [ 2, 4, 6 ],
+                                              address: "Synthetic address")
+    end
+
+    it "lets a bundle row clear a store's sample flag, and keeps the flag when the key is absent" do
+      sample = shop_store!(slug: "promote-replaced-sample")
+      sample.update_columns(is_sample: true)
+      bundle = { "schema_version" => described_class::SCHEMA_VERSION,
+                 "data" => { "pickup_stores" => [ { "slug" => sample.slug, "name" => "Real Store", "village" => "Yigo",
+                                                    "is_sample" => false } ] } }
+      described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+      expect(sample.reload).to have_attributes(is_sample: false, name: "Real Store")
+
+      other = shop_store!(slug: "promote-kept-sample")
+      other.update_columns(is_sample: true)
+      bundle["data"]["pickup_stores"] = [ { "slug" => other.slug, "name" => "Still Sample", "village" => "Yigo" } ]
+      described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+      expect(other.reload.is_sample).to be(true)
+    end
+
+    it "never exports a synthetic sample store" do
+      sample = shop_store!(slug: "promote-sample-store")
+      sample.update_columns(is_sample: true)
+      bundle = described_class.export(s3_key: "promotions/test-sample-stores.json", storage_adapter: memory_storage)
+      expect(bundle["data"]["pickup_stores"].map { |s| s["slug"] }).not_to include("promote-sample-store")
+    end
+
+    %w[reward_items reward_redemptions].each do |table|
+      it "refuses to import a bundle that carries #{table}" do
+        bundle = { "schema_version" => described_class::SCHEMA_VERSION,
+                   "data" => { table => [ { "slug" => "injected" } ] } }
+        expect do
+          described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+        end.to raise_error(described_class::InvalidBundleError, /non-evergreen table/)
+      end
+    end
+  end
 end

@@ -96,9 +96,21 @@ class PreviewPiiPurgeJob < ApplicationJob
       locked_code_ids = code_scope.order(:id).lock("FOR UPDATE").pluck(:id)
       ActiveSupport::Notifications.instrument(CODES_LOCKED_EVENT, locked_reward_qr_code_count: locked_code_ids.size)
 
+      # Rewards shop redemptions of the purged accounts (p2.06). Locked after the accounts (the
+      # order a redemption or cancel takes), a still-pending pickup gives its item back to stock,
+      # and the refund link is cleared so the ledger rows can go before the redemptions do (the two
+      # tables reference each other). p2.08 extends this into the full cascade.
+      redemption_scope = RewardRedemption.where(consumer_account_id: claimed_account_ids)
+      redemption_scope.order(:id).lock("FOR UPDATE").pluck(:id)
+      redemption_scope.pending_pickup.group(:reward_item_id).count.sort.each do |item_id, pending|
+        RewardItem.where(id: item_id).update_all([ "stock_qty = stock_qty + ?", pending ])
+      end
+      redemption_scope.where.not(refunded_ledger_entry_id: nil).update_all(refunded_ledger_entry_id: nil)
+
       ledger_scope = RewardLedgerEntry.where(consumer_account_id: claimed_account_ids)
                                       .or(RewardLedgerEntry.where(reward_qr_code_id: locked_code_ids))
-      ledger_scope = ledger_scope.or(RewardLedgerEntry.where(reward_qr_code_id: nil)) if purge_all_flag
+      # Redemption entries stay with their redemption: only the purged accounts' go (above).
+      ledger_scope = ledger_scope.or(RewardLedgerEntry.where(reward_qr_code_id: nil, reward_redemption_id: nil)) if purge_all_flag
       purged_reward_ledger_entries_count = ledger_scope.delete_all
       ActiveSupport::Notifications.instrument(LEDGER_PURGED_EVENT, locked_reward_qr_code_count: locked_code_ids.size)
 
@@ -106,6 +118,7 @@ class PreviewPiiPurgeJob < ApplicationJob
         RewardQrCode.where(id: locked_code_ids).where.not(claimed_at: nil)
                     .update_all(claimed_by_consumer_id: nil, claimed_at: nil, updated_at: Time.current)
 
+      redemption_scope.delete_all
       purged_consumer_accounts_count = ConsumerAccount.where(id: claimed_account_ids).delete_all
     end
 

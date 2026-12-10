@@ -1,0 +1,543 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
+import type { AdminPickupStore, AdminRewardItem, AdminRewardRedemption } from "../types/admin";
+import { RewardsShopView } from "./RewardsShopView";
+
+afterEach(cleanup);
+
+const NOTICE = "Demo — Official Rules / AMOE required before live launch";
+
+const hat: AdminRewardItem = {
+  id: 1,
+  slug: "synthetic-hat",
+  title: "Synthetic Hat",
+  short_name: "hat",
+  description: null,
+  kind: "merch",
+  category: "hats",
+  also_in: [],
+  brand_id: null,
+  brand: null,
+  points_cost: 80,
+  sizes: [],
+  stock_qty: 0,
+  out_of_stock: true,
+  per_member_limit: null,
+  draw_at: null,
+  official_rules_url: null,
+  sase_amoe_instructions: null,
+  entries_open: null,
+  is_new: false,
+  on_ladder: true,
+  image_path: "merch/hat.webp",
+  image_alt: "A hat",
+  media_id: null,
+  position: 10,
+  active: true,
+  is_sample: true,
+  raffle_notice: null,
+  updated_at: "2026-12-10T00:00:00Z",
+};
+
+const raffle: AdminRewardItem = {
+  ...hat,
+  id: 2,
+  slug: "synthetic-raffle",
+  title: "Synthetic Canopy",
+  kind: "raffle",
+  category: "raffle",
+  stock_qty: 1,
+  out_of_stock: false,
+  raffle_notice: NOTICE,
+};
+
+const store: AdminPickupStore = {
+  id: 5,
+  slug: "synthetic-store",
+  name: "Synthetic Store",
+  village: "Tamuning",
+  address: "Synthetic address",
+  hours_text: "10–6",
+  pickup_weekdays: [1, 3, 5],
+  sort_order: 10,
+  active: true,
+};
+
+const pending: AdminRewardRedemption = {
+  id: 9,
+  confirmation_code: "CG-ABC234",
+  kind: "pickup",
+  status: "pending_pickup",
+  member_reference: "CGR-•••••XYZ",
+  item: { id: 1, slug: "synthetic-hat", title: "Synthetic Hat" },
+  selected_size: null,
+  entries: 1,
+  points_spent: 80,
+  pickup_store: { id: 5, name: "Synthetic Store" },
+  pickup_date: "2027-01-04",
+  pickup_window_label: "10 AM – 12 PM",
+  expires_at: "2027-01-11T02:00:00Z",
+  cancelled_at: null,
+  cancel_source: null,
+  expired_at: null,
+  created_at: "2026-12-10T00:00:00Z",
+};
+
+/**
+ * A small fake server for the pickups list: it answers per filter and remembers cancellations,
+ * so the tests check what staff actually see under each filter.
+ */
+function pickupsServer(rows: AdminRewardRedemption[], canManage: boolean) {
+  const state = rows.map((r) => ({ ...r }));
+  return {
+    list: vi.fn(async ({ status, q }: { status?: string; q?: string } = {}) => ({
+      reward_redemptions: state.filter(
+        (r) => (!status || r.status === status) && (!q || r.confirmation_code === q),
+      ),
+      can_manage: canManage,
+    })),
+    cancel: vi.fn(async (id: number) => {
+      const row = state.find((r) => r.id === id)!;
+      row.status = "cancelled";
+      return { reward_redemption: { ...row } };
+    }),
+  };
+}
+
+function makeApi(canManage: boolean) {
+  const pickups = pickupsServer([pending], canManage);
+  return {
+    listRewardItems: vi.fn().mockResolvedValue({
+      reward_items: [hat, raffle],
+      eligible_brands: [],
+      categories: [],
+      raffle_notice: NOTICE,
+      can_manage: canManage,
+    }),
+    createRewardItem: vi.fn().mockResolvedValue({ reward_item: hat }),
+    updateRewardItem: vi.fn().mockResolvedValue({ reward_item: hat }),
+    deleteRewardItem: vi.fn().mockResolvedValue({ deleted: true, id: 1 }),
+    listPickupStores: vi.fn().mockResolvedValue({ pickup_stores: [store], can_manage: canManage }),
+    createPickupStore: vi.fn(),
+    updatePickupStore: vi.fn().mockResolvedValue({ pickup_store: store }),
+    deletePickupStore: vi.fn().mockResolvedValue({ deleted: true, id: store.id }),
+    listRewardRedemptions: pickups.list,
+    cancelRewardRedemption: pickups.cancel,
+  } as unknown as AdminApiClient;
+}
+
+function renderView(api: AdminApiClient, manage: boolean) {
+  render(
+    <RewardsShopView
+      api={api}
+      canViewCatalog
+      canManageCatalog={manage}
+      canViewRedemptions
+      canManageRedemptions={manage}
+    />,
+  );
+}
+
+describe("RewardsShopView", () => {
+  it("shows view-only staff every list with no write controls", async () => {
+    const api = makeApi(false);
+    renderView(api, false);
+    const items = await screen.findByTestId("reward-items-panel");
+    expect(await within(items).findByText("Synthetic Hat")).toBeTruthy();
+    expect(within(items).getByText("Out of stock")).toBeTruthy();
+    expect(within(items).getAllByText(NOTICE).length).toBeGreaterThan(0);
+    expect(within(items).queryByRole("button", { name: /New item|Edit|Delete/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Pickup stores" }));
+    const stores = await screen.findByTestId("pickup-stores-panel");
+    expect(await within(stores).findByText("Synthetic Store")).toBeTruthy();
+    expect(within(stores).queryByRole("button", { name: /New store|Edit/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Pickups" }));
+    const pickups = await screen.findByTestId("reward-redemptions-panel");
+    expect(await within(pickups).findByText(/CG-ABC234/)).toBeTruthy();
+    expect(within(pickups).getByText(/CGR-•••••XYZ/)).toBeTruthy();
+    expect(within(pickups).queryByRole("button", { name: /Cancel pickup/ })).toBeNull();
+  });
+
+  it("lets a manager edit the catalog and cancel a pending pickup after confirming", async () => {
+    const api = makeApi(true);
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Hat");
+    expect(within(items).getByRole("button", { name: /New item/ })).toBeTruthy();
+    fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[0]!);
+    fireEvent.change(screen.getByLabelText("In stock"), { target: { value: "12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ stock_qty: 12 }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Pickups" }));
+    const pickups = await screen.findByTestId("reward-redemptions-panel");
+    fireEvent.click(await within(pickups).findByRole("button", { name: "Cancel pickup" }));
+    fireEvent.click(within(pickups).getByRole("button", { name: "Cancel and refund" }));
+    await waitFor(() => expect(api.cancelRewardRedemption).toHaveBeenCalledWith(9));
+  });
+
+  it("exposes the official rules link and AMOE instructions on a raffle and sends both", async () => {
+    const api = makeApi(true);
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Canopy");
+    expect(within(items).getByText(/Needs official rules and AMOE/)).toBeTruthy();
+    fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[1]!);
+    fireEvent.change(screen.getByLabelText("Official rules link (https)"), {
+      target: { value: "https://example.test/rules" },
+    });
+    fireEvent.change(screen.getByLabelText("Free entry (SASE/AMOE) instructions"), {
+      target: { value: "Mail a 3 x 5 card with a SASE." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        2,
+        expect.objectContaining({
+          official_rules_url: "https://example.test/rules",
+          sase_amoe_instructions: "Mail a 3 x 5 card with a SASE.",
+        }),
+      ),
+    );
+  });
+
+  it("keeps a raffle's stored draw time on a title-only save, and sends the opened version", async () => {
+    const api = makeApi(true);
+    (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValue({
+      reward_items: [{ ...raffle, draw_at: "2027-01-03T16:00:00Z" }],
+      eligible_brands: [],
+      categories: [],
+      raffle_notice: NOTICE,
+      can_manage: true,
+    });
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Canopy");
+    fireEvent.click(within(items).getByRole("button", { name: /Edit/ }));
+    // 2027-01-03T16:00Z is Jan 4 at 2 AM in Guam: the date shown is Guam's.
+    expect((screen.getByLabelText("Draw date (demo)") as HTMLInputElement).value).toBe(
+      "2027-01-04",
+    );
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed Canopy" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        2,
+        expect.objectContaining({
+          draw_at: "2027-01-03T16:00:00Z",
+          expected_updated_at: raffle.updated_at,
+        }),
+      ),
+    );
+  });
+
+  it("moves a raffle switched to merch onto a merch category", async () => {
+    const api = makeApi(true);
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Canopy");
+    fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[1]!);
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "merch" } });
+    expect((screen.getByLabelText("Category") as HTMLSelectElement).value).toBe("hats");
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        2,
+        expect.objectContaining({ kind: "merch", category: "hats" }),
+      ),
+    );
+  });
+
+  it("won't switch editors while a save is out", async () => {
+    const api = makeApi(true);
+    let finish: (v: unknown) => void = () => {};
+    (api.updateRewardItem as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Hat");
+    fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(
+        within(items)
+          .getAllByRole("button", { name: /Edit/ })
+          .every((b) => (b as HTMLButtonElement).disabled),
+      ).toBe(true),
+    );
+    finish({ reward_item: hat });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save item" })).toBeNull());
+  });
+
+  it("finds a pickup by confirmation code, and reloads the filter showing after a cancel", async () => {
+    const api = makeApi(true);
+    let finishCancel: (v: unknown) => void = () => {};
+    (api.cancelRewardRedemption as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Promise((resolve) => {
+        finishCancel = resolve;
+      }),
+    );
+    renderView(api, true);
+    fireEvent.click(screen.getByRole("button", { name: "Pickups" }));
+    const pickups = await screen.findByTestId("reward-redemptions-panel");
+    fireEvent.change(within(pickups).getByLabelText("Confirmation code"), {
+      target: { value: "cg-abc234" },
+    });
+    fireEvent.click(within(pickups).getByRole("button", { name: "Find" }));
+    await waitFor(() =>
+      expect(api.listRewardRedemptions).toHaveBeenLastCalledWith({
+        status: "pending_pickup",
+        q: "CG-ABC234",
+      }),
+    );
+
+    fireEvent.click(await within(pickups).findByRole("button", { name: "Cancel pickup" }));
+    fireEvent.click(within(pickups).getByRole("button", { name: "Cancel and refund" }));
+    const list = api.listRewardRedemptions as ReturnType<typeof vi.fn>;
+    const before = list.mock.calls.length;
+    fireEvent.change(within(pickups).getByLabelText("Show"), { target: { value: "fulfilled" } });
+    finishCancel({ reward_redemption: { ...pending, status: "cancelled" } });
+    // One load for the filter change, one after the cancel: both for the filter showing now.
+    await waitFor(() => expect(list.mock.calls.length).toBe(before + 2));
+    expect(list.mock.calls.slice(before)).toEqual([
+      [{ status: "fulfilled", q: "CG-ABC234" }],
+      [{ status: "fulfilled", q: "CG-ABC234" }],
+    ]);
+    // Under "Picked up" the cancelled pickup isn't listed, and no Cancel action shows.
+    await waitFor(() => expect(within(pickups).getByText("Nothing here right now.")).toBeTruthy());
+    expect(within(pickups).queryByRole("button", { name: "Cancel pickup" })).toBeNull();
+    fireEvent.change(within(pickups).getByLabelText("Show"), { target: { value: "cancelled" } });
+    expect(await within(pickups).findByText("Cancelled")).toBeTruthy();
+  });
+
+  it("after a 409 stale_item, offers to load the latest version instead of overwriting", async () => {
+    const api = makeApi(true);
+    (api.updateRewardItem as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new AdminApiError({
+        status: 409,
+        error: "conflict",
+        code: "stale_item",
+        message: "This item changed since you opened it.",
+      }),
+    );
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Hat");
+    (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValue({
+      reward_items: [{ ...hat, stock_qty: 7, updated_at: "2026-12-10T05:00:00.123456Z" }, raffle],
+      eligible_brands: [],
+      categories: [],
+      raffle_notice: NOTICE,
+      can_manage: true,
+    });
+    fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Load latest version" }));
+    await waitFor(() =>
+      expect((screen.getByLabelText("In stock") as HTMLInputElement).value).toBe("7"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenLastCalledWith(
+        1,
+        expect.objectContaining({
+          stock_qty: 7,
+          expected_updated_at: "2026-12-10T05:00:00.123456Z",
+        }),
+      ),
+    );
+  });
+
+  it("won't switch editors while Load latest version is out", async () => {
+    const api = makeApi(true);
+    (api.updateRewardItem as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new AdminApiError({
+        status: 409,
+        error: "conflict",
+        code: "stale_item",
+        message: "This item changed.",
+      }),
+    );
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Hat");
+    fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    let finish: (v: unknown) => void = () => {};
+    (api.listRewardItems as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      new Promise((r) => (finish = r)),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Load latest version" }));
+    await waitFor(() =>
+      expect(
+        within(items)
+          .getAllByRole("button", { name: /Edit/ })
+          .every((b) => (b as HTMLButtonElement).disabled),
+      ).toBe(true),
+    );
+    finish({
+      reward_items: [hat, raffle],
+      eligible_brands: [],
+      categories: [],
+      raffle_notice: NOTICE,
+      can_manage: true,
+    });
+  });
+
+  it("locks the editor fields while a save is out", async () => {
+    const api = makeApi(true);
+    let finish: (v: unknown) => void = () => {};
+    (api.updateRewardItem as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Promise((r) => (finish = r)),
+    );
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Hat");
+    fireEvent.click(within(items).getAllByRole("button", { name: /Edit/ })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(screen.getByLabelText("Title").matches(":disabled")).toBe(true));
+    finish({ reward_item: hat });
+  });
+
+  it("shows an item's current brand even when it's no longer eligible", async () => {
+    const api = makeApi(true);
+    (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValue({
+      reward_items: [
+        { ...hat, brand_id: 44, brand: { id: 44, name: "Retired Lager", slug: "retired-lager" } },
+      ],
+      eligible_brands: [],
+      categories: [],
+      raffle_notice: NOTICE,
+      can_manage: true,
+    });
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    fireEvent.click(await within(items).findByRole("button", { name: /Edit/ }));
+    const brand = screen.getByLabelText("Brand (optional)") as HTMLSelectElement;
+    expect(brand.value).toBe("44");
+    expect(Array.from(brand.options).map((o) => o.textContent)).toEqual([
+      "No brand",
+      "Retired Lager (no longer eligible)",
+    ]);
+    fireEvent.change(brand, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ brand_id: null }),
+      ),
+    );
+  });
+
+  it("asks before deleting an item", async () => {
+    const api = makeApi(true);
+    renderView(api, true);
+    const items = await screen.findByTestId("reward-items-panel");
+    await within(items).findByText("Synthetic Hat");
+    fireEvent.click(within(items).getByRole("button", { name: "Delete Synthetic Hat" }));
+    expect(api.deleteRewardItem).not.toHaveBeenCalled();
+    fireEvent.click(within(items).getByRole("button", { name: /Delete for good/ }));
+    await waitFor(() => expect(api.deleteRewardItem).toHaveBeenCalledWith(1));
+  });
+
+  it("sends only the store fields that changed, and deletes an unused store after confirming", async () => {
+    const api = makeApi(true);
+    renderView(api, true);
+    fireEvent.click(screen.getByRole("button", { name: "Pickup stores" }));
+    const stores = await screen.findByTestId("pickup-stores-panel");
+    fireEvent.click(await within(stores).findByRole("button", { name: /Edit/ }));
+    fireEvent.change(screen.getByLabelText("Pickup hours"), { target: { value: "9–5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save store" }));
+    await waitFor(() =>
+      expect(api.updatePickupStore).toHaveBeenCalledWith(5, { hours_text: "9–5" }),
+    );
+
+    (api.deletePickupStore as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new AdminApiError({
+        status: 422,
+        error: "validation_failed",
+        code: "pickup_store_in_use",
+        message: "This store has pickups or staff assigned. Turn it off instead of deleting it.",
+      }),
+    );
+    fireEvent.click(await within(stores).findByRole("button", { name: "Delete Synthetic Store" }));
+    fireEvent.click(within(stores).getByRole("button", { name: /Delete store/ }));
+    expect(await within(stores).findByText(/Turn it off instead/)).toBeTruthy();
+    fireEvent.click(within(stores).getByRole("button", { name: "Delete Synthetic Store" }));
+    fireEvent.click(within(stores).getByRole("button", { name: /Delete store/ }));
+    await waitFor(() => expect(api.deletePickupStore).toHaveBeenCalledTimes(2));
+  });
+
+  it("allows one pickup cancellation at a time, and drops a refunded row even if the reload fails", async () => {
+    const second = { ...pending, id: 10, confirmation_code: "CG-DEF234" };
+    const server = pickupsServer([pending, second], true);
+    const api = {
+      ...makeApi(true),
+      listRewardRedemptions: server.list,
+    } as unknown as AdminApiClient;
+    let finish: (v: unknown) => void = () => {};
+    (api as unknown as { cancelRewardRedemption: unknown }).cancelRewardRedemption = vi.fn(
+      () => new Promise((r) => (finish = r)),
+    );
+    renderView(api, true);
+    fireEvent.click(screen.getByRole("button", { name: "Pickups" }));
+    const pickups = await screen.findByTestId("reward-redemptions-panel");
+    await within(pickups).findByText(/CG-DEF234/);
+    fireEvent.click(within(pickups).getAllByRole("button", { name: "Cancel pickup" })[0]!);
+    fireEvent.click(within(pickups).getByRole("button", { name: "Cancel and refund" }));
+    const others = within(pickups).getAllByRole("button", { name: "Cancel pickup" });
+    expect(others.every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+
+    server.list.mockRejectedValueOnce(new Error("down"));
+    finish({ reward_redemption: { ...pending, status: "cancelled" } });
+    await waitFor(() => expect(within(pickups).queryByText(/CG-ABC234/)).toBeNull());
+    expect(within(pickups).getByText(/CG-DEF234/)).toBeTruthy();
+  });
+
+  it("never shows one filter's rows (or their Cancel) under another filter", async () => {
+    const api = makeApi(true);
+    renderView(api, true);
+    fireEvent.click(screen.getByRole("button", { name: "Pickups" }));
+    const pickups = await screen.findByTestId("reward-redemptions-panel");
+    await within(pickups).findByText(/CG-ABC234/);
+    (api.listRewardRedemptions as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error("down"),
+    );
+    fireEvent.change(within(pickups).getByLabelText("Show"), { target: { value: "fulfilled" } });
+    await within(pickups).findByRole("alert");
+    expect(within(pickups).queryByText(/CG-ABC234/)).toBeNull();
+    expect(within(pickups).queryByRole("button", { name: "Cancel pickup" })).toBeNull();
+  });
+
+  it("uses plain section buttons, not an ARIA tablist", async () => {
+    renderView(makeApi(false), false);
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Items" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("hides the catalog tabs from staff who only hold current.redemptions", async () => {
+    render(
+      <RewardsShopView
+        api={makeApi(false)}
+        canViewCatalog={false}
+        canManageCatalog={false}
+        canViewRedemptions
+        canManageRedemptions={false}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Items" })).toBeNull();
+    expect(await screen.findByTestId("reward-redemptions-panel")).toBeTruthy();
+  });
+});
