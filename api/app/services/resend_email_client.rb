@@ -26,7 +26,10 @@ class ResendEmailClient
     request = Net::HTTP::Post.new(uri.request_uri)
     request["Authorization"] = "Bearer #{api_key}"
     request["Content-Type"] = "application/json"
-    request.body = JSON.generate(envelope.slice(:from, :to, :subject, :text))
+    # html is sent only when a sender built one (StaffInviteEmail); text-only senders are unchanged.
+    payload = envelope.slice(:from, :to, :subject, :text)
+    payload[:html] = envelope[:html] if envelope[:html].present?
+    request.body = JSON.generate(payload)
 
     response = http.request(request)
     if response.is_a?(Net::HTTPSuccess)

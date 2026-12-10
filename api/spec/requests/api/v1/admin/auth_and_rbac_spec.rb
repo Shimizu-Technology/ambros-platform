@@ -363,7 +363,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       ok_response = instance_double(
         Net::HTTPOK,
         code: "200",
-        body: JSON.generate({ id: "inv_synthetic_123", status: "pending" })
+        body: JSON.generate({ id: "inv_synthetic_123", status: "pending", url: "https://accounts.example.test/sign-up" })
       )
       allow(ok_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
 
