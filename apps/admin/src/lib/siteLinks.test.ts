@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  currentMediaUrl,
   normalizeSiteUrl,
   readSiteBaseUrls,
   recordPages,
@@ -148,5 +149,22 @@ describe("record pages (the API says whether the public sees the record)", () =>
     expect(href(recordPages.brand({ slug: "a/b?c", publicly_visible: true }))).toBe(
       "https://ambros.example.test/brands/a%2Fb%3Fc",
     );
+  });
+});
+
+describe("older Rewards photos saved as a path", () => {
+  const CDN = { VITE_CURRENT_MEDIA_BASE_URL: "https://media.example.test/" };
+  it("shows them where Current Guam does", () => {
+    expect(currentMediaUrl("/merch/hat.webp", "production", CDN)).toBe(
+      "https://media.example.test/poc-v1/current-guam/merch/hat.webp",
+    );
+    expect(currentMediaUrl("  ", "preview", CDN)).toBeNull();
+  });
+
+  it("falls back to the preview bucket only off the live site", () => {
+    expect(currentMediaUrl("merch/hat.webp", "preview", {})).toBe(
+      "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com/poc-v1/current-guam/merch/hat.webp",
+    );
+    expect(currentMediaUrl("merch/hat.webp", "production", {})).toBeNull();
   });
 });
