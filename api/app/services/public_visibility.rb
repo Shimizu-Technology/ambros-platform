@@ -1,6 +1,7 @@
 # Which admin records the public websites show right now (slice F0), so the admin's "See it on
 # the website" link only appears when the public page would open. Each answer reuses the scope the
-# matching public controller uses, never a copy of its rules, and costs one query per list:
+# matching public controller uses, never a copy of its rules, and costs one query per list (two for
+# events, one per site):
 #
 #   brand          Brand.publicly_visible (active brand in an active category; no samples in production)
 #                  -> Public::BrandsController#show

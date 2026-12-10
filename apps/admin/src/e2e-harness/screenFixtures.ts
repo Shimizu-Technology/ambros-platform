@@ -136,6 +136,30 @@ const ANNOUNCEMENTS: AdminAnnouncement[] = [
     created_at: T,
     updated_at: T,
   },
+  // A long notice, so the row's text has to give way to the buttons at tablet and desktop widths.
+  {
+    id: 52,
+    title:
+      "Typhoon season readiness: delivery schedules, warehouse hours and order cutoffs for every island",
+    body: "Synthetic body: ".concat(
+      "during typhoon condition readiness the warehouse may close early, deliveries move to the next open day, and orders placed after the cutoff ship once the all-clear is given. ".repeat(
+        4,
+      ),
+    ),
+    cta_label: null,
+    cta_url: null,
+    branch_id: null,
+    branch_slug: null,
+    branch_name: null,
+    timezone: "Pacific/Guam",
+    starts_at: T,
+    ends_at: null,
+    active: true,
+    status: "live",
+    publicly_visible: true,
+    created_at: T,
+    updated_at: T,
+  },
   // One island's notice, so its row links to that island's page.
   {
     id: 51,

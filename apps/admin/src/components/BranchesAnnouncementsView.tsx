@@ -991,7 +991,8 @@ function BranchesAnnouncementsViewBody({
                   data-testid={`announcement-row-${item.id}`}
                   className="flex flex-col justify-between gap-3 rounded-lg border border-neutral-200 p-4 sm:flex-row sm:items-start"
                 >
-                  <div className="space-y-1.5">
+                  {/* The text takes the room that's left, so a long notice never squeezes the buttons. */}
+                  <div className="min-w-0 space-y-1.5 sm:flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${statusBadgeClasses(
@@ -1023,7 +1024,7 @@ function BranchesAnnouncementsViewBody({
                     {(item.branch_id === null
                       ? canManageGlobal
                       : canForBranch(me, "ambros.announcements", "manage", item.branch_id)) && (
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => handleEditAnnouncement(item)}

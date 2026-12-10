@@ -140,10 +140,10 @@ async function phoneProblems(page: Page) {
           node && node !== document.body;
           node = node.parentElement
         ) {
-          const style = getComputedStyle(node);
-          const overflow = `${style.overflowX} ${style.overflowY}`;
-          if (/auto|scroll/.test(overflow)) break;
-          if (!/hidden|clip/.test(overflow)) continue;
+          // Horizontal only: a box with overflow-x hidden and overflow-y auto still cuts off sideways.
+          const overflowX = getComputedStyle(node).overflowX;
+          if (overflowX === "auto" || overflowX === "scroll") break;
+          if (overflowX !== "hidden" && overflowX !== "clip") continue;
           const clip = node.getBoundingClientRect();
           const overlapsVertically = box.bottom > clip.top && box.top < clip.bottom;
           if (overlapsVertically && (box.right > clip.right + 1 || box.left < clip.left - 1)) {
@@ -183,6 +183,50 @@ async function phoneProblems(page: Page) {
     },
     { result },
   );
+}
+
+// From 640px an announcement row puts its buttons beside the text. A long notice must give way to
+// the buttons: they keep their natural width (no squeezed or wrapped labels), stay inside the row,
+// and the delete confirmation fits too.
+for (const width of [768, 1280]) {
+  test(`a long announcement keeps its buttons whole at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, "announcements");
+    const row = page.getByTestId("announcement-row-52");
+
+    const measure = () =>
+      row.evaluate((el) => {
+        const rowBox = el.getBoundingClientRect();
+        const issues: string[] = [];
+        for (const control of Array.from(el.querySelectorAll<HTMLElement>("button, a[href]"))) {
+          const box = control.getBoundingClientRect();
+          const label = (control.textContent ?? "").trim().slice(0, 30);
+          if (box.right > rowBox.right + 1 || box.left < rowBox.left - 1) {
+            issues.push(`"${label}" outside the row`);
+          }
+          // Squeezed below its content, or its label wrapped onto a second line.
+          if (control.scrollWidth > control.clientWidth + 1) issues.push(`"${label}" squeezed`);
+          // The visible label's lines (screen-reader-only text doesn't count).
+          const tops = new Set<number>();
+          const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim() || node.parentElement?.closest(".sr-only")) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of Array.from(range.getClientRects())) {
+              if (rect.width > 0) tops.add(Math.round(rect.top));
+            }
+          }
+          if (tops.size > 1) issues.push(`"${label}" wraps`);
+        }
+        return issues;
+      });
+
+    expect(await measure()).toEqual([]);
+    await row.getByRole("button", { name: "Delete" }).click();
+    await expect(row.getByRole("button", { name: "Confirm" })).toBeVisible();
+    expect(await measure()).toEqual([]);
+  });
 }
 
 test.describe("phone width (390px)", () => {
