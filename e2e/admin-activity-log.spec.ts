@@ -38,16 +38,34 @@ async function undersized(page: Page, scope: string) {
   }, scope);
 }
 
+/** Rows whose text or details run past the row's right edge (clipped rather than wrapped). */
+async function clippedRows(page: Page) {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('[data-testid="activity-row"]')).flatMap(
+      (row) => {
+        const edge = row.getBoundingClientRect().right + 0.5;
+        return Array.from(row.querySelectorAll<HTMLElement>("p, dd, summary"))
+          .filter(
+            (el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > edge,
+          )
+          .map((el) => el.textContent?.slice(0, 40) ?? "");
+      },
+    ),
+  );
+}
+
 const rowTexts = (page: Page) => page.getByTestId("activity-row").allInnerTexts();
 
 for (const width of [390, 1280]) {
   test(`fits ${width}px with no sideways scroll, even with details open`, async ({ page }) => {
     await openLog(page, width, "&auto=1");
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await clippedRows(page)).toEqual([]);
     expect(await undersized(page, "main")).toEqual([]);
 
     for (const summary of await page.getByText("Technical details").all()) await summary.click();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await clippedRows(page)).toEqual([]);
   });
 }
 
