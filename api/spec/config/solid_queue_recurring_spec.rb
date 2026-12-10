@@ -100,6 +100,15 @@ RSpec.describe "Solid Queue recurring schedule" do
     expect(cleanup.next_time_after(Time.utc(2027, 1, 1, 12, 30))).to eq(Time.utc(2027, 1, 1, 13, 12))
   end
 
+  it "polls HåfaPass every 15 minutes in both modes (p2.02)" do
+    %w[preview production].each do |mode|
+      poll = production_tasks(platform_mode: mode).fetch("hafapass_poll")
+      expect(poll).to have_attributes(class_name: "HafapassPollJob", queue_name: "default", schedule: "every 15 minutes")
+      expect(poll).to be_valid
+      expect(poll.next_time_after(Time.utc(2027, 1, 1, 12, 1))).to eq(Time.utc(2027, 1, 1, 12, 15))
+    end
+  end
+
   it "schedules the preview purge only under PLATFORM_MODE=preview" do
     expect(production_tasks(platform_mode: "preview").keys).to include("preview_pii_purge")
 

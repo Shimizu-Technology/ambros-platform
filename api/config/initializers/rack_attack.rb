@@ -47,6 +47,14 @@ class Rack::Attack
     req.ip if public_read?(req)
   end
 
+  # Counted partner event links (Current Guam This Week). They are public GETs, so they also count
+  # against the public-read budget; this tighter limit keeps one connection from inflating the
+  # click counts.
+  OUTBOUND_CLICK_THROTTLE_LIMIT = positive_int_env("OUTBOUND_CLICK_RATE_LIMIT_MAX", 60)
+  throttle("public_outbound/ip", limit: proc { OUTBOUND_CLICK_THROTTLE_LIMIT }, period: 5.minutes) do |req|
+    req.ip if path_of(req).match?(%r{\A/api/v1/public/outbound/})
+  end
+
   # Public 5-door inquiry submission throttle
   throttle("public_inquiries/ip", limit: INQUIRY_THROTTLE_LIMIT, period: INQUIRY_THROTTLE_PERIOD) do |req|
     req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/inquiries(?:\.json)?/?\z})

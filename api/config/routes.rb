@@ -12,6 +12,9 @@ Rails.application.routes.draw do
         resources :contact_desks, only: %i[index]
         resources :community_initiatives, only: %i[index]
         resources :events, only: %i[index show], param: :slug
+        # Current Guam "This Week on Guam" (p2.02): curated events only, plus the counted partner link.
+        resources :current_events, only: %i[index]
+        get "outbound/events/:id", to: "outbound_clicks#show", as: :outbound_event
         resources :branches, only: %i[index show], param: :slug
         resources :announcements, only: %i[index]
         resources :brand_categories, only: %i[index]
@@ -50,6 +53,14 @@ Rails.application.routes.draw do
         resources :media_assets, only: %i[index create update]
         resources :community_initiatives, only: %i[index create update destroy]
         resources :curated_events, only: %i[index create update destroy]
+        # Current Guam curation queue (current.events): polled HåfaPass candidates and click counts.
+        resources :event_candidates, only: %i[index] do
+          member do
+            post :promote
+            post :ignore
+          end
+        end
+        resources :outbound_clicks, only: %i[index]
         resources :branches, only: %i[index show update]
         resources :announcements, only: %i[index create update destroy]
         resources :brand_categories, only: %i[index update]

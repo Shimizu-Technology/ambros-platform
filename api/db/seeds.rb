@@ -217,6 +217,10 @@ unless PlatformMode.current == "production"
   end
 
   upcoming_base = Time.current.change(min: 0, sec: 0)
+  guam_today = Time.current.in_time_zone("Pacific/Guam").to_date
+  next_saturday = guam_today + ((6 - guam_today.wday) % 7).days
+  hafagolf_starts_at = ActiveSupport::TimeZone["Pacific/Guam"].local(next_saturday.year, next_saturday.month, next_saturday.day, 7)
+  hafagolf_starts_at += 7.days if hafagolf_starts_at <= Time.current
 
   synthetic_curated_events = [
     {
@@ -247,6 +251,24 @@ unless PlatformMode.current == "production"
       rules_pdf_url: nil,
       partner_link_url: "https://media.shimizu-technology.com/events/synthetic-event-gated-01",
       source_kind: "curated",
+      age_gate_21: true,
+      branch: guam_hq,
+      is_sample: true
+    },
+    # p2.02: the curated HafaGolf card on Current Guam's This Week tab (spec §5, curated seam only).
+    # Sample data, so production refuses it. Starts on the coming Saturday, 7 AM Guam time.
+    {
+      slug: "sample-hafagolf-invitational",
+      title: "Michelob Ultra Guam Golf Invitational",
+      site_scope: "current",
+      timezone: "Pacific/Guam",
+      starts_at: hafagolf_starts_at,
+      ends_at: hafagolf_starts_at + 6.hours,
+      venue: "Synthetic Country Club, Yona",
+      summary: "Promo winners and their crews tee off for the invitational round. Register your foursome and pick your tee time on HafaGolf.",
+      rules_pdf_url: nil,
+      partner_link_url: HafapassConfig::HAFAGOLF_URL,
+      source_kind: "hafagolf",
       age_gate_21: true,
       branch: guam_hq,
       is_sample: true

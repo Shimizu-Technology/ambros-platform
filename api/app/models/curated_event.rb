@@ -7,9 +7,11 @@ class CuratedEvent < ApplicationRecord
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
   SITE_SCOPES = %w[ambros current both].freeze
   SOURCE_KINDS = %w[curated hafapass hafagolf].freeze
+  PARTNER_SOURCE_KINDS = %w[hafapass hafagolf].freeze
 
   belongs_to :branch, optional: true
   belongs_to :media, class_name: "MediaAsset", optional: true
+  has_many :outbound_clicks, -> { where(target_type: "CuratedEvent") }, foreign_key: :target_id, dependent: :delete_all
 
   before_validation :normalize_fields
 
@@ -23,10 +25,12 @@ class CuratedEvent < ApplicationRecord
   validates :age_gate_21, inclusion: { in: [ true, false ] }
   validates :is_sample, inclusion: { in: [ true, false ] }
   validates :active, inclusion: { in: [ true, false ] }
+  validates :giveaway, inclusion: { in: [ true, false ] }
 
   validate :validate_timezone
   validate :validate_ends_at_after_starts_at
   validate :validate_https_urls
+  validate :validate_partner_link_host
   validate :validate_branch_exists
 
   # The one normalization for site_scope, shared with the admin scope check so a permission
@@ -57,6 +61,21 @@ class CuratedEvent < ApplicationRecord
       all
     end
   }
+
+  # The stored partner link is https and on its partner's host (re-checked at redirect time, so a
+  # row written around the model can't turn the click redirect into an open redirect).
+  def valid_partner_destination?
+    uri = URI.parse(partner_link_url.to_s)
+    return false unless uri.is_a?(URI::HTTPS) && uri.host.present? && uri.userinfo.nil?
+
+    expected = case source_kind
+    when "hafapass" then HafapassConfig.web_host
+    when "hafagolf" then HafapassConfig::HAFAGOLF_HOST
+    end
+    expected.present? && uri.host.casecmp?(expected)
+  rescue URI::InvalidURIError
+    false
+  end
 
   def og_metadata(mode: PlatformMode.current)
     if age_gate_21?
@@ -119,6 +138,17 @@ class CuratedEvent < ApplicationRecord
     errors.add(attribute, "must be a valid https:// URL")
   rescue URI::InvalidURIError
     errors.add(attribute, "must be a valid https:// URL")
+  end
+
+  # Partner events only ever link to their partner (spec §5), so the outbound click redirect can
+  # never be pointed anywhere else: HåfaPass events to the HåfaPass site, HafaGolf events to HafaGolf.
+  def validate_partner_link_host
+    return if partner_link_url.blank? || errors.include?(:partner_link_url)
+    return unless PARTNER_SOURCE_KINDS.include?(source_kind)
+    return if valid_partner_destination?
+
+    host = source_kind == "hafagolf" ? HafapassConfig::HAFAGOLF_HOST : (HafapassConfig.web_host || "the HåfaPass site")
+    errors.add(:partner_link_url, "must be on #{host} for #{source_kind} events")
   end
 
   def validate_branch_exists
