@@ -236,6 +236,16 @@ RSpec.describe AuditLogPresenter do
       expect(sentence_for(closed)).to eq("Sam Example closed inquiry INQ-9")
     end
 
+    it "sees a move between two pickup stores that share a name as a role change" do
+      first = PickupStore.create!(slug: "spec-store-north", name: "Synthetic Pickup", village: "Dededo", address: "Synthetic address")
+      second = PickupStore.create!(slug: "spec-store-south", name: "Synthetic Pickup", village: "Agat", address: "Synthetic address")
+      pickup = StaffRoleDefaults.role!("pickup-staff")
+      at = ->(store) { { "role_slug" => pickup.slug, "scope" => "store", "branch_id" => nil, "pickup_store_id" => store.id } }
+      log = record!("staff.updated", target_type: "StaffUser", target_id: person.id,
+                                     metadata: { updated_fields: [ "role_assignments" ], assignments_before: [ at.call(first) ], assignments_after: [ at.call(second) ] })
+      expect(sentence_for(log)).to eq("Sam Example changed Test Person’s roles: added Pickup staff · Synthetic Pickup; removed Pickup staff · Synthetic Pickup")
+    end
+
     it "words a role rename or description edit as an update, not as no change" do
       log = record!("staff_role.updated", target_type: "StaffRole", target_id: hr.id,
                                           metadata: { role_slug: "hr", role_label: "HR", permissions_added: {}, permissions_removed: {}, permissions_changed: {} })

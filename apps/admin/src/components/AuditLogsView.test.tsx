@@ -106,7 +106,7 @@ describe("AuditLogsView", () => {
     const details = container.querySelector("details")!;
     expect(details.open).toBe(false);
     fireEvent.click(within(details).getByText("Technical details"));
-    details.open = true;
+    expect(details.open).toBe(true);
     expect(visibleText(container)).toMatch(/staff\.invited/);
     expect(within(details).getByText("StaffUser 12")).toBeTruthy();
     expect(within(details).getByText("req-123")).toBeTruthy();
@@ -209,14 +209,45 @@ describe("AuditLogsView", () => {
   });
 
   it("pages older and newer through the URL", async () => {
+    const pageOne = page([entry(1)], { page: 1, total_pages: 3, total_count: 60 });
+    const pageTwo = page([entry(2, { summary: "Ana Example added the brand Island Lager" })], {
+      page: 2,
+      total_pages: 3,
+      total_count: 60,
+    });
+    const { api, listAuditLogs } = mockApi(pageOne);
+    listAuditLogs.mockImplementation(async (query: { page?: number }) =>
+      query.page === 2 ? pageTwo : pageOne,
+    );
+    render(<AuditLogsView api={api} />);
+    await screen.findByText("Page 1 of 3");
+    expect((screen.getByRole("button", { name: "Newer" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Older" }));
+    expect(await screen.findByText("Page 2 of 3")).toBeTruthy();
+    expect(screen.getByText("Ana Example added the brand Island Lager")).toBeTruthy();
+    expect(window.location.search).toContain("page=2");
+
+    fireEvent.click(screen.getByRole("button", { name: "Newer" }));
+    expect(await screen.findByText("Page 1 of 3")).toBeTruthy();
+    expect(listAuditLogs).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }));
+    expect(window.location.search).not.toContain("page=");
+  });
+
+  it("clears the last filter's rows and pager when the new filter fails to load", async () => {
     const { api, listAuditLogs } = mockApi(page([entry(1)], { total_pages: 3, total_count: 60 }));
     render(<AuditLogsView api={api} />);
     await screen.findByText("Page 1 of 3");
-    fireEvent.click(screen.getByRole("button", { name: "Older" }));
-    await waitFor(() =>
-      expect(listAuditLogs).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })),
+
+    listAuditLogs.mockRejectedValueOnce(
+      new AdminApiError({ status: 500, error: "server_error", code: "http_500", message: "x" }),
     );
-    expect(window.location.search).toContain("page=2");
+    fireEvent.change(screen.getByLabelText("Who"), { target: { value: "4" } });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByText(/Sam Example invited/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Older" })).toBeNull();
   });
 
   it("says plainly when nothing matches, and when the log didn't load", async () => {

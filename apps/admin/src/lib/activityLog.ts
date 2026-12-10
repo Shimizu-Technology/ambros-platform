@@ -170,7 +170,14 @@ export function groupByDay(entries: AuditLogEntry[], now: Date = new Date()): Ac
       days.push(day);
     }
     const last = day.rows[day.rows.length - 1];
-    if (last && entry.automatic && last.entry.automatic && last.entry.action === entry.action) {
+    // Fold only exact repeats: the headline must stay true for every folded entry.
+    if (
+      last &&
+      entry.automatic &&
+      last.entry.automatic &&
+      last.entry.action === entry.action &&
+      last.entry.summary === entry.summary
+    ) {
       last.repeats.push(entry);
     } else {
       day.rows.push({ entry, repeats: [] });

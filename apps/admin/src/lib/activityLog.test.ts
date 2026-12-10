@@ -124,7 +124,11 @@ describe("Guam days", () => {
   });
 
   it("groups by day and folds back-to-back automatic repeats into one line", () => {
-    const auto = { automatic: true, action: "preview.pii_purged" };
+    const auto = {
+      automatic: true,
+      action: "preview.pii_purged",
+      summary: "Automatic: removed old test data from the preview site",
+    };
     const days = groupByDay(
       [
         entry(1, "2026-12-10T01:00:00Z", auto),
@@ -141,5 +145,19 @@ describe("Guam days", () => {
       [4, []],
     ]);
     expect(days[1]!.rows.map((r) => r.entry.id)).toEqual([5]);
+  });
+
+  it("keeps automatic entries with different sentences on their own lines", () => {
+    const expired = (id: number, points: number) =>
+      entry(id, "2026-12-10T01:00:00Z", {
+        automatic: true,
+        action: "reward_redemption.expired",
+        summary: `Automatic: closed a Rewards pickup nobody collected (${points} points refunded)`,
+      });
+    const [day] = groupByDay([expired(1, 200), expired(2, 100), expired(3, 100)], NOW);
+    expect(day!.rows.map((r) => [r.entry.id, r.repeats.map((x) => x.id)])).toEqual([
+      [1, []],
+      [2, [3]],
+    ]);
   });
 });

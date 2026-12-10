@@ -397,10 +397,15 @@ class AuditLogPresenter
     def staff_updated
       clauses = []
       if meta.key?("assignments_after")
-        before = Array(meta["assignments_before"]).filter_map { |a| assignment_label(a) }
-        after = Array(meta["assignments_after"]).filter_map { |a| assignment_label(a) }
-        added = after - before
-        removed = before - after
+        # Compare by what the assignment is (role, island, store), then word it: two stores can share
+        # a name, and a move between them is still a change.
+        identity = ->(a) { a.is_a?(Hash) ? a.values_at("role_slug", "branch_id", "pickup_store_id") : a }
+        before = Array(meta["assignments_before"]).select { |a| a.is_a?(Hash) }
+        after = Array(meta["assignments_after"]).select { |a| a.is_a?(Hash) }
+        before_ids = before.map(&identity)
+        after_ids = after.map(&identity)
+        added = after.reject { |a| before_ids.include?(identity.call(a)) }.filter_map { |a| assignment_label(a) }
+        removed = before.reject { |a| after_ids.include?(identity.call(a)) }.filter_map { |a| assignment_label(a) }
         changes = []
         changes << "added #{added.join(", ")}" if added.any?
         changes << "removed #{removed.join(", ")}" if removed.any?

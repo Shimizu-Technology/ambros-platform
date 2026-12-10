@@ -67,7 +67,11 @@ export function AuditLogsView({ api }: AuditLogsViewProps) {
         const response = await api.listAuditLogs(toQuery(next));
         if (seq === requestSeq.current) setData(response);
       } catch (err) {
-        if (seq === requestSeq.current) setError(err);
+        if (seq === requestSeq.current) {
+          // Never leave the last filter's rows (and their pager) under the new filter's controls.
+          setData(null);
+          setError(err);
+        }
       } finally {
         if (seq === requestSeq.current) setLoading(false);
       }

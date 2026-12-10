@@ -272,7 +272,7 @@ const ACTIVITY: AuditLogEntry[] = [
     3,
     0.6,
     "preview.pii_purged",
-    "Automatic: removed old test data from the preview site (1 application)",
+    "Automatic: removed old test data from the preview site (4 applications, 9 inquiries)",
     SYSTEM_AREA,
     "system",
   ),
