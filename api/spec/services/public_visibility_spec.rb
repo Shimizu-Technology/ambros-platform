@@ -6,7 +6,11 @@ RSpec.describe PublicVisibility do
   let!(:guam) { Branch.create!(slug: "spec-pv-guam", name: "Spec Guam", territory_code: "GU", timezone: "Pacific/Guam") }
 
   def category!(slug, active: true)
-    BrandCategory.find_or_create_by!(slug: slug) { |c| c.name = slug.titleize }.tap { |c| c.update!(active: active) }
+    BrandCategory.find_or_create_by!(slug: slug) do |c|
+      c.name = slug.titleize
+      # The column defaults to true and validation allows true only on regulated slugs.
+      c.regulated_category = BrandCategory::REGULATED_SLUGS.include?(slug)
+    end.tap { |c| c.update!(active: active) }
   end
 
   describe ".brand_ids" do

@@ -15,7 +15,11 @@ RSpec.describe "Admin lists' public visibility flags", type: :request do
   end
 
   def category!(slug)
-    BrandCategory.find_or_create_by!(slug: slug) { |c| c.name = slug.titleize }
+    BrandCategory.find_or_create_by!(slug: slug) do |c|
+      c.name = slug.titleize
+      # The column defaults to true and validation allows true only on regulated slugs.
+      c.regulated_category = BrandCategory::REGULATED_SLUGS.include?(slug)
+    end
   end
 
   it "brands: false for a shown brand whose category is hidden, in a fixed number of queries" do

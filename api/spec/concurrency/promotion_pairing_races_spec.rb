@@ -17,6 +17,9 @@ RSpec.describe "Promotion NA/alcohol pairing races" do
   PAUSE_SECONDS = 3
 
   before do
+    # The test database may be seeded (CI's db:prepare seeds it), so only categories this file
+    # created go in the after hook.
+    @preexisting_category_ids = BrandCategory.pluck(:id)
     configure_test_clerk_jwks!
     # audit_logs is append-only, so this file doesn't leave committed audit rows behind.
     allow(AuditLog).to receive(:record!)
@@ -37,6 +40,7 @@ RSpec.describe "Promotion NA/alcohol pairing races" do
     Promotion.where("slug LIKE 'race-pairing-%'").find_each { |p| p.promotion_brands.delete_all }
     Promotion.where("slug LIKE 'race-pairing-%'").delete_all
     Brand.where("slug LIKE 'race-pairing-%'").delete_all
+    BrandCategory.where.not(id: @preexisting_category_ids).delete_all
     # By id: staff email is encrypted, so it can't be matched with LIKE.
     ids = @staff_ids || []
     StaffRoleAssignment.where(staff_user_id: ids).delete_all
