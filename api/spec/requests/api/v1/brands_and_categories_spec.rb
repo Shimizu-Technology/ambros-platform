@@ -688,7 +688,7 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       expect(response.parsed_body.dig("og", "og_image")).to be_nil
     end
 
-    it "rejects invalid foreign keys, bad URLs, out-of-range sort_order, and unknown territories with 422 (never 500)" do
+    it "rejects invalid foreign keys, bad URLs and unknown territories with 422 (never 500)" do
       post "/api/v1/admin/brands",
            params: {
              brand: {
@@ -710,15 +710,14 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
                logo_media_asset_id: 999_999,
                territory_slugs: [ "nonexistent-island" ],
                service_market_ids: [ 999_999 ],
-               external_url: "javascript:alert(1)",
-               sort_order: -5
+               external_url: "javascript:alert(1)"
              }
            },
            headers: sa_headers,
            as: :json
       expect(response).to have_http_status(:unprocessable_content)
       details = response.parsed_body["details"]
-      expect(details).to include("logo_media_asset", "territory_slugs", "service_market_ids", "external_url", "sort_order")
+      expect(details).to include("logo_media_asset", "territory_slugs", "service_market_ids", "external_url")
 
       post "/api/v1/admin/brands",
            params: {

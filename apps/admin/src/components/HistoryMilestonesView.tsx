@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   AlertCircle,
-  ArrowDown,
-  ArrowUp,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -15,16 +13,21 @@ import {
   X,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { canAny } from "../lib/permissions";
+import { applyOrder, ReorderableList, useReplyOrder } from "../ui";
 import type {
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
   AdminMediaAsset,
+  AdminMeResponse,
   AdminMilestoneMedia,
   AdminOpenPagePhoto,
 } from "../types/admin";
 
 interface HistoryMilestonesViewProps {
   api: AdminApiClient;
+  /** /admin/me permissions; reordering needs ambros.history manage. */
+  me?: Pick<AdminMeResponse, "permissions">;
 }
 
 interface MilestoneFormState {
@@ -33,23 +36,19 @@ interface MilestoneFormState {
   stop_location: string;
   title: string;
   body: string;
-  sort_order: string;
   media_id: string;
   photo_media_id: string;
   facts: string;
   active: boolean;
 }
 
-const MAX_SORT_ORDER = 2_147_483_647;
-
-function emptyFormState(nextSortOrder: number): MilestoneFormState {
+function emptyFormState(): MilestoneFormState {
   return {
     year_label: "",
     era_slug: "",
     stop_location: "",
     title: "",
     body: "",
-    sort_order: String(nextSortOrder),
     media_id: "",
     photo_media_id: "",
     facts: "",
@@ -64,7 +63,6 @@ function toFormState(milestone: AdminHistoryMilestone): MilestoneFormState {
     stop_location: milestone.stop_location,
     title: milestone.title,
     body: milestone.body,
-    sort_order: String(milestone.sort_order),
     media_id: milestone.media_id === null ? "" : String(milestone.media_id),
     photo_media_id:
       milestone.photo_media_id === null || milestone.photo_media_id === undefined
@@ -91,6 +89,8 @@ interface MilestoneEditorFormProps {
   photoLoadError?: string | null;
   onRetryPhotos?: () => void;
   saving: boolean;
+  /** True while a move is out: Save waits, but keeps its own label. */
+  waiting?: boolean;
   formError: string | null;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onCancel: () => void;
@@ -108,6 +108,7 @@ function MilestoneEditorForm({
   photoLoadError = null,
   onRetryPhotos,
   saving,
+  waiting = false,
   formError,
   onSubmit,
   onCancel,
@@ -216,19 +217,6 @@ function MilestoneEditorForm({
             onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
             placeholder="Concise milestone headline"
             className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-          />
-        </label>
-
-        <label className="space-y-1.5 text-sm">
-          <span className="font-semibold text-neutral-800">Sort Order</span>
-          <input
-            type="number"
-            required
-            min={0}
-            max={MAX_SORT_ORDER}
-            value={form.sort_order}
-            onChange={(e) => setForm((prev) => ({ ...prev, sort_order: e.target.value }))}
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 tabular-nums"
           />
         </label>
 
@@ -416,7 +404,7 @@ function MilestoneEditorForm({
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || waiting}
             className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
             style={{ backgroundColor: "var(--ambros-crimson)" }}
           >
@@ -429,7 +417,8 @@ function MilestoneEditorForm({
   );
 }
 
-export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
+export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
+  const canManage = !me?.permissions || canAny(me, "ambros.history", "manage");
   const [milestones, setMilestones] = useState<AdminHistoryMilestone[]>([]);
   const [mediaAssets, setMediaAssets] = useState<AdminMediaAsset[]>([]);
   const [mediaLoadError, setMediaLoadError] = useState<string | null>(null);
@@ -449,10 +438,14 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
+  // Late replies never overwrite newer changes (one rule for every list screen).
+  const replies = useReplyOrder();
+  // True while a move (one reorder request) is out.
+  const [reordering, setReordering] = useState(false);
   const [createFormOpen, setCreateFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
-  const [form, setForm] = useState<MilestoneFormState>(() => emptyFormState(10));
+  const [form, setForm] = useState<MilestoneFormState>(emptyFormState);
   const [formError, setFormError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     kind: "idle" | "saved" | "error";
@@ -464,11 +457,21 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
     setLoadError(null);
     setMediaLoadError(null);
 
-    const [milestonesResult, mediaResult, photoResult] = await Promise.allSettled([
-      api.listHistoryMilestones(),
-      api.listMediaAssets({ eligibleFor: "open_corporate" }),
-      api.listMediaAssets({ eligibleFor: "open_page" }),
-    ]);
+    const result = await replies.loadLatest("*", () =>
+      Promise.allSettled([
+        api.listHistoryMilestones(),
+        api.listMediaAssets({ eligibleFor: "open_corporate" }),
+        api.listMediaAssets({ eligibleFor: "open_page" }),
+      ]),
+    );
+    // A newer load owns the list (and its loading state).
+    if (result === null) return;
+    if (!result.ok) {
+      setLoadError("Unable to load history milestones right now. Please retry.");
+      setLoading(false);
+      return;
+    }
+    const [milestonesResult, mediaResult, photoResult] = result.value;
     if (photoResult.status === "fulfilled") {
       setPhotoAssets(photoResult.value.media_assets);
       setPhotoLoadError(null);
@@ -498,17 +501,30 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
     }
 
     setLoading(false);
-  }, [api]);
+  }, [api, replies]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
+  // A new stop goes to the end of the timeline (the API places it); staff reorder with the arrows.
+  // After a list_changed answer: reload only the list, without the loading state, so the
+  // conflict message and the rest of the screen stay up. A
+  // failed reload is reported by the list.
+  const refreshMilestones = useCallback(
+    () =>
+      replies.refreshLatest(
+        "list",
+        () => api.listHistoryMilestones(),
+        (res) => setMilestones(sortMilestones(res.history_milestones)),
+      ),
+    [api, replies],
+  );
+
   const openCreateForm = () => {
-    const maxOrder = milestones.reduce((max, item) => Math.max(max, item.sort_order), 0);
     setEditingId(null);
     setConfirmDeleteId(null);
-    setForm(emptyFormState(maxOrder + 10));
+    setForm(emptyFormState());
     setFormError(null);
     setCreateFormOpen(true);
     setFeedback({ kind: "idle", message: "" });
@@ -531,13 +547,10 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // A save waits for a move in flight (and moves wait for a save: the list is locked), so
+    // neither reply can put back an older order.
+    if (reordering) return;
     setFormError(null);
-
-    const parsedOrder = Number.parseInt(form.sort_order, 10);
-    if (!Number.isInteger(parsedOrder) || parsedOrder < 0 || parsedOrder > MAX_SORT_ORDER) {
-      setFormError(`Sort order must be a whole number between 0 and ${MAX_SORT_ORDER}.`);
-      return;
-    }
 
     const trimmedMedia = form.media_id.trim();
     let parsedMediaId: number | null = null;
@@ -568,7 +581,6 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
       stop_location: form.stop_location.trim(),
       title: form.title.trim(),
       body: form.body.trim(),
-      sort_order: parsedOrder,
       media_id: parsedMediaId,
       photo_media_id: parsedPhotoId,
       facts,
@@ -578,6 +590,8 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
     setSaving(true);
     setFeedback({ kind: "idle", message: "" });
 
+    // Only a request that is really sent takes a ticket (validation above may stop here).
+    replies.begin("write");
     try {
       if (editingId === null) {
         const res = await api.createHistoryMilestone(payload);
@@ -611,6 +625,7 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
   };
 
   const handleToggleActive = async (milestone: AdminHistoryMilestone) => {
+    replies.begin("write");
     setBusyId(milestone.id);
     setConfirmDeleteId(null);
     setFeedback({ kind: "idle", message: "" });
@@ -640,63 +655,33 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
     }
   };
 
-  const handleMove = async (index: number, direction: "earlier" | "later") => {
-    const neighborIndex = direction === "earlier" ? index - 1 : index + 1;
-    const current = milestones[index];
-    const neighbor = milestones[neighborIndex];
-    if (!current || !neighbor) return;
-
-    setBusyId(current.id);
+  // One request per move (admin UX slice 1d); the API refuses a stale list with list_changed.
+  // While a move is out, Hide, Edit and Delete wait; while one of those is out, moves wait (the
+  // list is locked), so a reply can never put back a stale order or a stale Active/Hidden.
+  const saveOrder = async (ids: number[], previousIds: number[]) => {
     setConfirmDeleteId(null);
     setFeedback({ kind: "idle", message: "" });
-
+    setReordering(true);
+    const ticket = replies.begin("order");
     try {
-      const updates = new Map<number, AdminHistoryMilestone>();
-
-      if (current.sort_order !== neighbor.sort_order) {
-        const [updatedCurrent, updatedNeighbor] = await Promise.all([
-          api.updateHistoryMilestone(current.id, { sort_order: neighbor.sort_order }),
-          api.updateHistoryMilestone(neighbor.id, { sort_order: current.sort_order }),
-        ]);
-        updates.set(current.id, updatedCurrent.history_milestone);
-        updates.set(neighbor.id, updatedNeighbor.history_milestone);
-      } else {
-        // Equal sort_order tie: swap positions and normalize distinct 10-spaced sort orders.
-        const swapped = [...milestones];
-        swapped[index] = neighbor;
-        swapped[neighborIndex] = current;
-
-        const changedTargets = swapped
-          .map((item, position) => ({ item, targetOrder: (position + 1) * 10 }))
-          .filter(({ item, targetOrder }) => item.sort_order !== targetOrder);
-
-        const responses = await Promise.all(
-          changedTargets.map(({ item, targetOrder }) =>
-            api.updateHistoryMilestone(item.id, { sort_order: targetOrder }),
-          ),
-        );
-        for (const res of responses) {
-          updates.set(res.history_milestone.id, res.history_milestone);
-        }
-      }
-
-      setMilestones((prev) => sortMilestones(prev.map((item) => updates.get(item.id) ?? item)));
-      setFeedback({
-        kind: "saved",
-        message: `Moved "${current.title}" ${direction} in the timeline order.`,
-      });
-    } catch (err) {
-      setFeedback({
-        kind: "error",
-        message:
-          err instanceof AdminApiError ? err.message : "Unable to reorder milestone right now.",
-      });
+      const res = await api.reorderHistoryMilestones(ids, previousIds);
+      if (!replies.isCurrent(ticket)) return;
+      const saved = new Map(res.history_milestones.map((m) => [m.id, m.sort_order]));
+      setMilestones((prev) =>
+        applyOrder(
+          prev,
+          res.history_milestones.map((m) => m.id),
+          (m) => m.id,
+          (m) => ({ ...m, sort_order: saved.get(m.id) ?? m.sort_order }),
+        ),
+      );
     } finally {
-      setBusyId(null);
+      setReordering(false);
     }
   };
 
   const handleDelete = async (milestone: AdminHistoryMilestone) => {
+    replies.begin("write");
     setBusyId(milestone.id);
     setFeedback({ kind: "idle", message: "" });
     try {
@@ -796,6 +781,7 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
           photoLoadError={photoLoadError}
           onRetryPhotos={() => void loadPhotos()}
           saving={saving}
+          waiting={reordering}
           formError={formError}
           onSubmit={(e) => void handleSubmit(e)}
           onCancel={closeForm}
@@ -803,153 +789,155 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
       )}
 
       {/* Milestones List */}
-      <div
-        className="rounded-xl border overflow-hidden"
-        style={{
-          backgroundColor: "var(--ambros-white)",
-          borderColor: "var(--ambros-hairline)",
-        }}
-      >
-        {loading ? (
-          <div className="p-8 text-center text-sm text-neutral-600">
-            Loading heritage milestones…
-          </div>
-        ) : loadError ? (
-          <div className="p-8 text-center space-y-3">
-            <p className="text-sm font-medium text-red-800">{loadError}</p>
-            <button
-              type="button"
-              onClick={() => void loadData()}
-              className="min-h-10 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-900 hover:bg-neutral-50"
-            >
-              Retry
-            </button>
-          </div>
-        ) : milestones.length === 0 ? (
-          <div className="p-8 text-center space-y-2">
-            <p className="text-sm font-semibold text-neutral-900">No history milestones yet</p>
+      {loading || loadError ? (
+        <div
+          className="rounded-xl border overflow-hidden"
+          style={{
+            backgroundColor: "var(--ambros-white)",
+            borderColor: "var(--ambros-hairline)",
+          }}
+        >
+          {loading ? (
+            <div className="p-8 text-center text-sm text-neutral-600">
+              Loading heritage milestones…
+            </div>
+          ) : loadError ? (
+            <div className="p-8 text-center space-y-3">
+              <p className="text-sm font-medium text-red-800">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                className="min-h-10 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-900 hover:bg-neutral-50"
+              >
+                Retry
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {canManage && milestones.length > 1 ? (
             <p className="text-sm text-neutral-600">
-              Add your first route stop to populate the Ambros Heritage Road Timeline.
+              The timeline shows stops in this order. Use the arrows to move one; each change saves
+              right away.
             </p>
-          </div>
-        ) : (
-          <ul className="divide-y divide-neutral-200 m-0 p-0 list-none">
-            {milestones.map((milestone, index) => {
-              const isBusy = busyId !== null;
-              const isFirst = index === 0;
-              const isLast = index === milestones.length - 1;
-              const isEditing = editingId === milestone.id;
+          ) : null}
+          <ReorderableList
+            items={milestones}
+            getId={(milestone) => milestone.id}
+            getLabel={(milestone) => milestone.title}
+            label="Timeline order"
+            canReorder={canManage}
+            locked={busyId !== null || saving}
+            onReorder={saveOrder}
+            onListChanged={refreshMilestones}
+            emptyState={
+              <div
+                className="rounded-xl border p-8 text-center space-y-2"
+                style={{
+                  backgroundColor: "var(--ambros-white)",
+                  borderColor: "var(--ambros-hairline)",
+                }}
+              >
+                <p className="text-sm font-semibold text-neutral-900">No history milestones yet</p>
+                <p className="text-sm text-neutral-600">
+                  Add your first route stop to populate the Ambros Heritage Road Timeline.
+                </p>
+              </div>
+            }
+            itemTestId={(milestone) => `milestone-row-${milestone.id}`}
+            renderItem={(milestone) => {
+              const isBusy = busyId !== null || reordering;
               const isConfirmingDelete = confirmDeleteId === milestone.id;
-
               return (
-                <li
-                  key={milestone.id}
-                  data-testid={`milestone-row-${milestone.id}`}
-                  className="p-5"
-                >
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex min-w-0 items-start gap-3">
-                      {milestone.media?.url && (
-                        <img
-                          src={milestone.media.url}
-                          alt={milestone.media.alt_text}
-                          className="h-14 w-20 shrink-0 rounded border border-neutral-200 object-cover bg-neutral-100"
-                        />
-                      )}
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex rounded bg-neutral-950 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-white tabular-nums">
-                            {milestone.year_label}
-                          </span>
-                          <span className="text-xs font-medium text-neutral-600">
-                            {milestone.stop_location}
-                          </span>
-                          <span className="text-xs text-neutral-500 tabular-nums">
-                            Order: {milestone.sort_order}
-                          </span>
-                          <span
-                            className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                              milestone.active
-                                ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                                : "bg-neutral-100 text-neutral-600 border border-neutral-200"
-                            }`}
-                          >
-                            {milestone.active ? "Active" : "Hidden"}
-                          </span>
-                        </div>
-                        <p className="text-sm font-bold text-neutral-950">{milestone.title}</p>
-                        <p className="text-xs text-neutral-600 line-clamp-2">{milestone.body}</p>
-                        <p className="text-[11px] font-mono text-neutral-500">
-                          {milestone.era_slug}
-                        </p>
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-start gap-3">
+                    {milestone.media?.url && (
+                      <img
+                        src={milestone.media.url}
+                        alt={milestone.media.alt_text}
+                        className="h-14 w-20 shrink-0 rounded border border-neutral-200 object-cover bg-neutral-100"
+                      />
+                    )}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex rounded bg-neutral-950 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-white tabular-nums">
+                          {milestone.year_label}
+                        </span>
+                        <span className="text-xs font-medium text-neutral-600">
+                          {milestone.stop_location}
+                        </span>
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            milestone.active
+                              ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                              : "bg-neutral-100 text-neutral-600 border border-neutral-200"
+                          }`}
+                        >
+                          {milestone.active ? "Active" : "Hidden"}
+                        </span>
                       </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        disabled={isBusy || isFirst}
-                        onClick={() => void handleMove(index, "earlier")}
-                        aria-label={`Move ${milestone.title} earlier`}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <ArrowUp className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy || isLast}
-                        onClick={() => void handleMove(index, "later")}
-                        aria-label={`Move ${milestone.title} later`}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleToggleActive(milestone)}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
-                      >
-                        {milestone.active ? (
-                          <>
-                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                            Hide
-                          </>
-                        ) : (
-                          <>
-                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                            Activate
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => openEditForm(milestone)}
-                        aria-label={`Edit ${milestone.title}`}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => {
-                          setConfirmDeleteId(isConfirmingDelete ? null : milestone.id);
-                          if (editingId === milestone.id) {
-                            closeForm();
-                          }
-                        }}
-                        aria-label={`Delete ${milestone.title}`}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Delete
-                      </button>
+                      <p className="text-sm font-bold text-neutral-950">{milestone.title}</p>
+                      <p className="text-xs text-neutral-600 line-clamp-2">{milestone.body}</p>
+                      <p className="text-[11px] font-mono text-neutral-500">{milestone.era_slug}</p>
                     </div>
                   </div>
 
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleToggleActive(milestone)}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
+                    >
+                      {milestone.active ? (
+                        <>
+                          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          Hide
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          Activate
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => openEditForm(milestone)}
+                      aria-label={`Edit ${milestone.title}`}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setConfirmDeleteId(isConfirmingDelete ? null : milestone.id);
+                        if (editingId === milestone.id) {
+                          closeForm();
+                        }
+                      }}
+                      aria-label={`Delete ${milestone.title}`}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              );
+            }}
+            renderBelow={(milestone) => {
+              const isBusy = busyId !== null || reordering;
+              const isEditing = editingId === milestone.id;
+              const isConfirmingDelete = confirmDeleteId === milestone.id;
+              if (!isEditing && !isConfirmingDelete) return null;
+              return (
+                <div className="px-5 pb-5">
                   {/* Inline Delete Confirmation Bar (no window.confirm — UI-07) */}
                   {isConfirmingDelete && (
                     <div
@@ -998,17 +986,18 @@ export function HistoryMilestonesView({ api }: HistoryMilestonesViewProps) {
                       photoLoadError={photoLoadError}
                       onRetryPhotos={() => void loadPhotos()}
                       saving={saving}
+                      waiting={reordering}
                       formError={formError}
                       onSubmit={(e) => void handleSubmit(e)}
                       onCancel={closeForm}
                     />
                   )}
-                </li>
+                </div>
               );
-            })}
-          </ul>
-        )}
-      </div>
+            }}
+          />
+        </div>
+      )}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SiteSettingsView } from "./SiteSettingsView";
 import type { AdminApiClient } from "../lib/api";
 import type { AdminMediaAsset, AdminSiteSettings } from "../types/admin";
@@ -211,5 +211,49 @@ describe("SiteSettingsView read-only homepage", () => {
     });
     expect(screen.getByLabelText("Hero Headline").matches(":disabled")).toBe(true);
     expect(screen.queryByRole("button", { name: /Save Homepage/i })).toBeNull();
+  });
+
+  it("shows view-only staff no mosaic move arrows or drag handles", async () => {
+    render(<SiteSettingsView api={mockApi()} canEdit={false} />);
+    await waitFor(() => expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /^Move / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Drag to move/ })).toBeNull();
+  });
+
+  it("withdraws mosaic Undo and holds moves while the homepage saves", async () => {
+    const api = mockApi();
+    let finish: (value: unknown) => void = () => {};
+    (api.updateHomepage as ReturnType<typeof vi.fn>).mockImplementation(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    render(<SiteSettingsView api={api} />);
+    await waitFor(() => expect(screen.getByTestId("mosaic-tile-3")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic photo 3 up" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    const order = () => screen.getAllByTestId(/^mosaic-tile-/).map((tile) => tile.dataset.testid);
+    const before = order();
+
+    fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
+    await waitFor(() => expect(api.updateHomepage).toHaveBeenCalled());
+    // The save sends this order, so putting the old one back now would be silently lost.
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic photo 3 up" }));
+    expect(order()).toEqual(before);
+    await act(async () => finish({ homepage: SETTINGS }));
+  });
+
+  it("drops Undo once a mosaic photo is removed after a move, instead of crashing", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} />);
+    await waitFor(() => expect(screen.getByTestId("mosaic-tile-3")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic photo 3 up" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Synthetic photo 2 from the mosaic" }),
+    );
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.queryByTestId("mosaic-tile-2")).toBeNull();
+    expect(screen.getByTestId("mosaic-tile-3")).toBeTruthy();
   });
 });

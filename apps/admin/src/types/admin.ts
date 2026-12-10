@@ -551,7 +551,6 @@ export interface AdminHistoryMilestoneInput {
   media_id?: number | null;
   photo_media_id?: number | null;
   facts?: string[];
-  sort_order?: number;
   active?: boolean;
 }
 
@@ -585,7 +584,6 @@ export interface AdminLeadershipProfileInput {
   title?: string;
   generation_label?: string | null;
   photo_media_id?: number | null;
-  position?: number;
   active?: boolean;
 }
 
@@ -624,7 +622,6 @@ export interface AdminContactDeskInput {
   uses_main_line?: boolean;
   display_contact_name?: string | null;
   is_demo_placeholder?: boolean;
-  position?: number;
   active?: boolean;
 }
 
@@ -658,7 +655,6 @@ export interface AdminCommunityInitiativeInput {
   metric_highlight?: string | null;
   body?: string;
   media_id?: number | null;
-  sort_order?: number;
   active?: boolean;
 }
 
@@ -846,7 +842,6 @@ export interface AdminBrandInput {
   service_market_ids?: number[];
   external_url?: string | null;
   featured?: boolean;
-  sort_order?: number;
   active?: boolean;
 }
 

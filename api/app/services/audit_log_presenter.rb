@@ -78,20 +78,24 @@ class AuditLogPresenter
     "history_milestone.created" => ->(e) { "added #{e.milestone_phrase}" },
     "history_milestone.updated" => ->(e) { "edited #{e.milestone_phrase}#{e.fields_parenthetical}" },
     "history_milestone.deleted" => ->(e) { "removed #{e.milestone_phrase(deleted: true)}" },
+    "history_milestone.reordered" => ->(_e) { "changed the order of the History timeline" },
     "leadership_profile.created" => ->(e) { "added #{e.name_of("name") || "a leader"} to Leadership" },
     "leadership_profile.updated" => lambda { |e|
       name = e.name_of("name")
       "edited #{name ? "#{e.possessive(name)} Leadership profile" : "a Leadership profile"}#{e.fields_parenthetical}"
     },
     "leadership_profile.deleted" => ->(e) { "removed #{e.name_of("name") || "a leader"} from Leadership" },
+    "leadership_profile.reordered" => ->(_e) { "changed the order of Leadership" },
     "contact_desk.created" => ->(e) { "added #{e.desk_phrase}#{e.parenthetical(e.branch_name)}" },
     "contact_desk.updated" => lambda { |e|
       "edited #{e.desk_phrase}#{e.parenthetical(e.branch_name)}#{e.fields_suffix(":")}"
     },
     "contact_desk.deleted" => ->(e) { "removed #{e.desk_phrase(deleted: true)}#{e.parenthetical(e.branch_name)}" },
+    "contact_desk.reordered" => ->(e) { "changed the order of the contact desks#{e.parenthetical(e.branch_name)}" },
     "community_initiative.created" => ->(e) { "added #{e.the("community program", "title")}" },
     "community_initiative.updated" => ->(e) { "edited #{e.the("community program", "title")}#{e.fields_parenthetical}" },
     "community_initiative.deleted" => ->(e) { "removed #{e.the("community program", "title", deleted: true)}" },
+    "community_initiative.reordered" => ->(_e) { "changed the order of the community programs" },
     "curated_event.created" => lambda { |e|
       "added #{e.the("event", "title")}#{e.parenthetical(SITE_SCOPE_WORDS[e.meta["site_scope"]])}"
     },

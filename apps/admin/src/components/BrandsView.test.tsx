@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { BrandsView } from "./BrandsView";
 import type { AdminApiClient } from "../lib/api";
 import type {
@@ -181,6 +181,219 @@ function buildMockApi(): AdminApiClient {
 }
 
 describe("BrandsView Staff Admin CRUD & Compliance", () => {
+  it("keeps the API's order (no browser-locale sort) and has no Sort Order field (admin UX slice 1d)", async () => {
+    const base = SAMPLE_BRANDS[0]!;
+    const brand = (id: number, name: string): AdminBrand => ({
+      ...base,
+      id,
+      slug: `synthetic-order-${id}`,
+      name,
+      featured: false,
+    });
+    const api = buildMockApi();
+    const listed = await api.listBrands();
+    // The database's collation put Zebra first; a browser sort in English would put Åland first.
+    (api.listBrands as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...listed,
+      brands: [brand(41, "Synthetic Zebra"), brand(42, "Åland Synthetic")],
+    });
+    render(<BrandsView api={api} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("admin-brand-row-synthetic-order-41")).toBeTruthy();
+    });
+    const rows = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-testid^='admin-brand-row-']"),
+    );
+    expect(rows.map((row) => row.dataset.testid)).toEqual([
+      "admin-brand-row-synthetic-order-41",
+      "admin-brand-row-synthetic-order-42",
+    ]);
+
+    fireEvent.click(
+      within(screen.getByTestId("admin-brand-row-synthetic-order-41")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    const form = screen.getByTestId("inline-edit-brand-form-41");
+    expect(form.textContent).not.toMatch(/Sort Order/i);
+    expect(within(form).queryByRole("spinbutton")).toBeNull();
+  });
+
+  it("takes a brand's new place from the API after a save (Featured first is the API's rule)", async () => {
+    const base = SAMPLE_BRANDS[0]!;
+    const alpha = {
+      ...base,
+      id: 51,
+      slug: "synthetic-alpha",
+      name: "Synthetic Alpha",
+      featured: false,
+    };
+    const zeta = {
+      ...base,
+      id: 52,
+      slug: "synthetic-zeta",
+      name: "Synthetic Zeta",
+      featured: false,
+    };
+    const api = buildMockApi();
+    const listed = await api.listBrands();
+    (api.listBrands as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ ...listed, brands: [alpha, zeta] })
+      .mockResolvedValue({ ...listed, brands: [{ ...zeta, featured: true }, alpha] });
+    (api.updateBrand as ReturnType<typeof vi.fn>).mockResolvedValue({
+      brand: { ...zeta, featured: true },
+    });
+    render(<BrandsView api={api} />);
+    const row = await screen.findByTestId("admin-brand-row-synthetic-zeta");
+    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    const form = screen.getByTestId("inline-edit-brand-form-52");
+    fireEvent.click(within(form).getByLabelText("Featured brand"));
+    fireEvent.submit(form);
+    await waitFor(() =>
+      expect(api.updateBrand).toHaveBeenCalledWith(52, expect.objectContaining({ featured: true })),
+    );
+
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll<HTMLElement>("[data-testid^='admin-brand-row-']")).map(
+          (r) => r.dataset.testid,
+        ),
+      ).toEqual(["admin-brand-row-synthetic-zeta", "admin-brand-row-synthetic-alpha"]),
+    );
+    expect(api.listBrands).toHaveBeenCalledTimes(3);
+  });
+
+  it("says the save worked but the order didn't update when the list refresh fails", async () => {
+    const base = SAMPLE_BRANDS[0]!;
+    const zeta = {
+      ...base,
+      id: 52,
+      slug: "synthetic-zeta",
+      name: "Synthetic Zeta",
+      featured: false,
+    };
+    const api = buildMockApi();
+    const listed = await api.listBrands();
+    (api.listBrands as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ ...listed, brands: [zeta] })
+      .mockRejectedValue(new TypeError("offline"));
+    (api.updateBrand as ReturnType<typeof vi.fn>).mockResolvedValue({
+      brand: { ...zeta, name: "Synthetic Aardvark" },
+    });
+    render(<BrandsView api={api} />);
+    const row = await screen.findByTestId("admin-brand-row-synthetic-zeta");
+    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    fireEvent.submit(screen.getByTestId("inline-edit-brand-form-52"));
+
+    expect(
+      await screen.findByText(
+        '"Synthetic Aardvark" updated. The list order didn\'t update. Press Refresh to see it in its place.',
+      ),
+    ).toBeTruthy();
+    // The saved brand stays on screen.
+    expect(screen.getByTestId("admin-brand-row-synthetic-zeta").textContent).toContain(
+      "Synthetic Aardvark",
+    );
+  });
+
+  it("drops an older list refresh that returns after a newer save", async () => {
+    const base = SAMPLE_BRANDS[0]!;
+    const zeta = {
+      ...base,
+      id: 52,
+      slug: "synthetic-zeta",
+      name: "Synthetic Zeta",
+      featured: false,
+    };
+    const api = buildMockApi();
+    const listed = await api.listBrands();
+    let finishOld: (value: unknown) => void = () => {};
+    (api.listBrands as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ ...listed, brands: [zeta] })
+      // The first save's refresh is slow and carries the first rename.
+      .mockImplementationOnce(() => new Promise((resolve) => (finishOld = resolve)))
+      .mockResolvedValue({ ...listed, brands: [{ ...zeta, name: "Synthetic Second" }] });
+    (api.updateBrand as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ brand: { ...zeta, name: "Synthetic First" } })
+      .mockResolvedValueOnce({ brand: { ...zeta, name: "Synthetic Second" } });
+    render(<BrandsView api={api} />);
+    const row = () => screen.getByTestId("admin-brand-row-synthetic-zeta");
+    await screen.findByTestId("admin-brand-row-synthetic-zeta");
+
+    fireEvent.click(within(row()).getByRole("button", { name: "Edit" }));
+    fireEvent.submit(screen.getByTestId("inline-edit-brand-form-52"));
+    await waitFor(() => expect(row().textContent).toContain("Synthetic First"));
+    fireEvent.click(within(row()).getByRole("button", { name: "Edit" }));
+    fireEvent.submit(screen.getByTestId("inline-edit-brand-form-52"));
+    await waitFor(() => expect(row().textContent).toContain("Synthetic Second"));
+
+    await act(async () => finishOld({ ...listed, brands: [{ ...zeta, name: "Synthetic First" }] }));
+    await waitFor(() => expect(row().textContent).toContain("Synthetic Second"));
+    expect(row().textContent).not.toContain("Synthetic First");
+  });
+
+  it("two quick saves on a first-in-first-out network: two refreshes, no false error", async () => {
+    const base = SAMPLE_BRANDS[0]!;
+    const alpha = { ...base, id: 51, slug: "synthetic-alpha", name: "Synthetic Alpha" };
+    const beta = { ...base, id: 52, slug: "synthetic-beta", name: "Synthetic Beta" };
+    const api = buildMockApi();
+    const listed = await api.listBrands();
+    const refreshes: Array<(value: unknown) => void> = [];
+    (api.listBrands as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ ...listed, brands: [alpha, beta] })
+      .mockImplementation(() => new Promise((resolve) => refreshes.push(resolve)));
+    (api.updateBrand as ReturnType<typeof vi.fn>).mockImplementation(async (id: number) => ({
+      brand: id === 51 ? alpha : beta,
+    }));
+    render(<BrandsView api={api} />);
+    await screen.findByTestId("admin-brand-row-synthetic-alpha");
+
+    for (const [slug, id] of [
+      ["synthetic-alpha", 51],
+      ["synthetic-beta", 52],
+    ] as const) {
+      fireEvent.click(
+        within(screen.getByTestId(`admin-brand-row-${slug}`)).getByRole("button", { name: "Edit" }),
+      );
+      fireEvent.submit(screen.getByTestId(`inline-edit-brand-form-${id}`));
+      await waitFor(() => expect(refreshes.length).toBe(id - 50));
+    }
+    // Replies arrive in the order they were sent.
+    await act(async () => refreshes[0]!({ ...listed, brands: [alpha, beta] }));
+    await act(async () => refreshes[1]!({ ...listed, brands: [alpha, beta] }));
+
+    expect(api.listBrands).toHaveBeenCalledTimes(4); // the test's own call, the load, two refreshes
+    expect(screen.queryByText(/didn't update/)).toBeNull();
+  });
+
+  it("a Refresh during a save never leaves the loading skeleton up", async () => {
+    const base = SAMPLE_BRANDS[0]!;
+    const alpha = { ...base, id: 51, slug: "synthetic-alpha", name: "Synthetic Alpha" };
+    const api = buildMockApi();
+    const listed = await api.listBrands();
+    let finishRefreshButton: (value: unknown) => void = () => {};
+    let finishSave: (value: unknown) => void = () => {};
+    (api.listBrands as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ ...listed, brands: [alpha] })
+      .mockImplementationOnce(() => new Promise((resolve) => (finishRefreshButton = resolve)))
+      .mockResolvedValue({ ...listed, brands: [alpha] });
+    (api.updateBrand as ReturnType<typeof vi.fn>).mockImplementation(
+      () => new Promise((resolve) => (finishSave = resolve)),
+    );
+    render(<BrandsView api={api} />);
+    const row = await screen.findByTestId("admin-brand-row-synthetic-alpha");
+    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    fireEvent.submit(screen.getByTestId("inline-edit-brand-form-51"));
+
+    // Refresh while the save is out; then the save lands and starts its own list refresh.
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    await act(async () => finishSave({ brand: alpha }));
+    await act(async () => finishRefreshButton({ ...listed, brands: [alpha] }));
+
+    await waitFor(() => expect(document.querySelector(".animate-pulse")).toBeNull());
+    expect(screen.getByTestId("admin-brand-row-synthetic-alpha")).toBeTruthy();
+  });
+
   it("renders single-row division filter chips (UI-01), persists URL params (UX-05), supports inline edit below the edited row (UI-07), and inline delete without window.confirm", async () => {
     const api = buildMockApi();
     render(<BrandsView api={api} />);

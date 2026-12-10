@@ -1,7 +1,10 @@
 module Api
   module V1
     module Admin
+      # Order is set only through `reorder` (one request per move); new initiatives go to the end.
       class CommunityInitiativesController < BaseController
+        include ListReordering
+
         before_action :require_events_access!
         before_action :set_community_initiative, only: %i[update destroy]
 
@@ -15,7 +18,10 @@ module Api
         def create
           initiative = nil
           ActiveRecord::Base.transaction do
-            initiative = CommunityInitiative.create!(community_initiative_params)
+            initiative = CommunityInitiative.new(community_initiative_params)
+            initiative.sort_order = ListReorder.next_position(list: :community_initiatives,
+                                                              relation: CommunityInitiative.all, column: :sort_order)
+            initiative.save!
 
             AuditLog.record!(
               actor: current_staff_user,
@@ -94,6 +100,17 @@ module Api
           render json: { deleted: true, id: deleted_id }
         end
 
+        # PATCH /admin/community_initiatives/reorder { ids: [...], expected_ids: [...] }
+        def reorder
+          result = perform_reorder(list: :community_initiatives, relation: CommunityInitiative.all, column: :sort_order) do |changed|
+            record_reorder_audit!(action: "community_initiative.reordered", target_type: "CommunityInitiative",
+                                  target_id: "list", result: changed)
+          end
+          return unless result
+
+          index
+        end
+
         private
 
         def require_events_access!
@@ -119,7 +136,7 @@ module Api
 
         def community_initiative_params
           source = params[:community_initiative].is_a?(ActionController::Parameters) ? params[:community_initiative] : params
-          source.permit(:slug, :title, :metric_highlight, :body, :media_id, :sort_order, :active)
+          source.permit(:slug, :title, :metric_highlight, :body, :media_id, :active)
         end
 
         def serialize_initiative(initiative)

@@ -376,6 +376,8 @@ export function SiteSettingsView({ api, canEdit = true }: SiteSettingsViewProps)
             mediaStatus={mosaicMediaStatus}
             onRetryMedia={loadMosaicMedia}
             showMediaRetry={canEdit}
+            canEdit={canEdit}
+            saving={saving}
             onTargetChange={(id) => updateField("hero_mosaic_target_media_id", id)}
             onTilesChange={(tiles) => updateField("hero_mosaic_tiles", tiles)}
             slots={[

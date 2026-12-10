@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { CommunityEventsView } from "./CommunityEventsView";
-import type { AdminApiClient } from "../lib/api";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type { AdminCuratedEvent } from "../types/admin";
 import { EVERYWHERE, permissionMap } from "../test/roleFixtures";
 
@@ -253,5 +253,177 @@ describe("CommunityEventsView giveaway flag (p2.02)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save Event" }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
     expect(update.mock.calls[1]![1]).toMatchObject({ giveaway: true });
+  });
+});
+
+describe("Community initiatives order (admin UX slice 1d)", () => {
+  const initiative = (id: number, title: string) => ({
+    id,
+    slug: `synthetic-${id}`,
+    title,
+    metric_highlight: null,
+    body: "Synthetic body.",
+    media_id: null,
+    sort_order: id * 10,
+    active: true,
+    created_at: "2026-12-09T00:00:00Z",
+    updated_at: "2026-12-09T00:00:00Z",
+  });
+
+  it("moves an initiative with one reorder request and has no Sort Order field", async () => {
+    const first = initiative(1, "Synthetic First");
+    const second = initiative(2, "Synthetic Second");
+    const api = {
+      ...mockApi(),
+      listCommunityInitiatives: vi
+        .fn()
+        .mockResolvedValue({ community_initiatives: [first, second] }),
+      reorderCommunityInitiatives: vi
+        .fn()
+        .mockResolvedValue({ community_initiatives: [second, first] }),
+      updateCommunityInitiative: vi.fn(),
+    } as unknown as AdminApiClient;
+    render(<CommunityEventsView api={api} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Second up" }));
+    await waitFor(() =>
+      expect(api.reorderCommunityInitiatives).toHaveBeenCalledWith([2, 1], [1, 2]),
+    );
+    expect(api.reorderCommunityInitiatives).toHaveBeenCalledTimes(1);
+    expect(api.updateCommunityInitiative).not.toHaveBeenCalled();
+    // After the save settles, the saved order is still what the list shows.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("list", { name: "Community initiatives order" }).getAttribute("aria-busy"),
+      ).toBeNull(),
+    );
+    expect(screen.getAllByTestId(/^initiative-row-/).map((row) => row.dataset.testid)).toEqual([
+      "initiative-row-2",
+      "initiative-row-1",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: /New Initiative/ }));
+    const form = screen.getByTestId("initiative-create-form");
+    expect(form.textContent).not.toMatch(/Sort Order/i);
+    expect(within(form).queryByRole("spinbutton")).toBeNull();
+  });
+});
+
+describe("a Community reorder reply never undoes a create made while it was out", () => {
+  it("keeps an initiative created while the move was saving", async () => {
+    const make = (id: number, title: string) => ({
+      id,
+      slug: `synthetic-${id}`,
+      title,
+      metric_highlight: null,
+      body: "Synthetic body.",
+      media_id: null,
+      sort_order: id * 10,
+      active: true,
+      created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z",
+    });
+    const first = make(1, "Synthetic First");
+    const second = make(2, "Synthetic Second");
+    let finish: (value: unknown) => void = () => {};
+    const api = {
+      ...mockApi(),
+      listCommunityInitiatives: vi
+        .fn()
+        .mockResolvedValue({ community_initiatives: [first, second] }),
+      reorderCommunityInitiatives: vi.fn(() => new Promise((resolve) => (finish = resolve))),
+      createCommunityInitiative: vi
+        .fn()
+        .mockResolvedValue({ community_initiative: make(3, "Synthetic Third") }),
+    } as unknown as AdminApiClient;
+    render(<CommunityEventsView api={api} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Second up" }));
+    fireEvent.click(screen.getByRole("button", { name: /New Initiative/ }));
+    fireEvent.submit(screen.getByTestId("initiative-create-form"));
+    await waitFor(() => expect(screen.getByTestId("initiative-row-3")).toBeTruthy());
+
+    await act(async () => finish({ community_initiatives: [second, first] }));
+    expect(screen.getAllByTestId(/^initiative-row-/).map((row) => row.dataset.testid)).toEqual([
+      "initiative-row-2",
+      "initiative-row-1",
+      "initiative-row-3",
+    ]);
+  });
+});
+
+describe("Community late replies (CodeRabbit round 2)", () => {
+  const make = (id: number, title: string) => ({
+    id,
+    slug: `synthetic-${id}`,
+    title,
+    metric_highlight: null,
+    body: "Synthetic body.",
+    media_id: null,
+    sort_order: id * 10,
+    active: true,
+    created_at: "2026-12-09T00:00:00Z",
+    updated_at: "2026-12-09T00:00:00Z",
+  });
+  const rows = () => screen.getAllByTestId(/^initiative-row-/).map((row) => row.dataset.testid);
+
+  it("a reply from before a tab switch can't replace a newer move made after it", async () => {
+    const [a, b, c] = [make(1, "Synthetic A"), make(2, "Synthetic B"), make(3, "Synthetic C")];
+    let finishFirst: (value: unknown) => void = () => {};
+    const api = {
+      ...mockApi(),
+      listCommunityInitiatives: vi.fn().mockResolvedValue({ community_initiatives: [a, b, c] }),
+      reorderCommunityInitiatives: vi
+        .fn()
+        .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)))
+        .mockResolvedValue({ community_initiatives: [b, a, c] }),
+    } as unknown as AdminApiClient;
+    render(<CommunityEventsView api={api} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic C up" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Curated Events/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Community Initiatives/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic B up" }));
+    await waitFor(() =>
+      expect(rows()).toEqual(["initiative-row-2", "initiative-row-1", "initiative-row-3"]),
+    );
+
+    await act(async () => finishFirst({ community_initiatives: [a, c, b] }));
+    expect(rows()).toEqual(["initiative-row-2", "initiative-row-1", "initiative-row-3"]);
+  });
+
+  it("a conflict reload that read the list before a create doesn't remove the new initiative", async () => {
+    const [a, b] = [make(1, "Synthetic A"), make(2, "Synthetic B")];
+    const created = make(3, "Synthetic Created");
+    let finishReload: (value: unknown) => void = () => {};
+    const listCommunityInitiatives = vi
+      .fn()
+      .mockResolvedValueOnce({ community_initiatives: [a, b] })
+      .mockImplementationOnce(() => new Promise((resolve) => (finishReload = resolve)))
+      .mockResolvedValue({ community_initiatives: [b, a, created] });
+    const api = {
+      ...mockApi(),
+      listCommunityInitiatives,
+      reorderCommunityInitiatives: vi
+        .fn()
+        .mockRejectedValue(
+          new AdminApiError({ status: 409, error: "conflict", code: "list_changed", message: "x" }),
+        ),
+      createCommunityInitiative: vi.fn().mockResolvedValue({ community_initiative: created }),
+    } as unknown as AdminApiClient;
+    render(<CommunityEventsView api={api} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic B up" }));
+    await waitFor(() => expect(listCommunityInitiatives).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: /New Initiative/ }));
+    fireEvent.submit(screen.getByTestId("initiative-create-form"));
+    await waitFor(() => expect(screen.getByTestId("initiative-row-3")).toBeTruthy());
+
+    // The reload read the list before the create; it is dropped and fetched again.
+    await act(async () => finishReload({ community_initiatives: [b, a] }));
+    await waitFor(() => expect(listCommunityInitiatives).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(rows()).toEqual(["initiative-row-2", "initiative-row-1", "initiative-row-3"]),
+    );
   });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CalendarDays, HeartHandshake, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { applyOrder, ReorderableList, useReplyOrder } from "../ui";
 import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/eventDateTime";
 import { canAny } from "../lib/permissions";
 import type {
@@ -66,7 +67,6 @@ interface InitiativeFormState {
   title: string;
   metric_highlight: string;
   body: string;
-  sort_order: string;
   active: boolean;
 }
 
@@ -95,7 +95,6 @@ const EMPTY_INITIATIVE_FORM: InitiativeFormState = {
   title: "",
   metric_highlight: "",
   body: "",
-  sort_order: "10",
   active: true,
 };
 
@@ -164,28 +163,49 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [eventForm, setEventForm] = useState<EventFormState>(emptyEventForm);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<number | null>(null);
 
+  // After a list_changed answer: reload only the initiatives, without the loading state, so the
+  // conflict message and the rest of the screen stay up. A
+  // failed reload is reported by the list.
+  // Late replies never overwrite newer changes (one rule for every list screen). The tickets
+  // live here, so they survive the initiatives list remounting on a tab switch.
+  const replies = useReplyOrder();
+
+  const refreshInitiatives = useCallback(
+    () =>
+      replies.refreshLatest(
+        "list",
+        () => api.listCommunityInitiatives(),
+        (res) => setInitiatives(res.community_initiatives),
+      ),
+    [api, replies],
+  );
+
   const loadAll = useCallback(async () => {
     setLoading(true);
-    try {
-      const [ciRes, evRes] = await Promise.all([
+    const result = await replies.loadLatest("*", () =>
+      Promise.all([
         access.initiatives ? api.listCommunityInitiatives() : Promise.resolve(null),
         access.events ? api.listCuratedEvents() : Promise.resolve(null),
-      ]);
+      ]),
+    );
+    // A newer load owns the lists (and the loading state).
+    if (result === null) return;
+    if (result.ok) {
+      const [ciRes, evRes] = result.value;
       setInitiatives(ciRes?.community_initiatives ?? []);
       setEvents(evRes?.curated_events ?? []);
       setBranches(evRes?.branches ?? []);
-    } catch (err) {
+    } else {
       setStatusMessage({
         kind: "error",
         text:
-          err instanceof AdminApiError
-            ? err.message
+          result.error instanceof AdminApiError
+            ? result.error.message
             : "Unable to load community initiatives and events.",
       });
-    } finally {
-      setLoading(false);
     }
-  }, [api, access.initiatives, access.events]);
+    setLoading(false);
+  }, [api, access.initiatives, access.events, replies]);
 
   useEffect(() => {
     void loadAll();
@@ -237,7 +257,6 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       title: item.title,
       metric_highlight: item.metric_highlight ?? "",
       body: item.body,
-      sort_order: String(item.sort_order),
       active: item.active,
     });
     setEditingInitiativeId(item.id);
@@ -254,10 +273,11 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       title: initiativeForm.title.trim(),
       metric_highlight: initiativeForm.metric_highlight.trim() || null,
       body: initiativeForm.body.trim(),
-      sort_order: Number.parseInt(initiativeForm.sort_order, 10) || 0,
       active: initiativeForm.active,
     };
 
+    // Only a request that is really sent takes a ticket (validation above may stop here).
+    replies.begin("write");
     try {
       if (initiativeForm.id !== null) {
         const res = await api.updateCommunityInitiative(initiativeForm.id, payload);
@@ -284,6 +304,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   }
 
   async function handleToggleInitiativeActive(item: AdminCommunityInitiative) {
+    replies.begin("write");
     setStatusMessage(null);
     try {
       const res = await api.updateCommunityInitiative(item.id, { active: !item.active });
@@ -307,6 +328,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   }
 
   async function handleDeleteInitiative(item: AdminCommunityInitiative) {
+    replies.begin("write");
     setStatusMessage(null);
     try {
       await api.deleteCommunityInitiative(item.id);
@@ -515,20 +537,6 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               value={initiativeForm.metric_highlight}
               onChange={(e) =>
                 setInitiativeForm((prev) => ({ ...prev, metric_highlight: e.target.value }))
-              }
-              className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-            />
-          </label>
-
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-700">
-              Sort Order
-            </span>
-            <input
-              type="number"
-              value={initiativeForm.sort_order}
-              onChange={(e) =>
-                setInitiativeForm((prev) => ({ ...prev, sort_order: e.target.value }))
               }
               className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
             />
@@ -953,18 +961,45 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
             <div className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600">
               Loading community initiatives...
             </div>
-          ) : initiatives.length === 0 ? (
-            <div className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600">
-              No community initiatives yet. Select &ldquo;New Initiative&rdquo; to create one.
-            </div>
           ) : (
-            <div className="space-y-3" data-testid="initiatives-list">
-              {initiatives.map((item) => (
-                <div key={item.id} data-testid={`initiative-row-${item.id}`} className="space-y-3">
-                  <div
-                    className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-white p-5"
-                    style={{ borderColor: "var(--ambros-hairline)" }}
-                  >
+            <div className="space-y-2" data-testid="initiatives-list">
+              {access.manageInitiatives && initiatives.length > 1 ? (
+                <p className="text-sm text-neutral-600">
+                  The site shows initiatives in this order. Use the arrows to move one; each change
+                  saves right away.
+                </p>
+              ) : null}
+              <ReorderableList
+                items={initiatives}
+                getId={(item) => item.id}
+                getLabel={(item) => item.title}
+                label="Community initiatives order"
+                canReorder={access.manageInitiatives}
+                onReorder={async (ids, previousIds) => {
+                  setConfirmDeleteInitiativeId(null);
+                  const ticket = replies.begin("order");
+                  const res = await api.reorderCommunityInitiatives(ids, previousIds);
+                  if (!replies.isCurrent(ticket)) return;
+                  const saved = res.community_initiatives.map((item) => item.id);
+                  // Apply the order to the list as it is now (an initiative created or deleted
+                  // while the request was out keeps that change).
+                  setInitiatives((prev) => applyOrder(prev, saved, (item) => item.id));
+                }}
+                onListChanged={refreshInitiatives}
+                emptyState={
+                  <div className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600">
+                    No community initiatives yet. Select &ldquo;New Initiative&rdquo; to create one.
+                  </div>
+                }
+                itemTestId={(item) => `initiative-row-${item.id}`}
+                renderBelow={(item) =>
+                  editingInitiativeId === item.id ? (
+                    // UI-07: the edit form opens inline directly below the row being edited.
+                    <div className="px-4 pb-4">{renderInitiativeForm(true)}</div>
+                  ) : null
+                }
+                renderItem={(item) => (
+                  <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-base font-bold text-neutral-950">{item.title}</h3>
@@ -1053,11 +1088,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                       )}
                     </div>
                   </div>
-
-                  {/* UI-07: Edit form opens inline directly below the row being edited */}
-                  {editingInitiativeId === item.id ? renderInitiativeForm(true) : null}
-                </div>
-              ))}
+                )}
+              />
             </div>
           )}
         </div>

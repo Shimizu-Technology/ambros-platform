@@ -5,7 +5,11 @@ module Api
       # `ambros.contact_desks` is branch-scoped: an all-scope assignment covers every desk; a
       # branch(B) assignment covers only B's desks and can never move a desk to (or create one on)
       # another branch. Reads need view, writes need manage; everyone else gets 403.
+      # Desks are ordered per island, only through `reorder`; a new or moved desk goes to the end
+      # of its island's list.
       class ContactDesksController < BaseController
+        include ListReordering
+
         before_action :require_contact_desk_access!
         before_action :set_desk, only: %i[update destroy]
 
@@ -29,6 +33,7 @@ module Api
           return render_branch_forbidden unless current_ability.manage_contact_desk_branch?(desk.branch_id)
 
           ActiveRecord::Base.transaction do
+            desk.position = next_desk_position(desk.branch_id) if Branch.exists?(id: desk.branch_id)
             desk.save!
             record_audit!("contact_desk.created", desk)
           end
@@ -45,6 +50,10 @@ module Api
         def update
           forbidden = false
           ActiveRecord::Base.transaction do
+            # Same lock order as `reorder` (island list lock, then desk rows), so a desk moving
+            # between islands can't deadlock with a reorder or an opposite move.
+            target_branch_id = requested_branch_id
+            ListReorder.lock!(:contact_desks, target_branch_id) if target_branch_id
             @desk.lock!
             unless current_ability.manage_contact_desk_branch?(@desk.branch_id)
               forbidden = true
@@ -57,6 +66,9 @@ module Api
               raise ActiveRecord::Rollback
             end
 
+            if @desk.will_save_change_to_branch_id? && Branch.exists?(id: @desk.branch_id)
+              @desk.position = next_desk_position(@desk.branch_id)
+            end
             changed_fields = @desk.changed.sort
             @desk.save!
             record_audit!("contact_desk.updated", @desk, updated_fields: changed_fields)
@@ -93,7 +105,44 @@ module Api
           render_desk_not_found
         end
 
+        # PATCH /admin/contact_desks/reorder { branch_id:, ids: [...], expected_ids: [...] }: one
+        # island's desks. Needs manage on that island.
+        def reorder
+          branch = Branch.find_by(id: params[:branch_id].to_s[/\A\d+\z/])
+          unless branch
+            return render json: { error: "not_found", code: "branch_not_found", message: "We couldn't find that island." },
+                          status: :not_found
+          end
+          return render_branch_forbidden unless current_ability.manage_contact_desk_branch?(branch.id)
+
+          relation = ContactDesk.where(branch_id: branch.id)
+          result = perform_reorder(list: :contact_desks, relation: relation, column: :position, scope_id: branch.id) do |changed|
+            record_reorder_audit!(action: "contact_desk.reordered", target_type: "Branch", target_id: branch.id,
+                                  result: changed, metadata: { branch_id: branch.id })
+          end
+          return unless result
+
+          desks = relation.includes(:branch).order(position: :asc, id: :asc)
+          render json: { branch_id: branch.id, contact_desks: desks.map { |desk| serialize_desk(desk) } }
+        end
+
         private
+
+        # The island this update names, when it exists (an unknown id is left to validation).
+        def requested_branch_id
+          source = params[:contact_desk].is_a?(ActionController::Parameters) ? params[:contact_desk] : params
+          # Cast the way Active Record will when it assigns branch_id (" 12 " and "+12" are 12), so
+          # the island locked here is the island the desk is saved on.
+          id = ActiveModel::Type::Integer.new.cast(source[:branch_id])
+          return nil unless id.is_a?(Integer) && id.between?(1, ListReorder::INT4_MAX)
+
+          id if Branch.exists?(id: id)
+        end
+
+        def next_desk_position(branch_id)
+          ListReorder.next_position(list: :contact_desks, relation: ContactDesk.where(branch_id: branch_id),
+                                    column: :position, scope_id: branch_id)
+        end
 
         def require_contact_desk_access!
           return if current_ability.can_any?("ambros.contact_desks", required_level)
@@ -148,7 +197,6 @@ module Api
             :email,
             :uses_main_line,
             :display_contact_name,
-            :position,
             :active,
             :is_demo_placeholder,
             brand_category_slugs: []

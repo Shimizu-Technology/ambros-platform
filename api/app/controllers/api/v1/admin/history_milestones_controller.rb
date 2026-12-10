@@ -1,7 +1,10 @@
 module Api
   module V1
     module Admin
+      # Timeline order is set only through `reorder` (one request per move); new stops go to the end.
       class HistoryMilestonesController < BaseController
+        include ListReordering
+
         before_action :require_history_access!
         before_action :set_milestone, only: %i[update destroy]
         before_action :reject_malformed_facts!, only: %i[create update]
@@ -17,7 +20,10 @@ module Api
         def create
           milestone = nil
           ActiveRecord::Base.transaction do
-            milestone = HistoryMilestone.create!(milestone_params)
+            milestone = HistoryMilestone.new(milestone_params)
+            milestone.sort_order = ListReorder.next_position(list: :history_milestones, relation: HistoryMilestone.all,
+                                                             column: :sort_order)
+            milestone.save!
 
             AuditLog.record!(
               actor: current_staff_user,
@@ -97,6 +103,17 @@ module Api
           render json: { deleted: true, id: deleted_id }
         end
 
+        # PATCH /admin/history_milestones/reorder { ids: [...], expected_ids: [...] }
+        def reorder
+          result = perform_reorder(list: :history_milestones, relation: HistoryMilestone.all, column: :sort_order) do |changed|
+            record_reorder_audit!(action: "history_milestone.reordered", target_type: "HistoryMilestone",
+                                  target_id: "list", result: changed)
+          end
+          return unless result
+
+          index
+        end
+
         private
 
         # `facts` must be a list of strings when sent. Omitting it means "no change" and only an
@@ -147,7 +164,6 @@ module Api
             :body,
             :media_id,
             :photo_media_id,
-            :sort_order,
             :active,
             facts: []
           ).tap do |permitted|

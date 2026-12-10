@@ -503,6 +503,12 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       },
     })),
     deleteCommunityInitiative: vi.fn().mockResolvedValue({ deleted: true, id: 1 }),
+    reorderCommunityInitiatives: vi.fn().mockImplementation(async (ids: number[]) => ({
+      community_initiatives: ids.map((id, index) => ({
+        ...defaultInitiatives.find((item) => item.id === id)!,
+        sort_order: (index + 1) * 10,
+      })),
+    })),
     listCuratedEvents: vi.fn().mockResolvedValue({
       curated_events: defaultEvents,
       branches: defaultStaffList.branches,
@@ -557,7 +563,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
                 usage_scope: matchedMedia.usage_scope,
               }
             : null,
-          sort_order: payload.sort_order ?? 30,
+          sort_order: 30,
           active: payload.active ?? true,
           created_at: "2026-12-09T00:00:00Z",
           updated_at: "2026-12-09T00:00:00Z",
@@ -575,6 +581,14 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       };
     }),
     deleteHistoryMilestone: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
+    reorderHistoryMilestones: vi.fn().mockImplementation(async (ids: number[]) => ({
+      history_milestones: ids.map((id, index) => ({
+        ...defaultMilestones.find((item) => item.id === id)!,
+        sort_order: (index + 1) * 10,
+      })),
+    })),
+    reorderLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: [] }),
+    reorderContactDesks: vi.fn().mockRejectedValue(new Error("not mocked")),
     listLeadershipProfiles: vi.fn().mockResolvedValue({ leadership_profiles: [] }),
     createLeadershipProfile: vi.fn().mockRejectedValue(new Error("not mocked")),
     updateLeadershipProfile: vi.fn().mockRejectedValue(new Error("not mocked")),
@@ -1730,28 +1744,29 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     });
     expect(api.listMediaAssets).toHaveBeenCalledWith({ eligibleFor: "open_corporate" });
 
-    // First item Move Earlier is disabled; last item Move Later is disabled
+    // First item Move up is disabled; last item Move down is disabled
     expect(
       (
         screen.getByRole("button", {
-          name: "Move Synthetic Founding Stop earlier",
+          name: "Move Synthetic Founding Stop up",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
     expect(
       (
         screen.getByRole("button", {
-          name: "Move Synthetic Regional Stop later",
+          name: "Move Synthetic Regional Stop down",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
 
-    // One-click Move Later swaps sort_order directly with neighbor
-    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Founding Stop later" }));
+    // One move is one request with the whole new order (no per-item PATCH loop)
+    fireEvent.click(screen.getByRole("button", { name: "Move Synthetic Founding Stop down" }));
     await waitFor(() => {
-      expect(api.updateHistoryMilestone).toHaveBeenCalledWith(1, { sort_order: 20 });
-      expect(api.updateHistoryMilestone).toHaveBeenCalledWith(2, { sort_order: 10 });
+      expect(api.reorderHistoryMilestones).toHaveBeenCalledWith([2, 1], [1, 2]);
     });
+    expect(api.reorderHistoryMilestones).toHaveBeenCalledTimes(1);
+    expect(api.updateHistoryMilestone).not.toHaveBeenCalled();
 
     // Create a milestone with Media Asset Picker + Clear media toggle
     fireEvent.click(screen.getByRole("button", { name: /Add Milestone/i }));
@@ -1845,7 +1860,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     });
   });
 
-  it("normalizes tied sort_order values in one click when moving an adjacent milestone", async () => {
+  it("moves a stop among tied sort orders with one reorder request", async () => {
     const tiedMilestones: AdminHistoryMilestone[] = [
       {
         id: 10,
@@ -1879,10 +1894,12 @@ describe("apps/admin Clerk shell & RBAC views", () => {
 
     const api = createMockApi({
       listHistoryMilestones: vi.fn().mockResolvedValue({ history_milestones: tiedMilestones }),
-      updateHistoryMilestone: vi.fn().mockImplementation(async (id, payload) => {
-        const base = tiedMilestones.find((m) => m.id === id)!;
-        return { history_milestone: { ...base, ...payload } };
-      }),
+      reorderHistoryMilestones: vi.fn().mockImplementation(async (ids: number[]) => ({
+        history_milestones: ids.map((id, index) => ({
+          ...tiedMilestones.find((m) => m.id === id)!,
+          sort_order: (index + 1) * 10,
+        })),
+      })),
     });
 
     render(
@@ -1904,10 +1921,14 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(screen.getByText("Tied Stop Beta")).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Move Tied Stop Beta earlier" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move Tied Stop Beta up" }));
     await waitFor(() => {
-      expect(api.updateHistoryMilestone).toHaveBeenCalledWith(11, { sort_order: 10 });
-      expect(api.updateHistoryMilestone).toHaveBeenCalledWith(10, { sort_order: 20 });
+      expect(api.reorderHistoryMilestones).toHaveBeenCalledWith([11, 10], [10, 11]);
+    });
+    expect(api.reorderHistoryMilestones).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      const rows = screen.getAllByTestId(/^milestone-row-/).map((row) => row.dataset.testid);
+      expect(rows).toEqual(["milestone-row-11", "milestone-row-10"]);
     });
   });
 

@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { useReplyOrder } from "../ui";
 import type {
   AdminBrand,
   AdminBrandCategory,
@@ -49,11 +50,9 @@ interface BrandFormState {
   service_market_ids: number[];
   external_url: string;
   featured: boolean;
-  sort_order: string;
   active: boolean;
 }
 
-const MAX_SORT_ORDER = 2_147_483_647;
 const OPEN_MEDIA_SCOPES = new Set(["open_corporate", "archival_corporate"]);
 // Spec v8 §4.0: beer, wine and liquor brands may show alcohol imagery (gated_alcohol scope)
 // on the brands directory and their detail page. The API enforces the same rule.
@@ -112,7 +111,6 @@ function createEmptyBrandForm(defaultCategory: AdminBrandCategory | null): Brand
     service_market_ids: [],
     external_url: "",
     featured: false,
-    sort_order: "10",
     active: true,
   };
 }
@@ -137,7 +135,6 @@ function brandToFormState(brand: AdminBrand): BrandFormState {
     service_market_ids: [...brand.service_market_ids],
     external_url: brand.external_url ?? "",
     featured: brand.featured,
-    sort_order: String(brand.sort_order),
     active: brand.active,
   };
 }
@@ -342,19 +339,6 @@ function BrandEditorForm({
               Guam today: {guamDate} (Pacific/Guam)
             </span>
           )}
-        </label>
-
-        <label className="space-y-1.5 text-sm">
-          <span className="font-semibold text-neutral-800">Sort Order</span>
-          <input
-            type="number"
-            required
-            min={0}
-            max={MAX_SORT_ORDER}
-            value={form.sort_order}
-            onChange={(e) => setForm((prev) => ({ ...prev, sort_order: e.target.value }))}
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm tabular-nums text-neutral-950"
-          />
         </label>
 
         {!isTobacco && (
@@ -602,32 +586,59 @@ export function BrandsView({ api }: BrandsViewProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
+  // Late replies never overwrite newer changes (one rule for every list screen).
+  const replies = useReplyOrder();
+
   const loadAll = useCallback(async () => {
     setLoading(true);
-    try {
-      const [brandsRes, mediaRes] = await Promise.all([
-        api.listBrands(),
-        api.listMediaAssets().catch(() => ({ media_assets: [] })),
-      ]);
+    const result = await replies.loadLatest("*", () =>
+      Promise.all([api.listBrands(), api.listMediaAssets().catch(() => ({ media_assets: [] }))]),
+    );
+    // A newer load owns the list (and the loading state).
+    if (result === null) return;
+    if (result.ok) {
+      const [brandsRes, mediaRes] = result.value;
       setBrands(brandsRes.brands);
       setCategories(brandsRes.brand_categories);
       setBranches(brandsRes.branches);
       setServiceMarkets(brandsRes.service_markets);
       setGuamDate(brandsRes.guam_date);
       setMediaAssets(mediaRes.media_assets);
-    } catch (err) {
+    } else {
       setStatusMessage({
         kind: "error",
-        text: err instanceof AdminApiError ? err.message : "Unable to load brands portfolio.",
+        text:
+          result.error instanceof AdminApiError
+            ? result.error.message
+            : "Unable to load brands portfolio.",
       });
-    } finally {
-      setLoading(false);
     }
-  }, [api]);
+    setLoading(false);
+  }, [api, replies]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // Reloads only the brand list after a save, without the loading state. A reply overtaken by a
+  // newer save or toggle is dropped and fetched again. If it fails, the saved brand stays where
+  // it is and the message says the save worked but the order needs a Refresh.
+  const refreshBrandOrder = useCallback(
+    async (saved: string) => {
+      const result = await replies.loadLatest("list", () => api.listBrands());
+      // null: a newer load (another save's refresh) owns the list, so this one says nothing.
+      if (result === null) return;
+      if (result.ok) {
+        setBrands(result.value.brands);
+      } else {
+        setStatusMessage({
+          kind: "error",
+          text: `${saved} The list order didn't update. Press Refresh to see it in its place.`,
+        });
+      }
+    },
+    [api, replies],
+  );
 
   useEffect(() => {
     writeUrlState({ tab: activeTab, category: categoryFilter, q: searchQuery });
@@ -703,21 +714,27 @@ export function BrandsView({ api }: BrandsViewProps) {
       service_market_ids: brandForm.service_market_ids,
       external_url: isTobacco ? null : brandForm.external_url.trim() || null,
       featured: brandForm.featured,
-      sort_order: Number.parseInt(brandForm.sort_order, 10) || 0,
       active: brandForm.active,
     };
 
+    // Only a request that is really sent takes a ticket (validation above may stop here).
+    replies.begin("write");
     try {
+      let saved: string;
       if (brandForm.id !== null) {
         const res = await api.updateBrand(brandForm.id, payload);
         setBrands((prev) => prev.map((b) => (b.id === res.brand.id ? res.brand : b)));
-        setStatusMessage({ kind: "success", text: `"${res.brand.name}" updated.` });
+        saved = `"${res.brand.name}" updated.`;
       } else {
         const res = await api.createBrand(payload);
         setBrands((prev) => [...prev, res.brand]);
-        setStatusMessage({ kind: "success", text: `"${res.brand.name}" created.` });
+        saved = `"${res.brand.name}" created.`;
       }
+      setStatusMessage({ kind: "success", text: saved });
       closeForm();
+      // The API owns the order (Featured first, then A to Z in the database's collation), so a
+      // new name or Featured flag takes its place from a fresh list, not a browser-locale sort.
+      void refreshBrandOrder(saved);
     } catch (err) {
       setFormError(err instanceof AdminApiError ? err.message : "Could not save brand.");
     } finally {
@@ -726,6 +743,7 @@ export function BrandsView({ api }: BrandsViewProps) {
   }
 
   async function handleToggleActive(brand: AdminBrand) {
+    replies.begin("write");
     setStatusMessage(null);
     try {
       const res = await api.updateBrand(brand.id, { active: !brand.active });
@@ -745,6 +763,7 @@ export function BrandsView({ api }: BrandsViewProps) {
   }
 
   async function handleDeleteBrand(brand: AdminBrand) {
+    replies.begin("write");
     setStatusMessage(null);
     try {
       await api.deleteBrand(brand.id);

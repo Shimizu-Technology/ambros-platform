@@ -49,7 +49,6 @@ export default tseslint.config(
       "apps/admin/src/components/HeroMosaicEditor.tsx",
       "apps/admin/src/components/HistoryMilestonesView.tsx",
       "apps/admin/src/components/InquiriesView.tsx",
-      "apps/admin/src/components/LeadershipView.tsx",
       "apps/admin/src/components/PromotionsView.tsx",
       "apps/admin/src/components/RewardQrBatchesView.tsx",
       // In flight on the rewards shop branch; converted with the Current Guam screens.

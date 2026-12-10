@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
+import { applyOrder, Button, IconButton, ReorderableList, useReplyOrder } from "../ui";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canAny } from "../lib/permissions";
 import { slugify, uniqueSlug } from "../lib/slug";
@@ -22,7 +23,6 @@ interface ProfileFormState {
   title: string;
   generation_label: string;
   photo_media_id: string;
-  position: string;
   active: boolean;
 }
 
@@ -31,14 +31,13 @@ const INPUT =
 
 /** A slug no other profile uses (two leaders may share a published name). */
 
-function emptyForm(position: number): ProfileFormState {
+function emptyForm(): ProfileFormState {
   return {
     name: "",
     slug: "",
     title: "",
     generation_label: "",
     photo_media_id: "",
-    position: String(position),
     active: true,
   };
 }
@@ -50,7 +49,6 @@ function toForm(profile: AdminLeadershipProfile): ProfileFormState {
     title: profile.title,
     generation_label: profile.generation_label ?? "",
     photo_media_id: profile.photo_media_id === null ? "" : String(profile.photo_media_id),
-    position: String(profile.position),
     active: profile.active,
   };
 }
@@ -69,19 +67,32 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
-  const [form, setForm] = useState<ProfileFormState>(() => emptyForm(10));
+  const [form, setForm] = useState<ProfileFormState>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // Late replies never overwrite newer changes (one rule for every list screen).
+  const replies = useReplyOrder();
+
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
-    const [profilesResult, mediaResult] = await Promise.allSettled([
-      api.listLeadershipProfiles(),
-      api.listMediaAssets({ eligibleFor: "open_page" }),
-    ]);
+    const result = await replies.loadLatest("*", () =>
+      Promise.allSettled([
+        api.listLeadershipProfiles(),
+        api.listMediaAssets({ eligibleFor: "open_page" }),
+      ]),
+    );
+    // A newer load owns the list (and its loading state).
+    if (result === null) return;
+    if (!result.ok) {
+      setLoadError("Unable to load leadership.");
+      setLoading(false);
+      return;
+    }
+    const [profilesResult, mediaResult] = result.value;
     if (profilesResult.status === "fulfilled") {
       setProfiles(profilesResult.value.leadership_profiles);
     } else {
@@ -96,11 +107,24 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
       setMediaError(err instanceof AdminApiError ? err.message : "The photo library did not load.");
     }
     setLoading(false);
-  }, [api]);
+  }, [api, replies]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // After a list_changed answer: reload only the list, without the loading state, so the
+  // conflict message and the rest of the screen stay up. A
+  // failed reload is reported by the list.
+  const refreshProfiles = useCallback(
+    () =>
+      replies.refreshLatest(
+        "list",
+        () => api.listLeadershipProfiles(),
+        (res) => setProfiles(res.leadership_profiles),
+      ),
+    [api, replies],
+  );
 
   // Retry only the photo library, keeping any open draft.
   const reloadMedia = async () => {
@@ -113,9 +137,9 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
     }
   };
 
+  // New leaders go to the end of the row (the API places them); staff reorder with the arrows.
   const openCreate = () => {
-    const maxPosition = profiles.reduce((max, p) => Math.max(max, p.position), 0);
-    setForm(emptyForm(maxPosition + 10));
+    setForm(emptyForm());
     setEditingId("new");
     setFormError(null);
     setFeedback(null);
@@ -124,11 +148,6 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
-    const position = Number.parseInt(form.position, 10);
-    if (!Number.isInteger(position) || position < 0) {
-      setFormError("Position must be a whole number, 0 or more.");
-      return;
-    }
     const photoId = form.photo_media_id ? Number.parseInt(form.photo_media_id, 10) : null;
     const payload: AdminLeadershipProfileInput = {
       name: form.name.trim(),
@@ -136,10 +155,11 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
       title: form.title.trim(),
       generation_label: form.generation_label.trim() || null,
       photo_media_id: photoId,
-      position,
       active: form.active,
     };
     setSaving(true);
+    // Only a request that is really sent takes a ticket (validation above may stop here).
+    replies.begin("write");
     try {
       if (editingId === "new") {
         await api.createLeadershipProfile(payload);
@@ -158,6 +178,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   };
 
   const handleDelete = async (profile: AdminLeadershipProfile) => {
+    replies.begin("write");
     try {
       await api.deleteLeadershipProfile(profile.id);
       setConfirmDeleteId(null);
@@ -183,14 +204,11 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
         <h3 className="text-base font-bold text-neutral-950">
           {editingId === "new" ? "Add a leader" : "Edit leader"}
         </h3>
-        <button
-          type="button"
+        <IconButton
+          label="Close leadership form"
+          icon={<X className="h-4 w-4" aria-hidden="true" />}
           onClick={() => setEditingId(null)}
-          aria-label="Close leadership form"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
+        />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="space-y-1.5 text-sm">
@@ -223,16 +241,6 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             className={INPUT}
           />
         </label>
-        <label className="space-y-1.5 text-sm">
-          <span className="font-semibold text-neutral-800">Position</span>
-          <input
-            type="number"
-            min={0}
-            value={form.position}
-            onChange={(e) => setForm((p) => ({ ...p, position: e.target.value }))}
-            className={`${INPUT} tabular-nums`}
-          />
-        </label>
         <label className="space-y-1.5 text-sm sm:col-span-2">
           <span className="font-semibold text-neutral-800">Portrait (open-safe photos only)</span>
           <select
@@ -261,13 +269,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             data-testid="leadership-media-error"
           >
             <span>Could not load the photo library ({mediaError}). Your draft is kept.</span>
-            <button
-              type="button"
-              onClick={() => void reloadMedia()}
-              className="min-h-9 rounded-lg border border-neutral-300 bg-white px-3 font-semibold text-neutral-800"
-            >
-              Retry photos
-            </button>
+            <Button onClick={() => void reloadMedia()}>Retry photos</Button>
           </p>
         ) : null}
         {attachedPhoto && !attachedPhoto.open_page_safe ? (
@@ -301,15 +303,15 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             </p>
           ) : null}
         </div>
-        <button
+        <Button
           type="submit"
-          disabled={saving}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white active:scale-[0.97] disabled:opacity-60"
-          style={{ backgroundColor: "var(--ambros-crimson)" }}
+          variant="primary"
+          loading={saving}
+          loadingLabel="Saving…"
+          icon={<Save className="h-4 w-4" aria-hidden="true" />}
         >
-          <Save className="h-4 w-4" aria-hidden="true" />
-          {saving ? "Saving…" : "Save"}
-        </button>
+          Save
+        </Button>
       </div>
     </form>
   );
@@ -325,16 +327,14 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
           </p>
         </div>
         {canManage && (
-          <button
-            type="button"
+          <Button
+            variant="primary"
             onClick={openCreate}
             disabled={saving}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
-            style={{ backgroundColor: "var(--ambros-crimson)" }}
+            icon={<Plus className="h-4 w-4" aria-hidden="true" />}
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
             Add a leader
-          </button>
+          </Button>
         )}
       </header>
 
@@ -362,14 +362,40 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
         >
           {loadError}
         </div>
-      ) : profiles.length === 0 ? (
-        <p className="text-sm text-neutral-600">
-          No leaders listed. The homepage row stays hidden.
-        </p>
       ) : (
-        <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white">
-          {profiles.map((profile) => (
-            <li key={profile.id} className="p-4" data-testid={`admin-leader-${profile.slug}`}>
+        <div className="space-y-2">
+          {canManage && profiles.length > 1 ? (
+            <p className="text-sm text-neutral-600">
+              The homepage shows leaders in this order. Use the arrows to move someone; each change
+              saves right away.
+            </p>
+          ) : null}
+          <ReorderableList
+            items={profiles}
+            getId={(profile) => profile.id}
+            getLabel={(profile) => profile.name}
+            label="Leadership order"
+            canReorder={canManage}
+            onReorder={async (ids, previousIds) => {
+              const ticket = replies.begin("order");
+              const res = await api.reorderLeadershipProfiles(ids, previousIds);
+              if (!replies.isCurrent(ticket)) return;
+              const saved = res.leadership_profiles.map((profile) => profile.id);
+              // Apply the order to the list as it is now: a leader removed or added while the
+              // request was out stays removed or added.
+              setProfiles((prev) => applyOrder(prev, saved, (profile) => profile.id));
+            }}
+            emptyState={
+              <p className="text-sm text-neutral-600">
+                No leaders listed. The homepage row stays hidden.
+              </p>
+            }
+            onListChanged={refreshProfiles}
+            itemTestId={(profile) => `admin-leader-${profile.slug}`}
+            renderBelow={(profile) =>
+              editingId === profile.id ? <div className="px-4 pb-4">{formEl}</div> : null
+            }
+            renderItem={(profile) => (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
                   {profile.photo?.url ? (
@@ -384,7 +410,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
                       {profile.name}
                       {profile.active ? "" : " · hidden"}
                     </p>
-                    <p className="text-xs text-neutral-600">
+                    <p className="text-sm text-neutral-600">
                       {profile.title}
                       {profile.generation_label ? ` · ${profile.generation_label}` : ""}
                       {profile.photo && !profile.photo.open_page_safe
@@ -394,46 +420,39 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
                   </div>
                 </div>
                 {canManage && (
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
+                  <div className="flex flex-wrap gap-2">
+                    <Button
                       onClick={() => {
                         setForm(toForm(profile));
                         setEditingId(profile.id);
                         setFormError(null);
                       }}
+                      aria-label={`Edit ${profile.name}`}
                       disabled={saving}
-                      className="inline-flex min-h-9 disabled:opacity-50 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold"
+                      icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
                     >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       Edit
-                    </button>
+                    </Button>
                     {confirmDeleteId === profile.id ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(profile)}
-                        className="inline-flex min-h-9 items-center rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white"
-                      >
+                      <Button variant="danger" onClick={() => void handleDelete(profile)}>
                         Confirm remove
-                      </button>
+                      </Button>
                     ) : (
-                      <button
-                        type="button"
+                      <Button
                         onClick={() => setConfirmDeleteId(profile.id)}
                         aria-label={`Remove ${profile.name}`}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-red-800"
+                        className="text-red-800"
+                        icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
                       >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         Remove
-                      </button>
+                      </Button>
                     )}
                   </div>
                 )}
               </div>
-              {editingId === profile.id ? formEl : null}
-            </li>
-          ))}
-        </ul>
+            )}
+          />
+        </div>
       )}
     </section>
   );

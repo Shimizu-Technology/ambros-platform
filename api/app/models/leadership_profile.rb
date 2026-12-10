@@ -18,7 +18,7 @@ class LeadershipProfile < ApplicationRecord
   validates :name, presence: true, length: { maximum: 80 }
   validates :title, presence: true, length: { maximum: 120 }
   validates :generation_label, length: { maximum: 40 }
-  validates :position, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 100_000 }
+  validates :position, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 2_147_483_647 }
   validates :active, inclusion: { in: [ true, false ] }
 
   scope :ordered, -> { order(position: :asc, id: :asc) }

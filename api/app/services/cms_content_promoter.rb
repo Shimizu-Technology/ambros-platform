@@ -227,7 +227,7 @@ class CmsContentPromoter
       }
     end
 
-    data["history_milestones"] = HistoryMilestone.includes(:media, :photo_media).order(:sort_order, :era_slug, :id).map do |milestone|
+    data["history_milestones"] = HistoryMilestone.includes(:media, :photo_media).order(:sort_order, :id).map do |milestone|
       {
         "era_slug" => milestone.era_slug,
         "year_label" => milestone.year_label,
@@ -253,7 +253,7 @@ class CmsContentPromoter
       }
     end
 
-    data["community_initiatives"] = CommunityInitiative.includes(:media).order(:sort_order, :slug, :id).map do |initiative|
+    data["community_initiatives"] = CommunityInitiative.includes(:media).order(:sort_order, :id).map do |initiative|
       {
         "slug" => initiative.slug,
         "title" => initiative.title,

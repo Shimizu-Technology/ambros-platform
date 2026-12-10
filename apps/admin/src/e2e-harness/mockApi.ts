@@ -2,6 +2,7 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { guamDayKey } from "../lib/activityLog";
 import type {
   AccessSummary,
+  AdminLeadershipProfile,
   AdminLegalSettings,
   AdminMeResponse,
   AdminStaffRole,
@@ -210,6 +211,43 @@ const OPTIONS: StaffRoleOption[] = ROLES.map((r) => ({
   permissions: r.permissions,
 }));
 
+function leader(id: number, name: string, title: string): AdminLeadershipProfile {
+  return {
+    id,
+    slug: `synthetic-leader-${id}`,
+    name,
+    title,
+    generation_label: id === 1 ? "Second generation" : null,
+    photo_media_id: null,
+    photo: null,
+    position: id * 10,
+    active: true,
+    created_at: "2026-12-08T01:00:00Z",
+    updated_at: "2026-12-08T01:00:00Z",
+  };
+}
+
+const LEADERS: AdminLeadershipProfile[] = [
+  leader(1, "Synthetic Leader One", "President"),
+  leader(2, "Synthetic Leader With A Rather Long Name", "Vice President, Sales and Marketing"),
+  leader(3, "Synthetic Leader Three", "General Manager"),
+];
+
+/**
+ * Test hooks for e2e/admin-reorder.spec.ts: every reorder request the screen sent, and a way to
+ * change the stored order as if another browser tab had (the next stale request then gets 409).
+ */
+export interface HarnessHooks {
+  reorderRequests: { ids: number[]; expectedIds: number[] }[];
+  reorderLeadersElsewhere: (ids: number[]) => void;
+}
+
+declare global {
+  interface Window {
+    __ambrosHarness?: HarnessHooks;
+  }
+}
+
 const HOUR = 3_600_000;
 
 function activity(
@@ -386,16 +424,39 @@ function readLegal(): AdminLegalSettings {
   return raw ? (JSON.parse(raw) as AdminLegalSettings) : SEED_LEGAL;
 }
 
-/** In-memory admin API: just enough for the shell, Staff, Roles, Legal pages and Activity log. */
+/**
+ * In-memory admin API: just enough for the shell, Staff, Roles, Legal pages, Leadership and
+ * Activity log.
+ */
 export function createHarnessApi(): AdminApiClient {
+  let leaders = [...LEADERS];
+  const hooks: HarnessHooks = {
+    reorderRequests: [],
+    reorderLeadersElsewhere: (ids) => {
+      leaders = ids.map((id) => leaders.find((l) => l.id === id)!);
+    },
+  };
+  if (typeof window !== "undefined") window.__ambrosHarness = hooks;
+
   const me: AdminMeResponse = {
     staff_user: STAFF[0]!,
     mfa_required: false,
     mfa_verified: true,
     is_owner: true,
-    permitted_sections: ["dashboard", "staff", "roles", "site_settings", "audit_logs"],
+    permitted_sections: [
+      "dashboard",
+      "staff",
+      "roles",
+      "site_settings",
+      "leadership",
+      "audit_logs",
+    ],
     permissions: {
       "admin.site_settings": {
+        view: { all: true, branch_ids: [], pickup_store_ids: [] },
+        manage: { all: true, branch_ids: [], pickup_store_ids: [] },
+      },
+      "ambros.leadership": {
         view: { all: true, branch_ids: [], pickup_store_ids: [] },
         manage: { all: true, branch_ids: [], pickup_store_ids: [] },
       },
@@ -422,6 +483,28 @@ export function createHarnessApi(): AdminApiClient {
 
   const api: Partial<AdminApiClient> = {
     getMe: async () => me,
+    // A real network wait, so a reload after list_changed can't hide behind a microtask.
+    listLeadershipProfiles: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return { leadership_profiles: [...leaders] };
+    },
+    listMediaAssets: async () => ({ media_assets: [] }),
+    // Mirrors the API: the order the screen showed must still be the stored one.
+    reorderLeadershipProfiles: async (ids, expectedIds) => {
+      hooks.reorderRequests.push({ ids, expectedIds });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (expectedIds.join() !== leaders.map((l) => l.id).join()) {
+        throw new AdminApiError({
+          status: 409,
+          error: "conflict",
+          code: "list_changed",
+          message:
+            "Someone else changed this list at the same time. We reloaded it, so check the order and try again.",
+        });
+      }
+      leaders = ids.map((id) => leaders.find((l) => l.id === id)!);
+      return { leadership_profiles: [...leaders] };
+    },
     listAuditLogs: async (query) => listActivity(query),
     getSiteSettings: async () => ({ site_settings: readLegal() }),
     updateSiteSettings: async (payload) => {

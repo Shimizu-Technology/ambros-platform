@@ -124,7 +124,7 @@ RSpec.describe "History Milestones API", type: :request do
 
         expect do
           patch "/api/v1/admin/history_milestones/#{milestone_id}",
-                params: { title: "Updated 1M Cases Milestone", sort_order: 28 + idx, active: false },
+                params: { title: "Updated 1M Cases Milestone", active: false },
                 as: :json,
                 headers: headers
         end.to change(AuditLog, :count).by(1)
@@ -134,7 +134,7 @@ RSpec.describe "History Milestones API", type: :request do
         expect(response.parsed_body.dig("history_milestone", "active")).to be(false)
         update_audit = AuditLog.order(id: :desc).first
         expect(update_audit.action).to eq("history_milestone.updated")
-        expect(update_audit.metadata_json["updated_fields"]).to include("title", "sort_order", "active")
+        expect(update_audit.metadata_json["updated_fields"]).to include("title", "active")
 
         expect do
           delete "/api/v1/admin/history_milestones/#{milestone_id}", headers: headers
@@ -215,23 +215,31 @@ RSpec.describe "History Milestones API", type: :request do
       expect(response).to have_http_status(:unauthorized)
     end
 
-    it "returns 422 instead of 500 when sort_order exceeds 32-bit signed integer range or is negative" do
-      [ 2**40, -1 ].each_with_index do |invalid_order, idx|
+    # Staff never type an order (admin UX slice 1d): a sent sort_order is ignored, a new stop goes
+    # to the end of the timeline, and an update can't move it.
+    it "ignores a sent sort_order: new stops go to the end and updates keep their place" do
+      last_order = HistoryMilestone.maximum(:sort_order) || 0
+      [ 2**40, -1 ].each_with_index do |sent_order, idx|
         post "/api/v1/admin/history_milestones",
              params: {
                year_label: "1988",
-               era_slug: "out-of-range-order-#{idx}-#{SecureRandom.hex(3)}",
+               era_slug: "ignored-order-#{idx}-#{SecureRandom.hex(3)}",
                stop_location: "Island Hub A",
-               title: "Out of Range Sort Order",
-               body: "Should return 422 validation error.",
-               sort_order: invalid_order
+               title: "Sent Sort Order",
+               body: "The server picks the place.",
+               sort_order: sent_order
              },
              as: :json,
              headers: sa_headers
 
-        expect(response).to have_http_status(:unprocessable_content)
-        expect(response.parsed_body["error"]).to eq("validation_failed")
-        expect(response.parsed_body.dig("details", "sort_order")).to be_present
+        expect(response).to have_http_status(:created)
+        last_order += 10
+        expect(response.parsed_body.dig("history_milestone", "sort_order")).to eq(last_order)
+
+        patch "/api/v1/admin/history_milestones/#{response.parsed_body.dig('history_milestone', 'id')}",
+              params: { sort_order: 1 }, as: :json, headers: sa_headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.dig("history_milestone", "sort_order")).to eq(last_order)
       end
     end
   end

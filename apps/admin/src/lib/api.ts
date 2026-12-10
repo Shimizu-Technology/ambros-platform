@@ -178,6 +178,14 @@ export interface AdminApiClient {
     payload: AdminCommunityInitiativeInput,
   ) => Promise<{ community_initiative: AdminCommunityInitiative }>;
   deleteCommunityInitiative: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  /**
+   * Saves a new order in one request. `expectedIds` is the order the screen showed; the API
+   * answers 409 `list_changed` if the list changed meanwhile. Same for the other `reorder*` calls.
+   */
+  reorderCommunityInitiatives: (
+    ids: number[],
+    expectedIds: number[],
+  ) => Promise<{ community_initiatives: AdminCommunityInitiative[] }>;
   listCuratedEvents: () => Promise<AdminCuratedEventsResponse>;
   createCuratedEvent: (
     payload: AdminCuratedEventInput,
@@ -211,6 +219,10 @@ export interface AdminApiClient {
     payload: AdminHistoryMilestoneInput,
   ) => Promise<{ history_milestone: AdminHistoryMilestone }>;
   deleteHistoryMilestone: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  reorderHistoryMilestones: (
+    ids: number[],
+    expectedIds: number[],
+  ) => Promise<AdminHistoryMilestonesResponse>;
   listLeadershipProfiles: () => Promise<{ leadership_profiles: AdminLeadershipProfile[] }>;
   createLeadershipProfile: (
     payload: AdminLeadershipProfileInput,
@@ -220,6 +232,10 @@ export interface AdminApiClient {
     payload: AdminLeadershipProfileInput,
   ) => Promise<{ leadership_profile: AdminLeadershipProfile }>;
   deleteLeadershipProfile: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  reorderLeadershipProfiles: (
+    ids: number[],
+    expectedIds: number[],
+  ) => Promise<{ leadership_profiles: AdminLeadershipProfile[] }>;
   listContactDesks: () => Promise<AdminContactDesksResponse>;
   createContactDesk: (
     payload: AdminContactDeskInput,
@@ -229,6 +245,12 @@ export interface AdminApiClient {
     payload: AdminContactDeskInput,
   ) => Promise<{ contact_desk: AdminContactDesk }>;
   deleteContactDesk: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  /** One island's desks, in their new order. */
+  reorderContactDesks: (
+    branchId: number,
+    ids: number[],
+    expectedIds: number[],
+  ) => Promise<{ branch_id: number; contact_desks: AdminContactDesk[] }>;
   listBrands: (options?: { category?: string; q?: string }) => Promise<AdminBrandsResponse>;
   createBrand: (payload: AdminBrandInput) => Promise<{ brand: AdminBrand }>;
   updateBrand: (id: number, payload: AdminBrandInput) => Promise<{ brand: AdminBrand }>;
@@ -622,6 +644,11 @@ export function createAdminApiClient(
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/community_initiatives/${id}`, {
         method: "DELETE",
       }),
+    reorderCommunityInitiatives: (ids, expectedIds) =>
+      request<{ community_initiatives: AdminCommunityInitiative[] }>(
+        "/api/v1/admin/community_initiatives/reorder",
+        { method: "PATCH", body: JSON.stringify({ ids, expected_ids: expectedIds }) },
+      ),
     listCuratedEvents: () => request<AdminCuratedEventsResponse>("/api/v1/admin/curated_events"),
     createCuratedEvent: (payload) =>
       request<{ curated_event: AdminCuratedEvent }>("/api/v1/admin/curated_events", {
@@ -678,6 +705,11 @@ export function createAdminApiClient(
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/history_milestones/${id}`, {
         method: "DELETE",
       }),
+    reorderHistoryMilestones: (ids, expectedIds) =>
+      request<AdminHistoryMilestonesResponse>("/api/v1/admin/history_milestones/reorder", {
+        method: "PATCH",
+        body: JSON.stringify({ ids, expected_ids: expectedIds }),
+      }),
     listLeadershipProfiles: () =>
       request<{ leadership_profiles: AdminLeadershipProfile[] }>(
         "/api/v1/admin/leadership_profiles",
@@ -696,6 +728,11 @@ export function createAdminApiClient(
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/leadership_profiles/${id}`, {
         method: "DELETE",
       }),
+    reorderLeadershipProfiles: (ids, expectedIds) =>
+      request<{ leadership_profiles: AdminLeadershipProfile[] }>(
+        "/api/v1/admin/leadership_profiles/reorder",
+        { method: "PATCH", body: JSON.stringify({ ids, expected_ids: expectedIds }) },
+      ),
     listContactDesks: () => request<AdminContactDesksResponse>("/api/v1/admin/contact_desks"),
     createContactDesk: (payload) =>
       request<{ contact_desk: AdminContactDesk }>("/api/v1/admin/contact_desks", {
@@ -711,6 +748,14 @@ export function createAdminApiClient(
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/contact_desks/${id}`, {
         method: "DELETE",
       }),
+    reorderContactDesks: (branchId, ids, expectedIds) =>
+      request<{ branch_id: number; contact_desks: AdminContactDesk[] }>(
+        "/api/v1/admin/contact_desks/reorder",
+        {
+          method: "PATCH",
+          body: JSON.stringify({ branch_id: branchId, ids, expected_ids: expectedIds }),
+        },
+      ),
     listBrands: (options) => {
       const params = new URLSearchParams();
       if (options?.category) params.set("category", options.category);

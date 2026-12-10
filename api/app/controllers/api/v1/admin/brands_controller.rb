@@ -237,7 +237,6 @@ module Api
             :new_until,
             :external_url,
             :featured,
-            :sort_order,
             :active,
             :is_sample,
             territory_slugs: [],
