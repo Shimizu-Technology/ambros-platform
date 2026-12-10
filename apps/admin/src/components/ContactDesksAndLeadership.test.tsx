@@ -933,6 +933,31 @@ describe("CodeRabbit round 2", () => {
     expect(screen.getByTestId("reorder-announcement").textContent).toContain("We reloaded it");
   });
 
+  it("Contact desks: an island emptied by the reload stays listed with its conflict message", async () => {
+    const second = { ...DESK, id: 7, slug: "synthetic-desk-two", name: "Synthetic Second Desk" };
+    const listing = (desks: AdminContactDesk[]): AdminContactDesksResponse => ({
+      contact_desks: desks,
+      branches: [{ id: 2, slug: "saipan-marpac", name: "Synthetic Saipan", phone: null }],
+      brand_categories: [],
+      can_manage_all_branches: true,
+    });
+    const api = deskApi({
+      listContactDesks: vi
+        .fn()
+        .mockResolvedValueOnce(listing([DESK, second]))
+        .mockResolvedValue(listing([])),
+      reorderContactDesks: vi.fn().mockRejectedValue(CONFLICT),
+    });
+    render(<ContactDesksView api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Synthetic Second Desk up" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("desk-island-2")).getByText("No desks on this island yet."),
+      ).toBeTruthy(),
+    );
+    expect(screen.getByRole("alert").textContent).toContain("We reloaded it");
+  });
+
   it("History: the conflict message stays when the reload comes back empty", async () => {
     const api = {
       listHistoryMilestones: vi
