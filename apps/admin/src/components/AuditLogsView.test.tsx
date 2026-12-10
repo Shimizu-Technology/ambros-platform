@@ -320,6 +320,23 @@ describe("AuditLogsView", () => {
     expect(pushState).toHaveBeenCalledTimes(1);
   });
 
+  it("names a person no longer listed plainly, even after a failed load", async () => {
+    setUrl("?section=audit_logs&who=99");
+    const { api, listAuditLogs } = mockApi();
+    render(<AuditLogsView api={api} />);
+    await screen.findByText(/Sam Example invited/);
+    const who = screen.getByLabelText("Who") as HTMLSelectElement;
+    expect(who.selectedOptions[0]!.text).toBe("A person no longer listed");
+
+    listAuditLogs.mockRejectedValueOnce(
+      new AdminApiError({ status: 500, error: "server_error", code: "http_500", message: "x" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(who.selectedOptions[0]!.text).toBe("A person no longer listed");
+    expect(screen.queryByText("Loading…")).toBeNull();
+  });
+
   it("keeps every control at 44px or more", async () => {
     const { api } = mockApi(page([entry(1)], { total_pages: 2, total_count: 30 }));
     const { container } = render(<AuditLogsView api={api} />);
