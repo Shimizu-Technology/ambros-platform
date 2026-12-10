@@ -2409,6 +2409,68 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     expect(window.location.search).toContain("section=announcements");
   });
 
+  it("gives the people who clear photos a 'Clear photos' tile that opens Photos on Not cleared", async () => {
+    window.history.replaceState(null, "", "/");
+    const access = {
+      view_library: true,
+      manage_library: true,
+      clear_rights: true,
+      can_upload: true,
+      upload_slots: [],
+      places: [],
+    };
+    const api = createMockApi({
+      getMe: vi
+        .fn()
+        .mockResolvedValue(
+          ownerMe({ permitted_sections: [...ownerMe().permitted_sections, "media"] }),
+        ),
+      getOverview: vi.fn().mockResolvedValue({
+        counts: { photos_to_clear: 5 },
+        ending_soon_days: 7,
+        low_stock_at: 5,
+      }),
+      listLibraryPhotos: vi.fn().mockResolvedValue({
+        media_assets: [],
+        meta: { page: 1, per_page: 24, total: 0 },
+        access,
+      }),
+    });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    expect((await screen.findByTestId("photos_to_clear-count")).textContent).toBe("5 waiting");
+    // The plain Photos tile is still there too.
+    expect(document.querySelector('[data-task="media"]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Clear photos for the live site/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Photos" })).toBeTruthy();
+    await waitFor(() =>
+      expect(api.listLibraryPhotos).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "not_cleared" }),
+      ),
+    );
+    expect((screen.getByLabelText("Status") as HTMLSelectElement).value).toBe("not_cleared");
+    // Used once: the address no longer carries it, so Photos later starts unfiltered.
+    expect(window.location.search).toContain("section=media");
+    expect(window.location.search).not.toContain("status=");
+  });
+
+  it("keeps the 'Clear photos' tile from people who can't clear photos", async () => {
+    const api = createMockApi({
+      getMe: vi.fn().mockResolvedValue(
+        ownerMe({
+          is_owner: false,
+          permitted_sections: ["dashboard", "media"],
+          permissions: permissionMap({ "media.assets": EVERYWHERE }),
+        }),
+      ),
+      getOverview: vi.fn().mockResolvedValue({ counts: {}, ending_soon_days: 7, low_stock_at: 5 }),
+    });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    await screen.findByRole("heading", { level: 2, name: "What do you want to do?" });
+    expect(document.querySelector('[data-task="media"]')).not.toBeNull();
+    expect(document.querySelector('[data-task="photos_to_clear"]')).toBeNull();
+  });
+
   it("gives pickup-only staff a 'Look up a pickup' tile, and a pickup link opens the desk", async () => {
     const pickupMe = ownerMe({
       is_owner: false,

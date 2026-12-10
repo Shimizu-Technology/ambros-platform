@@ -75,6 +75,13 @@ function FilterSwitch({
   );
 }
 
+/** A starting status filter from the address (the Overview's "Clear photos" tile). */
+function statusFromUrl(): StatusFilter {
+  if (typeof window === "undefined") return "current";
+  const raw = new URLSearchParams(window.location.search).get("status");
+  return STATUS_OPTIONS.some((option) => option.value === raw) ? (raw as StatusFilter) : "current";
+}
+
 function initialPhotoId(): number | null {
   if (typeof window === "undefined") return null;
   const raw = new URLSearchParams(window.location.search).get("photo");
@@ -95,7 +102,7 @@ export function MediaLibraryView({
 }: MediaLibraryViewProps) {
   const [words, setWords] = useState("");
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState<StatusFilter>("current");
+  const [status, setStatus] = useState<StatusFilter>(statusFromUrl);
   const [place, setPlace] = useState("");
   const [showsAlcohol, setShowsAlcohol] = useState(false);
   const [waitingOnSupplier, setWaitingOnSupplier] = useState(false);
@@ -114,6 +121,14 @@ export function MediaLibraryView({
   const [replacing, setReplacing] = useState<MediaPhotoDetail | null>(null);
   const [detailReload, setDetailReload] = useState(0);
   const requestRef = useRef(0);
+
+  // The starting filter is used once: going back to Photos later starts unfiltered.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("status")) return;
+    url.searchParams.delete("status");
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
 
   // Search after a short pause in typing, from page 1.
   useEffect(() => {

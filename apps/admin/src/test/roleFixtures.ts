@@ -47,6 +47,7 @@ export const ALL_PERMISSION_KEYS = [
   "ambros.contact_desks",
   "ambros.branches",
   "media.assets",
+  "media.rights",
   "current.events",
   "current.promotions",
   "current.rewards_catalog",
