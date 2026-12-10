@@ -19,6 +19,9 @@ module Api
         LIBRARY_MAX_PER_PAGE = 200
         PICKER_LIMIT = 300
         PICKER_INELIGIBLE_LIMIT = 60
+        # The unpaged list (what the Brands screen reads today) stops here; meta.total says if more
+        # exist. M2 moves that screen to the picker so this can page by default.
+        LIBRARY_UNPAGED_MAX = 1000
 
         before_action :require_media_access!, except: %i[picker]
         before_action :set_media_asset, only: %i[show update archive usages]
@@ -34,7 +37,7 @@ module Api
           total = assets.count
           # The existing screens (Brands among them) call this with no page and need every photo.
           paginated = params[:page].present? || params[:per_page].present?
-          per_page = paginated ? (params[:per_page].presence || LIBRARY_PER_PAGE).to_i.clamp(1, LIBRARY_MAX_PER_PAGE) : [ total, 1 ].max
+          per_page = paginated ? (params[:per_page].presence || LIBRARY_PER_PAGE).to_i.clamp(1, LIBRARY_MAX_PER_PAGE) : total.clamp(1, LIBRARY_UNPAGED_MAX)
           page = paginated ? [ params[:page].to_i, 1 ].max : 1
           render json: {
             media_assets: assets.offset((page - 1) * per_page).limit(per_page).map(&:admin_payload),

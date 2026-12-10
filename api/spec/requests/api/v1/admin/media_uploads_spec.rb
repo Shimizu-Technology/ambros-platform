@@ -165,6 +165,7 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(body.dig("media_upload", "status")).to eq("ready")
       expect(body.dig("media_asset", "thumb_url")).to eq("https://media.example.test/#{asset.variants['thumb']}")
       expect(AuditLog.where(target_id: asset.id.to_s).pluck(:action)).to include("media_asset.uploaded", "media_asset.ready")
+      expect(AuditLog.find_by!(action: "media_asset.uploaded", target_id: asset.id.to_s).metadata_json["slot"]).to eq("homepage")
       expect(MediaAsset.open_page_safe).to include(asset)
     end
 
@@ -280,6 +281,18 @@ RSpec.describe "Admin media uploads", type: :request do
       end
       expect(MediaUpload.find_by!(public_id: upload_id).status).to eq("pending")
       expect(MediaAsset.count).to eq(0)
+    end
+
+    it "authorizes finalize by the slot the upload was presigned for, not one sent at finalize" do
+      library_role = custom_role!("Spec library only", "media.assets" => "manage")
+      homepage_role = custom_role!("Spec homepage only", "ambros.homepage" => "manage")
+      editor = staff_with_roles!(library_role, homepage_role)
+      upload_id = upload!(editor) # no slot: allowed through the media library
+      editor.staff_role_assignments.find_by!(staff_role: library_role).destroy!
+
+      finalize(editor, upload_id, slot: "homepage")
+      expect(response).to have_http_status(:forbidden)
+      expect(MediaUpload.find_by!(public_id: upload_id).status).to eq("pending")
     end
 
     it "checks permission before saying an upload is finished" do
@@ -462,6 +475,22 @@ RSpec.describe "Admin media uploads", type: :request do
       upload_id = upload!(marketing_replace, purpose: "replace", media_asset_id: photo.id)
       finalize(marketing_replace, upload_id, alt_text: photo.alt_text, license_status: photo.license_status)
       expect(response).to have_http_status(:accepted)
+    end
+
+    it "refuses the swap if the photo was cleared for the live site after a replacement by someone without media.rights" do
+      uncleared = ready_photo("spec-replace-cleared-meanwhile", license_status: "needs_rights")
+      upload_id = upload!(site_editor, purpose: "replace", media_asset_id: uncleared.id)
+      finalize(site_editor, upload_id, alt_text: uncleared.alt_text, license_status: "needs_rights")
+      expect(response).to have_http_status(:accepted)
+
+      uncleared.update!(license_status: "licensed") # an Owner clears it before the job runs
+      perform_enqueued_jobs
+
+      upload = MediaUpload.find_by!(public_id: upload_id)
+      expect(upload.status).to eq("refused")
+      expect(upload.refusal_reason).to eq(MediaProcessingJob::PHOTO_CHANGED)
+      expect(uncleared.reload.object_key).to eq("media/2026/spec-replace-cleared-meanwhile-large.webp")
+      expect(public_storage.objects.keys & MediaProcessingJob.variant_keys(upload).values).to eq([])
     end
 
     it "is library management: island managers and section editors can't replace" do

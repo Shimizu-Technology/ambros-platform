@@ -544,7 +544,7 @@ class AuditLogPresenter
       "too_large_file" => "it's over 25 MB", "unreadable" => "it couldn't be read",
       "missing_file" => "the file never arrived", "storage_unavailable" => "photo storage couldn't be reached",
       "slot_rules" => "a page that uses the photo doesn't allow the new answers",
-      "photo_changed" => "the photo was archived or replaced meanwhile"
+      "photo_changed" => "the photo was archived, replaced or cleared meanwhile"
     }.freeze
 
     def refusal_words

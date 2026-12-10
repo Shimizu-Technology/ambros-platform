@@ -51,6 +51,21 @@ RSpec.describe "Admin media library", type: :request do
       expect(ids).to eq([ harbor.id ])
     end
 
+    it "caps the unpaged list, and says how many exist" do
+      stub_const("Api::V1::Admin::MediaAssetsController::LIBRARY_UNPAGED_MAX", 2)
+      get "/api/v1/admin/media_assets", headers: staff_headers(site_editor)
+      expect(ids.size).to eq(2)
+      expect(response.parsed_body["meta"]).to include("total" => 3, "per_page" => 2)
+    end
+
+    it "leaves photos that may show minors out of the open-corporate list" do
+      minors = photo("minors", alt_text: "Synthetic school visit", shows_minors: true)
+      expect(MediaAsset.open_corporate_eligible).not_to include(minors)
+      get "/api/v1/admin/media_assets", params: { eligible_for: "open_corporate" }, headers: staff_headers(site_editor)
+      expect(ids).not_to include(minors.id)
+      expect(ids).to include(harbor.id)
+    end
+
     it "keeps the existing screens' eligible_for lists to finished photos" do
       get "/api/v1/admin/media_assets", params: { eligible_for: "open_page" }, headers: staff_headers(site_editor)
       expect(ids).to contain_exactly(harbor.id)
@@ -204,6 +219,26 @@ RSpec.describe "Admin media library", type: :request do
       post "/api/v1/admin/media_assets", params: { object_key: "media/2026/spec-lib-new.jpg", alt_text: "Synthetic", license_status: "placeholder" },
                                          as: :json, headers: staff_headers(site_editor)
       expect(response).to have_http_status(:created)
+    end
+  end
+
+  describe "the public homepage then/now photos" do
+    around do |example|
+      previous = ENV["MEDIA_CDN_BASE_URL"]
+      ENV["MEDIA_CDN_BASE_URL"] = "https://media.example.test"
+      example.run
+    ensure
+      ENV["MEDIA_CDN_BASE_URL"] = previous
+    end
+
+    it "serves them by the homepage's open-page rule, so a supplier-pending photo stays off" do
+      SiteSetting.current.update!(hero_then_media: harbor)
+      get "/api/v1/public/site_settings"
+      expect(response.parsed_body.dig("site_settings", "hero_then_media", "id")).to eq(harbor.id)
+
+      harbor.update_columns(needs_supplier_clearance: true) # flagged behind the model
+      get "/api/v1/public/site_settings"
+      expect(response.parsed_body.dig("site_settings", "hero_then_media")).to be_nil
     end
   end
 

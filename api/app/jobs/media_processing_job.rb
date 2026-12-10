@@ -26,7 +26,8 @@ class MediaProcessingJob < ApplicationJob
   CONFIGURATION_ERRORS = [ PrivateDocumentStorage::ConfigurationError, PublicMediaStorage::ConfigurationError ].freeze
   MISSING_FILE = "We didn't receive the file. Try uploading it again.".freeze
   STORAGE_DOWN = "We couldn't reach photo storage. Try uploading it again in a few minutes.".freeze
-  PHOTO_CHANGED = "This photo was archived or replaced while the new file was processing, so nothing was replaced.".freeze
+  PHOTO_CHANGED = "This photo was archived, replaced or cleared for the live site while the new file was processing, " \
+                  "so nothing was replaced.".freeze
 
   # Test seam: runs inside the swap's locks, before the re-check (spec/concurrency).
   class_attribute :inside_swap_lock_hook, default: nil
@@ -139,6 +140,9 @@ class MediaProcessingJob < ApplicationJob
       old_keys = asset.variants.is_a?(Hash) && asset.variants.any? ? asset.variants.values : [ asset.object_key ]
       asset.assign_attributes(upload.pending_attributes.slice(*MediaAsset::CLASSIFICATION_ATTRIBUTES))
       asset.assign_attributes(file_attributes(result, keys).merge(replaced_at: Time.current))
+      # Finalize checked media.rights against the photo as it was then. If someone cleared it for
+      # the live site since, the new, unreviewed file must not ride on that clearance.
+      raise SwapRefused.new("photo_changed", PHOTO_CHANGED) if asset.cleared_for_live? && !uploader_can_clear_rights?(upload)
       raise SwapRefused.new("slot_rules", asset.plain_error_messages.join(" ")) unless asset.valid?
 
       asset.save!
@@ -154,6 +158,13 @@ class MediaProcessingJob < ApplicationJob
     return delete_variants(upload) unless upload.status == "processing"
 
     refuse!(upload, e.code, e.message)
+  end
+
+  def uploader_can_clear_rights?(upload)
+    return false if upload.staff_user_id.nil?
+
+    staff = StaffUser.with_access.find_by(id: upload.staff_user_id)
+    staff.present? && StaffAbility.new(staff).can?("media.rights", :manage)
   end
 
   def delete_incoming(upload)

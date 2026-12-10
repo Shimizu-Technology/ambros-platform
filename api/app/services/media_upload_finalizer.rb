@@ -44,7 +44,8 @@ class MediaUploadFinalizer
       asset.save!
       @upload.update!(status: "processing", media_asset: asset, consumed_at: Time.current)
       AuditLog.record!(actor: @staff_user, action: "media_asset.uploaded", target_type: "MediaAsset",
-                       target_id: asset.id, metadata: classification_metadata(asset), request_id: @request_id)
+                       target_id: asset.id, metadata: classification_metadata(asset).merge(slot: @upload.slot),
+                       request_id: @request_id)
       MediaProcessingJob.perform_later(@upload.id)
       asset
     end
