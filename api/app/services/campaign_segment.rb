@@ -125,6 +125,8 @@ module CampaignSegment
 
   # nil when the member may get a campaign email now, otherwise why not (a SKIP_WORDS key).
   def ineligible_reason(account)
+    return "not_active" if account.nil?
+
     ineligible_reasons([ account ]).fetch(account.id)
   end
 

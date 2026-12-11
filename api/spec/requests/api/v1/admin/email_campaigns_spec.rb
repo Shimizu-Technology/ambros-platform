@@ -254,12 +254,22 @@ RSpec.describe "Admin email campaigns and member lists", type: :request do
         .to raise_error(MemberListImport::Invalid, /too big/)
     end
 
-    it "lets an approver see the lists but not import or remove one" do
-      get "/api/v1/admin/member_lists", headers: h(approver)
+    it "lets an approver with no campaigns permission see the lists, but not import or remove one" do
+      approver_only = staff_with_roles!(custom_role!("Spec approver only #{SecureRandom.hex(3)}",
+                                                     "current.campaign_approvals" => "manage"))
+      expect(ability_for(approver_only).can?("current.campaigns", :view)).to be(false)
+      list = MemberList.create!(name: "Spec approver sees", created_by_staff_user: writer)
+
+      get "/api/v1/admin/member_lists", headers: h(approver_only)
       expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["lists"].map { |l| l["id"] }).to include(list.id)
       expect(response.parsed_body["can_manage"]).to be(false)
-      post "/api/v1/admin/member_lists", headers: h(approver), params: { name: "Spec", csv: "email,consent_source\n" }.to_json
+
+      post "/api/v1/admin/member_lists", headers: h(approver_only), params: { name: "Spec", csv: "email,consent_source\n" }.to_json
       expect(response).to have_http_status(:forbidden)
+      delete "/api/v1/admin/member_lists/#{list.id}", headers: h(approver_only)
+      expect(response).to have_http_status(:forbidden)
+      expect(MemberList.exists?(list.id)).to be(true)
     end
 
     it "refuses a file without the columns, and view-only staff" do

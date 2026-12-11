@@ -71,6 +71,10 @@ RSpec.describe CampaignSegment do
       expect(bulk.values.map(&:reason)).to include(nil, :no_contact, :email_unverified, :not_opted_in, :suppressed)
     end
 
+    it "calls a missing account not active" do
+      expect(described_class.ineligible_reason(nil)).to eq("not_active")
+    end
+
     it "previews with a fixed number of consent queries, however many members" do
       6.times { |n| email_member!(demo_phone(510 + n), email: "q#{n}@example.test") }
       queries = []
