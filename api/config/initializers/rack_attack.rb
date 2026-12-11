@@ -85,6 +85,13 @@ class Rack::Attack
     req.ip if path_of(req).match?(%r{\A/api/v1/public/outbound/})
   end
 
+  # Signed unsubscribe links (slice N2): a page view and a one-click POST per email, so a generous
+  # budget for a shared office IP, but too small to try tokens in bulk.
+  UNSUBSCRIBE_THROTTLE_LIMIT = positive_int_env("UNSUBSCRIBE_RATE_LIMIT_MAX", 60)
+  throttle("public_unsubscribe/ip", limit: proc { UNSUBSCRIBE_THROTTLE_LIMIT }, period: 5.minutes) do |req|
+    req.ip if path_of(req).match?(%r{\A/api/v1/public/unsubscribe/})
+  end
+
   # Public 5-door inquiry submission throttle
   throttle("public_inquiries/ip", limit: INQUIRY_THROTTLE_LIMIT, period: INQUIRY_THROTTLE_PERIOD) do |req|
     req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/inquiries(?:\.json)?/?\z})

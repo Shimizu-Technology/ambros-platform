@@ -26,7 +26,7 @@ import { ScreenHeader } from "./ScreenHeader";
  * members and no partial match. The member shows by a masked code and masked phone; the box is
  * cleared after each lookup so the number doesn't stay on screen.
  */
-type Tab = "points" | "history" | "pickups";
+type Tab = "points" | "history" | "pickups" | "contact";
 
 interface Loaded {
   member: AdminMember;
@@ -322,6 +322,7 @@ function MemberDetail({
           { value: "points" as Tab, label: "Points" },
           { value: "history" as Tab, label: "History" },
           { value: "pickups" as Tab, label: "Pickups" },
+          { value: "contact" as Tab, label: "Texts and email" },
         ]}
         value={tab}
         onSelect={onTab}
@@ -329,6 +330,8 @@ function MemberDetail({
       >
         {tab === "points" ? (
           <PointsPanel member={member} />
+        ) : tab === "contact" ? (
+          <ContactPanel consent={member.consent} />
         ) : tab === "history" ? (
           <HistoryPanel
             rows={loaded.ledger}
@@ -376,6 +379,78 @@ function PointsPanel({ member }: { member: AdminMember }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+const CHANNEL_WORDS = { sms: "Marketing texts", email: "Marketing emails" } as const;
+
+/** Slice N2: each channel's status and the consent record, read-only. */
+function ContactPanel({ consent }: { consent: AdminMember["consent"] }) {
+  if (!consent) return <EmptyState>Contact choices aren’t available for this member.</EmptyState>;
+  return (
+    <>
+      <dl
+        className="divide-y divide-neutral-200 rounded-xl border border-hairline bg-white"
+        data-testid="member-consent"
+      >
+        {(["sms", "email"] as const).map((channel) => {
+          const row = consent[channel];
+          return (
+            <div key={channel} className="flex items-center justify-between gap-4 px-4 py-3">
+              <dt className="text-[15px] text-neutral-700">{CHANNEL_WORDS[channel]}</dt>
+              <dd className="text-right text-[15px] font-semibold text-neutral-900">
+                {row.status_label}
+                {row.sendable && row.since ? (
+                  <span className="block text-sm font-normal text-neutral-600">
+                    Since {guamTime(row.since)}
+                  </span>
+                ) : null}
+              </dd>
+            </div>
+          );
+        })}
+        <div className="flex items-center justify-between gap-4 px-4 py-3">
+          <dt className="text-[15px] text-neutral-700">Email address</dt>
+          <dd className="text-right text-[15px] font-semibold text-neutral-900">
+            {consent.email_on_file
+              ? consent.email_verified
+                ? "On file, confirmed"
+                : "On file, not confirmed yet"
+              : "None"}
+          </dd>
+        </div>
+      </dl>
+      <p className="text-sm text-neutral-600">
+        Only the member can turn these on, in the app. Each change is kept here for the record.
+      </p>
+      {consent.history.length === 0 ? (
+        <EmptyState>No choices on record. They haven’t turned texts or emails on.</EmptyState>
+      ) : (
+        <ul
+          className="divide-y divide-neutral-200 rounded-xl border border-hairline bg-white"
+          data-testid="member-consent-history"
+        >
+          {consent.history.map((event) => (
+            <li key={event.id} className="px-4 py-3">
+              <p className="break-words text-[15px] text-neutral-900">
+                {CHANNEL_WORDS[event.channel]} {event.action === "opt_in" ? "on" : "off"}
+                {" · "}
+                {event.source_label}
+              </p>
+              <p className="break-words text-sm text-neutral-600">
+                {[
+                  guamTime(event.occurred_at),
+                  event.consent_text_version ? `Wording ${event.consent_text_version}` : null,
+                  event.other_account ? "Earlier closed account, same contact" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 

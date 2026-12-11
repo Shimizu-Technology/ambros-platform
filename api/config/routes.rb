@@ -21,6 +21,9 @@ Rails.application.routes.draw do
         # Current Guam Terms, Privacy and prize drawing Official Rules (slice L1).
         resource :current_legal_pages, only: %i[show]
         get "outbound/events/:id", to: "outbound_clicks#show", as: :outbound_event
+        # Signed one-click unsubscribe (slice N2): a confirm page, and the RFC 8058 one-click POST.
+        get "unsubscribe/:token", to: "unsubscribes#show", as: :unsubscribe, format: false, constraints: { token: %r{[^/]+} }
+        post "unsubscribe/:token", to: "unsubscribes#create", format: false, constraints: { token: %r{[^/]+} }
         resources :branches, only: %i[index show], param: :slug
         resources :announcements, only: %i[index]
         resources :brand_categories, only: %i[index]
@@ -45,6 +48,7 @@ Rails.application.routes.draw do
         post "token/refresh", to: "tokens#refresh", as: :token_refresh
         delete :session, to: "tokens#destroy"
         get :me, to: "me#show"
+        patch :me, to: "me#update"
         delete :me, to: "me#destroy"
         post :claims, to: "claims#create"
         get :history, to: "history#index"

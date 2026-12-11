@@ -16,6 +16,7 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
   # and TRUNCATE all raise), so the closure audit rows these races write cannot be cleaned up; every
   # audit assertion in the suite is scoped by target_id instead, and account ids are never reused.
   after do
+    purge_consent_events!(ConsentEvent.where(consumer_account_id: ConsumerAccount.select(:id)))
     ConsumerAccount.delete_all
     ConsumerPhoneGuard.delete_all
   end
@@ -297,6 +298,33 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
       release << true
       otp.join(10)
       purge&.join(10)
+    end
+  end
+
+  # Slice N2: a double tap on "Yes, text me" or on an unsubscribe button writes one consent event.
+  describe "marketing consent double submits" do
+    it "records one opt-in when the same Preferences request lands twice at once" do
+      account = create_active_member!(phone)
+      params = { sms_marketing_opt_in: true, sms_consent_text_version: ConsentWording.version("sms_app") }
+      results = race(-> { ConsumerPreferences.update!(account: account, params: params) },
+                     -> { ConsumerPreferences.update!(account: account, params: params) })
+
+      expect(results).to all(be_a(ConsumerAccount))
+      expect(ConsentEvent.where(consumer_account_id: account.id).pluck(:action)).to eq([ "opt_in" ])
+      expect(account.reload.sms_marketing_opt_in).to be(true)
+    end
+
+    it "records one opt-out when an unsubscribe link is posted twice at once" do
+      account = create_active_member!(phone)
+      ActiveRecord::Base.transaction do
+        ConsentRecorder.opt_in!(account: account, channel: "sms", source: "signup", version: "v1", text: "words",
+                                at: Time.current)
+      end
+      results = race(-> { MarketingUnsubscribe.unsubscribe!(account, "sms") },
+                     -> { MarketingUnsubscribe.unsubscribe!(account, "sms") })
+
+      expect(results).to contain_exactly(:unsubscribed, :already)
+      expect(ConsentEvent.where(consumer_account_id: account.id).pluck(:action)).to eq(%w[opt_in opt_out])
     end
   end
 end

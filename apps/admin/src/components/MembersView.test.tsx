@@ -213,6 +213,69 @@ describe("MembersView", () => {
     expect(onOpenPickup).toHaveBeenCalledWith("CG-HAT234");
   });
 
+  it("shows texts and email status and the consent record, with no way to change them", async () => {
+    const api = apiWith({
+      getMember: vi.fn().mockResolvedValue({
+        ...detail,
+        member: {
+          ...detail.member,
+          consent: {
+            sms: {
+              opted_in: true,
+              sendable: true,
+              status_label: "On",
+              since: "2026-12-01T02:00:00Z",
+            },
+            email: {
+              opted_in: false,
+              sendable: false,
+              status_label: "Off: this contact unsubscribed",
+              since: null,
+            },
+            email_on_file: true,
+            email_verified: false,
+            history: [
+              {
+                id: 2,
+                channel: "email",
+                action: "opt_out",
+                source: "unsubscribe_link",
+                source_label: "Unsubscribe link",
+                consent_text_version: null,
+                other_account: false,
+                occurred_at: "2026-12-05T02:00:00Z",
+              },
+              {
+                id: 1,
+                channel: "sms",
+                action: "opt_in",
+                source: "signup",
+                source_label: "When they joined",
+                consent_text_version: "sms-signup-2026-12-11",
+                other_account: false,
+                occurred_at: "2026-12-01T02:00:00Z",
+              },
+            ],
+          },
+        },
+      }),
+    });
+    render(<MembersView api={api} />);
+    lookUp("cgr-synth00q7z");
+    await screen.findByTestId("member-detail");
+    fireEvent.click(screen.getByRole("tab", { name: "Texts and email" }));
+
+    const status = screen.getByTestId("member-consent");
+    expect(within(status).getByText("Marketing texts").nextSibling?.textContent).toContain("On");
+    expect(within(status).getByText("Off: this contact unsubscribed")).toBeTruthy();
+    expect(within(status).getByText("On file, not confirmed yet")).toBeTruthy();
+    const history = screen.getByTestId("member-consent-history");
+    expect(within(history).getByText("Marketing emails off · Unsubscribe link")).toBeTruthy();
+    expect(within(history).getByText(/Wording sms-signup-2026-12-11/)).toBeTruthy();
+    expect(within(history).queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
   it("sends a phone number as typed and a pickup code as a pickup code", async () => {
     const api = apiWith();
     render(<MembersView api={api} />);

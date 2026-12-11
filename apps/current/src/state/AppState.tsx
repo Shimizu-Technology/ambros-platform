@@ -158,6 +158,8 @@ interface AppStateValue {
    */
   claimHeldCode: () => Promise<ClaimResult | null>;
   setLiveMember: (account: ConsumerSummary) => void;
+  /** The same member's saved preferences (slice N2): same session, balance left alone. */
+  updateLiveAccount: (account: ConsumerSummary) => void;
   setDemoMember: (on: boolean) => void;
   signOut: () => Promise<void>;
   /** The server ended the session (refresh refused): back to visitor, nothing sent. */
@@ -659,6 +661,17 @@ export function AppStateProvider({
           loadBalance();
         }
       },
+      updateLiveAccount: (account) =>
+        setSession((current) =>
+          current.status === "member" &&
+          current.kind === "live" &&
+          current.account.public_reference === account.public_reference
+            ? {
+                ...current,
+                account: { ...account, points_balance: current.account.points_balance },
+              }
+            : current,
+        ),
       setDemoMember: (on) => {
         resetMemberState();
         if (on) {

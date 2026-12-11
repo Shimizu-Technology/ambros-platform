@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
+import { ConsentText } from "../components/ConsentText";
 import { IconCheck } from "../components/Icons";
 import { DobInput } from "../components/DobInput";
 import { getTurnstileSiteKey } from "../lib/config";
+import { EMAIL_WORDING, SMS_SIGNUP_WORDING } from "../lib/consentWording";
 import { parseDob } from "../lib/dob";
 import { formatPhone, phoneComplete, phoneForApi } from "../lib/phone";
 import { ERROR_COPY, RewardsApiError, type OtpSent } from "../lib/rewardsApi";
@@ -87,6 +89,9 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
   const [attested, setAttested] = useState(false);
   // TCPA: the marketing-text opt-in always starts unchecked.
   const [smsOptIn, setSmsOptIn] = useState(false);
+  // Optional email, and its own unchecked marketing box (slice N2).
+  const [email, setEmail] = useState("");
+  const [emailOptIn, setEmailOptIn] = useState(false);
   /** Where the code step came from, so Change and a Turnstile-gated resend go back there. */
   const [origin, setOrigin] = useState<"form" | "signin">(sessionEnded ? "signin" : "form");
   const [error, setError] = useState("");
@@ -110,6 +115,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
     dob[1] !== "" &&
     dob[2].length === 4 &&
     attested &&
+    (!emailOptIn || email.trim() !== "") &&
     (!turnstile.required || Boolean(turnstile.token));
 
   async function submitSignup(e: FormEvent) {
@@ -128,6 +134,10 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
         phone: phoneForApi(phone),
         attested,
         smsOptIn,
+        smsConsentVersion: smsOptIn ? SMS_SIGNUP_WORDING.version : undefined,
+        email: email.trim() || undefined,
+        emailOptIn: emailOptIn && email.trim() !== "",
+        emailConsentVersion: emailOptIn ? EMAIL_WORDING.version : undefined,
         turnstileToken: turnstile.token ?? undefined,
       });
       setDob(["", "", ""]); // checked once by the server, never kept
@@ -436,12 +446,41 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
             type="checkbox"
             checked={smsOptIn}
             onChange={(e) => setSmsOptIn(e.target.checked)}
+            data-testid="join-sms-opt-in"
           />
-          <span>
-            <b>Text me about new drops and promos.</b> Optional. Up to 4 texts a month; message and
-            data rates may apply. Reply STOP to cancel.
+          <span data-testid="join-sms-wording">
+            <ConsentText wording={SMS_SIGNUP_WORDING} onLeave={sheet.close} />
           </span>
         </label>
+        <div className="field">
+          <label htmlFor="suEmail">Email (optional)</label>
+          <input
+            id="suEmail"
+            className="receipt-input"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            maxLength={254}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </div>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={emailOptIn}
+            onChange={(e) => setEmailOptIn(e.target.checked)}
+            data-testid="join-email-opt-in"
+          />
+          <span>
+            <ConsentText wording={EMAIL_WORDING} onLeave={sheet.close} />
+          </span>
+        </label>
+        {emailOptIn && email.trim() === "" ? (
+          <p className="hint" data-testid="join-email-needed">
+            Add your email above to get Current Guam emails.
+          </p>
+        ) : null}
         {turnstile.required ? <div ref={turnstile.ref} className="ts" /> : null}
         <p className="msg" role="alert" data-testid="join-error">
           {error}

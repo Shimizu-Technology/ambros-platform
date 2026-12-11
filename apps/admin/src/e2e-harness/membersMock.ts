@@ -34,6 +34,49 @@ const MEMBER: AdminMember = {
   points_adjusted: 0,
   waiting_pickups: 2,
   suspension: null,
+  consent: {
+    sms: { opted_in: true, sendable: true, status_label: "On", since: iso(240) },
+    email: {
+      opted_in: false,
+      sendable: false,
+      status_label: "Off: this contact unsubscribed",
+      since: null,
+    },
+    email_on_file: true,
+    email_verified: false,
+    history: [
+      {
+        id: 3,
+        channel: "email",
+        action: "opt_out",
+        source: "unsubscribe_link",
+        source_label: "Unsubscribe link",
+        consent_text_version: null,
+        other_account: false,
+        occurred_at: iso(48),
+      },
+      {
+        id: 2,
+        channel: "email",
+        action: "opt_in",
+        source: "signup",
+        source_label: "When they joined",
+        consent_text_version: "email-2026-12-11",
+        other_account: false,
+        occurred_at: iso(240),
+      },
+      {
+        id: 1,
+        channel: "sms",
+        action: "opt_in",
+        source: "signup",
+        source_label: "When they joined",
+        consent_text_version: "sms-signup-2026-12-11",
+        other_account: false,
+        occurred_at: iso(240),
+      },
+    ],
+  },
 };
 
 /** Eight lines, newest first: two pages of five. */

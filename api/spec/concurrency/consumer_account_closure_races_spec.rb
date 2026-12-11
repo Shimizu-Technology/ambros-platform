@@ -36,6 +36,8 @@ RSpec.describe "Rewards account closure concurrency" do
       PickupStore.where(id: @store_ids).delete_all
       ConsumerSession.where(consumer_account_id: @member_ids).delete_all
       ConsumerAccount.where(id: @member_ids).delete_all
+      ConsentEvent.allow_purge_in_current_transaction!
+      ConsentEvent.where(consumer_account_id: @member_ids).delete_all
       created_marker.destroy! if created_marker
     end
     Brand.where(id: @brand.id).delete_all

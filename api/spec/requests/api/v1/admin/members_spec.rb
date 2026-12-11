@@ -306,6 +306,34 @@ RSpec.describe "Admin members lookup", type: :request do
       expect(body["redemptions_next"]).to be_nil
     end
 
+    it "shows each channel's consent status and the consent history, read-only and without the contact" do
+      member.update!(email: "member71@example.test")
+      ActiveRecord::Base.transaction do
+        ConsentRecorder.opt_in!(account: member, channel: "sms", source: "signup", version: ConsentWording.version("sms_signup"),
+                                text: "words", at: 2.days.ago)
+        ConsentRecorder.opt_in!(account: member, channel: "email", source: "signup", version: ConsentWording.version("email"),
+                                text: "words", at: 2.days.ago)
+        ConsentRecorder.opt_out!(account: member, channel: "email", source: "unsubscribe_link", at: 1.day.ago)
+      end
+
+      token = token_for(desk, member_code: member.public_reference)
+      get "/api/v1/admin/members/#{token}", headers: h(desk)
+      consent = response.parsed_body.dig("member", "consent")
+      expect(consent["sms"]).to include("opted_in" => true, "sendable" => true, "status_label" => "On")
+      expect(consent["email"]).to include("opted_in" => false, "sendable" => false, "status_label" => "Off")
+      expect(consent).to include("email_on_file" => true, "email_verified" => false)
+      expect(consent["history"].map { |row| row.values_at("channel", "action", "source_label") }).to eq(
+        [ [ "email", "opt_out", "Unsubscribe link" ], [ "email", "opt_in", "When they joined" ],
+          [ "sms", "opt_in", "When they joined" ] ]
+      )
+      expect(consent["history"].first).to include("other_account" => false)
+      expect(response.body).not_to include("member71@example.test", demo_phone(71), "contact_hmac", "words")
+
+      # Read-only: there is no route that changes consent from here.
+      patch "/api/v1/admin/members/#{token}", params: { sms_marketing_opt_in: false }.to_json, headers: h(desk)
+      expect(response).to have_http_status(:not_found)
+    end
+
     it "pages points history and pickups, newest first" do
       stub_const("AdminMemberHistory::PER_PAGE", 2)
       grant_points!(member, 200)

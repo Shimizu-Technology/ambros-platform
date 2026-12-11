@@ -10,6 +10,8 @@
  *   POST   /api/v1/rewards/redemptions     Bearer, item + pickup (or raffle entries) → 201
  *   POST   /api/v1/rewards/redemptions/:code/cancel  Bearer → 200 (points back) or 409
  *   GET    /api/v1/rewards/history     Bearer, ?before= → 200 { history, history_next } (slice M5)
+ *   PATCH  /api/v1/rewards/me          Bearer, email and marketing choices → 200 like GET (slice N2)
+ *   DELETE /api/v1/rewards/me          Bearer → 200 { status: "closed" } (closes the account)
  * Errors are `{ error, code, message }`; under-21 is 422 `under_21` and creates nothing.
  *
  * Tokens: the access token lives in memory only. The API returns the refresh token in the JSON
@@ -25,6 +27,10 @@ export interface ConsumerSummary {
   phone_masked: string | null;
   age_verified: boolean;
   sms_marketing_opt_in: boolean;
+  /** Slice N2: the email on file (null when none), whether it's verified, and marketing emails. */
+  email?: string | null;
+  email_verified?: boolean;
+  email_marketing_opt_in?: boolean;
   /** The member's ledger balance from `/me`; null when the response didn't carry one (verify). */
   points_balance: number | null;
   /** When staff last unpaused this account (slice M5), or null. The app says so once. */
@@ -52,7 +58,22 @@ export interface SignupInput {
   phone: string;
   attested: boolean;
   smsOptIn: boolean;
+  /** The version of the texts wording the form showed (required when smsOptIn). */
+  smsConsentVersion?: string;
+  email?: string;
+  emailOptIn?: boolean;
+  emailConsentVersion?: string;
   turnstileToken?: string;
+}
+
+/** A Preferences change (slice N2): any of these, in one PATCH /me. */
+export interface PreferencesInput {
+  /** A new address, or null to remove it. Saved unverified. */
+  email?: string | null;
+  emailOptIn?: boolean;
+  emailConsentVersion?: string;
+  smsOptIn?: boolean;
+  smsConsentVersion?: string;
 }
 
 /** Codes the UI reacts to. `network` and `unavailable` are client-side. */
@@ -91,6 +112,8 @@ export type RewardsErrorCode =
   | "item_changed"
   | "raffle_closed"
   | "request_key_reused"
+  | "consent_text_outdated"
+  | "email_required"
   | "network"
   | "service_unavailable"
   | "unavailable"
@@ -136,6 +159,8 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   item_changed: "This item changed since you opened it. Close it and open it again.",
   raffle_closed: "This draw has closed. No points were used.",
   request_key_reused: "Something went wrong. Close this and try again.",
+  consent_text_outdated: "This page is out of date. Refresh it and try again.",
+  email_required: "Add your email address to get Current Guam emails.",
   network: "We couldn’t reach Rewards. Check your connection and try again.",
   unavailable: "Rewards sign-up isn’t available in this preview right now.",
   unknown: "Something went wrong. Try again.",
@@ -242,6 +267,10 @@ export interface RewardsApi {
   cancelRedemption(confirmationCode: string): Promise<ApiRedemptionCancelled>;
   /** The member's own points history, newest first; `before` is the last page's cursor. */
   history(before?: string | null): Promise<ApiHistoryPage>;
+  /** Changes email and marketing choices (slice N2); answers with the member as now saved. */
+  updatePreferences(input: PreferencesInput): Promise<ConsumerSummary>;
+  /** Closes the account for good (DELETE /me); the tokens are dropped either way it ends. */
+  closeAccount(): Promise<void>;
 }
 
 /** One row of the member's points history (`MemberRewardsHistory`), already in plain words. */
@@ -375,6 +404,9 @@ export function createRewardsApi(
     phone_masked: c.phone_masked,
     age_verified: c.age_verified,
     sms_marketing_opt_in: c.sms_marketing_opt_in,
+    email: typeof c.email === "string" ? c.email : null,
+    email_verified: c.email_verified === true,
+    email_marketing_opt_in: c.email_marketing_opt_in === true,
     points_balance: typeof balance === "number" ? balance : null,
     reopened_at: typeof c.reopened_at === "string" ? c.reopened_at : null,
   });
@@ -497,6 +529,26 @@ export function createRewardsApi(
         "GET",
         before ? `/history?before=${encodeURIComponent(before)}` : "/history",
       ),
+    async updatePreferences(input) {
+      const res = await authed<{ consumer: ConsumerSummary; points_balance?: unknown }>(
+        "PATCH",
+        "/me",
+        {
+          ...(input.email !== undefined ? { email: input.email ?? "" } : {}),
+          ...(input.emailOptIn !== undefined ? { email_marketing_opt_in: input.emailOptIn } : {}),
+          ...(input.emailConsentVersion
+            ? { email_consent_text_version: input.emailConsentVersion }
+            : {}),
+          ...(input.smsOptIn !== undefined ? { sms_marketing_opt_in: input.smsOptIn } : {}),
+          ...(input.smsConsentVersion ? { sms_consent_text_version: input.smsConsentVersion } : {}),
+        },
+      );
+      return toSummary(res.consumer, res.points_balance);
+    },
+    async closeAccount() {
+      await authed<unknown>("DELETE", "/me");
+      tokenStore.clear();
+    },
     signup(input) {
       // The birth date goes to the server once; nothing here stores or logs it.
       return call<OtpSent>("POST", "/signup", {
@@ -505,6 +557,12 @@ export function createRewardsApi(
         exclusion_attested: input.attested,
         guam_residency_attested: input.attested,
         sms_marketing_opt_in: input.smsOptIn,
+        ...(input.smsConsentVersion ? { sms_consent_text_version: input.smsConsentVersion } : {}),
+        ...(input.email ? { email: input.email } : {}),
+        ...(input.emailOptIn ? { email_marketing_opt_in: true } : {}),
+        ...(input.emailOptIn && input.emailConsentVersion
+          ? { email_consent_text_version: input.emailConsentVersion }
+          : {}),
         ...(input.turnstileToken ? { turnstile_token: input.turnstileToken } : {}),
       });
     },

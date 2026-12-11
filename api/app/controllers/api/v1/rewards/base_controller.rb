@@ -54,8 +54,11 @@ module Api
             email: account.email,
             age_verified: account.age_verified?,
             age_verified_at: account.age_verified_at&.iso8601,
+            email_verified: account.email_verified_at.present?,
             sms_marketing_opt_in: account.sms_marketing_opt_in,
             sms_consent_at: account.sms_consent_at&.iso8601,
+            email_marketing_opt_in: account.email_marketing_opt_in,
+            email_consent_at: account.email_consent_at&.iso8601,
             # When staff last unpaused this account (slice M5): the app says so once.
             # Microseconds, so two reopenings in one second still differ on the device.
             reopened_at: account.reopened_at&.iso8601(6),

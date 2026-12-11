@@ -83,10 +83,16 @@ describe("Notify me and Join copy (TCPA)", () => {
     renderApp("/rewards");
     fireEvent.click(await screen.findByRole("button", { name: "Join, it’s free" }));
     const form = await screen.findByTestId("join-form");
-    expect(within(form).getByRole("link", { name: "Terms" }).getAttribute("href")).toBe("/terms");
+    // The join line, and each marketing box's own "See Terms and Privacy." (slice N2).
+    const terms = within(form).getAllByRole("link", { name: "Terms" });
+    expect(terms).toHaveLength(3);
+    for (const link of terms) expect(link.getAttribute("href")).toBe("/terms");
     expect(within(form).getByRole("link", { name: "Privacy Policy" }).getAttribute("href")).toBe(
       "/privacy",
     );
+    for (const link of within(form).getAllByRole("link", { name: "Privacy" })) {
+      expect(link.getAttribute("href")).toBe("/privacy");
+    }
   });
 
   it("Change on the code step goes back to sign-in when that is where it came from", async () => {

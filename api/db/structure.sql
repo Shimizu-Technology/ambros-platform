@@ -464,6 +464,37 @@ $$;
 
 
 --
+-- Name: protect_consent_events(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.protect_consent_events() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  marker_env text;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    RAISE EXCEPTION 'consent_events is append-only; UPDATE operations are forbidden';
+  END IF;
+
+  SELECT platform_environment INTO marker_env FROM public.platform_runtime_markers LIMIT 1;
+
+  IF current_setting('ambros.consent_events_purge', true) = 'on'
+     AND marker_env IN ('preview', 'development', 'test') THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NULL;
+  END IF;
+
+  RAISE EXCEPTION 'consent_events is append-only; % operations are forbidden (platform_environment=%)',
+    TG_OP, COALESCE(marker_env, 'unset');
+END;
+$$;
+
+
+--
 -- Name: protect_inquiry_notes(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -934,6 +965,49 @@ ALTER SEQUENCE public.community_initiatives_id_seq OWNED BY public.community_ini
 
 
 --
+-- Name: consent_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.consent_events (
+    id bigint NOT NULL,
+    channel character varying NOT NULL,
+    action character varying NOT NULL,
+    source character varying NOT NULL,
+    contact_hmac character varying NOT NULL,
+    consumer_account_id bigint,
+    consent_text_version character varying,
+    consent_text text,
+    consent_text_sha256 character varying,
+    inbound_keyword character varying,
+    occurred_at timestamp(6) without time zone NOT NULL,
+    created_at timestamp(6) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT consent_events_opt_in_has_wording CHECK ((((action)::text <> 'opt_in'::text) OR ((consent_text_version IS NOT NULL) AND (consent_text IS NOT NULL) AND (consent_text_sha256 IS NOT NULL)))),
+    CONSTRAINT consent_events_valid_action CHECK (((action)::text = ANY ((ARRAY['opt_in'::character varying, 'opt_out'::character varying])::text[]))),
+    CONSTRAINT consent_events_valid_channel CHECK (((channel)::text = ANY ((ARRAY['email'::character varying, 'sms'::character varying])::text[]))),
+    CONSTRAINT consent_events_valid_source CHECK (((source)::text = ANY ((ARRAY['signup'::character varying, 'preferences'::character varying, 'unsubscribe_link'::character varying, 'staff'::character varying, 'import'::character varying, 'keyword'::character varying])::text[])))
+);
+
+
+--
+-- Name: consent_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.consent_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: consent_events_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.consent_events_id_seq OWNED BY public.consent_events.id;
+
+
+--
 -- Name: consumer_accounts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -958,6 +1032,11 @@ CREATE TABLE public.consumer_accounts (
     suspended_reason text,
     suspended_by_staff_user_id bigint,
     reopened_at timestamp(6) without time zone,
+    email_marketing_opt_in boolean DEFAULT false NOT NULL,
+    email_consent_at timestamp(6) without time zone,
+    email_verified_at timestamp(6) without time zone,
+    sms_consent_version character varying,
+    email_consent_version character varying,
     CONSTRAINT consumer_accounts_active_requires_verified_phone CHECK ((((status)::text <> 'active'::text) OR (phone_verified_at IS NOT NULL))),
     CONSTRAINT consumer_accounts_closed_is_anonymized CHECK ((((status)::text <> 'closed'::text) OR ((phone_e164 IS NULL) AND (email IS NULL) AND (closed_at IS NOT NULL) AND (anonymized_at IS NOT NULL) AND (sms_marketing_opt_in = false)))),
     CONSTRAINT consumer_accounts_open_requires_phone CHECK ((((status)::text = 'closed'::text) OR (phone_e164 IS NOT NULL))),
@@ -3250,6 +3329,13 @@ ALTER TABLE ONLY public.community_initiatives ALTER COLUMN id SET DEFAULT nextva
 
 
 --
+-- Name: consent_events id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consent_events ALTER COLUMN id SET DEFAULT nextval('public.consent_events_id_seq'::regclass);
+
+
+--
 -- Name: consumer_accounts id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3689,6 +3775,14 @@ ALTER TABLE ONLY public.brands
 
 ALTER TABLE ONLY public.community_initiatives
     ADD CONSTRAINT community_initiatives_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: consent_events consent_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consent_events
+    ADD CONSTRAINT consent_events_pkey PRIMARY KEY (id);
 
 
 --
@@ -4347,6 +4441,20 @@ CREATE INDEX index_community_initiatives_on_media_id ON public.community_initiat
 --
 
 CREATE UNIQUE INDEX index_community_initiatives_on_slug ON public.community_initiatives USING btree (slug);
+
+
+--
+-- Name: index_consent_events_on_account; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consent_events_on_account ON public.consent_events USING btree (consumer_account_id, channel, occurred_at, id);
+
+
+--
+-- Name: index_consent_events_on_contact; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consent_events_on_contact ON public.consent_events USING btree (channel, contact_hmac, occurred_at, id);
 
 
 --
@@ -5715,6 +5823,20 @@ CREATE TRIGGER audit_logs_no_truncate_trigger BEFORE TRUNCATE ON public.audit_lo
 
 
 --
+-- Name: consent_events consent_events_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER consent_events_append_only BEFORE DELETE OR UPDATE ON public.consent_events FOR EACH ROW EXECUTE FUNCTION public.protect_consent_events();
+
+
+--
+-- Name: consent_events consent_events_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER consent_events_no_truncate BEFORE TRUNCATE ON public.consent_events FOR EACH STATEMENT EXECUTE FUNCTION public.protect_consent_events();
+
+
+--
 -- Name: brands enforce_brand_category_compliance; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -6656,6 +6778,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211290000'),
 ('20261211270100'),
 ('20261211270000'),
 ('20261211260000'),

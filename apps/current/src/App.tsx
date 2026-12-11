@@ -11,6 +11,7 @@ import { DropScreen, PromoLanding } from "./screens/DropScreen";
 import { EventsScreen } from "./screens/EventsScreen";
 import { NotFoundPage, PrivacyPage, RulesPage, TermsPage } from "./screens/LegalPages";
 import { MemberNotice } from "./components/MemberNotice";
+import { PreferencesScreen } from "./screens/PreferencesScreen";
 import { RewardsScreen } from "./screens/RewardsScreen";
 import { ScanScreen, ShortLinkRedirect } from "./screens/ScanScreen";
 import { ShopScreen } from "./screens/ShopScreen";
@@ -51,6 +52,7 @@ function Shell() {
           <Route path="/scan" element={<ScanScreen />} />
           <Route path="/s/:code" element={<ShortLinkRedirect />} />
           <Route path="/rewards" element={<RewardsScreen />} />
+          <Route path="/rewards/preferences" element={<PreferencesScreen />} />
           <Route path="/rewards/shop" element={<ShopScreen />} />
           <Route path="/rewards/shop/:category" element={<ShopScreen />} />
           <Route path="/terms" element={<TermsPage />} />

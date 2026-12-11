@@ -153,6 +153,7 @@ function SignOutLine() {
   return (
     <p className="foot-acct">
       Signed in as {session.account.phone_masked ?? "a Rewards member"} ·{" "}
+      <Link to="/rewards/preferences">Preferences</Link> ·{" "}
       <button type="button" className="linkbtn" onClick={() => void signOut()}>
         Sign out
       </button>

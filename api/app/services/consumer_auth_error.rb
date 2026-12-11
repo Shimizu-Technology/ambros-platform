@@ -14,6 +14,11 @@ class ConsumerAuthError < StandardError
                             "Confirm the eligibility and Guam residency statements to join." ],
     invalid_email: [ :unprocessable_content, "validation_failed",
                      "Enter a valid email address or leave it blank." ],
+    # Slice N2: marketing consent needs the wording the member saw, and an address for email.
+    consent_text_outdated: [ :unprocessable_content, "consent_text_outdated",
+                             "This page is out of date. Refresh it and try again." ],
+    email_required: [ :unprocessable_content, "email_required",
+                      "Add your email address to get Current Guam emails." ],
     turnstile_failed: [ :unprocessable_content, "turnstile_failed",
                         "Human verification failed. Please retry." ],
     otp_rate_limited: [ :too_many_requests, "rate_limited",

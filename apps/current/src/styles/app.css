@@ -2884,3 +2884,80 @@ body[data-view="drop"] .mnotice {
 .order-hold {
   color: var(--ink-2);
 }
+
+/* Preferences (slice N2): email, marketing switches and Close my account. */
+.prefs {
+  max-width: 640px;
+}
+.prefs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.prefs-row .receipt-input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.prefs-sw {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  min-width: 88px;
+  padding: 0 4px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.prefs-sw .sw {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: rgba(22, 22, 22, 0.2);
+  transition: background-color 180ms ease;
+}
+.prefs-sw .sw::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 180ms var(--ease-out);
+}
+.prefs-sw[aria-checked="true"] .sw {
+  background: var(--teal-ink);
+}
+.prefs-sw[aria-checked="true"] .sw::after {
+  transform: translateX(18px);
+}
+.prefs-sw[disabled] {
+  opacity: 0.45;
+}
+.prefs-ask {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: var(--r-btn);
+  background: var(--sunlit);
+  font-size: 14.5px;
+  color: var(--ink-2);
+}
+.prefs-ask p {
+  margin: 0;
+}
+.prefs-ask b {
+  color: var(--ink);
+}
+.prefs-ask-b {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+.nowrap {
+  white-space: nowrap;
+}

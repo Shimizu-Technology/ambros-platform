@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
+import { EMAIL_WORDING, SMS_SIGNUP_WORDING } from "../lib/consentWording";
 import { RewardsApiError, type RewardsApi, type RewardsErrorCode } from "../lib/rewardsApi";
 
 afterEach(cleanup);
@@ -161,6 +162,38 @@ describe("Join: error states", () => {
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
     expect(await screen.findByTestId("join-done")).toBeTruthy();
     expect(api.verify).toHaveBeenCalledWith("+16710000000", "135790");
+  });
+
+  it("sends the wording versions for ticked marketing boxes, and the optional email", async () => {
+    const api = fakeApi();
+    const form = await openJoin(api);
+    fill(form, ["01", "15", "1990"]);
+    expect(within(form).getByTestId("join-sms-wording").textContent).toContain(
+      "Msg & data rates may apply. Reply STOP to cancel, HELP for help.",
+    );
+    fireEvent.click(within(form).getByTestId("join-sms-opt-in"));
+    fireEvent.click(within(form).getByTestId("join-email-opt-in"));
+    // The email box needs an address.
+    expect(within(form).getByTestId("join-email-needed")).toBeTruthy();
+    expect(within(form).getByRole("button", { name: "Text me a code" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    fireEvent.change(within(form).getByLabelText("Email (optional)"), {
+      target: { value: " member@example.test " },
+    });
+    submit(form);
+    await waitFor(() =>
+      expect(api.signup).toHaveBeenCalledWith(
+        expect.objectContaining({
+          smsOptIn: true,
+          smsConsentVersion: SMS_SIGNUP_WORDING.version,
+          email: "member@example.test",
+          emailOptIn: true,
+          emailConsentVersion: EMAIL_WORDING.version,
+        }),
+      ),
+    );
   });
 
   it("shows a wrong code inline on the code step", async () => {

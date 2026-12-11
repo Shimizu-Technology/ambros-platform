@@ -36,13 +36,29 @@ module ConsumerRewardsHelper
     end
   end
 
+  # A ticked marketing box carries the current wording version (slice N2) unless a spec sets one.
   def signup_payload(birth_date:, phone: demo_phone(1), **overrides)
-    {
+    payload = {
       birth_date: birth_date,
       phone: phone,
       exclusion_attested: true,
       guam_residency_attested: true
     }.merge(overrides)
+    payload[:sms_consent_text_version] ||= ConsentWording.version("sms_signup") if payload[:sms_marketing_opt_in] == true
+    payload[:email_consent_text_version] ||= ConsentWording.version("email") if payload[:email_marketing_opt_in] == true
+    payload
+  end
+
+  # consent_events is append-only; non-transactional specs clear their rows inside the purge window
+  # (a test marker), the way they clear ledger rows.
+  def purge_consent_events!(scope = ConsentEvent.all)
+    ActiveRecord::Base.transaction do
+      created_marker = !PlatformRuntimeMarker.exists? &&
+                       PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "test")
+      ConsentEvent.allow_purge_in_current_transaction!
+      scope.delete_all
+      created_marker.destroy! if created_marker
+    end
   end
 
   def consumer_row_counts

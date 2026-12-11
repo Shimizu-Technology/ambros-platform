@@ -91,6 +91,21 @@ for (const width of [390, 1280]) {
       expect(await undersized(page, '[data-testid="members-view"]')).toEqual([]);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
 
+      // Slice N2: texts and email, read-only, with the consent record and no contact details.
+      await detail.getByRole("tab", { name: "Texts and email" }).click();
+      const consent = page.getByTestId("member-consent");
+      await expect(consent).toContainText("Marketing texts");
+      await expect(consent).toContainText("Off: this contact unsubscribed");
+      await expect(consent).toContainText("On file, not confirmed yet");
+      const record = page.getByTestId("member-consent-history");
+      await expect(record.getByRole("listitem")).toHaveCount(3);
+      await expect(record).toContainText("Marketing emails off · Unsubscribe link");
+      await expect(record).toContainText("Wording sms-signup-2026-12-11");
+      await expect(page.getByTestId("member-detail").getByRole("switch")).toHaveCount(0);
+      expect(await undersized(page, '[data-testid="members-view"]')).toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+      await detail.getByRole("tab", { name: "Pickups" }).click();
       // The pickup opens in the Rewards shop's Pickups list, filtered to it.
       await pickups.getByRole("button", { name: "Open pickup CG-HAT234 in Pickups" }).click();
       const list = page.getByTestId("reward-redemptions-panel");

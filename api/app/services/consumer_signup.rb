@@ -39,6 +39,13 @@ class ConsumerSignup
 
     email = normalized_email
     sms_opt_in = BOOLEAN.cast(params[:sms_marketing_opt_in]) == true
+    email_opt_in = BOOLEAN.cast(params[:email_marketing_opt_in]) == true
+    raise ConsumerAuthError.new(:email_required) if email_opt_in && email.nil?
+
+    # Slice N2: a ticked box must come with the version of the words the form showed. The consent
+    # events themselves are written once the number is verified (ConsentRecorder.record_signup!).
+    sms_version = consent_version!("sms_signup", :sms_consent_text_version) if sms_opt_in
+    email_version = consent_version!("email", :email_consent_text_version) if email_opt_in
 
     ConsumerOtpDelivery.ensure_configured!
 
@@ -65,7 +72,12 @@ class ConsumerSignup
           exclusion_attested_at: at,
           residency_attested_at: at,
           sms_marketing_opt_in: sms_opt_in,
-          sms_consent_at: sms_opt_in ? at : nil
+          sms_consent_at: sms_opt_in ? at : nil,
+          sms_consent_version: sms_version,
+          email_marketing_opt_in: email_opt_in,
+          email_consent_at: email_opt_in ? at : nil,
+          email_consent_version: email_version,
+          email_verified_at: nil
         )
         account.save!
       end
@@ -95,6 +107,12 @@ class ConsumerSignup
     return if result.success
 
     raise ConsumerAuthError.new(:turnstile_failed, message: result.message)
+  end
+
+  def consent_version!(key, param)
+    version = params[param]
+    ConsentWording.text!(key, version)
+    version
   end
 
   def normalized_email
