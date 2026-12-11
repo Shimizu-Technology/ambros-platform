@@ -153,6 +153,13 @@ const TASKS: Task[] = [
     count: { key: "pickups_today", words: (n) => `${n} due today` },
   },
   {
+    // Slice M1: one member's points and pickups, after they call or walk in.
+    section: "members",
+    title: "Look up a member",
+    viewTitle: "Look up a member",
+    hint: "Their points and pickups, by phone number, member code or pickup code.",
+  },
+  {
     section: "rewards_qr",
     title: "Print QR cards",
     viewTitle: "See QR cards",

@@ -1072,6 +1072,10 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     lookupPickups: vi.fn().mockResolvedValue({ pickups: [] }),
     fulfillPickup: vi.fn(),
     markPickupNoShow: vi.fn(),
+    lookupMember: vi.fn(),
+    getMember: vi.fn(),
+    listMemberLedger: vi.fn(),
+    listMemberRedemptions: vi.fn(),
     ...overrides,
   };
 }

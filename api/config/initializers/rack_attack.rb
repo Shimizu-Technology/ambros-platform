@@ -124,6 +124,13 @@ class Rack::Attack
               query.present? && !JobApplication::REFERENCE_FORMAT.match?(query)
   end
 
+  # Members lookup (slice M1): each staff member also has their own budget, counted in the
+  # controller; this one stops a shared connection from trying numbers faster than staff could type.
+  MEMBER_LOOKUP_THROTTLE_LIMIT = positive_int_env("MEMBER_LOOKUP_RATE_LIMIT", 60)
+  throttle("admin/member_lookup/ip", limit: proc { MEMBER_LOOKUP_THROTTLE_LIMIT }, period: 10.minutes) do |req|
+    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/admin/members/lookup(?:\.[^/]+)?/?\z})
+  end
+
   # Careers private applicant document upload-token throttle
   throttle(
     "careers/upload_tokens/ip",

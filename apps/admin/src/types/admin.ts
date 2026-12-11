@@ -20,6 +20,7 @@ export type AdminSectionId =
   | "rewards_qr"
   | "rewards_shop"
   | "rewards_pickup"
+  | "members"
   | "media"
   | "notifications";
 
@@ -1985,4 +1986,76 @@ export type PickupDeskLookup = { storeId: number | null } & (
 export interface PickupDeskActionResponse {
   pickup: PickupDeskPickup;
   replayed: boolean;
+}
+
+/** Members (slice M1): exactly one exact identifier. The phone number is never sent back. */
+export type MemberLookupInput =
+  { phone: string } | { member_code: string } | { pickup_code: string };
+
+/** A looked-up member. `id` is a short-lived token for this staff member, not the account id. */
+export interface AdminMember {
+  id: string;
+  /** Masked, for example "CGR-•••••3XQ". */
+  member_reference: string;
+  /** Masked, for example "•••-•••-0123". */
+  phone_masked: string | null;
+  status: "active" | "pending_verification" | "closed";
+  status_label: string;
+  joined_at: string;
+  points_balance: number;
+  /** From QR cards. */
+  points_earned: number;
+  /** On pickups and drawing entries (a positive number). */
+  points_spent: number;
+  /** Given back for cancelled, missed or expired pickups. */
+  points_returned: number;
+}
+
+/** One line of a member's points history, newest first. */
+export interface AdminMemberLedgerRow {
+  id: number;
+  kind: "qr_claim" | "redemption" | "redemption_refund";
+  /** Positive for points in, negative for points spent. */
+  points: number;
+  /** Plain words: "Scanned a Synthetic Lager card", "Points returned: no-show". */
+  description: string;
+  brand: string | null;
+  batch_label: string | null;
+  pickup_code: string | null;
+  redemption_id: number | null;
+  created_at: string;
+}
+
+/** One pickup or drawing entry on a member's page. */
+export interface AdminMemberRedemption {
+  id: number;
+  confirmation_code: string;
+  kind: "pickup" | "raffle_entry";
+  status: AdminRewardRedemptionStatus;
+  item_title: string;
+  selected_size: string | null;
+  entries: number;
+  points_spent: number;
+  pickup_store: { id: number; name: string } | null;
+  pickup_date: string | null;
+  pickup_window_label: string | null;
+  expires_at: string | null;
+  created_at: string;
+  collected_at: string | null;
+  collected_by: string | null;
+  no_show_at: string | null;
+  no_show_by: string | null;
+  cancelled_at: string | null;
+  cancel_source: "consumer" | "staff" | null;
+  cancelled_by: string | null;
+  expired_at: string | null;
+}
+
+/** GET /admin/members/:id: the member and the first page of each list. */
+export interface AdminMemberDetail {
+  member: AdminMember;
+  ledger: AdminMemberLedgerRow[];
+  ledger_next: string | null;
+  redemptions: AdminMemberRedemption[];
+  redemptions_next: string | null;
 }

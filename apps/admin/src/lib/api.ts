@@ -85,6 +85,10 @@ import type {
   PickupDeskLookup,
   PickupDeskPickup,
   PickupDeskResponse,
+  AdminMemberDetail,
+  AdminMemberLedgerRow,
+  AdminMemberRedemption,
+  MemberLookupInput,
   AdminHomepageSettings,
   AdminHomepageUpdateInput,
   AdminLegalSettings,
@@ -554,6 +558,20 @@ export interface AdminApiClient {
     redemptionIds: number[],
     sent: boolean,
   ) => Promise<{ changed: number; sent: boolean }>;
+  /**
+   * Members (slice M1): one exact phone number, member code or pickup code. Answers a short-lived
+   * token for that member's page; a miss is a 404 "No member found".
+   */
+  lookupMember: (input: MemberLookupInput) => Promise<{ member: { id: string } }>;
+  getMember: (id: string) => Promise<AdminMemberDetail>;
+  listMemberLedger: (
+    id: string,
+    before: string,
+  ) => Promise<{ ledger: AdminMemberLedgerRow[]; ledger_next: string | null }>;
+  listMemberRedemptions: (
+    id: string,
+    before: string,
+  ) => Promise<{ redemptions: AdminMemberRedemption[]; redemptions_next: string | null }>;
   /** The Rewards pickup desk (p2.07): stores, and that store's pending and done-today pickups. */
   getPickupDesk: (storeId?: number | null) => Promise<PickupDeskResponse>;
   /** By pickup code or member reference (`code`), or by phone number (`phone`, never echoed). */
@@ -1330,6 +1348,22 @@ export function createAdminApiClient(
       request<{ reward_redemption: AdminRewardRedemption }>(
         `/api/v1/admin/reward_redemptions/${id}/cancel`,
         { method: "POST" },
+      ),
+    // A POST, so a typed phone number or code never lands in a URL or an access log.
+    lookupMember: (input) =>
+      request<{ member: { id: string } }>("/api/v1/admin/members/lookup", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    getMember: (id) =>
+      request<AdminMemberDetail>(`/api/v1/admin/members/${encodeURIComponent(id)}`),
+    listMemberLedger: (id, before) =>
+      request<{ ledger: AdminMemberLedgerRow[]; ledger_next: string | null }>(
+        `/api/v1/admin/members/${encodeURIComponent(id)}/ledger?before=${encodeURIComponent(before)}`,
+      ),
+    listMemberRedemptions: (id, before) =>
+      request<{ redemptions: AdminMemberRedemption[]; redemptions_next: string | null }>(
+        `/api/v1/admin/members/${encodeURIComponent(id)}/redemptions?before=${encodeURIComponent(before)}`,
       ),
     getPickupDesk: (storeId) =>
       request<PickupDeskResponse>(

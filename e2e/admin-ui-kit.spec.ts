@@ -73,7 +73,7 @@ test.describe("Roles", () => {
         }
         return { rows: rows.length, segments, problems };
       });
-      expect(result.rows).toBe(22);
+      expect(result.rows).toBe(23);
       expect(result.segments).toBeGreaterThan(40);
       expect(result.problems).toEqual([]);
     });
@@ -116,7 +116,7 @@ test.describe("Roles", () => {
       }
       return { rows: rows.length, problems };
     });
-    expect(result.rows).toBe(22);
+    expect(result.rows).toBe(23);
     expect(result.problems).toEqual([]);
   });
 

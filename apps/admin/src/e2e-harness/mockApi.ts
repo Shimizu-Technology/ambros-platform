@@ -3,6 +3,7 @@ import { guamDayKey } from "../lib/activityLog";
 import { createPickupDeskMock, type PickupDeskRequest } from "./pickupDeskMock";
 import { createMediaMock, harnessMediaAccess, type MediaRequest } from "./mediaMock";
 import { createRewardItemsMock } from "./rewardItemsMock";
+import { createMembersMock } from "./membersMock";
 import { createInquiriesMock, type InquiryRequest } from "./inquiriesMock";
 import { createCareersMock, type CareerRequest } from "./careersMock";
 import { OWNER_PERMISSIONS, permissionMap } from "../test/roleFixtures";
@@ -83,6 +84,14 @@ const CATALOG: PermissionCatalog = {
         "global",
         BOTH,
         false,
+      ],
+      [
+        "current.members",
+        "current",
+        "Look up a Rewards member's points and pickups",
+        "global",
+        ["view"],
+        true,
       ],
       ["careers.jobs", "careers", "Job postings", "branch", BOTH, false],
       ["careers.templates", "careers", "Application form templates", "branch", BOTH, false],
@@ -647,70 +656,88 @@ export function createHarnessApi(): AdminApiClient {
   const params = new URLSearchParams(window.location.search);
   const pickupOnly = params.get("as") === "pickup";
   const photoViewer = params.get("as") === "viewer";
+  // `?as=members`: someone who can look members up and nothing else (no Pickups list).
+  const membersOnly = params.get("as") === "members";
   const platformMode = params.get("platform") === "preview" ? "preview" : "production";
-  const me: AdminMeResponse = photoViewer
+  const me: AdminMeResponse = membersOnly
     ? {
-        staff_user: { ...STAFF[2]!, full_name: "Synthetic Photo Viewer" },
-        mfa_required: false,
-        mfa_verified: false,
+        staff_user: { ...STAFF[2]!, full_name: "Synthetic Rewards Helper" },
+        mfa_required: true,
+        mfa_verified: true,
         is_owner: false,
-        permitted_sections: ["dashboard", "media"],
-        // View only: no manage scope at all.
+        permitted_sections: ["dashboard", "members"],
         permissions: {
-          "media.assets": {
+          "current.members": {
             view: { all: true, branch_ids: [], pickup_store_ids: [] },
             manage: { all: false, branch_ids: [], pickup_store_ids: [] },
           },
         },
         platform_mode: platformMode,
       }
-    : pickupOnly
+    : photoViewer
       ? {
-          staff_user: { ...STAFF[2]!, full_name: "Synthetic Pickup Clerk" },
+          staff_user: { ...STAFF[2]!, full_name: "Synthetic Photo Viewer" },
           mfa_required: false,
           mfa_verified: false,
           is_owner: false,
-          permitted_sections: ["dashboard", "rewards_pickup"],
-          // Pickup staff at one store (store 1), as the role is meant to be assigned.
-          permissions: permissionMap({
-            "pickup.fulfill": { all: false, branch_ids: [], pickup_store_ids: [1] },
-          }),
+          permitted_sections: ["dashboard", "media"],
+          // View only: no manage scope at all.
+          permissions: {
+            "media.assets": {
+              view: { all: true, branch_ids: [], pickup_store_ids: [] },
+              manage: { all: false, branch_ids: [], pickup_store_ids: [] },
+            },
+          },
           platform_mode: platformMode,
         }
-      : {
-          staff_user: STAFF[0]!,
-          mfa_required: false,
-          mfa_verified: true,
-          is_owner: true,
-          permitted_sections: [
-            "dashboard",
-            "staff",
-            "roles",
-            "homepage",
-            "site_settings",
-            "audit_logs",
-            "branches",
-            "announcements",
-            "inquiries",
-            "brands",
-            "history",
-            "leadership",
-            "contact_desks",
-            "events",
-            "this_week",
-            "careers",
-            "applications",
-            "promotions",
-            "rewards_qr",
-            "rewards_shop",
-            "rewards_pickup",
-            "media",
-            "notifications",
-          ],
-          permissions: OWNER_PERMISSIONS,
-          active_owner_count: 1,
-          platform_mode: platformMode,
-        };
+      : pickupOnly
+        ? {
+            staff_user: { ...STAFF[2]!, full_name: "Synthetic Pickup Clerk" },
+            mfa_required: false,
+            mfa_verified: false,
+            is_owner: false,
+            permitted_sections: ["dashboard", "rewards_pickup"],
+            // Pickup staff at one store (store 1), as the role is meant to be assigned.
+            permissions: permissionMap({
+              "pickup.fulfill": { all: false, branch_ids: [], pickup_store_ids: [1] },
+            }),
+            platform_mode: platformMode,
+          }
+        : {
+            staff_user: STAFF[0]!,
+            mfa_required: false,
+            mfa_verified: true,
+            is_owner: true,
+            permitted_sections: [
+              "dashboard",
+              "staff",
+              "roles",
+              "homepage",
+              "site_settings",
+              "audit_logs",
+              "branches",
+              "announcements",
+              "inquiries",
+              "brands",
+              "history",
+              "leadership",
+              "contact_desks",
+              "events",
+              "this_week",
+              "careers",
+              "applications",
+              "promotions",
+              "rewards_qr",
+              "rewards_shop",
+              "rewards_pickup",
+              "members",
+              "media",
+              "notifications",
+            ],
+            permissions: OWNER_PERMISSIONS,
+            active_owner_count: 1,
+            platform_mode: platformMode,
+          };
   const desk = createPickupDeskMock({
     staffName: me.staff_user.full_name,
     storeIds: pickupOnly ? [1] : "all",
@@ -752,6 +779,7 @@ export function createHarnessApi(): AdminApiClient {
       : {}),
     ...desk,
     ...createRewardItemsMock(),
+    ...createMembersMock(),
     ...createMediaMock({
       access: harnessMediaAccess(photoViewer ? "viewer" : "owner"),
       requests: hooks.mediaRequests,

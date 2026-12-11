@@ -668,6 +668,29 @@ describe("RewardsShopView", () => {
     expect(screen.queryByRole("button", { name: "Items" })).toBeNull();
     expect(await screen.findByTestId("reward-redemptions-panel")).toBeTruthy();
   });
+
+  it("opens on Pickups, filtered to one pickup in any status, from a member's page (slice M1)", async () => {
+    const api = makeApi(true);
+    render(
+      <RewardsShopView
+        api={api}
+        canViewCatalog
+        canManageCatalog
+        canViewRedemptions
+        canManageRedemptions
+        openPickupCode="CG-HAT234"
+      />,
+    );
+    expect(await screen.findByTestId("reward-redemptions-panel")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pickups" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    await waitFor(() =>
+      expect(api.listRewardRedemptions).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: "CG-HAT234", status: undefined }),
+      ),
+    );
+  });
 });
 
 describe("Rewards item photo (slice M3)", () => {

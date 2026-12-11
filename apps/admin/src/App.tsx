@@ -13,6 +13,7 @@ import { HistoryMilestonesView } from "./components/HistoryMilestonesView";
 import { InquiriesView } from "./components/InquiriesView";
 import { LeadershipView } from "./components/LeadershipView";
 import { MediaLibraryView } from "./components/MediaLibraryView";
+import { MembersView } from "./components/MembersView";
 import { NotificationRecipientsView } from "./components/NotificationRecipientsView";
 import { PromotionsView } from "./components/PromotionsView";
 import { RewardQrBatchesView } from "./components/RewardQrBatchesView";
@@ -76,6 +77,7 @@ const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId
   "rewards_qr",
   "rewards_shop",
   "rewards_pickup",
+  "members",
   "media",
   "notifications",
 ]);
@@ -169,12 +171,20 @@ export function AdminShell({
   // "Open in Photos" waiting on the move to Photos (which may ask about unsaved changes first):
   // the request and what the tray does on success happen only once the move goes ahead.
   const pendingPhoto = useRef<{ id: number | null; then?: () => void } | null>(null);
+  // "Open in Pickups" from a member's page (slice M1): the pickup code the Rewards shop opens on.
+  const pendingPickup = useRef<string | null>(null);
+  const [pickupRequest, setPickupRequest] = useState<{ code: string } | null>(null);
   // Counts requests, so two in the same millisecond are still two.
   const photoNonce = useRef(0);
 
   const showSection = useCallback((nextSection: AdminSectionId) => {
     const photo = pendingPhoto.current;
     pendingPhoto.current = null;
+    // A pickup opened from a member's page: the Rewards shop opens on Pickups, filtered to it.
+    // Any other move clears it, so the sidebar's Rewards shop opens as usual.
+    const pickupCode = pendingPickup.current;
+    pendingPickup.current = null;
+    setPickupRequest(pickupCode && nextSection === "rewards_shop" ? { code: pickupCode } : null);
     setActiveSection(nextSection);
     setSectionSelectTick((tick) => tick + 1);
     syncSectionToUrl(nextSection, true);
@@ -218,6 +228,8 @@ export function AdminShell({
       return;
     }
     pendingPhoto.current = null;
+    pendingPickup.current = null;
+    setPickupRequest(null);
     // A Back/Forward: the address is already where it went; only the screen follows.
     forgetScrollPosition();
     shownUrl.current = window.location.href;
@@ -229,6 +241,7 @@ export function AdminShell({
     setPendingLeave(null);
     // Staying: an "Open in Photos" that was waiting on the move is dropped.
     pendingPhoto.current = null;
+    pendingPickup.current = null;
     // After a Back/Forward, the address returns to this screen as a new entry (the entries
     // forward of it are dropped, as after any new navigation).
     if (next?.kind === "pop") {
@@ -245,6 +258,15 @@ export function AdminShell({
       if (askingRef.current) return;
       pendingPhoto.current = { id, then };
       handleSelectSection("media");
+    },
+    [handleSelectSection],
+  );
+
+  const openPickup = useCallback(
+    (code: string) => {
+      if (askingRef.current) return;
+      pendingPickup.current = code;
+      handleSelectSection("rewards_shop");
     },
     [handleSelectSection],
   );
@@ -336,6 +358,8 @@ export function AdminShell({
       // A dialog or the phone menu may still be open: the new screen keeps its own scroll.
       forgetScrollPosition();
       shownUrl.current = window.location.href;
+      pendingPickup.current = null;
+      setPickupRequest(null);
       setActiveSection(section);
     };
     window.addEventListener("popstate", onPop);
@@ -495,10 +519,21 @@ export function AdminShell({
               canManageCatalog={canAny(me, "current.rewards_catalog", "manage")}
               canViewRedemptions={canAny(me, "current.redemptions", "view")}
               canManageRedemptions={canAny(me, "current.redemptions", "manage")}
+              openPickupCode={pickupRequest?.code ?? null}
             />
           ) : activeSection === "rewards_pickup" &&
             me.permitted_sections.includes("rewards_pickup") ? (
             <RewardsPickupView api={api} />
+          ) : activeSection === "members" && me.permitted_sections.includes("members") ? (
+            <MembersView
+              api={api}
+              onOpenPickup={
+                me.permitted_sections.includes("rewards_shop") &&
+                canAny(me, "current.redemptions", "view")
+                  ? openPickup
+                  : undefined
+              }
+            />
           ) : activeSection === "media" && me.permitted_sections.includes("media") ? (
             <MediaLibraryView
               api={api}

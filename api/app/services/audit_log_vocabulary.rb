@@ -16,7 +16,7 @@ module AuditLogVocabulary
              prefixes: %w[event_candidate. promotion.]),
     Area.new(key: "careers", label: "HR & careers", phrase: "HR & careers", prefixes: %w[careers.]),
     Area.new(key: "inquiries", label: "Inquiries", phrase: "Inquiries", prefixes: %w[inquiry.]),
-    Area.new(key: "rewards", label: "Rewards", phrase: "Rewards", prefixes: %w[reward_ pickup_ consumer.]),
+    Area.new(key: "rewards", label: "Rewards", phrase: "Rewards", prefixes: %w[reward_ pickup_ consumer. member.]),
     Area.new(key: "system", label: "System", phrase: "the system", prefixes: %w[preview. cms.])
   ].freeze
 
