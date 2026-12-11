@@ -3162,7 +3162,8 @@ CREATE TABLE public.staff_users (
     deactivated_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    clerk_invitation_id character varying
+    clerk_invitation_id character varying,
+    welcomed_at timestamp(6) without time zone
 );
 
 
@@ -6630,6 +6631,7 @@ INSERT INTO "schema_migrations" (version) VALUES
 ('20261211250200'),
 ('20261211250100'),
 ('20261211250000'),
+('20261211220000'),
 ('20261211210100'),
 ('20261211210000'),
 ('20261211200200'),

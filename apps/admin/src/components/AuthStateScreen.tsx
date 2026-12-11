@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, Lock, LogOut, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import { STAFF_AUTH_COLORS } from "../lib/clerkAppearance";
+import { Button } from "../ui";
 
 export type AuthScreenKind =
   | "unconfigured"
@@ -14,7 +15,6 @@ export type AuthScreenKind =
 interface AuthStateScreenProps {
   kind: AuthScreenKind;
   code?: string;
-  message?: string;
   userEmail?: string | null;
   onOpenMfaSetup?: () => void;
   onRetry?: () => void;
@@ -22,10 +22,87 @@ interface AuthStateScreenProps {
   signInSlot?: ReactNode;
 }
 
+// Server messages that already read as plain words, by code. Anything else (a raw verifier
+// reason, a vendor error) gets the screen's own sentence instead (slice SI1).
+const UNAVAILABLE_BY_CODE: Record<string, string> = {
+  api_unreachable: "You seem to be offline. Check your internet connection, then tap Try again.",
+  staff_auth_unavailable: "We can't check sign-ins right now. Try again in a minute.",
+  rate_limited: "Too many sign-in tries from this connection. Wait a few minutes, then try again.",
+};
+
+/** One gate screen's words: a title, the sentence under it and any extra lines. */
+function wordsFor(
+  kind: AuthScreenKind,
+  code: string | undefined,
+  userEmail: string | null | undefined,
+): { title: string; body: ReactNode } {
+  switch (kind) {
+    case "unconfigured":
+      return {
+        title: "Staff sign-in isn't set up on this site yet",
+        body: (
+          <>
+            Ask the person who looks after this website to finish setting it up. (For them: set{" "}
+            <code className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs">
+              VITE_CLERK_PUBLISHABLE_KEY
+            </code>
+            .)
+          </>
+        ),
+      };
+    case "access_denied":
+      if (code === "staff_deactivated") {
+        return {
+          title: "Your staff access is turned off",
+          body: "An Owner turned off your access to the staff admin. If you think that's a mistake, ask an Owner.",
+        };
+      }
+      return {
+        title: "This email isn't on the staff list",
+        body: userEmail ? (
+          <>
+            You&apos;re signed in as{" "}
+            <strong className="break-all text-neutral-900">{userEmail}</strong>. Your invite was
+            sent to a different address. Sign out, then sign in with the email your invite came to.
+            If you haven&apos;t been invited yet, ask an Owner.
+          </>
+        ) : (
+          "Sign out, then sign in with the email your invite came to. If you haven't been invited yet, ask an Owner."
+        ),
+      };
+    case "mfa_required":
+      return {
+        title: "Set up two-step sign-in",
+        body: "An Owner has turned on two-step sign-in for Owners and for staff who can see private records, such as HR (job applicants), member lookups, the legal pages or the activity log. It takes about two minutes.",
+      };
+    case "invalid_session":
+      return {
+        title: "Your sign-in has ended",
+        body: "Sign in again to keep going.",
+      };
+    case "unavailable":
+      return {
+        title: "We can't open the staff admin right now",
+        body:
+          (code && UNAVAILABLE_BY_CODE[code]) ||
+          "Something went wrong on our side. Wait a minute, then tap Try again.",
+      };
+    default:
+      return { title: "", body: null };
+  }
+}
+
+const ICONS: Partial<Record<AuthScreenKind, typeof Lock>> = {
+  unconfigured: AlertTriangle,
+  access_denied: ShieldAlert,
+  mfa_required: ShieldCheck,
+  invalid_session: Lock,
+  unavailable: AlertTriangle,
+};
+
 export function AuthStateScreen({
   kind,
   code,
-  message,
   userEmail,
   onOpenMfaSetup,
   onRetry,
@@ -57,17 +134,23 @@ export function AuthStateScreen({
               className="text-xs font-semibold uppercase tracking-[0.18em]"
               style={{ color: "var(--ambros-crimson)" }}
             >
-              Ambros Staff Admin
+              Ambros staff admin
             </p>
-            <h1 className="text-lg font-semibold">Verifying staff access</h1>
-            <p className="text-sm text-neutral-600">
-              Checking your staff permissions and security status.
-            </p>
+            <h1 className="text-lg font-semibold">Checking your sign-in</h1>
+            <p className="text-sm text-neutral-600">This takes a few seconds.</p>
           </div>
         </div>
       </main>
     );
   }
+
+  const { title, body } = wordsFor(kind, code, userEmail);
+  const Icon = ICONS[kind];
+  const mfaSetup = kind === "mfa_required" && onOpenMfaSetup;
+  // Signing out is the way back in after a sign-in ends, so it leads there.
+  const signOutFirst = kind === "access_denied" || kind === "invalid_session";
+  // The wrong-email message already names the address, so it isn't printed twice.
+  const emailInMessage = kind === "access_denied" && code !== "staff_deactivated";
 
   return (
     <main
@@ -89,31 +172,10 @@ export function AuthStateScreen({
             className="text-xs font-semibold uppercase tracking-[0.2em]"
             style={{ color: "var(--ambros-crimson)" }}
           >
-            Ambros Platform · Staff Admin
+            Ambros staff admin
           </p>
-          {kind === "unconfigured" && (
-            <div className="flex items-start gap-3">
-              <AlertTriangle
-                className="mt-0.5 h-5 w-5 shrink-0"
-                style={{ color: "var(--ambros-crimson)" }}
-                aria-hidden="true"
-              />
-              <div className="space-y-1">
-                <h1 className="text-xl font-bold tracking-tight">
-                  Admin authentication is not configured
-                </h1>
-                <p className="text-sm text-neutral-600">
-                  Set{" "}
-                  <code className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs">
-                    VITE_CLERK_PUBLISHABLE_KEY
-                  </code>{" "}
-                  for the dedicated Ambros Staff Clerk application to enable sign-in.
-                </p>
-              </div>
-            </div>
-          )}
 
-          {kind === "signed_out" && (
+          {kind === "signed_out" ? (
             <div className="flex items-start gap-3">
               <Lock
                 className="mt-0.5 h-5 w-5 shrink-0"
@@ -123,79 +185,25 @@ export function AuthStateScreen({
               <div className="space-y-1">
                 {/* Not a heading: the Clerk step below carries the page title (Sign in, Verify,
                     Reset password), so the title is never shown twice. */}
-                <p className="m-0 text-base font-semibold">Staff Sign In</p>
+                <p className="m-0 text-base font-semibold">Staff sign in</p>
                 <p className="text-sm text-neutral-600">
-                  Invite-only portal for authorized Ambros Inc. and Current Guam staff.
+                  For Ambros and Current Guam staff. Use the email address your invite was sent to.
                 </p>
               </div>
             </div>
-          )}
-
-          {kind === "access_denied" && (
+          ) : (
             <div className="flex items-start gap-3">
-              <ShieldAlert
-                className="mt-0.5 h-5 w-5 shrink-0"
-                style={{ color: "var(--ambros-crimson)" }}
-                aria-hidden="true"
-              />
-              <div className="space-y-1">
-                <h1 className="text-xl font-bold tracking-tight">Access Denied</h1>
-                <p className="text-sm text-neutral-600">
-                  {code === "staff_deactivated"
-                    ? "Your staff account has been deactivated. Contact a Super Admin if this is unexpected."
-                    : message ||
-                      "Your signed-in account does not have an active Ambros Staff invitation."}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {kind === "mfa_required" && (
-            <div className="flex items-start gap-3">
-              <ShieldCheck
-                className="mt-0.5 h-5 w-5 shrink-0"
-                style={{ color: "var(--ambros-crimson)" }}
-                aria-hidden="true"
-              />
-              <div className="space-y-1">
-                <h1 className="text-xl font-bold tracking-tight">MFA Required</h1>
-                <p className="text-sm text-neutral-600">
-                  {message ||
-                    "Multi-factor authentication is required for Super Admin and HR Manager accounts before protected data can load."}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {kind === "invalid_session" && (
-            <div className="flex items-start gap-3">
-              <Lock
-                className="mt-0.5 h-5 w-5 shrink-0"
-                style={{ color: "var(--ambros-crimson)" }}
-                aria-hidden="true"
-              />
-              <div className="space-y-1">
-                <h1 className="text-xl font-bold tracking-tight">Invalid or Expired Session</h1>
-                <p className="text-sm text-neutral-600">
-                  {message ||
-                    "Your staff authentication session is invalid or has expired. Retry verification or sign out and sign back in."}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {kind === "unavailable" && (
-            <div className="flex items-start gap-3">
-              <AlertTriangle
-                className="mt-0.5 h-5 w-5 shrink-0"
-                style={{ color: "var(--ambros-crimson)" }}
-                aria-hidden="true"
-              />
-              <div className="space-y-1">
-                <h1 className="text-xl font-bold tracking-tight">Admin Session Unavailable</h1>
-                <p className="text-sm text-neutral-600">
-                  {message ||
-                    "We could not verify your staff session with the API right now. Try again or sign out and back in."}
+              {Icon && (
+                <Icon
+                  className="mt-0.5 h-5 w-5 shrink-0"
+                  style={{ color: "var(--ambros-crimson)" }}
+                  aria-hidden="true"
+                />
+              )}
+              <div className="min-w-0 space-y-1">
+                <h1 className="text-xl font-bold tracking-tight">{title}</h1>
+                <p className="text-[15px] text-neutral-700" data-testid="auth-state-message">
+                  {body}
                 </p>
               </div>
             </div>
@@ -206,31 +214,32 @@ export function AuthStateScreen({
           <div className="w-full" data-testid="staff-sign-in-slot">
             {signInSlot ?? (
               <p className="text-sm text-neutral-600">
-                Sign in with your invited staff account to continue.
+                Sign in with the email address your invite was sent to.
               </p>
             )}
           </div>
         )}
 
         {kind === "mfa_required" && (
-          <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 text-sm text-neutral-700 space-y-2">
-            <p className="font-medium text-neutral-900">How to complete verification:</p>
+          <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 text-[15px] text-neutral-700 space-y-2">
+            <p className="font-semibold text-neutral-900">How to set it up</p>
             <ol className="list-decimal pl-5 space-y-1">
+              <li>Tap Set up two-step sign-in below.</li>
               <li>
-                Enable an authenticator app (TOTP) or passkey in your Clerk account security
-                settings.
+                Choose Authenticator app, then scan the code with an app such as Google
+                Authenticator on your phone.
               </li>
               <li>
-                Sign out and sign back in using your second factor, or refresh this session once
-                verified.
+                Come back here and tap I&apos;ve set it up. If this screen shows again, sign out and
+                sign back in with the code from the app.
               </li>
             </ol>
           </div>
         )}
 
-        {userEmail && kind !== "signed_out" && kind !== "unconfigured" && (
-          <p className="text-xs text-neutral-500">
-            Signed in as <span className="font-medium text-neutral-800">{userEmail}</span>
+        {userEmail && kind !== "signed_out" && kind !== "unconfigured" && !emailInMessage && (
+          <p className="text-sm text-neutral-600" data-testid="auth-state-email">
+            Signed in as <span className="break-all font-medium text-neutral-800">{userEmail}</span>
           </p>
         )}
 
@@ -239,46 +248,37 @@ export function AuthStateScreen({
           kind === "invalid_session" ||
           kind === "unavailable") && (
           <div className="flex flex-wrap items-center gap-3 pt-1">
-            {kind === "mfa_required" && onOpenMfaSetup && (
-              <button
-                type="button"
+            {mfaSetup && (
+              <Button
+                variant="primary"
                 onClick={onOpenMfaSetup}
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
-                style={{ backgroundColor: "var(--ambros-crimson)" }}
+                icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />}
               >
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                Set up MFA in Clerk
-              </button>
+                Set up two-step sign-in
+              </Button>
             )}
-            {(kind === "mfa_required" || kind === "invalid_session" || kind === "unavailable") &&
-              onRetry && (
-                <button
-                  type="button"
-                  onClick={onRetry}
-                  className={
-                    kind === "mfa_required" && onOpenMfaSetup
-                      ? "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-900 hover:bg-neutral-50 transition-transform duration-150 active:scale-[0.97]"
-                      : "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
-                  }
-                  style={
-                    kind === "mfa_required" && onOpenMfaSetup
-                      ? undefined
-                      : { backgroundColor: "var(--ambros-crimson)" }
-                  }
-                >
-                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                  {kind === "mfa_required" ? "Re-check MFA status" : "Retry"}
-                </button>
-              )}
-            {onSignOut && (
-              <button
-                type="button"
+            {signOutFirst && onSignOut && (
+              <Button
+                variant="primary"
                 onClick={onSignOut}
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-900 hover:bg-neutral-50 transition-transform duration-150 active:scale-[0.97]"
+                icon={<LogOut className="h-4 w-4" aria-hidden="true" />}
               >
-                <LogOut className="h-4 w-4" aria-hidden="true" />
+                {kind === "invalid_session" ? "Sign in again" : "Sign out"}
+              </Button>
+            )}
+            {kind !== "access_denied" && onRetry && (
+              <Button
+                variant={mfaSetup || signOutFirst ? "secondary" : "primary"}
+                onClick={onRetry}
+                icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+              >
+                {kind === "mfa_required" ? "I've set it up" : "Try again"}
+              </Button>
+            )}
+            {!signOutFirst && onSignOut && (
+              <Button onClick={onSignOut} icon={<LogOut className="h-4 w-4" aria-hidden="true" />}>
                 Sign out
-              </button>
+              </Button>
             )}
           </div>
         )}

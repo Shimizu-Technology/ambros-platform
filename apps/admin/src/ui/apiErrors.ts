@@ -12,6 +12,7 @@ const BY_CODE: Record<string, string> = {
   invite_email_invalid: INVALID_EMAIL_MESSAGE,
   staff_not_found: "We couldn't find that person. Refresh the page and try again.",
   missing_staff_token: "Your sign-in has ended. Sign in again to continue.",
+  invalid_staff_token: "Your sign-in has ended. Sign in again to continue.",
   list_changed:
     "Someone else changed this list at the same time. We reloaded it, so check the order and try again.",
 };

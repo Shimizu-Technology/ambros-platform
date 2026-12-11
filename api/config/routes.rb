@@ -53,6 +53,8 @@ Rails.application.routes.draw do
 
       namespace :admin do
         get :me, to: "me#show"
+        # Slice SI1: the person closed the Overview's welcome card.
+        post "me/welcome_seen", to: "me#welcome_seen"
         # The Overview's task counts (slice F0), only the ones this person may see.
         get :overview, to: "overview#show"
         resource :site_settings, only: %i[show update]

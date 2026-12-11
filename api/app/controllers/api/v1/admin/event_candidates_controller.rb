@@ -10,6 +10,8 @@ module Api
         FILTERS = %w[candidate ignored promoted all].freeze
         LIMIT = 200
         FALLBACK_SUMMARY = "Tickets and details on HåfaPass.".freeze
+        # Past events drop out of the queue a day after they start (the Overview counts the same window).
+        RECENT_FROM = -> { 1.day.ago }
 
         class Conflict < StandardError; end
         class InvalidLink < StandardError; end
@@ -22,7 +24,7 @@ module Api
           filter = params[:status].to_s.presence_in(FILTERS) || "candidate"
           # Past events drop out of the queue a day after they start. The tab counts use the same
           # window, so a count never promises rows the list won't show.
-          recent = ExternalEventSnapshot.where("starts_at IS NULL OR starts_at >= ?", 1.day.ago)
+          recent = ExternalEventSnapshot.where("starts_at IS NULL OR starts_at >= ?", RECENT_FROM.call)
           rel = recent.includes(:curated_event)
           rel = rel.where(status: filter) unless filter == "all"
           snapshots = rel.order(Arel.sql("starts_at ASC NULLS LAST"), :id).limit(LIMIT)
