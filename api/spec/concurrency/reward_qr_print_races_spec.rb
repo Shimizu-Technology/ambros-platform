@@ -121,4 +121,36 @@ RSpec.describe "Rewards QR card file races" do
     expect(storage.objects).to have_key(key)
     expect(batch.reload.print_status).to eq("downloaded")
   end
+
+  it "refuses a download that waited on a void: the void commits first and the file is deleted" do
+    batch = ready_batch
+    key = batch.print_storage_key
+    void = -> { RewardQrBatchVoider.call(batch: RewardQrBatch.find(batch.id), staff_user: nil) }
+    download = -> { RewardQrPrintFile.download!(batch: RewardQrBatch.find(batch.id), staff_user: nil) }
+
+    _voided, refused, blocked = hold_then_race(first: void, second: download)
+
+    expect(blocked).to be(true)
+    expect(refused).to be_a(RewardQrPrintFile::NotReady)
+    expect(refused.code).to eq("reward_qr_batch_void")
+    expect(storage.presigned_gets).to be_empty
+    expect(RewardQrPrintFile.purge_due!).to eq(1)
+    expect(storage.objects).not_to have_key(key)
+    expect(batch.reload.print_status).to eq("deleted")
+  end
+
+  it "keeps one set of codes when two print jobs for one batch commit at once" do
+    batch = RewardQrBatch.create!(brand: reward_brand, label: "Race batch", points_value: 10, codes_count: 3,
+                                  expires_at: 30.days.from_now)
+    job = -> { RewardQrPrintJob.perform_now(batch.id, "https://api.example.test") }
+
+    hold_then_race(first: job, second: job).then { |_first, _second, blocked| expect(blocked).to be(true) }
+
+    batch.reload
+    expect(batch.print_status).to eq("ready")
+    expect(batch.reward_qr_codes.count).to eq(3)
+    # The loser's file was deleted; only the winner's stays.
+    expect(storage.objects.keys).to eq([ batch.print_storage_key ])
+    expect(storage.deleted_keys.size).to eq(1)
+  end
 end

@@ -1590,7 +1590,7 @@ export interface AdminJobApplicationsResponse {
 
 export type AdminRewardQrBatchStatus = "active" | "expired" | "void";
 
-/** pdf: print it here. csv: a file of links and codes for a print company. */
+/** pdf: print it here. csv: a file of links and codes for a print shop. */
 export type AdminRewardQrPrintFormat = "pdf" | "csv";
 
 /**
@@ -1635,6 +1635,8 @@ export interface AdminRewardQrBatchesResponse {
   can_manage?: boolean;
   limits: {
     codes_count: { min: number; max: number };
+    /** A printable PDF holds fewer cards than a print-shop CSV. */
+    pdf_codes_count?: { max: number };
     points_value: { min: number; max: number };
     note?: { max: number };
     file_hours?: number;

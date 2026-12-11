@@ -143,6 +143,8 @@ RSpec.describe StaffAbility, "configurable roles" do
 
     it "is required for Owner and for any sensitive permission at view or manage" do
       expect(ability_for(staff_with_roles!("owner")).mfa_required?).to be(true)
+      # Slice Q6: QR batches are sensitive (one batch can give out 5 million points).
+      expect(ability_for(staff_with_roles!("current-guam-marketing")).mfa_required?).to be(true)
       expect(ability_for(staff_with_roles!("hr")).mfa_required?).to be(true)
       view_only = custom_role!("Applicant viewer", "careers.applications" => "view")
       expect(ability_for(staff_with_roles!([ view_only, { branch: guam } ])).mfa_required?).to be(true)
@@ -152,7 +154,7 @@ RSpec.describe StaffAbility, "configurable roles" do
 
     it "is not required when the scope drops every sensitive permission, or nothing is sensitive" do
       expect(ability_for(staff_with_roles!([ "hr", { store: store_a } ])).mfa_required?).to be(false)
-      expect(ability_for(staff_with_roles!("current-guam-marketing", "read-only")).mfa_required?).to be(false)
+      expect(ability_for(staff_with_roles!("ambros-site-editor", "read-only")).mfa_required?).to be(false)
       expect(ability_for(staff_with_roles!([ "island-manager", { branch: guam } ])).mfa_required?).to be(false)
     end
   end
@@ -163,7 +165,10 @@ RSpec.describe StaffAbility, "configurable roles" do
     it "match the frozen copy the migration seeded, and the legacy map matches the spec helper" do
       with_later_additions = CreateConfigurableStaffRoles::BUILT_IN_ROLES.map do |role|
         added = StaffRoleDefaults::ADDED_SINCE_SEED.fetch(role[:slug], {})
-        added.empty? ? role : role.merge(permissions: role[:permissions].merge(added))
+        removed = StaffRoleDefaults::REMOVED_SINCE_SEED.fetch(role[:slug], [])
+        next role if added.empty? && removed.empty?
+
+        role.merge(permissions: role[:permissions].merge(added).except(*removed))
       end
       expect(StaffRoleDefaults::ROLES).to eq(with_later_additions)
       # The media.rights data migration only touches a marketing role that still has its seeded set.

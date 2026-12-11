@@ -2,8 +2,12 @@
 # queues RewardQrPrintJob, which makes its codes and its one-time card file.
 #
 # No token exists yet when this returns: the job generates them, stores only HMAC(token) per code,
-# and puts the card file (the only copy of the raw tokens) in the private bucket. The job's only
-# argument is the batch id, so no token ever sits in the queue table.
+# and puts the card file (the only copy of the raw tokens) in the private bucket. The job's
+# arguments are the batch id and the short-link host, so no token ever sits in the queue table.
+#
+# The job is enqueued inside the batch's transaction. Solid Queue keeps its jobs in this database,
+# so the batch, its audit row and its job commit together or not at all: a batch can't be left
+# queued with no job, and a job never runs for a batch that rolled back.
 class RewardQrBatchCreator
   Result = Data.define(:batch)
 
@@ -21,7 +25,7 @@ class RewardQrBatchCreator
   # Raises ActiveRecord::RecordInvalid for a bad brand (including tobacco), points, count, format,
   # note or expiry.
   def call
-    batch = ActiveRecord::Base.transaction do
+    ActiveRecord::Base.transaction do
       batch = RewardQrBatch.new(
         brand_id: @attributes[:brand_id],
         label: @attributes[:label],
@@ -34,6 +38,7 @@ class RewardQrBatchCreator
         created_by_staff_user: @staff_user
       )
       batch.save!
+      RewardQrPrintJob.perform_later(batch.id, @short_link_base_url)
 
       AuditLog.record!(
         actor: @staff_user,
@@ -51,11 +56,7 @@ class RewardQrBatchCreator
         },
         request_id: @request_id
       )
-      batch
+      Result.new(batch: batch)
     end
-
-    # After the commit, so the job always finds the batch.
-    RewardQrPrintJob.perform_later(batch.id, @short_link_base_url)
-    Result.new(batch: batch)
   end
 end

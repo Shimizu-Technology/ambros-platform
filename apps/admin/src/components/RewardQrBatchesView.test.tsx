@@ -40,6 +40,7 @@ const listResponse: AdminRewardQrBatchesResponse = {
   can_manage: true,
   limits: {
     codes_count: { min: 1, max: 5000 },
+    pdf_codes_count: { max: 1000 },
     points_value: { min: 1, max: 1000 },
     note: { max: 500 },
     file_hours: 24,
@@ -112,6 +113,14 @@ describe("RewardQrBatchesView", () => {
       "Synthetic Lager",
     ]);
     const cards = screen.getByLabelText("Number of cards") as HTMLInputElement;
+    // A printable PDF stops at 1,000 cards; a print shop file goes to 5,000.
+    expect(cards.max).toBe("1000");
+    expect(
+      screen.getByText(
+        /Up to 1,000 cards as a printable PDF, or up to 5,000 as a file for a print shop/,
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Print shop CSV" }));
     expect(cards.max).toBe("5000");
   });
 
@@ -126,7 +135,7 @@ describe("RewardQrBatchesView", () => {
     fireEvent.change(screen.getByLabelText(/Where it's going/), {
       target: { value: " Harmon warehouse " },
     });
-    fireEvent.click(screen.getByRole("radio", { name: "CSV for printer" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Print shop CSV" }));
     fireEvent.click(screen.getByRole("button", { name: "Make batch" }));
 
     await waitFor(() =>
@@ -144,16 +153,32 @@ describe("RewardQrBatchesView", () => {
     expect(clicked).toHaveLength(0);
   });
 
-  it("refuses a card count over the limit before asking the API", async () => {
+  it("refuses a card count over the limit for the chosen file before asking the API", async () => {
     const api = makeApi();
     render(<RewardQrBatchesView api={api} />);
     await screen.findByTestId("qr-batch-pace");
     fireEvent.change(screen.getByLabelText("Brand"), { target: { value: "3" } });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Too many" } });
+    fireEvent.change(screen.getByLabelText("Number of cards"), { target: { value: "1001" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Make a batch of QR cards" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /Up to 1,000 cards as a printable PDF, or up to 5,000 as a file for a print shop/,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Print shop CSV" }));
     fireEvent.change(screen.getByLabelText("Number of cards"), { target: { value: "5001" } });
     fireEvent.submit(screen.getByRole("form", { name: "Make a batch of QR cards" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/1 to 5,000/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/up to 5,000/);
     expect(api.createRewardQrBatch).not.toHaveBeenCalled();
+  });
+
+  it("shows no form or actions until the list says this person may change things", () => {
+    render(
+      <RewardQrBatchesView
+        api={makeApi({ listRewardQrBatches: vi.fn(() => new Promise<never>(() => {})) })}
+      />,
+    );
+    expect(screen.getByText("Loading QR card batches…")).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Make a batch of QR cards" })).toBeNull();
   });
 
   it("prints a sample card", async () => {

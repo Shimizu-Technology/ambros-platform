@@ -33,6 +33,7 @@ module Api
             can_manage: current_ability.can?("current.qr_batches", :manage),
             limits: {
               codes_count: { min: RewardQrBatch::CODES_RANGE.min, max: RewardQrBatch::CODES_RANGE.max },
+              pdf_codes_count: { max: RewardQrBatch::PDF_MAX_CODES },
               points_value: { min: RewardQrBatch::POINTS_RANGE.min, max: RewardQrBatch::POINTS_RANGE.max },
               note: { max: RewardQrBatch::NOTE_MAX_LENGTH },
               file_hours: (RewardQrBatch::PRINT_FILE_LIFETIME / 1.hour).to_i
@@ -94,10 +95,13 @@ module Api
 
         # PATCH /api/v1/admin/reward_qr_batches/:id  { reward_qr_batch: { note } }: where the batch went.
         def update
-          @batch.note = batch_params[:note]
-          if @batch.note_changed?
-            ActiveRecord::Base.transaction do
-              @batch.save!
+          attrs = batch_params
+          return render_batch unless attrs.key?(:note)
+
+          ActiveRecord::Base.transaction do
+            @batch.lock!
+            @batch.update!(note: attrs[:note])
+            if @batch.saved_change_to_note?
               AuditLog.record!(
                 actor: current_staff_user, action: "reward_qr_batch.note_updated", target_type: "RewardQrBatch",
                 target_id: @batch.id, metadata: { public_reference: @batch.public_reference, cleared: @batch.note.nil? },
@@ -111,8 +115,10 @@ module Api
         end
 
         # POST /api/v1/admin/reward_qr_batches/:id/extend_last_day  { expires_on: "YYYY-MM-DD" }
-        # Moves the last day to claim later (never earlier: printed cards promise their date), up to
-        # MAX_LIFETIME after the batch was made. An expired batch can be given more time; a void one can't.
+        # Moves the last day to claim later (never earlier: printed cards promise their date, and never
+        # to a day already past), up to the end of the Guam day MAX_LIFETIME after the batch was made.
+        # An expired batch can be given more time. A void batch can't, and nor can one whose card file
+        # failed or was deleted unused: nobody has its codes.
         def extend_last_day
           expires_at = parse_expires_on(params[:expires_on])
           return render_bad_expires_on if expires_at.nil?
@@ -142,7 +148,8 @@ module Api
         # Works once; the file is deleted a few minutes later (RewardQrPrintPurgeJob).
         def download
           link = RewardQrPrintFile.download!(batch: @batch, staff_user: current_staff_user, request_id: request.request_id)
-          RewardQrPrintPurgeJob.set(wait: RewardQrPrintFile::LINK_LIFETIME + RewardQrPrintFile::PURGE_GRACE).perform_later
+          # Never raises: the download has committed, and the hourly purge is the backstop.
+          RewardQrPrintPurgeJob.enqueue_soon(wait: RewardQrPrintFile::LINK_LIFETIME + RewardQrPrintFile::PURGE_GRACE)
 
           response.set_header("Cache-Control", "no-store")
           render json: {
@@ -220,6 +227,10 @@ module Api
 
         def extend_refusal(batch, expires_at)
           return "A voided batch can't be given more time." if batch.voided?
+          if %w[failed deleted].include?(batch.print_status)
+            return "Nobody has this batch's cards (its card file was never downloaded), so it can't be given more time."
+          end
+          return "Pick a day from today on." if expires_at <= Time.current
           return "Pick a day after the current last day (#{guam_date(batch.expires_at)})." if expires_at <= batch.expires_at
           if expires_at > batch.latest_expires_at
             return "Pick a day on or before #{guam_date(batch.latest_expires_at)} (two years after the batch was made)."

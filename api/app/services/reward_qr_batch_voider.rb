@@ -1,7 +1,8 @@
 # Voids a Rewards QR batch: every unclaimed card then answers 410; points already claimed stay.
 # The batch row is locked first and the voided check runs under that lock, so two staff voiding
 # at once produce one void and one audit row. Returns true when this call voided the batch.
-# A card file still waiting for its download is deleted right after (RewardQrPrintPurgeJob).
+# Its card file, downloaded or not, is deleted right after (RewardQrPrintPurgeJob; the hourly run
+# is the backstop if that enqueue fails).
 class RewardQrBatchVoider
   # Fired before and after the row lock; the race spec uses them to prove two voids overlapped.
   BEFORE_LOCK_EVENT = "before_lock.reward_qr_batch_void".freeze
@@ -25,7 +26,7 @@ class RewardQrBatchVoider
       )
       true
     end
-    RewardQrPrintPurgeJob.perform_later if voided
+    RewardQrPrintPurgeJob.enqueue_soon if voided
     voided
   end
 end

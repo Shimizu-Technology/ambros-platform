@@ -43,6 +43,11 @@ class RewardQrCardPdfBuilder
     new(batch: batch, brand_name: brand_name, cards: cards, sample: sample).build
   end
 
+  # Writes the PDF to `io` (RewardQrPrintJob passes a Tempfile) and returns it.
+  def self.write(io, batch:, brand_name:, cards:)
+    new(batch: batch, brand_name: brand_name, cards: cards).write_pdf(io)
+  end
+
   # The proof card for a batch that hasn't been made yet (an unsaved RewardQrBatch).
   def self.build_sample(batch:, brand_name:, short_link_base_url:)
     card = Card.new(serial: 1, url: "#{short_link_base_url.to_s.chomp('/')}/s/SAMPLE", display_code: SAMPLE_DISPLAY_CODE)
@@ -57,7 +62,45 @@ class RewardQrCardPdfBuilder
   end
 
   def build
-    assemble(@cards.each_slice(CARDS_PER_PAGE).map { |page_cards| Zlib::Deflate.deflate(page_stream(page_cards)) })
+    write_pdf(StringIO.new(+"".b)).string
+  end
+
+  # Objects 1-4 are the catalog, the page tree and the two fonts; each page is then a page object
+  # followed by its compressed content stream. Pages are built and written one at a time, so only
+  # one page's drawing and the byte offsets are ever held in memory.
+  def write_pdf(io)
+    page_count = @cards.each_slice(CARDS_PER_PAGE).size
+    page_ids = Array.new(page_count) { |index| 5 + (2 * index) }
+    offsets = []
+    position = 0
+    emit = lambda do |bytes|
+      io.write(bytes)
+      position += bytes.bytesize
+    end
+    object = lambda do |body|
+      offsets << position
+      emit.call("#{offsets.size} 0 obj\n".b)
+      emit.call(body.b)
+      emit.call("\nendobj\n".b)
+    end
+
+    emit.call("%PDF-1.4\n".b)
+    object.call("<< /Type /Catalog /Pages 2 0 R >>")
+    object.call("<< /Type /Pages /Kids [ #{page_ids.map { |id| "#{id} 0 R" }.join(' ')} ] /Count #{page_count} >>")
+    object.call("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    object.call("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    @cards.each_slice(CARDS_PER_PAGE).with_index do |page_cards, index|
+      stream = Zlib::Deflate.deflate(page_stream(page_cards))
+      object.call("<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 #{PAGE_WIDTH} #{PAGE_HEIGHT} ] " \
+                  "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents #{page_ids[index] + 1} 0 R >>")
+      object.call("<< /Length #{stream.bytesize} /Filter /FlateDecode >>\nstream\n".b + stream + "\nendstream".b)
+    end
+
+    xref_offset = position
+    emit.call("xref\n0 #{offsets.size + 1}\n0000000000 65535 f \n".b)
+    offsets.each { |offset| emit.call(format("%010d 00000 n \n", offset).b) }
+    emit.call("trailer\n<< /Size #{offsets.size + 1} /Root 1 0 R >>\nstartxref\n#{xref_offset}\n%%EOF\n".b)
+    io
   end
 
   private
@@ -184,35 +227,5 @@ class RewardQrCardPdfBuilder
       ascii = ascii[0...-1] while ascii.length.positive? && text_width("#{ascii.rstrip}...", MIN_FIT_FONT_SIZE) > max_width
       [ MIN_FIT_FONT_SIZE, "#{ascii.rstrip}..." ]
     end
-  end
-
-  # Objects 1-4 are the catalog, the page tree and the two fonts; each page is then a page object
-  # followed by its compressed content stream.
-  def assemble(streams)
-    page_ids = streams.each_index.map { |index| 5 + (2 * index) }
-    objects = [
-      "<< /Type /Catalog /Pages 2 0 R >>",
-      "<< /Type /Pages /Kids [ #{page_ids.map { |id| "#{id} 0 R" }.join(' ')} ] /Count #{streams.size} >>",
-      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"
-    ]
-    streams.each_with_index do |stream, index|
-      objects << "<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 #{PAGE_WIDTH} #{PAGE_HEIGHT} ] " \
-                 "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents #{page_ids[index] + 1} 0 R >>"
-      objects << "<< /Length #{stream.bytesize} /Filter /FlateDecode >>\nstream\n".b + stream.b + "\nendstream".b
-    end
-
-    output = +"%PDF-1.4\n".b
-    offsets = []
-    objects.each_with_index do |body, index|
-      offsets << output.bytesize
-      output << "#{index + 1} 0 obj\n".b << body.b << "\nendobj\n".b
-    end
-
-    xref_offset = output.bytesize
-    output << "xref\n0 #{objects.length + 1}\n0000000000 65535 f \n"
-    offsets.each { |offset| output << format("%010d 00000 n \n", offset) }
-    output << "trailer\n<< /Size #{objects.length + 1} /Root 1 0 R >>\nstartxref\n#{xref_offset}\n%%EOF\n"
-    output.b
   end
 end

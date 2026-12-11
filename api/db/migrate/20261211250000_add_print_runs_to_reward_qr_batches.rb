@@ -7,6 +7,11 @@
 # - print_status: queued (the job hasn't built it yet), ready (in the bucket, not downloaded),
 #   downloaded, deleted (never downloaded: 24 hours passed or the batch was voided) or failed.
 #   Batches made before this slice handed their PDF over at creation, so they are "downloaded".
+#   The column default stays "downloaded" for good: during the deploy the old code (which hands the
+#   PDF over in the create response) may still make batches, and those must not wait for a job
+#   that never comes. The new code always passes "queued" (and the model defaults to it).
+# - A PDF holds at most 1,000 cards (it is built in the 512 MB web process); a print-company CSV
+#   up to 5,000.
 # - note: where the batch went ("Harmon warehouse, 12-pack run, pallet 3").
 # - pdf_generated_at is set when the job builds the file, so it is empty while queued.
 #
@@ -25,13 +30,13 @@ class AddPrintRunsToRewardQrBatches < ActiveRecord::Migration[8.1]
     add_reference :reward_qr_batches, :print_downloaded_by_staff_user,
                   foreign_key: { to_table: :staff_users, on_delete: :nullify }, index: true
     add_column :reward_qr_batches, :print_deleted_at, :datetime
-    # New batches start queued; the "downloaded" default above only backfilled the existing rows.
-    change_column_default :reward_qr_batches, :print_status, from: "downloaded", to: "queued"
     change_column_null :reward_qr_batches, :pdf_generated_at, true
 
     remove_check_constraint :reward_qr_batches, name: "reward_qr_batches_codes_count_range"
     add_check_constraint :reward_qr_batches, "codes_count >= 1 AND codes_count <= 5000",
                          name: "reward_qr_batches_codes_count_range"
+    add_check_constraint :reward_qr_batches, "print_format <> 'pdf' OR codes_count <= 1000",
+                         name: "reward_qr_batches_pdf_codes_count"
     add_check_constraint :reward_qr_batches, "char_length(note) <= 500", name: "reward_qr_batches_note_length"
     add_check_constraint :reward_qr_batches, "print_format IN ('pdf', 'csv')", name: "reward_qr_batches_print_format"
     add_check_constraint :reward_qr_batches,
@@ -54,7 +59,7 @@ class AddPrintRunsToRewardQrBatches < ActiveRecord::Migration[8.1]
     execute "SET LOCAL lock_timeout = '5s'"
 
     remove_index :reward_qr_batches, name: "index_reward_qr_batches_with_print_file"
-    %w[unbuilt_file_shape ready_file_shape print_status print_format note_length].each do |name|
+    %w[unbuilt_file_shape ready_file_shape print_status print_format note_length pdf_codes_count].each do |name|
       remove_check_constraint :reward_qr_batches, name: "reward_qr_batches_#{name}"
     end
     remove_check_constraint :reward_qr_batches, name: "reward_qr_batches_codes_count_range"

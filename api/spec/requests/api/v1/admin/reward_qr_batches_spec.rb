@@ -108,7 +108,7 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
     end
 
     it "queues the batch (audited), then the job stores only HMAC digests and a private card file" do
-      expect { create_batch(marketing) }.to have_enqueued_job(RewardQrPrintJob).on_queue("media")
+      expect { create_batch(marketing) }.to have_enqueued_job(RewardQrPrintJob).on_queue("qr_print")
 
       expect(response).to have_http_status(:created)
       body = response.parsed_body
@@ -182,10 +182,10 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
 
     it "prints the /s/ short link on this API's host (or REWARD_QR_SHORT_LINK_BASE_URL)" do
       stub_env("REWARD_QR_SHORT_LINK_BASE_URL" => "https://rewards-api.example.test")
-      allow(RewardQrCardPdfBuilder).to receive(:build).and_call_original
+      allow(RewardQrCardPdfBuilder).to receive(:write).and_call_original
       create_batch(marketing)
       perform_enqueued_jobs(only: RewardQrPrintJob)
-      expect(RewardQrCardPdfBuilder).to have_received(:build) do |cards:, **|
+      expect(RewardQrCardPdfBuilder).to have_received(:write) do |_io, cards:, **|
         expect(cards.map(&:url)).to all(match(%r{\Ahttps://rewards-api\.example\.test/s/[0-9A-Z]{28}\z}))
       end
     end
@@ -212,7 +212,8 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
 
     it "422s bad counts, points, format, note, expiry and brand" do
       [
-        { codes_count: 0 }, { codes_count: 5_001 }, { points_value: 0 }, { points_value: 1001 },
+        { codes_count: 0 }, { codes_count: 5_001 }, { codes_count: 5_001, print_format: "csv" },
+        { codes_count: 1_001, print_format: "pdf" }, { points_value: 0 }, { points_value: 1001 },
         { print_format: "docx" }, { note: "x" * 501 },
         { expires_on: "2020-01-01" }, { expires_on: "next week" }, { brand_id: 0 }, { label: " " }
       ].each do |override|
@@ -222,8 +223,62 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
       expect(RewardQrBatch.count).to eq(0)
     end
 
+    it "says plainly that a printable PDF stops at 1,000 cards and a print shop file at 5,000" do
+      create_batch(marketing, valid_params.deep_merge(reward_qr_batch: { codes_count: 1_001, print_format: "pdf" }))
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"])
+        .to eq("Codes count can be up to 1,000 as a printable PDF, or up to 5,000 as a file for a print shop")
+      create_batch(marketing, valid_params.deep_merge(reward_qr_batch: { codes_count: 1_000, print_format: "pdf" }))
+      expect(response).to have_http_status(:created)
+      get "/api/v1/admin/reward_qr_batches", headers: as(marketing)
+      expect(response.parsed_body.dig("limits", "pdf_codes_count")).to eq("max" => 1_000)
+    end
+
+    it "commits the job with the batch, so a batch that rolls back leaves no job behind" do
+      with_solid_queue_adapter do
+        allow(AuditLog).to receive(:record!).and_raise(ActiveRecord::StatementInvalid, "audit insert failed")
+        expect { create_batch(marketing) }.to raise_error(ActiveRecord::StatementInvalid)
+        expect(RewardQrBatch.count).to eq(0)
+        expect(SolidQueue::Job.where(class_name: "RewardQrPrintJob").count).to eq(0)
+
+        allow(AuditLog).to receive(:record!).and_call_original
+        create_batch(marketing)
+        job = SolidQueue::Job.find_by!(class_name: "RewardQrPrintJob")
+        expect(job.queue_name).to eq("qr_print")
+        expect(job.arguments["arguments"]).to eq([ RewardQrBatch.sole.id, "http://www.example.com" ])
+      end
+    end
+
+    it "marks failed a batch whose job died (out of memory), and leaves live, young and void ones alone" do
+      with_solid_queue_adapter do
+        create_batch(marketing)
+        dead = RewardQrBatch.last
+        create_batch(marketing)
+        alive = RewardQrBatch.last
+        void = RewardQrBatch.create!(brand: brand, label: "Void", points_value: 5, codes_count: 3, expires_at: 30.days.from_now,
+                                     voided_at: Time.current)
+        dead_job = SolidQueue::Job.all.find { |job| job.arguments["arguments"].first == dead.id }
+        # What an out-of-memory kill leaves once Solid Queue prunes the process: a failed execution.
+        SolidQueue::ReadyExecution.where(job_id: dead_job.id).delete_all
+        SolidQueue::FailedExecution.create!(job_id: dead_job.id, error: { exception_class: "SolidQueue::Processes::ProcessPrunedError" })
+
+        expect(RewardQrPrintFile.reap_stale!(now: 10.minutes.from_now)).to eq(0)
+        expect(RewardQrPrintPurgeJob.perform_now).to include(stale_marked_failed: 0)
+        travel 31.minutes do
+          expect(RewardQrPrintPurgeJob.perform_now).to include(stale_marked_failed: 1)
+        end
+        expect(dead.reload.print_status).to eq("failed")
+        expect(alive.reload.print_status).to eq("queued")
+        expect(void.reload.print_status).to eq("queued")
+
+        get "/api/v1/admin/reward_qr_batches", headers: as(marketing)
+        row = response.parsed_body["reward_qr_batches"].find { |b| b["id"] == dead.id }
+        expect(row["print_status"]).to eq("failed")
+      end
+    end
+
     it "marks the batch failed, with no codes and no file, if the file can't be built (and logs no code)" do
-      allow(RewardQrCardPdfBuilder).to receive(:build).and_raise(StandardError, "boom ABCD-EFGH")
+      allow(RewardQrCardPdfBuilder).to receive(:write).and_raise(StandardError, "boom ABCD-EFGH")
       create_batch(marketing)
       batch = RewardQrBatch.last
       log = capture_rails_log do
@@ -234,6 +289,11 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
       expect(batch.reward_qr_codes).to be_empty
       expect(storage.objects).to be_empty
       expect(log).not_to include("boom")
+
+      # Raised without the original attached, so nothing that quotes a card travels with it.
+      other = RewardQrBatch.create!(brand: brand, label: "Again", points_value: 5, codes_count: 3, expires_at: 30.days.from_now)
+      expect { RewardQrPrintJob.new.perform(other.id, "http://www.example.com") }
+        .to raise_error(RewardQrPrintJob::BuildFailed) { |e| expect([ e.cause, e.message.include?("boom") ]).to eq([ nil, false ]) }
 
       post "/api/v1/admin/reward_qr_batches/#{batch.id}/download", headers: as(marketing)
       expect(response).to have_http_status(:conflict)
@@ -286,9 +346,9 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
       expect(response.headers["Cache-Control"]).to include("no-store")
       body = response.parsed_body
       expect(body).to include("filename" => "current-guam-qr-cards-#{batch.public_reference.downcase}.pdf",
-                              "content_type" => "application/pdf", "expires_in" => 120)
+                              "content_type" => "application/pdf", "expires_in" => 60)
       signed = storage.presigned_gets.sole
-      expect(signed).to include(key: batch.reload.print_storage_key, expires_in: 120)
+      expect(signed).to include(key: batch.reload.print_storage_key, expires_in: 60)
       expect(body["download_url"]).to eq(signed[:url])
       expect(body.dig("reward_qr_batch", "print_status")).to eq("downloaded")
       expect(body.dig("reward_qr_batch", "print_downloaded_by")).to eq(marketing.full_name)
@@ -306,7 +366,7 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
 
       expect(RewardQrPrintPurgeJob).to have_been_enqueued
       key = batch.print_storage_key
-      expect(RewardQrPrintFile.purge_due!(now: 2.minutes.from_now)).to eq(0)
+      expect(RewardQrPrintFile.purge_due!(now: 1.minute.from_now)).to eq(0)
       expect(storage.objects).to have_key(key)
       expect(RewardQrPrintFile.purge_due!(now: 4.minutes.from_now)).to eq(1)
       expect(storage.objects).to be_empty
@@ -355,14 +415,45 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
       expect(AuditLog.where(action: "reward_qr_batch.file_downloaded", target_id: batch.id.to_s)).to be_empty
     end
 
-    it "403s read-only staff, who can still see the list" do
-      reader = staff_with_roles!("read-only")
-      download(reader)
+    it "403s view-only staff, who can still see the list; read-only staff can't see it at all" do
+      viewer = staff_with_roles!(custom_role!("QR viewer", "current.qr_batches" => "view"))
+      download(viewer)
       expect(response).to have_http_status(:forbidden)
       expect(batch.reload.print_status).to eq("ready")
-      get "/api/v1/admin/reward_qr_batches", headers: as(reader)
+      get "/api/v1/admin/reward_qr_batches", headers: as(viewer)
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["can_manage"]).to be(false)
+
+      get "/api/v1/admin/reward_qr_batches", headers: as(staff_with_roles!("read-only"))
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "doesn't use up the download when the file is missing from the bucket: the batch is marked failed" do
+      storage.objects.delete(batch.print_storage_key)
+      download(marketing)
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body).to include("code" => "reward_qr_file_missing")
+      expect(response.parsed_body["message"]).to include("nothing was downloaded")
+      expect(batch.reload).to have_attributes(print_status: "failed", print_storage_key: nil, print_downloaded_at: nil)
+      expect(storage.presigned_gets).to be_empty
+      expect(AuditLog.where(action: "reward_qr_batch.file_downloaded", target_id: batch.id.to_s)).to be_empty
+    end
+
+    it "answers 200 for a committed download even if the follow-up purge can't be queued" do
+      batch
+      allow(RewardQrPrintPurgeJob).to receive(:set).and_raise(ActiveRecord::ConnectionNotEstablished, "queue down")
+      download(marketing)
+      expect(response).to have_http_status(:ok)
+      expect(batch.reload.print_status).to eq("downloaded")
+    end
+
+    it "deletes a downloaded file at once when the batch is voided" do
+      download(marketing)
+      key = batch.reload.print_storage_key
+      post "/api/v1/admin/reward_qr_batches/#{batch.id}/void", headers: as(marketing)
+      perform_enqueued_jobs(only: RewardQrPrintPurgeJob)
+      expect(storage.objects).not_to have_key(key)
+      expect(batch.reload).to have_attributes(print_status: "downloaded", print_storage_key: nil)
     end
   end
 
@@ -411,6 +502,16 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
                                                                           headers: as(user)
     end
 
+    it "changes nothing (and audits nothing) when no note is sent or the note is the same" do
+      batch, = create_qr_batch!(brand: brand)
+      batch.update!(note: "Harmon warehouse")
+      patch "/api/v1/admin/reward_qr_batches/#{batch.id}", params: { reward_qr_batch: { label: "x" } }.to_json, headers: as(marketing)
+      expect(response).to have_http_status(:ok)
+      patch_note(marketing, batch, " Harmon warehouse ")
+      expect(batch.reload.note).to eq("Harmon warehouse")
+      expect(AuditLog.where(action: "reward_qr_batch.note_updated", target_id: batch.id.to_s)).to be_empty
+    end
+
     it "saves where the batch went (audited), and clears it" do
       batch, = create_qr_batch!(brand: brand)
       patch_note(marketing, batch, "  Harmon warehouse, pallet 3  ")
@@ -452,10 +553,51 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["message"]).to include("two years")
 
+      extend_to(marketing, batch, guam_today - 1)
+      expect(response).to have_http_status(:unprocessable_content)
+      extend_to(staff_with_roles!("read-only"), batch, guam_today + 90)
+      expect(response).to have_http_status(:forbidden)
+
       RewardQrBatchVoider.call(batch: batch, staff_user: marketing)
       extend_to(marketing, batch, guam_today + 90)
       expect(response).to have_http_status(:unprocessable_content)
       expect(AuditLog.where(action: "reward_qr_batch.extended", target_id: batch.id.to_s).count).to eq(1)
+    end
+
+    it "saves the last day the screen offers as the latest (two years after the batch was made, Guam time)" do
+      batch, = create_qr_batch!(brand: brand)
+      get "/api/v1/admin/reward_qr_batches", headers: as(marketing)
+      latest = response.parsed_body["reward_qr_batches"].sole["latest_expires_on"]
+      expect(latest).to eq((batch.created_at + 2.years).in_time_zone("Pacific/Guam").to_date.iso8601)
+
+      extend_to(marketing, batch, Date.iso8601(latest))
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("reward_qr_batch", "expires_on")).to eq(latest)
+      extend_to(marketing, batch, Date.iso8601(latest) + 1)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include(Date.iso8601(latest).strftime("%b %-d, %Y"))
+    end
+
+    it "refuses more time for a batch whose card file failed or was deleted unused (nobody has its cards)" do
+      %w[failed deleted].each do |status|
+        batch, = create_qr_batch!(brand: brand)
+        batch.update_columns(print_status: status)
+        extend_to(marketing, batch, Time.current.in_time_zone("Pacific/Guam").to_date + 90)
+        expect(response).to have_http_status(:unprocessable_content), status
+        expect(response.parsed_body["message"]).to include("Nobody has this batch's cards")
+      end
+    end
+
+    it "keeps a claimed card claimed after more time: another member still gets 409" do
+      batch, tokens = create_qr_batch!(brand: brand)
+      RewardQrClaim.call(account: create_active_member!(demo_phone(1)), raw_code: tokens[0])
+      extend_to(marketing, batch, Time.current.in_time_zone("Pacific/Guam").to_date + 120)
+      expect(response).to have_http_status(:ok)
+
+      other = create_active_member!(demo_phone(2))
+      post "/api/v1/rewards/claims", params: { code: tokens[0] }.to_json,
+                                     headers: bearer(member_access_token(other)).merge("Content-Type" => "application/json")
+      expect(response).to have_http_status(:conflict)
     end
   end
 

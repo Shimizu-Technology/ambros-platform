@@ -173,7 +173,7 @@ RSpec.describe AuditLogPresenter do
       "reward_qr_batch.voided" => [ "RewardQrBatch", 999_014, { public_reference: "QB-1234", brand_id: lager.id }, :staff,
                                     "Sam Example cancelled the unclaimed cards in batch QB-1234" ],
       "reward_qr_batch.file_downloaded" => [ "RewardQrBatch", 999_014, { public_reference: "QB-1234", print_format: "csv", codes_count: 50 }, :staff,
-                                             "Sam Example downloaded the card file (print company CSV) for batch QB-1234" ],
+                                             "Sam Example downloaded the card file (print shop CSV) for batch QB-1234" ],
       "reward_qr_batch.note_updated" => [ "RewardQrBatch", 999_014, { public_reference: "QB-1234", cleared: false }, :staff,
                                           "Sam Example edited the note on batch QB-1234" ],
       "reward_qr_batch.extended" => [ "RewardQrBatch", 999_014,

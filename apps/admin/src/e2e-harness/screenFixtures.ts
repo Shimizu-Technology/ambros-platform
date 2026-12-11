@@ -565,7 +565,7 @@ export function screenReaders(): Partial<AdminApiClient> {
     {
       id: 2,
       public_reference: "QRB-20261208-SYNTH2",
-      label: "Synthetic print company run",
+      label: "Synthetic print shop run",
       note: null,
       brand: { id: 1, name: BRAND.name, slug: BRAND.slug },
       points_value: 10,
@@ -744,6 +744,7 @@ export function screenReaders(): Partial<AdminApiClient> {
       can_manage: true,
       limits: {
         codes_count: { min: 1, max: 5000 },
+        pdf_codes_count: { max: 1000 },
         points_value: { min: 1, max: 1000 },
         note: { max: 500 },
         file_hours: 24,

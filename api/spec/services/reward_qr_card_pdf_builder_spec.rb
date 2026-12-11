@@ -117,4 +117,14 @@ RSpec.describe RewardQrCardPdfBuilder do
     expect(runs.last).to start_with("SAMPLE CARD")
     expect(runs.join).not_to include("QRB-SPEC0001")
   end
+
+  it "writes the same PDF page by page to a file as it builds in memory" do
+    deck = cards(7)
+    file = Tempfile.new([ "spec-qr", ".pdf" ], binmode: true)
+    described_class.write(file, batch: batch, brand_name: "Spec Lager", cards: deck)
+    file.rewind
+    expect(file.read).to eq(described_class.build(batch: batch, brand_name: "Spec Lager", cards: deck))
+  ensure
+    file&.close!
+  end
 end

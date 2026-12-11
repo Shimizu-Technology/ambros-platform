@@ -47,8 +47,10 @@ class PrivateDocumentStorage
       raise StorageUnavailableError, "Private document storage error: #{e.class}"
     end
 
-    # Server-side encrypted, like every presigned upload into this bucket.
+    # Server-side encrypted, like every presigned upload into this bucket. `body` may be a String or
+    # an IO (RewardQrPrintJob passes its Tempfile, rewound).
     def put_object(key:, body:, content_type: "application/octet-stream")
+      body.rewind if body.respond_to?(:rewind)
       client.put_object(bucket: resolve_bucket!, key: key, body: body, content_type: content_type,
                         server_side_encryption: "AES256")
       true
@@ -206,7 +208,7 @@ class PrivateDocumentStorage
     end
 
     def put_object(key:, body:, content_type: "application/octet-stream")
-      binary = body.to_s.b
+      binary = (body.respond_to?(:read) ? body.tap { |io| io.rewind if io.respond_to?(:rewind) }.read : body).to_s.b
       @objects[key] = {
         body: binary,
         content_length: binary.bytesize,

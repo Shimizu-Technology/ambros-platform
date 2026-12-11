@@ -150,7 +150,7 @@ class AuditLogPresenter
     },
     "reward_qr_batch.voided" => ->(e) { "cancelled the unclaimed cards in #{e.batch_reference || "a Rewards card batch"}" },
     "reward_qr_batch.file_downloaded" => lambda { |e|
-      "downloaded the card file (#{e.meta["print_format"].to_s == "csv" ? "print company CSV" : "PDF"}) " \
+      "downloaded the card file (#{e.meta["print_format"].to_s == "csv" ? "print shop CSV" : "PDF"}) " \
         "for #{e.batch_reference || "a Rewards card batch"}"
     },
     "reward_qr_batch.note_updated" => lambda { |e|

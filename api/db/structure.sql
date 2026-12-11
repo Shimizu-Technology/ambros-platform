@@ -2304,7 +2304,7 @@ CREATE TABLE public.reward_qr_batches (
     updated_at timestamp(6) without time zone NOT NULL,
     note text,
     print_format character varying DEFAULT 'pdf'::character varying NOT NULL,
-    print_status character varying DEFAULT 'queued'::character varying NOT NULL,
+    print_status character varying DEFAULT 'downloaded'::character varying NOT NULL,
     print_storage_key character varying,
     print_file_expires_at timestamp(6) without time zone,
     print_downloaded_at timestamp(6) without time zone,
@@ -2314,6 +2314,7 @@ CREATE TABLE public.reward_qr_batches (
     CONSTRAINT reward_qr_batches_expires_after_creation CHECK ((expires_at > created_at)),
     CONSTRAINT reward_qr_batches_label_length CHECK (((char_length((label)::text) >= 1) AND (char_length((label)::text) <= 120))),
     CONSTRAINT reward_qr_batches_note_length CHECK ((char_length(note) <= 500)),
+    CONSTRAINT reward_qr_batches_pdf_codes_count CHECK ((((print_format)::text <> 'pdf'::text) OR (codes_count <= 1000))),
     CONSTRAINT reward_qr_batches_points_value_range CHECK (((points_value >= 1) AND (points_value <= 1000))),
     CONSTRAINT reward_qr_batches_print_format CHECK (((print_format)::text = ANY ((ARRAY['pdf'::character varying, 'csv'::character varying])::text[]))),
     CONSTRAINT reward_qr_batches_print_status CHECK (((print_status)::text = ANY ((ARRAY['queued'::character varying, 'ready'::character varying, 'downloaded'::character varying, 'deleted'::character varying, 'failed'::character varying])::text[]))),
@@ -5144,6 +5145,13 @@ CREATE INDEX index_reward_qr_batches_with_print_file ON public.reward_qr_batches
 
 
 --
+-- Name: index_reward_qr_codes_claimed_by_batch; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_codes_claimed_by_batch ON public.reward_qr_codes USING btree (reward_qr_batch_id, claimed_at) WHERE (claimed_at IS NOT NULL);
+
+
+--
 -- Name: index_reward_qr_codes_on_claimed_by_consumer_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6616,6 +6624,8 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211250200'),
+('20261211250100'),
 ('20261211250000'),
 ('20261211210100'),
 ('20261211210000'),

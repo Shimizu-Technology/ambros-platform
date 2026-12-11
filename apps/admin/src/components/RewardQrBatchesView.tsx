@@ -97,12 +97,12 @@ const STATUS_BADGE: Record<
 
 const FORMAT_WORDS: Record<AdminRewardQrPrintFormat, string> = {
   pdf: "PDF",
-  csv: "print company CSV",
+  csv: "print shop CSV",
 };
 
 const FORMAT_OPTIONS = [
   { value: "pdf" as const, label: "PDF" },
-  { value: "csv" as const, label: "CSV for printer" },
+  { value: "csv" as const, label: "Print shop CSV" },
 ];
 
 /** What happened to the batch's one-time card file, in plain words. */
@@ -199,22 +199,24 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
     );
   }, []);
 
-  const canManage = data?.can_manage !== false;
+  // Nothing to change until the list says this person may: view-only staff never see the form flash.
+  const canManage = data ? data.can_manage !== false : false;
   const limits = data?.limits ?? {
     codes_count: { min: 1, max: 5000 },
     points_value: { min: 1, max: 1000 },
   };
+  const pdfMax = limits.pdf_codes_count?.max ?? 1000;
+  // A printable PDF stops at pdfMax cards; a file for a print shop goes to the full limit.
+  const cardsMax =
+    form.format === "pdf" ? Math.min(pdfMax, limits.codes_count.max) : limits.codes_count.max;
+  const cardsHelp = `Up to ${count(pdfMax)} cards as a printable PDF, or up to ${count(limits.codes_count.max)} as a file for a print shop.`;
   const noteMax = limits.note?.max ?? 500;
 
   function checkForm(): string | null {
     if (!form.brandId) return "Choose a brand.";
     const cards = Number(form.count);
-    if (
-      !Number.isInteger(cards) ||
-      cards < limits.codes_count.min ||
-      cards > limits.codes_count.max
-    ) {
-      return `Number of cards must be ${count(limits.codes_count.min)} to ${count(limits.codes_count.max)}.`;
+    if (!Number.isInteger(cards) || cards < limits.codes_count.min || cards > cardsMax) {
+      return cardsHelp;
     }
     return null;
   }
@@ -329,16 +331,13 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
                 className="tabular-nums"
               />
             </Field>
-            <Field
-              label="Number of cards"
-              help={`${count(limits.codes_count.min)} to ${count(limits.codes_count.max)} cards.`}
-            >
+            <Field label="Number of cards" help={cardsHelp}>
               <TextInput
                 required
                 type="number"
                 inputMode="numeric"
                 min={limits.codes_count.min}
-                max={limits.codes_count.max}
+                max={cardsMax}
                 value={form.count}
                 onChange={(e) => setForm((p) => ({ ...p, count: e.target.value }))}
                 className="tabular-nums"
@@ -378,7 +377,7 @@ export function RewardQrBatchesView({ api }: RewardQrBatchesViewProps) {
             <p className="text-sm text-neutral-600">
               {form.format === "pdf"
                 ? "A PDF to print here, with 5 cut-out cards on each page."
-                : "One row per card with its QR link and typed code, for a print company to print from."}
+                : "One row per card with its QR link and typed code, for a print shop to print from."}
             </p>
           </div>
 

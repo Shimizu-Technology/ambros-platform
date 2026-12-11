@@ -81,14 +81,18 @@ for (const width of [390, 1280]) {
       await expect(first).toContainText("last day Jun 1, 2027");
     });
 
-    test("the make-a-batch form offers PDF or print-company CSV and up to 5,000 cards", async ({
+    test("the make-a-batch form offers a PDF up to 1,000 cards or a print shop CSV up to 5,000", async ({
       page,
     }) => {
       await page.goto(HARNESS);
       const form = page.getByRole("form", { name: "Make a batch of QR cards" });
+      await expect(form).toContainText(
+        "Up to 1,000 cards as a printable PDF, or up to 5,000 as a file for a print shop.",
+      );
+      await expect(form.getByLabel("Number of cards")).toHaveAttribute("max", "1000");
+      await form.getByRole("radio", { name: "Print shop CSV" }).click();
       await expect(form.getByLabel("Number of cards")).toHaveAttribute("max", "5000");
-      await form.getByRole("radio", { name: "CSV for printer" }).click();
-      await expect(form).toContainText("for a print company to print from");
+      await expect(form).toContainText("for a print shop to print from");
       await expect(form.getByRole("button", { name: "Print a sample card" })).toBeVisible();
       expect(await undersized(page, '[data-testid="reward-qr-batches-view"] form')).toEqual([]);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
