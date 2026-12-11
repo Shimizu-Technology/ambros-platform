@@ -115,6 +115,31 @@ describe("Overview: Needs you now (slice O1)", () => {
     expect(onNavigate).toHaveBeenLastCalledWith("staff");
   });
 
+  // Slice M-Rights: the approval queue, for the people who can approve (media.rights, manage).
+  it("lists photos waiting for approval for rights holders only, opening the approval queue", async () => {
+    const rights = ownerMe({
+      is_owner: false,
+      permissions: permissionMap({ "media.rights": EVERYWHERE, "media.assets": EVERYWHERE }),
+      permitted_sections: ["dashboard", "media"],
+    });
+    const onNavigate = renderOverview(rights, overviewApi({ photos_to_clear: 3 }));
+    const row = within(await screen.findByTestId("needs-you-now"));
+    fireEvent.click(row.getByRole("button", { name: "3 photos waiting for your approval" }));
+    expect(onNavigate).toHaveBeenLastCalledWith("media");
+    expect(new URLSearchParams(window.location.search).get("status")).toBe("not_cleared");
+    cleanup();
+
+    // Library staff without media.rights never get the line, even if a number came back.
+    const library = ownerMe({
+      is_owner: false,
+      permissions: permissionMap({ "media.assets": EVERYWHERE }),
+      permitted_sections: ["dashboard", "media"],
+    });
+    renderOverview(library, overviewApi({ photos_to_clear: 3, new_inquiries: 1 }));
+    await screen.findByRole("heading", { level: 2, name: "What do you want to do?" });
+    expect(screen.queryByText(/waiting for your approval/)).toBeNull();
+  });
+
   it("splits sold out from running low on the Rewards shop tile", async () => {
     renderOverview(ownerMe(), overviewApi({ sold_out_items: 2, low_stock_items: 1 }));
     expect((await screen.findByTestId("rewards_shop-count")).textContent).toBe("2 sold out");

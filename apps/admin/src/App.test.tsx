@@ -2632,7 +2632,7 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     },
   );
 
-  it("gives the people who clear photos a 'Clear photos' tile that opens Photos on Not cleared", async () => {
+  it("gives the people who approve photos an 'Approve photos' tile that opens Photos on Waiting for approval", async () => {
     window.history.replaceState(null, "", "/");
     const access = {
       view_library: true,
@@ -2664,7 +2664,7 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     // The plain Photos tile is still there too.
     expect(document.querySelector('[data-task="media"]')).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Clear photos for the live site/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Approve photos for the live site/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "Photos" })).toBeTruthy();
     await waitFor(() =>
       expect(api.listLibraryPhotos).toHaveBeenCalledWith(
@@ -2677,7 +2677,7 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     expect(window.location.search).not.toContain("status=");
   });
 
-  it("keeps the 'Clear photos' tile from people who can't clear photos", async () => {
+  it("keeps the 'Approve photos' tile from people who can't approve photos", async () => {
     const api = createMockApi({
       getMe: vi.fn().mockResolvedValue(
         ownerMe({

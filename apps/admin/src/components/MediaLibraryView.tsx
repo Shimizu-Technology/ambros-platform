@@ -79,7 +79,7 @@ function FilterSwitch({
   );
 }
 
-/** A starting status filter from the address (the Overview's "Clear photos" tile). */
+/** A starting status filter from the address (the Overview's "Approve photos" tile). */
 function statusFromUrl(): StatusFilter {
   if (typeof window === "undefined") return "current";
   const raw = new URLSearchParams(window.location.search).get("status");
