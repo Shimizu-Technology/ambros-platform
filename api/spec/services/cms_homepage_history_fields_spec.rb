@@ -20,7 +20,7 @@ RSpec.describe "Seed bundle: homepage and History fields (W2/W3)" do
     cards = SiteSetting::DEFAULT_ATTRIBUTES[:company_cards].map { |c| c.merge("label" => "#{c['label']} (synthetic)") }
     SiteSetting.ensure_defaults!.update!(then_now_heading: "Synthetic heading", now_caption_text: "Synthetic caption",
                                          company_cards: cards, founder_media: portrait, founder_family_media: family)
-    HistoryMilestone.create!(era_slug: "2027-synthetic", year_label: "2027", stop_location: "Dededo", title: "Synthetic",
+    stop = HistoryMilestone.create!(era_slug: "2027-synthetic", year_label: "2027", stop_location: "Dededo", title: "Synthetic",
                              body: "Synthetic.", sort_order: 1, map_stop: "palau", big_number: "2027", big_number_caption: "Synthetic")
 
     bundle = CmsContentPromoter.export(s3_key: "promotions/w2w3.json", storage_adapter: memory_storage)
@@ -28,7 +28,7 @@ RSpec.describe "Seed bundle: homepage and History fields (W2/W3)" do
     expect(settings).to include("then_now_heading" => "Synthetic heading", "company_cards" => cards,
                                 "founder_media_object_key" => portrait.object_key,
                                 "founder_family_media_object_key" => family.object_key)
-    expect(bundle["data"]["history_milestones"].first).to include("map_stop" => "palau", "big_number" => "2027")
+    expect(bundle["data"]["history_milestones"].find { |m| m["era_slug"] == "2027-synthetic" }).to include("map_stop" => "palau", "big_number" => "2027")
 
     SiteSetting.current.update_columns(then_now_heading: "Changed", founder_media_id: nil, founder_family_media_id: nil,
                                        company_cards: SiteSetting::DEFAULT_ATTRIBUTES[:company_cards])
@@ -41,7 +41,7 @@ RSpec.describe "Seed bundle: homepage and History fields (W2/W3)" do
     expect(setting).to have_attributes(then_now_heading: "Synthetic heading", now_caption_text: "Synthetic caption",
                                        founder_media_id: portrait.id, founder_family_media_id: family.id)
     expect(setting.ordered_company_cards).to eq(cards)
-    expect(HistoryMilestone.first).to have_attributes(map_stop: "palau", big_number: "2027", big_number_caption: "Synthetic")
+    expect(stop.reload).to have_attributes(map_stop: "palau", big_number: "2027", big_number_caption: "Synthetic")
   end
 
   it "does not export a founder photo that no longer passes the open-corporate rule" do
@@ -69,10 +69,16 @@ RSpec.describe "Seed bundle: homepage and History fields (W2/W3)" do
   end
 
   describe "older bundles" do
+    # A seeded database (CI's db:prepare) already has the Guam island and synthetic stops; the
+    # transaction rolls these changes back.
     let!(:guam) do
-      Branch.create!(slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU", timezone: "Pacific/Guam",
-                     address: "Sample address\nTamuning, Guam", phone: "(671) 000-0100")
+      Branch.find_or_initialize_by(slug: "guam-hq").tap do |branch|
+        branch.update!(name: "Synthetic Guam", territory_code: "GU", timezone: "Pacific/Guam",
+                       address: "Sample address\nTamuning, Guam", phone: "(671) 000-0100")
+      end
     end
+
+    before { HistoryMilestone.delete_all }
 
     it "never blanks the HQ address or phone staff filled in, but takes a new one" do
       CmsSeedBundleLoader.load!(bundle_data: { "branches" => [

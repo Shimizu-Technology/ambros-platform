@@ -124,10 +124,26 @@ RSpec.describe AddHomepageWordsAndFounderPhotosToSiteSettings do
                              body: "Synthetic.", sort_order: index * 10, media: media)
   end
 
+  # A seeded database (CI's db:prepare) already has the Guam island, synthetic stops and the
+  # settings row: this example puts them back as they were and removes only what it made.
+  before do
+    @guam_before = Branch.find_by(slug: "guam-hq")&.attributes
+    @setting_before = SiteSetting.first&.attributes
+    @milestone_ids_before = HistoryMilestone.ids
+  end
+
   after do
-    SiteSetting.delete_all
-    HistoryMilestone.delete_all
-    Branch.where(slug: "guam-hq").delete_all
+    HistoryMilestone.where.not(id: @milestone_ids_before).delete_all
+    if @guam_before
+      Branch.where(id: @guam_before["id"]).update_all(@guam_before.except("id"))
+    else
+      Branch.where(slug: "guam-hq").delete_all
+    end
+    if @setting_before
+      SiteSetting.where(id: @setting_before["id"]).update_all(@setting_before.except("id"))
+    else
+      SiteSetting.delete_all
+    end
     MediaAsset.where("object_key LIKE 'media/2026/spec-w3-%'").delete_all
   end
 
@@ -140,9 +156,12 @@ RSpec.describe AddHomepageWordsAndFounderPhotosToSiteSettings do
     road_stop!("1986-busch-shimizu", "1986", "Anigua", 2, media: family)
     SiteSetting.ensure_defaults!.update_columns(then_now_heading: nil, then_now_lede: nil, then_caption_title: nil,
                                                 then_caption_text: "Kept caption", now_caption_title: nil,
-                                                now_caption_text: nil, company_cards: nil)
-    guam = Branch.create!(slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU", timezone: "Pacific/Guam",
-                          phone: "(671) 000-0199")
+                                                now_caption_text: nil, company_cards: nil,
+                                                founder_media_id: nil, founder_family_media_id: nil)
+    guam = Branch.find_or_initialize_by(slug: "guam-hq")
+    guam.assign_attributes(name: "Synthetic Guam", territory_code: "GU", timezone: "Pacific/Guam", phone: "(671) 000-0199")
+    guam.save!
+    guam.update_columns(address: nil)
 
     migrate(:up)
     migrate(:up) # a retried deploy changes nothing

@@ -7,8 +7,11 @@ RSpec.describe "Homepage and History from data (W2/W3)", type: :request do
   before { configure_test_clerk_jwks! }
 
   let!(:guam) do
-    Branch.create!(slug: "guam-hq", name: "Synthetic Guam HQ", territory_code: "GU", timezone: "Pacific/Guam",
-                   address: "Sample address, Harmon\nTamuning, Guam", phone: "(671) 000-0100")
+    # A seeded database (CI's db:prepare) already has the Guam island; the transaction rolls this back.
+    Branch.find_or_initialize_by(slug: "guam-hq").tap do |branch|
+      branch.update!(name: "Synthetic Guam HQ", territory_code: "GU", timezone: "Pacific/Guam",
+                     address: "Sample address, Harmon\nTamuning, Guam", phone: "(671) 000-0100")
+    end
   end
 
   let(:homepage_editor) { staff_with_roles!(custom_role!("Homepage editor", { "ambros.homepage" => "manage" })) }
