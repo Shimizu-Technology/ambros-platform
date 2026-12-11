@@ -9,7 +9,8 @@ RSpec.describe PlatformMode do
         "ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY" => "spec-primary-key-32-chars-minimum",
         "ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY" => "spec-deterministic-key-32-chars!!",
         "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT" => "spec-derivation-salt-32-chars-ok!",
-        "REWARD_QR_HMAC_KEY" => "spec-reward-qr-hmac-key-32-chars-minimum"
+        "REWARD_QR_HMAC_KEY" => "spec-reward-qr-hmac-key-32-chars-minimum",
+        "MARKETING_CONSENT_KEY" => "spec-marketing-consent-key-32-chars-min"
       }
     end
 
@@ -52,6 +53,21 @@ RSpec.describe PlatformMode do
         expect {
           described_class.verify!(env: valid_preview_env.except("REWARD_QR_HMAC_KEY"), db_environment: "preview")
         }.to raise_error(PlatformMode::ConfigurationError, /Missing required REWARD_QR_HMAC_KEY/)
+      end
+    end
+
+    context "when the marketing consent key is missing or weak" do
+      it "refuses a blank, short, or development-fallback MARKETING_CONSENT_KEY in preview and production" do
+        [ "", "   ", "too-short-key", MarketingConsentKey::DEV_TEST_KEY ].each do |value|
+          [ [ valid_preview_env, "preview" ], [ valid_production_env, "production" ] ].each do |env, marker|
+            expect {
+              described_class.verify!(env: env.merge("MARKETING_CONSENT_KEY" => value), db_environment: marker)
+            }.to raise_error(PlatformMode::ConfigurationError, /MARKETING_CONSENT_KEY/)
+          end
+        end
+        expect {
+          described_class.verify!(env: valid_preview_env.except("MARKETING_CONSENT_KEY"), db_environment: "preview")
+        }.to raise_error(PlatformMode::ConfigurationError, /Missing required MARKETING_CONSENT_KEY/)
       end
     end
 
@@ -286,7 +302,8 @@ RSpec.describe PlatformMode do
         "ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY" => "spec-primary-key-32-chars-minimum",
         "ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY" => "spec-deterministic-key-32-chars!!",
         "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT" => "spec-derivation-salt-32-chars-ok!",
-        "REWARD_QR_HMAC_KEY" => nil
+        "REWARD_QR_HMAC_KEY" => nil,
+        "MARKETING_CONSENT_KEY" => "spec-marketing-consent-key-32-chars-min"
       )
       combined = "#{stdout}\n#{stderr}"
 

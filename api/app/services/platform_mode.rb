@@ -69,6 +69,7 @@ module PlatformMode
 
     verify_encryption_keys!(env: env)
     verify_reward_qr_hmac_key!(env: env)
+    verify_marketing_consent_key!(env: env)
 
     unless skip_db_check
       verify_database_marker!(expected_mode: mode, db_environment: db_environment)
@@ -96,6 +97,17 @@ module PlatformMode
       raise ConfigurationError,
             "#{RewardQrToken::KEY_ENV} must be a random secret of at least #{RewardQrToken::MIN_KEY_LENGTH} characters."
     end
+  end
+
+  # The marketing consent record and unsubscribe links hang off this key (MarketingConsentKey), so a
+  # preview or production boot without a real one is refused, like the QR key.
+  def verify_marketing_consent_key!(env:)
+    value = env[MarketingConsentKey::KEY_ENV].to_s.strip
+    raise ConfigurationError, "Missing required #{MarketingConsentKey::KEY_ENV}." if value.empty?
+    return unless value.length < MarketingConsentKey::MIN_KEY_LENGTH || value == MarketingConsentKey::DEV_TEST_KEY
+
+    raise ConfigurationError,
+          "#{MarketingConsentKey::KEY_ENV} must be a random secret of at least #{MarketingConsentKey::MIN_KEY_LENGTH} characters."
   end
 
   def verify_preview_delivery!(otp_mode:, email_mode:, env:)

@@ -441,7 +441,7 @@ function ContactPanel({ consent }: { consent: AdminMember["consent"] }) {
                 {[
                   guamTime(event.occurred_at),
                   event.consent_text_version ? `Wording ${event.consent_text_version}` : null,
-                  event.other_account ? "Earlier closed account, same contact" : null,
+                  event.other_account ? "Another account, same contact" : null,
                 ]
                   .filter(Boolean)
                   .join(" · ")}

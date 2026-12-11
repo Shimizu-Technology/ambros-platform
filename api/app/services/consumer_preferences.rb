@@ -6,9 +6,9 @@
 #   email_marketing_opt_in    true needs email_consent_text_version and an address on file.
 #   sms_marketing_opt_in      true needs sms_consent_text_version: the app showed the full §6.4 words
 #                             with the masked number and the member tapped "Yes, text me".
-# Turning either off needs nothing and takes effect at once. Moving to a new address while emails
-# are on opts the old address out and the new one in (so the request needs the email words too);
-# removing the address turns emails off.
+# Turning either off needs nothing and takes effect at once, and is applied before anything else in
+# the request. Moving to a new address while emails stay on opts the old address out and the new
+# one in (so the request needs the email words too); removing the address turns emails off.
 #
 # Each change goes through ConsentRecorder, so a double submit writes one event.
 module ConsumerPreferences
@@ -20,8 +20,11 @@ module ConsumerPreferences
     ConsumerAuthLock.for_account(account, now: now) do |locked, at|
       raise ConsumerAuthError.new(:invalid_consumer_token) unless locked&.active?
 
+      # An explicit "emails off" goes first, so a new address in the same request is never opted in.
+      email_off = params.key?(:email_marketing_opt_in) && BOOLEAN.cast(params[:email_marketing_opt_in]) != true
+      apply_channel!(locked, "email", params, at) if email_off
       apply_email!(locked, params, at)
-      apply_channel!(locked, "email", params, at)
+      apply_channel!(locked, "email", params, at) unless email_off
       apply_channel!(locked, "sms", params, at)
       locked
     end

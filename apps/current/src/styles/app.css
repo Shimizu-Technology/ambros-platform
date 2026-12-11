@@ -2961,3 +2961,8 @@ body[data-view="drop"] .mnotice {
 .nowrap {
   white-space: nowrap;
 }
+.prefs-to {
+  display: block;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}

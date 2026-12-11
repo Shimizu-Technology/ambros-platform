@@ -500,8 +500,9 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
         <button type="submit" className="btn btn-primary btn-block" disabled={!formReady || busy}>
           {busy ? "Sending…" : "Text me a code"}
         </button>
-        <p className="hint">
-          By joining you agree to the{" "}
+        {/* legal-compliance §6.4, the join agreement line. */}
+        <p className="hint" data-testid="join-agreement">
+          By tapping “Text me a code,” you confirm you’re 21 or older and live in Guam, agree to the{" "}
           <Link className="linkbtn" to="/terms" onClick={sheet.close}>
             Terms
           </Link>{" "}
@@ -509,7 +510,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
           <Link className="linkbtn" to="/privacy" onClick={sheet.close}>
             Privacy Policy
           </Link>
-          .
+          , and ask us to text a one-time sign-in code to this number.
         </p>
       </div>
     </form>

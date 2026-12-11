@@ -39,13 +39,19 @@ RSpec.describe "Rewards contact preferences and consent", type: :request do
       # Nothing is proof until the number is the member's.
       expect(ConsentEvent.count).to eq(0)
 
-      post_json "/api/v1/rewards/otp/verify", { phone: phone, code: response.parsed_body["sandbox_otp"] }
+      verified_at = 2.minutes.from_now.change(usec: 0)
+      travel_to(verified_at) do
+        post_json "/api/v1/rewards/otp/verify", { phone: phone, code: response.parsed_body["sandbox_otp"] }
+      end
       expect(response).to have_http_status(:ok)
       account = ConsumerAccount.sole
+      # The time on record is the verification, not the earlier form submit.
+      expect(ConsentEvent.pluck(:occurred_at)).to all(eq(verified_at))
+      expect(account).to have_attributes(sms_consent_at: verified_at, email_consent_at: verified_at)
 
       sms = events("sms").sole
       expect(sms).to have_attributes(action: "opt_in", source: "signup", consent_text_version: sms_version,
-                                     consumer_account_id: account.id, contact_hmac: ConsumerPhone.digest(phone))
+                                     consumer_account_id: account.id, contact_hmac: ConsentEvent.contact_hmac("sms", phone))
       expect(sms.consent_text).to include("recurring automated marketing text messages from Current Guam (Ambros Inc.)",
                                           "Consent isn’t required", "Msg & data rates may apply",
                                           "Reply STOP to cancel, HELP for help")
@@ -58,6 +64,9 @@ RSpec.describe "Rewards contact preferences and consent", type: :request do
                                          email_marketing_opt_in: true, sms_marketing_opt_in: true,
                                          sms_consent_version: sms_version, email_consent_version: email_version)
       expect(MarketingEligibility.allowed?(account, "sms")).to be(true)
+      # Emails wait for the address to be confirmed (verification ships with N3).
+      expect(MarketingEligibility.check(account, "email").reason).to eq(:email_unverified)
+      account.update!(email_verified_at: Time.current)
       expect(MarketingEligibility.allowed?(account, "email")).to be(true)
       expect(response.parsed_body["consumer"]).to include("email_marketing_opt_in" => true, "email_verified" => false)
     end
@@ -152,11 +161,23 @@ RSpec.describe "Rewards contact preferences and consent", type: :request do
       expect(response).to have_http_status(:ok)
       expect(events("email").pluck(:action, :contact_hmac)).to eq([ [ "opt_in", old_hmac ], [ "opt_out", old_hmac ],
                                                                    [ "opt_in", new_hmac ] ])
-      expect(MarketingEligibility.allowed?(ConsumerAccount.sole, "email")).to be(true)
+      expect(MarketingEligibility.check(ConsumerAccount.sole, "email").reason).to eq(:email_unverified)
 
       patch_me(token, email: "")
       expect(response.parsed_body["consumer"]).to include("email" => nil, "email_marketing_opt_in" => false)
       expect(events("email").last).to have_attributes(action: "opt_out", contact_hmac: new_hmac)
+    end
+
+    it "never opts a new address in when the same request turns emails off" do
+      token = sign_up!(email: "old@example.test", email_marketing_opt_in: true)
+      old_hmac = ConsentEvent.contact_hmac("email", "old@example.test")
+      new_hmac = ConsentEvent.contact_hmac("email", "new@example.test")
+
+      patch_me(token, email: "new@example.test", email_marketing_opt_in: false)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["consumer"]).to include("email" => "new@example.test", "email_marketing_opt_in" => false)
+      expect(events("email").pluck(:action, :contact_hmac)).to eq([ [ "opt_in", old_hmac ], [ "opt_out", old_hmac ] ])
+      expect(ConsentEvent.where(contact_hmac: new_hmac)).to be_empty
     end
 
     it "writes one event for a double submit" do
@@ -181,7 +202,7 @@ RSpec.describe "Rewards contact preferences and consent", type: :request do
     it "keeps the phone and email suppressed after the account forgets them" do
       token = sign_up!(email: "member@example.test", sms_marketing_opt_in: true, email_marketing_opt_in: true)
       account = ConsumerAccount.sole
-      phone_hmac = ConsumerPhone.digest(phone)
+      phone_hmac = ConsentEvent.contact_hmac("sms", phone)
       email_hmac = ConsentEvent.contact_hmac("email", "member@example.test")
 
       delete "/api/v1/rewards/me", headers: bearer(token)
@@ -252,7 +273,7 @@ RSpec.describe "Rewards contact preferences and consent", type: :request do
     it "excludes a number whose newest event, on any account, is an opt-out" do
       member = opted_in_member(45)
       ConsentEvent.create!(channel: "sms", action: "opt_out", source: "keyword", inbound_keyword: "STOP",
-                           contact_hmac: ConsumerPhone.digest(member.phone_e164), occurred_at: 1.minute.from_now)
+                           contact_hmac: ConsentEvent.contact_hmac("sms", member.phone_e164), occurred_at: 1.minute.from_now)
       expect(described_class.check(member, "sms").reason).to eq(:suppressed)
     end
 

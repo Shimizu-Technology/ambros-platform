@@ -18,21 +18,27 @@ module Api
         before_action :security_headers
 
         def show
-          account, channel = MarketingUnsubscribe.resolve(params[:token])
-          return render_page(:not_found, "This link doesn’t work", "Use the unsubscribe link from your most recent email, or turn emails off in Current Guam Rewards.") if account.nil?
+          target = MarketingUnsubscribe.resolve(params[:token])
+          return render_invalid if target.nil?
 
-          render_page(:ok, "Unsubscribe?", "Stop #{CHANNEL_WORDS.fetch(channel)}? Sign-in codes and pickup receipts still come.", form: true)
+          render_page(:ok, "Unsubscribe?", "Stop #{CHANNEL_WORDS.fetch(target.channel)}? Sign-in codes and pickup receipts still come.", form: true)
         end
 
         def create
-          account, channel = MarketingUnsubscribe.resolve(params[:token])
-          return render_page(:not_found, "This link doesn’t work", "Use the unsubscribe link from your most recent email, or turn emails off in Current Guam Rewards.") if account.nil?
+          target = MarketingUnsubscribe.resolve(params[:token])
+          return render_invalid if target.nil?
 
-          MarketingUnsubscribe.unsubscribe!(account, channel)
-          render_page(:ok, "You’re unsubscribed", "You won’t get #{CHANNEL_WORDS.fetch(channel)} any more. You can turn them back on in Current Guam Rewards.")
+          MarketingUnsubscribe.unsubscribe!(target)
+          render_page(:ok, "You’re unsubscribed", "You won’t get #{CHANNEL_WORDS.fetch(target.channel)} any more. You can turn them back on in Current Guam Rewards.")
         end
 
         private
+
+        # Rack::Attack counts bad tokens per connection ("public_unsubscribe/invalid/ip").
+        def render_invalid
+          render_page(:not_found, "This link doesn’t work",
+                      "Use the unsubscribe link from your most recent email, or turn emails off in Current Guam Rewards.")
+        end
 
         def security_headers
           response.headers["Cache-Control"] = "no-store"

@@ -2219,7 +2219,7 @@ export interface AdminMemberConsentEvent {
   source_label: string;
   /** Names the exact words they agreed to; null for an opt-out. */
   consent_text_version: string | null;
-  /** True for a row from an earlier, closed account with the same phone or email. */
+  /** True for a row from another account (open or closed) with the same phone or email. */
   other_account: boolean;
   occurred_at: string;
 }

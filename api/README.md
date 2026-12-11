@@ -43,6 +43,7 @@ In production/preview (`RAILS_ENV=production` or `PLATFORM_MODE_ENFORCE=true`), 
 - `OTP_DELIVERY_MODE` and `EMAIL_DELIVERY_MODE` match the active mode (`sandbox`/`sandbox` with a work-domain `EMAIL_SANDBOX_TO` in preview; `sms`/`live` in production).
 - The singleton PostgreSQL row in `platform_runtime_markers` matches `PLATFORM_MODE`.
 - `REWARD_QR_HMAC_KEY` is set to a random secret of at least 32 characters (Rewards QR codes are stored only as HMACs under it; changing it invalidates every printed card).
+- `MARKETING_CONSENT_KEY` is set to a random secret of at least 32 characters, separate from `SECRET_KEY_BASE`. The marketing consent record (`consent_events`, keyed by HMACs of phones and emails) and every unsubscribe link sent are keyed by it; changing it would un-suppress every opted-out contact and break those links, so never rotate it. Development and test fall back to a fixed key.
 
 Render runs `bundle exec rails db:migrate platform:init_marker` as `preDeployCommand` (see `../render.yaml`) so the database marker is initialized idempotently before Puma boots. `PlatformRuntimeMarker.ensure!` refuses to overwrite an existing different environment marker.
 

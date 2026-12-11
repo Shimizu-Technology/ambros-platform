@@ -22,6 +22,7 @@ class PreviewPiiPurgeJob < ApplicationJob
     purged_consumer_accounts_count = 0
     purged_consumer_otp_challenges_count = 0
     purged_reward_ledger_entries_count = 0
+    purged_consent_events_count = 0
     reset_reward_qr_codes_count = 0
     storage_keys_to_delete = []
 
@@ -119,6 +120,12 @@ class PreviewPiiPurgeJob < ApplicationJob
                     .update_all(claimed_by_consumer_id: nil, claimed_at: nil, updated_at: Time.current)
 
       redemption_scope.delete_all
+      # Slice N2: the purged accounts' consent rows (a full wipe takes every row, orphans included).
+      # Append-only like the ledger, so inside its own purge window, which the trigger honours only
+      # on a preview, development or test database.
+      ConsentEvent.allow_purge_in_current_transaction!
+      consent_scope = purge_all_flag ? ConsentEvent.all : ConsentEvent.where(consumer_account_id: claimed_account_ids)
+      purged_consent_events_count = consent_scope.delete_all
       purged_consumer_accounts_count = ConsumerAccount.where(id: claimed_account_ids).delete_all
     end
 
@@ -134,6 +141,7 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_consumer_accounts_count: purged_consumer_accounts_count,
       purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
       purged_reward_ledger_entries_count: purged_reward_ledger_entries_count,
+      purged_consent_events_count: purged_consent_events_count,
       reset_reward_qr_codes_count: reset_reward_qr_codes_count,
       purge_all: purge_all_flag,
       cutoff: effective_cutoff.utc.iso8601
@@ -157,6 +165,7 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_consumer_accounts_count: purged_consumer_accounts_count,
       purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
       purged_reward_ledger_entries_count: purged_reward_ledger_entries_count,
+      purged_consent_events_count: purged_consent_events_count,
       reset_reward_qr_codes_count: reset_reward_qr_codes_count,
       purge_all: purge_all_flag
     }

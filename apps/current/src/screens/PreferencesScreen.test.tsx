@@ -142,6 +142,35 @@ describe("Preferences (slice N2)", () => {
     );
   });
 
+  it("locks the emails switch while the address has unsaved changes, and names the saved address", async () => {
+    const api = fakeApi({
+      me: vi.fn(),
+    });
+    renderPrefs(api, {
+      status: "member",
+      kind: "live",
+      account: { ...MEMBER, email: "saved@example.test" },
+    });
+    const section = await screen.findByTestId("prefs-email");
+    const toggle = within(section).getByRole("switch", { name: "Marketing emails" });
+    expect(toggle).toHaveProperty("disabled", false);
+
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "typed@example.test" },
+    });
+    expect(toggle).toHaveProperty("disabled", true);
+    expect(within(section).getByText("Save your email above first.")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "saved@example.test" },
+    });
+    fireEvent.click(toggle);
+    const ask = within(section).getByTestId("prefs-email-consent");
+    expect(within(ask).getByTestId("prefs-email-to").textContent).toBe(
+      "Emails go to saved@example.test.",
+    );
+  });
+
   it("shows a refusal inline", async () => {
     const api = fakeApi({
       updatePreferences: vi.fn(async () =>

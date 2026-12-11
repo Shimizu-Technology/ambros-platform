@@ -34,24 +34,19 @@ class ConsentEvent < ApplicationRecord
 
   scope :newest_first, -> { order(occurred_at: :desc, id: :desc) }
 
-  # Keyed HMAC of a normalized phone (E.164, the same digest the phone throttles use) or email
-  # (trimmed, lowercased). nil for a blank contact.
+  # Keyed HMAC of a normalized phone (E.164) or email (trimmed, lowercased), under its own subkey of
+  # MARKETING_CONSENT_KEY (never SECRET_KEY_BASE, and never the phone-throttle digest). The channel is
+  # part of the message, so a phone and an email can't collide. nil for a blank contact.
   def self.contact_hmac(channel, value)
     return nil if value.blank?
 
-    case channel.to_s
-    when "sms" then ConsumerPhone.digest(value)
-    when "email" then email_digest(value)
-    else raise ArgumentError, "unknown channel #{channel.inspect}"
-    end
-  end
-
-  def self.email_digest(email)
-    OpenSSL::HMAC.hexdigest(
-      "SHA256",
-      Rails.application.key_generator.generate_key("ambros-platform/consumer-email-digest/v1", 32),
-      email.to_s.strip.downcase
-    )
+    normalized =
+      case channel.to_s
+      when "sms" then value.to_s.strip
+      when "email" then value.to_s.strip.downcase
+      else raise ArgumentError, "unknown channel #{channel.inspect}"
+      end
+    OpenSSL::HMAC.hexdigest("SHA256", MarketingConsentKey.subkey(:contact_hmac), "#{channel}:#{normalized}")
   end
 
   # The newest event for this phone or email on this channel, whoever's account it was on.
@@ -59,10 +54,6 @@ class ConsentEvent < ApplicationRecord
     return nil if contact_hmac.blank?
 
     where(channel: channel.to_s, contact_hmac: contact_hmac).newest_first.first
-  end
-
-  def self.latest_for_account(account_id, channel)
-    where(consumer_account_id: account_id, channel: channel.to_s).newest_first.first
   end
 
   # The suppression list for a channel: every phone or email HMAC whose newest event is an opt-out,

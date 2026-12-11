@@ -320,8 +320,9 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
         ConsentRecorder.opt_in!(account: account, channel: "sms", source: "signup", version: "v1", text: "words",
                                 at: Time.current)
       end
-      results = race(-> { MarketingUnsubscribe.unsubscribe!(account, "sms") },
-                     -> { MarketingUnsubscribe.unsubscribe!(account, "sms") })
+      target = MarketingUnsubscribe.resolve(MarketingUnsubscribe.token_for(account, "sms"))
+      results = race(-> { MarketingUnsubscribe.unsubscribe!(target) },
+                     -> { MarketingUnsubscribe.unsubscribe!(target) })
 
       expect(results).to contain_exactly(:unsubscribed, :already)
       expect(ConsentEvent.where(consumer_account_id: account.id).pluck(:action)).to eq(%w[opt_in opt_out])

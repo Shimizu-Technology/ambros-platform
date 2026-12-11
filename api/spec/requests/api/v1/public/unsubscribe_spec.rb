@@ -6,7 +6,7 @@ RSpec.describe "Public unsubscribe links", type: :request do
   let(:other) { opted_in!(create_active_member!(demo_phone(52)), email: "two@example.test") }
 
   def opted_in!(account, email:)
-    account.update!(email: email)
+    account.update!(email: email, email_verified_at: Time.current)
     ActiveRecord::Base.transaction do
       %w[email sms].each do |channel|
         ConsentRecorder.opt_in!(account: account, channel: channel, source: "signup", version: "v1",
@@ -54,27 +54,105 @@ RSpec.describe "Public unsubscribe links", type: :request do
 
   it "refuses forged and edited tokens, and can't be pointed at another member or channel" do
     token = MarketingUnsubscribe.token_for(member, "email")
-    data, digest = token.split("--")
-    payload = JSON.parse(Base64.urlsafe_decode64(data))
-    expect(payload.dig("_rails", "data")).to eq("a" => member.id, "c" => "email")
-    # The same signature over an edited body: another member, or the other channel.
-    forged_for = lambda do |changes|
-      inner = payload.deep_dup
-      inner["_rails"]["data"] = inner["_rails"]["data"].merge(changes)
-      "#{Base64.urlsafe_encode64(inner.to_json, padding: false)}--#{digest}"
-    end
+    other_token = MarketingUnsubscribe.token_for(other, "email")
+    flipped = token.dup.tap { |t| t[10] = t[10] == "A" ? "B" : "A" }
+    # Another member's ciphertext with this token's tag, and the reverse.
+    spliced = [ other_token.split("--").first, *token.split("--").drop(1) ].join("--")
 
-    [ forged_for.call("a" => other.id), forged_for.call("c" => "sms"), "#{data}--#{'0' * digest.length}",
-      token.chop, "nope" ].each do |bad|
+    [ flipped, spliced, token.chop, "#{token}x", "nope", "" ].each do |bad|
+      next if bad.empty?
+
       post path(bad)
-      expect(response).to have_http_status(:not_found)
+      expect(response).to have_http_status(:not_found), "expected #{bad.inspect} to be refused"
       expect(response.body).to include("This link doesn’t work")
       get path(bad)
       expect(response).to have_http_status(:not_found)
     end
     expect(ConsentEvent.where(action: "opt_out")).to be_empty
-    expect(MarketingUnsubscribe.token_for(member, "email")).not_to eq(MarketingUnsubscribe.token_for(other, "email"))
-    expect(MarketingUnsubscribe.token_for(member, "email")).not_to eq(MarketingUnsubscribe.token_for(member, "sms"))
+    expect(token).not_to eq(other_token)
+    expect(token).not_to eq(MarketingUnsubscribe.token_for(member, "sms"))
+  end
+
+  it "shows nothing readable: no account id, member code or contact" do
+    token = MarketingUnsubscribe.token_for(member, "email")
+    readable = token.split("--").map { |part| Base64.urlsafe_decode64(part + ("=" * (-part.length % 4))) rescue "" }.join
+    [ member.id.to_s.then { |id| %("a":#{id}) }, member.public_reference, "one@example.test",
+      ConsentEvent.contact_hmac("email", "one@example.test") ].each do |secret|
+      expect(token).not_to include(secret)
+      expect(readable).not_to include(secret)
+    end
+  end
+
+  it "opts out the address the link was sent to, even after the member changed it" do
+    old_link = MarketingUnsubscribe.token_for(member, "email")
+    ActiveRecord::Base.transaction do
+      ConsentRecorder.opt_out!(account: member, channel: "email", source: "preferences", at: Time.current)
+      member.update!(email: "new@example.test", email_verified_at: Time.current)
+      ConsentRecorder.opt_in!(account: member, channel: "email", source: "preferences", version: "v1",
+                              text: "words", at: Time.current)
+    end
+    old_hmac = ConsentEvent.contact_hmac("email", "one@example.test")
+    new_hmac = ConsentEvent.contact_hmac("email", "new@example.test")
+    # Re-subscribe the old address too, so the click has something to change.
+    ConsentEvent.create!(channel: "email", action: "opt_in", source: "preferences", contact_hmac: old_hmac,
+                         consumer_account_id: member.id, consent_text_version: "v1", consent_text: "words",
+                         occurred_at: Time.current)
+
+    post path(old_link)
+    expect(response).to have_http_status(:ok)
+
+    expect(ConsentEvent.where(contact_hmac: old_hmac).newest_first.first)
+      .to have_attributes(action: "opt_out", source: "unsubscribe_link", consumer_account_id: member.id)
+    expect(ConsentEvent.suppressed?("email", old_hmac)).to be(true)
+    # The new address is untouched: still on, still sendable.
+    expect(ConsentEvent.latest_for_contact("email", new_hmac).action).to eq("opt_in")
+    expect(member.reload.email_marketing_opt_in).to be(true)
+    expect(MarketingEligibility.allowed?(member, "email")).to be(true)
+  end
+
+  it "keeps working when SECRET_KEY_BASE changes, and stops when MARKETING_CONSENT_KEY does" do
+    token = MarketingUnsubscribe.token_for(member, "email")
+    allow(Rails.application).to receive(:key_generator)
+      .and_return(ActiveSupport::KeyGenerator.new("another-secret-key-base", iterations: 1))
+    expect(MarketingUnsubscribe.resolve(token)&.account).to eq(member)
+
+    stub_env("MARKETING_CONSENT_KEY" => "another-marketing-consent-key-of-32-chars")
+    expect(MarketingUnsubscribe.resolve(token)).to be_nil
+  end
+
+  describe "rate limits" do
+    around do |example|
+      original_store = Rack::Attack.cache.store
+      Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+      example.run
+    ensure
+      Rack::Attack.cache.store = original_store
+    end
+
+    let(:mail_provider) { { "REMOTE_ADDR" => "198.51.100.25" } }
+
+    it "never limits genuine one-click POSTs from a shared mail-provider IP below the high ceiling" do
+      stub_const("Rack::Attack::BASELINE_THROTTLE_LIMIT", 3)
+      stub_const("Rack::Attack::UNSUBSCRIBE_INVALID_LIMIT", 3)
+      token = MarketingUnsubscribe.token_for(member, "email")
+      10.times do
+        post path(token), params: "List-Unsubscribe=One-Click", headers: mail_provider
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
+    it "limits bad tokens tightly per connection" do
+      stub_const("Rack::Attack::UNSUBSCRIBE_INVALID_LIMIT", 3)
+      3.times do
+        post path("forged-token"), headers: mail_provider
+        expect(response).to have_http_status(:not_found)
+      end
+      post path("forged-token"), headers: mail_provider
+      expect(response).to have_http_status(:too_many_requests)
+      # A genuine link from the same IP still works.
+      post path(MarketingUnsubscribe.token_for(member, "email")), headers: mail_provider
+      expect(response).to have_http_status(:ok)
+    end
   end
 
   it "changes nothing for a closed account (already suppressed)" do
@@ -89,8 +167,13 @@ RSpec.describe "Public unsubscribe links", type: :request do
 
   it "builds the List-Unsubscribe headers for N4" do
     headers = MarketingUnsubscribe.headers(member, base_url: "https://api.example.test/")
-    url = "https://api.example.test/api/v1/public/unsubscribe/#{MarketingUnsubscribe.token_for(member, 'email')}"
-    expect(headers).to eq("List-Unsubscribe" => "<#{url}>", "List-Unsubscribe-Post" => "List-Unsubscribe=One-Click")
+    expect(headers.keys).to eq(%w[List-Unsubscribe List-Unsubscribe-Post])
+    expect(headers["List-Unsubscribe-Post"]).to eq("List-Unsubscribe=One-Click")
+    match = %r{\A<https://api\.example\.test/api/v1/public/unsubscribe/([^>/]+)>\z}.match(headers["List-Unsubscribe"])
+    expect(match).to be_present
+    expect(MarketingUnsubscribe.resolve(match[1])).to have_attributes(
+      account: member, channel: "email", contact_hmac: ConsentEvent.contact_hmac("email", "one@example.test")
+    )
     expect { MarketingUnsubscribe.headers(member, base_url: nil) }.to raise_error(ArgumentError)
   end
 end

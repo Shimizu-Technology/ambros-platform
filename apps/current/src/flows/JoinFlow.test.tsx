@@ -196,6 +196,13 @@ describe("Join: error states", () => {
     );
   });
 
+  it("shows the §6.4 join agreement line under the button", async () => {
+    const form = await openJoin(fakeApi());
+    expect(within(form).getByTestId("join-agreement").textContent).toBe(
+      "By tapping “Text me a code,” you confirm you’re 21 or older and live in Guam, agree to the Terms and Privacy Policy, and ask us to text a one-time sign-in code to this number.",
+    );
+  });
+
   it("shows a wrong code inline on the code step", async () => {
     const api = fakeApi({
       verify: vi.fn(async () => Promise.reject(new RewardsApiError("otp_invalid", 422))),

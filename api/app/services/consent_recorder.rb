@@ -3,8 +3,9 @@
 # *_consent_version) in the caller's transaction, so the two never disagree.
 #
 # Call it inside ConsumerAuthLock.for_account (or for_phone) for the account: the lock is what makes
-# a double submit write one event. A change that is already in place writes nothing and returns
-# false, so a second identical request is a no-op.
+# a double submit write one event, and every write raises without an open transaction. A change
+# that is already in place for this account writes nothing and returns false, so a second identical
+# request is a no-op.
 module ConsentRecorder
   COLUMNS = {
     "sms" => { flag: :sms_marketing_opt_in, at: :sms_consent_at, version: :sms_consent_version },
@@ -16,6 +17,7 @@ module ConsentRecorder
   # Records an opt-in with the exact words shown. The contact is the account's current phone or
   # email. Returns true when a row was written.
   def opt_in!(account:, channel:, source:, version:, text:, at:)
+    require_transaction!
     channel = channel.to_s
     hmac = contact_hmac!(account, channel)
     cols = COLUMNS.fetch(channel)
@@ -30,27 +32,35 @@ module ConsentRecorder
     true
   end
 
-  # Records an opt-out for the account's current phone or email (or `contact`, an address the
-  # account is moving away from). Always clears the account's flag; writes a row unless that contact
-  # is already opted out. Returns true when a row was written.
-  def opt_out!(account:, channel:, source:, at:, contact: nil, inbound_keyword: nil)
+  # Records an opt-out for the account's current phone or email, or for `contact_hmac` (an unsubscribe
+  # link names the exact address it was sent to, which the account may since have changed). Clears
+  # the account's flag only when the opted-out contact is the one it holds now. Writes a row unless
+  # this account's own newest row for that contact is already an opt-out (another account's opt-out
+  # of a shared address doesn't count: each account's record stays complete). Returns true when a
+  # row was written.
+  def opt_out!(account:, channel:, source:, at:, contact_hmac: nil, inbound_keyword: nil)
+    require_transaction!
     channel = channel.to_s
-    hmac = contact ? ConsentEvent.contact_hmac(channel, contact) : contact_hmac!(account, channel)
+    current = ConsentEvent.contact_hmac(channel, account_contact(account, channel))
+    hmac = contact_hmac || current || raise(ArgumentError, "account has no #{channel} contact")
     cols = COLUMNS.fetch(channel)
+    latest = ConsentEvent.where(channel: channel, contact_hmac: hmac, consumer_account_id: account.id).newest_first.first
     written = false
-    unless ConsentEvent.latest_for_contact(channel, hmac)&.action == "opt_out"
+    unless latest&.action == "opt_out"
       ConsentEvent.create!(channel: channel, action: "opt_out", source: source, contact_hmac: hmac,
                            consumer_account_id: account.id, inbound_keyword: inbound_keyword, occurred_at: at)
       written = true
     end
-    account.update!(cols[:flag] => false, cols[:at] => nil, cols[:version] => nil) if contact.nil? && account[cols[:flag]]
+    if hmac == current && account[cols[:flag]]
+      account.update!(cols[:flag] => false, cols[:at] => nil, cols[:version] => nil)
+    end
     written
   end
 
   # Signup (slice N2): the Join form's boxes are recorded once the number is verified, so a typed
-  # number that isn't the member's never gets an opt-in on file. The words are the version the
-  # form showed (kept on the account until now); a version that's no longer current can't be
-  # proven, so that box is turned off instead.
+  # number that isn't the member's never gets an opt-in on file, and the time on record is that
+  # verification (`at`). The words are the version the form showed (kept on the account until
+  # now); a version that's no longer current can't be proven, so that box is turned off instead.
   def record_signup!(account:, at:)
     { "sms" => "sms_signup", "email" => "email" }.each do |channel, key|
       cols = COLUMNS.fetch(channel)
@@ -59,7 +69,7 @@ module ConsentRecorder
       version = account[cols[:version]]
       if version.present? && version == ConsentWording.version(key) && account_contact(account, channel).present?
         opt_in!(account: account, channel: channel, source: "signup", version: version,
-                text: ConsentWording.text(ConsentWording::ENTRIES.fetch(key)), at: account[cols[:at]] || at)
+                text: ConsentWording.text(ConsentWording::ENTRIES.fetch(key)), at: at)
       else
         account.update!(cols[:flag] => false, cols[:at] => nil, cols[:version] => nil)
       end
@@ -78,6 +88,12 @@ module ConsentRecorder
 
   def account_contact(account, channel)
     channel.to_s == "sms" ? account.phone_e164 : account.email
+  end
+
+  def require_transaction!
+    return if ActiveRecord::Base.connection.transaction_open?
+
+    raise ArgumentError, "ConsentRecorder writes need the caller's transaction (ConsumerAuthLock)"
   end
 
   def contact_hmac!(account, channel)

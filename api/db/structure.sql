@@ -982,6 +982,7 @@ CREATE TABLE public.consent_events (
     occurred_at timestamp(6) without time zone NOT NULL,
     created_at timestamp(6) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT consent_events_opt_in_has_wording CHECK ((((action)::text <> 'opt_in'::text) OR ((consent_text_version IS NOT NULL) AND (consent_text IS NOT NULL) AND (consent_text_sha256 IS NOT NULL)))),
+    CONSTRAINT consent_events_opt_in_wording_not_blank CHECK ((((action)::text <> 'opt_in'::text) OR ((char_length(btrim((consent_text_version)::text)) > 0) AND (char_length(btrim(consent_text)) > 0) AND ((consent_text_sha256)::text ~ '^[0-9a-f]{64}$'::text)))),
     CONSTRAINT consent_events_valid_action CHECK (((action)::text = ANY ((ARRAY['opt_in'::character varying, 'opt_out'::character varying])::text[]))),
     CONSTRAINT consent_events_valid_channel CHECK (((channel)::text = ANY ((ARRAY['email'::character varying, 'sms'::character varying])::text[]))),
     CONSTRAINT consent_events_valid_source CHECK (((source)::text = ANY ((ARRAY['signup'::character varying, 'preferences'::character varying, 'unsubscribe_link'::character varying, 'staff'::character varying, 'import'::character varying, 'keyword'::character varying])::text[])))
@@ -1038,7 +1039,8 @@ CREATE TABLE public.consumer_accounts (
     sms_consent_version character varying,
     email_consent_version character varying,
     CONSTRAINT consumer_accounts_active_requires_verified_phone CHECK ((((status)::text <> 'active'::text) OR (phone_verified_at IS NOT NULL))),
-    CONSTRAINT consumer_accounts_closed_is_anonymized CHECK ((((status)::text <> 'closed'::text) OR ((phone_e164 IS NULL) AND (email IS NULL) AND (closed_at IS NOT NULL) AND (anonymized_at IS NOT NULL) AND (sms_marketing_opt_in = false)))),
+    CONSTRAINT consumer_accounts_closed_is_anonymized CHECK ((((status)::text <> 'closed'::text) OR ((phone_e164 IS NULL) AND (email IS NULL) AND (closed_at IS NOT NULL) AND (anonymized_at IS NOT NULL) AND (sms_marketing_opt_in = false) AND (email_marketing_opt_in = false)))),
+    CONSTRAINT consumer_accounts_email_opt_in_requires_consent_at CHECK (((email_marketing_opt_in = false) OR (email_consent_at IS NOT NULL))),
     CONSTRAINT consumer_accounts_open_requires_phone CHECK ((((status)::text = 'closed'::text) OR (phone_e164 IS NOT NULL))),
     CONSTRAINT consumer_accounts_sms_opt_in_requires_consent_at CHECK (((sms_marketing_opt_in = false) OR (sms_consent_at IS NOT NULL))),
     CONSTRAINT consumer_accounts_suspension_shape CHECK (
@@ -6778,6 +6780,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211290100'),
 ('20261211290000'),
 ('20261211270100'),
 ('20261211270000'),

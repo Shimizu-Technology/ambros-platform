@@ -247,13 +247,25 @@ function LivePreferences({
         busy={busy}
         asking={asking === "email"}
         disabledReason={
-          !account.email && !emailOn ? "Add and save your email above to turn these on." : null
+          emailDirty
+            ? "Save your email above first."
+            : !account.email && !emailOn
+              ? "Add and save your email above to turn these on."
+              : null
         }
         onAsk={() => setAsking("email")}
         onCancel={() => setAsking(null)}
         onConfirm={() => confirmOn("email")}
         onOff={() => turnOff("email")}
-        wording={<ConsentText wording={EMAIL_WORDING} />}
+        wording={
+          <>
+            {/* The address the words mean ("the email address above"), as saved. */}
+            <span className="prefs-to" data-testid="prefs-email-to">
+              Emails go to <b>{account.email}</b>.
+            </span>
+            <ConsentText wording={EMAIL_WORDING} />
+          </>
+        }
         yesLabel="Yes, email me"
         note={noteFor("email-optin")}
       />
@@ -352,7 +364,7 @@ function ChannelSection({
           role="switch"
           aria-checked={on}
           aria-labelledby={headingId}
-          disabled={busy !== null || (!on && disabledReason !== null)}
+          disabled={busy !== null || disabledReason !== null}
           onClick={() => (on ? onOff() : onAsk())}
           data-testid={`prefs-${channel}-switch`}
         >
@@ -366,9 +378,9 @@ function ChannelSection({
           </span>
         </button>
       </div>
-      {disabledReason && !on ? <p className="fine">{disabledReason}</p> : null}
+      {disabledReason ? <p className="fine">{disabledReason}</p> : null}
       {note}
-      {asking && !on ? (
+      {asking && !on && !disabledReason ? (
         <div className="prefs-ask" data-testid={`prefs-${channel}-consent`}>
           <p>{wording}</p>
           <div className="prefs-ask-b">

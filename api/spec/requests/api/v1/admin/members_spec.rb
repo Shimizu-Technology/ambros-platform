@@ -321,6 +321,7 @@ RSpec.describe "Admin members lookup", type: :request do
       consent = response.parsed_body.dig("member", "consent")
       expect(consent["sms"]).to include("opted_in" => true, "sendable" => true, "status_label" => "On")
       expect(consent["email"]).to include("opted_in" => false, "sendable" => false, "status_label" => "Off")
+
       expect(consent).to include("email_on_file" => true, "email_verified" => false)
       expect(consent["history"].map { |row| row.values_at("channel", "action", "source_label") }).to eq(
         [ [ "email", "opt_out", "Unsubscribe link" ], [ "email", "opt_in", "When they joined" ],
@@ -328,6 +329,15 @@ RSpec.describe "Admin members lookup", type: :request do
       )
       expect(consent["history"].first).to include("other_account" => false)
       expect(response.body).not_to include("member71@example.test", demo_phone(71), "contact_hmac", "words")
+
+      # Back on, but the address isn't confirmed yet: on, waiting.
+      ActiveRecord::Base.transaction do
+        ConsentRecorder.opt_in!(account: member, channel: "email", source: "preferences",
+                                version: ConsentWording.version("email"), text: "words", at: Time.current)
+      end
+      get "/api/v1/admin/members/#{token}", headers: h(desk)
+      expect(response.parsed_body.dig("member", "consent", "email"))
+        .to include("opted_in" => true, "sendable" => false, "status_label" => "On, waiting for the email to be confirmed")
 
       # Read-only: there is no route that changes consent from here.
       patch "/api/v1/admin/members/#{token}", params: { sms_marketing_opt_in: false }.to_json, headers: h(desk)

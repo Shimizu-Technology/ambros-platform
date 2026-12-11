@@ -94,7 +94,8 @@ class AdminMemberHistory
     no_contact: "No email on file",
     not_opted_in: "Off",
     suppressed: "Off: this contact unsubscribed",
-    not_age_verified: "Not sent: 21+ not confirmed"
+    not_age_verified: "Not sent: 21+ not confirmed",
+    email_unverified: "On, waiting for the email to be confirmed"
   }.freeze
 
   # Slice N2: each channel's status as the senders see it (MarketingEligibility), and the newest
@@ -161,7 +162,7 @@ class AdminMemberHistory
         source: event.source,
         source_label: ConsentEvent::SOURCE_WORDS.fetch(event.source, event.source),
         consent_text_version: event.consent_text_version,
-        # A row from another (since closed) account that had this phone or email.
+        # A row from another account (open or closed) with the same phone or email.
         other_account: event.consumer_account_id != @account.id,
         occurred_at: event.occurred_at.iso8601
       }

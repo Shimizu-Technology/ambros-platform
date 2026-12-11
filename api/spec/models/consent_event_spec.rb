@@ -67,6 +67,21 @@ RSpec.describe ConsentEvent do
       expect(described_class.exists?(event.id)).to be(false)
     end
 
+    it "keeps an opt-in with blank wording or a bad hash out of the table" do
+      [ [ "' '", "'words'", "'#{'a' * 64}'" ], [ "'v1'", "'   '", "'#{'a' * 64}'" ], [ "'v1'", "'words'", "'nothex'" ] ]
+        .each do |version, text, sha|
+          expect do
+            savepoint do
+              connection.execute(<<~SQL)
+                INSERT INTO consent_events (channel, action, source, contact_hmac, consent_text_version, consent_text,
+                                            consent_text_sha256, occurred_at)
+                VALUES ('sms', 'opt_in', 'signup', '#{hmac}', #{version}, #{text}, #{sha}, now())
+              SQL
+            end
+          end.to raise_error(ActiveRecord::StatementInvalid, /consent_events_opt_in_wording_not_blank/)
+        end
+    end
+
     it "keeps an opt-in without its wording out of the table" do
       expect do
         savepoint do
@@ -80,8 +95,18 @@ RSpec.describe ConsentEvent do
   end
 
   describe "contact HMACs" do
-    it "keys a phone by the phone digest and an email by its trimmed, lowercased form" do
-      expect(hmac).to eq(ConsumerPhone.digest(demo_phone(42)))
+    it "keys contacts under MARKETING_CONSENT_KEY, not SECRET_KEY_BASE or the phone-throttle digest" do
+      expect(hmac).not_to eq(ConsumerPhone.digest(demo_phone(42)))
+      expect(hmac).to match(/\A\h{64}\z/)
+      # Another SECRET_KEY_BASE changes nothing; another MARKETING_CONSENT_KEY changes everything.
+      allow(Rails.application).to receive(:key_generator)
+        .and_return(ActiveSupport::KeyGenerator.new("another-secret-key-base", iterations: 1))
+      expect(described_class.contact_hmac("sms", demo_phone(42))).to eq(hmac)
+      stub_env("MARKETING_CONSENT_KEY" => "another-marketing-consent-key-of-32-chars")
+      expect(described_class.contact_hmac("sms", demo_phone(42))).not_to eq(hmac)
+    end
+
+    it "keys an email by its trimmed, lowercased form, apart from phones" do
       expect(described_class.contact_hmac("email", " Member@Example.TEST "))
         .to eq(described_class.contact_hmac("email", "member@example.test"))
       expect(described_class.contact_hmac("email", "member@example.test")).not_to include("member")
