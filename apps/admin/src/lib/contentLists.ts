@@ -94,7 +94,6 @@ export function resolveZone(timeZone: string | null | undefined): string {
   }
 }
 
-/** Formats in a zone already checked by resolveZone. */
 /**
  * A copy of one tab's events in reading order: Past newest first; Upcoming and Hidden soonest
  * first. Ties (and dates that can't be read, which go last) keep a stable order by id.
@@ -118,6 +117,7 @@ export function sortEventsForTab<T extends Pick<AdminCuratedEvent, "id" | "start
   });
 }
 
+/** Formats in a zone already checked by resolveZone. */
 function parts(iso: string, resolvedZone: string, options: Intl.DateTimeFormatOptions) {
   return new Intl.DateTimeFormat("en-US", { timeZone: resolvedZone, ...options }).format(
     new Date(iso),
