@@ -734,8 +734,8 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
                   editingId === desk.id ? <div className="px-4 pb-4">{formEl}</div> : null
                 }
                 renderItem={(desk) => (
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0 flex-1 space-y-1 sm:min-w-[260px]" data-list-content>
+                  <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                    <div className="min-w-0 flex-1 space-y-1 md:min-w-[260px]" data-list-content>
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-neutral-950 [overflow-wrap:anywhere]">
                           {desk.name}
@@ -761,7 +761,7 @@ export function ContactDesksView({ api, me }: ContactDesksViewProps) {
                       <DeskChannels desk={desk} />
                     </div>
                     {canManageDesk(desk.branch_id) ? (
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex min-w-0 flex-wrap gap-2">
                         <Button
                           onClick={() => openEdit(desk)}
                           aria-label={`Edit ${desk.name}`}

@@ -183,6 +183,22 @@ for (const width of [390, 640, 1024, 1280]) {
       await expect(row).toContainText("Non-Alcoholic Beverages");
       await expectTargets(row);
       await expectRoomy(page);
+
+      // The delete confirmation fits inside the row at every width.
+      await row.getByRole("button", { name: /Delete Wholesale/ }).click();
+      const confirm = row.getByRole("button", { name: "Confirm delete" });
+      await expect(confirm).toBeVisible();
+      await expect
+        .poll(async () => {
+          const [rowBox, buttonBox] = await Promise.all([row.boundingBox(), confirm.boundingBox()]);
+          if (!rowBox || !buttonBox) return false;
+          return (
+            buttonBox.x >= rowBox.x - 1 &&
+            buttonBox.x + buttonBox.width <= rowBox.x + rowBox.width + 1
+          );
+        })
+        .toBe(true);
+      await expectRoomy(page);
     });
   });
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { CalendarDays, HeartHandshake, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import {
@@ -159,6 +159,13 @@ function readTabFromUrl(): ActiveTab {
   return tab === "events" ? "events" : "initiatives";
 }
 
+/** A tab this person can't see opens the other half instead. */
+function clampTab(tab: ActiveTab, canSeeInitiatives: boolean, canSeeEvents: boolean): ActiveTab {
+  if (tab === "initiatives" && !canSeeInitiatives) return "events";
+  if (tab === "events" && !canSeeEvents) return "initiatives";
+  return tab;
+}
+
 function writeTabToUrl(tab: ActiveTab): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
@@ -172,12 +179,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     ...EMPTY_EVENT_FORM,
     site_scope: access.scopes[0] ?? EMPTY_EVENT_FORM.site_scope,
   };
-  const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
-    const fromUrl = readTabFromUrl();
-    if (fromUrl === "initiatives" && !access.initiatives) return "events";
-    if (fromUrl === "events" && !access.events) return "initiatives";
-    return fromUrl;
-  });
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    clampTab(readTabFromUrl(), access.initiatives, access.events),
+  );
   const [initiatives, setInitiatives] = useState<AdminCommunityInitiative[]>([]);
   const [events, setEvents] = useState<AdminCuratedEvent[]>([]);
   const [branches, setBranches] = useState<BranchRef[]>([]);
@@ -202,13 +206,42 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   // The saved values the open editor started from: unsaved changes are the difference.
   const [eventBaseline, setEventBaseline] = useState<EventFormState | null>(null);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<number | null>(null);
-  const [pendingEventTab, setPendingEventTab] = useState<EventListTab | null>(null);
+  // What staff asked to do while the event editor held unsaved changes: run once they confirm.
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
 
   const eventDirty =
     editingEventId !== null &&
     eventBaseline !== null &&
     JSON.stringify(eventForm) !== JSON.stringify(eventBaseline);
   useUnsavedChangesWarning(eventDirty);
+
+  // Live values for handlers that finish later (a PATCH reply, a Back): never a stale render's.
+  const editingEventIdRef = useRef(editingEventId);
+  editingEventIdRef.current = editingEventId;
+  const eventDirtyRef = useRef(eventDirty);
+  eventDirtyRef.current = eventDirty;
+
+  /**
+   * The one way to close or replace the open event editor (another event tab, the Initiatives
+   * tab, New Event, Edit on another row). With unsaved changes it asks first; Leave closes the
+   * editor and then does what was asked, Keep editing does nothing.
+   */
+  function requestLeaveEditor(action: () => void) {
+    if (eventDirty) {
+      setPendingLeave(() => action);
+      return;
+    }
+    action();
+  }
+
+  function confirmLeaveEditor() {
+    const action = pendingLeave;
+    setPendingLeave(null);
+    setEditingEventId(null);
+    setEventBaseline(null);
+    editingEventIdRef.current = null;
+    action?.();
+  }
 
   // Upcoming, Past and Hidden (slice W1). Until someone picks a tab, the first one with events
   // opens. A tab shows exactly the events its count says.
@@ -246,12 +279,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   function selectEventTab(next: EventListTab) {
     if (next === shownEventTab) return;
-    // Unsaved changes in the open editor: ask before the switch closes it.
-    if (eventDirty) {
-      setPendingEventTab(next);
-      return;
-    }
-    switchEventTab(next);
+    requestLeaveEditor(() => switchEventTab(next));
   }
 
   // After a list_changed answer: reload only the initiatives, without the loading state, so the
@@ -303,16 +331,28 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     void loadAll();
   }, [loadAll]);
 
+  const canSeeInitiatives = access.initiatives;
+  const canSeeEvents = access.events;
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onPopState = () => {
-      setActiveTab(readTabFromUrl());
+      // Back/Forward to another screen: the shell handles leaving (and asks if needed).
+      if (new URLSearchParams(window.location.search).get("section") !== "events") return;
+      const next = clampTab(readTabFromUrl(), canSeeInitiatives, canSeeEvents);
+      // Unsaved changes in the event editor: a tab in the address that would hide it doesn't.
+      if (next !== "events" && eventDirtyRef.current) return;
+      setActiveTab(next);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  }, [canSeeInitiatives, canSeeEvents]);
 
   function selectTab(next: ActiveTab) {
+    if (next === activeTab) return;
+    requestLeaveEditor(() => showTab(next));
+  }
+
+  function showTab(next: ActiveTab) {
     setActiveTab(next);
     writeTabToUrl(next);
     if (next === "initiatives") {
@@ -541,14 +581,20 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       const saved = res.curated_event;
       const savedAt = Date.now();
       setEvents((prev) => prev.map((row) => (row.id === saved.id ? saved : row)));
-      setNow(savedAt);
-      if (editingEventId === saved.id) {
+      // The editor open now (the ref), not when the button was pressed: staff may have opened
+      // another event while the request was out.
+      const openId = editingEventIdRef.current;
+      // A new "now" re-sorts the tabs; only when no other event's editor could move with it.
+      if (openId === null || openId === saved.id) setNow(savedAt);
+      if (openId === saved.id) {
         // The event being edited: in the same update, follow it to its new tab (so its editor
         // stays mounted, with focus and the photo picker) and take the new value into the form
         // and its baseline, so Save doesn't undo the toggle and it isn't an unsaved change.
         showEventTab(eventTab(saved, savedAt));
-        setEventForm((prev) => ({ ...prev, [field]: saved[field] }));
-        setEventBaseline((prev) => (prev ? { ...prev, [field]: saved[field] } : prev));
+        setEventForm((prev) => (prev.id === saved.id ? { ...prev, [field]: saved[field] } : prev));
+        setEventBaseline((prev) =>
+          prev && prev.id === saved.id ? { ...prev, [field]: saved[field] } : prev,
+        );
       }
       setStatusMessage({
         kind: "success",
@@ -1224,7 +1270,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               {access.scopes.length > 0 && (
                 <button
                   type="button"
-                  onClick={openCreateEvent}
+                  onClick={() => requestLeaveEditor(openCreateEvent)}
                   className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
@@ -1334,7 +1380,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                             {item.active ? "Hide" : "Activate"}
                           </Button>
                           <Button
-                            onClick={() => openEditEvent(item)}
+                            onClick={() => requestLeaveEditor(() => openEditEvent(item))}
                             aria-label={`Edit ${item.title}`}
                             icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
                           >
@@ -1370,17 +1416,13 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       ) : null}
 
       <ConfirmDialog
-        open={pendingEventTab !== null}
+        open={pendingLeave !== null}
         title="Leave without saving?"
-        message="Your changes to this event haven't been saved. If you switch now, they're lost."
+        message="Your changes to this event haven't been saved. If you leave now, they're lost."
         confirmLabel="Leave without saving"
         cancelLabel="Keep editing"
-        onCancel={() => setPendingEventTab(null)}
-        onConfirm={() => {
-          const next = pendingEventTab;
-          setPendingEventTab(null);
-          if (next) switchEventTab(next);
-        }}
+        onCancel={() => setPendingLeave(null)}
+        onConfirm={confirmLeaveEditor}
       />
     </div>
   );

@@ -2,7 +2,7 @@
 import "../test/editorDom";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AdminApiClient } from "../lib/api";
 import type {
   AdminAnnouncement,
@@ -373,6 +373,171 @@ describe("Events and community programs lists", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.queryByTestId("event-edit-form-1")).toBeNull();
     expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(2);
+  });
+
+  // One guard (requestLeaveEditor) for everything that would close or replace a dirty editor.
+  describe("leaving an event editor with unsaved changes", () => {
+    const second = event(5, { title: "Synthetic event 5", starts_at: "2099-09-01T08:00:00Z" });
+
+    async function openDirtyEditor(overrides: Partial<AdminApiClient> = {}) {
+      window.history.replaceState(null, "", "/?section=events&tab=events");
+      const base = api();
+      const listCuratedEvents = vi.fn().mockResolvedValue({
+        curated_events: [upcoming, second, pastOlder, pastNewer, hidden],
+        branches: BRANCHES,
+      });
+      render(
+        <CommunityEventsView
+          api={
+            {
+              ...base,
+              listCuratedEvents,
+              getPhotoPicker: fakeGetPhotoPicker([]),
+              ...overrides,
+            } as unknown as AdminApiClient
+          }
+        />,
+      );
+      const row = await screen.findByTestId("event-row-1");
+      fireEvent.click(within(row).getByRole("button", { name: /Edit Synthetic event 1/ }));
+      const form = screen.getByTestId("event-edit-form-1");
+      fireEvent.change(within(form).getByLabelText(/Event Title/), {
+        target: { value: "Typed but not saved" },
+      });
+      return form;
+    }
+
+    function titleIn(form: HTMLElement) {
+      return (within(form).getByLabelText(/Event Title/) as HTMLInputElement).value;
+    }
+
+    async function answer(label: "Keep editing" | "Leave without saving") {
+      const ask = await screen.findByRole("alertdialog");
+      expect(ask.textContent).toContain("Leave without saving?");
+      fireEvent.click(within(ask).getByRole("button", { name: label }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    }
+
+    it("the Community Initiatives tab asks first, and the tab already shown does nothing", async () => {
+      const form = await openDirtyEditor();
+      fireEvent.click(screen.getByRole("tab", { name: /Curated Events/ }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+
+      fireEvent.click(screen.getByRole("tab", { name: /Community Initiatives/ }));
+      await answer("Keep editing");
+      expect(screen.getByTestId("event-edit-form-1")).toBe(form);
+      expect(titleIn(form)).toBe("Typed but not saved");
+      expect(
+        screen.getByRole("tab", { name: /Curated Events/ }).getAttribute("aria-selected"),
+      ).toBe("true");
+
+      fireEvent.click(screen.getByRole("tab", { name: /Community Initiatives/ }));
+      await answer("Leave without saving");
+      expect(await screen.findByTestId("initiative-row-1")).toBeTruthy();
+      // Back on events, the editor is gone and nothing asks.
+      fireEvent.click(screen.getByRole("tab", { name: /Curated Events/ }));
+      expect(screen.queryByTestId("event-edit-form-1")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("New Event asks first, then opens an empty create form", async () => {
+      const form = await openDirtyEditor();
+      fireEvent.click(screen.getByRole("button", { name: /New Event/ }));
+      await answer("Keep editing");
+      expect(screen.getByTestId("event-edit-form-1")).toBe(form);
+      expect(screen.queryByTestId("event-create-form")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: /New Event/ }));
+      await answer("Leave without saving");
+      const create = screen.getByTestId("event-create-form");
+      expect(titleIn(create)).toBe("");
+      expect(screen.queryByTestId("event-edit-form-1")).toBeNull();
+    });
+
+    it("Edit on another row asks first, then opens that event", async () => {
+      const form = await openDirtyEditor();
+      const other = screen.getByTestId("event-row-5");
+      fireEvent.click(within(other).getByRole("button", { name: /Edit Synthetic event 5/ }));
+      await answer("Keep editing");
+      expect(screen.getByTestId("event-edit-form-1")).toBe(form);
+      expect(titleIn(form)).toBe("Typed but not saved");
+
+      fireEvent.click(within(other).getByRole("button", { name: /Edit Synthetic event 5/ }));
+      await answer("Leave without saving");
+      expect(screen.queryByTestId("event-edit-form-1")).toBeNull();
+      expect(titleIn(screen.getByTestId("event-edit-form-5"))).toBe("Synthetic event 5");
+    });
+
+    it("hiding another row while editing leaves the open editor and its fields alone", async () => {
+      const updateCuratedEvent = vi.fn(async () => ({
+        curated_event: { ...second, active: false },
+      }));
+      const form = await openDirtyEditor({ updateCuratedEvent });
+      fireEvent.click(
+        within(screen.getByTestId("event-row-5")).getByRole("button", { name: "Hide" }),
+      );
+      await waitFor(() => expect(screen.queryByTestId("event-row-5")).toBeNull());
+      expect(screen.getByRole("tab", { name: /Upcoming/ }).getAttribute("aria-selected")).toBe(
+        "true",
+      );
+      expect(screen.getByTestId("event-edit-form-1")).toBe(form);
+      expect(titleIn(form)).toBe("Typed but not saved");
+      expect(
+        (
+          within(form).getByRole("checkbox", {
+            name: /Visible on public site/,
+          }) as HTMLInputElement
+        ).checked,
+      ).toBe(true);
+    });
+
+    it("a Hide that finishes after staff opened another event never touches that editor", async () => {
+      let finish: (value: { curated_event: AdminCuratedEvent }) => void = () => {};
+      const updateCuratedEvent = vi.fn(
+        () => new Promise<{ curated_event: AdminCuratedEvent }>((resolve) => (finish = resolve)),
+      );
+      window.history.replaceState(null, "", "/?section=events&tab=events");
+      render(
+        <CommunityEventsView
+          api={
+            {
+              ...api(),
+              listCuratedEvents: vi.fn().mockResolvedValue({
+                curated_events: [upcoming, second],
+                branches: BRANCHES,
+              }),
+              updateCuratedEvent,
+              getPhotoPicker: fakeGetPhotoPicker([]),
+            } as unknown as AdminApiClient
+          }
+        />,
+      );
+      const row = await screen.findByTestId("event-row-1");
+      fireEvent.click(within(row).getByRole("button", { name: /Edit Synthetic event 1/ }));
+      fireEvent.click(within(row).getByRole("button", { name: "Hide" }));
+      // Before the PATCH answers, staff open event 5 instead (nothing unsaved, so no question).
+      fireEvent.click(
+        within(screen.getByTestId("event-row-5")).getByRole("button", {
+          name: /Edit Synthetic event 5/,
+        }),
+      );
+      const form = screen.getByTestId("event-edit-form-5");
+      await act(async () => finish({ curated_event: { ...upcoming, active: false } }));
+
+      expect(screen.getByRole("tab", { name: /Upcoming/ }).getAttribute("aria-selected")).toBe(
+        "true",
+      );
+      expect(screen.getByTestId("event-edit-form-5")).toBe(form);
+      expect(titleIn(form)).toBe("Synthetic event 5");
+      expect(
+        (
+          within(form).getByRole("checkbox", {
+            name: /Visible on public site/,
+          }) as HTMLInputElement
+        ).checked,
+      ).toBe(true);
+      expect(window.location.search).not.toContain("event_list=hidden");
+    });
   });
 });
 
