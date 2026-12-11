@@ -23,10 +23,10 @@ class ClerkStaffJwtVerifier
   # A token naming a key we don't have asks for a fresh key set, but not more than once a
   # minute: otherwise anyone could make the API call Clerk on every request with a made-up `kid`.
   JWKS_MIN_REFRESH_INTERVAL = 60
-  # During a Clerk outage the last good key set keeps working for up to an hour (keys rotate
+  # During a Clerk outage the last good key set keeps working for up to 30 minutes (keys rotate
   # rarely), and after a failed fetch nobody tries again for 30 seconds: requests meanwhile
   # don't each wait on a blocking call to a service that's down.
-  JWKS_STALE_MAX = 3600
+  JWKS_STALE_MAX = 1800
   JWKS_FAILURE_COOLDOWN = 30
   FETCH_ERRORS = [ JSON::ParserError, SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET,
                    Errno::EHOSTUNREACH, OpenSSL::SSL::SSLError, EOFError, JwksUnavailableError ].freeze

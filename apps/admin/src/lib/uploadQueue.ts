@@ -186,6 +186,11 @@ const ACTIVE: ReadonlySet<UploadItemStatus> = new Set([
 ]);
 const FINISHED: ReadonlySet<UploadItemStatus> = new Set(["ready", "conflict", "failed", "stopped"]);
 
+/** Whether a request the pump just called has started (read after the call, which changes it). */
+function startedAs(item: { status: UploadItemStatus }, status: UploadItemStatus): boolean {
+  return item.status === status;
+}
+
 function revoke(url: string | null) {
   if (url && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
 }
@@ -496,6 +501,7 @@ export class UploadQueue {
       retryable: true,
     });
     this.settle(item);
+    this.clearHoldIfIdle();
     this.pump();
   }
 
@@ -509,6 +515,7 @@ export class UploadQueue {
     revoke(item.previewUrl);
     this.release(item);
     this.emit();
+    this.clearHoldIfIdle();
     this.pump();
     const batch = this.batches.get(item.batchId);
     if (batch && batch.answered) this.checkBatchDone(batch);
@@ -524,7 +531,10 @@ export class UploadQueue {
     if (!item) return;
     if (item.status === "processing") {
       this.tryAgain();
-      this.startPolling(true);
+      // Ask now, not at the next tick.
+      if (this.pollTimer !== null) clearTimeout(this.pollTimer);
+      this.pollTimer = null;
+      if (!this.held && !this.polling) void this.poll();
       return;
     }
     if (!((item.status === "failed" && item.retryable) || item.status === "stopped")) return;
@@ -546,6 +556,9 @@ export class UploadQueue {
   keepInPhotos(key: string) {
     const item = this.items.find((i) => i.key === key);
     if (!item || item.status !== "conflict" || !item.answers) return;
+    const batch = this.batchOf(item);
+    if (batch) batch.noticed = false;
+    item.resends = 0;
     item.answers = { ...item.answers, keepInPhotos: true };
     this.update(item, { keepInPhotos: true, message: null });
     if (item.uploadId && this.storedStillTaken(item)) {
@@ -598,6 +611,7 @@ export class UploadQueue {
       }
     }
     this.emit();
+    this.clearHoldIfIdle();
   }
 
   dismissNotice(id: string) {
@@ -633,24 +647,36 @@ export class UploadQueue {
     let inFlight = this.items.filter(
       (item) => item.status === "sending" || item.status === "finishing",
     ).length;
-    // Answers first: their photos are already stored.
-    for (const item of this.items) {
+    // Answers first: their photos are already stored. A photo counts as in flight only once
+    // its request has actually started (finalize may instead send it again, or give up on it).
+    for (const item of [...this.items]) {
       if (inFlight >= limit) return;
       if (item.status !== "sent" || !item.answers) continue;
-      inFlight += 1;
       void this.finalize(item);
+      if (startedAs(item, "finishing")) inFlight += 1;
     }
-    for (const item of this.items) {
+    for (const item of [...this.items]) {
       if (inFlight >= limit) break;
       if (item.status !== "waiting" || !item.sendFile) continue;
       if (!this.batchOf(item)?.target) continue;
-      inFlight += 1;
       void this.send(item);
+      if (startedAs(item, "sending")) inFlight += 1;
     }
+  }
+
+  /** Runs the pump again on the next turn (from inside work the pump itself started). */
+  private pumpSoon() {
+    const generation = this.generation;
+    queueMicrotask(() => {
+      if (generation === this.generation) this.pump();
+    });
   }
 
   /** A request worked: the sign-in is fine, and the normal number go at once again. */
   private worked() {
+    // A request that started before the hold and worked says nothing about the sign-in now: the
+    // hold, its backoff and the one-at-a-time start all stay.
+    if (this.held) return;
     this.holdMs = HOLD_RETRY_MS;
     if (this.trusted) return;
     this.trusted = true;
@@ -674,6 +700,20 @@ export class UploadQueue {
         this.tryAgain();
       }, wait);
     }
+    this.emit();
+  }
+
+  /**
+   * Nothing is left to wait for (the last photo stopped, removed or finished): the banner goes.
+   * The next request still goes alone, since the sign-in hasn't been shown to work.
+   */
+  private clearHoldIfIdle() {
+    if (!this.held) return;
+    if (this.items.some((item) => !FINISHED.has(item.status))) return;
+    if (this.holdTimer !== null) clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    this.held = null;
+    this.trusted = false;
     this.emit();
   }
 
@@ -814,12 +854,13 @@ export class UploadQueue {
           retryable: true,
         });
         this.settle(item);
+        // The others go on: the pump runs again once this call returns.
+        this.pumpSoon();
         return;
       }
       item.resends += 1;
       this.update(item, { status: "waiting", uploadId: null, progress: 0 });
-      // Next turn: the pump runs again once this call returns, outside its own loop.
-      queueMicrotask(() => this.pump());
+      this.pumpSoon();
       return;
     }
     const answers = item.answers;
@@ -909,6 +950,8 @@ export class UploadQueue {
     try {
       for (const [api, group] of groups) {
         for (let start = 0; start < group.length; start += STATUS_BATCH) {
+          // Held by an earlier answer in this round: the rest wait for the hold to clear.
+          if (this.held) return;
           const chunk = group.slice(start, start + STATUS_BATCH);
           let rows: MediaUploadPollResponse[];
           try {
@@ -1016,6 +1059,7 @@ export class UploadQueue {
   private settle(item: ItemRecord) {
     const batch = this.batchOf(item);
     if (batch) this.checkBatchDone(batch);
+    this.clearHoldIfIdle();
   }
 
   private checkBatchDone(batch: BatchRecord) {

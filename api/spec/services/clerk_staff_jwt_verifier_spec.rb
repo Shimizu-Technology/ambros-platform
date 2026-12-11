@@ -82,14 +82,14 @@ RSpec.describe ClerkStaffJwtVerifier do
       end
     end
 
-    it "keeps the last good keys for up to an hour, so real tokens still verify" do
+    it "keeps the last good keys for up to 30 minutes, so real tokens still verify" do
       verify(build_staff_jwt(sub: "user_synthetic"))
       fail_fetches_with(Net::HTTPBadGateway.new("1.1", "502", "Bad Gateway"))
 
       travel 10.minutes do
         expect(verify(build_staff_jwt(sub: "user_synthetic")).subject).to eq("user_synthetic")
       end
-      travel 61.minutes do
+      travel 31.minutes do
         expect { verify(build_staff_jwt(sub: "user_synthetic")) }
           .to raise_error(described_class::JwksUnavailableError)
       end

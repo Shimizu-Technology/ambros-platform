@@ -732,5 +732,127 @@ describe("UploadQueue (slice M-Q1)", () => {
       await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
       expect(queue.getSnapshot().held).toBeNull();
     });
+
+    it("goes on with the other photos when one has run out of tries (its stored file expired)", async () => {
+      const { api } = makeApi();
+      let clock = Date.now();
+      const realStart = api.startMediaUpload.getMockImplementation()!;
+      // a.jpg's stored file is only taken for a few minutes; the others for hours.
+      api.startMediaUpload.mockImplementation((async (input: { filename: string }) => {
+        const started = await realStart();
+        if (input.filename === "a.jpg") {
+          started.media_upload.expires_at = new Date(Date.now() - 1000).toISOString();
+        }
+        return started;
+      }) as unknown as typeof realStart);
+      const missing = () =>
+        new AdminApiError({
+          status: 422,
+          error: "validation_failed",
+          code: "upload_missing",
+          message: "We didn't receive the file.",
+        });
+      api.finalizeMediaUpload
+        .mockRejectedValueOnce(missing())
+        .mockRejectedValueOnce(missing())
+        .mockRejectedValueOnce(expired());
+      const queue = makeQueue(api, { sendAtOnce: 1, now: () => clock });
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      const [a, b, c] = queue.addFiles(batch, [file("a.jpg"), file("b.jpg"), file("c.jpg")]).added;
+      await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
+      // a.jpg's answers: its file goes missing twice (sent again each time), then the sign-in runs out.
+      queue.answer(batch, { [a!]: ANSWERS });
+      await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
+      expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(3);
+      queue.answer(batch, { [b!]: ANSWERS, [c!]: ANSWERS });
+      // Meanwhile a.jpg's stored file expired, and it has no tries left.
+      clock += 10 * 60_000;
+      queue.tryAgain();
+      await vi.waitFor(() =>
+        expect(itemsOf(queue).find((i) => i.key === a)!.status).toBe("failed"),
+      );
+      await vi.waitFor(() =>
+        expect(
+          itemsOf(queue)
+            .filter((i) => i.key !== a)
+            .every((i) => i.status === "processing"),
+        ).toBe(true),
+      );
+    });
+
+    it("keeps the hold and its backoff when a request from before it works, and starts alone after", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { api } = makeApi();
+        const queue = makeQueue(api);
+        const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+        const [a, b] = queue.addFiles(batch, [file("a.jpg"), file("b.jpg")]).added;
+        await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
+        // a.jpg's answers hit the expired sign-in; b.jpg's, already out, work a moment later.
+        let finishB: () => void = () => {};
+        const realFinalize = api.finalizeMediaUpload.getMockImplementation()!;
+        api.finalizeMediaUpload
+          .mockImplementationOnce(async () => {
+            throw expired();
+          })
+          .mockImplementationOnce(
+            (id: string) =>
+              new Promise((resolve) => {
+                finishB = () => resolve(realFinalize(id));
+              }),
+          );
+        queue.answer(batch, { [a!]: ANSWERS, [b!]: ANSWERS });
+        await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
+        finishB();
+        await vi.waitFor(() =>
+          expect(itemsOf(queue).find((i) => i.key === b)!.status).toBe("processing"),
+        );
+        expect(queue.getSnapshot().held).toBe("sign_in");
+
+        // Three more photos wait under the hold; the timer's try goes alone, and fails again.
+        queue.addFiles(batch, [file("c.jpg"), file("d.jpg"), file("e.jpg")]);
+        await vi.advanceTimersByTimeAsync(100);
+        const before = api.startMediaUpload.mock.calls.length;
+        api.finalizeMediaUpload.mockImplementationOnce(async () => {
+          throw expired();
+        });
+        await vi.advanceTimersByTimeAsync(15_000);
+        await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
+        expect(api.startMediaUpload.mock.calls.length - before).toBe(0);
+        // The backoff wasn't reset by b.jpg's success: the next try is 30 s away, not 15.
+        await vi.advanceTimersByTimeAsync(16_000);
+        expect(queue.getSnapshot().held).toBe("sign_in");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("drops the banner once nothing is left to wait for, and the next upload still goes alone", async () => {
+      const { api } = makeApi();
+      api.startMediaUpload.mockRejectedValueOnce(expired());
+      const queue = makeQueue(api);
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      const [only] = queue.addFiles(batch, [file("only.jpg")]).added;
+      await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
+      queue.stop(only!);
+      expect(queue.getSnapshot().held).toBeNull();
+
+      // The next request tries the sign-in alone; the rest wait until it has worked.
+      const realStart = api.startMediaUpload.getMockImplementation()!;
+      let letGo: () => void = () => {};
+      api.startMediaUpload.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            letGo = () => resolve(realStart());
+          }),
+      );
+      const before = api.startMediaUpload.mock.calls.length;
+      queue.addFiles(batch, [file("1.jpg"), file("2.jpg"), file("3.jpg")]);
+      await vi.waitFor(() => expect(api.startMediaUpload.mock.calls.length - before).toBe(1));
+      await tick(20);
+      expect(api.startMediaUpload.mock.calls.length - before).toBe(1);
+      letGo();
+      await vi.waitFor(() => expect(api.startMediaUpload.mock.calls.length - before).toBe(3));
+    });
   });
 });
