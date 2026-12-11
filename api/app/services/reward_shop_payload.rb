@@ -96,8 +96,21 @@ module RewardShopPayload
     }
   end
 
+  # An item's photo for the staff screens (slice R5: the Pickups list, the pick list and the desk).
+  # The same rule as the catalog: a photo that lost its clearance shows nothing at all. `path` is an
+  # older path-only photo, which the admin turns into the Current site's address.
+  def staff_photo(item, publishable_media_ids: nil)
+    publishable_media_ids ||= RewardItem.publishable_media_ids([ item.media_id ])
+    blocked = item.media_id.present? && !publishable_media_ids.include?(item.media_id)
+    {
+      url: blocked ? nil : item.media&.resolved_url,
+      path: blocked ? nil : item.image_path,
+      alt: item.image_alt || (blocked ? nil : item.media&.alt_text) || item.title
+    }
+  end
+
   # Staff oversight view (current.redemptions). The member is a masked reference only.
-  def staff_redemption(redemption)
+  def staff_redemption(redemption, publishable_media_ids: nil)
     item = redemption.reward_item
     store = redemption.pickup_store
     {
@@ -106,7 +119,8 @@ module RewardShopPayload
       kind: redemption.kind,
       status: redemption.status,
       member_reference: redemption.masked_member_reference,
-      item: { id: item.id, slug: item.slug, title: item.title },
+      item: { id: item.id, slug: item.slug, title: item.title,
+              image: staff_photo(item, publishable_media_ids: publishable_media_ids) },
       selected_size: redemption.selected_size,
       entries: redemption.entries,
       points_spent: redemption.points_spent,
@@ -120,14 +134,17 @@ module RewardShopPayload
       expired_at: redemption.expired_at&.iso8601,
       collected_at: redemption.id_checked_at&.iso8601,
       no_show_at: redemption.no_show_at&.iso8601,
+      # Internal only (the warehouse's "Sent to store" mark); never in a member's payload.
+      dispatched_at: redemption.dispatched_at&.iso8601,
       created_at: redemption.created_at.iso8601
     }
   end
 
   # The pickup desk (p2.07, `pickup.fulfill`): only what the counter needs. The confirmation code,
   # item and size, store and window, a masked member reference, and the pickup's state (who
-  # collected it and when). Never a phone, email, date of birth or points balance.
-  def desk_pickup(redemption, now: Time.current)
+  # collected it and when). Never a phone, email, date of birth or points balance. Slice R5 adds the
+  # item's photo (to match the item on the shelf) and when the warehouse sent it to the store.
+  def desk_pickup(redemption, now: Time.current, publishable_media_ids: nil)
     store = redemption.pickup_store
     {
       id: redemption.id,
@@ -135,6 +152,8 @@ module RewardShopPayload
       status: redemption.status,
       member_reference: redemption.masked_member_reference,
       item_title: redemption.reward_item.title,
+      item_image: staff_photo(redemption.reward_item, publishable_media_ids: publishable_media_ids),
+      dispatched_at: redemption.dispatched_at&.iso8601,
       selected_size: redemption.selected_size,
       pickup_store: store && { id: store.id, name: store.name },
       pickup_date: redemption.pickup_date&.iso8601,

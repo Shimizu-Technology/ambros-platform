@@ -2213,6 +2213,8 @@ CREATE TABLE public.reward_redemptions (
     no_show_at timestamp(6) without time zone,
     no_show_by_staff_user_id bigint,
     staff_action_key character varying,
+    dispatched_at timestamp(6) without time zone,
+    dispatched_by_id bigint,
     CONSTRAINT reward_redemptions_cancelled_at_present CHECK ((((status)::text <> 'cancelled'::text) OR (cancelled_at IS NOT NULL))),
     CONSTRAINT reward_redemptions_confirmation_code_format CHECK (((confirmation_code)::text ~ '^CG-[A-Z0-9]{6}$'::text)),
     CONSTRAINT reward_redemptions_entries_range CHECK (((entries >= 1) AND (entries <= 10))),
@@ -4869,6 +4871,20 @@ CREATE INDEX index_reward_redemptions_on_consumer_account_id ON public.reward_re
 
 
 --
+-- Name: index_reward_redemptions_on_created_at_id_desc; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_redemptions_on_created_at_id_desc ON public.reward_redemptions USING btree (created_at DESC, id DESC);
+
+
+--
+-- Name: index_reward_redemptions_on_dispatched_by_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_redemptions_on_dispatched_by_id ON public.reward_redemptions USING btree (dispatched_by_id) WHERE (dispatched_by_id IS NOT NULL);
+
+
+--
 -- Name: index_reward_redemptions_on_id_checked_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6165,6 +6181,14 @@ ALTER TABLE ONLY public.contact_desks
 
 
 --
+-- Name: reward_redemptions fk_reward_redemptions_dispatched_by; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_redemptions
+    ADD CONSTRAINT fk_reward_redemptions_dispatched_by FOREIGN KEY (dispatched_by_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- PostgreSQL database dump complete
 --
 
@@ -6174,6 +6198,10 @@ INSERT INTO "schema_migrations" (version) VALUES
 ('20261211160200'),
 ('20261211160100'),
 ('20261211160000'),
+('20261211150200'),
+('20261211150100'),
+('20261211150050'),
+('20261211150000'),
 ('20261211120000'),
 ('20261211110000'),
 ('20261211101500'),

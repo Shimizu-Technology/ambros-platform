@@ -24,8 +24,11 @@ module Api
           items = RewardItem.includes(:brand, :media).order(:position, :points_cost, :id).limit(500).to_a
           publishable = RewardItem.publishable_media_ids(items.map(&:media_id))
           visible = PublicVisibility.reward_item_ids(items.map(&:id))
+          activity = self.class.activity_counts(items.map(&:id))
           render json: {
-            reward_items: items.map { |item| serialize(item, publishable_media_ids: publishable, visible_ids: visible) },
+            reward_items: items.map do |item|
+              serialize(item, publishable_media_ids: publishable, visible_ids: visible, activity: activity)
+            end,
             eligible_brands: eligible_brands.map { |brand| { id: brand.id, name: brand.name, slug: brand.slug } },
             media_options: Promotion.eligible_hero_media.order(id: :desc).limit(300)
                                     .map { |asset| { id: asset.id, alt_text: asset.alt_text, url: asset.resolved_url } },
@@ -251,9 +254,31 @@ module Api
                .order(:name, :id)
         end
 
+        # Slice R5: what members did with each item, for the list rows, in one grouped query over
+        # reward_redemptions (never one per item). `redeemed`: pickups waiting or collected (not
+        # cancelled, expired or no-show); `waiting`: still to be collected; `entries` and `entrants`:
+        # a prize drawing's entries and the members who entered.
+        def self.activity_counts(item_ids)
+          empty = { redeemed: 0, waiting: 0, picked_up: 0, entries: 0, entrants: 0 }
+          rows = RewardRedemption.where(reward_item_id: item_ids).group(:reward_item_id).pluck(
+            :reward_item_id,
+            Arel.sql("COUNT(*) FILTER (WHERE kind = 'pickup' AND status IN ('pending_pickup', 'fulfilled'))"),
+            Arel.sql("COUNT(*) FILTER (WHERE kind = 'pickup' AND status = 'pending_pickup')"),
+            Arel.sql("COUNT(*) FILTER (WHERE kind = 'pickup' AND status = 'fulfilled')"),
+            Arel.sql("COALESCE(SUM(entries) FILTER (WHERE kind = 'raffle_entry' AND status = 'entered'), 0)"),
+            Arel.sql("COUNT(DISTINCT consumer_account_id) FILTER (WHERE kind = 'raffle_entry' AND status = 'entered')")
+          )
+          counts = rows.to_h do |id, redeemed, waiting, picked_up, entries, entrants|
+            [ id, { redeemed: redeemed, waiting: waiting, picked_up: picked_up, entries: entries.to_i, entrants: entrants } ]
+          end
+          Hash.new(empty).merge(counts)
+        end
+
         # `visible_ids`: PublicVisibility.reward_item_ids for the list (looked up per item when nil).
-        def serialize(item, publishable_media_ids: nil, visible_ids: nil)
+        # `activity`: activity_counts for the list (looked up for this item when nil).
+        def serialize(item, publishable_media_ids: nil, visible_ids: nil, activity: nil)
           visible_ids ||= PublicVisibility.reward_item_ids([ item.id ])
+          activity ||= self.class.activity_counts([ item.id ])
           RewardShopPayload.item(item, publishable_media_ids: publishable_media_ids).merge(
             id: item.id,
             slug: item.slug,
@@ -268,6 +293,7 @@ module Api
             image_framed: item.image_framed,
             prize_content_attested: item.prize_content_attested,
             publicly_visible: visible_ids.include?(item.id),
+            activity: activity[item.id],
             position: item.position,
             active: item.active,
             is_sample: item.is_sample,

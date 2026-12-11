@@ -150,10 +150,14 @@ Rails.application.routes.draw do
         end
         resources :pickup_stores, only: %i[index create update destroy]
         resources :reward_redemptions, only: %i[index] do
+          get :export, on: :collection, format: false, path: "export.csv"
           member do
             post :cancel
           end
         end
+        # The warehouse's "To send to stores" list and its "Sent to store" mark (slice R5).
+        get "reward_pick_list", to: "reward_pick_list#show"
+        post "reward_pick_list/sent", to: "reward_pick_list#sent", as: :reward_pick_list_sent
 
         # The Rewards pickup desk (p2.07, pickup.fulfill, store-scoped).
         get "pickup_desk", to: "pickup_desk#show"
