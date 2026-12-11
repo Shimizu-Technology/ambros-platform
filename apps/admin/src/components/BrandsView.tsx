@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Eye,
+  ImageOff,
   EyeOff,
   Package,
   Pencil,
@@ -17,7 +18,8 @@ import {
   X,
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import { useReplyOrder } from "../ui";
+import { namesForSlugs, readListParam, thumbSrc, writeListParam } from "../lib/contentLists";
+import { Badge, Button, ListThumb, useReplyOrder } from "../ui";
 import type {
   AdminBrand,
   AdminBrandCategory,
@@ -60,6 +62,24 @@ interface BrandFormState {
 // Spec v8 §4.0: beer, wine and liquor brands may show alcohol imagery (gated_alcohol scope)
 // on the brands directory and their detail page. The API's brand slot enforces the rule.
 const ALCOHOL_CATEGORY_SLUGS = new Set(["beer", "wine", "liquor"]);
+
+/** "2026-12-31" as "Dec 31, 2026". */
+function plainDate(isoDate: string | null): string {
+  if (!isoDate) return "";
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+/** A brand that should have a logo and doesn't (tobacco listings are text only, so never). */
+function needsLogo(brand: AdminBrand): boolean {
+  return !brand.is_tobacco_corporate_only && !brand.logo_media_asset_id;
+}
 
 function readUrlState(): { tab: ActiveTab; category: string; q: string } {
   if (typeof window === "undefined") {
@@ -526,6 +546,9 @@ export function BrandsView({ api }: BrandsViewProps) {
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialUrl.tab);
   const [categoryFilter, setCategoryFilter] = useState<string>(initialUrl.category);
   const [searchQuery, setSearchQuery] = useState<string>(initialUrl.q);
+  const [missingLogoOnly, setMissingLogoOnly] = useState(
+    () => readListParam("brand_logo", ["missing"] as const) === "missing",
+  );
 
   const [brands, setBrands] = useState<AdminBrand[]>([]);
   const [categories, setCategories] = useState<AdminBrandCategory[]>([]);
@@ -601,17 +624,24 @@ export function BrandsView({ api }: BrandsViewProps) {
     writeUrlState({ tab: activeTab, category: categoryFilter, q: searchQuery });
   }, [activeTab, categoryFilter, searchQuery]);
 
+  useEffect(() => {
+    writeListParam("brand_logo", missingLogoOnly ? "missing" : null);
+  }, [missingLogoOnly]);
+
+  const missingLogoCount = useMemo(() => brands.filter(needsLogo).length, [brands]);
+
   const filteredBrands = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return brands.filter((brand) => {
       if (categoryFilter && brand.category_slug !== categoryFilter) return false;
+      if (missingLogoOnly && !needsLogo(brand)) return false;
       if (q) {
         const hay = `${brand.name} ${brand.slug} ${brand.supplier_name ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [brands, categoryFilter, searchQuery]);
+  }, [brands, categoryFilter, searchQuery, missingLogoOnly]);
 
   function openCreateForm() {
     setEditingBrandId(null);
@@ -784,8 +814,9 @@ export function BrandsView({ api }: BrandsViewProps) {
         <div className="flex items-center gap-2 border-b border-neutral-200 pb-3">
           <button
             type="button"
+            aria-pressed={activeTab === "brands"}
             onClick={() => setActiveTab("brands")}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold ${
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold ${
               activeTab === "brands"
                 ? "bg-neutral-950 text-white"
                 : "bg-white text-neutral-700 border border-neutral-200 hover:bg-neutral-50"
@@ -796,8 +827,9 @@ export function BrandsView({ api }: BrandsViewProps) {
           </button>
           <button
             type="button"
+            aria-pressed={activeTab === "divisions"}
             onClick={() => setActiveTab("divisions")}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold ${
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold ${
               activeTab === "divisions"
                 ? "bg-neutral-950 text-white"
                 : "bg-white text-neutral-700 border border-neutral-200 hover:bg-neutral-50"
@@ -820,8 +852,8 @@ export function BrandsView({ api }: BrandsViewProps) {
                 aria-label="Filter brands by name or supplier"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search brands by name, slug, or supplier…"
-                className="w-full rounded-lg border border-neutral-300 bg-white py-2 pl-9 pr-3 text-sm text-neutral-950"
+                placeholder="Search brands by name or supplier…"
+                className="min-h-11 w-full rounded-lg border border-neutral-300 bg-white py-2 pl-9 pr-3 text-base text-neutral-950 sm:text-sm"
               />
             </div>
 
@@ -835,7 +867,7 @@ export function BrandsView({ api }: BrandsViewProps) {
                 type="button"
                 aria-pressed={categoryFilter === ""}
                 onClick={() => setCategoryFilter("")}
-                className={`shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                className={`inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg border px-3 py-1.5 text-sm font-semibold ${
                   categoryFilter === ""
                     ? "border-neutral-950 bg-neutral-950 text-white"
                     : "border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50"
@@ -849,7 +881,7 @@ export function BrandsView({ api }: BrandsViewProps) {
                   type="button"
                   aria-pressed={categoryFilter === cat.slug}
                   onClick={() => setCategoryFilter(cat.slug)}
-                  className={`shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                  className={`inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg border px-3 py-1.5 text-sm font-semibold ${
                     categoryFilter === cat.slug
                       ? "border-neutral-950 bg-neutral-950 text-white"
                       : "border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50"
@@ -859,6 +891,16 @@ export function BrandsView({ api }: BrandsViewProps) {
                 </button>
               ))}
             </div>
+
+            <Button
+              aria-pressed={missingLogoOnly}
+              onClick={() => setMissingLogoOnly((on) => !on)}
+              data-testid="brands-missing-logo-filter"
+              variant={missingLogoOnly ? "primary" : "secondary"}
+              icon={<ImageOff className="h-4 w-4" aria-hidden="true" />}
+            >
+              Missing logo ({missingLogoCount})
+            </Button>
           </div>
         )}
       </div>
@@ -907,7 +949,6 @@ export function BrandsView({ api }: BrandsViewProps) {
                   </span>
                 ) : null}
               </div>
-              <p className="text-xs font-mono text-neutral-500">slug: {cat.slug}</p>
               {cat.description && <p className="text-sm text-neutral-700">{cat.description}</p>}
             </div>
           ))}
@@ -916,7 +957,9 @@ export function BrandsView({ api }: BrandsViewProps) {
         <div className="rounded-xl border border-neutral-200 bg-white p-10 text-center space-y-2">
           <p className="text-base font-semibold text-neutral-950">No brands match this view</p>
           <p className="text-sm text-neutral-600">
-            Clear your search/division filter or click &ldquo;Add Brand&rdquo; to create a listing.
+            {missingLogoOnly && missingLogoCount === 0
+              ? "Every brand has a logo."
+              : "Clear the search or filters, or select “Add Brand” to add a brand."}
           </p>
         </div>
       ) : (
@@ -932,99 +975,93 @@ export function BrandsView({ api }: BrandsViewProps) {
                 className="rounded-xl border bg-white p-4 sm:p-5"
                 style={{ borderColor: "var(--ambros-hairline)" }}
               >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-base font-bold text-neutral-950">{brand.name}</span>
-                      <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-700">
-                        {brand.category_name}
-                      </span>
-                      {brand.is_tobacco_corporate_only && (
-                        <span className="rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-800">
-                          Corporate Text-Only
+                <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+                  <div className="flex min-w-0 flex-1 items-start gap-3 xl:min-w-[320px]">
+                    <ListThumb
+                      src={thumbSrc(brand.logo_media)}
+                      fit="contain"
+                      // No label when the row's own badge ("No logo yet", "Text only") already
+                      // says it; a chosen logo whose file won't load says so itself.
+                      emptyLabel={
+                        needsLogo(brand) || brand.is_tobacco_corporate_only
+                          ? null
+                          : "Logo unavailable"
+                      }
+                      data-testid={`brand-thumb-${brand.id}`}
+                    />
+                    <div className="min-w-0 flex-1 space-y-1.5" data-list-content>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-base font-bold text-neutral-950 [overflow-wrap:anywhere]">
+                          {brand.name}
                         </span>
-                      )}
-                      {brand.is_new_arrival && (
-                        <span className="inline-flex items-center gap-1 rounded bg-[#e22526] px-2 py-0.5 text-xs font-semibold text-white">
-                          <Sparkles className="h-3 w-3" aria-hidden="true" />
-                          <span>New until {brand.new_until}</span>
-                        </span>
-                      )}
-                      {!brand.active && (
-                        <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                          Hidden
-                        </span>
-                      )}
-                    </div>
+                        <Badge>{brand.category_name}</Badge>
+                        {brand.is_tobacco_corporate_only && (
+                          <Badge tone="danger">Text only (tobacco)</Badge>
+                        )}
+                        {brand.is_new_arrival && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-[#e22526] px-2 py-0.5 text-xs font-semibold text-white">
+                            <Sparkles className="h-3 w-3" aria-hidden="true" />
+                            <span>New until {plainDate(brand.new_until)}</span>
+                          </span>
+                        )}
+                        {!brand.active && <Badge tone="warning">Hidden</Badge>}
+                        {needsLogo(brand) && <Badge tone="warning">No logo yet</Badge>}
+                      </div>
 
-                    <p className="text-xs font-mono text-neutral-500">
-                      /{brand.slug}
-                      {brand.supplier_name ? ` · ${brand.supplier_name}` : ""}
-                      {brand.territory_slugs.length > 0
-                        ? ` · Territories: ${brand.territory_slugs.join(", ")}`
-                        : ""}
-                    </p>
+                      <p className="text-sm text-neutral-600 [overflow-wrap:anywhere]">
+                        {[
+                          brand.supplier_name,
+                          brand.territory_slugs.length > 0
+                            ? `Islands: ${namesForSlugs(brand.territory_slugs, branches).join(", ")}`
+                            : "No islands chosen",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <OpenOnSite page={recordPages.brand(brand)} name={brand.name} />
-                    <button
-                      type="button"
+                    <Button
                       onClick={() => void handleToggleActive(brand)}
                       aria-label={brand.active ? `Hide ${brand.name}` : `Publish ${brand.name}`}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                      icon={
+                        brand.active ? (
+                          <EyeOff className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <Eye className="h-4 w-4" aria-hidden="true" />
+                        )
+                      }
                     >
-                      {brand.active ? (
-                        <>
-                          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Hide</span>
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Publish</span>
-                        </>
-                      )}
-                    </button>
+                      {brand.active ? "Hide" : "Publish"}
+                    </Button>
 
-                    <button
-                      type="button"
+                    <Button
                       onClick={() => openEditForm(brand)}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                      icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
                     >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Edit</span>
-                    </button>
+                      Edit
+                    </Button>
 
                     {!isConfirmingDelete ? (
-                      <button
-                        type="button"
+                      <Button
                         onClick={() => setConfirmDeleteId(brand.id)}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                        className="text-red-800"
+                        icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
                       >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Delete</span>
-                      </button>
+                        Delete
+                      </Button>
                     ) : (
                       <div
                         data-testid={`confirm-delete-brand-${brand.slug}`}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1"
+                        className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5"
                       >
-                        <span className="text-xs font-semibold text-red-900">Delete?</span>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteBrand(brand)}
-                          className="rounded bg-[#e22526] px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
-                        >
+                        <span className="text-sm font-semibold text-red-900">Delete?</span>
+                        <Button variant="danger" onClick={() => void handleDeleteBrand(brand)}>
                           Confirm Delete
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="rounded border border-neutral-300 bg-white px-2 py-1 text-xs font-medium text-neutral-700"
-                        >
-                          Cancel
-                        </button>
+                        </Button>
+                        <Button onClick={() => setConfirmDeleteId(null)}>Cancel</Button>
                       </div>
                     )}
                   </div>

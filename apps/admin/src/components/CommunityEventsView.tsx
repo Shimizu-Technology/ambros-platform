@@ -1,7 +1,30 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { CalendarDays, HeartHandshake, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import { applyOrder, ReorderableList, useReplyOrder } from "../ui";
+import {
+  applyOrder,
+  Badge,
+  Button,
+  ConfirmDialog,
+  ListThumb,
+  ReorderableList,
+  TabRow,
+  useUnsavedChangesWarning,
+  useReplyOrder,
+} from "../ui";
+import {
+  EVENT_TABS,
+  eventTab,
+  eventWhen,
+  openTab,
+  readListParam,
+  sortEventsForTab,
+  SITE_LABEL,
+  tabsWithCounts,
+  thumbSrc,
+  writeListParam,
+  type EventListTab,
+} from "../lib/contentLists";
 import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/eventDateTime";
 import { canAny } from "../lib/permissions";
 import type {
@@ -58,6 +81,12 @@ function eventAccess(me?: Pick<AdminMeResponse, "permissions">) {
 }
 
 type ActiveTab = "initiatives" | "events";
+
+const EVENT_TAB_EMPTY: Record<EventListTab, string> = {
+  upcoming: "No upcoming events. Select “New Event” to add one.",
+  past: "No past events yet.",
+  hidden: "No hidden events.",
+};
 
 const EVENT_TIMEZONES = [
   "Pacific/Guam",
@@ -132,6 +161,20 @@ function readTabFromUrl(): ActiveTab {
   return tab === "events" ? "events" : "initiatives";
 }
 
+/** What staff asked for while the event editor held unsaved changes. */
+type LeaveIntent =
+  | { kind: "event_tab"; tab: EventListTab }
+  | { kind: "tab"; tab: ActiveTab }
+  | { kind: "create_event" }
+  | { kind: "edit_event"; eventId: number };
+
+/** A tab this person can't see opens the other half instead. */
+function clampTab(tab: ActiveTab, canSeeInitiatives: boolean, canSeeEvents: boolean): ActiveTab {
+  if (tab === "initiatives" && !canSeeInitiatives) return "events";
+  if (tab === "events" && !canSeeEvents) return "initiatives";
+  return tab;
+}
+
 function writeTabToUrl(tab: ActiveTab): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
@@ -145,12 +188,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     ...EMPTY_EVENT_FORM,
     site_scope: access.scopes[0] ?? EMPTY_EVENT_FORM.site_scope,
   };
-  const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
-    const fromUrl = readTabFromUrl();
-    if (fromUrl === "initiatives" && !access.initiatives) return "events";
-    if (fromUrl === "events" && !access.events) return "initiatives";
-    return fromUrl;
-  });
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    clampTab(readTabFromUrl(), access.initiatives, access.events),
+  );
   const [initiatives, setInitiatives] = useState<AdminCommunityInitiative[]>([]);
   const [events, setEvents] = useState<AdminCuratedEvent[]>([]);
   const [branches, setBranches] = useState<BranchRef[]>([]);
@@ -172,7 +212,115 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [creatingEvent, setCreatingEvent] = useState(false);
   const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [eventForm, setEventForm] = useState<EventFormState>(emptyEventForm);
+  // The saved values the open editor started from: unsaved changes are the difference.
+  const [eventBaseline, setEventBaseline] = useState<EventFormState | null>(null);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<number | null>(null);
+  // What staff asked to do while the event editor held unsaved changes, done once they confirm.
+  // An intent, not a closure: it is worked out against the list as it is when they confirm.
+  const [pendingLeave, setPendingLeave] = useState<LeaveIntent | null>(null);
+
+  const eventDirty =
+    editingEventId !== null &&
+    eventBaseline !== null &&
+    JSON.stringify(eventForm) !== JSON.stringify(eventBaseline);
+  useUnsavedChangesWarning(eventDirty);
+
+  // Live values for handlers that finish later (a PATCH or DELETE reply, a Back): never a stale
+  // render's. The editing id is only ever set through setEditingEvent, which keeps both in step.
+  const editingEventIdRef = useRef<number | null>(null);
+  const eventDirtyRef = useRef(eventDirty);
+  useEffect(() => {
+    eventDirtyRef.current = eventDirty;
+  }, [eventDirty]);
+
+  /** Opens (an id) or closes (null) the event editor; closing drops its saved starting values. */
+  function setEditingEvent(id: number | null) {
+    editingEventIdRef.current = id;
+    setEditingEventId(id);
+    if (id === null) setEventBaseline(null);
+  }
+
+  /**
+   * The one way to close or replace the open event editor (another event tab, the Initiatives
+   * tab, New Event, Edit on a row). With unsaved changes it asks first; Leave closes the editor
+   * and then does what was asked, Keep editing does nothing.
+   */
+  function requestLeaveEditor(intent: LeaveIntent) {
+    if (eventDirty) {
+      setPendingLeave(intent);
+      return;
+    }
+    runLeaveIntent(intent);
+  }
+
+  function confirmLeaveEditor() {
+    const intent = pendingLeave;
+    setPendingLeave(null);
+    setEditingEvent(null);
+    if (intent) runLeaveIntent(intent);
+  }
+
+  function runLeaveIntent(intent: LeaveIntent) {
+    switch (intent.kind) {
+      case "event_tab":
+        switchEventTab(intent.tab);
+        return;
+      case "tab":
+        showTab(intent.tab);
+        return;
+      case "create_event":
+        openCreateEvent();
+        return;
+      case "edit_event": {
+        // The event as the list holds it now (a Hide or 21+ change may have landed meanwhile).
+        const fresh = events.find((event) => event.id === intent.eventId);
+        if (!fresh) return;
+        showEventTab(eventTab(fresh, now));
+        openEditEvent(fresh);
+      }
+    }
+  }
+
+  // Upcoming, Past and Hidden (slice W1). Until someone picks a tab, the first one with events
+  // opens. A tab shows exactly the events its count says.
+  const [chosenEventTab, setChosenEventTab] = useState<EventListTab | null>(() =>
+    readListParam("event_list", ["upcoming", "past", "hidden"] as const),
+  );
+  // "Now" for sorting events into tabs. It moves only when the list loads or an event is saved,
+  // so typing in the editor never shifts a row to another tab.
+  const [now, setNow] = useState(() => Date.now());
+  const eventTabs = tabsWithCounts(events, (event) => eventTab(event, now), EVENT_TABS);
+  const shownEventTab = openTab(eventTabs, chosenEventTab);
+  // Sorted here by start time, not left in the API's order (a local create or a new date would
+  // land out of place): Past reads newest first; Upcoming and Hidden read soonest first.
+  const shownEvents = sortEventsForTab(
+    events.filter((event) => eventTab(event, now) === shownEventTab),
+    shownEventTab,
+  );
+  // Each row's date and time line, worked out once per render.
+  const whenLine = new Map(
+    shownEvents.map((event) => {
+      const when = eventWhen(event);
+      return [event.id, when.time ? `${when.date} · ${when.time}` : when.date];
+    }),
+  );
+
+  function showEventTab(next: EventListTab) {
+    setChosenEventTab(next);
+    writeListParam("event_list", next);
+  }
+
+  function switchEventTab(next: EventListTab) {
+    showEventTab(next);
+    setConfirmDeleteEventId(null);
+    // Picking another tab closes an open editor, so no row shows outside its own tab.
+    setEditingEvent(null);
+  }
+
+  function selectEventTab(next: EventListTab) {
+    if (next === shownEventTab) return;
+    requestLeaveEditor({ kind: "event_tab", tab: next });
+  }
 
   // After a list_changed answer: reload only the initiatives, without the loading state, so the
   // conflict message and the rest of the screen stay up. A
@@ -205,6 +353,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       const [ciRes, evRes] = result.value;
       setInitiatives(ciRes?.community_initiatives ?? []);
       setEvents(evRes?.curated_events ?? []);
+      setNow(Date.now());
       setBranches(evRes?.branches ?? []);
     } else {
       setStatusMessage({
@@ -222,21 +371,39 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     void loadAll();
   }, [loadAll]);
 
+  const canSeeInitiatives = access.initiatives;
+  const canSeeEvents = access.events;
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onPopState = () => {
-      setActiveTab(readTabFromUrl());
+      // A Back/Forward answers any question this screen was asking: never two dialogs at once.
+      setPendingLeave(null);
+      // Back/Forward to another screen: the shell handles leaving (and asks if needed).
+      if (new URLSearchParams(window.location.search).get("section") !== "events") return;
+      const next = clampTab(readTabFromUrl(), canSeeInitiatives, canSeeEvents);
+      // Unsaved changes in the event editor: a tab in the address that would hide it doesn't,
+      // and the address goes back to the tab on view.
+      if (next !== "events" && eventDirtyRef.current) {
+        writeTabToUrl("events");
+        return;
+      }
+      setActiveTab(next);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  }, [canSeeInitiatives, canSeeEvents]);
 
   function selectTab(next: ActiveTab) {
+    if (next === activeTab) return;
+    requestLeaveEditor({ kind: "tab", tab: next });
+  }
+
+  function showTab(next: ActiveTab) {
     setActiveTab(next);
     writeTabToUrl(next);
     if (next === "initiatives") {
       setCreatingEvent(false);
-      setEditingEventId(null);
+      setEditingEvent(null);
       setConfirmDeleteEventId(null);
     } else {
       setCreatingInitiative(false);
@@ -361,12 +528,12 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   function closeEventForm() {
     setCreatingEvent(false);
-    setEditingEventId(null);
+    setEditingEvent(null);
     setEventForm(emptyEventForm);
   }
 
   function openCreateEvent() {
-    setEditingEventId(null);
+    setEditingEvent(null);
     setConfirmDeleteEventId(null);
     setEventForm(emptyEventForm);
     setCreatingEvent(true);
@@ -377,7 +544,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     setCreatingEvent(false);
     setConfirmDeleteEventId(null);
     const tz = item.timezone || "Pacific/Guam";
-    setEventForm({
+    const opened: EventFormState = {
       id: item.id,
       slug: item.slug,
       title: item.title,
@@ -395,8 +562,10 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       branch_id: item.branch_id ? String(item.branch_id) : "",
       media_id: item.media_id ?? null,
       active: item.active,
-    });
-    setEditingEventId(item.id);
+    };
+    setEventForm(opened);
+    setEventBaseline(opened);
+    setEditingEvent(item.id);
     setStatusMessage(null);
   }
 
@@ -438,6 +607,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
         setEvents((prev) => [...prev, res.curated_event]);
         setStatusMessage({ kind: "success", text: "Curated event created." });
       }
+      setNow(Date.now());
       closeEventForm();
     } catch (err) {
       setStatusMessage({
@@ -453,9 +623,24 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     setStatusMessage(null);
     try {
       const res = await api.updateCuratedEvent(item.id, { [field]: !item[field] });
-      setEvents((prev) =>
-        prev.map((row) => (row.id === res.curated_event.id ? res.curated_event : row)),
-      );
+      const saved = res.curated_event;
+      const savedAt = Date.now();
+      setEvents((prev) => prev.map((row) => (row.id === saved.id ? saved : row)));
+      // The editor open now (the ref), not when the button was pressed: staff may have opened
+      // another event while the request was out.
+      const openId = editingEventIdRef.current;
+      // A new "now" re-sorts the tabs; only when no other event's editor could move with it.
+      if (openId === null || openId === saved.id) setNow(savedAt);
+      if (openId === saved.id) {
+        // The event being edited: in the same update, follow it to its new tab (so its editor
+        // stays mounted, with focus and the photo picker) and take the new value into the form
+        // and its baseline, so Save doesn't undo the toggle and it isn't an unsaved change.
+        showEventTab(eventTab(saved, savedAt));
+        setEventForm((prev) => (prev.id === saved.id ? { ...prev, [field]: saved[field] } : prev));
+        setEventBaseline((prev) =>
+          prev && prev.id === saved.id ? { ...prev, [field]: saved[field] } : prev,
+        );
+      }
       setStatusMessage({
         kind: "success",
         text:
@@ -477,7 +662,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       await api.deleteCuratedEvent(item.id);
       setEvents((prev) => prev.filter((row) => row.id !== item.id));
       setConfirmDeleteEventId(null);
-      if (editingEventId === item.id) {
+      if (editingEventIdRef.current === item.id) {
         closeEventForm();
       }
       setStatusMessage({ kind: "success", text: `"${item.title}" deleted.` });
@@ -984,7 +1169,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                 <button
                   type="button"
                   onClick={openCreateInitiative}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>New Initiative</span>
@@ -1038,32 +1223,31 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                   ) : null
                 }
                 renderItem={(item) => (
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-base font-bold text-neutral-950">{item.title}</h2>
-                        <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
-                          {item.slug}
-                        </span>
-                        <span
-                          className={`rounded px-2 py-0.5 text-xs font-semibold ${
-                            item.active
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-neutral-200 text-neutral-700"
-                          }`}
-                        >
-                          {item.active ? "Active" : "Hidden"}
-                        </span>
+                  <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+                    <div className="flex min-w-0 flex-1 items-start gap-3 xl:min-w-[320px]">
+                      <ListThumb
+                        src={thumbSrc(item.media)}
+                        data-testid={`initiative-thumb-${item.id}`}
+                      />
+                      <div className="min-w-0 flex-1 space-y-1" data-list-content>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-bold text-neutral-950 [overflow-wrap:anywhere]">
+                            {item.title}
+                          </h2>
+                          <Badge tone={item.active ? "success" : "neutral"}>
+                            {item.active ? "Showing" : "Hidden"}
+                          </Badge>
+                        </div>
+                        {item.metric_highlight ? (
+                          <p
+                            className="text-xs font-semibold uppercase tracking-wide"
+                            style={{ color: "var(--ambros-crimson)" }}
+                          >
+                            {item.metric_highlight}
+                          </p>
+                        ) : null}
+                        <p className="line-clamp-2 text-sm text-neutral-600">{item.body}</p>
                       </div>
-                      {item.metric_highlight ? (
-                        <p
-                          className="text-xs font-semibold uppercase tracking-wide"
-                          style={{ color: "var(--ambros-crimson)" }}
-                        >
-                          {item.metric_highlight}
-                        </p>
-                      ) : null}
-                      <p className="text-sm text-neutral-600">{item.body}</p>
                     </div>
 
                     {/* min-w-0, not shrink-0: at phone width the buttons wrap instead of being cut off. */}
@@ -1073,51 +1257,37 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                         <div
                           role="group"
                           aria-label={`Confirm deletion of ${item.title}`}
-                          className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs"
+                          className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm"
                         >
                           <span className="font-semibold text-red-900">Delete this item?</span>
-                          <button
-                            type="button"
+                          <Button
+                            variant="danger"
                             onClick={() => void handleDeleteInitiative(item)}
-                            className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800"
                           >
                             Confirm delete
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteInitiativeId(null)}
-                            className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                          >
-                            Cancel
-                          </button>
+                          </Button>
+                          <Button onClick={() => setConfirmDeleteInitiativeId(null)}>Cancel</Button>
                         </div>
                       ) : access.manageInitiatives ? (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleInitiativeActive(item)}
-                            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                          >
+                          <Button onClick={() => void handleToggleInitiativeActive(item)}>
                             {item.active ? "Hide" : "Activate"}
-                          </button>
-                          <button
-                            type="button"
+                          </Button>
+                          <Button
                             onClick={() => openEditInitiative(item)}
                             aria-label={`Edit ${item.title}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                            icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
                           >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
+                            Edit
+                          </Button>
+                          <Button
                             onClick={() => setConfirmDeleteInitiativeId(item.id)}
                             aria-label={`Delete ${item.title}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+                            className="text-red-800"
+                            icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Delete</span>
-                          </button>
+                            Delete
+                          </Button>
                         </>
                       ) : (
                         <span
@@ -1147,8 +1317,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               {access.scopes.length > 0 && (
                 <button
                   type="button"
-                  onClick={openCreateEvent}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
+                  onClick={() => requestLeaveEditor({ kind: "create_event" })}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>New Event</span>
@@ -1170,119 +1340,143 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
             </div>
           ) : (
             <div className="space-y-3" data-testid="events-list">
-              {events.map((item) => (
-                <div key={item.id} data-testid={`event-row-${item.id}`} className="space-y-3">
+              <TabRow
+                label="Which events"
+                items={eventTabs.map((tab) => ({
+                  value: tab.value,
+                  label: tab.label,
+                  meta: `(${tab.count})`,
+                }))}
+                value={shownEventTab}
+                onSelect={selectEventTab}
+                panelClassName="space-y-3"
+              >
+                {shownEvents.length === 0 ? (
                   <div
-                    className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-white p-5"
-                    style={{ borderColor: "var(--ambros-hairline)" }}
+                    className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600"
+                    data-testid="events-tab-empty"
                   >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-base font-bold text-neutral-950">{item.title}</h2>
-                        <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-mono text-neutral-700">
-                          {item.slug}
-                        </span>
-                        <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase text-neutral-700">
-                          {item.site_scope}
-                        </span>
-                        {item.age_gate_21 ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-neutral-950 px-2 py-0.5 text-xs font-semibold text-white">
-                            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                            <span>21+</span>
-                          </span>
-                        ) : null}
-                        <span
-                          className={`rounded px-2 py-0.5 text-xs font-semibold ${
-                            item.active
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-neutral-200 text-neutral-700"
-                          }`}
-                        >
-                          {item.active ? "Active" : "Hidden"}
-                        </span>
-                      </div>
-                      <p className="text-sm text-neutral-600">{item.summary}</p>
-                    </div>
-
-                    {/* min-w-0, not shrink-0: at phone width the buttons wrap instead of overflowing. */}
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <OpenOnSite page={recordPages.event(item)} name={item.title} />
-                      {confirmDeleteEventId === item.id ? (
-                        <div
-                          role="group"
-                          aria-label={`Confirm deletion of ${item.title}`}
-                          className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs"
-                        >
-                          <span className="font-semibold text-red-900">Delete this item?</span>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteEvent(item)}
-                            className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800"
-                          >
-                            Confirm delete
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteEventId(null)}
-                            className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : access.scopes.includes(item.site_scope) ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleEventField(item, "age_gate_21")}
-                            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                          >
-                            {item.age_gate_21 ? "Mark all ages" : "Mark adults 21+"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleEventField(item, "active")}
-                            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                          >
-                            {item.active ? "Hide" : "Activate"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditEvent(item)}
-                            aria-label={`Edit ${item.title}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                          >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteEventId(item.id)}
-                            aria-label={`Delete ${item.title}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Delete</span>
-                          </button>
-                        </>
-                      ) : (
-                        <span
-                          data-testid={`event-view-only-${item.id}`}
-                          className="text-xs font-medium text-neutral-500"
-                        >
-                          View only
-                        </span>
-                      )}
-                    </div>
+                    {EVENT_TAB_EMPTY[shownEventTab]}
                   </div>
+                ) : null}
+                {shownEvents.map((item) => (
+                  <div key={item.id} data-testid={`event-row-${item.id}`} className="space-y-3">
+                    <div
+                      className="flex flex-col gap-3 rounded-xl xl:flex-row xl:items-start xl:justify-between border bg-white p-4 sm:p-5"
+                      style={{ borderColor: "var(--ambros-hairline)" }}
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-3 xl:min-w-[320px]">
+                        <ListThumb
+                          src={thumbSrc(item.media)}
+                          data-testid={`event-thumb-${item.id}`}
+                        />
+                        <div className="min-w-0 flex-1 space-y-1" data-list-content>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-base font-bold text-neutral-950 [overflow-wrap:anywhere]">
+                              {item.title}
+                            </h2>
+                            {item.age_gate_21 ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-neutral-950 px-2 py-0.5 text-xs font-semibold text-white">
+                                <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                                <span>21+</span>
+                              </span>
+                            ) : null}
+                            {item.active ? null : <Badge>Hidden</Badge>}
+                            {item.active && eventTab(item, now) === "past" ? (
+                              <Badge>Past</Badge>
+                            ) : null}
+                          </div>
+                          <p
+                            className="text-sm font-semibold text-neutral-900 tabular-nums"
+                            data-testid={`event-when-${item.id}`}
+                          >
+                            {whenLine.get(item.id)}
+                          </p>
+                          <p className="text-sm text-neutral-600 [overflow-wrap:anywhere]">
+                            {[
+                              item.branch_name ?? "All islands",
+                              item.venue,
+                              `Shows on the ${SITE_LABEL[item.site_scope] ?? "website"}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        </div>
+                      </div>
 
-                  {/* UI-07: Edit form opens inline directly below the row being edited */}
-                  {editingEventId === item.id ? renderEventForm(true) : null}
-                </div>
-              ))}
+                      {/* min-w-0, not shrink-0: at phone width the buttons wrap instead of overflowing. */}
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <OpenOnSite page={recordPages.event(item)} name={item.title} />
+                        {confirmDeleteEventId === item.id ? (
+                          <div
+                            role="group"
+                            aria-label={`Confirm deletion of ${item.title}`}
+                            className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm"
+                          >
+                            <span className="font-semibold text-red-900">Delete this item?</span>
+                            <Button variant="danger" onClick={() => void handleDeleteEvent(item)}>
+                              Confirm delete
+                            </Button>
+                            <Button onClick={() => setConfirmDeleteEventId(null)}>Cancel</Button>
+                          </div>
+                        ) : access.scopes.includes(item.site_scope) ? (
+                          <>
+                            <Button
+                              onClick={() => void handleToggleEventField(item, "age_gate_21")}
+                            >
+                              {item.age_gate_21 ? "Mark all ages" : "Mark adults 21+"}
+                            </Button>
+                            <Button onClick={() => void handleToggleEventField(item, "active")}>
+                              {item.active ? "Hide" : "Activate"}
+                            </Button>
+                            <Button
+                              onClick={() =>
+                                requestLeaveEditor({ kind: "edit_event", eventId: item.id })
+                              }
+                              aria-label={`Edit ${item.title}`}
+                              icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              onClick={() => setConfirmDeleteEventId(item.id)}
+                              aria-label={`Delete ${item.title}`}
+                              className="text-red-800"
+                              icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                            >
+                              Delete
+                            </Button>
+                          </>
+                        ) : (
+                          <span
+                            data-testid={`event-view-only-${item.id}`}
+                            className="text-xs font-medium text-neutral-500"
+                          >
+                            View only
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* UI-07: Edit form opens inline directly below the row being edited */}
+                    {editingEventId === item.id ? renderEventForm(true) : null}
+                  </div>
+                ))}
+              </TabRow>
             </div>
           )}
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={pendingLeave !== null}
+        title="Leave without saving?"
+        message="Your changes to this event haven't been saved. If you leave now, they're lost."
+        confirmLabel="Leave without saving"
+        cancelLabel="Keep editing"
+        onCancel={() => setPendingLeave(null)}
+        onConfirm={confirmLeaveEditor}
+      />
     </div>
   );
 }

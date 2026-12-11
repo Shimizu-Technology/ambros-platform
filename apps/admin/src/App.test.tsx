@@ -2812,3 +2812,74 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     scrollTo.mockRestore();
   });
 });
+
+describe("Back with an event editor holding unsaved changes (W1)", () => {
+  async function openDirtyEventEditor() {
+    window.history.replaceState(null, "", "/?section=events&tab=events");
+    render(
+      <AdminShell isLoaded={true} isSignedIn={true} api={createMockApi()} onSignOut={vi.fn()} />,
+    );
+    const row = await screen.findByTestId("event-row-1");
+    fireEvent.click(within(row).getByRole("button", { name: /Edit Ambros Annual Wine Soiree/ }));
+    const form = screen.getByTestId("event-edit-form-1");
+    fireEvent.change(within(form).getByLabelText(/Event Title/), {
+      target: { value: "Typed but not saved" },
+    });
+    return form;
+  }
+
+  function eventsTabSelected() {
+    return screen.getByRole("tab", { name: /Curated Events/ }).getAttribute("aria-selected");
+  }
+
+  it("Back to another screen: the shell asks, and Keep editing leaves the editor on its tab", async () => {
+    const form = await openDirtyEventEditor();
+    act(() => {
+      window.history.pushState(null, "", "/?section=dashboard");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    const prompt = await screen.findByRole("alertdialog");
+    expect(prompt.textContent).toContain("Your changes on this screen haven't been saved.");
+    fireEvent.click(within(prompt).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    expect(screen.getByRole("heading", { level: 1, name: "Community & events" })).toBeTruthy();
+    expect(eventsTabSelected()).toBe("true");
+    expect(screen.getByTestId("event-edit-form-1")).toBe(form);
+    expect((within(form).getByLabelText(/Event Title/) as HTMLInputElement).value).toBe(
+      "Typed but not saved",
+    );
+  });
+
+  it("Back to the Initiatives tab of the same screen keeps the dirty editor in view", async () => {
+    const form = await openDirtyEventEditor();
+    act(() => {
+      window.history.pushState(null, "", "/?section=events&tab=initiatives");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(eventsTabSelected()).toBe("true");
+    expect(screen.getByTestId("event-edit-form-1")).toBe(form);
+    // The address follows the tab on view.
+    expect(new URLSearchParams(window.location.search).get("tab")).toBe("events");
+  });
+
+  it("Back while the screen's own question is open shows only the shell's question", async () => {
+    const form = await openDirtyEventEditor();
+    fireEvent.click(screen.getByRole("tab", { name: /Community Initiatives/ }));
+    const local = await screen.findByRole("alertdialog");
+    expect(local.textContent).toContain("Your changes to this event haven't been saved.");
+
+    act(() => {
+      window.history.pushState(null, "", "/?section=dashboard");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(screen.getAllByRole("alertdialog")).toHaveLength(1));
+    const prompt = screen.getByRole("alertdialog");
+    expect(prompt.textContent).toContain("Your changes on this screen haven't been saved.");
+
+    fireEvent.click(within(prompt).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(eventsTabSelected()).toBe("true");
+    expect(screen.getByTestId("event-edit-form-1")).toBe(form);
+  });
+});

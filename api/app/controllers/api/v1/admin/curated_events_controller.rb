@@ -258,6 +258,8 @@ module Api
             branch_id: event.branch_id,
             branch_name: event.branch&.name,
             media_id: event.media_id,
+            # The list thumbnail: the chosen photo's small size, or null.
+            media: event.media&.list_thumb_payload,
             is_sample: event.is_sample,
             active: event.active,
             giveaway: event.giveaway,

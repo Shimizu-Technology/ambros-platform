@@ -935,6 +935,14 @@ export interface AdminHistoryMilestonesResponse {
   history_milestones: AdminHistoryMilestone[];
 }
 
+/** A record's chosen photo as an admin list shows it (slice W1). */
+export interface AdminListThumbMedia {
+  id: number;
+  url: string | null;
+  thumb_url: string | null;
+  alt_text: string;
+}
+
 export interface AdminCommunityInitiative {
   id: number;
   slug: string;
@@ -942,6 +950,8 @@ export interface AdminCommunityInitiative {
   metric_highlight: string | null;
   body: string;
   media_id: number | null;
+  /** The list thumbnail (null without a photo). */
+  media?: AdminListThumbMedia | null;
   sort_order: number;
   active: boolean;
   created_at: string;
@@ -979,6 +989,8 @@ export interface AdminCuratedEvent {
   branch_id: number | null;
   branch_name?: string | null;
   media_id: number | null;
+  /** The list thumbnail (null without a photo). */
+  media?: AdminListThumbMedia | null;
   is_sample: boolean;
   active: boolean;
   giveaway?: boolean;
@@ -1089,6 +1101,8 @@ export interface AdminBrandMediaRef {
   id: number;
   object_key: string;
   url: string | null;
+  /** The small size for list rows. */
+  thumb_url?: string | null;
   alt_text: string;
   license_status: MediaLicenseStatus;
   usage_scope: MediaUsageScope;
@@ -1489,6 +1503,8 @@ export interface AdminPromotionMedia {
   depicts_alcohol_or_tobacco: boolean;
   needs_supplier_clearance: boolean;
   url: string | null;
+  /** The small size for list rows. */
+  thumb_url?: string | null;
 }
 
 export interface AdminPromotionOg {

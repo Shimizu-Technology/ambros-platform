@@ -23,6 +23,19 @@ import type {
 
 const T = "2026-12-08T00:00:00Z";
 
+/** A tiny inline picture for the list thumbnails (slice W1): nothing leaves the browser. */
+function swatch(fill: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${fill}"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+const THUMB = {
+  id: 3,
+  url: swatch("#a9875a"),
+  thumb_url: swatch("#a9875a"),
+  alt_text: "Synthetic",
+};
+
 const BRANCH_REFS = [
   { id: 1, slug: "guam", name: "Guam Branch", territory_code: "GU", timezone: "Pacific/Guam" },
   {
@@ -118,6 +131,25 @@ function branch(id: number, name: string): AdminBranch {
 }
 
 const ANNOUNCEMENTS: AdminAnnouncement[] = [
+  // One that has ended, for the Ended tab (W1).
+  {
+    id: 53,
+    title: "Synthetic Thanksgiving delivery schedule",
+    body: "Synthetic body: deliveries moved to Friday.",
+    cta_label: null,
+    cta_url: null,
+    branch_id: 2,
+    branch_slug: "saipan",
+    branch_name: "Saipan Branch",
+    timezone: "Pacific/Saipan",
+    starts_at: "2026-11-20T00:00:00Z",
+    ends_at: "2026-11-28T00:00:00Z",
+    active: true,
+    status: "expired",
+    publicly_visible: false,
+    created_at: T,
+    updated_at: T,
+  },
   {
     id: 50,
     title: "Holiday warehouse hours for every island branch this season",
@@ -237,6 +269,29 @@ const BRAND: AdminBrand = {
   is_sample: false,
   created_at: T,
   updated_at: T,
+};
+
+// A brand with a logo, so the Brands list shows a thumbnail beside the one without (slice W1).
+const BRAND_WITH_LOGO: AdminBrand = {
+  ...BRAND,
+  publicly_visible: false,
+  id: 2,
+  slug: "synthetic-coconut-soda",
+  name: "Synthetic Coconut Soda",
+  featured: false,
+  territory_slugs: ["guam"],
+  logo_media_asset_id: 3,
+  logo_media: {
+    id: 3,
+    object_key: "media/2026/synthetic-logo-large.webp",
+    url: THUMB.url,
+    thumb_url: THUMB.thumb_url,
+    alt_text: "Synthetic coconut soda logo",
+    license_status: "ambros_official",
+    usage_scope: "open_corporate",
+    depicts_alcohol_or_tobacco: false,
+  },
+  sort_order: 20,
 };
 
 const MILESTONES: AdminHistoryMilestone[] = [1, 2].map((id) => ({
@@ -374,6 +429,37 @@ const PROMOTION: AdminPromotion = {
   updated_at: T,
 };
 
+// A running promotion with its photo, and an ended one: the thumbnails and the Ended tab (W1).
+const PROMOTION_WITH_PHOTO: AdminPromotion = {
+  ...PROMOTION,
+  publicly_visible: false,
+  id: 2,
+  slug: "synthetic-island-cooler-giveaway",
+  title: "Synthetic island cooler giveaway",
+  hero_media_id: 3,
+  hero_media: {
+    id: 3,
+    alt_text: "Synthetic cooler on the beach",
+    usage_scope: "current_guam",
+    license_status: "licensed",
+    depicts_alcohol_or_tobacco: false,
+    needs_supplier_clearance: false,
+    url: THUMB.url,
+    thumb_url: THUMB.thumb_url,
+  },
+};
+
+const ENDED_PROMOTION: AdminPromotion = {
+  ...PROMOTION,
+  publicly_visible: false,
+  id: 3,
+  slug: "synthetic-summer-drop",
+  title: "Synthetic summer drop",
+  starts_at: "2026-06-01T00:00:00Z",
+  ends_at: "2026-07-01T00:00:00Z",
+  status: "ended",
+};
+
 const CANDIDATE: AdminEventCandidate = {
   id: 1,
   source: "hafapass",
@@ -449,11 +535,39 @@ const EVENT: AdminCuratedEvent = {
   source_kind: "curated",
   age_gate_21: false,
   branch_id: null,
-  media_id: null,
+  media_id: 3,
+  media: THUMB,
   is_sample: true,
   active: true,
   created_at: T,
   updated_at: T,
+};
+
+// Last year's event on one island, without a photo, and a hidden one: the Past and Hidden tabs.
+const PAST_EVENT: AdminCuratedEvent = {
+  ...EVENT,
+  public_on: { ambros: false, current: false },
+  id: 2,
+  slug: "synthetic-fishing-derby-last-year",
+  title: "Synthetic fishing derby from last year with a long name for wrapping",
+  site_scope: "ambros",
+  starts_at: "2025-06-01T08:00:00Z",
+  ends_at: "2025-06-01T12:00:00Z",
+  branch_id: 2,
+  branch_name: "Saipan Branch",
+  media_id: null,
+  media: null,
+};
+
+const HIDDEN_EVENT: AdminCuratedEvent = {
+  ...EVENT,
+  public_on: { ambros: false, current: false },
+  id: 3,
+  slug: "synthetic-wine-evening-draft",
+  title: "Synthetic wine evening (draft)",
+  site_scope: "current",
+  age_gate_21: true,
+  active: false,
 };
 
 export function screenReaders(): Partial<AdminApiClient> {
@@ -513,7 +627,7 @@ export function screenReaders(): Partial<AdminApiClient> {
       };
     },
     listBrands: async () => ({
-      brands: [BRAND],
+      brands: [BRAND, BRAND_WITH_LOGO],
       brand_categories: brandCategories,
       branches: BRANCH_REFS,
       service_markets: [],
@@ -537,7 +651,8 @@ export function screenReaders(): Partial<AdminApiClient> {
           title: "Synthetic school recycling program across every island",
           metric_highlight: "11M+ cans recycled",
           body: "Synthetic body.",
-          media_id: null,
+          media_id: 3,
+          media: THUMB,
           sort_order: 10,
           active: true,
           created_at: T,
@@ -558,7 +673,10 @@ export function screenReaders(): Partial<AdminApiClient> {
         },
       ],
     }),
-    listCuratedEvents: async () => ({ curated_events: [EVENT], branches: BRANCH_REFS }),
+    listCuratedEvents: async () => ({
+      curated_events: [PAST_EVENT, EVENT, HIDDEN_EVENT],
+      branches: BRANCH_REFS,
+    }),
     listEventCandidates: async () => ({
       event_candidates: [CANDIDATE],
       counts: { candidate: 1 },
@@ -603,7 +721,7 @@ export function screenReaders(): Partial<AdminApiClient> {
       meta: { page: 1, per_page: 25, total_count: 1, total_pages: 1 },
     }),
     listPromotions: async () => ({
-      promotions: [PROMOTION],
+      promotions: [PROMOTION, PROMOTION_WITH_PHOTO, ENDED_PROMOTION],
       eligible_brands: [PROMO_BRAND],
       hero_media_options: [
         {
