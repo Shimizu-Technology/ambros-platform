@@ -166,7 +166,7 @@ module Api
           render json: {
             error: "validation_failed",
             code: "slug_taken",
-            message: "Another form already uses that web address. Pick a different one."
+            message: "Another form already has that web address. Change the name a little and save again."
           }, status: :unprocessable_content
         end
 

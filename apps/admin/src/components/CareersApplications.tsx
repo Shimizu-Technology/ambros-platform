@@ -606,7 +606,8 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
         <ApiErrorMessage
           error={loadError}
           fallback="We couldn't load the applications. Try again."
-          action={<Button onClick={() => void load()}>Try again</Button>}
+          // Through guard: a retry can replace the list, and with it an open application's notes.
+          action={<Button onClick={() => guard(() => void load())}>Try again</Button>}
         />
       )}
 

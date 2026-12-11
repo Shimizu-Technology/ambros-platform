@@ -240,6 +240,8 @@ afterEach(() => {
   cleanup();
   window.history.replaceState(null, "", "/");
   vi.restoreAllMocks();
+  // Even when a test failed before its own clean-up, no later test inherits a fake fetch.
+  vi.unstubAllGlobals();
 });
 
 async function openApplication(name = "Synthetic Applicant One") {
@@ -306,6 +308,12 @@ describe("Applications", () => {
     );
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('Downloaded "candidate-resume.pdf".')).toBeTruthy();
+    // The file link is let go a moment later, not straight away (the download needs it).
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    await waitFor(
+      () => expect(revokeObjectURL).toHaveBeenCalledWith("blob:https://admin.example.test/doc"),
+      { timeout: 2500 },
+    );
     for (const [name, descriptor] of saved) {
       if (descriptor) Object.defineProperty(URL, name, descriptor);
       else delete (URL as unknown as Record<string, unknown>)[name];
@@ -481,9 +489,9 @@ describe("Jobs", () => {
     const emptyRow = screen.getByTestId("admin-job-row-posting-42");
     expect(emptyRow.textContent).toContain("Nobody has applied yet");
     expect(within(emptyRow).getByRole("button", { name: "Delete Posting 42" })).toBeTruthy();
-    expect(within(emptyRow).queryByRole("button", { name: "Close Posting 42" })).toBeNull();
+    expect(within(emptyRow).queryByRole("button", { name: "Close the job Posting 42" })).toBeNull();
 
-    fireEvent.click(within(appliedRow).getByRole("button", { name: "Close Posting 41" }));
+    fireEvent.click(within(appliedRow).getByRole("button", { name: "Close the job Posting 41" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain("3 applications are kept");
     fireEvent.click(within(dialog).getByRole("button", { name: "Close the job" }));
@@ -491,7 +499,9 @@ describe("Jobs", () => {
       expect(api.updateJobPosting).toHaveBeenCalledWith(41, { status: "closed" }),
     );
     await waitFor(() =>
-      expect(within(appliedRow).queryByRole("button", { name: "Close Posting 41" })).toBeNull(),
+      expect(
+        within(appliedRow).queryByRole("button", { name: "Close the job Posting 41" }),
+      ).toBeNull(),
     );
 
     fireEvent.click(within(appliedRow).getByTestId("job-applicants-41"));
@@ -1225,5 +1235,100 @@ describe("CodeRabbit on #94: saves don't swallow later edits", () => {
     fireEvent.change(screen.getByLabelText("Job"), { target: { value: "12" } });
     expect(screen.queryByTestId("application-detail-501")).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("CodeRabbit round 2 on #94", () => {
+  function jobsApi(jobs: AdminJobPosting[], overrides: Partial<AdminApiClient> = {}) {
+    return buildMockApi({
+      listJobPostings: vi.fn().mockResolvedValue({
+        job_postings: jobs,
+        branches: [GUAM],
+        templates: [],
+        can_manage_all_branches: true,
+      }),
+      ...overrides,
+    });
+  }
+
+  it("sends the status only when staff changed it, and can't close a job while its own save is on its way", async () => {
+    let finish: (value: { job_posting: AdminJobPosting }) => void = () => undefined;
+    const job = posting(111, { applications_count: 2 });
+    const update = vi.fn(
+      () =>
+        new Promise<{ job_posting: AdminJobPosting }>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render(
+      <CareersView api={jobsApi([job], { updateJobPosting: update })} me={buildMe("hr_manager")} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Change Posting 111" }));
+    fireEvent.change(screen.getByLabelText("Pay (optional)"), { target: { value: "$17" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((update.mock.calls[0] as unknown[])[1]).not.toHaveProperty("status");
+    expect(
+      (screen.getByRole("button", { name: "Close the job Posting 111" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    await act(async () => finish({ job_posting: { ...job, compensation_note: "$17" } }));
+    expect(
+      (screen.getByRole("button", { name: "Close the job Posting 111" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
+
+  it("refuses a date no deadline can be made from, and a saved question whose words were cleared", async () => {
+    const job = posting(112, {
+      custom_fields_json: [
+        { key: "job_weekends", label: "Weekends?", field_type: "yes_no", required: true },
+      ],
+    });
+    const update = vi.fn();
+    render(
+      <CareersView api={jobsApi([job], { updateJobPosting: update })} me={buildMe("hr_manager")} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Change Posting 112" }));
+    fireEvent.change(screen.getByLabelText("Question 1"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Question 1 needs words, or remove it if it should go.",
+    );
+    fireEvent.change(screen.getByLabelText("Question 1"), { target: { value: "Weekends?" } });
+    fireEvent.change(screen.getByLabelText("Last day to apply (optional)"), {
+      target: { value: "10000-01-01" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByText("Pick a real date, like 2027-01-31.")).toBeTruthy();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("asks before Try again replaces the list under an application with unsaved notes", async () => {
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({
+        job_applications: [SAMPLE_APPLICATION],
+        jobs: [],
+        meta: { page: 1, per_page: 25, total_count: 1, total_pages: 1 },
+      })
+      .mockRejectedValue(new TypeError("offline"));
+    render(
+      <CareersView
+        api={buildMockApi({ listJobApplications: list })}
+        me={buildMe("hr_manager")}
+        initialTab="applications"
+      />,
+    );
+    // A filter change that fails leaves the old rows openable, with Try again.
+    fireEvent.change(await screen.findByLabelText("Show"), { target: { value: "closed" } });
+    await screen.findByRole("button", { name: "Try again" });
+    await openApplication();
+    fireEvent.change(screen.getByLabelText(/^Notes for HR/), { target: { value: "Keep me" } });
+    const calls = list.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect(list.mock.calls.length).toBe(calls);
+    expect((screen.getByLabelText(/^Notes for HR/) as HTMLTextAreaElement).value).toBe("Keep me");
   });
 });

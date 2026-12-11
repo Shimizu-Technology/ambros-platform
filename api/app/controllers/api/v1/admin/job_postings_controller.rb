@@ -83,26 +83,19 @@ module Api
             attrs[:branch_id] = next_branch_id
           end
 
-          ActiveRecord::Base.transaction do
-            posting.assign_attributes(attrs)
-            changed_fields = posting.changed.sort
-            posting.save!
-
-            if changed_fields.any?
-              AuditLog.record!(
-                actor: current_staff_user,
-                action: "careers.job_posting.updated",
-                target_type: "JobPosting",
-                target_id: posting.id,
-                metadata: {
-                  slug: posting.slug,
-                  branch_id: posting.branch_id,
-                  status: posting.status,
-                  updated_fields: changed_fields
-                },
-                request_id: request.request_id
-              )
+          attempts = 0
+          begin
+            attempts += 1
+            ActiveRecord::Base.transaction do
+              lock_forms_then_job!(posting, attrs)
+              save_job_update!(posting, attrs)
             end
+          rescue FormMoved
+            retry if attempts < 3
+            return render json: {
+              error: "conflict", code: "job_changed",
+              message: "Someone else changed this job at the same time. Refresh and try again."
+            }, status: :conflict
           end
 
           render json: { job_posting: serialize_posting(posting.reload) }
@@ -191,11 +184,47 @@ module Api
 
         private
 
+        # Raised when the job moved to another form between reading its form and locking its row.
+        class FormMoved < StandardError; end
+
+        # Locks run form before job, as a form edit takes them (its form, then its jobs): the job's
+        # current form and the one it is moving to, FOR SHARE, then the job's row (lock! reloads
+        # it). If the job moved to another form in between, the transaction starts over.
+        def lock_forms_then_job!(posting, attrs)
+          current_form_id = JobPosting.where(id: posting.id).pick(:application_form_template_id)
+          form_ids = [ current_form_id, attrs[:application_form_template_id].presence ].compact.map(&:to_i).uniq.sort
+          ApplicationFormTemplate.where(id: form_ids).order(:id).lock("FOR SHARE").pluck(:id) if form_ids.any?
+          posting.lock!
+          raise FormMoved unless posting.application_form_template_id == current_form_id
+        end
+
+        def save_job_update!(posting, attrs)
+          posting.assign_attributes(attrs)
+          changed_fields = posting.changed.sort
+          posting.save!
+          return unless changed_fields.any?
+
+          AuditLog.record!(
+            actor: current_staff_user,
+            action: "careers.job_posting.updated",
+            target_type: "JobPosting",
+            target_id: posting.id,
+            metadata: {
+              slug: posting.slug,
+              branch_id: posting.branch_id,
+              status: posting.status,
+              updated_fields: changed_fields
+            },
+            request_id: request.request_id
+          )
+        end
+
+
         def render_slug_taken
           render json: {
             error: "validation_failed",
             code: "slug_taken",
-            message: "Another job already uses that web address. Pick a different one."
+            message: "Another job already has that web address. Change the title a little and save again."
           }, status: :unprocessable_content
         end
 

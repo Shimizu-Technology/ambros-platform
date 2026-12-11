@@ -67,8 +67,9 @@ RSpec.describe "Careers delete races" do
     ensure
       gate.commit_db_transaction
       ActiveRecord::Base.connection_pool.checkin(gate)
+      # Settled even when this raised, so the teardown never runs beside an unfinished request.
+      racer && (racer.join(30) || racer.kill)
     end
-    racer.join(30) || racer.kill
     racer.value
   end
 
@@ -98,6 +99,32 @@ RSpec.describe "Careers delete races" do
     expect(status).to eq(200)
     keys = body["job_posting"]["custom_fields_json"].map { |f| f["key"] }
     expect(keys).to eq([ "job_availability_2" ])
+  end
+
+  # CodeRabbit round 2: a job save used the form it loaded before locking the job, so a move to
+  # another form committed meanwhile went unseen. The update now locks forms, then the job, and
+  # starts over if the job moved.
+  it "a job question added while someone moves the job to another form takes a key the new form doesn't use" do
+    old_form = ApplicationFormTemplate.create!(name: "Synthetic Old Form", branch: @branch, fields_json: [])
+    new_form = ApplicationFormTemplate.create!(
+      name: "Synthetic New Form", branch: @branch,
+      fields_json: [ { "key" => "job_shift", "label" => "Shift", "field_type" => "text" } ]
+    )
+    posting = job!("open", template: old_form)
+
+    status, body = race(posting,
+                        lambda {
+                          delete_request("/api/v1/admin/job_postings/#{posting.id}", method: "PATCH",
+                                         payload: { job_posting: { custom_fields_json: [ { label: "Shift", field_type: "text" } ] } })
+                        },
+                        lambda { |gate|
+                          gate.execute("UPDATE job_postings SET application_form_template_id = #{Integer(new_form.id)} " \
+                                       "WHERE id = #{Integer(posting.id)}")
+                        })
+
+    expect(status).to eq(200)
+    expect(body["job_posting"]["application_form_template_id"]).to eq(new_form.id)
+    expect(body["job_posting"]["custom_fields_json"].map { |f| f["key"] }).to eq([ "job_shift_2" ])
   end
 
   it "a form deleted while its closed job is reopened is refused, never leaving an open job without its form" do

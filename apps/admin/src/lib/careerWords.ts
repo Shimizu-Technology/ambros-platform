@@ -163,9 +163,13 @@ function questionName(question: CareerFieldDefinition, index: number): string {
   return label ? `The question "${label}"` : `Question ${index + 1}`;
 }
 
-/** Checked before saving: a pick-from-a-list question needs choices, each one different. */
+/** Checked before saving: a saved question keeps its words, and a pick-from-a-list question needs choices, each one different. */
 export function questionChoiceProblem(questions: CareerFieldDefinition[]): string | null {
   for (const [index, question] of questions.entries()) {
+    // A saved question (it has a key) whose words were cleared would silently disappear.
+    if (question.key && !question.label.trim()) {
+      return `Question ${index + 1} needs words, or remove it if it should go.`;
+    }
     if (question.field_type !== "select" || !question.label.trim()) continue;
     const choices = (question.options ?? []).map((o) => o.trim()).filter(Boolean);
     if (choices.length === 0) {

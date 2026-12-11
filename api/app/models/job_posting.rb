@@ -66,6 +66,17 @@ class JobPosting < ApplicationRecord
     template_fields + Array(custom_fields_json)
   end
 
+  # A short fingerprint of the questions an applicant answers (each key, kind of answer, choices
+  # and whether it must be answered). The apply page sends back the one it loaded with; a
+  # different one means HR changed the questions meanwhile.
+  def form_version
+    shape = effective_fields.map do |field|
+      f = field.is_a?(Hash) ? field.transform_keys(&:to_s) : {}
+      [ f["key"].to_s, f["field_type"].to_s, Array(f["options"]).map(&:to_s), f["required"] == true ]
+    end
+    Digest::SHA256.hexdigest(shape.to_json).first(16)
+  end
+
   def application_pdf_path
     "/api/v1/public/jobs/#{slug}/application.pdf"
   end
@@ -86,10 +97,11 @@ class JobPosting < ApplicationRecord
     self.status = status.to_s.strip.downcase if status.present?
     self.custom_fields_json = [] if custom_fields_json.nil?
     if custom_fields_json.is_a?(Array)
-      # A job's own questions get "job_" keys, and one that clashes with its form's (a job moved
-      # to another form) gets a fresh key.
+      # A job's own new questions get "job_" keys no form question uses. An existing one keeps its
+      # key: if the job's (new) form asks under the same key, the save is refused (see
+      # validate_custom_fields_json) rather than quietly moving the answers people already gave.
       self.custom_fields_json = CareersFieldValidator.normalize_fields(
-        custom_fields_json, reserved_keys: template_field_keys, prefix: "job_", rekey_reserved: true,
+        custom_fields_json, reserved_keys: template_field_keys, prefix: "job_",
                             retired_keys: CareersFieldValidator.keys_of(custom_fields_json_was)
       )
     end
@@ -149,11 +161,26 @@ class JobPosting < ApplicationRecord
   end
 
   def validate_custom_fields_json
+    form_keys = template_field_keys
+    clashing = []
+    if custom_fields_json.is_a?(Array)
+      custom_fields_json.each_with_index do |field, index|
+        next unless field.is_a?(Hash) && form_keys.include?(field["key"].to_s)
+
+        clashing << field["key"].to_s
+        subject = CareersFieldValidator.question_subject(field["label"].to_s.strip, index)
+        form_name = (defined?(@form_for_keys) ? @form_for_keys : application_form_template)&.name
+        errors.add(:custom_fields_json,
+                   "#{subject} on this job asks under the same key as a question on the form " \
+                   "\"#{form_name}\". Remove it from this job and add it again, or pick another form.")
+      end
+    end
+
     CareersFieldValidator.validate_fields(
       custom_fields_json,
       errors: errors,
       attribute: :custom_fields_json,
-      reserved_keys: template_field_keys
+      reserved_keys: form_keys - clashing
     )
   end
 

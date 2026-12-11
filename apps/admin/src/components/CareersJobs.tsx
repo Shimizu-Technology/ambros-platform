@@ -86,15 +86,24 @@ function draftFrom(job: AdminJobPosting | null, branchId: string, timeZone: stri
   };
 }
 
-function payloadFrom(draft: Draft, initial: Draft, timeZone: string): AdminJobPostingInput {
+function payloadFrom(
+  draft: Draft,
+  initial: Draft,
+  timeZone: string,
+  creating: boolean,
+): AdminJobPostingInput {
   // The date field shows only the day, so a stored deadline at another time (noon, say) is sent
   // only when staff change the day: saving the pay never moves it to 11:59:59 pm.
   const closing =
     draft.closesOn === initial.closesOn
       ? {}
       : { closes_at: draft.closesOn ? closingDateToIso(draft.closesOn, timeZone) : null };
+  // The status goes only when staff changed it, so this save can't reopen a job someone closed
+  // while it was on its way.
+  const status = creating || draft.status !== initial.status ? { status: draft.status } : {};
   return {
     ...closing,
+    ...status,
     title: draft.title.trim(),
     application_form_template_id: draft.templateId ? Number(draft.templateId) : null,
     department: draft.department.trim() || null,
@@ -104,7 +113,6 @@ function payloadFrom(draft: Draft, initial: Draft, timeZone: string): AdminJobPo
     responsibilities: draft.responsibilities.trim() || null,
     qualifications: draft.qualifications.trim() || null,
     compensation_note: draft.pay.trim() || null,
-    status: draft.status,
     custom_fields_json: filledQuestions(draft.questions),
   };
 }
@@ -144,7 +152,7 @@ function JobEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [problems, setProblems] = useState<
-    Partial<Record<"title" | "summary" | "questions", string>>
+    Partial<Record<"title" | "summary" | "questions" | "closes", string>>
   >({});
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   useUnsavedChangesWarning(dirty);
@@ -180,12 +188,17 @@ function JobEditor({
     if (!draft.summary.trim()) found.summary = "Say in a sentence or two what the job is.";
     const choiceProblem = questionChoiceProblem(draft.questions);
     if (choiceProblem) found.questions = choiceProblem;
+    // A date the field accepts but no deadline can be made from (a five-digit year) is refused
+    // here, instead of quietly clearing the deadline.
+    if (draft.closesOn && !closingDateToIso(draft.closesOn, timeZone)) {
+      found.closes = "Pick a real date, like 2027-01-31.";
+    }
     setProblems(found);
     if (Object.keys(found).length > 0) return;
     setSaving(true);
     setError(null);
     try {
-      const payload = payloadFrom(draft, initial, timeZone);
+      const payload = payloadFrom(draft, initial, timeZone, !job);
       const res = job
         ? await api.updateJobPosting(job.id, payload)
         : await api.createJobPosting({ ...payload, branch_id: Number(draft.branchId) });
@@ -346,6 +359,7 @@ function JobEditor({
             label="Last day to apply (optional)"
             help={`The job comes off the website when this day ends, ${islandName} time. Leave it empty to keep it up until you close it.`}
             id={`${idBase}-closes`}
+            error={problems.closes}
           >
             <div className="flex flex-wrap items-center gap-2">
               <TextInput
@@ -435,25 +449,39 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
     dirty.current = next;
   }, []);
   const saving = useRef(false);
+  // The editor whose save is on its way: its row can't be closed or deleted meanwhile.
+  const [savingEditor, setSavingEditor] = useState<Editing>(null);
+  const editingRef = useRef<Editing>(null);
+  editingRef.current = editing;
   const onSavingChange = useCallback((next: boolean) => {
     saving.current = next;
+    setSavingEditor(next ? editingRef.current : null);
   }, []);
+  // Each list load takes a ticket; a save or change made meanwhile takes a new one, so a list read
+  // before it can't land after it (and show the old pay again).
+  const listTicket = useRef(0);
+  const settleList = () => {
+    listTicket.current += 1;
+    setLoading(false);
+  };
 
   const canManage = (branchId: number) => canForBranch(me, "careers.jobs", "manage", branchId);
   const writableBranches = branches.filter((b) => canManage(b.id));
 
   const load = useCallback(async () => {
+    const ticket = ++listTicket.current;
     setLoading(true);
     setLoadError(null);
     try {
       const res = await api.listJobPostings();
+      if (ticket !== listTicket.current) return;
       setJobs(res.job_postings);
       setBranches(res.branches);
       setTemplates(res.templates);
     } catch (err) {
-      setLoadError(err);
+      if (ticket === listTicket.current) setLoadError(err);
     } finally {
-      setLoading(false);
+      if (ticket === listTicket.current) setLoading(false);
     }
   }, [api]);
 
@@ -476,6 +504,7 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
   /** A save closes the editor that started it, never whichever is open by then. */
   function saved(job: AdminJobPosting, created: boolean) {
     const from: Editing = created ? "new" : job.id;
+    settleList();
     setJobs((prev) => (created ? [job, ...prev] : prev.map((j) => (j.id === job.id ? job : j))));
     setEditing((current) => (current === from ? null : current));
     const onSite = job.publicly_visible ?? job.status === "open";
@@ -497,9 +526,10 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
     setRowError(null);
     try {
       const res = await api.duplicateJobPosting(job.id);
+      settleList();
       setJobs((prev) => [res.job_posting, ...prev]);
-      // The copy opens to change, unless another job has changes that aren't saved.
-      if (!dirty.current) setEditing(res.job_posting.id);
+      // The copy opens to change, unless another job has unsaved changes or is saving.
+      if (!dirty.current && !saving.current) setEditing(res.job_posting.id);
       say(`Made a copy of "${job.title}". It's a draft: change what you need, then open it.`);
     } catch (err) {
       setRowError({ id: job.id, error: err });
@@ -511,15 +541,20 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
   async function runConfirm() {
     if (!confirm) return;
     const { kind, job } = confirm;
+    // Its save started after the dialog opened: wait for it, rather than close or delete the job
+    // under it.
+    if (saving.current && savingEditor === job.id) return;
     setBusy(true);
     setActionError(null);
     try {
       if (kind === "close") {
         const res = await api.updateJobPosting(job.id, { status: "closed" });
+        settleList();
         setJobs((prev) => prev.map((j) => (j.id === job.id ? res.job_posting : j)));
         say(`Closed "${job.title}". It's off the website, and the applications are kept.`);
       } else {
         await api.deleteJobPosting(job.id);
+        settleList();
         setJobs((prev) => prev.filter((j) => j.id !== job.id));
         say(`Deleted "${job.title}".`);
       }
@@ -683,7 +718,8 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
                             job.status !== "closed" && (
                               <Button
                                 icon={<XCircle className="h-4 w-4" aria-hidden="true" />}
-                                aria-label={`Close ${job.title}`}
+                                aria-label={`Close the job ${job.title}`}
+                                disabled={savingEditor === job.id}
                                 onClick={() => {
                                   setActionError(null);
                                   setConfirm({
@@ -701,6 +737,7 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
                               variant="quiet"
                               icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
                               aria-label={`Delete ${job.title}`}
+                              disabled={savingEditor === job.id}
                               onClick={() => {
                                 setActionError(null);
                                 setConfirm({
@@ -757,8 +794,15 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
         }
         confirmLabel={confirm?.kind === "close" ? "Close the job" : "Delete the job"}
         tone={confirm?.kind === "close" ? "primary" : "danger"}
-        busy={busy}
-        busyLabel={confirm?.kind === "close" ? "Closing…" : "Deleting…"}
+        // The job's own save is on its way: wait for it before closing or deleting.
+        busy={busy || (confirm !== null && savingEditor === confirm.job.id)}
+        busyLabel={
+          !busy && confirm !== null && savingEditor === confirm.job.id
+            ? "Saving your changes first…"
+            : confirm?.kind === "close"
+              ? "Closing…"
+              : "Deleting…"
+        }
         status={<ApiErrorMessage error={actionError} fallback="That didn't work. Try again." />}
         onCancel={() => setConfirm(null)}
         onConfirm={() => void runConfirm()}

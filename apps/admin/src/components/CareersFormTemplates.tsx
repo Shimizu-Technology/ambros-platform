@@ -260,9 +260,20 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
     dirty.current = next;
   }, []);
   const saving = useRef(false);
+  // The form whose save is on its way: it can't be deleted meanwhile.
+  const [savingEditor, setSavingEditor] = useState<Editing>(null);
+  const editingRef = useRef<Editing>(null);
+  editingRef.current = editing;
   const onSavingChange = useCallback((next: boolean) => {
     saving.current = next;
+    setSavingEditor(next ? editingRef.current : null);
   }, []);
+  // A list read before a save or delete can't land after it (and show the old name again).
+  const listTicket = useRef(0);
+  const settleList = () => {
+    listTicket.current += 1;
+    setLoading(false);
+  };
   // Whether the form being deleted is open with unsaved changes (the dialog says they go too).
   const [deleteDropsDraft, setDeleteDropsDraft] = useState(false);
 
@@ -273,18 +284,20 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
   const canCreate = canManageGlobal || branches.length > 0;
 
   const load = useCallback(async () => {
+    const ticket = ++listTicket.current;
     setLoading(true);
     setLoadError(null);
     try {
       const res = await api.listApplicationFormTemplates();
+      if (ticket !== listTicket.current) return;
       setTemplates(res.application_form_templates);
       // New forms can only go to islands the person can write to (the manage scope).
       setBranches(res.manageable_branches ?? res.branches);
       setCanManageGlobal(res.can_manage_global);
     } catch (err) {
-      setLoadError(err);
+      if (ticket === listTicket.current) setLoadError(err);
     } finally {
-      setLoading(false);
+      if (ticket === listTicket.current) setLoading(false);
     }
   }, [api]);
 
@@ -304,6 +317,7 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
   /** A save closes the editor that started it, never whichever is open by then. */
   function saved(template: AdminApplicationFormTemplate, created: boolean) {
     const from: Editing = created ? "new" : template.id;
+    settleList();
     setTemplates((prev) =>
       created ? [...prev, template] : prev.map((t) => (t.id === template.id ? template : t)),
     );
@@ -312,11 +326,13 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
   }
 
   async function confirmDelete() {
-    if (!deleting) return;
+    // Its save started after the dialog opened: wait for it, rather than delete the form under it.
+    if (!deleting || (saving.current && savingEditor === deleting.id)) return;
     setBusy(true);
     setDeleteError(null);
     try {
       await api.deleteApplicationFormTemplate(deleting.id);
+      settleList();
       setTemplates((prev) => prev.filter((t) => t.id !== deleting.id));
       if (editing === deleting.id) setEditing(null);
       say(`Deleted the form "${deleting.name}".`);
@@ -449,7 +465,7 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
                             variant="quiet"
                             icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
                             aria-label={`Delete ${template.name}`}
-                            disabled={inUse > 0}
+                            disabled={inUse > 0 || savingEditor === template.id}
                             disabledReason={
                               inUse > 0
                                 ? `Can't delete: ${plural(inUse, "open or draft job uses", "open or draft jobs use")} it.`
@@ -496,8 +512,13 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
             : `It can't be brought back. No job uses it.${deleteDropsDraft ? " Your unsaved changes to it are dropped." : ""}`
         }
         confirmLabel="Delete the form"
-        busy={busy}
-        busyLabel="Deleting…"
+        // The form's own save is on its way: wait for it before deleting.
+        busy={busy || (deleting !== null && savingEditor === deleting.id)}
+        busyLabel={
+          !busy && deleting !== null && savingEditor === deleting.id
+            ? "Saving your changes first…"
+            : "Deleting…"
+        }
         status={<ApiErrorMessage error={deleteError} fallback="That didn't work. Try again." />}
         onCancel={() => setDeleting(null)}
         onConfirm={() => void confirmDelete()}

@@ -392,22 +392,65 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
 
     it "doesn't make keys for a question list far over the limit, and refuses it" do
       form = form!("Synthetic Huge Form")
+      expect(CareersFieldValidator).not_to receive(:generate_key)
       patch_form(form, Array.new(500) { { label: "Shift", field_type: "text" } })
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["message"]).to include("at most 25 questions")
     end
 
-    it "gives a job's clashing old question a fresh key when the job moves to a form that asks it" do
-      form = form!("Synthetic Move Form", fields: [ { "key" => "shift", "label" => "Shift", "field_type" => "text" } ])
+    it "refuses moving a job to a form that asks under the same key as one of the job's questions, in plain words" do
+      form = form!("Synthetic Move Form", fields: [ { "key" => "shift", "label" => "Shift you can't work?", "field_type" => "text" } ])
       job = job!(guam, custom_fields_json: [
-                   { "key" => "shift", "label" => "Shift", "field_type" => "text" },
+                   { "key" => "shift", "label" => "Preferred shift?", "field_type" => "text" },
                    { "key" => "weekends", "label" => "Weekends?", "field_type" => "yes_no" }
                  ])
 
       patch "/api/v1/admin/job_postings/#{job.id}", as: :json, headers: staff_headers(guam_hr),
             params: { job_posting: { application_form_template_id: form.id } }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to eq(
+        "The question \"Preferred shift?\" on this job asks under the same key as a question on the form " \
+        "\"Synthetic Move Form\". Remove it from this job and add it again, or pick another form."
+      )
+      # Nothing moved: the job keeps its form-less questions and keys.
+      expect(job.reload).to have_attributes(application_form_template_id: nil)
+      expect(job.custom_fields_json.map { |f| f["key"] }).to eq(%w[shift weekends])
+    end
+
+    it "refuses an application from a page loaded before the questions changed, and accepts a current one" do
+      job = job!(guam, custom_fields_json: [ { "key" => "job_weekends", "label" => "Weekends?", "field_type" => "yes_no", "required" => true } ])
+      get "/api/v1/public/jobs/#{job.slug}"
+      loaded_version = response.parsed_body["job"]["form_version"]
+      expect(loaded_version).to match(/\A\h{16}\z/)
+
+      apply = lambda do |version, answer|
+        post "/api/v1/public/jobs/#{job.slug}/applications", as: :json, params: {
+          applicant_full_name: "Synthetic Stale", applicant_email: "stale-#{SecureRandom.hex(3)}@example.test",
+          applicant_phone: "+1 (671) 000-0104", consent_attested: true, form_version: version,
+          answers: { job_weekends: answer }
+        }
+      end
+
+      # HR turns the yes/no question into a text question under a new key.
+      patch "/api/v1/admin/job_postings/#{job.id}", as: :json, headers: staff_headers(guam_hr),
+            params: { job_posting: { custom_fields_json: [ { label: "Weekends?", field_type: "text", required: true } ] } }
       expect(response).to have_http_status(:ok)
-      expect(job.reload.custom_fields_json.map { |f| f["key"] }).to eq(%w[job_shift weekends])
+
+      apply.call(loaded_version, "yes")
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body).to include("code" => "form_changed", "message" => "This form was updated. Please check your answers.")
+      expect(JobApplication.where(job_posting_id: job.id).count).to eq(0)
+
+      get "/api/v1/public/jobs/#{job.slug}"
+      current = response.parsed_body["job"]
+      expect(current["form_version"]).not_to eq(loaded_version)
+      key = current["effective_fields"].first["key"]
+      post "/api/v1/public/jobs/#{job.slug}/applications", as: :json, params: {
+        applicant_full_name: "Synthetic Current", applicant_email: "current@example.test",
+        applicant_phone: "+1 (671) 000-0105", consent_attested: true, form_version: current["form_version"],
+        answers: { key => "Most weekends" }
+      }
+      expect(response).to have_http_status(:created)
     end
 
     it "names the question in plain words when one can't be asked" do
@@ -462,12 +505,14 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
       expect(response).to have_http_status(:created)
       expect(attempts).to eq(3)
 
-      attempts = -10 # always clashes
+      attempts = -100 # always clashes: exactly 5 tries, then slug_taken
+      before = attempts
       post "/api/v1/admin/job_postings", as: :json, headers: staff_headers(guam_hr), params: {
         job_posting: { branch_id: guam.id, title: "Synthetic Retry", employment_type: "full_time", summary: "S.", status: "draft" }
       }
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("slug_taken")
+      expect(attempts - before).to eq(ApplicationRecord::FRESH_SLUG_ATTEMPTS)
     end
 
     it "gives up with slug_taken (not a validation error) when every made-up address is taken" do
@@ -522,7 +567,11 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
   describe "opening an application from an alert email" do
     it "matches a whole reference in SQL without decrypting names or using up the search budget" do
       job = job!(guam)
-      target = application!(job)
+      target = application!(job, at: 2.days.ago)
+      # A newer one and a one-application scan budget: a name scan would skip the target and say
+      # so (limited), whatever columns it selects.
+      application!(job)
+      stub_const("Api::V1::Admin::JobApplicationsController::SEARCH_SCAN_LIMIT", 1)
       original_store = Rack::Attack.cache.store
       Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
       stub_const("Rack::Attack::APPLICATION_SEARCH_THROTTLE_LIMIT", 1)
@@ -533,6 +582,7 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
         end
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["job_applications"].map { |a| a["id"] }).to eq([ target.id ])
+        expect(response.parsed_body["meta"]["search"]).to include("limited" => false)
         expect(scans).to be_empty
       end
     ensure

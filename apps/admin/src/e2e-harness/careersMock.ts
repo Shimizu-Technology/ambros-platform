@@ -225,11 +225,18 @@ export function createCareersMock(requests: CareerRequest[]): Partial<AdminApiCl
     return {
       ...posting,
       ...payload,
+      // As the API: a new job question gets a "job_" key.
+      custom_fields_json: (payload.custom_fields_json ?? posting.custom_fields_json).map((f) => ({
+        ...f,
+        key: f.key || `job_q_${(nextKey += 1)}`,
+      })),
       application_form_template_id: templateId,
       application_form_template_name: templates.find((t) => t.id === templateId)?.name ?? null,
       updated_at: new Date().toISOString(),
     } as AdminJobPosting;
   };
+  // As the API: the printable application's address follows the job's own.
+  const pdfFor = (slug: string) => `/api/v1/public/jobs/${slug}/application.pdf`;
 
   return {
     listJobPostings: async () => ({
@@ -248,6 +255,7 @@ export function createCareersMock(requests: CareerRequest[]): Partial<AdminApiCl
           branch_name: branch.name,
           branch_slug: branch.slug,
           slug: `synthetic-new-job-${id}`,
+          application_pdf_url: pdfFor(`synthetic-new-job-${id}`),
         }),
         payload,
       );
@@ -272,6 +280,7 @@ export function createCareersMock(requests: CareerRequest[]): Partial<AdminApiCl
         id: copyId,
         // The API gives every copy its own address.
         slug: `${source.slug}-copy-${copyId}`,
+        application_pdf_url: pdfFor(`${source.slug}-copy-${copyId}`),
         title: `${source.title} (copy)`,
         status: "draft",
         closes_at: null,

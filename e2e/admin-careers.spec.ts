@@ -22,10 +22,17 @@ async function horizontalOverflow(page: Page) {
 /** Controls under 44px tall or wide. A checkbox or radio counts by its label, which is the target. */
 async function undersized(page: Page) {
   return page.evaluate(() => {
-    const root = document.querySelector('[data-testid="admin-careers-view"]')!;
+    // The screen, and any confirmation open over it (dialogs render outside the screen).
+    const roots = document.querySelectorAll(
+      '[data-testid="admin-careers-view"], [role="alertdialog"]',
+    );
     const out: string[] = [];
-    const nodes = root.querySelectorAll<HTMLElement>(
-      'button, select, textarea, a[href], input:not([type="hidden"])',
+    const nodes = Array.from(roots).flatMap((root) =>
+      Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'button, select, textarea, a[href], input:not([type="hidden"])',
+        ),
+      ),
     );
     for (const node of nodes) {
       const target =
@@ -64,6 +71,11 @@ for (const width of [390, 1280]) {
     await page.getByTestId("job-editor-1").waitFor();
     await fits(page);
     await page.getByTestId("job-editor-1").getByRole("button", { name: "Cancel" }).click();
+    // A confirmation, measured too.
+    await page.getByRole("button", { name: "Delete Synthetic Delivery Driver" }).click();
+    await page.getByRole("alertdialog").waitFor();
+    await fits(page);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
 
     await page.getByRole("tab", { name: "Applications" }).click();
     await page.locator('[data-testid^="application-toggle-"]').first().click();
@@ -103,7 +115,9 @@ for (const width of [390, 1280]) {
 
     // A job people applied to is closed, never deleted; one nobody applied to can be deleted.
     await expect(row.getByRole("button", { name: /^Delete / })).toHaveCount(0);
-    await expect(row.getByRole("button", { name: /^Close Synthetic Warehouse/ })).toBeVisible();
+    await expect(
+      row.getByRole("button", { name: /^Close the job Synthetic Warehouse/ }),
+    ).toBeVisible();
     const draftRow = page.getByTestId("admin-job-row-synthetic-job-2");
     await expect(draftRow).toContainText("Nobody has applied yet");
     await expect(

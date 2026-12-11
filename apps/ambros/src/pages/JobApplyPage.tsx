@@ -454,6 +454,35 @@ export function JobApplyPage({
     window.requestAnimationFrame(() => document.getElementById(first.id)?.focus());
   }
 
+  /**
+   * HR changed the questions after this page loaded: load them again, keep each answer whose
+   * question still exists with the same kind of answer, and ask the applicant to check the rest.
+   */
+  async function reloadChangedForm(loaded: PublicJobDetail, message: string) {
+    const result = await fetchPublicJob(loaded.slug, apiBaseUrl);
+    if (result.status !== "ok") {
+      setSubmitError(
+        "This form was updated. Please reload the page and check your answers before sending.",
+      );
+      return;
+    }
+    const oldTypes = new Map(loaded.effective_fields.map((f) => [f.key, f.field_type]));
+    const kept: Record<string, string | boolean> = {};
+    for (const field of result.job.effective_fields) {
+      if (oldTypes.get(field.key) === field.field_type && field.key in answers) {
+        kept[field.key] = answers[field.key]!;
+      }
+    }
+    setAnswers(kept);
+    setState({
+      status: "ready",
+      job: result.job,
+      applicantPrivacyNotice: result.applicantPrivacyNotice,
+      platformMode: result.platformMode,
+    });
+    setSubmitError(message);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (state.status !== "ready" || submitting || uploadingDocument) return;
@@ -489,10 +518,18 @@ export function JobApplyPage({
         turnstile_token: turnstileToken || undefined,
         upload_token: attachedDocument?.uploadToken,
         answers,
+        form_version: state.job.form_version,
       },
       apiBaseUrl,
     );
     setSubmitting(false);
+
+    if (result.status === "form_changed") {
+      resetTurnstileWidget(turnstileWidgetIdRef.current);
+      setTurnstileToken("");
+      await reloadChangedForm(state.job, result.message);
+      return;
+    }
 
     if (result.status === "created") {
       clearDraft(normalizedSlug || state.job.slug);

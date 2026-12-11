@@ -96,6 +96,9 @@ class CmsSeedBundleLoader
       upsert_contact_desks!(Array(data["contact_desks"]), branches_by_slug, counts)
       upsert_community_initiatives!(Array(data["community_initiatives"]), media_by_key, counts)
       upsert_curated_events!(Array(data["curated_events"]), branches_by_slug, media_by_key, counts)
+      # A question can move from a job to its form in one bundle: take it off the job first, so the
+      # form doesn't clash with a question the job is about to drop.
+      drop_removed_job_questions!(Array(data["job_postings"]))
       templates_by_slug = upsert_application_form_templates!(
         Array(data["application_form_templates"]),
         branches_by_slug,
@@ -587,6 +590,20 @@ class CmsSeedBundleLoader
     end
 
     templates_by_slug
+  end
+
+  # For each job already stored, removes the questions its bundle row no longer has (by key). The
+  # full job is saved, and validated, by upsert_job_postings! later in the same transaction.
+  def drop_removed_job_questions!(rows)
+    rows.each do |attrs|
+      record = JobPosting.find_by(slug: attrs.fetch("slug").to_s.strip.downcase)
+      next if record.nil?
+
+      kept_keys = CareersFieldValidator.keys_of(attrs["custom_fields_json"])
+      stored = Array(record.custom_fields_json)
+      kept = stored.select { |field| field.is_a?(Hash) && kept_keys.include?(field["key"].to_s) }
+      record.update_columns(custom_fields_json: kept) if kept.size != stored.size
+    end
   end
 
   def upsert_job_postings!(rows, branches_by_slug, templates_by_slug, counts)

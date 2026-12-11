@@ -99,6 +99,93 @@ describe("JobApplyPage role details (slice C1-HR)", () => {
   });
 });
 
+describe("JobApplyPage when HR changed the questions (form_version)", () => {
+  it("reloads the questions, keeps answers whose question is the same kind, and asks the applicant to check", async () => {
+    const loaded: PublicJobDetail = {
+      ...SAMPLE_JOB,
+      form_version: "old-version",
+      effective_fields: [
+        {
+          key: "valid_drivers_license",
+          label: "Do you have a valid driver's license?",
+          field_type: "yes_no",
+          required: true,
+        },
+        { key: "job_notes", label: "Anything else?", field_type: "text", required: false },
+      ],
+    };
+    const current: PublicJobDetail = {
+      ...loaded,
+      form_version: "new-version",
+      effective_fields: [
+        // Now a text question under a new key: the old "yes" must not carry over.
+        {
+          key: "valid_drivers_license_2",
+          label: "Do you have a valid driver's license?",
+          field_type: "text",
+          required: false,
+        },
+        { key: "job_notes", label: "Anything else?", field_type: "text", required: false },
+      ],
+    };
+    const posted: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/applications")) {
+        posted.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            error: "conflict",
+            code: "form_changed",
+            message: "This form was updated. Please check your answers.",
+          }),
+        } as Response;
+      }
+      if (url.endsWith(`/jobs/${SAMPLE_JOB.slug}`)) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ job: current, platform_mode: "preview" }),
+        } as Response;
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderJobApplyPage(loaded);
+    fireEvent.change(screen.getByLabelText(/Full name/i), {
+      target: { value: "Synthetic Candidate" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
+      target: { value: "candidate@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/Phone number/i), {
+      target: { value: "+1 (671) 000-0123" },
+    });
+    fireEvent.click(screen.getByLabelText(/^Yes$/i));
+    fireEvent.change(screen.getByLabelText(/Anything else/i), {
+      target: { value: "Night shifts are fine" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant privacy notice/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("application-submit-error").textContent).toContain(
+        "This form was updated. Please check your answers.",
+      ),
+    );
+    expect(posted[0]).toMatchObject({ form_version: "old-version" });
+    // The question is now a text box, empty; the unchanged one keeps its answer.
+    expect((screen.getByLabelText(/valid driver's license/i) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/Anything else/i) as HTMLInputElement).value).toBe(
+      "Night shifts are fine",
+    );
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("JobApplyPage private applicant document upload", () => {
   it("uploads a valid PDF via presigned POST, attaches upload_token on submit, and never persists upload tokens in sessionStorage", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
