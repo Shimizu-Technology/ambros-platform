@@ -121,7 +121,7 @@ for (const width of [390, 1280]) {
         "1 inquiry given to you",
         "1 new inquiry nobody has picked up",
         "1 new job application",
-        "3 photos to clear for the live site",
+        "3 photos waiting for your approval",
         "2 HåfaPass events to review",
         "4 prizes running low",
         "1 announcement ending within a week",

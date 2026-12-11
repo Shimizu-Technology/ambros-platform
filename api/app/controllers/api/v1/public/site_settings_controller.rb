@@ -47,6 +47,11 @@ module Api
             terms_markdown: setting.terms_markdown,
             privacy_markdown: setting.privacy_markdown,
             applicant_privacy_notice: setting.applicant_privacy_notice,
+            # "Last updated" on the Terms and Privacy pages (the Privacy page also shows the
+            # applicant notice).
+            terms_updated_at: setting.terms_updated_at&.iso8601,
+            privacy_updated_at: setting.privacy_updated_at&.iso8601,
+            applicant_privacy_notice_updated_at: setting.applicant_privacy_notice_updated_at&.iso8601,
             footer_greeting: setting.footer_greeting,
             updated_at: setting.updated_at.iso8601
           }

@@ -1536,9 +1536,9 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(window.sessionStorage.getItem(`ambros_job_apply_draft_${sampleJob.slug}`)).toBeNull();
     remounted.unmount();
 
-    // Verify /privacy explains 12-month automatic retention purge and encryption
+    // Verify /privacy explains the 12-month minimum retention and automatic deletion
     renderAtRoute("/privacy");
-    expect(screen.getByText(/12-Month Automatic Retention Purge/i)).toBeTruthy();
+    expect(screen.getByText(/At least 12 months, then deleted/i)).toBeTruthy();
     expect(screen.getByText(/29 CFR 1602\.14/i)).toBeTruthy();
   });
 

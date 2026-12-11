@@ -1697,6 +1697,9 @@ CREATE TABLE public.media_assets (
     processed_at timestamp(6) without time zone,
     replaced_at timestamp(6) without time zone,
     archived_at timestamp(6) without time zone,
+    supplier_approved_at timestamp(6) without time zone,
+    supplier_approved_by_staff_user_id bigint,
+    supplier_approval_note character varying,
     CONSTRAINT media_assets_focal_point_format CHECK (((focal_point IS NULL) OR ((focal_point)::text ~ '^(100|[1-9]?[0-9])% (100|[1-9]?[0-9])%$'::text))),
     CONSTRAINT media_assets_no_alcohol_in_open_corporate CHECK ((NOT ((depicts_alcohol_or_tobacco = true) AND ((usage_scope)::text = 'open_corporate'::text)))),
     CONSTRAINT media_assets_valid_kind CHECK (((kind)::text = ANY ((ARRAY['image'::character varying, 'document'::character varying])::text[]))),
@@ -2540,6 +2543,16 @@ CREATE TABLE public.site_settings (
     company_cards jsonb,
     founder_media_id bigint,
     founder_family_media_id bigint,
+    current_terms_markdown text,
+    current_privacy_markdown text,
+    current_official_rules_markdown text,
+    applicant_notice_version character varying,
+    terms_updated_at timestamp(6) without time zone,
+    privacy_updated_at timestamp(6) without time zone,
+    applicant_privacy_notice_updated_at timestamp(6) without time zone,
+    current_terms_updated_at timestamp(6) without time zone,
+    current_privacy_updated_at timestamp(6) without time zone,
+    current_official_rules_updated_at timestamp(6) without time zone,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
     CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
 );
@@ -4780,6 +4793,13 @@ CREATE INDEX index_media_assets_on_status ON public.media_assets USING btree (st
 
 
 --
+-- Name: index_media_assets_on_supplier_approved_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_media_assets_on_supplier_approved_by_staff_user_id ON public.media_assets USING btree (supplier_approved_by_staff_user_id);
+
+
+--
 -- Name: index_media_assets_on_uploaded_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6022,6 +6042,14 @@ ALTER TABLE ONLY public.solid_queue_failed_executions
 
 
 --
+-- Name: media_assets fk_rails_3d0457cfac; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_assets
+    ADD CONSTRAINT fk_rails_3d0457cfac FOREIGN KEY (supplier_approved_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: staff_role_assignments fk_rails_3ecf320538; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6630,9 +6658,11 @@ SET search_path TO "$user", public;
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261211270100'),
 ('20261211270000'),
+('20261211260000'),
 ('20261211250200'),
 ('20261211250100'),
 ('20261211250000'),
+('20261211240000'),
 ('20261211220000'),
 ('20261211210100'),
 ('20261211210000'),

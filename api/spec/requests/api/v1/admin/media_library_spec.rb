@@ -406,17 +406,28 @@ RSpec.describe "Admin media library", type: :request do
       expect(response).to have_http_status(:forbidden)
       expect(crate.reload.license_status).to eq("needs_rights")
 
-      post "/api/v1/admin/media_assets", params: { object_key: "media/2026/spec-lib-sneaky.jpg", alt_text: "Synthetic", license_status: " ambros_official" },
+      post "/api/v1/admin/media_assets", params: { object_key: "media/2026/spec-lib-sneaky.jpg", alt_text: "Synthetic", license_status: " licensed" },
                                          as: :json, headers: staff_headers(site_editor)
       expect(response).to have_http_status(:forbidden)
       expect(MediaAsset.where(object_key: "media/2026/spec-lib-sneaky.jpg")).to be_empty
     end
 
     it "applies the same rule to the developer create path" do
-      post "/api/v1/admin/media_assets", params: { object_key: "media/2026/spec-lib-new.jpg", alt_text: "Synthetic", license_status: "ambros_official" },
+      post "/api/v1/admin/media_assets", params: { object_key: "media/2026/spec-lib-new.jpg", alt_text: "Synthetic", license_status: "licensed" },
                                          as: :json, headers: staff_headers(site_editor)
       expect(response).to have_http_status(:forbidden)
       post "/api/v1/admin/media_assets", params: { object_key: "media/2026/spec-lib-new.jpg", alt_text: "Synthetic", license_status: "placeholder" },
+                                         as: :json, headers: staff_headers(site_editor)
+      expect(response).to have_http_status(:created)
+    end
+
+    # Slice M-Rights (PLAN decision 2): trusted editors mark Ambros's own photos themselves.
+    it "lets editors without media.rights mark a photo as Ambros's own" do
+      patch "/api/v1/admin/media_assets/#{crate.id}", params: { license_status: "ambros_official" }, as: :json,
+                                                      headers: staff_headers(site_editor)
+      expect(response).to have_http_status(:ok)
+      expect(crate.reload.license_status).to eq("ambros_official")
+      post "/api/v1/admin/media_assets", params: { object_key: "media/2026/spec-lib-ours.jpg", alt_text: "Synthetic", license_status: "ambros_official" },
                                          as: :json, headers: staff_headers(site_editor)
       expect(response).to have_http_status(:created)
     end

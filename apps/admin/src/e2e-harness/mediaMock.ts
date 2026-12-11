@@ -57,6 +57,8 @@ function photo(id: number, alt: string, overrides: Partial<LibraryPhoto> = {}): 
     created_at: `2026-12-${String(10 - (id % 9)).padStart(2, "0")}T01:00:00Z`,
     updated_at: "2026-12-10T01:00:00Z",
     ...overrides,
+    waiting_for_approval:
+      (overrides.status ?? "ready") === "ready" && overrides.cleared_for_live === false,
   };
 }
 
@@ -340,24 +342,33 @@ export function createMediaMock({
     });
 
   function applyAnswers(p: LibraryPhoto, answers: MediaAnswersInput): LibraryPhoto {
-    const next = { ...p, ...answers } as LibraryPhoto;
+    const { supplier_approved, supplier_approval_note, ...fields } = answers;
+    const next = { ...p, ...fields } as LibraryPhoto;
+    if (supplier_approved) {
+      Object.assign(next, {
+        license_status: "licensed",
+        needs_supplier_clearance: false,
+        supplier_approved_at: "2026-12-12T02:00:00Z",
+        supplier_approved_by: "Synthetic Owner",
+        supplier_approval_note: supplier_approval_note ?? null,
+      });
+    }
     next.cleared_for_live =
       (next.license_status === "licensed" || next.license_status === "ambros_official") &&
       !next.needs_supplier_clearance;
+    next.waiting_for_approval = next.status === "ready" && !next.cleared_for_live;
     return next;
   }
 
   function clears(before: LibraryPhoto | null, answers: MediaAnswersInput): boolean {
     const license = answers.license_status;
     const licenseCleared =
-      license !== undefined &&
-      (license === "licensed" || license === "ambros_official") &&
-      license !== before?.license_status;
+      license !== undefined && license === "licensed" && license !== before?.license_status;
     const supplierCleared =
       before !== null &&
       before.needs_supplier_clearance &&
       answers.needs_supplier_clearance === false;
-    return licenseCleared || supplierCleared;
+    return licenseCleared || supplierCleared || answers.supplier_approved === true;
   }
 
   const rightsError = () =>
@@ -434,6 +445,13 @@ export function createMediaMock({
         media_assets: rows.slice((page - 1) * perPage, page * perPage),
         meta: { page, per_page: perPage, total: rows.length },
         access,
+      };
+    },
+    getMediaApprovalQueue: async () => {
+      const waiting = photos.filter((p) => p.status === "ready" && !p.cleared_for_live);
+      return {
+        waiting: waiting.length,
+        on_records: waiting.filter((p) => usages[p.id]?.length).length,
       };
     },
     getLibraryPhoto: async (id) => {

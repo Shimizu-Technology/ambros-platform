@@ -169,7 +169,8 @@ export function Footer() {
         <a href={RESPONSIBILITY_URL} target="_blank" rel="noopener noreferrer">
           responsibility.org
         </a>{" "}
-        · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link>
+        · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link> ·{" "}
+        <Link to="/rules">Official Rules</Link>
       </p>
       <SignOutLine />
       {demoData ? (

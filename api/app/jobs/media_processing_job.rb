@@ -142,7 +142,8 @@ class MediaProcessingJob < ApplicationJob
       raise SwapRefused.new("photo_changed", PHOTO_CHANGED) unless upload.status == "processing" && asset.ready?
 
       old_keys = asset.variants.is_a?(Hash) && asset.variants.any? ? asset.variants.values : [ asset.object_key ]
-      asset.assign_attributes(upload.pending_attributes.slice(*MediaAsset::CLASSIFICATION_ATTRIBUTES))
+      asset.assign_attributes(upload.pending_attributes.slice(*MediaAsset::CLASSIFICATION_ATTRIBUTES,
+                                                              *MediaAsset::SUPPLIER_APPROVAL_ATTRIBUTES))
       asset.assign_attributes(file_attributes(result, keys).merge(replaced_at: Time.current))
       # Finalize checked media.rights against the photo as it was then. If someone cleared it for
       # the live site since, the new, unreviewed file must not ride on that clearance.
@@ -154,6 +155,9 @@ class MediaProcessingJob < ApplicationJob
       AuditLog.record!(actor: nil, actor_role: "system", action: "media_asset.replaced",
                        target_type: "MediaAsset", target_id: asset.id,
                        metadata: { media_upload_id: upload.public_id, updated_fields: upload.pending_attributes.keys.sort })
+      # An approval recorded or taken back with the replacement is the uploader's (finalize checked
+      # media.rights for it), so it's audited as theirs.
+      asset.audit_supplier_approval_change!(actor: StaffUser.find_by(id: upload.staff_user_id))
     end
     # Only after the new keys are committed: pages keep the old URLs until they rebuild.
     (old_keys.compact.uniq - keys.values).each { |key| PublicMediaStorage.move_to_replaced(key) }

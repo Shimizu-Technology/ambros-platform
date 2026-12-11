@@ -210,11 +210,50 @@ describe("photo answers", () => {
     expect(answerErrors(ANSWERED)).toEqual({});
   });
 
+  // Slice M-Rights: "Supplier photo, approved" sends the approval and its note, opens again as
+  // that answer, and moving off it withdraws the approval.
+  it("records a supplier's approval and withdraws it", () => {
+    const approved = {
+      ...ANSWERED,
+      owner: "supplier_approved" as const,
+      approvalNote: " Email 12 Dec ",
+    };
+    expect(attributesFromAnswers(approved, true)).toMatchObject({
+      license_status: "licensed",
+      needs_supplier_clearance: false,
+      supplier_approved: true,
+      supplier_approval_note: "Email 12 Dec",
+    });
+    expect(attributesFromAnswers(ANSWERED, true)).not.toHaveProperty("supplier_approved");
+
+    const waiting = photo({ license_status: "licensed", needs_supplier_clearance: true });
+    expect(changedAttributes(waiting, approved, true)).toMatchObject({
+      needs_supplier_clearance: false,
+      supplier_approved: true,
+      supplier_approval_note: "Email 12 Dec",
+    });
+
+    const saved = photo({
+      alt_text: ANSWERED.altText,
+      license_status: "licensed",
+      supplier_approved_at: "2026-12-12T00:00:00Z",
+      supplier_approval_note: "Email 12 Dec",
+    });
+    const reopened = answersFromPhoto(saved);
+    expect(reopened.owner).toBe("supplier_approved");
+    expect(reopened.approvalNote).toBe("Email 12 Dec");
+    expect(changedAttributes(saved, reopened, true)).toEqual({});
+    expect(changedAttributes(saved, { ...reopened, owner: "permission" }, true)).toEqual({
+      supplier_approved: false,
+    });
+    expect(answerErrors({ ...approved, approvalNote: "x".repeat(301) }).approvalNote).toBe(
+      "Keep the note under 300 characters.",
+    );
+  });
+
   it("names the status in plain words", () => {
     expect(photoStatus(photo()).label).toBe("Ready");
-    expect(photoStatus(photo({ cleared_for_live: false })).label).toBe(
-      "Not cleared for the live site",
-    );
+    expect(photoStatus(photo({ cleared_for_live: false })).label).toBe("Waiting for approval");
     expect(photoStatus(photo({ status: "processing" })).label).toBe("Processing");
     expect(photoStatus(photo({ status: "refused" })).label).toBe("Refused");
     expect(photoStatus(photo({ status: "archived" })).label).toBe("Archived");

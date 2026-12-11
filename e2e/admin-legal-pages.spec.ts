@@ -4,6 +4,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 // formatting, never markdown; bold, headings, lists and links round-trip (save, reload, identical
 // stored text); pasted Word content keeps only the allowed formatting; javascript: links are
 // refused; the seeded text saves back unchanged; and the age check asks before it acts.
+// Slice L1: Current Guam's Terms, Privacy and Official rules are edited here too, and every page
+// shows when it last changed and links to the live page.
 
 const HARNESS = "/e2e-harness.html?section=site_settings";
 const PATCHES = "harness.legalPatches";
@@ -27,9 +29,9 @@ const SEED_PRIVACY = `# Privacy Policy
 
 Ambros Inc. collects only the information needed to respond to wholesale inquiries, review job applications, and operate authorized 21+ consumer programs.
 
-## Age Verification Cookies
+## Age checks
 
-The Ambros Inc. site has no age verification and sets no age cookie. Current Guam stores its age verification status in a host-only cookie (\`cg_age\`) without retaining your date of birth.`;
+The Ambros Inc. site has no age check and sets no age cookie. Current Guam checks age once, when a member joins Rewards, and never keeps the date of birth.`;
 
 const SEED_APPLICANT =
   "Information submitted through Ambros Inc. employment applications is encrypted at rest, accessible only to authorized Human Resources staff, and retained in accordance with applicable employment recordkeeping requirements.";
@@ -130,6 +132,44 @@ for (const width of [390, 1280]) {
       expect(payload.terms_markdown).toBe(SEED_TERMS);
       expect(payload.privacy_markdown).toBe(SEED_PRIVACY);
       expect(payload.applicant_privacy_notice).toBe(SEED_APPLICANT);
+    });
+
+    test("edits Current Guam's pages, with Last updated dates and links to both sites", async ({
+      page,
+    }) => {
+      await open(page, width);
+      await expect(page.getByRole("heading", { level: 2, name: "Ambros website" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "Current Guam" })).toBeVisible();
+      await expect(page.getByTestId("legal-terms-updated")).toHaveText("Last updated Dec 3, 2026.");
+      await expect(page.getByTestId("legal-current-rules-updated")).toHaveText(
+        "Last updated Dec 11, 2026.",
+      );
+      await expect(page.getByTestId("legal-applicant-version")).toContainText("2026-12-v1");
+      const links = await page
+        .getByTestId("open-on-site")
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href")));
+      expect(links).toEqual(
+        expect.arrayContaining([
+          "https://ambros.e2e.invalid/terms",
+          "https://ambros.e2e.invalid/privacy",
+          "https://current.e2e.invalid/terms",
+          "https://current.e2e.invalid/privacy",
+          "https://current.e2e.invalid/rules",
+        ]),
+      );
+
+      const rules = page.getByRole("textbox", { name: "Official rules text" });
+      await expect(rules.locator("strong")).toHaveText("NO PURCHASE NECESSARY TO ENTER OR WIN.");
+      await rules.click();
+      await page.keyboard.press("ControlOrMeta+End");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("Synthetic added line.");
+      const payload = await save(page);
+      expect(payload.current_official_rules_markdown).toMatch(/\n\nSynthetic added line\.$/);
+      expect(payload.current_terms_markdown).toContain("Points can’t be sold or transferred");
+      expect(payload).not.toHaveProperty("applicant_notice_version");
+      expect(await undersized(page, "main")).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     });
 
     test("round-trips bold, headings, lists and links: save, reload, identical", async ({

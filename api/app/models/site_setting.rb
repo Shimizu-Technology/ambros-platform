@@ -13,29 +13,13 @@ class SiteSetting < ApplicationRecord
     hero_now_label: "Harmon · Today",
     responsible_drinking_notice: "21+ · Enjoy responsibly",
     current_guam_bridge_copy: "Current Guam — Guam's 21+ guide to weekly events, promotions, and 12-pack rewards — is coming soon.",
-    terms_markdown: <<~MARKDOWN.strip,
-      # Terms of Use
-
-      These unified Terms of Use govern access to the Ambros Inc. corporate web experience and the Current Guam consumer platform.
-
-      ## Responsible Beverage Marketing (21+)
-
-      Beverage alcohol content is intended strictly for adults aged 21 and older in Guam, Saipan, Palau and American Samoa. Ambros Inc. follows the DISCUS Digital Code, the Beer Institute Advertising & Marketing Code, and International Alliance for Responsible Drinking (IARD) digital guiding principles.
-
-      ## Tobacco Corporate Information
-
-      Tobacco and nicotine products are for adults 21+. Sale to anyone under 21 is prohibited in Guam (11 GCA Ch. 6). Corporate manufacturer listings are informational only and never eligible for consumer promotions or rewards.
-    MARKDOWN
-    privacy_markdown: <<~MARKDOWN.strip,
-      # Privacy Policy
-
-      Ambros Inc. collects only the information needed to respond to wholesale inquiries, review job applications, and operate authorized 21+ consumer programs.
-
-      ## Age Verification Cookies
-
-      The Ambros Inc. site has no age verification and sets no age cookie. Current Guam stores its age verification status in a host-only cookie (`cg_age`) without retaining your date of birth.
-    MARKDOWN
-    applicant_privacy_notice: "Information submitted through Ambros Inc. employment applications is encrypted at rest, accessible only to authorized Human Resources staff, and retained in accordance with applicable employment recordkeeping requirements.",
+    terms_markdown: LegalPageDefaults::AMBROS_TERMS,
+    privacy_markdown: LegalPageDefaults::AMBROS_PRIVACY,
+    applicant_privacy_notice: LegalPageDefaults::APPLICANT_PRIVACY_NOTICE,
+    current_terms_markdown: LegalPageDefaults::CURRENT_TERMS,
+    current_privacy_markdown: LegalPageDefaults::CURRENT_PRIVACY,
+    current_official_rules_markdown: LegalPageDefaults::CURRENT_OFFICIAL_RULES,
+    applicant_notice_version: "2026-12-v1",
     footer_greeting: "Håfa Adai!",
     then_now_heading: "Same family. New address.",
     then_now_lede: "Drag across the photo. On the left, the Ypao Road warehouse the team rebuilt after " \
@@ -73,6 +57,17 @@ class SiteSetting < ApplicationRecord
   COMPANY_CARD_WORDS = { "name" => "company name", "detail" => "detail line", "label" => "since line" }.freeze
   HEADQUARTERS_BRANCH_SLUG = "guam-hq".freeze
 
+  # Each legal text (slice L1) and the column holding when its words last changed, for the
+  # "Last updated" line on its public page and on the Legal pages screen.
+  LEGAL_TEXT_STAMPS = {
+    terms_markdown: :terms_updated_at,
+    privacy_markdown: :privacy_updated_at,
+    applicant_privacy_notice: :applicant_privacy_notice_updated_at,
+    current_terms_markdown: :current_terms_updated_at,
+    current_privacy_markdown: :current_privacy_updated_at,
+    current_official_rules_markdown: :current_official_rules_updated_at
+  }.freeze
+
   # The founder story's two photos (homepage and /about), picked by staff in the "founder" slot
   # (MediaSlots): open-corporate photos, so archival prints can be used.
   FOUNDER_MEDIA_SLOTS = {
@@ -109,6 +104,10 @@ class SiteSetting < ApplicationRecord
             :terms_markdown,
             :privacy_markdown,
             :applicant_privacy_notice,
+            :current_terms_markdown,
+            :current_privacy_markdown,
+            :current_official_rules_markdown,
+            :applicant_notice_version,
             :footer_greeting,
             *THEN_NOW_COPY_LIMITS.keys,
             presence: true
@@ -119,7 +118,8 @@ class SiteSetting < ApplicationRecord
 
   validates :hero_mosaic_caption, :team_media_caption, length: { maximum: 80 }
 
-  rich_text_fields :terms_markdown, :privacy_markdown, :applicant_privacy_notice
+  rich_text_fields :terms_markdown, :privacy_markdown, :applicant_privacy_notice,
+                   :current_terms_markdown, :current_privacy_markdown, :current_official_rules_markdown
 
   before_validation :normalize_captions
   before_validation :normalize_homepage_words
@@ -128,6 +128,8 @@ class SiteSetting < ApplicationRecord
   validate :validate_open_page_media_slots
   validate :validate_founder_media_slots
   validate :validate_company_cards, if: -> { new_record? || will_save_change_to_company_cards? }
+
+  before_save :stamp_legal_text_changes
 
   def self.current
     includes(*MEDIA_INCLUDES).first || ensure_defaults!
@@ -192,12 +194,31 @@ class SiteSetting < ApplicationRecord
     { name: branch.name, address: branch.address, phone: branch.phone, map_url: branch.map_url }
   end
 
+  # The version after `version` ("2026-12-v1" → "2027-03-v2"): the Guam month it changed, then a
+  # count that only goes up, so each wording an applicant agreed to has its own label.
+  def self.next_applicant_notice_version(version, at: Time.current)
+    count = version.to_s[/-v(\d+)\z/, 1].to_i
+    "#{at.in_time_zone('Pacific/Guam').strftime('%Y-%m')}-v#{count + 1}"
+  end
+
   # Brands the public directory lists right now (the same rule as its division counts).
   def self.public_brand_count(mode: PlatformMode.current)
     Brand.publicly_visible(mode: mode).count
   end
 
   private
+
+  # Stamps "Last updated" on each legal text whose words changed, and gives a changed applicant
+  # notice a new version on the server, so no client can record the wrong one.
+  def stamp_legal_text_changes
+    now = Time.current
+    LEGAL_TEXT_STAMPS.each do |field, stamp|
+      public_send(:"#{stamp}=", now) if new_record? ? public_send(stamp).nil? : will_save_change_to_attribute?(field)
+    end
+    return if new_record? || !will_save_change_to_applicant_privacy_notice?
+
+    self.applicant_notice_version = self.class.next_applicant_notice_version(applicant_notice_version_in_database, at: now)
+  end
 
   def normalize_homepage_words
     THEN_NOW_COPY_LIMITS.each_key do |field|

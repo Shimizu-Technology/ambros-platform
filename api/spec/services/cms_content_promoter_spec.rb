@@ -738,6 +738,24 @@ RSpec.describe CmsContentPromoter do
     expect(uploaded.reload).to have_attributes(variants: variants, focal_point: "35% 60%", kind: "image")
   end
 
+  # Slice M-Rights: when and how the supplier approved it; who recorded it stays in preview.
+  it "carries a recorded supplier approval's date and note, never who recorded it" do
+    approved_at = Time.zone.parse("2026-12-12 02:00:00")
+    staff = staff_with_roles!("owner")
+    approved = MediaAsset.create!(object_key: "media/2026/spec-promo-approved-large.webp", alt_text: "Synthetic approved crate",
+                                  license_status: "licensed", usage_scope: "open_corporate", supplier_approved_at: approved_at,
+                                  supplier_approved_by_staff_user: staff, supplier_approval_note: "Synthetic supplier email")
+
+    bundle = described_class.export(s3_key: "promotions/test-mrights.json", storage_adapter: memory_storage)
+    row = bundle["data"]["media_assets"].find { |m| m["object_key"] == approved.object_key }
+    expect(row).to include("supplier_approved_at" => approved_at.iso8601, "supplier_approval_note" => "Synthetic supplier email")
+    expect(row.keys.grep(/staff/)).to eq([])
+
+    approved.update_columns(supplier_approved_at: nil, supplier_approval_note: nil)
+    described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+    expect(approved.reload).to have_attributes(supplier_approved_at: approved_at, supplier_approval_note: "Synthetic supplier email")
+  end
+
   it "refuses importing a bundle that injects non-evergreen tables" do
     bad_bundle = {
       "schema_version" => described_class::SCHEMA_VERSION,

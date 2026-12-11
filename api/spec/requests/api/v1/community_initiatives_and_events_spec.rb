@@ -454,7 +454,8 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
            as: :json,
            headers: sa_headers
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["details"]["media"]).to be_present
+      # Slice M-Rights: a shown record says its photo waits for approval (it could go on hidden).
+      expect(response.parsed_body["details"]["base"]).to eq([ MediaSlots::WAITING_FOR_APPROVAL_MESSAGE ])
     end
 
     it "protects MediaAsset from flipping to alcohol/non-open while attached to community_initiatives or ungated events" do

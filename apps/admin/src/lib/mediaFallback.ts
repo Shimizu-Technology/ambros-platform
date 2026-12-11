@@ -43,5 +43,6 @@ export function savedFallback(
     url: saved.url,
     eligible: serverRefused ? false : reasons.length === 0,
     reasons,
+    waiting_for_approval: saved.waiting_for_approval ?? false,
   };
 }

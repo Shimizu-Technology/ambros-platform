@@ -12,8 +12,11 @@ module Api
       #                      POST archive. Replacing a file goes through MediaUploadsController.
       # A section's manage:  GET picker?slot=... (option (a)): the photos for one slot, with
       #                      thumbnails, eligible first and the rest with their reasons.
+      # media.assets view:   GET approval_queue (slice M-Rights): how many photos wait for approval,
+      #                      and how many of those are already on a record, for the Overview.
       #
-      # Marking a photo cleared for the live site needs media.rights as well (MediaAccess).
+      # Marking a photo cleared on someone else's say-so ("We have permission", a supplier's
+      # approval) needs media.rights as well (MediaAccess); "Ambros owns it" doesn't.
       class MediaAssetsController < BaseController
         include MediaAccess
 
@@ -25,11 +28,11 @@ module Api
         # exist. M2 moves that screen to the picker so this can page by default.
         LIBRARY_UNPAGED_MAX = 1000
 
-        before_action :require_media_access!, except: %i[picker]
+        before_action :require_media_access!, except: %i[picker approval_queue]
         before_action :set_media_asset, only: %i[show update archive usages]
 
         def index
-          assets = MediaAsset.order(created_at: :desc, id: :desc)
+          assets = MediaAsset.includes(:supplier_approved_by_staff_user).order(created_at: :desc, id: :desc)
           case params[:eligible_for].to_s
           when "open_corporate" then return render(json: { media_assets: assets.open_corporate_eligible.map(&:admin_payload) })
           when "mosaic", "open_page" then return render(json: { media_assets: assets.open_page_safe.map(&:admin_payload) })
@@ -71,6 +74,9 @@ module Api
             return render_permission_denied("You can't choose photos for #{slot.phrase}.")
           end
 
+          # Slice M-Rights: in production a photo waiting for approval can still go on a record that
+          # stays hidden until it's approved; the record's own save says so if it's shown.
+          hold = MediaSlots.holds_for_approval?(slot_key)
           brand = nil
           if slot.target == :brand
             brand = picker_brand
@@ -78,7 +84,7 @@ module Api
           end
 
           newest = { created_at: :desc, id: :desc }
-          eligible = search(MediaSlots.eligible_scope(slot_key, brand: brand)).order(newest).limit(PICKER_LIMIT).to_a
+          eligible = search(MediaSlots.eligible_scope(slot_key, brand: brand, hidden: hold)).order(newest).limit(PICKER_LIMIT).to_a
           others = search(MediaAsset.ready).where.not(id: eligible.map(&:id)).order(newest)
           unless current_ability.can?("media.assets", :view)
             others = others.where(usage_scope: MediaSlots.relevant_scopes(slot_key))
@@ -89,7 +95,7 @@ module Api
           included = picker_included_asset(assets, slot_key, brand)
           assets << included if included
 
-          options = assets.map { |asset| picker_option(asset, slot_key, brand) }
+          options = assets.map { |asset| picker_option(asset, slot_key, brand, hold) }
           render json: {
             slot: slot_key, label: slot.label, options: options.partition { |o| o[:eligible] }.flatten,
             # What the picker may offer (slice M3); the API checks every request again.
@@ -122,24 +128,47 @@ module Api
 
         def update
           @media_asset.assign_attributes(classification_params)
+          @media_asset.record_supplier_approval(current_staff_user, supplier_approval_note) if supplier_approval_requested?
+          @media_asset.forget_supplier_approval if supplier_approval_withdrawn?
           return render_rights_required if @media_asset.clearance_change? && !can_clear_rights?
 
-          changed_fields = @media_asset.changed.sort
           ActiveRecord::Base.transaction do
             @media_asset.save!
+            # From what was saved, so a field a callback cleared (a withdrawn approval) is listed too.
             AuditLog.record!(
               actor: current_staff_user,
               action: "media_asset.updated",
               target_type: "MediaAsset",
               target_id: @media_asset.id,
-              metadata: classification_metadata(@media_asset).merge(updated_fields: changed_fields),
+              metadata: classification_metadata(@media_asset).merge(updated_fields: @media_asset.saved_field_names),
               request_id: request.request_id
             )
+            @media_asset.audit_supplier_approval_change!(actor: current_staff_user, request_id: request.request_id)
           end
 
           render json: { media_asset: @media_asset.admin_payload }
         rescue ActiveRecord::RecordInvalid => e
           render_media_validation_error(e.record)
+        end
+
+        # Slice M-Rights: the approval queue's size, for the Overview tile. `waiting`: finished photos
+        # the live site won't show until they're approved; `on_records`: those already chosen for a
+        # record (each one keeps that record hidden on the live site until it's approved).
+        def approval_queue
+          unless library_viewer? || can_clear_rights?
+            return render_permission_denied("You don't have access to the media library.")
+          end
+
+          waiting_ids = MediaAsset.waiting_for_approval.pluck(:id)
+          return render(json: { waiting: 0, on_records: 0 }) if waiting_ids.empty?
+
+          # One query: every attachment column, limited to the waiting photos, as one UNION.
+          used = MediaSlots::ATTACHMENTS.map do |attachment|
+            model = attachment.model.constantize
+            model.where(attachment.column => waiting_ids).select(model.arel_table[attachment.column].as("media_id")).to_sql
+          end
+          on_records = ActiveRecord::Base.connection.select_value("SELECT COUNT(DISTINCT media_id) FROM (#{used.join(' UNION ')}) used").to_i
+          render json: { waiting: waiting_ids.size, on_records: on_records }
         end
 
         # Hides a photo from every picker and public page. Refused while anything uses it, so an
@@ -313,8 +342,8 @@ module Api
           end
         end
 
-        def picker_option(asset, slot_key, brand)
-          reasons = MediaSlots.refusal_reasons(asset, slot_key, brand: brand)
+        def picker_option(asset, slot_key, brand, hold = false)
+          reasons = MediaSlots.refusal_reasons(asset, slot_key, brand: brand, hidden: hold)
           {
             id: asset.id,
             alt_text: asset.alt_text,
@@ -324,7 +353,11 @@ module Api
             width: asset.width,
             height: asset.height,
             eligible: reasons.empty?,
-            reasons: reasons.map { |reason| "#{reason[0].upcase}#{reason[1..]}." }
+            reasons: reasons.map { |reason| "#{reason[0].upcase}#{reason[1..]}." },
+            # The live site won't show it until it's approved (in any mode): the field says so.
+            waiting_for_approval: asset.waiting_for_approval?,
+            # Production: it fits only while the record stays hidden.
+            hidden_only: reasons.empty? && hold && !MediaSlots.eligible?(asset, slot_key, brand: brand)
           }
         end
 
@@ -336,7 +369,8 @@ module Api
               section: usage.section,
               record_type: usage.record_type,
               record_id: usage.record_id,
-              allowed: MediaSlots.eligible?(asset, usage.slot, brand: usage.brand)
+              allowed: MediaSlots.eligible?(asset, usage.slot, brand: usage.brand, hidden: usage.hidden),
+              hidden: usage.hidden
             }
           end
         end

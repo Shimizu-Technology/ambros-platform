@@ -18,6 +18,8 @@ Rails.application.routes.draw do
         resources :promotions, only: %i[index show], param: :slug
         # Current Guam Rewards shop (p2.06): items, pickup stores and windows.
         resource :rewards_catalog, only: %i[show], controller: "rewards_catalog"
+        # Current Guam Terms, Privacy and prize drawing Official Rules (slice L1).
+        resource :current_legal_pages, only: %i[show]
         get "outbound/events/:id", to: "outbound_clicks#show", as: :outbound_event
         resources :branches, only: %i[index show], param: :slug
         resources :announcements, only: %i[index]
@@ -71,6 +73,7 @@ Rails.application.routes.draw do
         # Media library and uploads (slice M1).
         resources :media_assets, only: %i[index show create update] do
           get :picker, on: :collection
+          get :approval_queue, on: :collection
           member do
             post :archive
             get :usages

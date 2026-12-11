@@ -44,6 +44,12 @@ class CmsSeedBundleLoader
   # these stay as they are or empty, so the loader says the bundle needs a fresh export.
   REEXPORT_WARNING = "This seed bundle was exported before the homepage and History editors (W2/W3): " \
                      "%s. Re-export it (MODE=export rails cms:promote_content) so they travel too.".freeze
+  # Same for a bundle made before Current Guam's legal pages moved into site_settings (slice L1):
+  # the target keeps its own Current Guam Terms, Privacy and Official Rules.
+  LEGAL_REEXPORT_WARNING = "This seed bundle was exported before Current Guam's Terms, Privacy and Official Rules " \
+                           "were editable (L1), so the ones here were kept. Re-export it " \
+                           "(MODE=export rails cms:promote_content) so they travel too.".freeze
+  CURRENT_LEGAL_FIELDS = %w[current_terms_markdown current_privacy_markdown current_official_rules_markdown].freeze
 
   def self.load!(
     bundle_data: nil,
@@ -153,7 +159,12 @@ class CmsSeedBundleLoader
     if settings.is_a?(Hash) && SiteSetting::FOUNDER_MEDIA_SLOTS.keys.none? { |slot| settings.key?("#{slot}_object_key") }
       missing << "the homepage settings have no founder photos"
     end
-    missing.empty? ? [] : [ format(REEXPORT_WARNING, missing.join(" and ")) ]
+    warnings = missing.empty? ? [] : [ format(REEXPORT_WARNING, missing.join(" and ")) ]
+    # A full export carries the Ambros legal texts; one with those but none of Current Guam's predates L1.
+    if settings.is_a?(Hash) && settings.key?("terms_markdown") && CURRENT_LEGAL_FIELDS.none? { |field| settings.key?(field) }
+      warnings << LEGAL_REEXPORT_WARNING
+    end
+    warnings
   end
 
   def production_environment?
@@ -312,6 +323,9 @@ class CmsSeedBundleLoader
       record.kind = attrs["kind"] if attrs.key?("kind")
       record.variants = attrs["variants"].is_a?(Hash) ? attrs["variants"].slice(*MediaAsset::VARIANT_NAMES) : {} if attrs.key?("variants")
       record.focal_point = attrs["focal_point"] if attrs.key?("focal_point")
+      # Slice M-Rights: a recorded supplier approval (when and how), carried by CmsContentPromoter.
+      record.supplier_approved_at = attrs["supplier_approved_at"] if attrs.key?("supplier_approved_at")
+      record.supplier_approval_note = attrs["supplier_approval_note"] if attrs.key?("supplier_approval_note")
       record.save!
       media_by_key[record.object_key] = record
       counts["media_assets"] += 1
@@ -715,6 +729,9 @@ class CmsSeedBundleLoader
     raise InvalidBundleError, "site_settings must be a JSON object." unless attrs.is_a?(Hash)
 
     record = SiteSetting.ensure_defaults!
+    # Same row lock as the admin save, so an import can't interleave with a staff edit (and the
+    # applicant notice version bump reads the row it writes).
+    record.lock!
     assignable = {}
 
     %w[
@@ -739,7 +756,7 @@ class CmsSeedBundleLoader
       now_caption_title
       now_caption_text
       company_cards
-    ].each do |field|
+    ].concat(CURRENT_LEGAL_FIELDS).each do |field|
       assignable[field] = attrs[field] if attrs.key?(field)
     end
 

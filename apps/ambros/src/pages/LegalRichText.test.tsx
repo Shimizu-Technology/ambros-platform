@@ -46,3 +46,33 @@ describe("legal pages render formatted text", () => {
     expect(screen.getByText("private").tagName).toBe("STRONG");
   });
 });
+
+describe("Last updated (slice L1)", () => {
+  it("shows the Guam date each page's words last changed, and nothing when it isn't known", () => {
+    renderPage(
+      <TermsPage
+        siteSettings={{ ...DEFAULT_SITE_SETTINGS, terms_updated_at: "2026-12-03T20:00:00Z" }}
+      />,
+    );
+    expect(screen.getByTestId("terms-updated").textContent).toBe("Last updated December 4, 2026.");
+    cleanup();
+
+    renderPage(<TermsPage siteSettings={DEFAULT_SITE_SETTINGS} />);
+    expect(screen.queryByTestId("terms-updated")).toBeNull();
+    cleanup();
+
+    // The Privacy page shows two texts; the newer change is the page's date.
+    renderPage(
+      <PrivacyPage
+        siteSettings={{
+          ...DEFAULT_SITE_SETTINGS,
+          privacy_updated_at: "2026-12-09T00:00:00Z",
+          applicant_privacy_notice_updated_at: "2026-12-01T00:00:00Z",
+        }}
+      />,
+    );
+    expect(screen.getByTestId("privacy-updated").textContent).toBe(
+      "Last updated December 9, 2026.",
+    );
+  });
+});

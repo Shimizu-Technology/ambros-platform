@@ -11,6 +11,7 @@ import {
 import {
   ChevronDown,
   ChevronRight,
+  Clock,
   ImageOff,
   ImagePlus,
   Loader2,
@@ -28,7 +29,7 @@ import type {
   PhotoPickerQuery,
   PhotoPickerResponse,
 } from "../types/admin";
-import { ApiErrorMessage, Button, ChoiceTile, Dialog, InlineStatus } from "../ui";
+import { ApiErrorMessage, Badge, Button, ChoiceTile, Dialog, InlineStatus } from "../ui";
 import { FocalPointArea } from "./FocalPointArea";
 import { useUploadItem, useUploadQueue, useUploadSnapshot } from "./UploadQueueProvider";
 
@@ -603,6 +604,11 @@ export function PhotoPickerDialog({
                           {chosen && <span className="font-semibold">Chosen: </span>}
                           {option.alt_text}
                         </span>
+                        {option.waiting_for_approval && (
+                          <span className="mx-2 mb-2 self-start rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                            Waiting for approval
+                          </span>
+                        )}
                       </ChoiceTile>
                     </li>
                   );
@@ -665,6 +671,38 @@ export function PhotoPickerDialog({
   );
 }
 
+/** Slice M-Rights: a list row's photo isn't approved for the live site yet. */
+export function PhotoWaitingBadge() {
+  return (
+    <span className="inline-flex" data-testid="photo-waiting-badge">
+      <Badge tone="warning">Photo waiting for approval</Badge>
+    </span>
+  );
+}
+
+/**
+ * Slice M-Rights: the record's photo isn't approved for the live site yet. Loud on purpose, so
+ * nobody saves, sees a blank spot on the live site and thinks the admin is broken.
+ */
+function WaitingForApproval({ hiddenOnly, testId }: { hiddenOnly: boolean; testId: string }) {
+  return (
+    <div
+      className="flex gap-2 rounded-lg border-2 border-amber-400 bg-amber-50 px-3 py-2 text-[15px] text-amber-950"
+      data-testid={`${testId}-waiting`}
+    >
+      <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+      <div>
+        <p className="font-semibold">Waiting for photo approval</p>
+        <p>
+          {hiddenOnly
+            ? "The Owner or a marketing lead has to approve this photo first. Until then, keep this hidden: it can't show on the live site."
+            : "The live site won't show this photo until the Owner or a marketing lead approves it."}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export interface PhotoPickerProps extends PhotoPickerTarget {
   api: AdminApiClient;
   slot: MediaSlotKey;
@@ -691,6 +729,8 @@ export interface PhotoPickerProps extends PhotoPickerTarget {
     /** The server's verdict on the saved photo, when the section's API gives one. */
     eligible?: boolean;
     reasons?: string[];
+    /** The live site won't show it until it's approved (slice M-Rights). */
+    waiting_for_approval?: boolean;
   } | null;
   /**
    * True while a photo is being checked against a changed rule (or that check failed), so the
@@ -1118,6 +1158,8 @@ export function PhotoPicker({
           height: null,
           eligible: fallback.eligible ?? true,
           reasons: fallback.reasons ?? [],
+          waiting_for_approval: fallback.waiting_for_approval ?? false,
+          hidden_only: false,
         }
       : null;
   const shown = value !== null && current?.id === value ? current : fromFallback;
@@ -1200,6 +1242,9 @@ export function PhotoPicker({
             <p className="text-sm font-medium text-amber-800" data-testid={`${testId}-warning`}>
               This photo can't be used here: {reasonsText(shown.reasons)} Choose another.
             </p>
+          )}
+          {shown && shown.eligible && shown.waiting_for_approval && (
+            <WaitingForApproval hiddenOnly={Boolean(shown.hidden_only)} testId={testId} />
           )}
           {!disabled && (
             <div className="flex flex-wrap gap-2">

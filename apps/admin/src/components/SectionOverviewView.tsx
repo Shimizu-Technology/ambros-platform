@@ -89,10 +89,9 @@ const NEEDS: Need[] = [
       ["media.rights", "manage"],
       ["media.assets", "view"],
     ],
-    words: (n) => `${plural(n, "photo", "photos")} to clear for the live site`,
+    // The approval queue (slice M-Rights): the Photos screen's "Waiting for approval" filter.
+    words: (n) => `${plural(n, "photo", "photos")} waiting for your approval`,
   },
-  // Slice M-Rights adds "photos waiting for approval" here: its count key (API and
-  // OverviewCountKey), the Photos screen filter it opens with, and the media.rights requirement.
   {
     key: "events_to_review",
     section: "this_week",
@@ -186,11 +185,11 @@ const TASKS: Task[] = [
     ],
   },
   {
-    // The Owner and marketing leads: photos waiting for someone to check who owns them.
+    // The Owner and marketing leads: photos waiting for their approval (slice M-Rights).
     id: "photos_to_clear",
     section: "media",
-    title: "Clear photos for the live site",
-    viewTitle: "Clear photos for the live site",
+    title: "Approve photos for the live site",
+    viewTitle: "Approve photos for the live site",
     hint: "Check who owns new photos so they can show on the live site.",
     requires: [
       ["media.rights", "manage"],

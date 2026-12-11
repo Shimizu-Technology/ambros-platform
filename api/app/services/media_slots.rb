@@ -12,7 +12,7 @@
 # attach validation in agreement.
 class MediaSlots
   Slot = Data.define(:key, :label, :phrase, :permissions, :target, :rule)
-  Usage = Data.define(:slot, :label, :section, :record_type, :record_id, :brand)
+  Usage = Data.define(:slot, :label, :section, :record_type, :record_id, :brand, :hidden)
   Attachment = Data.define(:model, :column, :slot, :field_label, :section, :record_label)
 
   OPEN_SCOPES = MediaAsset::OPEN_CORPORATE_HERO_SCOPES
@@ -94,6 +94,19 @@ class MediaSlots
     "shows_minors" => false, "license_status" => "licensed"
   }.freeze
 
+  # Slice M-Rights. The spots whose records staff can hide from the public (an `active` switch that
+  # every public list reads). In production a photo still waiting for approval may sit on a hidden
+  # record there, and the record can't go live until the photo is approved. The homepage and the
+  # founder story have no hidden state, so they keep refusing it. Each names the record it hides.
+  HOLD_FOR_APPROVAL_SLOTS = {
+    "leadership" => "leadership profile", "history" => "history stop", "history_photo" => "history stop",
+    "community" => "community program", "event" => "event", "event_21" => "event", "island_hero" => "island",
+    "island_crest" => "island", "brand" => "brand", "promotion_hero" => "promotion", "reward_item" => "Rewards item"
+  }.freeze
+  WAITING_FOR_APPROVAL_MESSAGE =
+    "This photo is still waiting for approval from the Owner or a marketing lead, so this can't show on the " \
+    "live site yet. Save it hidden for now, and show it once the photo is approved.".freeze
+
   class UnknownSlot < ArgumentError; end
 
   class << self
@@ -114,25 +127,42 @@ class MediaSlots
     end
 
     # Plain reasons this photo can't go in this slot right now, or [] when it can. Every slot also
-    # needs a finished photo, and production needs cleared rights.
-    def refusal_reasons(asset, key, brand: nil, mode: PlatformMode.current)
+    # needs a finished photo, and production needs cleared rights, except on a record hidden from
+    # the public in a spot that can hold a photo for approval (`hidden:`, slice M-Rights).
+    def refusal_reasons(asset, key, brand: nil, mode: PlatformMode.current, hidden: false)
       slot = fetch(key)
       reasons = status_reasons(asset)
       reasons.concat(rule_reasons(asset, slot.rule, brand: brand))
-      # Production needs cleared rights and supplier approval, as two separate reasons: one edit
-      # must never hide behind the other in the guard's before/after comparison.
-      if mode.to_s == "production"
-        if MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES.include?(asset.license_status)
-          reasons << "its rights aren't cleared for the live site yet"
-        end
-        reasons << "it's waiting on supplier approval" if asset.needs_supplier_clearance?
-      end
+      reasons.concat(approval_reasons(asset, mode: mode)) unless hidden && holds_for_approval?(key)
       reasons.uniq
+    end
+
+    # What production still needs before the live site shows this photo: cleared rights and
+    # supplier approval, as two separate reasons, so one edit never hides behind the other in the
+    # guard's before/after comparison. [] outside production.
+    def approval_reasons(asset, mode: PlatformMode.current)
+      return [] unless mode.to_s == "production"
+
+      reasons = []
+      if MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES.include?(asset.license_status)
+        reasons << "its rights aren't cleared for the live site yet"
+      end
+      reasons << "it's waiting on supplier approval" if asset.needs_supplier_clearance?
+      reasons
+    end
+
+    def holds_for_approval?(key)
+      HOLD_FOR_APPROVAL_SLOTS.key?(key.to_s)
+    end
+
+    # Hidden from the public: the record's `active` switch is off (records without one never are).
+    def hidden_record?(record)
+      record.has_attribute?(:active) && record.active == false
     end
 
     # The photos eligible for a slot, as SQL, so a picker limit never crowds them out. Same rule
     # as refusal_reasons (the guard spec checks every combination).
-    def eligible_scope(key, brand: nil, mode: PlatformMode.current)
+    def eligible_scope(key, brand: nil, mode: PlatformMode.current, hidden: false)
       slot = fetch(key)
       relation = MediaAsset.ready
       relation =
@@ -151,7 +181,7 @@ class MediaSlots
           open_ok = open_ok.or(relation.where(usage_scope: MediaAsset::BRAND_PAGE_ALCOHOL_SCOPES)) if brand.alcohol_brand?
           open_ok.where(shows_minors: false)
         end
-      if mode.to_s == "production"
+      if mode.to_s == "production" && !(hidden && holds_for_approval?(key))
         relation = relation.where.not(license_status: MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES)
                            .where(needs_supplier_clearance: false)
       end
@@ -168,8 +198,8 @@ class MediaSlots
       end
     end
 
-    def eligible?(asset, key, brand: nil, mode: PlatformMode.current)
-      refusal_reasons(asset, key, brand: brand, mode: mode).empty?
+    def eligible?(asset, key, brand: nil, mode: PlatformMode.current, hidden: false)
+      refusal_reasons(asset, key, brand: brand, mode: mode, hidden: hidden).empty?
     end
 
     # Where a photo is attached, one entry per slot it fills.
@@ -252,11 +282,26 @@ class MediaSlots
       end
       always = checks.map { |_, reasons| reasons.map { |r| reason_field(r) }.to_set }.reduce(:&)
       asset, reasons = checks.first
+      # Reasons a hidden record would still refuse: the rest only wait for approval (`hold`).
+      blocking = holds_for_approval?(key) ? refusal_reasons(asset, key, brand: brand, mode: mode, hidden: true) : reasons
       reasons.select { |r| always.include?(reason_field(r)) }
              .group_by { |r| conflict_question(r, asset, scope_known: scope_known) }
              .map do |question, grouped|
-        { question: question, message: conflict_message(slot, where, question, grouped, brand), reasons: grouped.map { |r| sentence(r) } }
+        hold = grouped.none? { |r| blocking.include?(r) }
+        message = hold ? hold_message(slot) : conflict_message(slot, where, question, grouped, brand)
+        { question: question, message: message, reasons: grouped.map { |r| sentence(r) }, hold: hold }
       end
+    end
+
+    # The conflicts that refuse an upload for this slot (`hold` ones only wait for approval).
+    def blocking_conflicts(conflicts)
+      conflicts.reject { |conflict| conflict[:hold] }
+    end
+
+    # Slice M-Rights: a photo that can go on a hidden record until it's approved, said at the question.
+    def hold_message(slot)
+      "Only the Owner or a marketing lead can approve this photo for the live site. You can still use it, " \
+        "but the #{HOLD_FOR_APPROVAL_SLOTS.fetch(slot.key)} stays hidden on the live site until they approve it."
     end
 
     private
@@ -329,7 +374,7 @@ class MediaSlots
       words = RECORD_WORDS.fetch(attachment.model)
       label = name ? "#{words}: #{name} (#{attachment.field_label})" : "#{words}: #{attachment.field_label}"
       Usage.new(slot: slot, label: label, section: attachment.section, record_type: attachment.model,
-                record_id: record.id, brand: record.is_a?(Brand) ? record : nil)
+                record_id: record.id, brand: record.is_a?(Brand) ? record : nil, hidden: hidden_record?(record))
     end
 
     def status_reasons(asset)

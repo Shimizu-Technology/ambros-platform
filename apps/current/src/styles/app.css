@@ -2114,10 +2114,47 @@ body[data-view="scan"] .tab[aria-current="page"] {
   font: 700 22px/1.1 var(--fl);
   text-transform: uppercase;
 }
-.legal-body p {
+.legal-body p,
+.legal-body li {
   margin: 0;
   color: var(--ink-2);
   font-size: 16.5px;
+}
+/* Staff text from the admin's formatting editor (packages/rich-text): "#" renders as h2 and
+   "##" as h3; paragraphs and lists get room between them. */
+.legal-body h3 {
+  margin: 20px 0 4px;
+  font: 700 17px/1.2 var(--fl);
+  text-transform: uppercase;
+}
+.legal-body p + p,
+.legal-body p + ul,
+.legal-body p + ol,
+.legal-body ul + p,
+.legal-body ol + p {
+  margin-top: 10px;
+}
+.legal-body ul,
+.legal-body ol {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+.legal-body strong {
+  color: var(--ink);
+}
+.legal-body a,
+.legal-date {
+  color: var(--ink-2);
+}
+.legal-date {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+.legal-err {
+  margin-top: 16px;
+}
+.legal-err .btn {
+  margin-top: 12px;
 }
 .legal-x {
   margin-top: 28px;

@@ -132,6 +132,8 @@ class AuditLogPresenter
       Whole.new("The new file for #{e.photo_phrase} was refused, so the old one stays#{e.parenthetical(e.refusal_words)}")
     },
     "media_asset.archived" => ->(e) { "archived #{e.photo_phrase}" },
+    "media_asset.supplier_approved" => ->(e) { "recorded the supplier's approval of #{e.photo_phrase}" },
+    "media_asset.supplier_approval_withdrawn" => ->(e) { "took back the supplier's approval of #{e.photo_phrase}" },
 
     # Current Guam
     "event_candidate.promoted" => ->(e) { "put #{e.candidate_phrase} on This Week" },

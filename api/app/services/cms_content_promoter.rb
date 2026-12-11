@@ -125,7 +125,11 @@ class CmsContentPromoter
         # photos keep their sizes. Production serves these keys from its own MEDIA_CDN_BASE_URL.
         "kind" => asset.kind,
         "variants" => asset.variants.presence || {},
-        "focal_point" => asset.focal_point
+        "focal_point" => asset.focal_point,
+        # "Supplier photo, approved" (slice M-Rights): when and how. Who recorded it stays behind,
+        # because staff accounts differ between preview and production.
+        "supplier_approved_at" => asset.supplier_approved_at&.iso8601,
+        "supplier_approval_note" => asset.supplier_approval_note
       }
     end
 
@@ -344,6 +348,11 @@ class CmsContentPromoter
           "terms_markdown" => site_setting.terms_markdown,
           "privacy_markdown" => site_setting.privacy_markdown,
           "applicant_privacy_notice" => site_setting.applicant_privacy_notice,
+          # Current Guam's legal pages (L1). Their "Last updated" dates and the applicant notice
+          # version don't travel: the target stamps them when the words change there.
+          "current_terms_markdown" => site_setting.current_terms_markdown,
+          "current_privacy_markdown" => site_setting.current_privacy_markdown,
+          "current_official_rules_markdown" => site_setting.current_official_rules_markdown,
           "footer_greeting" => site_setting.footer_greeting,
           "hero_mosaic_caption" => site_setting.hero_mosaic_caption,
           "team_media_caption" => site_setting.team_media_caption,

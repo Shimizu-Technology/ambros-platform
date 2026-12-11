@@ -333,7 +333,8 @@ module Api
             alt_text: asset.alt_text,
             license_status: asset.license_status,
             usage_scope: asset.usage_scope,
-            depicts_alcohol_or_tobacco: asset.depicts_alcohol_or_tobacco
+            depicts_alcohol_or_tobacco: asset.depicts_alcohol_or_tobacco,
+            waiting_for_approval: asset.waiting_for_approval?
           }
         end
 

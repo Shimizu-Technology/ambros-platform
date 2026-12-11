@@ -1,0 +1,115 @@
+# The starting wording of the legal texts staff edit on the Legal pages screen (slice L1). A new
+# site_settings row gets these; after that the text belongs to staff. The L1 migration filled
+# existing rows with the same words, frozen there.
+module LegalPageDefaults
+  AMBROS_TERMS = <<~MARKDOWN.strip.freeze
+    # Terms of Use
+
+    These unified Terms of Use govern access to the Ambros Inc. corporate web experience and the Current Guam consumer platform.
+
+    ## Responsible Beverage Marketing (21+)
+
+    Beverage alcohol content is intended strictly for adults aged 21 and older in Guam, Saipan, Palau and American Samoa. Ambros Inc. follows the DISCUS Digital Code, the Beer Institute Advertising & Marketing Code, and International Alliance for Responsible Drinking (IARD) digital guiding principles.
+
+    ## Tobacco Corporate Information
+
+    Tobacco and nicotine products are for adults 21+. Sale to anyone under 21 is prohibited in Guam (11 GCA Ch. 6). Corporate manufacturer listings are informational only and never eligible for consumer promotions or rewards.
+  MARKDOWN
+
+  AMBROS_PRIVACY = <<~MARKDOWN.strip.freeze
+    # Privacy Policy
+
+    Ambros Inc. collects only the information needed to respond to wholesale inquiries, review job applications, and operate authorized 21+ consumer programs.
+
+    ## Age checks
+
+    The Ambros Inc. site has no age check and sets no age cookie. Current Guam checks age once, when a member joins Rewards, and never keeps the date of birth.
+  MARKDOWN
+
+  APPLICANT_PRIVACY_NOTICE = "Information submitted through Ambros Inc. employment applications is encrypted at rest, " \
+                             "accessible only to authorized Human Resources staff, and retained in accordance with " \
+                             "applicable employment recordkeeping requirements.".freeze
+
+  # Points carry no expiry promise: nothing expires them (decision 1, until year 2).
+  CURRENT_TERMS = <<~MARKDOWN.strip.freeze
+    # Who can join
+
+    Current Guam Rewards is for Guam residents 21 and older. We check your date of birth once, when you join, and we don’t keep it. Employees of Ambros Inc., its suppliers, agencies and retail licensees, and people in their households, can’t join.
+
+    # Points
+
+    Each code from a participating 12-pack adds points to your account once. Points can’t be sold or transferred, and have no cash value.
+
+    # Rewards and pickup
+
+    Merch is picked up at one of our partner stores. Bring a valid 21+ photo ID and your pickup code. Staff check your ID before handing anything over. A pickup is held for 7 days after its pickup window. If it expires, or you cancel it, the item goes back to inventory and your points are refunded.
+
+    # Drops and prize drawings
+
+    Drops have a release time, a per-member limit and limited stock. Prize drawings run under their own [Official Rules](/rules), including a free way to enter, which are published before any live drawing.
+
+    # Responsible marketing
+
+    Current Guam follows the responsible marketing principles of the International Alliance for Responsible Drinking (IARD). Please enjoy responsibly, and never drink and drive.
+
+    # Changes
+
+    We may update these Terms. The date of the latest version appears on this page.
+  MARKDOWN
+
+  CURRENT_PRIVACY = <<~MARKDOWN.strip.freeze
+    # What we collect
+
+    Your mobile number, an optional email for receipts, the date and method of your age check, your points and your pickups. We never store your date of birth, birth year or age.
+
+    # Browsing
+
+    Browsing events, drops and the shop needs no account and asks for nothing. We don’t set an age cookie. When you sign in, this browser tab keeps a sign-in token until you close it or sign out.
+
+    # Texts
+
+    We text a one-time code to sign you in. Marketing texts are separate and only sent if you opt in; reply STOP to cancel at any time.
+
+    # Under 21
+
+    We don’t knowingly collect personal information from anyone under 21. If a date of birth entered at sign-up shows you are under 21, we don’t store it or anything else you submitted.
+
+    # Your choices
+
+    You can close your Rewards account at any time. Closing it removes your contact details and ends your points.
+
+    # Security
+
+    Contact details are encrypted at rest, and pickup staff only see what they need to confirm a pickup.
+  MARKDOWN
+
+  CURRENT_OFFICIAL_RULES = <<~MARKDOWN.strip.freeze
+    # No purchase necessary
+
+    **NO PURCHASE NECESSARY TO ENTER OR WIN.** A purchase does not improve your chances of winning.
+
+    # Who can enter
+
+    Guam residents 21 or older at the time of entry. Employees of Ambros Inc., its suppliers, advertising agencies and retail licensees, and the people in their households, can’t enter.
+
+    # Sponsor
+
+    Ambros Inc. Each prize drawing in the Rewards shop shows its own prize, entry cost in points and drawing date.
+
+    # How to enter
+
+    Spend points on an entry in the Rewards shop, or enter free by mail.
+
+    # Free entry by mail
+
+    Hand-print your name, mailing address, phone number and the name of the prize drawing on a 3 × 5 inch card. Mail it in a sealed envelope to [Mailing address to be confirmed by Ambros before launch], postmarked by the day before the drawing. One entry per envelope. A mail-in entry has the same chance of winning as any other entry.
+
+    # Odds and prizes
+
+    The odds depend on how many eligible entries come in. Prizes can’t be transferred or exchanged for cash. Winners are told in the app and must show a valid 21+ photo ID to collect.
+
+    # 21+ · Enjoy responsibly
+
+    Please don’t share prize drawings with anyone under 21.
+  MARKDOWN
+end

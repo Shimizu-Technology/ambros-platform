@@ -909,6 +909,70 @@ describe("PhotoPicker: a new photo's check that's superseded (Gemini re-review)"
   });
 });
 
+describe("PhotoPicker: photos waiting for approval (slice M-Rights)", () => {
+  it("says loudly when the record's photo isn't approved for the live site yet", async () => {
+    const waiting = pickerOption(7, {
+      alt_text: "Synthetic supplier crate",
+      waiting_for_approval: true,
+      hidden_only: true,
+    });
+    const api = makeApi(fakeGetPhotoPicker([waiting, HARBOR]));
+    render(<Harness api={api} slot="reward_item" initial={7} />);
+
+    const badge = await screen.findByTestId("photo-picker-waiting");
+    expect(badge.textContent).toContain("Waiting for photo approval");
+    expect(badge.textContent).toContain("keep this hidden");
+    // The tile in the picker says it too.
+    const dialog = await openPicker();
+    expect(within(dialog).getByTestId("photo-picker-grid").textContent).toContain(
+      "Waiting for approval",
+    );
+  });
+
+  it("shows no badge for an approved photo", async () => {
+    render(<Harness api={makeApi()} initial={1} />);
+    await screen.findByText("Synthetic harbor at dawn");
+    expect(screen.queryByTestId("photo-picker-waiting")).toBeNull();
+  });
+
+  it("warns about a photo waiting for approval at the owner question, without stopping the upload", async () => {
+    const HOLD =
+      "Only the Owner or a marketing lead can approve this photo for the live site. You can still use it, but the Rewards item stays hidden on the live site until they approve it.";
+    const api = makeApi();
+    api.checkMediaUpload.mockImplementation(
+      async (input: { answers: { license_status?: string } }) => ({
+        slot: "reward_item",
+        conflicts:
+          input.answers.license_status === "needs_rights"
+            ? [{ question: "owner", message: HOLD, reasons: [], hold: true }]
+            : [],
+      }),
+    );
+    render(<Harness api={api} slot="reward_item" altHint="Synthetic Canopy" />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    const upload = await screen.findByTestId("media-upload-dialog");
+    fireEvent.change(within(upload).getByTestId("photo-file-input"), {
+      target: { files: [new File(["synthetic"], "canopy.jpg", { type: "image/jpeg" })] },
+    });
+    answer("Are there people in the photo?", "No people", upload);
+    answer("Does this photo show alcohol?", "No", upload);
+    answer("Does it show tobacco or vaping?", "No", upload);
+    answer("Who owns this photo?", "Not sure", upload);
+
+    const warning = await within(upload).findByTestId("answer-warning-owner");
+    expect(warning.textContent).toBe(HOLD);
+    expect(within(upload).queryByTestId("upload-slot-conflict")).toBeNull();
+    fireEvent.click(within(upload).getByRole("button", { name: "Upload photo" }));
+    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalled());
+    expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
+      "up-1",
+      expect.objectContaining({ license_status: "needs_rights" }),
+      expect.not.objectContaining({ keepInPhotos: true }),
+    );
+  });
+});
+
 describe("PhotoPicker upload: know before you upload (slice M-Q0)", () => {
   const UNDER_21 = "Photos for Rewards items can't show anyone who might be under 21.";
 
