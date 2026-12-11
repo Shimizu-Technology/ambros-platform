@@ -147,8 +147,17 @@ for (const width of [390, 1280]) {
         "M",
         "L",
       ]);
-      await chips.getByRole("button", { name: "Add size XL" }).click();
+      const common = chips.getByTestId("size-chips-common");
+      const xl = common.getByRole("button", { name: "XL", exact: true });
+      const place = () =>
+        xl.evaluate((el) => [(el as HTMLElement).offsetLeft, (el as HTMLElement).offsetTop]);
+      const before = await place();
+      await xl.click();
+      // The common sizes are toggles that stay put.
+      await expect(xl).toHaveAttribute("aria-pressed", "true");
+      expect(await place()).toEqual(before);
       await chips.getByRole("button", { name: "Remove size S" }).click();
+      await expect(chips.getByRole("button", { name: "Remove size M" })).toBeFocused();
       await chips.getByLabel("Another size").fill("4XL");
       await chips.getByLabel("Another size").press("Enter");
       await expect(chips.getByTestId("size-chips-chosen").getByRole("button")).toHaveText([
@@ -162,6 +171,8 @@ for (const width of [390, 1280]) {
       const editor = page.getByTestId("reward-item-editor");
       await expect(editor.getByText("Only brands Ambros carries.", { exact: false })).toBeVisible();
       const link = editor.getByTestId("manage-brands-link");
+      await expect(link).toHaveText("Manage brands (opens in a new tab)");
+      await expect(editor.getByRole("button", { name: "Refresh brands" })).toBeVisible();
       await expect(link).toHaveAttribute("href", /\?section=brands$/);
       await expect(link).toHaveAttribute("target", "_blank");
       expect(await sideways(page)).toBeLessThanOrEqual(0);

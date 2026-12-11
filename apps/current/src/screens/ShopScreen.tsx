@@ -22,7 +22,11 @@ export function ShopScreen() {
 
   const cats = app.data.catalog.categories;
   const current = cats.find((c) => c.id === category);
-  if (!current) return <Navigate to={`/rewards/shop/${cats[0]?.id ?? "new"}`} replace />;
+  if (!current) {
+    // A row that isn't shown (hidden by staff, or an old link) lands on All, where its items are.
+    const fallback = category && cats.some((c) => c.id === "all") ? "all" : (cats[0]?.id ?? "new");
+    return <Navigate to={`/rewards/shop/${fallback}`} replace />;
+  }
   const all = shopItems(app.data.catalog, app.data.promotions.pastDrops);
   const items = itemsInCategory(all, current.id as CatalogCategory["id"]);
 

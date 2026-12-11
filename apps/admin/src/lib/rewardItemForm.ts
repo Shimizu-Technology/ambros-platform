@@ -25,6 +25,8 @@ export interface ItemForm {
   limit: string;
   /** The size chips, in order (stored as the same list as before). */
   sizes: string[];
+  /** A size typed in the box but not added yet: added on Save when it's a valid size. */
+  sizeDraft: string;
   drawOn: string;
   /** The stored draw instant, kept as is unless staff changes the date. */
   drawAt: string | null;
@@ -89,6 +91,7 @@ export const EMPTY_ITEM: ItemForm = {
   stock: "10",
   limit: "",
   sizes: [],
+  sizeDraft: "",
   drawOn: "",
   drawAt: null,
   rulesUrl: "",
@@ -161,6 +164,7 @@ export function itemToForm(item: AdminRewardItem): ItemForm {
     stock: String(item.stock_qty),
     limit: item.per_member_limit ? String(item.per_member_limit) : "",
     sizes: [...item.sizes],
+    sizeDraft: "",
     drawOn: item.draw_at ? guamDateOf(item.draw_at) : "",
     drawAt: item.draw_at,
     rulesUrl: item.official_rules_url ?? "",
@@ -174,6 +178,13 @@ export function itemToForm(item: AdminRewardItem): ItemForm {
     active: item.active,
     attested: item.prize_content_attested ?? false,
   };
+}
+
+/** The chosen sizes, plus a typed one not added yet when it's a size the API accepts. */
+export function sizesToSave(form: ItemForm): string[] {
+  const sizes = form.sizes.map((s) => s.trim()).filter(Boolean);
+  const draft = form.sizeDraft.trim();
+  return draft && !sizeProblem(draft, sizes) ? [...sizes, draft] : sizes;
 }
 
 /** The draw instant to send: the stored one while the date is unchanged, else 7 PM Guam time. */
@@ -199,7 +210,7 @@ export function formToItem(form: ItemForm): AdminRewardItemInput {
     points_cost: Number(form.points),
     stock_qty: Number(form.stock),
     per_member_limit: form.limit ? Number(form.limit) : null,
-    sizes: drawing ? [] : form.sizes.map((s) => s.trim()).filter(Boolean),
+    sizes: drawing ? [] : sizesToSave(form),
     draw_at: drawAtOf(form),
     official_rules_url: drawing ? form.rulesUrl.trim() || null : null,
     sase_amoe_instructions: drawing ? form.freeEntry.trim() || null : null,
@@ -261,7 +272,12 @@ export function validateItemForm(
     errors.limit = "Leave the limit empty, or enter 1 or more.";
   if (form.kind === "merch") {
     if (!form.category) errors.category = "Pick a category.";
-    if (form.sizes.length > MAX_SIZES || !form.sizes.every((s) => SIZE_FORMAT.test(s)))
+    const draft = form.sizeDraft.trim();
+    const draftProblem = draft ? sizeProblem(draft, form.sizes) : null;
+    // A repeat of a chosen size is simply dropped; anything else wrong stops Save.
+    if (draftProblem && !form.sizes.some((s) => s.toLowerCase() === draft.toLowerCase()))
+      errors.sizes = `The size you typed isn't added: ${draftProblem} Fix it or clear the box.`;
+    else if (form.sizes.length > MAX_SIZES || !form.sizes.every((s) => SIZE_FORMAT.test(s)))
       errors.sizes = `An item can have up to ${MAX_SIZES} short sizes, like S, M and L.`;
   } else {
     // A drawing with no date would take entries forever, so the API asks for one too.

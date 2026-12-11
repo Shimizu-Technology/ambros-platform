@@ -115,6 +115,7 @@ class RewardItem < ApplicationRecord
   validate :brand_is_not_tobacco
   validate :validate_media
   validate :refuse_sample_in_production
+  before_save :mark_also_in_written
   after_save :write_also_in_links
 
   scope :active, -> { where(active: true) }
@@ -250,6 +251,8 @@ class RewardItem < ApplicationRecord
     self.reward_category = RewardCategory.system_category if category_id.nil? && raffle?
     self.category = reward_category.slug if reward_category
 
+    # A new main category is never also an extra one: load the saved extras so it's taken out.
+    @also_in_ids = also_in_ids if @also_in_ids.nil? && persisted? && will_save_change_to_category_id?
     if @also_in_ids.nil? && will_save_change_to_also_in_categories?
       slugs = Array(also_in_categories).map { |c| c.to_s.strip.downcase }.reject(&:empty?).uniq
       found = RewardCategory.where(slug: slugs).pluck(:slug, :id).to_h
@@ -367,6 +370,15 @@ class RewardItem < ApplicationRecord
     errors.add(:also_in_categories, "can't be set on a prize drawing") if raffle? && @also_in_ids.any?
   end
 
+  # This save writes the join rows itself (write_also_in_links), so the reward_items_sync_also_in
+  # trigger, which copies the previous release's array writes, skips it. Transaction-local, and
+  # switched off again once the rows are written.
+  def mark_also_in_written
+    return if @also_in_ids.nil?
+
+    self.class.connection.execute("SELECT set_config('ambros.also_in_written', 'on', true)")
+  end
+
   # Replaces the item's "Also show it under" rows with what was assigned (only when something was).
   # A category deleted meanwhile makes the insert fail on its foreign key, rolling the save back.
   def write_also_in_links
@@ -377,6 +389,7 @@ class RewardItem < ApplicationRecord
     RewardItemCategory.where(reward_item_id: id, reward_category_id: existing - wanted).delete_all if (existing - wanted).any?
     added = wanted - existing
     RewardItemCategory.insert_all!(added.map { |cid| { reward_item_id: id, reward_category_id: cid } }) if added.any?
+    self.class.connection.execute("SELECT set_config('ambros.also_in_written', 'off', true)")
     @also_in_ids = nil
     @unknown_also_in = @also_in_system = nil
     reward_item_categories.reset

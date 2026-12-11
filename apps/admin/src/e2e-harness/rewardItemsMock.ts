@@ -248,7 +248,7 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
         active,
         system,
       })),
-      can_open_brands: true,
+      can_manage_brands: true,
       restock_reasons: [
         { id: "shipment_received", label: "Shipment received" },
         { id: "damaged", label: "Damaged" },

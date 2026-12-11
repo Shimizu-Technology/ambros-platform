@@ -46,7 +46,4 @@ end
 
 RSpec.configure do |config|
   config.include RewardShopHelper
-  # The five starting shop categories (slice C1-Shop). The test database is loaded from
-  # structure.sql, which carries no rows, so they're put back once, committed, before any example.
-  config.before(:suite) { RewardCategory.ensure_defaults! }
 end

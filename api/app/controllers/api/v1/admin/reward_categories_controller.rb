@@ -25,7 +25,7 @@ module Api
             category.sort_order = ListReorder.next_position(list: :reward_categories, relation: RewardCategory.all,
                                                             column: :sort_order)
             category.save!
-            audit!("reward_category.created", category, { slug: category.slug, name: category.name })
+            audit!("reward_category.created", category, { slug: category.slug, category_name: category.name })
           end
           render json: { reward_category: serialize(category) }, status: :created
         rescue ActiveRecord::RecordInvalid => e
@@ -66,7 +66,7 @@ module Api
             raise ActiveRecord::Rollback if refusal
 
             @category.destroy!
-            audit!("reward_category.deleted", @category, { slug: @category.slug, name: @category.name })
+            audit!("reward_category.deleted", @category, { slug: @category.slug, category_name: @category.name })
           end
           return render_in_use(refusal) if refusal
 

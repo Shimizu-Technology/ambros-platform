@@ -37,8 +37,8 @@ module Api
               { id: category.id, slug: category.slug, name: category.name, active: category.active,
                 system: category.system }
             end,
-            # Whether this person can open Brands, for the editor's "Manage brands" link.
-            can_open_brands: current_ability.can_any?("ambros.brands", :view),
+            # Whether this person can add brands, for the editor's "Manage brands" link.
+            can_manage_brands: current_ability.can_any?("ambros.brands", :manage),
             # The restock form's "Why?" choices, in order.
             restock_reasons: RewardItem::RESTOCK_REASONS.map { |id, label| { id: id, label: label } },
             raffle_notice: RewardItem::RAFFLE_DEMO_NOTICE,
@@ -73,8 +73,8 @@ module Api
           render_duplicate_slug
         rescue ActiveRecord::CheckViolation => e
           render_database_refusal(e)
-        rescue ActiveRecord::InvalidForeignKey
-          render_category_gone
+        rescue ActiveRecord::InvalidForeignKey => e
+          render_missing_reference(e)
         end
 
         # RewardItem.staff_save! locks the item row, the same lock a redemption takes, so a stock
@@ -120,8 +120,8 @@ module Api
           render_duplicate_slug
         rescue ActiveRecord::CheckViolation => e
           render_database_refusal(e)
-        rescue ActiveRecord::InvalidForeignKey
-          render_category_gone
+        rescue ActiveRecord::InvalidForeignKey => e
+          render_missing_reference(e)
         end
 
         # Relative stock change: { change: 5 } adds five, { change: -3 } takes three away, applied to
@@ -296,6 +296,8 @@ module Api
             slug: item.slug,
             brand_id: item.brand_id,
             category_id: item.category_id,
+            # False: members don't see its row, so the item is on Current's "All" row only.
+            category_active: item.reward_category&.active != false,
             also_in_ids: item.also_in_reward_categories.map(&:id),
             # `active`: the editor keeps an item's brand as a choice even after it's turned off, and
             # marks it inactive.
@@ -327,13 +329,24 @@ module Api
           }, status: :unprocessable_content
         end
 
-        # The category was deleted while the item was being saved (its foreign key refused it).
-        def render_category_gone
-          render json: {
-            error: "validation_failed", code: "category_gone",
-            message: "That category was just deleted. Pick another one and save again.",
-            details: { category_id: [ "was just deleted" ] }
-          }, status: :unprocessable_content
+        CATEGORY_FKS = %w[fk_reward_items_category fk_reward_item_categories_category].freeze
+
+        # Something the item points to was deleted while it was being saved (a foreign key refused
+        # it): a category gets its own words; anything else (the brand, the photo) a general reload.
+        def render_missing_reference(error)
+          if CATEGORY_FKS.any? { |name| error.message.include?(name) }
+            render json: {
+              error: "validation_failed", code: "category_gone",
+              message: "That category was just deleted. Pick another one and save again.",
+              details: { category_id: [ "was just deleted" ] }
+            }, status: :unprocessable_content
+          else
+            render json: {
+              error: "validation_failed", code: "reference_gone",
+              message: "Something this item uses (like its brand or photo) was just removed. Reload the item and try again.",
+              details: {}
+            }, status: :unprocessable_content
+          end
         end
 
         def render_duplicate_slug

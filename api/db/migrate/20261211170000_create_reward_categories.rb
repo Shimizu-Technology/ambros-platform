@@ -16,8 +16,17 @@
 #
 # The old `category` string column stays one more release as a read-only fallback: the trigger
 # always rewrites it from category_id, so a rollback to the previous release still reads correct
-# values. "Prize drawings" (slug raffle) is the one system category: its slug is fixed, and
-# reward_items_raffle_category_matches_kind keeps it for prize drawings only.
+# values. The old `also_in_categories` array stays too: while the previous release still runs, its
+# writes to the array are copied into reward_item_categories by reward_items_sync_also_in (new code
+# writes the join rows itself and sets ambros.also_in_written to skip it).
+#
+# "Prize drawings" (slug raffle) is the one system category, held at the database:
+#   * system = (slug = 'raffle'), and reward_categories_guard refuses deleting it or changing any
+#     row's slug or system flag;
+#   * reward_items_raffle_category_matches_kind keeps it for prize drawings only, and
+#     reward_item_categories_guard keeps it (and every prize drawing) out of the extra categories.
+# "new", "all" and "drop" are never slugs: the first two are rows the catalog computes, and "drop"
+# marks a drop's own draw in the member app.
 class CreateRewardCategories < ActiveRecord::Migration[8.1]
   FK_NAME = "fk_reward_items_category".freeze
   DEFAULTS = [
@@ -48,9 +57,8 @@ class CreateRewardCategories < ActiveRecord::Migration[8.1]
       add_check_constraint :reward_categories, "char_length(btrim(name)) BETWEEN 1 AND 40",
                            name: "reward_categories_name_length"
       add_check_constraint :reward_categories, "sort_order >= 0", name: "reward_categories_sort_order_non_negative"
-      # "new" and "all" are the computed rows the catalog adds; "raffle" belongs to the system row.
-      add_check_constraint :reward_categories, "slug NOT IN ('new', 'all')", name: "reward_categories_reserved_slugs"
-      add_check_constraint :reward_categories, "(NOT system) OR slug = 'raffle'", name: "reward_categories_system_slug"
+      add_check_constraint :reward_categories, "slug NOT IN ('new', 'all', 'drop')", name: "reward_categories_reserved_slugs"
+      add_check_constraint :reward_categories, "system = (slug = 'raffle')", name: "reward_categories_system_slug"
     end
     execute(<<~SQL.squish)
       INSERT INTO reward_categories (slug, name, sort_order, active, system, created_at, updated_at)
@@ -99,15 +107,90 @@ class CreateRewardCategories < ActiveRecord::Migration[8.1]
       CREATE TRIGGER reward_items_sync_category BEFORE INSERT OR UPDATE OF category, category_id ON reward_items
       FOR EACH ROW EXECUTE FUNCTION sync_reward_item_category()
     SQL
+
+    execute(<<~SQL)
+      CREATE OR REPLACE FUNCTION sync_reward_item_also_in() RETURNS trigger AS $$
+      BEGIN
+        -- New code writes the join rows itself (RewardItem#write_also_in_links).
+        IF COALESCE(current_setting('ambros.also_in_written', true), '') = 'on' THEN
+          RETURN NULL;
+        END IF;
+        DELETE FROM reward_item_categories AS link
+        WHERE link.reward_item_id = NEW.id
+          AND NOT EXISTS (
+            SELECT 1 FROM reward_categories AS c
+            WHERE c.id = link.reward_category_id AND c.slug = ANY (NEW.also_in_categories)
+              AND c.id IS DISTINCT FROM NEW.category_id
+          );
+        IF NEW.kind <> 'raffle' THEN
+          INSERT INTO reward_item_categories (reward_item_id, reward_category_id, created_at)
+          SELECT NEW.id, c.id, now() FROM reward_categories AS c
+          WHERE c.slug = ANY (NEW.also_in_categories) AND c.id IS DISTINCT FROM NEW.category_id AND NOT c.system
+          ON CONFLICT (reward_item_id, reward_category_id) DO NOTHING;
+        END IF;
+        RETURN NULL;
+      END;
+      $$ LANGUAGE plpgsql;
+    SQL
+    execute "DROP TRIGGER IF EXISTS reward_items_sync_also_in ON reward_items"
+    execute(<<~SQL.squish)
+      CREATE TRIGGER reward_items_sync_also_in AFTER INSERT OR UPDATE OF also_in_categories, category_id ON reward_items
+      FOR EACH ROW EXECUTE FUNCTION sync_reward_item_also_in()
+    SQL
+
+    execute(<<~SQL)
+      CREATE OR REPLACE FUNCTION guard_reward_category() RETURNS trigger AS $$
+      BEGIN
+        IF TG_OP = 'DELETE' THEN
+          IF OLD.system THEN
+            RAISE EXCEPTION 'reward_categories: Prize drawings (the system category) cannot be deleted';
+          END IF;
+          RETURN OLD;
+        END IF;
+        IF NEW.slug IS DISTINCT FROM OLD.slug OR NEW.system IS DISTINCT FROM OLD.system THEN
+          RAISE EXCEPTION 'reward_categories: a category''s slug and system flag never change';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+    SQL
+    execute "DROP TRIGGER IF EXISTS reward_categories_guard ON reward_categories"
+    execute(<<~SQL.squish)
+      CREATE TRIGGER reward_categories_guard BEFORE UPDATE OR DELETE ON reward_categories
+      FOR EACH ROW EXECUTE FUNCTION guard_reward_category()
+    SQL
+
+    execute(<<~SQL)
+      CREATE OR REPLACE FUNCTION guard_reward_item_category() RETURNS trigger AS $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM reward_categories WHERE id = NEW.reward_category_id AND system) THEN
+          RAISE EXCEPTION 'reward_item_categories: Prize drawings is never an extra category';
+        END IF;
+        IF EXISTS (SELECT 1 FROM reward_items WHERE id = NEW.reward_item_id AND kind = 'raffle') THEN
+          RAISE EXCEPTION 'reward_item_categories: a prize drawing has no extra categories';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+    SQL
+    execute "DROP TRIGGER IF EXISTS reward_item_categories_guard ON reward_item_categories"
+    execute(<<~SQL.squish)
+      CREATE TRIGGER reward_item_categories_guard BEFORE INSERT OR UPDATE ON reward_item_categories
+      FOR EACH ROW EXECUTE FUNCTION guard_reward_item_category()
+    SQL
   end
 
   def down
     execute "SET LOCAL lock_timeout = '5s'"
     execute "DROP TRIGGER IF EXISTS reward_items_sync_category ON reward_items"
     execute "DROP FUNCTION IF EXISTS sync_reward_item_category()"
+    execute "DROP TRIGGER IF EXISTS reward_items_sync_also_in ON reward_items"
+    execute "DROP FUNCTION IF EXISTS sync_reward_item_also_in()"
     remove_foreign_key :reward_items, name: FK_NAME if foreign_key_exists?(:reward_items, name: FK_NAME)
     remove_column :reward_items, :category_id if column_exists?(:reward_items, :category_id)
     drop_table :reward_item_categories if table_exists?(:reward_item_categories)
     drop_table :reward_categories if table_exists?(:reward_categories)
+    execute "DROP FUNCTION IF EXISTS guard_reward_category()"
+    execute "DROP FUNCTION IF EXISTS guard_reward_item_category()"
   end
 end

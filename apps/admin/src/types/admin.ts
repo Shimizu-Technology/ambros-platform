@@ -1643,6 +1643,8 @@ export interface AdminRewardItem {
   /** Slice C1-Shop: the category and the extra categories by id (what the editor saves). */
   category_id?: number;
   also_in_ids?: number[];
+  /** False when its category is hidden: members find it on Current's "All" row only. */
+  category_active?: boolean;
   brand_id: number | null;
   /** `active` false: the brand was turned off since; the editor still offers it, marked inactive. */
   brand: { id: number; name: string; slug: string; active?: boolean } | null;
@@ -1739,8 +1741,8 @@ export interface AdminRewardItemsResponse {
   eligible_brands: { id: number; name: string; slug: string }[];
   /** Every shop category in order, hidden ones too. */
   categories: AdminRewardCategoryOption[];
-  /** Whether this person can open Brands (the editor's "Manage brands" link). */
-  can_open_brands?: boolean;
+  /** Whether this person can add brands (the editor's "Manage brands" link). */
+  can_manage_brands?: boolean;
   /** The restock form's "Why?" choices, in order. */
   restock_reasons?: { id: string; label: string }[];
   raffle_notice: string;

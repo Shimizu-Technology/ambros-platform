@@ -177,6 +177,47 @@ $$;
 
 
 --
+-- Name: guard_reward_category(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.guard_reward_category() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.system THEN
+      RAISE EXCEPTION 'reward_categories: Prize drawings (the system category) cannot be deleted';
+    END IF;
+    RETURN OLD;
+  END IF;
+  IF NEW.slug IS DISTINCT FROM OLD.slug OR NEW.system IS DISTINCT FROM OLD.system THEN
+    RAISE EXCEPTION 'reward_categories: a category''s slug and system flag never change';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: guard_reward_item_category(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.guard_reward_item_category() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM reward_categories WHERE id = NEW.reward_category_id AND system) THEN
+    RAISE EXCEPTION 'reward_item_categories: Prize drawings is never an extra category';
+  END IF;
+  IF EXISTS (SELECT 1 FROM reward_items WHERE id = NEW.reward_item_id AND kind = 'raffle') THEN
+    RAISE EXCEPTION 'reward_item_categories: a prize drawing has no extra categories';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: prevent_audit_logs_mutation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -532,6 +573,36 @@ BEGIN
 
   RAISE EXCEPTION 'a claimed reward_qr_code cannot be unclaimed or reassigned'
     USING ERRCODE = '23514';
+END;
+$$;
+
+
+--
+-- Name: sync_reward_item_also_in(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.sync_reward_item_also_in() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  -- New code writes the join rows itself (RewardItem#write_also_in_links).
+  IF COALESCE(current_setting('ambros.also_in_written', true), '') = 'on' THEN
+    RETURN NULL;
+  END IF;
+  DELETE FROM reward_item_categories AS link
+  WHERE link.reward_item_id = NEW.id
+    AND NOT EXISTS (
+      SELECT 1 FROM reward_categories AS c
+      WHERE c.id = link.reward_category_id AND c.slug = ANY (NEW.also_in_categories)
+        AND c.id IS DISTINCT FROM NEW.category_id
+    );
+  IF NEW.kind <> 'raffle' THEN
+    INSERT INTO reward_item_categories (reward_item_id, reward_category_id, created_at)
+    SELECT NEW.id, c.id, now() FROM reward_categories AS c
+    WHERE c.slug = ANY (NEW.also_in_categories) AND c.id IS DISTINCT FROM NEW.category_id AND NOT c.system
+    ON CONFLICT (reward_item_id, reward_category_id) DO NOTHING;
+  END IF;
+  RETURN NULL;
 END;
 $$;
 
@@ -2024,10 +2095,10 @@ CREATE TABLE public.reward_categories (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT reward_categories_name_length CHECK (((char_length(btrim((name)::text)) >= 1) AND (char_length(btrim((name)::text)) <= 40))),
-    CONSTRAINT reward_categories_reserved_slugs CHECK (((slug)::text <> ALL ((ARRAY['new'::character varying, 'all'::character varying])::text[]))),
+    CONSTRAINT reward_categories_reserved_slugs CHECK (((slug)::text <> ALL ((ARRAY['new'::character varying, 'all'::character varying, 'drop'::character varying])::text[]))),
     CONSTRAINT reward_categories_slug_format CHECK ((((slug)::text ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text) AND (char_length((slug)::text) <= 40))),
     CONSTRAINT reward_categories_sort_order_non_negative CHECK ((sort_order >= 0)),
-    CONSTRAINT reward_categories_system_slug CHECK (((NOT system) OR ((slug)::text = 'raffle'::text)))
+    CONSTRAINT reward_categories_system_slug CHECK ((system = ((slug)::text = 'raffle'::text)))
 );
 
 
@@ -5635,6 +5706,27 @@ CREATE TRIGGER prevent_reward_qr_category_tobacco_reclassification BEFORE UPDATE
 --
 
 CREATE TRIGGER protect_reward_qr_code_claims BEFORE UPDATE ON public.reward_qr_codes FOR EACH ROW EXECUTE FUNCTION public.protect_reward_qr_code_claims();
+
+
+--
+-- Name: reward_categories reward_categories_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reward_categories_guard BEFORE DELETE OR UPDATE ON public.reward_categories FOR EACH ROW EXECUTE FUNCTION public.guard_reward_category();
+
+
+--
+-- Name: reward_item_categories reward_item_categories_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reward_item_categories_guard BEFORE INSERT OR UPDATE ON public.reward_item_categories FOR EACH ROW EXECUTE FUNCTION public.guard_reward_item_category();
+
+
+--
+-- Name: reward_items reward_items_sync_also_in; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reward_items_sync_also_in AFTER INSERT OR UPDATE OF also_in_categories, category_id ON public.reward_items FOR EACH ROW EXECUTE FUNCTION public.sync_reward_item_also_in();
 
 
 --

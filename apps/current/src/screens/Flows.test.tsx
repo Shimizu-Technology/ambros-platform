@@ -783,8 +783,14 @@ describe("Shop all rows come from the API (slice C1-Shop)", () => {
     expect(within(grid).queryByTestId(`tile-${second!.id}`)).toBeNull();
     cleanup();
 
-    renderApp("/rewards/shop/all", { session: DEMO, clients });
+    // A link to a row that isn't shown (the hidden "drinkware") lands on All, where its items are.
+    renderApp("/rewards/shop/drinkware", { session: DEMO, clients });
     const all = await screen.findByTestId("shop-grid");
+    expect(
+      within(screen.getByTestId("shop-chips"))
+        .getByRole("link", { name: /^All/ })
+        .getAttribute("aria-current"),
+    ).toBe("page");
     expect(within(all).getByTestId(`tile-${second!.id}`)).toBeTruthy();
     expect(within(all).getByTestId(`tile-${third!.id}`)).toBeTruthy();
   });

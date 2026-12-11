@@ -159,7 +159,11 @@ class AuditLogPresenter
     "reward_item.restocked" => ->(e) { e.restock_words },
     "reward_category.created" => ->(e) { "added #{e.the("Rewards shop category")}" },
     "reward_category.updated" => ->(e) { "edited #{e.the("Rewards shop category")}#{e.fields_parenthetical}" },
-    "reward_category.deleted" => ->(e) { "removed #{e.the("Rewards shop category", deleted: true)}" },
+    # The name it had when deleted (kept in the entry), not its first name from the slug.
+    "reward_category.deleted" => lambda do |e|
+      name = e.meta["category_name"].to_s.strip.presence
+      name ? "removed the Rewards shop category #{e.quote(name)}" : "removed #{e.the("Rewards shop category", deleted: true)}"
+    end,
     "reward_category.reordered" => ->(_e) { "changed the order of the Rewards shop categories" },
     "reward_redemption.cancelled" => ->(e) { "cancelled a Rewards order#{e.reward_item_words}#{e.parenthetical(e.refund_words)}" },
     "reward_redemption.expired" => lambda { |e|

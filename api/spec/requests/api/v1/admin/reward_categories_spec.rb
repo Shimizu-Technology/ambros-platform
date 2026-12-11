@@ -89,16 +89,19 @@ RSpec.describe "Admin Rewards shop categories", type: :request do
       expect(AuditLog.where(action: "reward_category.deleted", target_id: created["id"].to_s)).to exist
     end
 
+    # The spec's own categories, so seeded demo items in the starting five never change the counts.
     it "refuses while an item uses it, as its category or under Also show it under, and suggests Hide" do
-      shop_item!(slug: "spec-cat-hat")
-      shop_item!(slug: "spec-cat-tee", category: "shirts", also_in_categories: %w[holiday])
+      mugs = RewardCategory.find(add!("Spec Mugs")["id"])
+      extras = RewardCategory.find(add!("Spec Extras")["id"])
+      shop_item!(slug: "spec-cat-mug", category: nil, category_id: mugs.id)
+      shop_item!(slug: "spec-cat-tee", category: "shirts", also_in_ids: [ extras.id ])
 
       get "/api/v1/admin/reward_categories", headers: h(marketer)
-      rows = body["reward_categories"].index_by { |c| c["slug"] }
-      expect(rows["hats"]).to include("item_count" => 1, "in_use" => true)
-      expect(rows["holiday"]).to include("item_count" => 1, "in_use" => true)
+      rows = body["reward_categories"].index_by { |c| c["id"] }
+      expect(rows[mugs.id]).to include("item_count" => 1, "in_use" => true)
+      expect(rows[extras.id]).to include("item_count" => 1, "in_use" => true)
 
-      [ hats, holiday ].each do |category|
+      [ mugs, extras ].each do |category|
         delete "/api/v1/admin/reward_categories/#{category.id}", headers: h(marketer)
         expect(response).to have_http_status(:unprocessable_content)
         expect(body["code"]).to eq("category_in_use")
@@ -172,10 +175,97 @@ RSpec.describe "Admin Rewards shop categories", type: :request do
       expect(body["categories"].map { |c| c["slug"] }).to eq(%w[hats shirts outdoor holiday raffle])
       expect(body["categories"].find { |c| c["slug"] == "holiday" }).to include("active" => false, "name" => "Holiday")
       expect(body["categories"].find { |c| c["slug"] == "raffle" }).to include("system" => true)
-      expect(body["can_open_brands"]).to be(false)
+      expect(body["can_manage_brands"]).to be(false)
 
       get "/api/v1/admin/reward_items", headers: h(owner)
-      expect(body["can_open_brands"]).to be(true)
+      expect(body["can_manage_brands"]).to be(true)
+    end
+  end
+
+  describe "changing only the main category" do
+    it "takes the new main category out of the extras, so nothing is counted twice" do
+      tee = shop_item!(slug: "spec-cat-switch", category: "hats", also_in_categories: %w[shirts holiday])
+      shirts = RewardCategory.find_by!(slug: "shirts")
+      shirts_before = RewardCategory.item_counts([ shirts.id ])[shirts.id]
+      patch "/api/v1/admin/reward_items/#{tee.id}", params: { reward_item: { category_id: RewardCategory.find_by!(slug: "shirts").id } }.to_json,
+                                                    headers: h(marketer)
+      expect(response).to have_http_status(:ok), response.body
+      expect(body["reward_item"]).to include("category" => "shirts", "also_in" => %w[holiday])
+      expect(tee.reload.also_in_categories).to eq(%w[holiday])
+      expect(RewardItemCategory.where(reward_item_id: tee.id).pluck(:reward_category_id)).to eq([ holiday.id ])
+      # Moved from an extra to the main category: still one item, counted once.
+      expect(RewardCategory.item_counts([ shirts.id ])[shirts.id]).to eq(shirts_before)
+    end
+
+    it "counts an item once even if it were listed twice for one category" do
+      item = shop_item!(slug: "spec-cat-once", category: "outdoor")
+      outdoor = RewardCategory.find_by!(slug: "outdoor")
+      before = RewardCategory.item_counts([ outdoor.id ])[outdoor.id]
+      # Written straight to the table, past the model (a row the old release could leave).
+      RewardItemCategory.insert_all!([ { reward_item_id: item.id, reward_category_id: outdoor.id } ])
+      expect(RewardCategory.item_counts([ outdoor.id ])[outdoor.id]).to eq(before)
+    end
+  end
+
+  describe "the database's own rules" do
+    def savepoint(&) = ActiveRecord::Base.transaction(requires_new: true, &)
+
+    it "never deletes Prize drawings or changes any category's slug or built-in flag" do
+      expect { savepoint { drawings.delete } }.to raise_error(ActiveRecord::StatementInvalid, /cannot be deleted/)
+      expect(drawings.destroy).to be(false)
+      expect(drawings.errors[:base].join).to include("can't be deleted")
+      sql = ->(statement) { savepoint { ActiveRecord::Base.connection.execute(statement) } }
+      expect { sql.call("UPDATE reward_categories SET slug = 'caps' WHERE id = #{hats.id}") }
+        .to raise_error(ActiveRecord::StatementInvalid, /never change/)
+      expect { sql.call("UPDATE reward_categories SET system = TRUE WHERE id = #{hats.id}") }
+        .to raise_error(ActiveRecord::StatementInvalid)
+      expect do
+        savepoint { RewardCategory.insert_all!([ { slug: "trophies", name: "Trophies", system: true } ]) }
+      end.to raise_error(ActiveRecord::StatementInvalid, /system_slug/)
+      expect do
+        savepoint { RewardCategory.insert_all!([ { slug: "drop", name: "Drop" } ]) }
+      end.to raise_error(ActiveRecord::StatementInvalid, /reserved_slugs/)
+    end
+
+    it "keeps Prize drawings, and every prize drawing, out of the extra categories" do
+      hat = shop_item!(slug: "spec-cat-db-hat")
+      draw = shop_item!(slug: "spec-cat-db-draw", kind: "raffle", draw_at: 3.days.from_now)
+      expect do
+        savepoint { RewardItemCategory.insert_all!([ { reward_item_id: hat.id, reward_category_id: drawings.id } ]) }
+      end.to raise_error(ActiveRecord::StatementInvalid, /never an extra category/)
+      expect do
+        savepoint { RewardItemCategory.insert_all!([ { reward_item_id: draw.id, reward_category_id: holiday.id } ]) }
+      end.to raise_error(ActiveRecord::StatementInvalid, /no extra categories/)
+    end
+
+    it "gives a plain answer when something other than a category disappears mid-save" do
+      lager = reward_brand(slug: "spec-cat-lager")
+      item = shop_item!(slug: "spec-cat-fk")
+      allow(RewardItem).to receive(:staff_save!).and_raise(
+        ActiveRecord::InvalidForeignKey, "PG::ForeignKeyViolation: ERROR: insert or update violates foreign key constraint \"fk_rails_brand\""
+      )
+      patch "/api/v1/admin/reward_items/#{item.id}", params: { reward_item: { brand_id: lager.id } }.to_json, headers: h(marketer)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(body["code"]).to eq("reference_gone")
+
+      allow(RewardItem).to receive(:staff_save!).and_raise(
+        ActiveRecord::InvalidForeignKey, "violates foreign key constraint \"fk_reward_items_category\""
+      )
+      patch "/api/v1/admin/reward_items/#{item.id}", params: { reward_item: { title: "x" } }.to_json, headers: h(marketer)
+      expect(body["code"]).to eq("category_gone")
+    end
+  end
+
+  describe "starting categories" do
+    it "never crashes on a reused name, and doesn't bring back a starting category staff deleted" do
+      RewardItem.where(category_id: hats.id).update_all(category_id: RewardCategory.find_by!(slug: "outdoor").id)
+      RewardItemCategory.where(reward_category_id: hats.id).delete_all
+      hats.destroy!
+      RewardCategory.find_by!(slug: "shirts").update!(name: "Hats")
+      expect { RewardCategory.ensure_defaults! }.not_to raise_error
+      expect(RewardCategory.exists?(slug: "hats")).to be(false)
+      expect(RewardCategory.find_by!(slug: "shirts").name).to eq("Hats")
+      expect(RewardCategory.where(system: true).count).to eq(1)
     end
   end
 

@@ -68,10 +68,24 @@ RSpec.describe "Reward categories migrations" do
     connection.select_value("SELECT id FROM reward_categories WHERE slug = #{connection.quote(slug)}")
   end
 
+  # Rolling back drops reward_item_categories, so the rows a seeded database had there come back
+  # with their own ids afterwards (the committed-rows guard compares ids).
+  before do
+    @saved_links = connection.select_rows("SELECT id, reward_item_id, reward_category_id FROM reward_item_categories ORDER BY id")
+  end
+
   after do
     connection.execute("DELETE FROM reward_items WHERE slug LIKE 'spec-mig-%'") if connection.column_exists?(:reward_items, :id)
     steps.each { |step| migrate(step, :up) }
     connection.execute("DELETE FROM reward_categories WHERE slug LIKE 'spec-mig-%'")
+    connection.execute("DELETE FROM reward_item_categories")
+    @saved_links.each do |id, item_id, category_id|
+      connection.execute(<<~SQL.squish)
+        INSERT INTO reward_item_categories (id, reward_item_id, reward_category_id, created_at)
+        VALUES (#{Integer(id)}, #{Integer(item_id)}, #{Integer(category_id)}, now())
+      SQL
+    end
+    connection.execute("SELECT setval('reward_item_categories_id_seq', GREATEST((SELECT MAX(id) FROM reward_item_categories), 1))")
     reset
     RewardCategory.ensure_defaults!
   end
@@ -103,6 +117,13 @@ RSpec.describe "Reward categories migrations" do
       WHERE l.reward_item_id = #{Integer(hat)} ORDER BY c.slug
     SQL
     expect(extra).to eq(%w[holiday outdoor])
+
+    # The previous release changes the extra categories after the backfill: the join rows follow.
+    connection.execute("UPDATE reward_items SET also_in_categories = ARRAY['shirts']::varchar[] WHERE id = #{Integer(hat)}")
+    expect(connection.select_values(<<~SQL.squish)).to eq(%w[shirts])
+      SELECT c.slug FROM reward_item_categories l JOIN reward_categories c ON c.id = l.reward_category_id
+      WHERE l.reward_item_id = #{Integer(hat)}
+    SQL
     expect(connection.select_value(<<~SQL.squish)).to be(true)
       SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
       WHERE c.relname = 'index_reward_items_on_category_id'
@@ -124,7 +145,8 @@ RSpec.describe "Reward categories migrations" do
     savepoint = ->(sql) { connection.transaction(requires_new: true) { connection.execute(sql) } }
     expect { savepoint.call("UPDATE reward_items SET category_id = 999999 WHERE id = #{Integer(hat)}") }
       .to raise_error(ActiveRecord::InvalidForeignKey)
-    expect { savepoint.call("DELETE FROM reward_categories WHERE slug = 'outdoor'") }
+    # Shirts is the hat's extra category now (the old-style write above).
+    expect { savepoint.call("DELETE FROM reward_categories WHERE slug = 'shirts'") }
       .to raise_error(ActiveRecord::InvalidForeignKey)
     # A category staff add is now allowed, where the old CHECK refused it.
     connection.execute(<<~SQL.squish)
@@ -136,6 +158,11 @@ RSpec.describe "Reward categories migrations" do
     # Only prize drawings use the system category, still at the database.
     expect { savepoint.call("UPDATE reward_items SET category_id = #{category_id('raffle')} WHERE id = #{Integer(hat)}") }
       .to raise_error(ActiveRecord::StatementInvalid, /raffle_category_matches_kind/)
+
+    # Rolling back is refused while an item uses a category staff added.
+    expect { migrate(DropRewardItemsCategoryChecks, :down) }
+      .to raise_error(ActiveRecord::IrreversibleMigration, /1 reward item\(s\) use a category staff added/)
+    expect(constraint("reward_items_valid_category")).to be_nil
   end
 
   it "rolls back and forward again with the data in place" do

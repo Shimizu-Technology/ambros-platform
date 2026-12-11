@@ -4,15 +4,15 @@
 # Rules kept here and in the database:
 #   * the slug is made from the name when the category is created and never changes, so links to
 #     /rewards/shop/<slug> keep working after a rename;
-#   * "new" and "all" are never slugs: the catalog adds those two rows itself ("New this week" from
-#     each item's New flag, and "All");
+#   * "new", "all" and "drop" are never slugs: the catalog adds the first two rows itself ("New
+#     this week" from each item's New flag, and "All"), and "drop" marks a drop's draw in Current;
 #   * "Prize drawings" is the one system category (slug "raffle"): it can be renamed or hidden but
 #     never deleted, and only prize drawings use it (reward_items_raffle_category_matches_kind);
 #   * a category any item uses, as its category or under "Also show it under", can't be deleted
 #     (the two foreign keys refuse it too): hide it instead.
 class RewardCategory < ApplicationRecord
   SYSTEM_SLUG = "raffle".freeze
-  RESERVED_SLUGS = %w[new all].freeze
+  RESERVED_SLUGS = %w[new all drop].freeze
   NAME_MAX = 40
   SLUG_MAX = 40
   # Today's five, which 20261211170000 also inserts (seeds and specs call ensure_defaults!).
@@ -33,6 +33,8 @@ class RewardCategory < ApplicationRecord
   attr_readonly :slug, :system
 
   before_validation :normalize_fields
+  # The database refuses it too (reward_categories_guard).
+  before_destroy :keep_system_category, prepend: true
 
   validates :name, presence: true, length: { maximum: NAME_MAX },
                    uniqueness: { case_sensitive: false, message: "is already used by another category" }
@@ -48,11 +50,15 @@ class RewardCategory < ApplicationRecord
     find_by(system: true)
   end
 
-  # Puts back any of the five defaults that are missing (by slug), leaving staff changes alone.
+  # Makes sure Prize drawings exists, and gives an empty shop its four starting categories. Once
+  # staff have any category of their own, their choices stand: a starting category they deleted
+  # isn't put back, and a name they reused (a renamed category now called "Hats") never collides,
+  # since every conflict is skipped (ON CONFLICT DO NOTHING, on any unique index).
   def self.ensure_defaults!
     now = Time.current
     rows = DEFAULTS.map { |row| { system: false, active: true, created_at: now, updated_at: now }.merge(row) }
-    insert_all(rows, unique_by: :index_reward_categories_on_slug)
+    rows = rows.select { |row| row[:system] } if where(system: false).exists?
+    insert_all(rows)
   end
 
   # The "Shop all" rows members see, in order: "New this week", the shown categories, then "All".
@@ -74,12 +80,20 @@ class RewardCategory < ApplicationRecord
     ((numbered_only ? 1 : 2)..).lazy.map { |n| "#{base}-#{n}" }.find { |candidate| !taken.include?(candidate) }
   end
 
-  # { category_id => items using it }, as their category or under "Also show it under", from two
-  # grouped queries for the whole list.
+  # { category_id => items using it }, as their category or under "Also show it under", each item
+  # counted once, from one grouped query for the whole list.
   def self.item_counts(ids)
-    primary = RewardItem.where(category_id: ids).group(:category_id).count
-    extra = RewardItemCategory.where(reward_category_id: ids).group(:reward_category_id).count
-    ids.index_with { |id| primary.fetch(id, 0) + extra.fetch(id, 0) }
+    return {} if ids.empty?
+
+    list = ids.map { |id| Integer(id) }.join(", ")
+    counts = connection.select_rows(<<~SQL.squish).to_h { |id, count| [ id.to_i, count.to_i ] }
+      SELECT category_id, COUNT(DISTINCT item_id) FROM (
+        SELECT category_id, id AS item_id FROM reward_items WHERE category_id IN (#{list})
+        UNION ALL
+        SELECT reward_category_id, reward_item_id FROM reward_item_categories WHERE reward_category_id IN (#{list})
+      ) uses GROUP BY category_id
+    SQL
+    ids.index_with { |id| counts.fetch(id, 0) }
   end
 
   def self.human_attribute_name(attribute, options = {})
@@ -91,6 +105,13 @@ class RewardCategory < ApplicationRecord
   def normalize_fields
     self.name = name.to_s.squish.presence
     self.slug = self.class.slug_from_name(name) if new_record? && slug.blank? && name.present?
+  end
+
+  def keep_system_category
+    return unless system?
+
+    errors.add(:base, "Prize drawings is built in, so it can't be deleted")
+    throw :abort
   end
 
   def slug_not_reserved

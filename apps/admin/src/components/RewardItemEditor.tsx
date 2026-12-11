@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, type FormEvent } from "react";
-import { AlertCircle, ExternalLink } from "lucide-react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { AlertCircle, ExternalLink, RefreshCw } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import {
   DEFAULT_DESCRIPTION_MAX,
@@ -53,6 +53,9 @@ interface RewardItemEditorProps {
   /** Asks the API for the brand list again (after staff come back from Brands). */
   onRefreshBrands?: () => void;
 }
+
+/** Coming back to this tab reloads the brand list at most this often. */
+const BRAND_REFRESH_GAP_MS = 5000;
 
 /** The Brands section of this admin, opened in a new tab from the item editor. */
 function brandsSectionUrl(): string {
@@ -152,17 +155,24 @@ export function RewardItemEditor({
   const categories = merchCategories(data?.categories ?? []);
   const otherCategories = categories.filter((c) => String(c.id) !== form.category);
   const brandHelpId = useId();
-  // After "Manage brands" opens Brands in a new tab, coming back here reloads the brand list, so a
-  // brand added there is a choice without reopening the item.
-  const brandsOpened = useRef(false);
+  // While the editor is open, coming back to this tab (from Brands, say) reloads the brand list,
+  // at most once every few seconds, so a brand added there is a choice without reopening the item.
+  const [brandsOpened, setBrandsOpened] = useState(false);
+  const lastBrandRefresh = useRef(0);
   useEffect(() => {
-    function onFocus() {
-      if (!brandsOpened.current) return;
-      brandsOpened.current = false;
+    function onReturn() {
+      if (document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastBrandRefresh.current < BRAND_REFRESH_GAP_MS) return;
+      lastBrandRefresh.current = now;
       onRefreshBrands?.();
     }
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
   }, [onRefreshBrands]);
   // The item's saved brand stays a choice for the whole edit, even after staff pick another one
   // and want it back, though it's no longer in the eligible list (turned off, say).
@@ -317,33 +327,45 @@ export function RewardItemEditor({
                     getText={(brand) => brand.name}
                   />
                 </Select>
-                <p
+                <div
                   id={brandHelpId}
-                  className="text-sm text-neutral-600"
+                  className="space-y-1 text-sm text-neutral-600"
                   data-testid="brand-missing"
                 >
-                  {data?.can_open_brands ? (
-                    <>
+                  {data?.can_manage_brands ? (
+                    <p>
                       Brand missing?{" "}
                       <a
                         href={brandsSectionUrl()}
                         target="_blank"
                         rel="noopener"
                         className="inline-flex min-h-11 items-center gap-1 font-semibold text-neutral-950 underline"
-                        onClick={() => {
-                          brandsOpened.current = true;
-                        }}
+                        onClick={() => setBrandsOpened(true)}
                         data-testid="manage-brands-link"
                       >
-                        Manage brands
+                        Manage brands (opens in a new tab)
                         <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                        <span className="sr-only"> (opens in a new tab)</span>
                       </a>
-                    </>
+                    </p>
                   ) : (
-                    "Brand missing? Ask someone who manages Brands to add it."
+                    <p>Brand missing? Ask someone who manages Brands to add it.</p>
                   )}
-                </p>
+                  {brandsOpened ? (
+                    <p data-testid="brands-opened-hint">
+                      Add the brand in the new tab, then come back here: the list updates by itself.
+                    </p>
+                  ) : null}
+                  <Button
+                    variant="quiet"
+                    icon={<RefreshCw className="h-4 w-4" />}
+                    onClick={() => {
+                      lastBrandRefresh.current = Date.now();
+                      onRefreshBrands?.();
+                    }}
+                  >
+                    Refresh brands
+                  </Button>
+                </div>
               </Field>
             </div>
           </Section>
@@ -402,6 +424,8 @@ export function RewardItemEditor({
                 <SizeChips
                   sizes={form.sizes}
                   onChange={(sizes) => onChange({ sizes })}
+                  draft={form.sizeDraft}
+                  onDraftChange={(sizeDraft) => onChange({ sizeDraft })}
                   error={errors.sizes}
                 />
               ) : null}

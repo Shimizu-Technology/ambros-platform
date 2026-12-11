@@ -178,43 +178,114 @@ describe("Rewards shop categories (slice C1-Shop)", () => {
   });
 });
 
+describe("Rewards shop categories: replies that cross (CodeRabbit)", () => {
+  it("lists a new category once when a Refresh already brought it in", async () => {
+    let finishCreate: (v: unknown) => void = () => undefined;
+    const created = category(9, "Beach Gear");
+    const api = makeApi();
+    (api.createRewardCategory as ReturnType<typeof vi.fn>).mockImplementation(
+      () => new Promise((resolve) => (finishCreate = resolve)),
+    );
+    await renderPanel(api);
+    fireEvent.click(screen.getByRole("button", { name: "New category" }));
+    fireEvent.change(screen.getByLabelText("Category name"), { target: { value: "Beach Gear" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add category" }));
+    (api.listRewardCategories as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      reward_categories: [...LIST, created],
+      can_manage: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByTestId("reward-category-row-beach-gear");
+    finishCreate({ reward_category: created });
+    await screen.findByText(/Added Beach Gear/);
+    expect(screen.getAllByTestId("reward-category-row-beach-gear")).toHaveLength(1);
+  });
+
+  it("holds the row buttons while a rename saves, so their replies can't cross", async () => {
+    const api = makeApi();
+    (api.updateRewardCategory as ReturnType<typeof vi.fn>).mockImplementation(
+      () => new Promise(() => undefined),
+    );
+    await renderPanel(api);
+    fireEvent.click(screen.getByRole("button", { name: "Rename Drinkware" }));
+    fireEvent.change(screen.getByLabelText("Category name"), { target: { value: "Cups" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save category" }));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Hide Drinkware" }) as HTMLButtonElement).disabled,
+      ).toBe(true),
+    );
+    expect(
+      (screen.getByRole("button", { name: "Delete Hats" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+});
+
 function ChipsHarness({ initial = [] as string[] }) {
   const [sizes, setSizes] = useState(initial);
+  const [draft, setDraft] = useState("");
   return (
     <>
-      <SizeChips sizes={sizes} onChange={setSizes} />
+      <SizeChips sizes={sizes} onChange={setSizes} draft={draft} onDraftChange={setDraft} />
       <output data-testid="saved">{JSON.stringify(sizes)}</output>
+      <button type="button">Elsewhere</button>
     </>
   );
 }
 
 const saved = () => JSON.parse(screen.getByTestId("saved").textContent ?? "[]") as string[];
+const common = (name: string) =>
+  within(screen.getByTestId("size-chips-common")).getByRole("button", { name });
 
 describe("Size chips (slice C1-Shop)", () => {
-  it("adds common sizes with one tap each, in the order tapped, and takes them off again", () => {
+  it("toggles common sizes in place, in the order tapped, and takes them off again", () => {
     render(<ChipsHarness />);
     expect(screen.getByText("No sizes yet.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Add size M" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add size S" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add size One size" }));
-    expect(saved()).toEqual(["M", "S", "One size"]);
-    // An added size leaves the "Tap to add" row.
-    expect(screen.queryByRole("button", { name: "Add size M" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Remove size S" }));
-    expect(saved()).toEqual(["M", "One size"]);
-    expect(screen.getByRole("button", { name: "Add size S" })).toBeTruthy();
-  });
-
-  it("offers XS to 3XL and One size", () => {
-    render(<ChipsHarness />);
-    const common = within(screen.getByTestId("size-chips-common"))
+    const before = within(screen.getByTestId("size-chips-common"))
       .getAllByRole("button")
       .map((b) => b.textContent);
-    expect(common).toEqual(["XS", "S", "M", "L", "XL", "2XL", "3XL", "One size"]);
+    fireEvent.click(common("M"));
+    fireEvent.click(common("S"));
+    fireEvent.click(common("One size"));
+    expect(saved()).toEqual(["M", "S", "One size"]);
+    // Nothing moves or disappears: the same buttons, now pressed.
+    expect(
+      within(screen.getByTestId("size-chips-common"))
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(before);
+    expect(common("M").getAttribute("aria-pressed")).toBe("true");
+    expect(common("L").getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(common("S"));
+    expect(saved()).toEqual(["M", "One size"]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove size M" }));
+    expect(saved()).toEqual(["One size"]);
   });
 
-  it("adds a typed size with Enter or the button, and refuses a repeat or a bad one in plain words", () => {
+  it("offers XS to 3XL and One size, in a group with a legend and its help", () => {
+    render(<ChipsHarness />);
+    expect(
+      within(screen.getByTestId("size-chips-common"))
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["XS", "S", "M", "L", "XL", "2XL", "3XL", "One size"]);
+    const group = screen.getByRole("group", { name: "Sizes (optional)" });
+    expect(group.getAttribute("aria-describedby")).toBeTruthy();
+    expect(screen.getByTestId("size-chips-common").getAttribute("data-scroll-row")).toBe("true");
+  });
+
+  it("moves focus to the next chip after a remove, and to the size box after the last", async () => {
+    render(<ChipsHarness initial={["S", "M"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove size S" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove size M" })),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove size M" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Another size")));
+  });
+
+  it("adds a typed size with Enter, the button, or by leaving the box, and refuses bad ones", () => {
     render(<ChipsHarness initial={["S"]} />);
     const input = screen.getByLabelText("Another size");
     fireEvent.change(input, { target: { value: "4XL" } });
@@ -222,24 +293,28 @@ describe("Size chips (slice C1-Shop)", () => {
     expect(saved()).toEqual(["S", "4XL"]);
     expect((input as HTMLInputElement).value).toBe("");
 
+    fireEvent.change(input, { target: { value: "32" } });
+    fireEvent.blur(input);
+    expect(saved()).toEqual(["S", "4XL", "32"]);
+
     fireEvent.change(input, { target: { value: "s" } });
     fireEvent.click(screen.getByRole("button", { name: "Add size" }));
     expect(screen.getByRole("alert").textContent).toBe("s is already added.");
 
     fireEvent.change(input, { target: { value: "Size #1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add size" }));
+    fireEvent.blur(input);
     expect(screen.getByRole("alert").textContent).toBe(
       "Use letters, numbers, spaces, dots, dashes or /.",
     );
-    expect(saved()).toEqual(["S", "4XL"]);
+    expect(saved()).toEqual(["S", "4XL", "32"]);
   });
 
   it("stops at 8 sizes and says why", () => {
     render(<ChipsHarness initial={["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL"]} />);
     expect(screen.getByText(/That's the most an item can have \(8\)/)).toBeTruthy();
-    expect(
-      (screen.getByRole("button", { name: "Add size One size" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect((common("One size") as HTMLButtonElement).disabled).toBe(true);
+    // A chosen one can still be taken off.
+    expect((common("M") as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByLabelText("Another size") as HTMLInputElement).disabled).toBe(true);
   });
 });

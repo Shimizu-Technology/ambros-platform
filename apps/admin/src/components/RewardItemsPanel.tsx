@@ -324,6 +324,8 @@ export function RewardItemsPanel({
   const latest = useRef(0);
   const load = useCallback(async () => {
     const id = ++latest.current;
+    // A full load brings its own brand list: an older brands-only reply mustn't replace it.
+    brandsLatest.current += 1;
     setLoading(true);
     setError(null);
     try {
@@ -339,12 +341,16 @@ export function RewardItemsPanel({
     void load();
   }, [load]);
   // Only the brand list, after staff come back from Brands: an open editor keeps everything else.
+  // Only the newest reply is applied, so an older one never puts back a list without a new brand.
+  const brandsLatest = useRef(0);
   const refreshBrands = useCallback(async () => {
+    const id = ++brandsLatest.current;
     try {
       const res = await api.listRewardItems();
+      if (id !== brandsLatest.current) return;
       setData((prev) => (prev ? { ...prev, eligible_brands: res.eligible_brands } : res));
     } catch {
-      // The list stays as it was; Refresh tries again.
+      // The list stays as it was; Refresh brands tries again.
     }
   }, [api]);
 

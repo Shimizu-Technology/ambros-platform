@@ -79,7 +79,7 @@ export interface RewardItem {
   /** Limited items (drops): how many were made. */
   made?: number;
   perMemberLimit?: number;
-  /** The sizes on offer (live catalog). Demo items with `hasSizes` use the standard run. */
+  /** The sizes on offer. An item with `hasSizes` lists them here. */
   sizes?: string[];
   /** Merch left in stock (live catalog). Unknown for demo items. */
   stockLeft?: number | null;

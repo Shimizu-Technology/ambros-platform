@@ -869,8 +869,9 @@ describe("Categories, sizes and brands in the editor (slice C1-Shop)", () => {
     expect((screen.getByLabelText(/^Category$/) as HTMLSelectElement).value).toBe("2");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Synthetic Mug" } });
     fireEvent.change(screen.getByLabelText("Short name"), { target: { value: "mug" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add size L" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add size M" }));
+    const common = within(screen.getByTestId("size-chips-common"));
+    fireEvent.click(common.getByRole("button", { name: "L" }));
+    fireEvent.click(common.getByRole("button", { name: "M" }));
     fireEvent.click(screen.getByRole("button", { name: "Save item" }));
     await waitFor(() =>
       expect(api.createRewardItem).toHaveBeenCalledWith(
@@ -900,8 +901,8 @@ describe("Categories, sizes and brands in the editor (slice C1-Shop)", () => {
     );
   });
 
-  it("explains the brand and links to Brands only for staff who can open it", async () => {
-    await renderPanel(makeApi({ can_open_brands: true }));
+  it("explains the brand and links to Brands only for staff who can add brands", async () => {
+    await renderPanel(makeApi({ can_manage_brands: true }));
     fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
     expect(
       screen.getByText(
@@ -909,29 +910,92 @@ describe("Categories, sizes and brands in the editor (slice C1-Shop)", () => {
       ),
     ).toBeTruthy();
     const link = screen.getByTestId("manage-brands-link") as HTMLAnchorElement;
+    expect(link.textContent).toBe("Manage brands (opens in a new tab)");
     expect(link.getAttribute("href")).toMatch(/\?section=brands$/);
     expect(link.target).toBe("_blank");
+    link.addEventListener("click", (e) => e.preventDefault());
+    fireEvent.click(link);
+    expect(screen.getByTestId("brands-opened-hint").textContent).toContain(
+      "come back here: the list updates by itself",
+    );
     cleanup();
 
-    await renderPanel(makeApi({ can_open_brands: false }));
+    await renderPanel(makeApi({ can_manage_brands: false }));
     fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
     expect(screen.queryByTestId("manage-brands-link")).toBeNull();
-    expect(screen.getByTestId("brand-missing").textContent).toBe(
+    expect(screen.getByTestId("brand-missing").textContent).toContain(
       "Brand missing? Ask someone who manages Brands to add it.",
+    );
+    // Anyone can ask for the list again.
+    expect(screen.getByRole("button", { name: "Refresh brands" })).toBeTruthy();
+  });
+
+  it("reloads the brand list each time staff come back to the tab, at most every few seconds", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const api = await renderPanel(makeApi({ can_manage_brands: true }));
+      fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+      const calls = () => (api.listRewardItems as ReturnType<typeof vi.fn>).mock.calls.length;
+      const start = calls();
+      (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+        response({ eligible_brands: [{ id: 44, name: "Synthetic New Brand", slug: "new-brand" }] }),
+      );
+      fireEvent(document, new Event("visibilitychange"));
+      expect(await screen.findByRole("option", { name: "Synthetic New Brand" })).toBeTruthy();
+      expect(calls()).toBe(start + 1);
+      // A focus right after doesn't ask again; one a few seconds later does.
+      fireEvent(window, new Event("focus"));
+      expect(calls()).toBe(start + 1);
+      vi.setSystemTime(Date.now() + 6000);
+      fireEvent(window, new Event("focus"));
+      expect(calls()).toBe(start + 2);
+      expect(screen.getByTestId("reward-item-editor")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("applies only the newest brand list when two refreshes cross", async () => {
+    const api = await renderPanel(makeApi({ can_manage_brands: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    let finishOld: (v: unknown) => void = () => undefined;
+    const list = api.listRewardItems as ReturnType<typeof vi.fn>;
+    list.mockImplementationOnce(() => new Promise((resolve) => (finishOld = resolve)));
+    list.mockResolvedValueOnce(
+      response({ eligible_brands: [{ id: 45, name: "Synthetic Newest Brand", slug: "newest" }] }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh brands" }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh brands" }));
+    expect(await screen.findByRole("option", { name: "Synthetic Newest Brand" })).toBeTruthy();
+    finishOld(response({ eligible_brands: [] }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByRole("option", { name: "Synthetic Newest Brand" })).toBeTruthy();
+  });
+
+  it("adds a typed size on Save, and stops Save when it isn't a size", async () => {
+    const api = await renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    fireEvent.change(screen.getByLabelText("Another size"), { target: { value: "Size #1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    expect(
+      await screen.findByText(/The size you typed isn't added: Use letters, numbers/),
+    ).toBeTruthy();
+    expect(api.updateRewardItem).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Another size"), { target: { value: "4XL" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ sizes: ["4XL"] }),
+      ),
     );
   });
 
-  it("reloads the brand list when staff come back from Brands, keeping the editor open", async () => {
-    const api = await renderPanel(makeApi({ can_open_brands: true }));
+  it("counts a typed size that isn't added yet as an unsaved change", async () => {
+    await renderPanel();
     fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
-    (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
-      response({ eligible_brands: [{ id: 44, name: "Synthetic New Brand", slug: "new-brand" }] }),
-    );
-    const link = screen.getByTestId("manage-brands-link");
-    link.addEventListener("click", (e) => e.preventDefault());
-    fireEvent.click(link);
-    fireEvent(window, new Event("focus"));
-    expect(await screen.findByRole("option", { name: "Synthetic New Brand" })).toBeTruthy();
-    expect(screen.getByTestId("reward-item-editor")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Another size"), { target: { value: "4XL" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Leave without saving?")).toBeTruthy();
   });
 });

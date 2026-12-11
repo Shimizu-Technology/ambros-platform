@@ -29,6 +29,7 @@ class BackfillRewardItemCategoryIds < ActiveRecord::Migration[8.1]
         CROSS JOIN LATERAL unnest(i.also_in_categories) AS extra(slug)
         JOIN reward_categories c ON c.slug = extra.slug
         WHERE i.id > #{from} AND i.id <= #{to} AND c.id IS DISTINCT FROM i.category_id AND NOT c.system
+          AND i.kind <> 'raffle'
         ON CONFLICT (reward_item_id, reward_category_id) DO NOTHING
       SQL
     end
@@ -54,7 +55,9 @@ class BackfillRewardItemCategoryIds < ActiveRecord::Migration[8.1]
 
   def index_valid?(name)
     value = select_value(<<~SQL.squish)
-      SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = #{quote(name)}
+      SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relname = #{quote(name)}
     SQL
     value.nil? ? nil : value == true
   end

@@ -141,7 +141,8 @@ export function RewardCategoriesPanel({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || editingId === null) return;
+    // One change at a time: a Hide or Delete still out would race this save's reply.
+    if (saving || busyId !== null || editingId === null) return;
     const name = form.name.trim();
     if (!name) {
       setFormError("Give the category a name, like “Drinkware”.");
@@ -153,7 +154,12 @@ export function RewardCategoriesPanel({
     try {
       if (editingId === "new") {
         const res = await api.createRewardCategory({ name, active: form.active });
-        setCategories((prev) => [...prev, res.reward_category]);
+        // A Refresh may already have brought it in: replace it then, never list it twice.
+        setCategories((prev) =>
+          prev.some((c) => c.id === res.reward_category.id)
+            ? prev.map((c) => (c.id === res.reward_category.id ? res.reward_category : c))
+            : [...prev, res.reward_category],
+        );
         setNotice(
           `Added ${res.reward_category.name}. It's at the end of the list: move it with the arrows.`,
         );
@@ -185,6 +191,12 @@ export function RewardCategoriesPanel({
       setCategories((prev) =>
         prev.map((c) => (c.id === res.reward_category.id ? res.reward_category : c)),
       );
+      // The rename form open on this row follows, unless staff already changed its toggle.
+      if (editingId === category.id) {
+        const was = opened.active;
+        setOpened((prev) => ({ ...prev, active }));
+        setForm((prev) => (prev.active === was ? { ...prev, active } : prev));
+      }
       setNotice(
         active
           ? `${category.name} shows to members again.`
@@ -356,7 +368,8 @@ export function RewardCategoriesPanel({
               <EmptyState icon={<Tags className="h-6 w-6" />}>No categories yet.</EmptyState>
             }
             renderItem={(category) => {
-              const busy = busyId !== null || reordering;
+              // Row buttons wait while the rename form saves, so replies can't cross.
+              const busy = busyId !== null || reordering || saving;
               return (
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 space-y-1">
