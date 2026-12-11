@@ -1077,6 +1077,10 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     getMember: vi.fn(),
     listMemberLedger: vi.fn(),
     listMemberRedemptions: vi.fn(),
+    adjustMemberPoints: vi.fn(),
+    suspendMember: vi.fn(),
+    unsuspendMember: vi.fn(),
+    closeMember: vi.fn(),
     ...overrides,
   };
 }

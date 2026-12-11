@@ -2091,7 +2091,7 @@ export interface AdminMember {
   member_reference: string;
   /** Masked, for example "•••-•••-0123". */
   phone_masked: string | null;
-  status: "active" | "pending_verification" | "closed";
+  status: "active" | "suspended" | "pending_verification" | "closed";
   status_label: string;
   joined_at: string;
   points_balance: number;
@@ -2101,12 +2101,30 @@ export interface AdminMember {
   points_spent: number;
   /** Given back for cancelled, missed or expired pickups. */
   points_returned: number;
+  /** Slice M2: the sum of staff adjustments, either sign. */
+  points_adjusted: number;
+  /** Pickups still waiting to be collected. */
+  waiting_pickups: number;
+  /** Set while the account is paused. */
+  suspension: { suspended_at: string; reason: string; by: string | null } | null;
+}
+
+/** Slice M2: why staff changed a member's points (the server's fixed list). */
+export type MemberAdjustmentReason =
+  "lost_or_damaged_card" | "scan_failed" | "goodwill" | "correction" | "other";
+
+export interface MemberAdjustmentInput {
+  points: number;
+  reason: MemberAdjustmentReason;
+  note: string;
+  /** One per dialog, so a double tap saves once. */
+  request_key: string;
 }
 
 /** One line of a member's points history, newest first. */
 export interface AdminMemberLedgerRow {
   id: number;
-  kind: "qr_claim" | "redemption" | "redemption_refund";
+  kind: "qr_claim" | "redemption" | "redemption_refund" | "staff_adjustment";
   /** Positive for points in, negative for points spent. */
   points: number;
   /** Plain words: "Scanned a Synthetic Lager card", "Points returned: no-show". */
@@ -2115,6 +2133,8 @@ export interface AdminMemberLedgerRow {
   batch_label: string | null;
   pickup_code: string | null;
   redemption_id: number | null;
+  /** A staff adjustment's reason, staff note and who made it (slice M2). */
+  adjustment?: { reason: MemberAdjustmentReason; note: string; by: string | null } | null;
   created_at: string;
 }
 

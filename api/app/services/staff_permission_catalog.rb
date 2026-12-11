@@ -56,6 +56,12 @@ class StaffPermissionCatalog
     # points and pickups. Lookup only, never a list. Sensitive: it reads one person's history.
     [ "current.members", "current", "Look up a Rewards member's points and pickups", "global", %w[view], true,
       "Rewards members' points and pickups" ],
+    # Slice M2: changes to one member, each its own permission and used together with
+    # current.members (staff reach the member through a lookup). Sensitive, given one at a time.
+    [ "current.member_points", "current", "Add or take away a Rewards member's points", "global", %w[manage], true,
+      "Rewards members' points" ],
+    [ "current.member_accounts", "current", "Pause, unpause or close a Rewards member's account", "global", %w[manage], true,
+      "Rewards member accounts" ],
     [ "careers.jobs", "careers", "Job postings", "branch", BOTH, false, "job postings" ],
     [ "careers.templates", "careers", "Application form templates", "branch", BOTH, false, "application templates" ],
     [ "careers.applications", "careers", "Applicants and résumé downloads", "branch", BOTH, true, "applicants and résumés" ],

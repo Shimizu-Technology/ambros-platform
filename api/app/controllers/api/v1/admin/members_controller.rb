@@ -18,8 +18,18 @@ module Api
       #   GET  /api/v1/admin/members/:id             the member, and the first page of each list
       #   GET  /api/v1/admin/members/:id/ledger      ?before= the next page of points history
       #   GET  /api/v1/admin/members/:id/redemptions ?before= the next page of pickups and entries
+      #
+      # Slice M2 adds changes, each behind its own permission on top of current.members, and each
+      # answered with the member's page as it is afterwards (AdminMemberActions has the rules):
+      #   POST /api/v1/admin/members/:id/adjust_points  current.member_points   { points, reason, note, request_key }
+      #   POST /api/v1/admin/members/:id/suspend        current.member_accounts { reason, cancel_pickups }
+      #   POST /api/v1/admin/members/:id/unsuspend      current.member_accounts
+      #   POST /api/v1/admin/members/:id/close          current.member_accounts (answers { closed: true })
       class MembersController < BaseController
         PERMISSION = "current.members".freeze
+        POINTS_PERMISSION = "current.member_points".freeze
+        ACCOUNTS_PERMISSION = "current.member_accounts".freeze
+        ACCOUNT_ACTIONS = %w[suspend unsuspend close].freeze
         LOOKUP_ACTION = "member.lookup".freeze
         IDENTIFIERS = %w[phone member_code pickup_code].freeze
         NOT_FOUND = "No member found. Check the number or code and try again.".freeze
@@ -33,7 +43,18 @@ module Api
         # no-store as well.
         prepend_before_action :no_store
         before_action -> { require_permission!(PERMISSION, :view, message: "You don't have access to Rewards members.") }
+        before_action(only: :adjust_points) do
+          require_permission!(POINTS_PERMISSION, :manage, message: "You don't have access to change members' points.")
+        end
+        before_action(only: ACCOUNT_ACTIONS.map(&:to_sym)) do
+          require_permission!(ACCOUNTS_PERMISSION, :manage, message: "You don't have access to pause or close member accounts.")
+        end
         before_action :load_member!, except: :lookup
+
+        rescue_from AdminMemberActions::Refused do |error|
+          render json: { error: error.status == :not_found ? "not_found" : "validation_failed", code: error.code,
+                         message: error.message }, status: error.status
+        end
 
         rescue_from AdminMemberLookupThrottle::Limited do |error|
           response.set_header("Retry-After", error.retry_after.to_s)
@@ -61,14 +82,37 @@ module Api
         end
 
         def show
-          history = AdminMemberHistory.new(@account)
-          ledger, ledger_next = history.ledger_page
-          redemptions, redemptions_next = history.redemptions_page
-          render json: {
-            member: history.summary(params[:id]),
-            ledger: ledger, ledger_next: ledger_next,
-            redemptions: redemptions, redemptions_next: redemptions_next
-          }
+          render_member(@account)
+        end
+
+        def adjust_points
+          AdminMemberActions.adjust_points!(
+            account: @account, staff_user: current_staff_user, owner: current_ability.owner?,
+            points: params[:points], reason: params[:reason], note: params[:note],
+            request_key: params[:request_key], request_id: request.request_id
+          )
+          render_member(@account)
+        end
+
+        def suspend
+          AdminMemberActions.suspend!(
+            account: @account, staff_user: current_staff_user, reason: params[:reason],
+            cancel_pickups: ActiveModel::Type::Boolean.new.cast(params[:cancel_pickups]) == true,
+            request_id: request.request_id
+          )
+          render_member(@account)
+        end
+
+        def unsuspend
+          AdminMemberActions.unsuspend!(account: @account, staff_user: current_staff_user, request_id: request.request_id)
+          render_member(@account)
+        end
+
+        def close
+          result = ConsumerAccountClosure.call(account: @account, staff_user: current_staff_user, request_id: request.request_id)
+          return render_not_found unless result == :closed
+
+          render json: { closed: true }
         end
 
         def ledger
@@ -90,7 +134,19 @@ module Api
         private
 
         def read_action?
-          true
+          %w[lookup show ledger redemptions].include?(action_name)
+        end
+
+        # Read fresh after a change, so the page shows the new balance, status and rows.
+        def render_member(account)
+          history = AdminMemberHistory.new(account.reload)
+          ledger, ledger_next = history.ledger_page
+          redemptions, redemptions_next = history.redemptions_page
+          render json: {
+            member: history.summary(params[:id]),
+            ledger: ledger, ledger_next: ledger_next,
+            redemptions: redemptions, redemptions_next: redemptions_next
+          }
         end
 
         # Exactly one identifier, so a request can't try a phone and a code at once.
@@ -111,7 +167,7 @@ module Api
 
         # One query for each kind, open accounts only, so a hit and a miss take the same path.
         def find_account(method, value)
-          active = ConsumerAccount.where(status: "active")
+          active = ConsumerAccount.where(status: AdminMemberHistory::VISIBLE_STATUSES)
           case method
           when "phone" then active.find_by(phone_e164: value)
           when "member_code" then active.find_by(public_reference: value)

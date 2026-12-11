@@ -358,7 +358,8 @@ describe("SiteSettingsView homepage words (W2)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
     await waitFor(() => expect(screen.getByText(/Homepage saved/)).toBeTruthy());
-    expect(leave()).toBe(false);
+    // The saved form becomes the clean copy in the same save; wait for that render too.
+    await waitFor(() => expect(leave()).toBe(false));
   });
 });
 

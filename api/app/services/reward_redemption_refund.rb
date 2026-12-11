@@ -30,7 +30,12 @@ class RewardRedemptionRefund
   def self.cancel!(redemption:, source:, staff_user: nil, request_id: nil, now: nil)
     raise ArgumentError, "source must be consumer or staff" unless %w[consumer staff].include?(source.to_s)
 
-    run(redemption, now: now) do |locked, at|
+    run(redemption, now: now) do |locked, at, locked_account|
+      # The member's own cancel only while the account is active, read under the lock: a request
+      # that passed sign-in just before staff paused or closed the account is refused (slice M2).
+      if source.to_s == "consumer" && !locked_account&.active?
+        raise ConsumerAuthError.new(:invalid_consumer_token)
+      end
       raise RewardRedemptionError.new(:not_cancellable) unless locked.pickup?
       raise RewardRedemptionError.new(:not_pending) unless locked.pending_pickup?
 
@@ -85,12 +90,12 @@ class RewardRedemptionRefund
     raise RewardRedemptionError.new(:redemption_not_found) if account.nil?
 
     ActiveSupport::Notifications.instrument(BEFORE_LOCK_EVENT, reward_redemption_id: redemption.id)
-    ConsumerAuthLock.for_account(account, now: now) do |_locked_account, _account_locked_at|
+    ConsumerAuthLock.for_account(account, now: now) do |locked_account, _account_locked_at|
       locked = RewardRedemption.lock.find_by(id: redemption.id)
       raise RewardRedemptionError.new(:redemption_not_found) if locked.nil?
 
       ActiveSupport::Notifications.instrument(LOCKED_EVENT, reward_redemption_id: redemption.id)
-      yield locked, now || Time.current
+      yield locked, now || Time.current, locked_account
     end
   end
   private_class_method :run

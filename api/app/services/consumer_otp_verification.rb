@@ -16,6 +16,8 @@ class ConsumerOtpVerification
       guard = ConsumerPhoneGuard.for_phone!(phone)
       guard.forget_stale_misses(now: at)
       next :otp_locked if guard.locked?(now: at)
+      # Pausing deletes the account's codes; this is the backstop (slice M2).
+      next :account_suspended if account&.suspended?
 
       # Only live (unconsumed, unexpired) codes are locked, so this never contends with retention.
       challenge = account&.consumer_otp_challenges&.where(consumed_at: nil)

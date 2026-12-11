@@ -31,7 +31,10 @@ class ConsumerAuthError < StandardError
     invalid_consumer_token: [ :unauthorized, "unauthorized",
                               "Your Rewards session is invalid or has expired. Sign in again." ],
     invalid_refresh_token: [ :unauthorized, "unauthorized",
-                             "Your Rewards session has ended. Sign in again." ]
+                             "Your Rewards session has ended. Sign in again." ],
+    # Slice M2: staff paused this account. Same words wherever the member meets it.
+    account_suspended: [ :forbidden, "account_suspended",
+                         "This account is paused. Contact Current Guam." ]
   }.freeze
 
   attr_reader :status, :error, :code
