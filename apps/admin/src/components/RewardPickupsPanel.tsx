@@ -279,7 +279,8 @@ export function RewardPickupsPanel({
       <div
         role="group"
         aria-label="Show pickups by status"
-        className="-mx-1 flex snap-x flex-nowrap gap-2 overflow-x-auto px-1 pb-1"
+        data-scroll-row="true"
+        className="-mx-1 flex snap-x flex-nowrap gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         data-testid="pickup-status-chips"
       >
         {[{ value: "", label: "All", tone: "neutral" as const }, ...STATUS_CHIPS].map((chip) => {

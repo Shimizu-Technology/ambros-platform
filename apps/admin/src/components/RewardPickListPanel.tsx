@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Printer, RefreshCw, Truck, Undo2 } from "lucide-react";
+import { flushSync } from "react-dom";
+import { Check, CheckCircle2, Printer, RefreshCw, Truck, Undo2 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { guamDatePlus } from "../lib/guamDate";
-import { WAREHOUSE, guamDay, guamShortDate, photoSrc } from "../lib/rewardPickups";
+import { WAREHOUSE, guamDay, guamShortDate, guamTime, photoSrc } from "../lib/rewardPickups";
 import type { AdminPickListLine, AdminPickListResponse, AdminPickListStore } from "../types/admin";
 import {
   Badge,
@@ -13,6 +14,7 @@ import {
   ListThumb,
   Select,
   TextInput,
+  Toggle,
 } from "../ui";
 
 /**
@@ -20,7 +22,17 @@ import {
  * days), grouped by store, then item and size, so the truck to each store carries the right
  * things. Printable. The Rewards team ticks each line "Sent to store" when it goes on the truck;
  * the pickup desk then shows "Sent from Harmon <date>". Members never see this.
+ *
+ * Reprinting is safe: "Still to send only" (on by default) leaves out what already went, each line
+ * leads with the count still to send, sent lines carry a filled check, and the printed sheet is
+ * stamped with the time it was printed.
  */
+
+/** The most pickups one "Sent" request may carry (the API's limit); larger sets go in batches. */
+const MARK_BATCH = 500;
+/** The longest range one list covers (the API's limit). */
+const MAX_DAYS = 31;
+
 function message(err: unknown, fallback: string) {
   return err instanceof AdminApiError ? err.message : fallback;
 }
@@ -33,10 +45,36 @@ function rangeWords(from: string, to: string) {
   return from === to ? guamDay(from) : `${guamDay(from)} to ${guamDay(to)}`;
 }
 
+/** YYYY-MM-DD plus `days`, as a plain calendar date. */
+function dayPlus(day: string, days: number) {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** What one line says first: how many still have to go on the truck. */
+function lineHeadline(line: AdminPickListLine): { count: string; detail: string | null } {
+  if (line.waiting_count === 0) return { count: `All ${line.count} sent`, detail: null };
+  if (line.sent_count === 0) return { count: `${line.count} to send`, detail: null };
+  return {
+    count: `${line.waiting_count} still to send`,
+    detail: `${line.count} total, ${line.sent_count} sent`,
+  };
+}
+
+/** Keeps the lines with something still to send (and the stores that have any). */
+function stillToSend(stores: AdminPickListStore[]): AdminPickListStore[] {
+  return stores
+    .map((store) => ({ ...store, lines: store.lines.filter((line) => line.waiting_count > 0) }))
+    .filter((store) => store.lines.length > 0);
+}
+
 export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
   const [from, setFrom] = useState(() => guamDatePlus(1));
   const [to, setTo] = useState(() => guamDatePlus(1));
   const [storeId, setStoreId] = useState<number | null>(null);
+  const [onlyToSend, setOnlyToSend] = useState(true);
+  const [printedAt, setPrintedAt] = useState<string | null>(null);
   const [data, setData] = useState<AdminPickListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -66,51 +104,102 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
     void load();
   }, [load]);
 
+  // The sheet is stamped with the time it was printed, also when printing from the browser menu.
+  useEffect(() => {
+    const stamp = () => flushSync(() => setPrintedAt(new Date().toISOString()));
+    window.addEventListener("beforeprint", stamp);
+    return () => window.removeEventListener("beforeprint", stamp);
+  }, []);
+
+  function print() {
+    flushSync(() => setPrintedAt(new Date().toISOString()));
+    window.print();
+  }
+
   async function mark(store: AdminPickListStore, ids: number[], sent: boolean, key: string) {
     if (ids.length === 0) return;
     setBusyKey(key);
     setRowError(null);
     setNotice(null);
+    let changed = 0;
     try {
-      const res = await api.markPickListSent(store.store.id, ids, sent);
+      // Big stores go in batches the API accepts; each batch counts on its own.
+      for (let start = 0; start < ids.length; start += MARK_BATCH) {
+        const res = await api.markPickListSent(
+          store.store.id,
+          ids.slice(start, start + MARK_BATCH),
+          sent,
+        );
+        changed += res.changed;
+      }
       setNotice(
         sent
-          ? `Marked ${plural(res.changed, "pickup", "pickups")} as sent to ${store.store.name}.`
-          : `${plural(res.changed, "pickup", "pickups")} at ${store.store.name} marked not sent yet.`,
+          ? `Marked ${plural(changed, "pickup", "pickups")} as sent to ${store.store.name}.`
+          : `${plural(changed, "pickup", "pickups")} at ${store.store.name} marked not sent yet.`,
       );
-      await load();
     } catch (err) {
-      setRowError(message(err, "We couldn't save that. Try again."));
+      setRowError(
+        changed > 0
+          ? `${plural(changed, "pickup was", "pickups were")} saved, then: ${message(err, "something went wrong. Try again.")}`
+          : message(err, "We couldn't save that. Try again."),
+      );
     } finally {
       setBusyKey(null);
+      await load();
     }
   }
 
+  /** A new start day: a single day stays a single day; a range keeps its end unless it would be before the start. */
+  function changeFrom(next: string) {
+    if (!next) return;
+    const single = from === to;
+    setFrom(next);
+    if (single || to < next) setTo(next);
+    else if (to > dayPlus(next, MAX_DAYS - 1)) setTo(dayPlus(next, MAX_DAYS - 1));
+  }
+
   const canMark = data?.can_mark_sent === true;
-  const stores = data?.stores ?? [];
+  const allStores = data?.stores ?? [];
+  const stores = onlyToSend ? stillToSend(allStores) : allStores;
 
   function lineRow(store: AdminPickListStore, line: AdminPickListLine, index: number) {
     const key = `${store.store.id}-${index}`;
     const allSent = line.waiting_count === 0;
+    const headline = lineHeadline(line);
+    const name = `${line.item.title}${line.size ? ` size ${line.size}` : ""}`;
     return (
       <li
         key={key}
-        className="@container px-4 py-3 print:break-inside-avoid print:px-0 print:py-2"
+        className="pick-list-line @container px-4 py-3"
         data-testid="pick-list-line"
         data-sent={allSent ? "true" : "false"}
       >
         <div className="flex flex-col gap-3 @lg:flex-row @lg:items-center">
           <div className="flex min-w-0 flex-1 items-center gap-3">
+            {/* The tick box the warehouse fills in on paper; already sent lines come pre-ticked. */}
             <span
               aria-hidden="true"
-              className="hidden h-6 w-6 shrink-0 rounded border-2 border-neutral-700 print:inline-block"
-            />
+              data-testid="pick-list-check"
+              className={`pick-list-checkbox hidden h-6 w-6 shrink-0 items-center justify-center rounded border-2 border-neutral-800 ${
+                allSent ? "bg-neutral-800 text-white" : ""
+              }`}
+            >
+              {allSent ? <Check className="h-4 w-4" /> : null}
+            </span>
             <ListThumb src={photoSrc(line.item.image, data?.platform_mode)} emptyLabel="No photo" />
             <div className="min-w-0 flex-1 space-y-1">
               <p className="text-[15px] font-semibold text-neutral-950">
-                <span className="tabular-nums">{line.count} ×</span> {line.item.title}
+                <span className="tabular-nums" data-testid="pick-list-line-count">
+                  {headline.count}
+                </span>{" "}
+                · {line.item.title}
                 {line.size ? ` · Size ${line.size}` : ""}
               </p>
+              {headline.detail ? (
+                <p className="text-sm font-medium text-neutral-800 tabular-nums">
+                  {headline.detail}
+                </p>
+              ) : null}
               <p className="text-sm text-neutral-600">
                 For {line.pickup_dates.map((d) => guamDay(d)).join(", ")}
               </p>
@@ -120,9 +209,7 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
                     Sent {line.last_sent_at ? guamShortDate(line.last_sent_at) : ""}
                   </Badge>
                 ) : line.sent_count > 0 ? (
-                  <Badge tone="warning">
-                    {line.sent_count} sent · {line.waiting_count} still to send
-                  </Badge>
+                  <Badge tone="warning">Partly sent</Badge>
                 ) : (
                   <Badge>Not sent yet</Badge>
                 )}
@@ -138,7 +225,7 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
                   loadingLabel="Saving…"
                   disabled={busyKey !== null}
                   onClick={() => void mark(store, line.waiting_ids, true, key)}
-                  aria-label={`Mark ${line.item.title}${line.size ? ` size ${line.size}` : ""} sent to ${store.store.name}`}
+                  aria-label={`Mark ${name} sent to ${store.store.name}`}
                 >
                   Mark sent
                 </Button>
@@ -147,9 +234,11 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
                 <Button
                   variant="quiet"
                   icon={<Undo2 className="h-4 w-4" />}
+                  loading={busyKey === `${key}-undo`}
+                  loadingLabel="Saving…"
                   disabled={busyKey !== null}
                   onClick={() => void mark(store, line.sent_ids, false, `${key}-undo`)}
-                  aria-label={`Undo sent for ${line.item.title}${line.size ? ` size ${line.size}` : ""} at ${store.store.name}`}
+                  aria-label={`Undo sent for ${name} at ${store.store.name}`}
                 >
                   Undo
                 </Button>
@@ -174,22 +263,14 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
           data-testid="pick-list-controls"
         >
           <Field label="Pickup day">
-            <TextInput
-              type="date"
-              value={from}
-              onChange={(e) => {
-                const next = e.target.value;
-                if (!next) return;
-                setFrom(next);
-                if (!to || to < next) setTo(next);
-              }}
-            />
+            <TextInput type="date" value={from} onChange={(e) => changeFrom(e.target.value)} />
           </Field>
-          <Field label="Through">
+          <Field label="Through" help={`Up to ${MAX_DAYS} days.`}>
             <TextInput
               type="date"
               value={to}
               min={from}
+              max={dayPlus(from, MAX_DAYS - 1)}
               onChange={(e) => setTo(e.target.value || from)}
             />
           </Field>
@@ -209,6 +290,14 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
             </Select>
           </Field>
           <div className="flex flex-wrap items-end gap-2">
+            <Button
+              onClick={() => {
+                setFrom(guamDatePlus(0));
+                setTo(guamDatePlus(0));
+              }}
+            >
+              Today
+            </Button>
             <Button
               onClick={() => {
                 setFrom(guamDatePlus(1));
@@ -231,7 +320,17 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
           <p className="text-sm text-neutral-700" aria-live="polite">
             {data ? `Pickups for ${rangeWords(data.from, data.to)}` : ""}
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-2">
+              <span id="pick-list-only-label" className="text-sm font-semibold text-neutral-800">
+                Still to send only
+              </span>
+              <Toggle
+                labelledBy="pick-list-only-label"
+                checked={onlyToSend}
+                onChange={setOnlyToSend}
+              />
+            </span>
             <Button icon={<RefreshCw className="h-4 w-4" />} onClick={() => void load()}>
               Refresh
             </Button>
@@ -239,7 +338,7 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
               variant="primary"
               icon={<Printer className="h-4 w-4" />}
               disabled={!data || stores.length === 0}
-              onClick={() => window.print()}
+              onClick={print}
             >
               Print
             </Button>
@@ -259,30 +358,38 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
 
       <div className="pick-list-print space-y-4" data-testid="pick-list-sheet">
         {data ? (
-          <h2 className="hidden text-xl font-bold text-neutral-950 print:block">
-            To send from {WAREHOUSE}: pickups for {rangeWords(data.from, data.to)}
-          </h2>
+          <div className="pick-list-print-header hidden space-y-1">
+            <h2 className="text-xl font-bold text-neutral-950">
+              To send from {WAREHOUSE}: pickups for {rangeWords(data.from, data.to)}
+            </h2>
+            <p className="text-sm text-neutral-800" data-testid="pick-list-printed">
+              Printed {guamTime(printedAt ?? new Date().toISOString())}
+              {onlyToSend ? " · Still to send only" : " · Every line, sent ones ticked"}
+            </p>
+          </div>
         ) : null}
         {loading && !data ? (
           <p className="p-8 text-center text-sm text-neutral-600">Loading the pick list…</p>
         ) : data && stores.length === 0 ? (
           <div className="rounded-xl border border-hairline bg-white">
             <EmptyState icon={<CheckCircle2 className="h-6 w-6" />}>
-              Nothing to send for {rangeWords(data.from, data.to)}. No waiting pickups.
+              {allStores.length > 0
+                ? `Everything for ${rangeWords(data.from, data.to)} has been sent.`
+                : `Nothing to send for ${rangeWords(data.from, data.to)}. No waiting pickups.`}
             </EmptyState>
           </div>
         ) : (
           stores.map((store) => {
-            const toSend = store.total - store.sent;
+            const toSend = store.lines.reduce((sum, line) => sum + line.waiting_count, 0);
             const allWaiting = store.lines.flatMap((line) => line.waiting_ids);
             return (
               <section
                 key={store.store.id}
                 aria-label={store.store.name}
-                className="overflow-hidden rounded-xl border border-hairline bg-white print:break-inside-avoid-page print:rounded-none print:border-0 print:border-t-2 print:border-neutral-900"
+                className="pick-list-store overflow-hidden rounded-xl border border-hairline bg-white"
                 data-testid="pick-list-store"
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 px-4 py-3 print:px-0">
+                <div className="pick-list-store-header flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 px-4 py-3">
                   <div className="min-w-0">
                     <h3 className="text-lg font-semibold text-neutral-950">
                       {store.store.name}
@@ -294,8 +401,8 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
                       ) : null}
                     </h3>
                     <p className="text-sm text-neutral-700" data-testid="pick-list-store-summary">
-                      {plural(store.total, "item", "items")} ·{" "}
-                      {toSend === 0 ? "all sent" : `${toSend} still to send`}
+                      {toSend === 0 ? "All sent" : `${toSend} still to send`} ·{" "}
+                      {plural(store.total, "item", "items")} in all
                     </p>
                   </div>
                   {canMark && allWaiting.length > 0 ? (

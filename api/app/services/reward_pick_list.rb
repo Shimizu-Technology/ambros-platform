@@ -21,7 +21,12 @@ class RewardPickList
     def waiting_count = count - sent_count
   end
 
+  # Raises ArgumentError for a range that ends before it starts or covers more than MAX_DAYS days,
+  # so no caller (the admin tab, the digest) can ask for an unbounded list.
   def self.call(from:, to:, store_ids: nil)
+    raise ArgumentError, "to is before from" if to < from
+    raise ArgumentError, "at most #{MAX_DAYS} days" if (to - from).to_i >= MAX_DAYS
+
     new(from: from, to: to, store_ids: store_ids).stores
   end
 

@@ -116,10 +116,51 @@ function pickup(
 
 const PHONE_MEMBER = "CGR-•••••Q7Z";
 
+/** 12 synthetic stores with 10 lines each: more than fits on one printed page. */
+function bigPickList(from: string, to: string, today: string): AdminPickListResponse {
+  const stores = Array.from({ length: 12 }, (_, s) => {
+    const lines: AdminPickListLine[] = Array.from({ length: 10 }, (_, l) => {
+      const id = 10_000 + s * 100 + l;
+      return {
+        item: {
+          id: l + 1,
+          title: `Synthetic item ${l + 1} with a longer name`,
+          image: { url: null, path: null, alt: `Synthetic item ${l + 1}` },
+        },
+        size: l % 3 === 0 ? "L" : null,
+        count: 3,
+        sent_count: l % 4 === 0 ? 1 : 0,
+        waiting_count: l % 4 === 0 ? 2 : 3,
+        pickup_dates: [from],
+        waiting_ids: [id, id + 50],
+        sent_ids: l % 4 === 0 ? [id + 70] : [],
+        last_sent_at: null,
+      };
+    });
+    return {
+      store: { id: 100 + s, name: `Synthetic Store ${s + 1}`, village: "Synthetic Village" },
+      total: 30,
+      sent: 3,
+      lines,
+    };
+  });
+  return {
+    from,
+    to,
+    today,
+    stores,
+    store_choices: stores.map((s) => ({ id: s.store.id, name: s.store.name })),
+    can_mark_sent: true,
+    platform_mode: "preview",
+  };
+}
+
 export function createPickupDeskMock(options: {
   staffName: string;
   storeIds: number[] | "all";
   requests: PickupDeskRequest[];
+  /** `?picklist=big`: a long pick list (12 stores, 10 lines each) for the multi-page print check. */
+  bigPickList?: boolean;
 }): Pick<
   AdminApiClient,
   | "getPickupDesk"
@@ -288,12 +329,13 @@ export function createPickupDeskMock(options: {
       return {
         reward_redemptions: all.slice(start, start + PAGE),
         next_cursor: start + PAGE < all.length ? String(start + PAGE) : null,
-        status_counts: counts,
         can_manage: true,
         platform_mode: "preview",
+        // Like the API: counts and filter choices on the first page only.
         ...(filters.cursor
           ? {}
           : {
+              status_counts: counts,
               filter_items: Object.entries(ITEM_IDS).map(([title, { id }]) => ({
                 id,
                 title,
@@ -338,6 +380,7 @@ export function createPickupDeskMock(options: {
           canWork(p.pickup_store!.id) &&
           (!storeId || p.pickup_store!.id === storeId),
       );
+      if (options.bigPickList) return bigPickList(from, until, today);
       const response: AdminPickListResponse = {
         from,
         to: until,

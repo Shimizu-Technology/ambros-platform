@@ -19,6 +19,9 @@ module Api
         MEMBER_LOOKUPS_PER_WINDOW = 30
         MEMBER_LOOKUP_WINDOW = 10.minutes
         LOOKUP_ACTION = "pickup_desk.member_lookup".freeze
+        # One budget for every member lookup: the desk's, and a member-code search on the admin
+        # Pickups list (slice R5).
+        MEMBER_LOOKUP_ACTIONS = [ LOOKUP_ACTION, "reward_redemption.member_lookup" ].freeze
         CODE_FORMAT = /\A(?:CG-?)?([A-Z0-9]{6})\z/
         REFERENCE_FORMAT = /\ACGR-[A-Z0-9]{10}\z/
         GUAM = RewardRedemption::GUAM_TIMEZONE
@@ -174,7 +177,7 @@ module Api
         end
 
         def member_lookups_recently
-          AuditLog.where(actor_staff_user_id: current_staff_user.id, action: LOOKUP_ACTION)
+          AuditLog.where(actor_staff_user_id: current_staff_user.id, action: MEMBER_LOOKUP_ACTIONS)
                   .where(created_at: MEMBER_LOOKUP_WINDOW.ago..)
                   .count
         end

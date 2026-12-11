@@ -158,19 +158,58 @@ summary:focus-visible {
   font: inherit;
 }
 
-/* Slice R5: printing the warehouse pick list prints the sheet alone, without the admin around it. */
+/*
+ * Slice R5: printing the warehouse pick list prints the sheet alone, without the admin around it.
+ * Everything that neither holds the sheet nor sits inside it is taken out of the page
+ * (display: none, so it takes no room), and the sheet's ancestors drop their app layout (fixed
+ * heights, scrolling panes, sidebar offsets) so the sheet stays in normal flow and runs onto as many
+ * pages as it needs. A line never splits across pages; a store's heading stays with its first line.
+ */
 @media print {
-  body:has(.pick-list-print) * {
-    visibility: hidden;
+  body:has(.pick-list-print)
+    *:not(:has(.pick-list-print)):not(.pick-list-print):not(.pick-list-print *) {
+    display: none !important;
   }
-  body:has(.pick-list-print) .pick-list-print,
-  body:has(.pick-list-print) .pick-list-print * {
-    visibility: visible;
+  body:has(.pick-list-print) *:has(.pick-list-print) {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    transform: none !important;
   }
   .pick-list-print {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
+    position: static;
+    overflow: visible;
+  }
+  .pick-list-print .pick-list-print-header {
+    display: block;
+  }
+  .pick-list-print .pick-list-store {
+    overflow: visible;
+    border-radius: 0;
+    border-width: 2px 0 0;
+    border-color: #171717;
+  }
+  .pick-list-print .pick-list-store-header {
+    break-after: avoid;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .pick-list-print .pick-list-line {
+    break-inside: avoid;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .pick-list-print .pick-list-checkbox {
+    display: inline-flex;
   }
 }

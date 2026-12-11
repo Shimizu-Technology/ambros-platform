@@ -54,7 +54,12 @@ module Api
           return render_wrong_store if store.nil?
 
           ids = Array(params[:redemption_ids]).filter_map { |id| StaffAbility.strict_id(id.is_a?(Integer) ? id : id.to_s) }.uniq
-          if ids.empty? || ids.size > MAX_IDS || ![ true, false ].include?(params[:sent])
+          if ids.size > MAX_IDS
+            return render json: { error: "validation_failed", code: "too_many_pickups",
+                                  message: "That's more than #{MAX_IDS} pickups at once. Mark them a few lines at a time." },
+                          status: :unprocessable_content
+          end
+          if ids.empty? || ![ true, false ].include?(params[:sent])
             return render json: { error: "validation_failed", code: "invalid_request",
                                   message: "Pick the pickups to mark, then try again." }, status: :unprocessable_content
           end

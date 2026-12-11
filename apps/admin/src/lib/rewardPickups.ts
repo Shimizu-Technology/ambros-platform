@@ -31,13 +31,19 @@ export function guamTime(iso: string | null | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("en-US", {
+  // Built from parts: browsers join date and time differently ("Dec 12, 8:15 AM" in Chrome,
+  // "Dec 12 at 8:15 AM" in Safari), and every screen and printout should read the same.
+  const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: GUAM,
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  }).format(date);
+    hour12: true,
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("month")} ${part("day")}, ${part("hour")}:${part("minute")} ${part("dayPeriod").toUpperCase()}`;
 }
 
 /** "Sat, Dec 12" for a YYYY-MM-DD Guam day (the date itself, no time zone shift). */

@@ -4758,6 +4758,13 @@ CREATE INDEX index_reward_redemptions_on_consumer_account_id ON public.reward_re
 
 
 --
+-- Name: index_reward_redemptions_on_created_at_id_desc; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_redemptions_on_created_at_id_desc ON public.reward_redemptions USING btree (created_at DESC, id DESC);
+
+
+--
 -- Name: index_reward_redemptions_on_dispatched_by_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6037,7 +6044,9 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211150200'),
 ('20261211150100'),
+('20261211150050'),
 ('20261211150000'),
 ('20261211120000'),
 ('20261211110000'),

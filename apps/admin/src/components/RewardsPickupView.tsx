@@ -11,6 +11,7 @@ import {
   Badge,
   Button,
   Card,
+  ListThumb,
   ConfirmDialog,
   EmptyState,
   Field,
@@ -23,7 +24,8 @@ import {
 import { cx } from "../ui/cx";
 import { ScreenHeader } from "./ScreenHeader";
 import { classifySearch, closedSentence, dayWords, shortDay } from "../lib/pickupDesk";
-import { photoSrc, sentBadgeText } from "../lib/rewardPickups";
+import { WAREHOUSE, photoSrc, sentBadgeText } from "../lib/rewardPickups";
+import { RewardPickListPanel } from "./RewardPickListPanel";
 
 /**
  * Slice R5: whether the warehouse has sent this pickup to the store. Shown on waiting pickups only;
@@ -40,14 +42,17 @@ function SentBadge({ pickup }: { pickup: PickupDeskPickup }) {
   );
 }
 
-/** The item's photo on the desk card, big enough to match the item on the shelf. */
+/**
+ * The item's photo on the desk card, big enough to match the item on the shelf. Its box has a fixed
+ * size (smaller on phones), so the card never moves while the picture loads or fails.
+ */
 function DeskPhoto({ pickup, platformMode }: { pickup: PickupDeskPickup; platformMode?: string }) {
   const [failed, setFailed] = useState<string | null>(null);
   const src = photoSrc(pickup.item_image, platformMode);
   const shown = src && src !== failed ? src : null;
   return (
     <span
-      className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-200 bg-[#f2ece2]"
+      className="flex aspect-square h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-200 bg-[#f2ece2] sm:h-24 sm:w-24"
       data-testid="pickup-photo"
       data-empty={shown ? undefined : "true"}
     >
@@ -55,6 +60,8 @@ function DeskPhoto({ pickup, platformMode }: { pickup: PickupDeskPickup; platfor
         <img
           src={shown}
           alt={pickup.item_image?.alt ?? pickup.item_title}
+          width={96}
+          height={96}
           className="h-full w-full object-contain"
           onError={() => setFailed(shown)}
         />
@@ -176,24 +183,19 @@ function PickupCard({
       <div className="flex items-start gap-3">
         <DeskPhoto pickup={pickup} platformMode={platformMode} />
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <p className="text-2xl font-bold tracking-wide text-neutral-950 tabular-nums">
-              {pickup.confirmation_code}
-            </p>
-            <Badge tone={badge.tone}>{badge.label}</Badge>
-          </div>
+          <p className="text-2xl font-bold tracking-wide text-neutral-950 tabular-nums">
+            {pickup.confirmation_code}
+          </p>
           <p className="mt-1 text-lg font-semibold text-neutral-900">
             {pickup.item_title}
             {pickup.selected_size ? (
               <span className="font-normal text-neutral-700"> · Size {pickup.selected_size}</span>
             ) : null}
           </p>
-          <p className="mt-1 inline-flex items-center gap-1.5">
-            {pickup.status === "pending_pickup" ? (
-              <Truck className="h-4 w-4 text-neutral-500" aria-hidden="true" />
-            ) : null}
+          <div className="mt-1 flex min-h-6 flex-wrap items-center gap-1.5">
+            <Badge tone={badge.tone}>{badge.label}</Badge>
             <SentBadge pickup={pickup} />
-          </p>
+          </div>
         </div>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[15px]">
@@ -285,7 +287,15 @@ function PickupCard({
   );
 }
 
-function PickupRow({ pickup, onOpen }: { pickup: PickupDeskPickup; onOpen: () => void }) {
+function PickupRow({
+  pickup,
+  onOpen,
+  platformMode,
+}: {
+  pickup: PickupDeskPickup;
+  onOpen: () => void;
+  platformMode?: string;
+}) {
   const badge = STATUS_BADGE[pickup.status];
   return (
     <ListRow
@@ -293,9 +303,12 @@ function PickupRow({ pickup, onOpen }: { pickup: PickupDeskPickup; onOpen: () =>
       onOpen={onOpen}
       openLabel={`Open ${pickup.confirmation_code}, ${pickup.item_title}`}
       title={
-        <span className="tabular-nums">
-          {pickup.confirmation_code} · {pickup.item_title}
-          {pickup.selected_size ? ` · ${pickup.selected_size}` : ""}
+        <span className="inline-flex items-center gap-3">
+          <ListThumb src={photoSrc(pickup.item_image, platformMode)} emptyLabel="No photo" />
+          <span className="tabular-nums">
+            {pickup.confirmation_code} · {pickup.item_title}
+            {pickup.selected_size ? ` · ${pickup.selected_size}` : ""}
+          </span>
         </span>
       }
       badges={
@@ -317,10 +330,12 @@ function TodayGroup({
   title,
   pickups,
   onOpen,
+  platformMode,
 }: {
   title: string;
   pickups: PickupDeskPickup[];
   onOpen: (pickup: PickupDeskPickup) => void;
+  platformMode?: string;
 }) {
   if (pickups.length === 0) return null;
   return (
@@ -330,7 +345,7 @@ function TodayGroup({
       </h4>
       <ul className="divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 bg-white">
         {pickups.map((p) => (
-          <PickupRow key={p.id} pickup={p} onOpen={() => onOpen(p)} />
+          <PickupRow key={p.id} pickup={p} onOpen={() => onOpen(p)} platformMode={platformMode} />
         ))}
       </ul>
     </div>
@@ -338,6 +353,8 @@ function TodayGroup({
 }
 
 export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupViewProps) {
+  // Slice R5: the desk, or what the warehouse is sending (read-only for one-store staff).
+  const [view, setView] = useState<"desk" | "pick_list">("desk");
   const [desk, setDesk] = useState<PickupDeskResponse | null>(null);
   const [deskError, setDeskError] = useState<string | null>(null);
   const [storeId, setStoreId] = useState<number | null>(null);
@@ -596,137 +613,182 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
   return (
     <section className="mx-auto max-w-3xl space-y-6" data-testid="rewards-pickup-view">
       <ScreenHeader section="rewards_pickup" />
-
-      {deskError && !desk ? (
-        <InlineStatus
-          tone="error"
-          action={
-            <Button onClick={() => void loadDesk(storeId)} icon={<RefreshCw className="h-4 w-4" />}>
-              Try again
-            </Button>
-          }
+      <div
+        role="group"
+        aria-label="Rewards pickup views"
+        data-scroll-row="true"
+        className="-mx-1 flex snap-x flex-nowrap gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] print:hidden [&::-webkit-scrollbar]:hidden"
+      >
+        <Button
+          variant={view === "desk" ? "primary" : "secondary"}
+          aria-pressed={view === "desk"}
+          onClick={() => setView("desk")}
         >
-          {deskError}
-        </InlineStatus>
-      ) : null}
-
-      {desk && stores.length === 0 ? (
-        <InlineStatus tone="warning">
-          No pickup store is set up for you yet. Ask an Owner to add a pickup store in Rewards shop.
-        </InlineStatus>
-      ) : null}
-
-      {desk && stores.length > 0 ? (
-        storeFixed ? (
-          <p className="text-[15px] text-neutral-700" data-testid="pickup-store-fixed">
-            Your store: <span className="font-semibold text-neutral-950">{store?.name}</span>
-          </p>
-        ) : (
-          <Field label="Which store are you at?">
-            <Select
-              className="min-h-14 text-lg"
-              value={storeId ?? ""}
-              onChange={(e) => pickStore(Number(e.target.value))}
-            >
-              <option value="" disabled>
-                Pick your store
-              </option>
-              <OptionList
-                items={stores}
-                getId={(s) => s.id}
-                getText={(s) => (s.village ? `${s.name} (${s.village})` : s.name)}
-              />
-            </Select>
-          </Field>
-        )
-      ) : null}
-
-      {storeId !== null ? (
-        <>
-          <form className="space-y-3" onSubmit={(e) => void search(e)} role="search">
-            <Field
-              label="Pickup code or phone number"
-              help="Codes look like CG-7K3QXM. You can also type the member's phone number; it is never shown."
-              error={searchError}
-            >
-              <TextInput
-                className="min-h-14 text-lg"
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                enterKeyHint="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </Field>
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              className={cx(BIG, "w-full sm:w-auto")}
-              icon={<Search className="h-5 w-5" aria-hidden="true" />}
-              loading={searching}
-              loadingLabel="Searching…"
-            >
-              Find pickup
-            </Button>
-          </form>
-
-          {results && results.length > 0 ? (
-            <div ref={resultsRef} className="scroll-mt-4 space-y-4" aria-live="polite">
-              {results.map((pickup) => (
-                <PickupCard
-                  key={`${pickup.id}:${pickup.status}`}
-                  pickup={pickup}
-                  storeId={storeId}
-                  busy={busy?.id === pickup.id ? busy.action : null}
-                  error={cardErrors[pickup.id] ?? null}
-                  own={ownCollected.has(pickup.id)}
-                  onFulfill={(p) => void act(p, "fulfill")}
-                  onNoShow={(p) => setConfirm(p)}
-                  platformMode={desk?.platform_mode}
-                />
-              ))}
-            </div>
-          ) : null}
-
-          <section className="space-y-4" aria-labelledby="pickup-today-heading">
-            <div className="flex items-center justify-between gap-3">
-              <h3 id="pickup-today-heading" className="text-lg font-bold text-neutral-950">
-                Today at {store?.name ?? "my store"}
-              </h3>
+          Pickup desk
+        </Button>
+        <Button
+          variant={view === "pick_list" ? "primary" : "secondary"}
+          aria-pressed={view === "pick_list"}
+          icon={<Truck className="h-4 w-4" />}
+          onClick={() => setView("pick_list")}
+        >
+          Coming from {WAREHOUSE}
+        </Button>
+      </div>
+      {/* Mounted only while shown, so printing the desk never prints a hidden pick list. */}
+      {view === "pick_list" ? <RewardPickListPanel api={api} /> : null}
+      <div hidden={view !== "desk"} className="space-y-6" data-testid="pickup-desk-view">
+        {deskError && !desk ? (
+          <InlineStatus
+            tone="error"
+            action={
               <Button
-                variant="quiet"
-                icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-                loading={refreshing}
-                loadingLabel="Refreshing…"
-                onClick={() => void refreshNow()}
+                onClick={() => void loadDesk(storeId)}
+                icon={<RefreshCw className="h-4 w-4" />}
               >
-                Refresh
+                Try again
               </Button>
-            </div>
-            {deskError && desk ? <InlineStatus tone="error">{deskError}</InlineStatus> : null}
-            {desk && desk.store_id === storeId ? (
-              pending.length === 0 && doneToday.length === 0 ? (
-                <EmptyState>No pickups waiting at this store right now.</EmptyState>
-              ) : (
-                <div className="space-y-5" data-testid="pickup-today">
-                  <TodayGroup
-                    title="Pickup time has passed"
-                    pickups={overdue}
-                    onOpen={showPickup}
+            }
+          >
+            {deskError}
+          </InlineStatus>
+        ) : null}
+
+        {desk && stores.length === 0 ? (
+          <InlineStatus tone="warning">
+            No pickup store is set up for you yet. Ask an Owner to add a pickup store in Rewards
+            shop.
+          </InlineStatus>
+        ) : null}
+
+        {desk && stores.length > 0 ? (
+          storeFixed ? (
+            <p className="text-[15px] text-neutral-700" data-testid="pickup-store-fixed">
+              Your store: <span className="font-semibold text-neutral-950">{store?.name}</span>
+            </p>
+          ) : (
+            <Field label="Which store are you at?">
+              <Select
+                className="min-h-14 text-lg"
+                value={storeId ?? ""}
+                onChange={(e) => pickStore(Number(e.target.value))}
+              >
+                <option value="" disabled>
+                  Pick your store
+                </option>
+                <OptionList
+                  items={stores}
+                  getId={(s) => s.id}
+                  getText={(s) => (s.village ? `${s.name} (${s.village})` : s.name)}
+                />
+              </Select>
+            </Field>
+          )
+        ) : null}
+
+        {storeId !== null ? (
+          <>
+            <form className="space-y-3" onSubmit={(e) => void search(e)} role="search">
+              <Field
+                label="Pickup code or phone number"
+                help="Codes look like CG-7K3QXM. You can also type the member's phone number; it is never shown."
+                error={searchError}
+              >
+                <TextInput
+                  className="min-h-14 text-lg"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  enterKeyHint="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </Field>
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                className={cx(BIG, "w-full sm:w-auto")}
+                icon={<Search className="h-5 w-5" aria-hidden="true" />}
+                loading={searching}
+                loadingLabel="Searching…"
+              >
+                Find pickup
+              </Button>
+            </form>
+
+            {results && results.length > 0 ? (
+              <div ref={resultsRef} className="scroll-mt-4 space-y-4" aria-live="polite">
+                {results.map((pickup) => (
+                  <PickupCard
+                    key={`${pickup.id}:${pickup.status}`}
+                    pickup={pickup}
+                    storeId={storeId}
+                    busy={busy?.id === pickup.id ? busy.action : null}
+                    error={cardErrors[pickup.id] ?? null}
+                    own={ownCollected.has(pickup.id)}
+                    onFulfill={(p) => void act(p, "fulfill")}
+                    onNoShow={(p) => setConfirm(p)}
+                    platformMode={desk?.platform_mode}
                   />
-                  <TodayGroup title="Due today" pickups={dueToday} onOpen={showPickup} />
-                  <TodayGroup title="Coming up" pickups={later} onOpen={showPickup} />
-                  <TodayGroup title="Done today" pickups={doneToday} onOpen={showPickup} />
-                </div>
-              )
-            ) : (
-              <p className="text-[15px] text-neutral-600">Loading pickups…</p>
-            )}
-          </section>
-        </>
-      ) : null}
+                ))}
+              </div>
+            ) : null}
+
+            <section className="space-y-4" aria-labelledby="pickup-today-heading">
+              <div className="flex items-center justify-between gap-3">
+                <h3 id="pickup-today-heading" className="text-lg font-bold text-neutral-950">
+                  Today at {store?.name ?? "my store"}
+                </h3>
+                <Button
+                  variant="quiet"
+                  icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+                  loading={refreshing}
+                  loadingLabel="Refreshing…"
+                  onClick={() => void refreshNow()}
+                >
+                  Refresh
+                </Button>
+              </div>
+              {deskError && desk ? <InlineStatus tone="error">{deskError}</InlineStatus> : null}
+              {desk && desk.store_id === storeId ? (
+                pending.length === 0 && doneToday.length === 0 ? (
+                  <EmptyState>No pickups waiting at this store right now.</EmptyState>
+                ) : (
+                  <div className="space-y-5" data-testid="pickup-today">
+                    <TodayGroup
+                      title="Pickup time has passed"
+                      pickups={overdue}
+                      onOpen={showPickup}
+                      platformMode={desk?.platform_mode}
+                    />
+                    <TodayGroup
+                      title="Due today"
+                      pickups={dueToday}
+                      onOpen={showPickup}
+                      platformMode={desk?.platform_mode}
+                    />
+                    <TodayGroup
+                      title="Coming up"
+                      pickups={later}
+                      onOpen={showPickup}
+                      platformMode={desk?.platform_mode}
+                    />
+                    <TodayGroup
+                      title="Done today"
+                      pickups={doneToday}
+                      onOpen={showPickup}
+                      platformMode={desk?.platform_mode}
+                    />
+                  </div>
+                )
+              ) : (
+                <p className="text-[15px] text-neutral-600">Loading pickups…</p>
+              )}
+            </section>
+          </>
+        ) : null}
+      </div>
 
       <ConfirmDialog
         open={confirm !== null}

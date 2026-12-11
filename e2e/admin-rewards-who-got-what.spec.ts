@@ -90,14 +90,20 @@ for (const width of [390, 1280]) {
       expect(await sideways(page)).toBe(0);
     });
 
-    test("prints the pick list as the sheet alone", async ({ page }) => {
+    test("prints the pick list as the sheet alone, stamped and still-to-send only", async ({
+      page,
+    }) => {
       await openShop(page, width);
       await page.getByRole("button", { name: "To send to stores" }).click();
       const panel = page.getByTestId("pick-list-panel");
       const stores = panel.getByTestId("pick-list-store");
       await expect(stores).toHaveCount(2);
       await expect(stores.first()).toContainText("Synthetic Store A");
-      await expect(stores.nth(1)).toContainText("2 × Synthetic Trucker Hat");
+      await expect(stores.nth(1)).toContainText("2 to send · Synthetic Trucker Hat");
+      await expect(panel.getByRole("switch", { name: "Still to send only" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
       expect(await undersized(page, "[data-testid='pick-list-panel']")).toEqual([]);
       expect(await sideways(page)).toBe(0);
 
@@ -108,12 +114,17 @@ for (const width of [390, 1280]) {
       await expect(
         page.getByRole("heading", { name: /^To send from Harmon: pickups for / }),
       ).toBeVisible();
-      await expect(stores.first()).toBeVisible();
+      await expect(panel.getByTestId("pick-list-printed")).toHaveText(
+        /^Printed [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M · Still to send only$/,
+      );
       await expect(stores.first().getByTestId("pick-list-line").first()).toBeVisible();
-      // The sheet starts at the top-left of the page, not under the sidebar.
-      const box = (await panel.getByTestId("pick-list-sheet").boundingBox())!;
+      await expect(stores.first().getByTestId("pick-list-check").first()).toBeVisible();
+      // The sheet starts at the top-left of the page, in normal flow (not lifted out of it).
+      const sheet = panel.getByTestId("pick-list-sheet");
+      const box = (await sheet.boundingBox())!;
       expect(box.x).toBeLessThan(2);
       expect(box.y).toBeLessThan(2);
+      await expect(sheet).toHaveCSS("position", "static");
       await page.emulateMedia({ media: "screen" });
       await expect(panel.getByTestId("pick-list-controls")).toBeVisible();
     });
@@ -125,15 +136,24 @@ for (const width of [390, 1280]) {
       const storeA = panel.getByTestId("pick-list-store").filter({ hasText: "Synthetic Store A" });
       const mug = storeA.getByTestId("pick-list-line").filter({ hasText: "Synthetic Mug" });
       await expect(mug).toContainText("Not sent yet");
+      await expect(storeA.getByTestId("pick-list-store-summary")).toHaveText(
+        "2 still to send · 2 items in all",
+      );
       await mug
         .getByRole("button", { name: "Mark Synthetic Mug sent to Synthetic Store A" })
         .click();
       await expect(panel.getByText("Marked 1 pickup as sent to Synthetic Store A.")).toBeVisible();
-      await expect(mug).toHaveAttribute("data-sent", "true");
-      await expect(mug.getByTestId("pick-list-line-status")).toContainText(/^Sent /);
+      // Still to send only: the sent line leaves the list, so a reprint can't ship it twice.
+      await expect(mug).toHaveCount(0);
       await expect(storeA.getByTestId("pick-list-store-summary")).toHaveText(
-        "2 items · 1 still to send",
+        "1 still to send · 2 items in all",
       );
+      // Every line: the sent one is ticked.
+      await panel.getByRole("switch", { name: "Still to send only" }).click();
+      await expect(mug).toHaveAttribute("data-sent", "true");
+      await expect(mug.getByTestId("pick-list-line-count")).toHaveText("All 1 sent");
+      await expect(mug.getByTestId("pick-list-line-status")).toContainText(/^Sent /);
+      await expect(mug.getByTestId("pick-list-check").locator("svg")).toHaveCount(1);
 
       await goToSection(page, "Rewards pickup");
       await page.getByTestId("rewards-pickup-view").waitFor();
@@ -145,6 +165,7 @@ for (const width of [390, 1280]) {
       await expect(mugRow.getByTestId("pickup-sent-badge")).toHaveText(/^Sent from Harmon /);
       const hatRow = today.getByTestId("pickup-row").filter({ hasText: "CG-HAT234" });
       await expect(hatRow.getByTestId("pickup-sent-badge")).toHaveText("Not sent from Harmon yet");
+      await expect(hatRow.getByTestId("list-thumb").locator("img")).toBeVisible();
 
       await page.getByLabel("Pickup code or phone number").fill("CG-MUG567");
       await page.getByRole("button", { name: "Find pickup" }).click();
@@ -159,5 +180,49 @@ for (const width of [390, 1280]) {
       ).toBeVisible();
       expect(await sideways(page)).toBe(0);
     });
+
+    test("one-store pickup staff see their store's pick list, read-only", async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${HARNESS}?section=rewards_pickup&as=pickup`);
+      await page.getByTestId("rewards-pickup-view").waitFor();
+      await page.getByRole("button", { name: "Coming from Harmon" }).click();
+      const panel = page.getByTestId("pick-list-panel");
+      await expect(panel.getByTestId("pick-list-store")).toHaveCount(1);
+      await expect(panel.getByTestId("pick-list-store")).toContainText("Synthetic Store A");
+      await expect(panel.getByRole("button", { name: /^Mark|^Undo/ })).toHaveCount(0);
+      await expect(page.getByTestId("pickup-desk-view")).toBeHidden();
+      await page.getByRole("button", { name: "Pickup desk", exact: true }).click();
+      await expect(page.getByTestId("pickup-desk-view")).toBeVisible();
+      await expect(page.getByTestId("pick-list-panel")).toHaveCount(0);
+      expect(await sideways(page)).toBe(0);
+    });
   });
 }
+
+test("a long pick list flows onto several printed pages", async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${HARNESS}?section=rewards_shop&picklist=big`);
+  await page.getByRole("button", { name: "To send to stores" }).click();
+  const panel = page.getByTestId("pick-list-panel");
+  await expect(panel.getByTestId("pick-list-store")).toHaveCount(12);
+
+  await page.emulateMedia({ media: "print" });
+  // Nothing clips the sheet: the last line sits far below the first page and the document is
+  // as tall as the sheet, so the printer can carry on to the next pages.
+  const last = panel.getByTestId("pick-list-line").last();
+  await expect(last).toBeVisible();
+  const lastBox = (await last.boundingBox())!;
+  expect(lastBox.y).toBeGreaterThan(3 * 1000);
+  const docHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+  expect(docHeight).toBeGreaterThanOrEqual(lastBox.y + lastBox.height - 1);
+  // Lines never split across a page; a store's heading stays with its first line.
+  await expect(last).toHaveCSS("break-inside", "avoid");
+  await expect(panel.locator(".pick-list-store-header").first()).toHaveCSS("break-after", "avoid");
+
+  // Chromium can print to PDF: the 12 stores take several pages.
+  if (browserName === "chromium") {
+    const pdf = await page.pdf({ format: "Letter", printBackground: true });
+    const pages = (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+    expect(pages).toBeGreaterThanOrEqual(4);
+  }
+});

@@ -106,18 +106,24 @@ module Api
           attrs
         end
 
-        # { store_id => { waiting:, pickups:, staff: } }: waiting pickups, every pickup ever booked
-        # there (which keeps it from being deleted), and the active staff assigned to the store.
+        # { store_id => { waiting:, pickups:, staff:, in_use: } }, from two grouped queries for any
+        # number of stores. waiting: pickups waiting there now; pickups: every pickup ever booked
+        # there; staff: active staff assigned to the store; in_use: any pickup or any assignment
+        # (active or not), which keeps the store from being deleted.
         def self.usage_counts(store_ids)
+          return {} if store_ids.empty?
+
           pickups = RewardRedemption.where(pickup_store_id: store_ids).group(:pickup_store_id).pluck(
             :pickup_store_id, Arel.sql("COUNT(*) FILTER (WHERE status = 'pending_pickup')"), Arel.sql("COUNT(*)")
           ).to_h { |id, waiting, total| [ id, [ waiting, total ] ] }
-          staff = StaffRoleAssignment.joins(:staff_user).where(pickup_store_id: store_ids, staff_users: { deactivated_at: nil })
-                                     .group(:pickup_store_id).distinct.count(:staff_user_id)
-          assigned = StaffRoleAssignment.where(pickup_store_id: store_ids).group(:pickup_store_id).count
+          staff = StaffRoleAssignment.joins(:staff_user).where(pickup_store_id: store_ids).group(:pickup_store_id).pluck(
+            :pickup_store_id, Arel.sql("COUNT(*)"),
+            Arel.sql("COUNT(DISTINCT staff_role_assignments.staff_user_id) FILTER (WHERE staff_users.deactivated_at IS NULL)")
+          ).to_h { |id, assigned, active| [ id, [ assigned, active ] ] }
           store_ids.index_with do |id|
             waiting, total = pickups.fetch(id, [ 0, 0 ])
-            { waiting: waiting, pickups: total, staff: staff.fetch(id, 0), in_use: total.positive? || assigned.fetch(id, 0).positive? }
+            assigned, active = staff.fetch(id, [ 0, 0 ])
+            { waiting: waiting, pickups: total, staff: active, in_use: total.positive? || assigned.positive? }
           end
         end
 

@@ -628,6 +628,10 @@ describe("RewardsShopView", () => {
     renderView(makeApi(false), false);
     expect(screen.queryAllByRole("tab")).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Items" }).getAttribute("aria-pressed")).toBe("true");
+    // UI-01: one row that scrolls sideways, never wraps.
+    const row = screen.getByRole("group", { name: "Rewards shop sections" });
+    expect(row.getAttribute("data-scroll-row")).toBe("true");
+    expect(row.className).toContain("flex-nowrap");
   });
 
   it("hides the catalog tabs from staff who only hold current.redemptions", async () => {

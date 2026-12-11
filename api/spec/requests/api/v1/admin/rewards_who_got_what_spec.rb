@@ -120,6 +120,39 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
       expect(second["reward_redemptions"].map { |r| r["id"] }).to eq([ a_hat.id ])
       expect(second["next_cursor"]).to be_nil
       expect(second).not_to have_key("filter_items")
+      expect(second).not_to have_key("status_counts")
+    end
+
+    it "logs a member-code search without the code, shares the desk's budget, and is never cached" do
+      get "/api/v1/admin/reward_redemptions", params: { member: alice.public_reference }, headers: h(viewer)
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      log = AuditLog.find_by!(action: "reward_redemption.member_lookup")
+      expect(log.actor_staff_user_id).to eq(viewer.id)
+      expect(log.metadata_json).to eq("by_member_code" => true)
+      expect(log.metadata_json.to_s).not_to include(alice.public_reference)
+
+      # A next page of the same search isn't a new lookup.
+      stub_const("RewardRedemptionSearch::PER_PAGE", 1)
+      get "/api/v1/admin/reward_redemptions", params: { member: alice.public_reference, status: "" }, headers: h(viewer)
+      cursor = response.parsed_body["next_cursor"]
+      expect { get "/api/v1/admin/reward_redemptions", params: { member: alice.public_reference, cursor: cursor }, headers: h(viewer) }
+        .not_to(change { AuditLog.where(action: "reward_redemption.member_lookup").count })
+
+      # Desk lookups and list searches share one budget: 30 per staff member per 10 minutes.
+      28.times do
+        AuditLog.record!(actor: viewer, action: "pickup_desk.member_lookup", target_type: "PickupStore", target_id: store_a.id,
+                         metadata: { method: "phone", has_pending_pickup: false })
+      end
+      get "/api/v1/admin/reward_redemptions", params: { member: alice.public_reference }, headers: h(viewer)
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.parsed_body["message"]).to start_with("Too many member lookups")
+      get "/api/v1/admin/reward_redemptions/export.csv", params: { member: alice.public_reference }, headers: h(viewer)
+      expect(response).to have_http_status(:too_many_requests)
+      # Searching without a member code still works.
+      get "/api/v1/admin/reward_redemptions", params: { item_id: hat.id }, headers: h(viewer)
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to include("no-store")
     end
 
     it "answers a filter it can't read in plain words" do
@@ -148,6 +181,9 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
       member = member!(65)
       formula = shop_item!(slug: "spec-wgw-formula", points: 10, stock: 5, title: "=HYPERLINK(\"x\")")
       book!(member, item: formula)
+      spaced = shop_item!(slug: "spec-wgw-spaced", points: 10, stock: 5, title: "Spaced")
+      spaced.update_columns(title: "  +SUM(1)")
+      book!(member, item: spaced)
       book!(member, item: tee, size: "L")
 
       get "/api/v1/admin/reward_redemptions/export.csv", params: { store_id: store_a.id, member: member.public_reference },
@@ -158,9 +194,16 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
       expect(response.headers["Cache-Control"]).to include("no-store")
       body = response.body.delete_prefix("﻿")
       lines = body.split("\r\n")
-      expect(lines.size).to eq(3)
+      expect(lines.size).to eq(4)
       expect(lines.first).to start_with("\"Pickup code\",\"Member code (masked)\"")
       expect(body).to include("\"'=HYPERLINK(\"\"x\"\")\"")
+      expect(body).to include("\"'+SUM(1)\"")
+      # Leading spaces or line breaks before a formula sign, and a leading tab or line break.
+      cell = ->(text) { Api::V1::Admin::RewardRedemptionsController.new.send(:csv_cell, text) }
+      expect([ "  =1+1", "\n=1", " @SUM", "\tx", "\rx", "-3" ].map(&cell))
+        .to eq([ "\"'  =1+1\"", "\"'\n=1\"", "\"' @SUM\"", "\"'\tx\"", "\"'\rx\"", "\"'-3\"" ])
+      expect(cell.call("Synthetic Hat \"Red\"")).to eq("\"Synthetic Hat \"\"Red\"\"\"")
+      expect(response.body.bytes.first(3)).to eq([ 0xEF, 0xBB, 0xBF ])
       expect(body).to include("CGR-•••••#{member.public_reference[-3..]}")
       expect(body).not_to include(member.public_reference)
       expect(body).not_to include(member.phone_e164)
@@ -170,7 +213,7 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
 
       log = AuditLog.find_by!(action: "reward_redemption.exported")
       expect(log.actor_staff_user_id).to eq(viewer.id)
-      expect(log.metadata_json).to eq("row_count" => 2, "filters" => { "store_id" => store_a.id, "by_member_code" => true,
+      expect(log.metadata_json).to eq("row_count" => 3, "filters" => { "store_id" => store_a.id, "by_member_code" => true,
                                                                         "by_confirmation_code" => false })
       expect(log.metadata_json.to_s).not_to include(member.public_reference)
     end
@@ -181,7 +224,7 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
       2.times { book!(member) }
       get "/api/v1/admin/reward_redemptions/export.csv", headers: h(viewer)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["message"]).to start_with("That's 2 rows, more than 1 at once.")
+      expect(response.parsed_body["message"]).to start_with("That's more than 1 rows at once.")
       expect(AuditLog.where(action: "reward_redemption.exported")).to be_empty
     end
 
@@ -299,6 +342,21 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
     end
 
+    it "refuses more pickups than one request may mark, in plain words" do
+      stub_const("Api::V1::Admin::RewardPickListController::MAX_IDS", 1)
+      mark(marketer, store_a, [ hat_a1.id, hat_a2.id ])
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to include("code" => "too_many_pickups",
+                                              "message" => "That's more than 1 pickups at once. Mark them a few lines at a time.")
+      expect(hat_a1.reload.dispatched_at).to be_nil
+    end
+
+    it "never lists more than 31 days, whoever asks (the digest too)" do
+      expect { RewardPickList.call(from: day, to: day + 31) }.to raise_error(ArgumentError)
+      expect { RewardPickList.call(from: day, to: day - 1) }.to raise_error(ArgumentError)
+      expect(RewardPickList.call(from: day, to: day + 30).size).to eq(2)
+    end
+
     it "refuses a range it can't use" do
       pick_list(marketer, to: (day - 1).iso8601)
       expect(response.parsed_body["message"]).to eq("The end date is before the start date.")
@@ -351,6 +409,19 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
 
       patch "/api/v1/admin/pickup_stores/#{first['id']}", params: { pickup_store: { name: "Agat Corner" } }.to_json, headers: h(marketer)
       expect(response.parsed_body.dig("pickup_store", "slug")).to eq("hagat-corner-store")
+    end
+
+    it "never asks staff about the web address: symbols-only names get store-1, a blank name is about the name" do
+      post "/api/v1/admin/pickup_stores", params: { pickup_store: { name: "  ★ ★  ", village: "Agat", pickup_weekdays: [ 1 ] } }.to_json,
+                                          headers: h(marketer)
+      expect(response).to have_http_status(:created), response.body
+      expect(response.parsed_body["pickup_store"]).to include("slug" => "store-1", "name" => "★ ★")
+
+      post "/api/v1/admin/pickup_stores", params: { pickup_store: { name: "   ", village: "Agat", pickup_weekdays: [ 1 ] } }.to_json,
+                                          headers: h(marketer)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to eq("Name can't be blank")
+      expect(response.parsed_body["details"].keys).to eq([ "name" ])
     end
 
     it "refuses to delete a store in use with a plain message, and hiding it works" do

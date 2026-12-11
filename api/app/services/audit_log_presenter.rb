@@ -168,6 +168,7 @@ class AuditLogPresenter
     "reward_redemption.exported" => lambda { |e|
       "downloaded a spreadsheet of #{e.count_words(e.meta["row_count"].to_i, "Rewards order", "Rewards orders")}"
     },
+    "reward_redemption.member_lookup" => ->(_e) { "looked up a Rewards member’s orders by member code" },
     "reward_redemption.dispatched" => lambda { |e|
       "marked #{e.count_words(e.meta["pickup_count"].to_i, "Rewards pickup", "Rewards pickups")} as sent to " \
         "#{e.the("pickup store", quoted: false)}"

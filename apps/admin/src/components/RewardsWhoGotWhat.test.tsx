@@ -251,7 +251,7 @@ function pickList(overrides: Partial<AdminPickListResponse> = {}): AdminPickList
 }
 
 describe("To send to stores (slice R5)", () => {
-  it("groups by store, item and size, marks a line or the whole store sent, and undoes", async () => {
+  it("leads with what's still to send, hides sent lines by default, marks and undoes", async () => {
     const api = {
       getPickList: vi.fn().mockResolvedValue(pickList()),
       markPickListSent: vi.fn().mockResolvedValue({ changed: 2, sent: true }),
@@ -260,13 +260,16 @@ describe("To send to stores (slice R5)", () => {
     const sheet = await screen.findByTestId("pick-list-sheet");
     const store = await within(sheet).findByTestId("pick-list-store");
     expect(within(store).getByTestId("pick-list-store-summary").textContent).toBe(
-      "3 items · 2 still to send",
+      "2 still to send · 3 items in all",
     );
-    const lines = within(store).getAllByTestId("pick-list-line");
-    expect(lines[0]!.textContent).toContain("2 × Synthetic Hat");
+    // Still to send only (the default): the fully sent tee isn't on the sheet.
+    expect(
+      screen.getByRole("switch", { name: "Still to send only" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    let lines = within(store).getAllByTestId("pick-list-line");
+    expect(lines).toHaveLength(1);
+    expect(within(lines[0]!).getByTestId("pick-list-line-count").textContent).toBe("2 to send");
     expect(lines[0]!.textContent).toContain("Not sent yet");
-    expect(lines[1]!.textContent).toContain("Size M");
-    expect(lines[1]!.textContent).toContain("Sent Dec 12");
 
     fireEvent.click(
       within(lines[0]!).getByRole("button", {
@@ -276,17 +279,114 @@ describe("To send to stores (slice R5)", () => {
     await waitFor(() => expect(api.markPickListSent).toHaveBeenCalledWith(5, [11, 12], true));
     expect(await screen.findByText("Marked 2 pickups as sent to Synthetic Store A.")).toBeTruthy();
 
+    // Every line: the sent tee is ticked, and Undo shows it's saving.
+    fireEvent.click(screen.getByRole("switch", { name: "Still to send only" }));
+    lines = within(store).getAllByTestId("pick-list-line");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]!.getAttribute("data-sent")).toBe("true");
+    expect(within(lines[1]!).getByTestId("pick-list-line-count").textContent).toBe("All 1 sent");
+    expect(lines[1]!.textContent).toContain("Size M");
+    expect(lines[1]!.textContent).toContain("Sent Dec 12");
+    expect(within(lines[1]!).getByTestId("pick-list-check").querySelector("svg")).toBeTruthy();
+    expect(within(lines[0]!).getByTestId("pick-list-check").querySelector("svg")).toBeNull();
+    let finishUndo: (v: unknown) => void = () => {};
+    (api.markPickListSent as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      new Promise((resolve) => (finishUndo = resolve)),
+    );
     fireEvent.click(
       within(lines[1]!).getByRole("button", {
         name: "Undo sent for Synthetic Tee size M at Synthetic Store A",
       }),
     );
     await waitFor(() => expect(api.markPickListSent).toHaveBeenLastCalledWith(5, [13], false));
+    expect(within(lines[1]!).getByRole("button", { name: /Undo sent/ }).textContent).toContain(
+      "Saving…",
+    );
+    finishUndo({ changed: 1, sent: false });
+    await screen.findByText("1 pickup at Synthetic Store A marked not sent yet.");
 
     fireEvent.click(
       within(store).getByRole("button", { name: "Mark all sent to Synthetic Store A" }),
     );
     await waitFor(() => expect(api.markPickListSent).toHaveBeenLastCalledWith(5, [11, 12], true));
+  });
+
+  it("says how many are left on a partly sent line", async () => {
+    const partly = pickList();
+    partly.stores[0]!.lines[0] = {
+      ...partly.stores[0]!.lines[0]!,
+      count: 4,
+      sent_count: 3,
+      waiting_count: 1,
+      waiting_ids: [11],
+      sent_ids: [12, 14, 15],
+    };
+    const api = {
+      getPickList: vi.fn().mockResolvedValue(partly),
+      markPickListSent: vi.fn(),
+    } as unknown as AdminApiClient;
+    render(<RewardPickListPanel api={api} />);
+    const line = (await screen.findAllByTestId("pick-list-line"))[0]!;
+    expect(within(line).getByTestId("pick-list-line-count").textContent).toBe("1 still to send");
+    expect(line.textContent).toContain("4 total, 3 sent");
+    expect(line.textContent).toContain("Partly sent");
+  });
+
+  it("marks a big store in batches the API accepts", async () => {
+    const big = pickList();
+    const ids = Array.from({ length: 1_201 }, (_, i) => 1_000 + i);
+    big.stores[0]!.lines = [
+      {
+        ...big.stores[0]!.lines[0]!,
+        count: ids.length,
+        waiting_count: ids.length,
+        waiting_ids: ids,
+      },
+    ];
+    const api = {
+      getPickList: vi.fn().mockResolvedValue(big),
+      markPickListSent: vi.fn(async (_store: number, batch: number[]) => ({
+        changed: batch.length,
+        sent: true,
+      })),
+    } as unknown as AdminApiClient;
+    render(<RewardPickListPanel api={api} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mark all sent to Synthetic Store A" }),
+    );
+    await screen.findByText("Marked 1201 pickups as sent to Synthetic Store A.");
+    const calls = (api.markPickListSent as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls.map(([, batch]) => (batch as number[]).length)).toEqual([500, 500, 201]);
+  });
+
+  it("keeps one day one day when the start moves, and caps the range", async () => {
+    const api = {
+      getPickList: vi.fn().mockResolvedValue(pickList()),
+      markPickListSent: vi.fn(),
+    } as unknown as AdminApiClient;
+    render(<RewardPickListPanel api={api} />);
+    await screen.findByTestId("pick-list-store");
+    fireEvent.change(screen.getByLabelText("Pickup day"), { target: { value: "2099-01-05" } });
+    await waitFor(() =>
+      expect(api.getPickList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ from: "2099-01-05", to: "2099-01-05" }),
+      ),
+    );
+    const through = screen.getByLabelText(/^Through/) as HTMLInputElement;
+    expect(through.max).toBe("2099-02-04");
+    fireEvent.change(through, { target: { value: "2099-01-09" } });
+    // Moving the start of a range keeps its end; it never quietly widens past it.
+    fireEvent.change(screen.getByLabelText("Pickup day"), { target: { value: "2099-01-03" } });
+    await waitFor(() =>
+      expect(api.getPickList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ from: "2099-01-03", to: "2099-01-09" }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    await waitFor(() => {
+      const last = (api.getPickList as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+      expect(last.from).toBe(last.to);
+    });
   });
 
   it("asks for the chosen range, prints, and shows no Sent buttons to read-only desk staff", async () => {
@@ -302,7 +402,7 @@ describe("To send to stores (slice R5)", () => {
     render(<RewardPickListPanel api={api} />);
     const store = await screen.findByTestId("pick-list-store");
     expect(within(store).queryByRole("button", { name: /Mark|Undo/ })).toBeNull();
-    fireEvent.change(screen.getByLabelText("Through"), { target: { value: "2099-01-07" } });
+    fireEvent.change(screen.getByLabelText(/^Through/), { target: { value: "2099-01-07" } });
     await waitFor(() =>
       expect(api.getPickList).toHaveBeenLastCalledWith(
         expect.objectContaining({ to: "2099-01-07" }),

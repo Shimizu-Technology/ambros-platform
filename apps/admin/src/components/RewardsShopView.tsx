@@ -75,7 +75,8 @@ export function RewardsShopView({
       <div
         role="group"
         aria-label="Rewards shop sections"
-        className="flex flex-wrap gap-2 print:hidden"
+        data-scroll-row="true"
+        className="-mx-1 flex snap-x flex-nowrap gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] print:hidden [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((t) => (
           <button
@@ -84,7 +85,7 @@ export function RewardsShopView({
             data-section-button
             aria-pressed={tab === t.id}
             onClick={() => chooseTab(t.id)}
-            className={`min-h-11 rounded-lg px-3 py-2 text-sm font-semibold ${
+            className={`min-h-11 shrink-0 snap-start whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold ${
               tab === t.id
                 ? "bg-neutral-900 text-white"
                 : "border border-neutral-300 text-neutral-800"

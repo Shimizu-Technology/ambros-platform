@@ -15,7 +15,8 @@ class PickupStore < ApplicationRecord
 
   before_validation :normalize_fields
 
-  validates :slug, presence: true, uniqueness: true, format: { with: SLUG_FORMAT }
+  # Staff never type the slug: when the name is blank, only the name's own error shows.
+  validates :slug, presence: true, uniqueness: true, format: { with: SLUG_FORMAT }, unless: -> { name.blank? && new_record? }
   validates :name, presence: true, length: { maximum: 120 }
   validates :village, presence: true, length: { maximum: 80 }
   validates :address, length: { maximum: 200 }, allow_nil: true
@@ -33,11 +34,18 @@ class PickupStore < ApplicationRecord
   scope :ordered, -> { order(:sort_order, :name, :id) }
 
   # A free slug made from a name: "Tamuning Store" -> "tamuning-store", then "-2", "-3"... if taken.
-  # Nil when the name has no letters or digits to use (the slug validation then says so).
+  # A name with no letters or digits to use (only symbols or another script) gets "store-1",
+  # "store-2"... so staff never see an error about a field they don't type. Nil for a blank name:
+  # the name's own "can't be blank" says what to fix.
   def self.slug_from_name(name, except_id: nil)
+    return nil if name.to_s.strip.empty?
+
     base = I18n.transliterate(name.to_s).downcase.gsub(/[^a-z0-9]+/, "-").gsub(/\A-+|-+\z/, "")[0, SLUG_MAX]
     base = base.to_s.sub(/-+\z/, "")
-    return nil if base.empty?
+    if base.empty? || !base.match?(/[a-z0-9]/)
+      taken = where("slug LIKE 'store-%'").pluck(:slug).to_set
+      return (1..).lazy.map { |n| "store-#{n}" }.find { |candidate| !taken.include?(candidate) }
+    end
 
     taken = where("slug = :base OR slug LIKE :like", base: base, like: "#{sanitize_sql_like(base)}-%")
     taken = taken.where.not(id: except_id) if except_id
@@ -57,6 +65,7 @@ class PickupStore < ApplicationRecord
   private
 
   def normalize_fields
+    self.name = name.to_s.strip.presence
     self.slug = slug.to_s.strip.downcase.presence
     self.slug ||= self.class.slug_from_name(name, except_id: id) if new_record?
     self.address = address.to_s.strip.presence
