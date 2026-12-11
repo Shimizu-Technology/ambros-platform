@@ -117,12 +117,10 @@ module Api
             }
           }, status: :created
         rescue ApplicantDocumentAttacher::AttachmentError => e
-          render json: {
-            error: "validation_failed",
-            code: e.code,
-            message: e.message,
-            details: { upload_token: [ e.message ] }
-          }, status: :unprocessable_content
+          body = { error: "validation_failed", code: e.code, message: e.message }
+          # A job that closed mid-submit is about the job, not the attachment: no field to point at.
+          body[:details] = { upload_token: [ e.message ] } unless e.code == "job_not_open"
+          render json: body, status: :unprocessable_content
         rescue PrivateDocumentStorage::ConfigurationError
           render json: {
             error: "storage_unavailable",

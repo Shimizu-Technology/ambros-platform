@@ -415,6 +415,24 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       expect(response.parsed_body["code"]).to eq("turnstile_failed")
     end
 
+    it "reports a job that closed mid-submit without pointing at the attachment field" do
+      allow(ApplicantDocumentAttacher).to receive(:save_with_documents!).and_raise(
+        ApplicantDocumentAttacher::AttachmentError.new("job_not_open", "This job is no longer accepting applications.")
+      )
+      post "/api/v1/public/jobs/#{guam_open_job.slug}/applications",
+           params: {
+             applicant_full_name: "Synthetic Applicant",
+             applicant_email: "raced-close@example.test",
+             applicant_phone: "+1 (671) 000-0219",
+             consent_attested: true,
+             answers: { work_authorized: "yes", preferred_shift: "Day", chauffeur_license: "yes" }
+           },
+           as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("job_not_open")
+      expect(response.parsed_body).not_to have_key("details")
+    end
+
     it "fails closed on Turnstile in production mode or Rails.env.production? and rescues network errors" do
       result = TurnstileVerifier.verify(
         token: "any-token",
