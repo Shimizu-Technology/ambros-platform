@@ -632,7 +632,7 @@ export function screenReaders(): Partial<AdminApiClient> {
     listRewardItems: async () => ({
       reward_items: [REWARD_ITEM],
       eligible_brands: [{ id: 1, name: PROMO_BRAND.name, slug: PROMO_BRAND.slug }],
-      categories: [{ id: "hats", label: "Hats" }],
+      categories: [{ id: 1, slug: "hats", name: "Hats", active: true, system: false }],
       raffle_notice: "Synthetic raffle notice",
       bookable_store_count: 7,
       platform_mode: "preview",

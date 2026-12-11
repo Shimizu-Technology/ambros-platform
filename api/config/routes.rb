@@ -151,6 +151,10 @@ Rails.application.routes.draw do
           post :restock, on: :member
         end
         resources :pickup_stores, only: %i[index create update destroy]
+        # The shop's categories (slice C1-Shop), with the catalog's permission.
+        resources :reward_categories, only: %i[index create update destroy] do
+          patch :reorder, on: :collection
+        end
         resources :reward_redemptions, only: %i[index] do
           get :export, on: :collection, format: false, path: "export.csv"
           member do

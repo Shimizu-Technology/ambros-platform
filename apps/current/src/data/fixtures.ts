@@ -35,6 +35,9 @@ function at(dayStart: number, hour: number, minute = 0): number {
   return guamTime(d.year, d.month, d.day, hour, minute);
 }
 
+/** The demo items' sizes (live items carry their own from the API). */
+const DEMO_SIZES = ["S", "M", "L", "XL", "2XL"];
+
 const ITEMS: RewardItem[] = [
   {
     id: "raffle-canopy",
@@ -120,6 +123,7 @@ const ITEMS: RewardItem[] = [
     points: 130,
     category: "shirts",
     hasSizes: true,
+    sizes: DEMO_SIZES,
     image: { path: "merch/bl-summer-tee.webp", alt: "Bud Light T-shirt" },
   },
   {
@@ -139,6 +143,7 @@ const ITEMS: RewardItem[] = [
     isNew: true,
     alsoIn: ["holiday"],
     hasSizes: true,
+    sizes: DEMO_SIZES,
     image: { path: "merch/bud-holiday-tee.webp", alt: "Budweiser holiday can T-shirt" },
   },
   {
@@ -148,6 +153,7 @@ const ITEMS: RewardItem[] = [
     points: 140,
     category: "shirts",
     hasSizes: true,
+    sizes: DEMO_SIZES,
     image: { path: "merch/bl-nfl-tee.webp", alt: "Bud Light NFL T-shirt" },
   },
   {
@@ -165,6 +171,7 @@ const ITEMS: RewardItem[] = [
     points: 165,
     category: "shirts",
     hasSizes: true,
+    sizes: DEMO_SIZES,
     image: { path: "merch/mich-golf-tee.webp", alt: "Michelob Ultra golf T-shirt" },
   },
   {
@@ -191,6 +198,7 @@ const ITEMS: RewardItem[] = [
     points: 220,
     category: "shirts",
     hasSizes: true,
+    sizes: DEMO_SIZES,
     image: { path: "merch/bud-henley.webp", alt: "Budweiser baseball henley" },
   },
   {
@@ -200,6 +208,7 @@ const ITEMS: RewardItem[] = [
     points: 240,
     category: "shirts",
     hasSizes: true,
+    sizes: DEMO_SIZES,
     image: { path: "merch/king-grill-tee.webp", alt: "Budweiser King of the Grill T-shirt" },
   },
 ];
@@ -464,7 +473,8 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       { id: "shirts", label: "Shirts" },
       { id: "outdoor", label: "Outdoor" },
       { id: "holiday", label: "Holiday" },
-      { id: "raffle", label: "Raffles" },
+      { id: "raffle", label: "Prize drawings" },
+      { id: "all", label: "All" },
     ],
   };
 

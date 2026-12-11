@@ -156,9 +156,17 @@ export const recordPages = {
    * A shown Rewards item, on its Shop all category (items open in a sheet there; there's no page
    * per item). "New this week" items are on the New row too, but always on their own category.
    */
-  rewardItem: (i: { category: string; publicly_visible?: boolean }): SitePage | null =>
+  rewardItem: (i: {
+    category: string;
+    publicly_visible?: boolean;
+    category_active?: boolean;
+  }): SitePage | null =>
     i.publicly_visible && i.category
-      ? { site: "current", path: `/rewards/shop/${seg(i.category)}` }
+      ? {
+          site: "current",
+          // A hidden category has no row: the item is on "All".
+          path: `/rewards/shop/${i.category_active === false ? "all" : seg(i.category)}`,
+        }
       : null,
 
   /** Only a running promotion opens at /promos/:slug (Current's PromoLanding). */
