@@ -16,6 +16,7 @@ module Api
         SEARCH_SCAN_LIMIT = 2000
         SEARCH_BATCH = 200
         MAX_QUERY_LENGTH = 100
+        REFERENCE_QUERY = /\Aapp-\d{8}-[a-z0-9]+\z/i
 
         def index
           applications = scoped_applications
@@ -49,6 +50,8 @@ module Api
 
           total_count = applications.count
           total_pages = [ (total_count.to_f / per_page).ceil, 1 ].max
+          # A page past the end (the last page emptied since the screen asked) shows the last one.
+          page = [ page, total_pages ].min
           paginated = applications.includes(:job_posting, :branch, :reviewed_by_staff_user, :job_application_documents)
                                   .recent_first.offset((page - 1) * per_page).limit(per_page)
 
@@ -167,6 +170,9 @@ module Api
           words = query.downcase.split(/\s+/).reject(&:empty?)
           reference_ids = scope.where("job_applications.public_reference ILIKE ?",
                                       "%#{JobApplication.sanitize_sql_like(query)}%").pluck(:id)
+          # A whole reference (APP-20261209-AB12CD, from an alert email) is found in SQL alone: no
+          # names are decrypted for it.
+          return [ reference_ids, false ] if REFERENCE_QUERY.match?(query)
 
           # One more than the limit tells whether older applications were left out, without a COUNT.
           newest_ids = scope.reorder(created_at: :desc, id: :desc).limit(SEARCH_SCAN_LIMIT + 1).pluck(:id)

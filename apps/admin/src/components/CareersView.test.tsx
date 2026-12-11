@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { AdminShell } from "../App";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "../lib/api";
 import type {
   AdminApplicationFormTemplate,
@@ -632,10 +633,10 @@ describe("Application forms", () => {
           error: "validation_failed",
           code: "validation_failed",
           message:
-            "Fields json field #1 ('What is your SSN?') is not allowed: prohibited sensitive identifier (SSN/TIN)",
+            'The question "What is your SSN?" can\'t be asked: we never ask applicants for a Social Security or tax number. Change or remove it.',
           details: {
             fields_json: [
-              "field #1 ('What is your SSN?') is not allowed: prohibited sensitive identifier (SSN/TIN)",
+              'The question "What is your SSN?" can\'t be asked: we never ask applicants for a Social Security or tax number. Change or remove it.',
             ],
           },
         }),
@@ -653,8 +654,8 @@ describe("Application forms", () => {
     });
     fireEvent.click(within(editor).getByRole("button", { name: "Save the form" }));
 
-    expect((await within(editor).findByRole("alert")).textContent).toContain(
-      '"What is your SSN?" can\'t be asked.',
+    expect((await within(editor).findByRole("alert")).textContent).toBe(
+      'The question "What is your SSN?" can\'t be asked: we never ask applicants for a Social Security or tax number. Change or remove it.',
     );
     const payload = vi.mocked(api.createApplicationFormTemplate).mock.calls[0]![0];
     expect(payload).not.toHaveProperty("slug");
@@ -780,5 +781,239 @@ describe("AdminApiClient document download", () => {
       "https://api.example.test/api/v1/admin/job_applications?status=new&q=Zephyrine&job_posting_id=4&page=2",
     );
     vi.unstubAllGlobals();
+  });
+});
+
+describe("Review fixes (Neon on 787b788)", () => {
+  function jobsApi(jobs: AdminJobPosting[], overrides: Partial<AdminApiClient> = {}) {
+    return buildMockApi({
+      listJobPostings: vi.fn().mockResolvedValue({
+        job_postings: jobs,
+        branches: [GUAM, SAIPAN],
+        templates: [{ id: 7, slug: "tpl-7", name: "Current form", branch_id: null }],
+        can_manage_all_branches: true,
+      }),
+      ...overrides,
+    });
+  }
+
+  const overview = { counts: {}, ending_soon_days: 7, low_stock_at: 5 };
+
+  it("makes one copy however many times Make a copy is pressed, and says it's working", async () => {
+    let finish: (value: { job_posting: AdminJobPosting }) => void = () => undefined;
+    const duplicate = vi.fn(
+      () =>
+        new Promise<{ job_posting: AdminJobPosting }>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render(
+      <CareersView
+        api={jobsApi([posting(81)], { duplicateJobPosting: duplicate })}
+        me={buildMe("hr_manager")}
+      />,
+    );
+    const copy = await screen.findByRole("button", { name: "Make a copy of Posting 81" });
+    fireEvent.click(copy);
+    fireEvent.click(copy);
+    expect(duplicate).toHaveBeenCalledTimes(1);
+    expect((copy as HTMLButtonElement).disabled).toBe(true);
+    expect(copy.textContent).toContain("Making a copy…");
+    await act(async () => finish({ job_posting: posting(82, { status: "draft" }) }));
+    expect(await screen.findByTestId("job-editor-82")).toBeTruthy();
+  });
+
+  it("links the applicant count only for islands whose applications the person can see", async () => {
+    const api = jobsApi([
+      posting(91, { applications_count: 3 }),
+      posting(92, { branch_id: 2, branch_name: "Saipan Branch", applications_count: 2 }),
+    ]);
+    const me = {
+      ...withCareersPermissions(["careers.jobs", "careers.applications"]),
+      permissions: {
+        "careers.jobs": { view: EVERYWHERE, manage: EVERYWHERE },
+        "careers.applications": { view: branchScope(2), manage: branchScope(2) },
+      },
+    };
+    render(<CareersView api={api} me={me} />);
+    expect((await screen.findByTestId("job-applicants-91")).tagName).toBe("P");
+    expect(screen.getByTestId("job-applicants-92").tagName).toBe("BUTTON");
+  });
+
+  it("asks before the row's Close button drops unsaved changes", async () => {
+    render(<CareersView api={jobsApi([posting(61)])} me={buildMe("hr_manager")} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change Posting 61" }));
+    fireEvent.change(screen.getByLabelText("Pay (optional)"), {
+      target: { value: "$20 an hour" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Close Posting 61" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep changing it" }));
+    expect((screen.getByLabelText("Pay (optional)") as HTMLInputElement).value).toBe("$20 an hour");
+  });
+
+  it("asks before picking Careers again in the sidebar drops unsaved changes", async () => {
+    const api = jobsApi([posting(62)]);
+    const me = buildMe("hr_manager");
+    const { rerender } = render(<CareersView api={api} me={me} resetNonce={0} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change Posting 62" }));
+    fireEvent.change(screen.getByLabelText("Pay (optional)"), {
+      target: { value: "$21 an hour" },
+    });
+
+    rerender(<CareersView api={api} me={me} resetNonce={1} />);
+    let dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stay here" }));
+    expect((screen.getByLabelText("Pay (optional)") as HTMLInputElement).value).toBe("$21 an hour");
+
+    rerender(<CareersView api={api} me={me} resetNonce={2} />);
+    dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Leave without saving" }));
+    await waitFor(() => expect(screen.queryByTestId("job-editor-62")).toBeNull());
+  });
+
+  it("asks before another filter or row drops an application's unsaved changes", async () => {
+    const second = {
+      ...SAMPLE_APPLICATION,
+      id: 502,
+      public_reference: "APP-20261209-HRDOC2",
+      applicant_full_name: "Synthetic Applicant Two",
+    };
+    const api = buildMockApi({
+      listJobApplications: vi.fn().mockResolvedValue({
+        job_applications: [SAMPLE_APPLICATION, second],
+        jobs: [],
+        meta: { page: 1, per_page: 25, total_count: 2, total_pages: 1 },
+      }),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+    await openApplication();
+    fireEvent.change(screen.getByLabelText(/^Notes for HR/), {
+      target: { value: "Call back Monday" },
+    });
+    const loads = vi.mocked(api.listJobApplications).mock.calls.length;
+
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "closed" } });
+    let dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect(vi.mocked(api.listJobApplications).mock.calls.length).toBe(loads);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open the application from Synthetic Applicant Two" }),
+    );
+    dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect((screen.getByLabelText(/^Notes for HR/) as HTMLTextAreaElement).value).toBe(
+      "Call back Monday",
+    );
+    expect(screen.queryByTestId("application-detail-502")).toBeNull();
+  });
+
+  it("names a pick-from-a-list question with no choices, or the same choice twice, before saving", async () => {
+    const api = jobsApi([posting(71)]);
+    render(<CareersView api={api} me={buildMe("hr_manager")} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change Posting 71" }));
+    const editor = screen.getByTestId("job-editor-71");
+    fireEvent.click(within(editor).getByRole("button", { name: "Add a question" }));
+    fireEvent.change(within(editor).getByLabelText("Question 1"), {
+      target: { value: "Which shift?" },
+    });
+    fireEvent.change(within(editor).getByLabelText("Kind of answer"), {
+      target: { value: "select" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save changes" }));
+    expect(within(editor).getByRole("alert").textContent).toBe(
+      'The question "Which shift?" needs at least one choice. Put each choice on its own line.',
+    );
+    fireEvent.change(within(editor).getByLabelText("Choices"), {
+      target: { value: "Day\nday" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save changes" }));
+    expect(within(editor).getByRole("alert").textContent).toBe(
+      'The question "Which shift?" lists the same choice twice.',
+    );
+    expect(api.updateJobPosting).not.toHaveBeenCalled();
+  });
+
+  it("gives a question a fresh key when its kind of answer changes, and keeps a retired form named", async () => {
+    const job = posting(72, {
+      application_form_template_id: 9,
+      application_form_template_name: "Old warehouse form",
+      custom_fields_json: [
+        { key: "weekends", label: "Weekends?", field_type: "yes_no", required: true },
+        { key: "shift", label: "Shift", field_type: "text", required: false },
+      ],
+    });
+    const api = jobsApi([job], {
+      updateJobPosting: vi.fn().mockResolvedValue({ job_posting: job }),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change Posting 72" }));
+    const editor = screen.getByTestId("job-editor-72");
+    const form = within(editor).getByLabelText("Application form") as HTMLSelectElement;
+    expect(form.value).toBe("9");
+    expect(form.selectedOptions[0]!.textContent).toBe("Old warehouse form (no longer offered)");
+
+    fireEvent.change(within(editor).getAllByLabelText("Kind of answer")[0]!, {
+      target: { value: "text" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.updateJobPosting).toHaveBeenCalled());
+    expect(vi.mocked(api.updateJobPosting).mock.calls[0]![1].custom_fields_json).toEqual([
+      { key: "", label: "Weekends?", field_type: "text", required: true },
+      { key: "shift", label: "Shift", field_type: "text", required: false },
+    ]);
+  });
+
+  it("Back with an unsaved application, then Keep editing, doesn't bring the alert email's reference back", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/?section=applications&ref=${SAMPLE_APPLICATION.public_reference}`,
+    );
+    const api = buildMockApi({
+      getMe: vi.fn().mockResolvedValue(buildMe("hr_manager")),
+      getOverview: vi.fn().mockResolvedValue(overview),
+    });
+    render(
+      <AdminShell isLoaded isSignedIn userEmail="hr@example.test" api={api} onSignOut={vi.fn()} />,
+    );
+    expect(await screen.findByTestId("application-detail-501")).toBeTruthy();
+    await waitFor(() => expect(window.location.search).not.toContain("ref="));
+    fireEvent.change(screen.getByLabelText(/^Notes for HR/), {
+      target: { value: "Not saved yet" },
+    });
+
+    act(() => {
+      window.history.pushState(null, "", "/?section=dashboard");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    const prompt = await screen.findByRole("alertdialog");
+    fireEvent.click(within(prompt).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(window.location.search).toContain("section=applications");
+    expect(window.location.search).not.toContain("ref=");
+    expect((screen.getByLabelText(/^Notes for HR/) as HTMLTextAreaElement).value).toBe(
+      "Not saved yet",
+    );
+  });
+
+  it("takes the reference and filter off the address when the person can't open Applications", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/?section=applications&ref=APP-20261209-HRDOC1&status=new",
+    );
+    const api = buildMockApi({
+      getMe: vi.fn().mockResolvedValue(buildMe("branch_manager")),
+      getOverview: vi.fn().mockResolvedValue(overview),
+    });
+    render(
+      <AdminShell isLoaded isSignedIn userEmail="bm@example.test" api={api} onSignOut={vi.fn()} />,
+    );
+    await waitFor(() => expect(api.getMe).toHaveBeenCalled());
+    await waitFor(() => expect(window.location.search).not.toContain("ref="));
+    expect(window.location.search).not.toContain("status=");
+    expect(api.listJobApplications).not.toHaveBeenCalled();
   });
 });

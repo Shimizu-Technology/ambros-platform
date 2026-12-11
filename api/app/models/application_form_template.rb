@@ -33,7 +33,22 @@ class ApplicationFormTemplate < ApplicationRecord
     self.name = name.to_s.strip if name.present?
     self.description = description.to_s.strip.presence
     self.fields_json = [] if fields_json.nil?
-    self.fields_json = CareersFieldValidator.normalize_fields(fields_json) if fields_json.is_a?(Array)
+    return unless fields_json.is_a?(Array)
+
+    # A new question never takes a key a job using this form already asks under.
+    self.fields_json = CareersFieldValidator.normalize_fields(fields_json, reserved_keys: job_question_keys.keys)
+  end
+
+  # { key => job title } for the jobs' own questions on every job using this form.
+  def job_question_keys
+    return {} if new_record?
+
+    job_postings.pluck(:title, :custom_fields_json).each_with_object({}) do |(title, fields), keys|
+      Array(fields).each do |field|
+        key = field.is_a?(Hash) ? field["key"].to_s : ""
+        keys[key] ||= title if key.present?
+      end
+    end
   end
 
   def assign_slug_from_name
@@ -49,6 +64,18 @@ class ApplicationFormTemplate < ApplicationRecord
 
   def validate_fields_json
     CareersFieldValidator.validate_fields(fields_json, errors: errors, attribute: :fields_json)
+    return unless fields_json.is_a?(Array) && persisted?
+
+    # A key sent back that a job using this form already asks under would make that job's
+    # application ask two questions under one key.
+    job_keys = job_question_keys
+    fields_json.each_with_index do |field, index|
+      next unless field.is_a?(Hash) && (title = job_keys[field["key"].to_s])
+
+      subject = CareersFieldValidator.question_subject(field["label"].to_s.strip, index)
+      errors.add(:fields_json, "#{subject} clashes with a question on the job \"#{title}\", which uses this form. " \
+                               "Change its words, or remove it from that job first.")
+    end
   end
 
   def refuse_incompatible_branch_reassignment

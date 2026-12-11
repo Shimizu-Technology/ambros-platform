@@ -1,7 +1,13 @@
 import { useId } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import type { CareerFieldDefinition, CareerFieldType } from "../types/admin";
-import { FIELD_TYPES, FIELD_TYPE_WORDS, filledQuestions } from "../lib/careerWords";
+import {
+  FIELD_TYPES,
+  FIELD_TYPE_WORDS,
+  filledQuestions,
+  newUid,
+  type QuestionDraft,
+} from "../lib/careerWords";
 import { Button, Field, IconButton, Select, TextArea, TextInput } from "../ui";
 
 // The questions on an application form (slice C1-HR): staff write the question and pick the kind
@@ -9,16 +15,16 @@ import { Button, Field, IconButton, Select, TextArea, TextInput } from "../ui";
 // question and keeps the existing one when a question is edited, so stored answers still match.
 
 interface QuestionsEditorProps {
-  questions: CareerFieldDefinition[];
-  onChange: (next: CareerFieldDefinition[]) => void;
+  questions: QuestionDraft[];
+  onChange: (next: QuestionDraft[]) => void;
   /** "Questions on this form", "Extra questions for this job". */
   title: string;
   description?: string;
   disabled?: boolean;
 }
 
-function blankQuestion(): CareerFieldDefinition {
-  return { key: "", label: "", field_type: "yes_no", required: true };
+function blankQuestion(): QuestionDraft {
+  return { key: "", label: "", field_type: "yes_no", required: true, uid: newUid() };
 }
 
 export function QuestionsEditor({
@@ -30,7 +36,7 @@ export function QuestionsEditor({
 }: QuestionsEditorProps) {
   const idBase = useId();
 
-  function update(index: number, patch: Partial<CareerFieldDefinition>) {
+  function update(index: number, patch: Partial<QuestionDraft>) {
     onChange(questions.map((q, i) => (i === index ? { ...q, ...patch } : q)));
   }
 
@@ -57,7 +63,7 @@ export function QuestionsEditor({
             const number = index + 1;
             return (
               <li
-                key={index}
+                key={question.uid}
                 data-testid="question-editor"
                 className="space-y-3 rounded-lg border border-hairline bg-white p-3 sm:p-4"
               >
@@ -76,6 +82,9 @@ export function QuestionsEditor({
                       const fieldType = e.target.value as CareerFieldType;
                       update(index, {
                         field_type: fieldType,
+                        // A new kind of answer is a new question: the server gives it a fresh key
+                        // from its words, so nothing about the old one (its key) sticks to it.
+                        key: "",
                         options: fieldType === "select" ? (question.options ?? []) : undefined,
                       });
                     }}
@@ -188,10 +197,13 @@ export function FormPreview({
               <>
                 {question.label}
                 {question.required && (
-                  <span className="text-red-700" aria-label=" (must answer)">
-                    {" "}
-                    *
-                  </span>
+                  <>
+                    <span className="text-red-700" aria-hidden="true">
+                      {" "}
+                      *
+                    </span>
+                    <span className="sr-only"> (must answer)</span>
+                  </>
                 )}
               </>
             );

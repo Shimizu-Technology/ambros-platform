@@ -15,7 +15,10 @@ import {
   formatDay,
   isPast,
   plural,
-  refusedQuestionMessage,
+  questionChoiceProblem,
+  questionProblems,
+  withUids,
+  type QuestionDraft,
 } from "../lib/careerWords";
 import type {
   AdminJobPosting,
@@ -23,7 +26,6 @@ import type {
   AdminJobTemplateRef,
   AdminMeResponse,
   BranchRef,
-  CareerFieldDefinition,
   JobEmploymentType,
   JobPostingStatus,
 } from "../types/admin";
@@ -37,6 +39,7 @@ import {
   Field,
   InlineStatus,
   OptionList,
+  optionLabel,
   Select,
   TextArea,
   TextInput,
@@ -62,7 +65,7 @@ interface Draft {
   pay: string;
   closesOn: string;
   status: JobPostingStatus;
-  questions: CareerFieldDefinition[];
+  questions: QuestionDraft[];
 }
 
 function draftFrom(job: AdminJobPosting | null, branchId: string, timeZone: string): Draft {
@@ -79,7 +82,7 @@ function draftFrom(job: AdminJobPosting | null, branchId: string, timeZone: stri
     pay: job?.compensation_note ?? "",
     closesOn: closingDateInput(job?.closes_at ?? null, timeZone),
     status: job?.status ?? "draft",
-    questions: job?.custom_fields_json ?? [],
+    questions: withUids(job?.custom_fields_json ?? []),
   };
 }
 
@@ -131,7 +134,9 @@ function JobEditor({
   const [draft, setDraft] = useState<Draft>(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [problems, setProblems] = useState<Partial<Record<"title" | "summary", string>>>({});
+  const [problems, setProblems] = useState<
+    Partial<Record<"title" | "summary" | "questions", string>>
+  >({});
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   useUnsavedChangesWarning(dirty);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
@@ -144,12 +149,26 @@ function JobEditor({
   const islandTemplates = templates.filter(
     (t) => t.branch_id === null || String(t.branch_id) === draft.branchId,
   );
+  // A form that's been turned off isn't offered for new jobs, but a job already using it keeps it
+  // (and says so) until someone picks another.
+  const retiredTemplate =
+    job?.application_form_template_id &&
+    !islandTemplates.some((t) => t.id === job.application_form_template_id)
+      ? {
+          id: job.application_form_template_id,
+          name: `${optionLabel(job.application_form_template_name ?? "Its old form", 56)} (no longer offered)`,
+        }
+      : null;
+  const islandName =
+    branches.find((b) => String(b.id) === draft.branchId)?.name ?? job?.branch_name ?? "the island";
 
   async function save(event: FormEvent) {
     event.preventDefault();
     const found: typeof problems = {};
     if (!draft.title.trim()) found.title = "Give the job a title.";
     if (!draft.summary.trim()) found.summary = "Say in a sentence or two what the job is.";
+    const choiceProblem = questionChoiceProblem(draft.questions);
+    if (choiceProblem) found.questions = choiceProblem;
     setProblems(found);
     if (Object.keys(found).length > 0) return;
     setSaving(true);
@@ -168,7 +187,7 @@ function JobEditor({
     }
   }
 
-  const refused = refusedQuestionMessage(error);
+  const refused = questionProblems(error);
   return (
     <form
       onSubmit={(e) => void save(e)}
@@ -308,7 +327,7 @@ function JobEditor({
         </Field>
         <Field
           label="Last day to apply (optional)"
-          help="The job comes off the website after this day. Leave it empty to keep it up until you close it."
+          help={`The job comes off the website when this day ends, ${islandName} time. Leave it empty to keep it up until you close it.`}
           id={`${idBase}-closes`}
         >
           <div className="flex flex-wrap items-center gap-2">
@@ -328,11 +347,12 @@ function JobEditor({
       </div>
       <Field
         label="Application form"
-        help="The questions applicants answer. Make forms in the Forms tab."
+        help="The questions applicants answer. Make forms in the Application forms tab."
         id={`${idBase}-template`}
       >
         <Select value={draft.templateId} onChange={(e) => set("templateId", e.target.value)}>
           <option value="">No form (only the questions below)</option>
+          {retiredTemplate && <option value={retiredTemplate.id}>{retiredTemplate.name}</option>}
           <OptionList items={islandTemplates} getId={(t) => t.id} getText={(t) => t.name} />
         </Select>
       </Field>
@@ -343,7 +363,9 @@ function JobEditor({
         onChange={(questions) => set("questions", questions)}
       />
 
-      {refused ? (
+      {problems.questions ? (
+        <InlineStatus tone="error">{problems.questions}</InlineStatus>
+      ) : refused ? (
         <InlineStatus tone="error">{refused}</InlineStatus>
       ) : (
         <ApiErrorMessage error={error} fallback="The job didn't save. Try again." />
@@ -389,6 +411,7 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
   const [actionError, setActionError] = useState<unknown>(null);
   const [rowError, setRowError] = useState<{ id: number; error: unknown } | null>(null);
   const [toast, setToast] = useState<{ message: string; nonce: number } | null>(null);
+  const [copyingId, setCopyingId] = useState<number | null>(null);
   const dirty = useRef(false);
   const onDirtyChange = useCallback((next: boolean) => {
     dirty.current = next;
@@ -438,6 +461,9 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
   }
 
   async function makeCopy(job: AdminJobPosting) {
+    // A second press while the first copy is being made makes nothing more.
+    if (copyingId !== null) return;
+    setCopyingId(job.id);
     setRowError(null);
     try {
       const res = await api.duplicateJobPosting(job.id);
@@ -447,6 +473,8 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
       say(`Made a copy of "${job.title}". It's a draft: change what you need, then open it.`);
     } catch (err) {
       setRowError({ id: job.id, error: err });
+    } finally {
+      setCopyingId(null);
     }
   }
 
@@ -539,6 +567,11 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
               const fresh = job.new_applications_count ?? 0;
               const timeZone = timeZoneOf(branches, job.branch_id);
               const closesPast = isPast(job.closes_at);
+              const closingDay = formatDay(job.closes_at, timeZone);
+              // The count links to the applications only for staff who can see this island's.
+              const canSeeApplications =
+                onShowApplications &&
+                canForBranch(me, "careers.applications", "view", job.branch_id);
               return (
                 <li key={job.id} data-testid={`admin-job-row-${job.slug}`}>
                   <div className="flex flex-col gap-3 p-4 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
@@ -568,12 +601,10 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
                           .join(" · ")}
                       </p>
                       <p className="text-sm text-neutral-600">
-                        {job.closes_at
-                          ? `Last day to apply: ${formatDay(job.closes_at, timeZone)}`
-                          : "No last day to apply"}
+                        {closingDay ? `Last day to apply: ${closingDay}` : "No last day to apply"}
                         {job.compensation_note ? ` · Pay: ${job.compensation_note}` : ""}
                       </p>
-                      {onShowApplications && total > 0 ? (
+                      {canSeeApplications && total > 0 ? (
                         <Button
                           variant="quiet"
                           data-testid={`job-applicants-${job.id}`}
@@ -601,15 +632,16 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
                             icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
                             aria-expanded={editing === job.id}
                             aria-label={`${editing === job.id ? "Close" : "Change"} ${job.title}`}
-                            onClick={() =>
-                              editing === job.id ? setEditing(null) : requestEdit(job.id)
-                            }
+                            onClick={() => requestEdit(editing === job.id ? null : job.id)}
                           >
                             {editing === job.id ? "Close" : "Change"}
                           </Button>
                           <Button
                             icon={<Copy className="h-4 w-4" aria-hidden="true" />}
                             aria-label={`Make a copy of ${job.title}`}
+                            loading={copyingId === job.id}
+                            loadingLabel="Making a copy…"
+                            disabled={copyingId !== null}
                             onClick={() => void makeCopy(job)}
                           >
                             Make a copy

@@ -29,9 +29,7 @@ module Api
 
           template = ApplicationFormTemplate.new(attrs.merge(branch_id: target_branch_id))
 
-          ActiveRecord::Base.transaction do
-            template.save!
-
+          template.save_new_with_fresh_slug!(auto_slug: attrs[:slug].blank?) do
             AuditLog.record!(
               actor: current_staff_user,
               action: "careers.template.created",
@@ -50,6 +48,12 @@ module Api
           render json: { application_form_template: serialize_template(template.reload) }, status: :created
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
+        rescue ApplicationRecord::SlugTaken
+          render json: {
+            error: "validation_failed",
+            code: "slug_taken",
+            message: "Another form already uses that web address. Pick a different one."
+          }, status: :unprocessable_content
         end
 
         def update
@@ -113,7 +117,11 @@ module Api
               render_template_forbidden
               return
             end
-            in_use = template.job_postings.where(status: ApplicationFormTemplate::ACTIVE_POSTING_STATUSES).count
+            # Lock the jobs using this form before counting the open ones, so a job reopened at the
+            # same moment either finishes first (and is counted) or waits for the delete (and
+            # reopens without this form, never pointing at a deleted one).
+            statuses = JobPosting.where(application_form_template_id: template.id).order(:id).lock.pluck(:status)
+            in_use = statuses.count { |status| ApplicationFormTemplate::ACTIVE_POSTING_STATUSES.include?(status) }
             if in_use.positive?
               jobs = in_use == 1 ? "1 open or draft job uses" : "#{in_use} open or draft jobs use"
               render json: {
@@ -232,7 +240,7 @@ module Api
           render json: {
             error: "validation_failed",
             code: "validation_failed",
-            message: record.errors.full_messages.to_sentence,
+            message: CareersFieldValidator.error_sentence(record.errors),
             details: record.errors.messages
           }, status: :unprocessable_content
         end

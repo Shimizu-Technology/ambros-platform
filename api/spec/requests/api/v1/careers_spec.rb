@@ -767,7 +767,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
            headers: headers,
            as: :json
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["message"]).to include("not allowed")
+      expect(response.parsed_body["message"]).to include("can't be asked")
 
       patch "/api/v1/admin/job_postings/#{guam_open_job.id}",
             params: {
@@ -778,7 +778,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
             headers: headers,
             as: :json
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["message"]).to include("not allowed")
+      expect(response.parsed_body["message"]).to include("can't be asked")
 
       # Cannot delete posting with existing applications
       delete "/api/v1/admin/job_postings/#{guam_open_job.id}", headers: headers

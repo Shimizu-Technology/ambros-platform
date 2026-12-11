@@ -290,7 +290,7 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
     it "gives a job's own questions keys that don't clash with its form's" do
       template = template!("Synthetic Keyed Form", fields: [ { "key" => "shift", "label" => "Shift", "field_type" => "text" } ])
       job = job!(guam, application_form_template: template, custom_fields_json: [ { "label" => "Shift", "field_type" => "text" } ])
-      expect(job.custom_fields_json.map { |f| f["key"] }).to eq([ "shift_2" ])
+      expect(job.custom_fields_json.map { |f| f["key"] }).to eq([ "job_shift" ])
     end
 
     it "says how many jobs use each form, in a fixed number of queries" do
@@ -326,6 +326,177 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
       delete "/api/v1/admin/application_form_templates/#{closed_only.id}", headers: staff_headers(guam_hr)
       expect(response).to have_http_status(:ok)
       expect(closed_job.reload.application_form_template_id).to be_nil
+    end
+  end
+
+  # Neon's review of 787b788.
+  describe "question keys never clash between a job and its form" do
+    def form!(name, fields: [])
+      ApplicationFormTemplate.create!(name: name, branch: guam, fields_json: fields)
+    end
+
+    def patch_form(form, fields)
+      patch "/api/v1/admin/application_form_templates/#{form.id}", as: :json, headers: staff_headers(guam_hr),
+            params: { application_form_template: { fields_json: fields } }
+    end
+
+    it "gives a new form question a key no job using the form already has, and the job still saves" do
+      form = form!("Synthetic Clash Form")
+      # A job saved before "job_" keys, with a question keyed "shift".
+      job = job!(guam, application_form_template: form,
+                       custom_fields_json: [ { "key" => "shift", "label" => "Shift", "field_type" => "text" } ])
+
+      patch_form(form, [ { label: "Shift", field_type: "text", required: true } ])
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["application_form_template"]["fields_json"].map { |f| f["key"] }).to eq([ "shift_2" ])
+
+      patch "/api/v1/admin/job_postings/#{job.id}", as: :json, headers: staff_headers(guam_hr),
+            params: { job_posting: { title: "Synthetic Still Saves" } }
+      expect(response).to have_http_status(:ok)
+      expect(job.reload.custom_fields_json.map { |f| f["key"] }).to eq([ "shift" ])
+    end
+
+    it "refuses a form question sent with a key a job using the form asks under, naming both in plain words" do
+      form = form!("Synthetic Keyed Clash Form")
+      job!(guam, title: "Synthetic Night Loader", application_form_template: form,
+                 custom_fields_json: [ { "key" => "shift", "label" => "Shift", "field_type" => "text" } ])
+
+      patch_form(form, [ { key: "shift", label: "Which shift?", field_type: "text" } ])
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to eq(
+        "The question \"Which shift?\" clashes with a question on the job \"Synthetic Night Loader\", which uses " \
+        "this form. Change its words, or remove it from that job first."
+      )
+      expect(response.parsed_body["message"]).not_to match(/field #|fields json/i)
+    end
+
+    it "gives a job's clashing old question a fresh key when the job moves to a form that asks it" do
+      form = form!("Synthetic Move Form", fields: [ { "key" => "shift", "label" => "Shift", "field_type" => "text" } ])
+      job = job!(guam, custom_fields_json: [
+                   { "key" => "shift", "label" => "Shift", "field_type" => "text" },
+                   { "key" => "weekends", "label" => "Weekends?", "field_type" => "yes_no" }
+                 ])
+
+      patch "/api/v1/admin/job_postings/#{job.id}", as: :json, headers: staff_headers(guam_hr),
+            params: { job_posting: { application_form_template_id: form.id } }
+      expect(response).to have_http_status(:ok)
+      expect(job.reload.custom_fields_json.map { |f| f["key"] }).to eq(%w[job_shift weekends])
+    end
+
+    it "names the question in plain words when one can't be asked" do
+      job = job!(guam)
+      patch "/api/v1/admin/job_postings/#{job.id}", as: :json, headers: staff_headers(guam_hr),
+            params: { job_posting: { custom_fields_json: [ { label: "Date of Birth", field_type: "text" } ] } }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to eq(
+        "The question \"Date of Birth\" can't be asked: we never ask applicants for their birth date or age. " \
+        "Change or remove it."
+      )
+    end
+
+    it "makes a valid key from a one-letter or number-first question" do
+      keys = CareersFieldValidator.normalize_fields(
+        [ { "label" => "A", "field_type" => "text" }, { "label" => "?", "field_type" => "text" },
+          { "label" => "9 to 5?", "field_type" => "yes_no" } ]
+      ).map { |f| f["key"] }
+      expect(keys).to eq(%w[question_a question question_9_to_5])
+      expect(keys).to all(match(CareersFieldValidator::KEY_FORMAT))
+      job_keys = CareersFieldValidator.normalize_fields([ { "label" => "A" } ], prefix: "job_").map { |f| f["key"] }
+      expect(job_keys).to eq([ "job_question_a" ])
+    end
+  end
+
+  describe "races and double clicks" do
+    it "a made-up web address someone else took first gets a fresh one (up to 5 tries)" do
+      source = job!(guam, title: "Synthetic Taken")
+      calls = 0
+      allow(JobPosting).to receive(:unique_slug_for).and_wrap_original do |original, *args, **kwargs|
+        calls += 1
+        calls == 1 ? "synthetic-taken" : original.call(*args, **kwargs)
+      end
+
+      post "/api/v1/admin/job_postings/#{source.id}/duplicate", headers: staff_headers(guam_hr)
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["job_posting"]["slug"]).to eq("synthetic-taken-copy")
+      expect(calls).to eq(2)
+    end
+
+    it "retries a database unique-index clash on a made-up address, and gives up after 5" do
+      attempts = 0
+      allow_any_instance_of(JobPosting).to receive(:save!).and_wrap_original do |original, *args|
+        attempts += 1
+        raise ActiveRecord::RecordNotUnique, "duplicate key value violates unique constraint \"index_job_postings_on_slug\"" if attempts < 3
+
+        original.call(*args)
+      end
+      post "/api/v1/admin/job_postings", as: :json, headers: staff_headers(guam_hr), params: {
+        job_posting: { branch_id: guam.id, title: "Synthetic Retry", employment_type: "full_time", summary: "S.", status: "draft" }
+      }
+      expect(response).to have_http_status(:created)
+      expect(attempts).to eq(3)
+
+      attempts = -10 # always clashes
+      post "/api/v1/admin/job_postings", as: :json, headers: staff_headers(guam_hr), params: {
+        job_posting: { branch_id: guam.id, title: "Synthetic Retry", employment_type: "full_time", summary: "S.", status: "draft" }
+      }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("slug_taken")
+    end
+
+    it "says plainly when a web address the caller chose is taken" do
+      job!(guam, title: "Synthetic Chosen", slug: "synthetic-chosen")
+      post "/api/v1/admin/job_postings", as: :json, headers: staff_headers(guam_hr), params: {
+        job_posting: { branch_id: guam.id, slug: "synthetic-chosen", title: "Other", employment_type: "full_time",
+                       summary: "S.", status: "draft" }
+      }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to include("code" => "slug_taken")
+    end
+
+    it "turns a form deleted mid-save into a plain refusal" do
+      job = job!(guam)
+      allow_any_instance_of(JobPosting).to receive(:save!).and_raise(ActiveRecord::InvalidForeignKey, "fk_rails_a7a88ceca3")
+      patch "/api/v1/admin/job_postings/#{job.id}", as: :json, headers: staff_headers(guam_hr),
+            params: { job_posting: { title: "Synthetic" } }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to include("code" => "template_missing")
+    end
+
+    it "a job delete stopped by the applications foreign key is the same plain refusal" do
+      job = job!(guam)
+      allow_any_instance_of(JobPosting).to receive(:destroy!).and_raise(ActiveRecord::InvalidForeignKey, "fk_rails_f327a576fa")
+      delete "/api/v1/admin/job_postings/#{job.id}", headers: staff_headers(guam_hr)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to include("code" => "job_has_applications")
+    end
+  end
+
+  describe "opening an application from an alert email" do
+    it "matches a whole reference in SQL without decrypting names or using up the search budget" do
+      job = job!(guam)
+      target = application!(job)
+      original_store = Rack::Attack.cache.store
+      Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+      stub_const("Rack::Attack::APPLICATION_SEARCH_THROTTLE_LIMIT", 1)
+      headers = staff_headers(guam_hr).merge("REMOTE_ADDR" => "203.0.113.93")
+      3.times do
+        scans = capture_queries(matching: /SELECT "job_applications"\."id", "job_applications"\."applicant_full_name"/) do
+          get "/api/v1/admin/job_applications?q=#{target.public_reference.downcase}", headers: headers
+        end
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["job_applications"].map { |a| a["id"] }).to eq([ target.id ])
+        expect(scans).to be_empty
+      end
+    ensure
+      Rack::Attack.cache.store = original_store
+    end
+
+    it "shows the last page when the page asked for is past the end" do
+      job = job!(guam)
+      3.times { application!(job) }
+      get "/api/v1/admin/job_applications?job_posting_id=#{job.id}&per_page=2&page=9", headers: staff_headers(guam_hr)
+      expect(response.parsed_body["meta"]).to include("page" => 2, "total_pages" => 2)
+      expect(response.parsed_body["job_applications"].size).to eq(1)
     end
   end
 end

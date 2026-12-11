@@ -89,7 +89,10 @@ describe("JobApplyPage role details (slice C1-HR)", () => {
     expect(screen.getByTestId("job-closes").textContent).toBe("Apply by January 31, 2027");
   });
 
-  it("leaves the closing line out when there's no last day", () => {
+  it("leaves the closing line out when there's no last day, or it can't be read", () => {
+    renderJobApplyPage({ ...SAMPLE_JOB, closes_at: "not a date" });
+    expect(screen.queryByTestId("job-closes")).toBeNull();
+    cleanup();
     renderJobApplyPage();
     expect(screen.queryByTestId("job-closes")).toBeNull();
     expect(screen.getByTestId("job-pay").textContent).toBe("Competitive hourly pay");

@@ -42,9 +42,7 @@ module Api
 
           posting = JobPosting.new(attrs.merge(branch_id: target_branch_id))
 
-          ActiveRecord::Base.transaction do
-            posting.save!
-
+          posting.save_new_with_fresh_slug!(auto_slug: attrs[:slug].blank?) do
             AuditLog.record!(
               actor: current_staff_user,
               action: "careers.job_posting.created",
@@ -62,6 +60,10 @@ module Api
           render json: { job_posting: serialize_posting(posting.reload) }, status: :created
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
+        rescue ApplicationRecord::SlugTaken
+          render_slug_taken
+        rescue ActiveRecord::InvalidForeignKey
+          render_form_gone
         end
 
         def update
@@ -106,6 +108,12 @@ module Api
           render json: { job_posting: serialize_posting(posting.reload) }
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
+        rescue ActiveRecord::RecordNotUnique => e
+          raise unless e.message.include?("slug")
+
+          render_slug_taken
+        rescue ActiveRecord::InvalidForeignKey
+          render_form_gone
         end
 
         # "Make a copy" (slice C1-HR): the same job as a new draft, with its own web address and no
@@ -118,9 +126,7 @@ module Api
           copy = JobPosting.new(source.attributes.slice(*DUPLICATED_ATTRIBUTES))
           copy.assign_attributes(title: "#{source.title.first(153)} (copy)", status: "draft")
 
-          ActiveRecord::Base.transaction do
-            copy.save!
-
+          copy.save_new_with_fresh_slug!(auto_slug: true) do
             AuditLog.record!(
               actor: current_staff_user,
               action: "careers.job_posting.created",
@@ -139,17 +145,27 @@ module Api
           render json: { job_posting: serialize_posting(copy.reload) }, status: :created
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
+        rescue ApplicationRecord::SlugTaken
+          render_slug_taken
+        rescue ActiveRecord::InvalidForeignKey
+          render_form_gone
         end
 
         def destroy
           posting = JobPosting.find_by(id: params[:id])
           return render_job_not_found if posting.nil?
           return render_job_forbidden unless current_ability.manage_jobs?(branch_id: posting.branch_id)
-          # Applications are kept for the retention period, so a job people applied to is closed,
-          # never deleted. The rescue below covers one that arrives while this request runs.
-          return render_job_has_applications if posting.job_applications.exists?
 
           ActiveRecord::Base.transaction do
+            # Applications are kept for the retention period, so a job people applied to is
+            # closed, never deleted. Checked under the job's row lock; one that lands anyway is
+            # stopped by the foreign key (rescued below).
+            posting.lock!
+            if posting.job_applications.exists?
+              render_job_has_applications
+              raise ActiveRecord::Rollback
+            end
+
             posting_id = posting.id
             branch_id = posting.branch_id
             slug = posting.slug
@@ -168,12 +184,29 @@ module Api
             )
           end
 
-          render json: { deleted: true, id: posting.id }
-        rescue ActiveRecord::DeleteRestrictionError
+          render json: { deleted: true, id: posting.id } unless performed?
+        rescue ActiveRecord::DeleteRestrictionError, ActiveRecord::InvalidForeignKey
           render_job_has_applications
         end
 
         private
+
+        def render_slug_taken
+          render json: {
+            error: "validation_failed",
+            code: "slug_taken",
+            message: "Another job already uses that web address. Pick a different one."
+          }, status: :unprocessable_content
+        end
+
+        # The application form was deleted while this job was being saved (its foreign key).
+        def render_form_gone
+          render json: {
+            error: "validation_failed",
+            code: "template_missing",
+            message: "That application form was just deleted. Pick another form and save again."
+          }, status: :unprocessable_content
+        end
 
         def render_job_has_applications
           render json: {
@@ -270,7 +303,7 @@ module Api
           render json: {
             error: "validation_failed",
             code: "validation_failed",
-            message: record.errors.full_messages.to_sentence,
+            message: CareersFieldValidator.error_sentence(record.errors),
             details: record.errors.messages
           }, status: :unprocessable_content
         end

@@ -134,28 +134,66 @@ export function documentSize(bytes: number): string {
 }
 
 /**
- * A question the server refused because it asks for something applicants must never be asked
- * (a Social Security number, a birth date, an ID number, a protected class), as one plain
- * sentence naming the question; null for any other error.
+ * The server's own sentences about the questions ("The question "Date of Birth" can't be asked:
+ * ..."), which name the question in plain words; null for any other error. Shown as they are,
+ * since the general error wording would hide words like "ID".
  */
-export function refusedQuestionMessage(error: unknown): string | null {
+export function questionProblems(error: unknown): string | null {
   if (!(error instanceof AdminApiError) || !error.details) return null;
   const lines = [...(error.details.fields_json ?? []), ...(error.details.custom_fields_json ?? [])];
-  const refused = lines.find((line) => line.includes("is not allowed"));
-  if (!refused) return null;
-  const label = /\('(.+?)'\)/.exec(refused)?.[1];
-  const which = label ? `"${label}"` : "One of the questions";
-  return `${which} can't be asked. We never ask applicants for a Social Security number, birth date, ID or bank number, or about age, race, religion, health or citizenship. Change or remove it.`;
+  return lines.length > 0 ? lines.join(" ") : null;
 }
-/** Questions with no words yet aren't saved or previewed. */
-export function filledQuestions(questions: CareerFieldDefinition[]): CareerFieldDefinition[] {
+
+/** A question in an editor, with a screen-only id so React keeps each row's input. */
+export type QuestionDraft = CareerFieldDefinition & { uid: string };
+
+let nextUid = 0;
+export function newUid(): string {
+  nextUid += 1;
+  return `q${nextUid}`;
+}
+
+export function withUids(questions: CareerFieldDefinition[]): QuestionDraft[] {
+  return questions.map((q) => ({ ...q, uid: newUid() }));
+}
+
+/** "The question "Shift?"" or, before it has words, "Question 3". */
+function questionName(question: CareerFieldDefinition, index: number): string {
+  const label = question.label.trim();
+  return label ? `The question "${label}"` : `Question ${index + 1}`;
+}
+
+/** Checked before saving: a pick-from-a-list question needs choices, each one different. */
+export function questionChoiceProblem(questions: CareerFieldDefinition[]): string | null {
+  for (const [index, question] of questions.entries()) {
+    if (question.field_type !== "select" || !question.label.trim()) continue;
+    const choices = (question.options ?? []).map((o) => o.trim()).filter(Boolean);
+    if (choices.length === 0) {
+      return `${questionName(question, index)} needs at least one choice. Put each choice on its own line.`;
+    }
+    const lower = choices.map((c) => c.toLowerCase());
+    if (new Set(lower).size !== lower.length) {
+      return `${questionName(question, index)} lists the same choice twice.`;
+    }
+  }
+  return null;
+}
+
+/** Questions with no words yet aren't saved or previewed; the screen-only id is dropped. */
+export function filledQuestions(
+  questions: Array<CareerFieldDefinition & { uid?: string }>,
+): CareerFieldDefinition[] {
   return questions
     .filter((q) => q.label.trim().length > 0)
-    .map((q) => ({
-      ...q,
-      label: q.label.trim(),
-      ...(q.field_type === "select"
-        ? { options: (q.options ?? []).map((o) => o.trim()).filter(Boolean) }
-        : {}),
-    }));
+    .map((draft) => {
+      const q: CareerFieldDefinition & { uid?: string } = { ...draft };
+      delete q.uid;
+      return {
+        ...q,
+        label: q.label.trim(),
+        ...(q.field_type === "select"
+          ? { options: (q.options ?? []).map((o) => o.trim()).filter(Boolean) }
+          : {}),
+      };
+    });
 }

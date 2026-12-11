@@ -85,7 +85,11 @@ class JobPosting < ApplicationRecord
     self.status = status.to_s.strip.downcase if status.present?
     self.custom_fields_json = [] if custom_fields_json.nil?
     if custom_fields_json.is_a?(Array)
-      self.custom_fields_json = CareersFieldValidator.normalize_fields(custom_fields_json, reserved_keys: template_field_keys)
+      # A job's own questions get "job_" keys, and one that clashes with its form's (a job moved
+      # to another form) gets a fresh key.
+      self.custom_fields_json = CareersFieldValidator.normalize_fields(
+        custom_fields_json, reserved_keys: template_field_keys, prefix: "job_", rekey_reserved: true
+      )
     end
   end
 

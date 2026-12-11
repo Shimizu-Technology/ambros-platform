@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ClipboardList, Eye, EyeOff, Pencil, Plus, Trash2 } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import { canForBranch } from "../lib/permissions";
-import { filledQuestions, plural, refusedQuestionMessage, usedByWords } from "../lib/careerWords";
-import type {
-  AdminApplicationFormTemplate,
-  AdminMeResponse,
-  BranchRef,
-  CareerFieldDefinition,
-} from "../types/admin";
+import {
+  filledQuestions,
+  plural,
+  questionChoiceProblem,
+  questionProblems,
+  usedByWords,
+  withUids,
+  type QuestionDraft,
+} from "../lib/careerWords";
+import type { AdminApplicationFormTemplate, AdminMeResponse, BranchRef } from "../types/admin";
 import {
   ApiErrorMessage,
   Badge,
@@ -35,7 +38,7 @@ interface Draft {
   name: string;
   branchId: string;
   description: string;
-  questions: CareerFieldDefinition[];
+  questions: QuestionDraft[];
 }
 
 interface EditorProps {
@@ -65,13 +68,14 @@ function TemplateEditor({
         ? ""
         : String(branches[0]?.id ?? ""),
     description: template?.description ?? "",
-    questions: template?.fields_json ?? [],
+    questions: withUids(template?.fields_json ?? []),
   }));
   const [draft, setDraft] = useState<Draft>(initial);
   const [preview, setPreview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [nameProblem, setNameProblem] = useState<string | null>(null);
+  const [questionProblem, setQuestionProblem] = useState<string | null>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   useUnsavedChangesWarning(dirty);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
@@ -80,11 +84,10 @@ function TemplateEditor({
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!draft.name.trim()) {
-      setNameProblem("Give the form a name.");
-      return;
-    }
-    setNameProblem(null);
+    const choiceProblem = questionChoiceProblem(draft.questions);
+    setNameProblem(draft.name.trim() ? null : "Give the form a name.");
+    setQuestionProblem(choiceProblem);
+    if (!draft.name.trim() || choiceProblem) return;
     setSaving(true);
     setError(null);
     try {
@@ -111,7 +114,7 @@ function TemplateEditor({
     }
   }
 
-  const refused = refusedQuestionMessage(error);
+  const refused = questionProblems(error);
   return (
     <form
       onSubmit={(e) => void save(e)}
@@ -199,7 +202,9 @@ function TemplateEditor({
           People who already applied keep the questions they answered.
         </InlineStatus>
       )}
-      {refused ? (
+      {questionProblem ? (
+        <InlineStatus tone="error">{questionProblem}</InlineStatus>
+      ) : refused ? (
         <InlineStatus tone="error">{refused}</InlineStatus>
       ) : (
         <ApiErrorMessage error={error} fallback="The form didn't save. Try again." />
@@ -415,7 +420,7 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
                             aria-expanded={editing === template.id}
                             aria-label={`${editing === template.id ? "Close" : "Change"} ${template.name}`}
                             onClick={() =>
-                              editing === template.id ? setEditing(null) : requestEdit(template.id)
+                              requestEdit(editing === template.id ? null : template.id)
                             }
                           >
                             {editing === template.id ? "Close" : "Change"}

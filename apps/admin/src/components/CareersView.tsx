@@ -4,6 +4,7 @@ import { canAny } from "../lib/permissions";
 import type { AdminMeResponse, PermissionKey } from "../types/admin";
 import { ConfirmDialog, InlineStatus, TabRow } from "../ui";
 import { UnsavedRegistryContext, type UnsavedRegistry } from "../ui/unsavedRegistry";
+import { URL_REPLACED_EVENT } from "../lib/inquiryWords";
 import { ScreenHeader } from "./ScreenHeader";
 import { CareersApplications } from "./CareersApplications";
 import { CareersFormTemplates } from "./CareersFormTemplates";
@@ -49,6 +50,8 @@ function tabToUrl(tab: CareersTabId) {
     const url = new URL(window.location.href);
     url.searchParams.set("tab", tab);
     window.history.replaceState(window.history.state, "", url);
+    // The shell keeps the address on view for "Keep editing" after a Back.
+    window.dispatchEvent(new Event(URL_REPLACED_EVENT));
   } catch {
     // Ignore history errors in restricted test environments
   }
@@ -75,6 +78,9 @@ export function CareersView({
     jobId: null,
     nonce: 0,
   });
+  // The sidebar pick the tabs last started over for (their keys); a pick that would drop unsaved
+  // changes waits for an answer first.
+  const [applied, setApplied] = useState(resetNonce);
   const lastReset = useRef(resetNonce);
 
   useEffect(() => {
@@ -83,17 +89,9 @@ export function CareersView({
     if (next !== tab) setTab(next);
   }, [permittedKey, tab]);
 
-  // Picking Careers in the sidebar again starts over on its first tab.
-  useEffect(() => {
-    if (resetNonce === lastReset.current) return;
-    lastReset.current = resetNonce;
-    const allowed = permittedKey ? (permittedKey.split(",") as CareersTabId[]) : [];
-    setTab(permittedTab(initialTab, allowed));
-    setJobFilter((prev) => ({ jobId: null, nonce: prev.nonce + 1 }));
-  }, [resetNonce, initialTab, permittedKey]);
-
   // Editors inside the tabs report unsaved changes here (useUnsavedChangesWarning), and on to the
-  // shell. Switching tabs while something is unsaved asks first instead of dropping it.
+  // shell. Switching tabs, or picking Careers again in the sidebar, while something is unsaved
+  // asks first instead of dropping it.
   const shellRegistry = useContext(UnsavedRegistryContext);
   const dirtyKeys = useRef(new Set<string>());
   const registry = useMemo<UnsavedRegistry>(
@@ -106,24 +104,49 @@ export function CareersView({
     }),
     [shellRegistry],
   );
-  const [pending, setPending] = useState<{ tab: CareersTabId; jobId: number | null } | null>(null);
+  type Pending = { tab: CareersTabId; jobId: number | null; reset?: number };
+  const [pending, setPending] = useState<Pending | null>(null);
 
-  function go(next: CareersTabId, jobId: number | null) {
-    if (next === "applications") setJobFilter((prev) => ({ jobId, nonce: prev.nonce + 1 }));
-    setTab(next);
-    tabToUrl(next);
+  function go(next: Pending) {
+    if (next.reset !== undefined) {
+      // Picking Careers in the sidebar again starts over on its first tab.
+      setApplied(next.reset);
+      setJobFilter((prev) => ({ jobId: null, nonce: prev.nonce + 1 }));
+      setTab(next.tab);
+      return;
+    }
+    if (next.tab === "applications") {
+      setJobFilter((prev) => ({ jobId: next.jobId, nonce: prev.nonce + 1 }));
+    }
+    setTab(next.tab);
+    tabToUrl(next.tab);
   }
 
   function request(next: CareersTabId, jobId: number | null = null) {
     if (!permitted.includes(next) || (next === tab && next !== "applications")) return;
     if (dirtyKeys.current.size > 0) setPending({ tab: next, jobId });
-    else go(next, jobId);
+    else go({ tab: next, jobId });
   }
+
+  useEffect(() => {
+    if (resetNonce === lastReset.current) return;
+    lastReset.current = resetNonce;
+    const allowed = permittedKey ? (permittedKey.split(",") as CareersTabId[]) : [];
+    const next: Pending = {
+      tab: permittedTab(initialTab, allowed),
+      jobId: null,
+      reset: resetNonce,
+    };
+    if (dirtyKeys.current.size > 0) setPending(next);
+    else go(next);
+    // go only sets state; it is the same on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetNonce, initialTab, permittedKey]);
 
   const panel =
     tab === "postings" && permitted.includes("postings") ? (
       <CareersJobs
-        key={`jobs-${resetNonce}`}
+        key={`jobs-${applied}`}
         api={api}
         me={me}
         onShowApplications={
@@ -138,7 +161,7 @@ export function CareersView({
         initialJobId={jobFilter.jobId}
       />
     ) : tab === "templates" && permitted.includes("templates") ? (
-      <CareersFormTemplates key={`templates-${resetNonce}`} api={api} me={me} />
+      <CareersFormTemplates key={`templates-${applied}`} api={api} me={me} />
     ) : null;
 
   const tracked = (
@@ -154,11 +177,15 @@ export function CareersView({
         message="You have changes here that aren't saved. They'll be lost."
         confirmLabel="Leave without saving"
         cancelLabel="Stay here"
-        onCancel={() => setPending(null)}
+        onCancel={() => {
+          // Staying after a sidebar pick: the shell already took the tab off the address.
+          if (pending?.reset !== undefined) tabToUrl(tab);
+          setPending(null);
+        }}
         onConfirm={() => {
           const next = pending;
           setPending(null);
-          if (next) go(next.tab, next.jobId);
+          if (next) go(next);
         }}
       />
       {permitted.length > 1 ? (

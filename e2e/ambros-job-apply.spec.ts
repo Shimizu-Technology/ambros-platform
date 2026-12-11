@@ -90,9 +90,14 @@ for (const width of [390, 1280]) {
     await expect(page.getByTestId("job-pay")).toHaveText(PAY);
     await expect(page.getByTestId("job-closes")).toHaveText("Apply by January 31, 2027");
 
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
+    const overflow = () =>
+      page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    // Linux has no San Francisco, so CI's fallback system font is wider than a Mac's (a one-line
+    // button once ran 23px off a 390px screen there). Check again in a wide font.
+    await page.addStyleTag({
+      content: "* { font-family: Verdana, 'DejaVu Sans', sans-serif !important; }",
+    });
+    expect(await overflow()).toBeLessThanOrEqual(0);
   });
 }

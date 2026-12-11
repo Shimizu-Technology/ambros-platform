@@ -22,6 +22,7 @@ import {
   documentTypeWord,
   formatDay,
 } from "../lib/careerWords";
+import { URL_REPLACED_EVENT } from "../lib/inquiryWords";
 import type {
   AdminJobApplication,
   AdminJobApplicationDocument,
@@ -36,6 +37,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   Field,
   InlineStatus,
@@ -104,9 +106,11 @@ interface DetailProps {
   app: AdminJobApplication;
   canManage: boolean;
   onSaved: (app: AdminJobApplication) => void;
+  /** Tells the list when there are unsaved changes, so another row or filter asks first. */
+  onDirtyChange: (dirty: boolean) => void;
 }
 
-function ApplicationDetail({ api, app, canManage, onSaved }: DetailProps) {
+function ApplicationDetail({ api, app, canManage, onSaved, onDirtyChange }: DetailProps) {
   const stored = draftFrom(app);
   const [draft, setDraft] = useState<Draft>(stored);
   const [saving, setSaving] = useState(false);
@@ -116,6 +120,8 @@ function ApplicationDetail({ api, app, canManage, onSaved }: DetailProps) {
   const [download, setDownload] = useState<{ ok: string } | { error: unknown } | null>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(stored);
   useUnsavedChangesWarning(dirty);
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   const email = mailtoHref(app.applicant_email);
   const call = telHref(app.applicant_phone);
@@ -405,8 +411,20 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
   // the list the person is now looking at.
   const requestId = useRef(0);
 
+  // An open application with unsaved changes: opening another one, or changing the search,
+  // filters or page (which can take it off the list), asks first.
+  const detailDirty = useRef(false);
+  const onDetailDirty = useCallback((dirty: boolean) => {
+    detailDirty.current = dirty;
+  }, []);
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const guard = (action: () => void) => {
+    if (detailDirty.current) setPendingAction(() => action);
+    else action();
+  };
+
   const update = (patch: Partial<Filters>) =>
-    setFilters((prev) => ({ ...prev, page: 1, ...patch }));
+    guard(() => setFilters((prev) => ({ ...prev, page: 1, ...patch })));
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -415,6 +433,9 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
     url.searchParams.delete("status");
     url.searchParams.delete("ref");
     window.history.replaceState(window.history.state, "", url);
+    // So the shell's "Keep editing" after a Back puts back this address, not the one with the
+    // reference in it.
+    window.dispatchEvent(new Event(URL_REPLACED_EVENT));
   }, []);
 
   const load = useCallback(async () => {
@@ -440,6 +461,11 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
           total_pages: 1,
         },
       );
+      // A page past the end (the last page emptied since) shows the last one.
+      if (res.meta && res.meta.page !== filters.page) {
+        const page = res.meta.page;
+        setFilters((prev) => ({ ...prev, page }));
+      }
       // An alert email's link opens that one application.
       if (openRef.current) {
         const match = res.job_applications.find(
@@ -465,8 +491,10 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
   }
 
   function clearSearch() {
-    setSearchDraft("");
-    update({ query: "" });
+    guard(() => {
+      setSearchDraft("");
+      setFilters((prev) => ({ ...prev, page: 1, query: "" }));
+    });
   }
 
   const searching = filters.query.length > 0;
@@ -624,7 +652,7 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
                       </p>
                     </div>
                     <Button
-                      onClick={() => setExpandedId(expanded ? null : app.id)}
+                      onClick={() => guard(() => setExpandedId(expanded ? null : app.id))}
                       aria-expanded={expanded}
                       aria-controls={expanded ? `application-detail-${app.id}` : undefined}
                       aria-label={`${expanded ? "Close" : "Open"} the application from ${app.applicant_full_name}`}
@@ -646,6 +674,7 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
                       api={api}
                       app={app}
                       canManage={canForBranch(me, "careers.applications", "manage", app.branch_id)}
+                      onDirtyChange={onDetailDirty}
                       onSaved={(saved) =>
                         setApplications((prev) => prev.map((a) => (a.id === saved.id ? saved : a)))
                       }
@@ -668,7 +697,9 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
           <div className="flex items-center gap-2">
             <Button
               disabled={filters.page <= 1 || loading}
-              onClick={() => setFilters((prev) => ({ ...prev, page: Math.max(1, prev.page - 1) }))}
+              onClick={() =>
+                guard(() => setFilters((prev) => ({ ...prev, page: Math.max(1, prev.page - 1) })))
+              }
               icon={<ChevronLeft className="h-4 w-4" aria-hidden="true" />}
             >
               Previous
@@ -676,7 +707,12 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
             <Button
               disabled={filters.page >= meta.total_pages || loading}
               onClick={() =>
-                setFilters((prev) => ({ ...prev, page: Math.min(meta.total_pages, prev.page + 1) }))
+                guard(() =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    page: Math.min(meta.total_pages, prev.page + 1),
+                  })),
+                )
               }
             >
               Next
@@ -685,6 +721,20 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        open={pendingAction !== null}
+        title="Leave without saving?"
+        message="The application you have open has changes that aren't saved. They'll be lost."
+        confirmLabel="Leave without saving"
+        cancelLabel="Keep editing"
+        onCancel={() => setPendingAction(null)}
+        onConfirm={() => {
+          const action = pendingAction;
+          setPendingAction(null);
+          detailDirty.current = false;
+          action?.();
+        }}
+      />
     </div>
   );
 }
