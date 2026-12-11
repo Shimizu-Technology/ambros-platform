@@ -220,6 +220,19 @@ Rails.application.routes.draw do
                                                constraints: { id: %r{[^/]+} }, format: false
         end
 
+        # Member emails (slice N4): campaigns, approval, sending and imported lists.
+        resources :email_campaigns, only: %i[index show create update destroy] do
+          collection do
+            get :options
+            post :preview
+            post :segment_preview
+          end
+          member do
+            %i[submit approve send_back schedule unschedule send_now stop test_send].each { |action| post action }
+          end
+        end
+        resources :member_lists, only: %i[index create destroy]
+
         # The Rewards pickup desk (p2.07, pickup.fulfill, store-scoped).
         get "pickup_desk", to: "pickup_desk#show"
         post "pickup_desk/lookup", to: "pickup_desk#lookup"

@@ -13,7 +13,7 @@ module AuditLogVocabulary
                           leadership_profile. contact_desk. community_initiative. curated_event. media_asset.
                           media_upload.]),
     Area.new(key: "current", label: "Current Guam", phrase: "Current Guam",
-             prefixes: %w[event_candidate. promotion.]),
+             prefixes: %w[event_candidate. promotion. email_campaign. member_list.]),
     Area.new(key: "careers", label: "HR & careers", phrase: "HR & careers", prefixes: %w[careers.]),
     Area.new(key: "inquiries", label: "Inquiries", phrase: "Inquiries", prefixes: %w[inquiry.]),
     Area.new(key: "rewards", label: "Rewards", phrase: "Rewards", prefixes: %w[reward_ pickup_ consumer. member.]),
@@ -97,6 +97,9 @@ module AuditLogVocabulary
     "company_cards" => "island company cards", "founder_media_id" => "founder portrait",
     "founder_family_media_id" => "founder family photo",
     "map_stop" => "place on the map", "big_number" => "big number", "big_number_caption" => "words under the big number",
+    # Member emails (slice N4)
+    "subject" => "subject line", "preheader" => "preview line", "body_markdown" => "email text",
+    "segment" => "who gets it",
     # Legal pages
     "terms_markdown" => "Terms of Use", "privacy_markdown" => "Privacy Policy",
     "applicant_privacy_notice" => "applicant privacy notice",

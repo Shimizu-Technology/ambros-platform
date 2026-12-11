@@ -85,6 +85,23 @@ class StaffAlertEmail
       failure("email_not_set_up", detail: e.message, sandboxed: true)
     end
 
+    # Slice N4: a campaign email (or a campaign's test send to a staff member) built by the caller,
+    # through the same sandbox rerouting, sender address and Resend classification as every other
+    # member email. content: { subject:, text:, html:, headers: }. A member's own address is never
+    # written into the test-inbox copy.
+    def deliver_content(content, addresses, env: ENV, member: true, idempotency_scope: nil)
+      sandbox = InquiryNotificationService.preview_sandbox_mode?(env: env)
+      addresses = Array(addresses).map { |a| a.to_s.strip.downcase }.select { |a| PlatformMode::SIMPLE_EMAIL_REGEX.match?(a) }
+      return failure("no_recipient", sandboxed: false) if !sandbox && addresses.empty?
+
+      lines = content[:text].to_s.split("\n", -1)
+      mail = envelope(content.merge(lines: lines), addresses, sandbox: sandbox, env: env, member: member)
+      mail[:idempotency_key] = idempotency_key(idempotency_scope, mail) if idempotency_scope
+      send_envelope(mail, recipient_count: sandbox ? 1 : addresses.size, sandbox: sandbox, env: env)
+    rescue InquiryNotificationService::ConfigurationError => e
+      failure("email_not_set_up", detail: e.message, sandboxed: true)
+    end
+
     # The "Send a test" button: one short email to one recipient row's address (rerouted on the
     # test site like everything else).
     def send_test(recipient, env: ENV)
@@ -216,9 +233,19 @@ class StaffAlertEmail
         to: sandbox ? [ InquiryNotificationService.resolve_sandbox_email(env: env) ] : addresses,
         subject: sandbox ? "#{TEST_SITE_PREFIX}#{content[:subject]}" : content[:subject],
         text: lines.join("\n"),
+        # Slice N4: a campaign's HTML, with the same test-site note on top.
+        html: sandbox_html(content[:html], sandbox),
         # Slice N3: List-Unsubscribe on a marketing email.
         headers: content[:headers]
       }.compact
+    end
+
+    def sandbox_html(html, sandbox)
+      return html if html.blank? || !sandbox
+
+      note = '<p style="margin:0;padding:12px;background:#FFF4CC;font:14px sans-serif">' \
+             "This email is from the test site, so it came to the test inbox.</p>"
+      html.sub(/<body[^>]*>/) { |tag| "#{tag}#{note}" }
     end
 
     def send_envelope(envelope, recipient_count:, sandbox:, env:)

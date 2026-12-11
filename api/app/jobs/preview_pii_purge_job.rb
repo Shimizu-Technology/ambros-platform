@@ -141,6 +141,9 @@ class PreviewPiiPurgeJob < ApplicationJob
                           .or(NotificationDelivery.where(alert_kind: "email_confirmation", subject_id: claimed_account_ids))
                           .delete_all
       NotifyInterest.where(id: interest_ids).delete_all
+      # Slice N4: campaign copies and list entries name the member by id only, but must go first.
+      EmailCampaignRecipient.where(consumer_account_id: claimed_account_ids).delete_all
+      MemberListEntry.where(consumer_account_id: claimed_account_ids).delete_all
       purged_consumer_accounts_count = ConsumerAccount.where(id: claimed_account_ids).delete_all
     end
 

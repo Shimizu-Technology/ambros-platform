@@ -27,23 +27,60 @@ module MarketingEligibility
   # The answer and, when refused, why: :not_active, :not_age_verified, :no_contact, :not_opted_in,
   # :suppressed or :email_unverified.
   def check(account, channel)
-    channel = channel.to_s
-    raise ArgumentError, "unknown channel #{channel.inspect}" unless ConsentEvent::CHANNELS.include?(channel)
+    channel = channel!(channel)
+    decide(account, channel) do |hmac|
+      own = ConsentEvent.where(consumer_account_id: account.id, channel: channel, contact_hmac: hmac).newest_first.first
+      [ own, ConsentEvent.latest_for_contact(channel, hmac) ]
+    end
+  end
+
+  # Slice N4: the same answer for many accounts at once, in two queries (a campaign's audience
+  # preview and each send batch). { account id => Result }.
+  def check_many(accounts, channel)
+    channel = channel!(channel)
+    accounts = accounts.compact
+    hmacs = accounts.to_h { |a| [ a.id, ConsentEvent.contact_hmac(channel, ConsentRecorder.account_contact(a, channel)) ] }
+    wanted = hmacs.values.compact.uniq
+    own = {}
+    latest = {}
+    unless wanted.empty?
+      ConsentEvent.select("DISTINCT ON (consumer_account_id, contact_hmac) consent_events.*")
+                  .where(channel: channel, consumer_account_id: hmacs.keys, contact_hmac: wanted)
+                  .order(:consumer_account_id, :contact_hmac, occurred_at: :desc, id: :desc)
+                  .each { |event| own[[ event.consumer_account_id, event.contact_hmac ]] = event }
+      ConsentEvent.select("DISTINCT ON (contact_hmac) consent_events.*")
+                  .where(channel: channel, contact_hmac: wanted)
+                  .order(:contact_hmac, occurred_at: :desc, id: :desc)
+                  .each { |event| latest[event.contact_hmac] = event }
+    end
+    accounts.to_h do |account|
+      [ account.id, decide(account, channel) { |hmac| [ own[[ account.id, hmac ]], latest[hmac] ] } ]
+    end
+  end
+
+  # The rules, in order. The block gets the contact's HMAC and returns [this account's newest event
+  # for it, the newest event for it on any account].
+  def decide(account, channel)
     return refuse(:not_active) unless account&.active?
     return refuse(:not_age_verified) unless account.age_verified?
 
     contact = ConsentRecorder.account_contact(account, channel)
     return refuse(:no_contact) if contact.blank?
     return refuse(:not_opted_in) unless account[ConsentRecorder::COLUMNS.fetch(channel)[:flag]]
-    hmac = ConsentEvent.contact_hmac(channel, contact)
-    own = ConsentEvent.where(consumer_account_id: account.id, channel: channel, contact_hmac: hmac).newest_first.first
-    return refuse(:not_opted_in) unless own&.action == "opt_in"
 
-    latest = ConsentEvent.latest_for_contact(channel, hmac)
+    own, latest = yield ConsentEvent.contact_hmac(channel, contact)
+    return refuse(:not_opted_in) unless own&.action == "opt_in"
     return refuse(:suppressed) unless latest&.action == "opt_in" && latest.consumer_account_id == account.id
     return refuse(:email_unverified) if channel == "email" && account.email_verified_at.nil?
 
     Result.new(allowed: true, reason: nil)
+  end
+
+  def channel!(channel)
+    channel = channel.to_s
+    raise ArgumentError, "unknown channel #{channel.inspect}" unless ConsentEvent::CHANNELS.include?(channel)
+
+    channel
   end
 
   def refuse(reason)

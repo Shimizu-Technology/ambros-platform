@@ -14,6 +14,7 @@ import { InquiriesView } from "./components/InquiriesView";
 import { LeadershipView } from "./components/LeadershipView";
 import { MediaLibraryView } from "./components/MediaLibraryView";
 import { MembersView } from "./components/MembersView";
+import { MessagesView } from "./components/MessagesView";
 import { NotificationRecipientsView } from "./components/NotificationRecipientsView";
 import { PromotionsView } from "./components/PromotionsView";
 import { RewardQrBatchesView } from "./components/RewardQrBatchesView";
@@ -78,6 +79,7 @@ const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId
   "rewards_shop",
   "rewards_pickup",
   "members",
+  "messages",
   "media",
   "notifications",
 ]);
@@ -529,6 +531,8 @@ export function AdminShell({
               canManageAccount={canAny(me, "current.member_accounts", "manage")}
               isOwner={me.is_owner}
             />
+          ) : activeSection === "messages" && me.permitted_sections.includes("messages") ? (
+            <MessagesView api={api} />
           ) : activeSection === "media" && me.permitted_sections.includes("media") ? (
             <MediaLibraryView
               api={api}

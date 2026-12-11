@@ -5,6 +5,7 @@ import { createMediaMock, harnessMediaAccess, type MediaRequest } from "./mediaM
 import { createRewardItemsMock } from "./rewardItemsMock";
 import { createMembersMock } from "./membersMock";
 import { createDrawingsMock } from "./drawingsMock";
+import { createMessagesMock } from "./messagesMock";
 import { createInquiriesMock, type InquiryRequest } from "./inquiriesMock";
 import { createCareersMock, type CareerRequest } from "./careersMock";
 import { OWNER_PERMISSIONS, permissionMap } from "../test/roleFixtures";
@@ -767,6 +768,7 @@ export function createHarnessApi(): AdminApiClient {
               "rewards_shop",
               "rewards_pickup",
               "members",
+              "messages",
               "media",
               "notifications",
             ],
@@ -853,6 +855,7 @@ export function createHarnessApi(): AdminApiClient {
     ...createRewardItemsMock(),
     ...createMembersMock(),
     ...createDrawingsMock(),
+    ...createMessagesMock(),
     ...createMediaMock({
       access: harnessMediaAccess(photoViewer ? "viewer" : "owner"),
       requests: hooks.mediaRequests,

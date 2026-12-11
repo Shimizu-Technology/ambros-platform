@@ -172,6 +172,29 @@ class AuditLogPresenter
     "reward_item.restocked" => ->(e) { e.restock_words },
     # Slice N3: the Notify me send. Automatic, and never names a member.
     "notify_me.sent" => ->(e) { Whole.new(e.notify_sent_words) },
+    # Slice N4: member email campaigns and imported lists. No member is ever named.
+    "email_campaign.created" => ->(e) { "wrote #{e.campaign_words}" },
+    "email_campaign.updated" => lambda { |e|
+      "edited #{e.campaign_words}#{e.fields_parenthetical}#{e.meta["back_to_draft"] ? ", so it needs approving again" : ""}"
+    },
+    "email_campaign.deleted" => ->(e) { "deleted #{e.campaign_words}" },
+    "email_campaign.submitted" => ->(e) { "sent #{e.campaign_words} for approval" },
+    "email_campaign.approved" => ->(e) { "approved #{e.campaign_words}" },
+    "email_campaign.sent_back" => ->(e) { "sent #{e.campaign_words} back to be changed" },
+    "email_campaign.scheduled" => ->(e) { "scheduled #{e.campaign_words} for #{e.guam_day(e.meta["scheduled_for"])}" },
+    "email_campaign.unscheduled" => ->(e) { "took #{e.campaign_words} off the schedule" },
+    "email_campaign.send_started" => ->(e) { "started sending #{e.campaign_words}" },
+    "email_campaign.stopped" => ->(e) { "stopped sending #{e.campaign_words}" },
+    "email_campaign.test_sent" => ->(e) { "sent themselves a test of #{e.campaign_words}" },
+    "email_campaign.sent" => lambda { |e|
+      Whole.new("Finished sending #{e.campaign_words}: #{e.count_words(e.meta["sent"].to_i, "member", "members")} " \
+                "sent, #{e.meta["skipped"].to_i} skipped, #{e.meta["failed"].to_i} failed")
+    },
+    "member_list.imported" => lambda { |e|
+      "imported #{e.member_list_words} (#{e.count_words(e.meta["matched"].to_i, "member", "members")} " \
+        "of #{e.count_words(e.meta["rows_total"].to_i, "row", "rows")})"
+    },
+    "member_list.deleted" => ->(e) { "removed #{e.member_list_words}" },
     "reward_category.created" => ->(e) { "added #{e.the("Rewards shop category")}" },
     "reward_category.updated" => ->(e) { "edited #{e.the("Rewards shop category")}#{e.fields_parenthetical}" },
     # The name it had when deleted (kept in the entry), not its first name from the slug.
@@ -274,7 +297,7 @@ class AuditLogPresenter
   TARGET_TYPES = %w[
     StaffUser StaffRole Branch Announcement Brand BrandCategory HistoryMilestone LeadershipProfile ContactDesk
     CommunityInitiative CuratedEvent MediaAsset ExternalEventSnapshot Promotion RewardQrBatch JobPosting
-    ApplicationFormTemplate PickupStore RewardItem RewardCategory
+    ApplicationFormTemplate PickupStore RewardItem RewardCategory EmailCampaign MemberList
   ].freeze
 
   def self.present(logs)
@@ -676,6 +699,17 @@ class AuditLogPresenter
       Time.iso8601(iso.to_s).in_time_zone("Pacific/Guam").strftime("%b %-d, %Y")
     rescue ArgumentError
       "a later day"
+    end
+
+    # Slice N4: "the member email “Summer Sips is here”", by its live subject or the one it was logged with.
+    def campaign_words
+      subject = target_record&.subject.presence || meta["subject"].to_s.strip.presence
+      subject ? "the member email #{quote(subject)}" : "a member email"
+    end
+
+    def member_list_words
+      name = target_record&.name.presence || meta["title"].to_s.strip.presence
+      name ? "the member list #{quote(name)}" : "a member list"
     end
 
     # Slice N3: "Told 12 members that the promotion “Summer Sips” started (5 by email); 1 paused or

@@ -186,6 +186,8 @@ class StaffAbility
     [ "rewards_pickup", ->(a) { a.can_any?("pickup.fulfill", :manage) } ],
     # Members (slice M1): look up one Rewards member at a time.
     [ "members", ->(a) { a.can_any?("current.members", :view) } ],
+    # Member emails (slice N4): campaigns, their approval queue and imported lists.
+    [ "messages", ->(a) { %w[current.campaigns current.campaign_approvals].any? { |k| a.can_any?(k, :view) } } ],
     # The Photos screen (slice M2): the media library, or the uploader's own photos for anyone who
     # can upload into at least one section's photo spot (MediaSlots option (a)).
     [ "media", ->(a) { a.can_any?("media.assets", :view) || MediaSlots.uploader?(a) } ]

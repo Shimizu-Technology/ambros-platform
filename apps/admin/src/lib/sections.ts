@@ -90,6 +90,12 @@ export const SECTIONS: Record<AdminSectionId, SectionInfo> = {
     description:
       "Look up one Rewards member by phone number, member code or pickup code to see their points and pickups.",
   },
+  messages: {
+    id: "messages",
+    label: "Member emails",
+    description:
+      "Write an email to Rewards members, choose who gets it, have it approved, then send it.",
+  },
   inquiries: {
     id: "inquiries",
     label: "Inquiries",
@@ -150,7 +156,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: ["homepage", "brands", "history", "leadership", "events"],
   },
   { label: "Islands & announcements", items: ["branches", "announcements", "contact_desks"] },
-  { label: "Current Guam", items: ["this_week", "promotions"] },
+  { label: "Current Guam", items: ["this_week", "promotions", "messages"] },
   { label: "Rewards", items: ["rewards_qr", "rewards_shop", "rewards_pickup", "members"] },
   { label: "Inquiries & careers", items: ["inquiries", "careers"] },
   {

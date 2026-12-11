@@ -10,6 +10,8 @@
 #   expires, refunding its points and restoring stock_qty (+1). Production-safe and idempotent.
 # - notify_interest_sweep: every 5 minutes; tells members who tapped "Notify me" once a promotion has
 #   started or an item is back in stock (slice N3). Each interest is told once; safe to overlap.
+# - email_campaign_due: every minute; starts scheduled email campaigns and picks up unfinished sends
+#   (slice N4). Each member gets a campaign at most once; safe to overlap.
 production:
   careers_retention_purge:
     class: CareersRetentionPurgeJob
@@ -58,3 +60,8 @@ production:
     class: NotifyInterestSweepJob
     queue: default
     schedule: every 5 minutes
+  # Slice N4: scheduled email campaigns, and campaigns whose send job stopped part way.
+  email_campaign_due:
+    class: EmailCampaignDueJob
+    queue: default
+    schedule: every minute

@@ -213,6 +213,13 @@ const TASKS: Task[] = [
     manageKeys: ["current.promotions"],
   },
   {
+    section: "messages",
+    title: "Email Rewards members",
+    viewTitle: "See member emails",
+    hint: "Write an email, have it approved, and send it to members who said yes.",
+    manageKeys: ["current.campaigns"],
+  },
+  {
     section: "this_week",
     title: "Pick this week's events",
     viewTitle: "See this week's events",

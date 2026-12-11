@@ -1358,6 +1358,104 @@ ALTER SEQUENCE public.debounce_tokens_id_seq OWNED BY public.debounce_tokens.id;
 
 
 --
+-- Name: email_campaign_recipients; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.email_campaign_recipients (
+    id bigint NOT NULL,
+    email_campaign_id bigint NOT NULL,
+    consumer_account_id bigint NOT NULL,
+    status character varying DEFAULT 'queued'::character varying NOT NULL,
+    skip_reason character varying,
+    error_code character varying,
+    attempts integer DEFAULT 0 NOT NULL,
+    claimed_at timestamp(6) without time zone,
+    sent_at timestamp(6) without time zone,
+    sandboxed boolean DEFAULT false NOT NULL,
+    provider_message_id character varying,
+    link_token text,
+    link_token_digest character varying,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT email_campaign_recipients_skip_reason CHECK ((((status)::text <> 'skipped'::text) OR (skip_reason IS NOT NULL))),
+    CONSTRAINT email_campaign_recipients_valid_status CHECK (((status)::text = ANY ((ARRAY['queued'::character varying, 'sending'::character varying, 'sent'::character varying, 'skipped'::character varying, 'failed'::character varying])::text[])))
+);
+
+
+--
+-- Name: email_campaign_recipients_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.email_campaign_recipients_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: email_campaign_recipients_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.email_campaign_recipients_id_seq OWNED BY public.email_campaign_recipients.id;
+
+
+--
+-- Name: email_campaigns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.email_campaigns (
+    id bigint NOT NULL,
+    subject character varying NOT NULL,
+    preheader character varying,
+    body_markdown text NOT NULL,
+    segment jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status character varying DEFAULT 'draft'::character varying NOT NULL,
+    created_by_staff_user_id bigint NOT NULL,
+    last_edited_by_staff_user_id bigint,
+    submitted_by_staff_user_id bigint,
+    submitted_at timestamp(6) without time zone,
+    approved_by_staff_user_id bigint,
+    approved_at timestamp(6) without time zone,
+    started_by_staff_user_id bigint,
+    scheduled_for timestamp(6) without time zone,
+    send_started_at timestamp(6) without time zone,
+    recipients_built_at timestamp(6) without time zone,
+    sent_at timestamp(6) without time zone,
+    stopped_at timestamp(6) without time zone,
+    lock_version integer DEFAULT 0 NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT email_campaigns_approved_shape CHECK ((((status)::text = ANY ((ARRAY['draft'::character varying, 'awaiting_approval'::character varying])::text[])) OR ((approved_by_staff_user_id IS NOT NULL) AND (approved_at IS NOT NULL)))),
+    CONSTRAINT email_campaigns_body_length CHECK ((char_length(body_markdown) <= 10000)),
+    CONSTRAINT email_campaigns_preheader_length CHECK (((preheader IS NULL) OR (char_length((preheader)::text) <= 150))),
+    CONSTRAINT email_campaigns_scheduled_shape CHECK ((((status)::text <> 'scheduled'::text) OR (scheduled_for IS NOT NULL))),
+    CONSTRAINT email_campaigns_subject_length CHECK (((char_length(btrim((subject)::text)) >= 1) AND (char_length(btrim((subject)::text)) <= 150))),
+    CONSTRAINT email_campaigns_valid_status CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'awaiting_approval'::character varying, 'approved'::character varying, 'scheduled'::character varying, 'sending'::character varying, 'sent'::character varying, 'stopped'::character varying])::text[])))
+);
+
+
+--
+-- Name: email_campaigns_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.email_campaigns_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: email_campaigns_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.email_campaigns_id_seq OWNED BY public.email_campaigns.id;
+
+
+--
 -- Name: external_event_snapshots; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1965,6 +2063,75 @@ CREATE TABLE public.outbound_clicks (
     anonymized_bucket character varying NOT NULL,
     CONSTRAINT outbound_clicks_valid_target_type CHECK (((target_type)::text = 'CuratedEvent'::text))
 );
+
+
+--
+-- Name: member_list_entries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.member_list_entries (
+    id bigint NOT NULL,
+    member_list_id bigint NOT NULL,
+    consumer_account_id bigint NOT NULL,
+    consent_source character varying NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT member_list_entries_consent_source_length CHECK (((char_length(btrim((consent_source)::text)) >= 1) AND (char_length(btrim((consent_source)::text)) <= 120)))
+);
+
+
+--
+-- Name: member_list_entries_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.member_list_entries_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: member_list_entries_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.member_list_entries_id_seq OWNED BY public.member_list_entries.id;
+
+
+--
+-- Name: member_lists; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.member_lists (
+    id bigint NOT NULL,
+    name character varying NOT NULL,
+    created_by_staff_user_id bigint NOT NULL,
+    rows_total integer DEFAULT 0 NOT NULL,
+    matched_count integer DEFAULT 0 NOT NULL,
+    refused_counts jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT member_lists_name_length CHECK (((char_length(btrim((name)::text)) >= 1) AND (char_length(btrim((name)::text)) <= 80)))
+);
+
+
+--
+-- Name: member_lists_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.member_lists_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: member_lists_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.member_lists_id_seq OWNED BY public.member_lists.id;
 
 
 --
@@ -3506,6 +3673,20 @@ ALTER TABLE ONLY public.debounce_tokens ALTER COLUMN id SET DEFAULT nextval('pub
 
 
 --
+-- Name: email_campaign_recipients id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_campaign_recipients ALTER COLUMN id SET DEFAULT nextval('public.email_campaign_recipients_id_seq'::regclass);
+
+
+--
+-- Name: email_campaigns id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_campaigns ALTER COLUMN id SET DEFAULT nextval('public.email_campaigns_id_seq'::regclass);
+
+
+--
 -- Name: external_event_snapshots id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3608,6 +3789,20 @@ ALTER TABLE ONLY public.media_uploads ALTER COLUMN id SET DEFAULT nextval('publi
 --
 
 ALTER TABLE ONLY public.outbound_clicks ALTER COLUMN id SET DEFAULT nextval('public.outbound_clicks_id_seq'::regclass);
+
+
+--
+-- Name: member_list_entries id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_list_entries ALTER COLUMN id SET DEFAULT nextval('public.member_list_entries_id_seq'::regclass);
+
+
+--
+-- Name: member_lists id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_lists ALTER COLUMN id SET DEFAULT nextval('public.member_lists_id_seq'::regclass);
 
 
 --
@@ -3978,6 +4173,22 @@ ALTER TABLE ONLY public.debounce_tokens
 
 
 --
+-- Name: email_campaign_recipients email_campaign_recipients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_campaign_recipients
+    ADD CONSTRAINT email_campaign_recipients_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: email_campaigns email_campaigns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_campaigns
+    ADD CONSTRAINT email_campaigns_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: external_event_snapshots external_event_snapshots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4095,6 +4306,22 @@ ALTER TABLE ONLY public.media_uploads
 
 ALTER TABLE ONLY public.outbound_clicks
     ADD CONSTRAINT outbound_clicks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: member_list_entries member_list_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_list_entries
+    ADD CONSTRAINT member_list_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: member_lists member_lists_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_lists
+    ADD CONSTRAINT member_lists_pkey PRIMARY KEY (id);
 
 
 --
@@ -4382,6 +4609,20 @@ ALTER TABLE ONLY public.staff_users
 --
 
 CREATE INDEX idx_on_consumer_account_id_reward_item_id_ecb67a2a8d ON public.reward_redemptions USING btree (consumer_account_id, reward_item_id);
+
+
+--
+-- Name: idx_on_email_campaign_id_status_90909c2255; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_on_email_campaign_id_status_90909c2255 ON public.email_campaign_recipients USING btree (email_campaign_id, status);
+
+
+--
+-- Name: idx_on_member_list_id_consumer_account_id_622f8c4a0d; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_on_member_list_id_consumer_account_id_622f8c4a0d ON public.member_list_entries USING btree (member_list_id, consumer_account_id);
 
 
 --
@@ -4774,6 +5015,48 @@ CREATE UNIQUE INDEX index_curated_events_on_slug ON public.curated_events USING 
 --
 
 CREATE UNIQUE INDEX index_debounce_tokens_on_key ON public.debounce_tokens USING btree (key);
+
+
+--
+-- Name: index_email_campaign_recipients_cap; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_email_campaign_recipients_cap ON public.email_campaign_recipients USING btree (consumer_account_id, claimed_at);
+
+
+--
+-- Name: index_email_campaign_recipients_on_link_token_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_email_campaign_recipients_on_link_token_digest ON public.email_campaign_recipients USING btree (link_token_digest) WHERE (link_token_digest IS NOT NULL);
+
+
+--
+-- Name: index_email_campaign_recipients_on_provider_message_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_email_campaign_recipients_on_provider_message_id ON public.email_campaign_recipients USING btree (provider_message_id) WHERE (provider_message_id IS NOT NULL);
+
+
+--
+-- Name: index_email_campaign_recipients_one_per_member; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_email_campaign_recipients_one_per_member ON public.email_campaign_recipients USING btree (email_campaign_id, consumer_account_id);
+
+
+--
+-- Name: index_email_campaigns_on_created_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_email_campaigns_on_created_by_staff_user_id ON public.email_campaigns USING btree (created_by_staff_user_id);
+
+
+--
+-- Name: index_email_campaigns_on_status_and_scheduled_for; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_email_campaigns_on_status_and_scheduled_for ON public.email_campaigns USING btree (status, scheduled_for);
 
 
 --
@@ -5201,6 +5484,20 @@ CREATE INDEX index_media_uploads_on_status_and_expires_at ON public.media_upload
 --
 
 CREATE INDEX index_pending_uploads_on_consumed_by_job_application_id ON public.pending_uploads USING btree (consumed_by_job_application_id);
+
+
+--
+-- Name: index_member_list_entries_on_consumer_account_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_member_list_entries_on_consumer_account_id ON public.member_list_entries USING btree (consumer_account_id);
+
+
+--
+-- Name: index_member_lists_on_created_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_member_lists_on_created_by_staff_user_id ON public.member_lists USING btree (created_by_staff_user_id);
 
 
 --
@@ -6303,6 +6600,14 @@ ALTER TABLE ONLY public.consumer_otp_challenges
 
 
 --
+-- Name: member_lists fk_rails_10acc49a00; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_lists
+    ADD CONSTRAINT fk_rails_10acc49a00 FOREIGN KEY (created_by_staff_user_id) REFERENCES public.staff_users(id);
+
+
+--
 -- Name: reward_qr_codes fk_rails_11d34c8315; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 -- Name: reward_items fk_rails_1922e176be; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -6318,6 +6623,22 @@ ALTER TABLE ONLY public.reward_items
 
 ALTER TABLE ONLY public.reward_drawing_winners
     ADD CONSTRAINT fk_rails_1b10ee2a67 FOREIGN KEY (reward_item_id) REFERENCES public.reward_items(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: email_campaigns fk_rails_1d697950c7; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_campaigns
+    ADD CONSTRAINT fk_rails_1d697950c7 FOREIGN KEY (submitted_by_staff_user_id) REFERENCES public.staff_users(id);
+
+
+--
+-- Name: email_campaign_recipients fk_rails_1f89c0da67; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_campaign_recipients
+    ADD CONSTRAINT fk_rails_1f89c0da67 FOREIGN KEY (consumer_account_id) REFERENCES public.consumer_accounts(id);
 
 
 --
@@ -6631,6 +6952,14 @@ ALTER TABLE ONLY public.solid_queue_ready_executions
 
 
 --
+-- Name: email_campaigns fk_rails_827f93cf8d; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_campaigns
+    ADD CONSTRAINT fk_rails_827f93cf8d FOREIGN KEY (last_edited_by_staff_user_id) REFERENCES public.staff_users(id);
+
+
+--
 -- Name: job_application_documents fk_rails_840cb20f3a; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6660,6 +6989,14 @@ ALTER TABLE ONLY public.inquiries
 
 ALTER TABLE ONLY public.brands
     ADD CONSTRAINT fk_rails_8bbe364243 FOREIGN KEY (brand_category_id) REFERENCES public.brand_categories(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: email_campaigns fk_rails_8f0f228e8e; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_campaigns
+    ADD CONSTRAINT fk_rails_8f0f228e8e FOREIGN KEY (approved_by_staff_user_id) REFERENCES public.staff_users(id);
 
 
 --
@@ -6711,6 +7048,14 @@ ALTER TABLE ONLY public.reward_drawing_winners
 
 
 --
+-- Name: member_list_entries fk_rails_9a5460762d; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_list_entries
+    ADD CONSTRAINT fk_rails_9a5460762d FOREIGN KEY (member_list_id) REFERENCES public.member_lists(id) ON DELETE CASCADE;
+
+
+--
 -- Name: solid_queue_claimed_executions fk_rails_9cfe4d4944; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6759,6 +7104,14 @@ ALTER TABLE ONLY public.reward_qr_batches
 
 
 --
+-- Name: email_campaign_recipients fk_rails_a782f2c137; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_campaign_recipients
+    ADD CONSTRAINT fk_rails_a782f2c137 FOREIGN KEY (email_campaign_id) REFERENCES public.email_campaigns(id);
+
+
+--
 -- Name: job_postings fk_rails_a7a88ceca3; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6788,6 +7141,14 @@ ALTER TABLE ONLY public.job_applications
 
 ALTER TABLE ONLY public.inquiry_notes
     ADD CONSTRAINT fk_rails_afe4a24a84 FOREIGN KEY (inquiry_id) REFERENCES public.inquiries(id) ON DELETE CASCADE;
+
+
+--
+-- Name: email_campaigns fk_rails_b3193d67e5; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_campaigns
+    ADD CONSTRAINT fk_rails_b3193d67e5 FOREIGN KEY (started_by_staff_user_id) REFERENCES public.staff_users(id);
 
 
 --
@@ -6889,6 +7250,14 @@ ALTER TABLE ONLY public.reward_ledger_entries
 --
 -- Name: site_settings fk_rails_d532767f17; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
+-- Name: member_list_entries fk_rails_d5469d1974; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_list_entries
+    ADD CONSTRAINT fk_rails_d5469d1974 FOREIGN KEY (consumer_account_id) REFERENCES public.consumer_accounts(id);
+
+
+--
 -- Name: media_uploads fk_rails_cea7848416; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6900,6 +7269,14 @@ ALTER TABLE ONLY public.media_uploads
 
 ALTER TABLE ONLY public.site_settings
     ADD CONSTRAINT fk_rails_d532767f17 FOREIGN KEY (team_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: email_campaigns fk_rails_d4c3654d4f; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_campaigns
+    ADD CONSTRAINT fk_rails_d4c3654d4f FOREIGN KEY (created_by_staff_user_id) REFERENCES public.staff_users(id);
 
 
 --
@@ -7093,6 +7470,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211320000'),
 ('20261211310000'),
 ('20261211300100'),
 ('20261211300000'),
