@@ -13,6 +13,8 @@ class MediaAsset < ApplicationRecord
     object_key
     status
   ].freeze
+  # The ones a slot rule reads (MediaSlots), so a change re-runs the attachment guard.
+  SLOT_RULE_ATTRIBUTES = (REBUILD_ATTRIBUTES - %w[public_url object_key]).freeze
   LICENSE_STATUSES = %w[placeholder needs_rights licensed ambros_official].freeze
   UNSERVEABLE_PRODUCTION_LICENSE_STATUSES = %w[placeholder needs_rights].freeze
   USAGE_SCOPES = %w[open_corporate gated_alcohol archival_corporate current_guam].freeze
@@ -64,9 +66,14 @@ class MediaAsset < ApplicationRecord
 
   validate :validate_public_url, if: -> { public_url.present? }
   validate :refuse_alcohol_or_tobacco_in_open_corporate
-  validate :refuse_invalidating_attached_slots, on: :update
+  validate :refuse_invalidating_attached_slots, on: :update, unless: :defer_attached_slot_guard
 
   after_commit :trigger_open_page_rebuild, on: %i[create update destroy]
+
+  # Issue #52: CmsSeedBundleLoader saves every photo before the records that use it, so a bundle that
+  # flags a photo and takes it off a record would trip the guard halfway. The loader sets this, then
+  # runs check_attached_slots! once the whole bundle is in.
+  attr_accessor :defer_attached_slot_guard
 
   scope :ready, -> { where(status: "ready") }
   # Slice M-Rights: the approval queue. Finished photos the live site won't show until the Owner or a
@@ -418,6 +425,18 @@ class MediaAsset < ApplicationRecord
     }
   end
 
+  # Issue #52: the attachment guard, run after the photo was saved with defer_attached_slot_guard
+  # and every record in the bundle points where it should. `originals`: the photo's values from
+  # before the import (its changed_attributes before that save). Raises RecordInvalid when a record
+  # still using it would be left with a photo it can't use.
+  def check_attached_slots!(originals)
+    return if (originals.keys & SLOT_RULE_ATTRIBUTES).empty?
+
+    errors.clear
+    add_attached_slot_errors(originals)
+    raise ActiveRecord::RecordInvalid, self if errors.any?
+  end
+
   private
 
   def trigger_open_page_rebuild
@@ -505,13 +524,17 @@ class MediaAsset < ApplicationRecord
 
   def refuse_invalidating_attached_slots
     return unless persisted?
-    return unless will_save_change_to_attribute?(:status) ||
-                  (REBUILD_ATTRIBUTES - %w[public_url object_key]).any? { |attr| will_save_change_to_attribute?(attr) }
+    return unless SLOT_RULE_ATTRIBUTES.any? { |attr| will_save_change_to_attribute?(attr) }
 
+    add_attached_slot_errors(changed_attributes)
+  end
+
+  # `originals`: what the changed attributes were before (changed_attributes).
+  def add_attached_slot_errors(originals)
     # Lock this photo's row before looking for attachments: an attaching save re-reads the photo
     # FOR SHARE (MediaSlotAttachment), so the two serialize and neither misses the other.
     self.class.lock.where(id: id).pick(:id)
-    before = dup.tap { |copy| copy.assign_attributes(changed_attributes) }
+    before = dup.tap { |copy| copy.assign_attributes(originals) }
     MediaSlots.usages_for(self).each do |usage|
       introduced = MediaSlots.refusal_reasons(self, usage.slot, brand: usage.brand, hidden: usage.hidden) -
                    MediaSlots.refusal_reasons(before, usage.slot, brand: usage.brand, hidden: usage.hidden)
