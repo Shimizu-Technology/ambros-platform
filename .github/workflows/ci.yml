@@ -244,7 +244,9 @@ jobs:
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
 
       - name: Run Gitleaks scan
-        run: gitleaks git --verbose --redact --no-banner .
+        # Only commits reachable from the checked-out ref: with fetch-depth 0 the default
+        # (--all) also scans other open PRs' branches, so one PR's finding fails every PR.
+        run: gitleaks git --verbose --redact --no-banner --log-opts="--full-history HEAD" .
 
   public-hygiene:
     name: Public Repo Hygiene
