@@ -124,7 +124,9 @@ export function createInquiriesMock(requests: InquiryRequest[]): Partial<AdminAp
     return (
       row.public_reference.toLowerCase().includes(q.toLowerCase()) ||
       (words.length > 0 && words.every((w) => hay.includes(w))) ||
-      (digits.length >= 3 && (row.contact_phone ?? "").replace(/\D/g, "").includes(digits))
+      (digits.length >= 3 &&
+        !/\p{L}/u.test(q) &&
+        (row.contact_phone ?? "").replace(/\D/g, "").includes(digits))
     );
   }
 
@@ -203,16 +205,20 @@ export function createInquiriesMock(requests: InquiryRequest[]): Partial<AdminAp
           ? payload.assigned_to_staff_user_id
           : row.assigned_to_staff_user_id;
       let status = payload.status ?? row.status;
-      if (assignee !== row.assigned_to_staff_user_id) {
+      if (payload.status === undefined && assignee !== row.assigned_to_staff_user_id) {
         if (assignee && status === "new") status = "assigned";
-        if (!assignee && status === "assigned" && payload.status === row.status) status = "new";
+        if (!assignee && status === "assigned") status = "new";
       }
       if (status === "assigned" && !assignee)
         throw invalid("Choose who has it before marking it Assigned.");
       if (status === "new" && assignee)
         throw invalid("An inquiry someone has can't be New. Remove the person first.");
       const outcome: InquiryClosingOutcome | null =
-        status === "closed" ? (payload.closing_outcome ?? null) : null;
+        status !== "closed"
+          ? null
+          : payload.closing_outcome === undefined
+            ? (row.closing_outcome ?? "done")
+            : payload.closing_outcome;
       if (status === "closed" && !outcome) throw invalid("Choose how it ended before closing it.");
       return {
         inquiry: save({

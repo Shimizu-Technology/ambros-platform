@@ -14,6 +14,7 @@
 # - every closed inquiry gets the outcome "done" (it was closed before outcomes existed);
 # - an inquiry marked "new" that has someone assigned moves to "assigned", and one marked
 #   "assigned" with nobody assigned goes back to "new" (the pair the model now enforces).
+# None of these touch updated_at, so the next migration dates imported notes by the real last edit.
 # The way down puts spam back to closed and drops the outcome. The status/assignee fix is not
 # undone: it can't know the earlier mismatched state, and the old code accepts the fixed rows.
 class AddInquiryOutcomeAndSpam < ActiveRecord::Migration[8.1]
@@ -29,9 +30,9 @@ class AddInquiryOutcomeAndSpam < ActiveRecord::Migration[8.1]
                   "status IN ('new', 'assigned', 'closed', 'spam')"
 
     backfill "UPDATE inquiries SET closing_outcome = 'done' WHERE status = 'closed' AND closing_outcome IS NULL"
-    backfill "UPDATE inquiries SET status = 'assigned', updated_at = NOW() " \
+    backfill "UPDATE inquiries SET status = 'assigned' " \
              "WHERE status = 'new' AND assigned_to_staff_user_id IS NOT NULL"
-    backfill "UPDATE inquiries SET status = 'new', updated_at = NOW() " \
+    backfill "UPDATE inquiries SET status = 'new' " \
              "WHERE status = 'assigned' AND assigned_to_staff_user_id IS NULL"
 
     # Only the allowed words here. "An outcome only when closed" lives in the model, so the
@@ -49,7 +50,7 @@ class AddInquiryOutcomeAndSpam < ActiveRecord::Migration[8.1]
                   "alert_kind IN ('new_inquiry', 'new_application')"
 
     remove_check_constraint :inquiries, name: "inquiries_closing_outcome", if_exists: true
-    backfill "UPDATE inquiries SET status = 'closed', updated_at = NOW() WHERE status = 'spam'"
+    backfill "UPDATE inquiries SET status = 'closed' WHERE status = 'spam'"
     replace_check :inquiries, "inquiries_valid_status", "status IN ('new', 'assigned', 'closed')"
     remove_column :inquiries, :closing_outcome if column_exists?(:inquiries, :closing_outcome)
   end

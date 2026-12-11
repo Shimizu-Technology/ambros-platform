@@ -177,19 +177,6 @@ $$;
 
 
 --
--- Name: inquiry_notes_append_only(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.inquiry_notes_append_only() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-  RAISE EXCEPTION 'inquiry notes cannot be changed once added';
-END;
-$$;
-
-
---
 -- Name: prevent_audit_logs_mutation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -431,6 +418,46 @@ BEGIN
     RAISE EXCEPTION 'staff_roles.built_in and is_owner are immutable' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: protect_inquiry_notes(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.protect_inquiry_notes() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  marker_env text;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.author_staff_user_id IS NOT NULL AND NEW.author_staff_user_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM public.staff_users WHERE id = OLD.author_staff_user_id)
+       AND NEW.id = OLD.id AND NEW.inquiry_id = OLD.inquiry_id AND NEW.body = OLD.body
+       AND NEW.source = OLD.source AND NEW.created_at = OLD.created_at THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'inquiry notes cannot be changed once added';
+  END IF;
+
+  IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM public.inquiries WHERE id = OLD.inquiry_id) THEN
+    RETURN OLD;
+  END IF;
+
+  SELECT platform_environment INTO marker_env FROM public.platform_runtime_markers LIMIT 1;
+  IF current_setting('ambros.inquiry_notes_purge', true) = 'on'
+     AND marker_env IN ('preview', 'development', 'test') THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NULL;
+  END IF;
+
+  RAISE EXCEPTION 'inquiry notes are append-only; % operations are forbidden (platform_environment=%)',
+    TG_OP, COALESCE(marker_env, 'unset');
 END;
 $$;
 
@@ -1609,8 +1636,9 @@ CREATE TABLE public.notification_deliveries (
     delivered_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    target_staff_user_id bigint,
     CONSTRAINT notification_deliveries_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying, 'inquiry_assigned'::character varying])::text[]))),
-    CONSTRAINT notification_deliveries_status_check CHECK (((status)::text = ANY ((ARRAY['queued'::character varying, 'delivered'::character varying, 'failed'::character varying])::text[])))
+    CONSTRAINT notification_deliveries_status_check CHECK (((status)::text = ANY ((ARRAY['queued'::character varying, 'delivered'::character varying, 'failed'::character varying, 'skipped'::character varying])::text[])))
 );
 
 
@@ -4519,6 +4547,13 @@ CREATE INDEX index_notification_deliveries_on_branch_id ON public.notification_d
 
 
 --
+-- Name: index_notification_deliveries_on_kind_subject_and_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_notification_deliveries_on_kind_subject_and_id ON public.notification_deliveries USING btree (alert_kind, subject_id, id);
+
+
+--
 -- Name: index_notification_deliveries_on_status_and_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5331,10 +5366,17 @@ CREATE TRIGGER enforce_reward_qr_batch_brand_not_tobacco BEFORE INSERT OR UPDATE
 
 
 --
--- Name: inquiry_notes inquiry_notes_no_update; Type: TRIGGER; Schema: public; Owner: -
+-- Name: inquiry_notes inquiry_notes_append_only; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER inquiry_notes_no_update BEFORE UPDATE ON public.inquiry_notes FOR EACH ROW EXECUTE FUNCTION public.inquiry_notes_append_only();
+CREATE TRIGGER inquiry_notes_append_only BEFORE DELETE OR UPDATE ON public.inquiry_notes FOR EACH ROW EXECUTE FUNCTION public.protect_inquiry_notes();
+
+
+--
+-- Name: inquiry_notes inquiry_notes_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inquiry_notes_no_truncate BEFORE TRUNCATE ON public.inquiry_notes FOR EACH STATEMENT EXECUTE FUNCTION public.protect_inquiry_notes();
 
 
 --
@@ -5656,6 +5698,14 @@ ALTER TABLE ONLY public.reward_ledger_entries
 
 ALTER TABLE ONLY public.solid_queue_blocked_executions
     ADD CONSTRAINT fk_rails_4cd34e2228 FOREIGN KEY (job_id) REFERENCES public.solid_queue_jobs(id) ON DELETE CASCADE;
+
+
+--
+-- Name: notification_deliveries fk_rails_50337240d7; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_deliveries
+    ADD CONSTRAINT fk_rails_50337240d7 FOREIGN KEY (target_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
 
 
 --
@@ -6121,6 +6171,7 @@ ALTER TABLE ONLY public.contact_desks
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211160200'),
 ('20261211160100'),
 ('20261211160000'),
 ('20261211120000'),

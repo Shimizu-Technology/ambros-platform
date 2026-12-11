@@ -3,6 +3,8 @@ module Api
     module Admin
       class InquiriesController < BaseController
         before_action :require_inquiry_access!
+        # Every answer here can carry a customer's details: never let a browser or proxy keep it.
+        before_action { response.headers["Cache-Control"] = "no-store" }
 
         DEFAULT_PER_PAGE = 25
         MAX_PER_PAGE = 100
@@ -151,9 +153,9 @@ module Api
           return render_inquiry_not_found if inquiry.nil?
           return render_inquiry_forbidden unless current_ability.manage_inquiries?(branch_id: inquiry.branch_id)
 
-          source = params[:note].is_a?(ActionController::Parameters) ? params[:note] : params
-          note = InquiryNote.new(inquiry: inquiry, body: source[:body], author_staff_user: current_staff_user,
-                                 source: "staff")
+          # Only note[body] (filtered from the logs as "note.body"); a bare top-level body isn't read.
+          body = params[:note].is_a?(ActionController::Parameters) ? params[:note][:body] : nil
+          note = InquiryNote.new(inquiry: inquiry, body: body, author_staff_user: current_staff_user, source: "staff")
           ActiveRecord::Base.transaction do
             note.save!
             AuditLog.record!(
@@ -199,16 +201,27 @@ module Api
 
           attrs = inquiry_update_params.to_h.symbolize_keys
           if attrs.key?(:assigned_to_staff_user_id)
-            valid_assignee, assignee_id = parse_assignee_id(attrs[:assigned_to_staff_user_id], inquiry: inquiry)
-            return render_invalid_assignee unless valid_assignee
+            # Re-sending the person who already has it is no change, even if they have since been
+            # switched off or moved to another island: saving the status alone must still work.
+            if same_assignee?(attrs[:assigned_to_staff_user_id], inquiry)
+              attrs.delete(:assigned_to_staff_user_id)
+            else
+              valid_assignee, assignee_id = parse_assignee_id(attrs[:assigned_to_staff_user_id], inquiry: inquiry)
+              return render_invalid_assignee unless valid_assignee
 
-            attrs[:assigned_to_staff_user_id] = assignee_id
+              attrs[:assigned_to_staff_user_id] = assignee_id
+            end
+          end
+          # For one release: a screen loaded before this deploy closes without an outcome. Treat
+          # that as Done rather than refusing it.
+          if attrs[:status].to_s.strip.downcase == "closed" && !attrs.key?(:closing_outcome)
+            attrs[:closing_outcome] = inquiry.closing_outcome.presence || "done"
           end
 
           previous_status = inquiry.status
           previous_assignee_id = inquiry.assigned_to_staff_user_id
           inquiry.assign_attributes(attrs)
-          apply_assignment_rules(inquiry, status_given: attrs[:status].present?)
+          apply_assignment_rules(inquiry, status_given: attrs.key?(:status))
           changed_fields = inquiry.changed.sort
           newly_assigned = inquiry.assigned_to_staff_user_id.present? &&
                            inquiry.assigned_to_staff_user_id != previous_assignee_id
@@ -244,10 +257,13 @@ module Api
             end
           end
 
-          # The person it was given to gets an email (no customer details in it), unless they
-          # took it themselves. Queued after the save, so a queue hiccup can't undo it.
-          if newly_assigned && inquiry.assigned_to_staff_user_id != current_staff_user.id
-            NotificationDelivery.queue_for!("inquiry_assigned", inquiry)
+          # The person it was given to gets an email (no customer details in it), unless they took
+          # it themselves or it was closed or marked spam in the same save. Queued after the save,
+          # so a queue hiccup can't undo it. StaffAlertJob skips it if it no longer applies.
+          if newly_assigned && inquiry.status == "assigned" &&
+             inquiry.assigned_to_staff_user_id != current_staff_user.id
+            NotificationDelivery.queue_for!("inquiry_assigned", inquiry,
+                                            target_staff_user_id: inquiry.assigned_to_staff_user_id)
           end
 
           render json: { inquiry: serialize_admin_inquiry(reload_inquiry(inquiry)) }
@@ -273,20 +289,28 @@ module Api
           )
         end
 
-        # Status follows the assignee (the server rule, so every client gets it):
+        # Status follows the assignee when the request doesn't say the status (the server rule, so
+        # every client gets it):
         # - giving a New inquiry to someone moves it to Assigned;
-        # - taking the person off an Assigned inquiry moves it back to New, unless the request
-        #   asked for Assigned outright (then the model refuses the pair with a plain message).
+        # - taking the person off an Assigned inquiry moves it back to New.
+        # A request that names a status keeps it, so "New" with a person, or "Assigned" with
+        # nobody, is refused by the model in plain words rather than quietly changed.
         # Closed and spam inquiries keep their status whoever has them.
         def apply_assignment_rules(inquiry, status_given:)
-          return unless inquiry.assigned_to_staff_user_id_changed?
+          return if status_given || !inquiry.assigned_to_staff_user_id_changed?
 
           if inquiry.assigned_to_staff_user_id.present? && inquiry.status == "new"
             inquiry.status = "assigned"
-          elsif inquiry.assigned_to_staff_user_id.nil? && inquiry.status == "assigned" &&
-                !(status_given && inquiry.status_changed?)
+          elsif inquiry.assigned_to_staff_user_id.nil? && inquiry.status == "assigned"
             inquiry.status = "new"
           end
+        end
+
+        def same_assignee?(raw_value, inquiry)
+          current = inquiry.assigned_to_staff_user_id
+          return raw_value.blank? if current.nil?
+
+          parse_positive_integer(raw_value) == current
         end
 
         def apply_assigned_filter(scope, filter)
@@ -312,24 +336,28 @@ module Api
           reference_ids = scope.where("inquiries.public_reference ILIKE ?",
                                       "%#{Inquiry.sanitize_sql_like(query)}%").pluck(:id)
 
-          newest_ids = scope.reorder(created_at: :desc, id: :desc).limit(SEARCH_SCAN_LIMIT).pluck(:id)
+          # One more than the limit tells whether older inquiries were left out, without a COUNT.
+          newest_ids = scope.reorder(created_at: :desc, id: :desc).limit(SEARCH_SCAN_LIMIT + 1).pluck(:id)
+          limited = newest_ids.size > SEARCH_SCAN_LIMIT
+          newest_ids = newest_ids.first(SEARCH_SCAN_LIMIT)
+          phone_digits = digits.length >= 3 && !query.match?(/\p{L}/) ? digits : nil
           matched = []
           newest_ids.each_slice(SEARCH_BATCH) do |ids|
             Inquiry.where(id: ids)
                    .select(:id, :contact_name, :contact_email, :contact_phone, :organization_name)
-                   .each { |row| matched << row.id if search_match?(row, words, digits) }
+                   .each { |row| matched << row.id if search_match?(row, words, phone_digits) }
           end
-          limited = newest_ids.size == SEARCH_SCAN_LIMIT && scope.count > SEARCH_SCAN_LIMIT
           [ (reference_ids + matched).uniq, limited ]
         end
 
-        # Every word appears in the name, business or email; or the digits (3 or more) appear in
-        # the phone number, whatever its punctuation.
-        def search_match?(row, words, digits)
+        # Every word appears in the name, business or email; or, when the search looks like a phone
+        # number (3 or more digits and no letters, so "671 Grill" isn't a phone search), its digits
+        # appear in the phone number whatever the punctuation.
+        def search_match?(row, words, phone_digits)
           haystack = [ row.contact_name, row.organization_name, row.contact_email ].compact.join(" ").downcase
           return true if words.any? && words.all? { |word| haystack.include?(word) }
 
-          digits.length >= 3 && row.contact_phone.to_s.gsub(/\D/, "").include?(digits)
+          phone_digits.present? && row.contact_phone.to_s.gsub(/\D/, "").include?(phone_digits)
         end
 
         def reload_inquiry(inquiry)
@@ -488,11 +516,22 @@ module Api
             closing_outcome: inquiry.closing_outcome,
             assigned_to_staff_user_id: inquiry.assigned_to_staff_user_id,
             assigned_to_staff_user_name: inquiry.assigned_to_staff_user&.full_name,
-            notes: inquiry.notes.map(&:admin_payload),
+            notes: notes_payload(inquiry),
             is_sample: inquiry.is_sample,
             created_at: inquiry.created_at.iso8601,
             updated_at: inquiry.updated_at.iso8601
           }
+        end
+
+        # For one release, text that lands in the old single notes box (a screen loaded before the
+        # deploy saving it) shows at the end of the timeline as a legacy note, so it isn't lost.
+        def notes_payload(inquiry)
+          notes = inquiry.notes.map(&:admin_payload)
+          legacy = inquiry.internal_notes.to_s.strip
+          return notes if legacy.empty?
+
+          notes + [ { id: -inquiry.id, body: legacy, source: "imported", author_staff_user_id: nil, author_name: nil,
+                      created_at: inquiry.updated_at.iso8601 } ]
         end
 
         def serialize_handoff(inquiry)

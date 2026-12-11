@@ -98,7 +98,7 @@ for (const width of [390, 1280]) {
     await expect(panel.getByLabel("Where it stands")).toHaveValue("assigned");
     await panel.getByTestId("inquiry-save-btn-1").click();
     await expect(panel.getByTestId("inquiry-save-feedback-1")).toHaveText(
-      "Saved. We've emailed Synthetic Marketer With A Long Name to let them know.",
+      "Saved. We'll email Synthetic Marketer With A Long Name to let them know.",
     );
     await expect(row).toContainText("With Synthetic Marketer With A Long Name");
 
@@ -148,10 +148,23 @@ test("prints the handoff summary for a sales rep through the API", async ({ page
   await expect(summary).toContainText(TARGET);
   await expect(summary).toContainText("+1 (671) 000-0457");
   expect((await requests(page)).map((r) => r.action)).toEqual(["handoff"]);
+  // The stubbed print() returns at once, as Safari's does: the page must stay ready to print the
+  // summary alone until printing has finished, with no help from the test.
   await page.emulateMedia({ media: "print" });
-  await page.evaluate(() => document.body.classList.add("printing-handoff"));
   await expect(summary).toBeVisible();
   await expect(page.getByTestId("admin-inquiries-view")).toBeHidden();
+
+  // When printing finishes, the screen comes back and the paper copy is gone.
+  await page.emulateMedia({ media: "screen" });
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(summary).toHaveCount(0);
+  await expect(page.getByTestId("admin-inquiries-view")).toBeVisible();
+});
+
+test("leaving Inquiries drops its search and filters from the address", async ({ page }) => {
+  await open(page, 1280, "&inq_q=zephyrine&inq_status=all");
+  await page.getByRole("button", { name: "Staff", exact: true }).first().click();
+  await expect(page).not.toHaveURL(/inq_/);
 });
 
 test("the Overview's inquiries tile opens the New list", async ({ page }) => {

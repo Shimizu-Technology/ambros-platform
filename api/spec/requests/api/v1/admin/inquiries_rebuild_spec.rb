@@ -131,10 +131,11 @@ RSpec.describe "Admin inquiries rebuilt (slice I1)", type: :request do
       expect(response.parsed_body["inquiry"]).to include("status" => "assigned",
                                                          "assigned_to_staff_user_id" => guam_desk.id)
 
-      # The old screen sent the status it showed ("new") along with the person: still Assigned.
+      # Saying "New" outright together with a person is refused, not quietly changed.
       other = inquiry!(guam)
       patch_inquiry(owner, other, { status: "new", assigned_to_staff_user_id: guam_desk.id })
-      expect(other.reload.status).to eq("assigned")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(other.reload).to have_attributes(status: "new", assigned_to_staff_user_id: nil)
 
       patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: nil })
       expect(response).to have_http_status(:ok)
@@ -157,11 +158,19 @@ RSpec.describe "Admin inquiries rebuilt (slice I1)", type: :request do
     end
 
     it "closes with an outcome (Approved and Declined only for sponsorships) and marks spam out of the counts" do
-      patch_inquiry(owner, inquiry, { status: "closed" })
+      # The model needs an outcome to close...
+      expect { inquiry.update!(status: "closed", closing_outcome: nil) }
+        .to raise_error(ActiveRecord::RecordInvalid, /Choose how it ended before closing it/)
+      # ...but for one release a screen loaded before the deploy (no outcome sent) closes as Done.
+      stale = inquiry!(guam)
+      patch_inquiry(owner, stale, { status: "closed" })
+      expect(response).to have_http_status(:ok)
+      expect(stale.reload).to have_attributes(status: "closed", closing_outcome: "done")
+      patch_inquiry(owner, stale, { status: "closed", closing_outcome: "" })
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["message"]).to eq("Choose how it ended before closing it.")
 
-      patch_inquiry(owner, inquiry, { status: "closed", closing_outcome: "approved" })
+      patch_inquiry(owner, inquiry.reload, { status: "closed", closing_outcome: "approved" })
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["message"]).to include("only for sponsorship requests")
 
@@ -316,7 +325,219 @@ RSpec.describe "Admin inquiries rebuilt (slice I1)", type: :request do
       expect(StaffAlertEmail.deliver("inquiry_assigned", inquiry.reload, env: LIVE_ENV).error_code)
         .to eq("assignee_personal_address")
       expect(sent).to be_empty
-      expect(NotificationDelivery::PROBLEM_WORDS).to include("assignee_gone", "assignee_personal_address")
+
+      personal.update_columns(email: "not-an-address")
+      expect(StaffAlertEmail.deliver("inquiry_assigned", inquiry.reload, env: LIVE_ENV).error_code)
+        .to eq("assignee_bad_address")
+      expect(NotificationDelivery::PROBLEM_WORDS)
+        .to include("assignee_gone", "assignee_personal_address", "assignee_bad_address")
+    end
+  end
+
+  # Review fix: the email goes once, to the right person, and never warns the Owner about an
+  # email that no longer needed to go.
+  describe "the assignee email when the inquiry changes hands quickly" do
+    let!(:inquiry) { inquiry!(guam) }
+    let!(:other_desk) { staff_with_roles!([ "inquiries-desk", { branch: guam } ]) }
+    let(:sent) { [] }
+
+    before do
+      StaffAlertEmail.custom_sender = ->(envelope) { sent << envelope[:to]; { status: "delivered", id: "re_i1" } }
+      allow(InquiryNotificationService).to receive(:preview_sandbox_mode?).and_return(false)
+    end
+
+    def drain!
+      5.times do
+        break if enqueued_jobs.empty?
+
+        perform_enqueued_jobs
+      end
+    end
+
+    def deliveries = NotificationDelivery.where(alert_kind: "inquiry_assigned", subject_id: inquiry.id).order(:id)
+
+    it "A then B before the job runs sends one email, to B" do
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: other_desk.id })
+      drain!
+      expect(sent).to eq([ [ other_desk.email ] ])
+      expect(deliveries.pluck(:status, :error_code, :target_staff_user_id))
+        .to eq([ [ "skipped", "superseded", guam_desk.id ], [ "delivered", nil, other_desk.id ] ])
+    end
+
+    it "A, B, then A again sends one email, to A" do
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: other_desk.id })
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      drain!
+      expect(sent).to eq([ [ guam_desk.email ] ])
+      expect(deliveries.pluck(:status)).to eq(%w[skipped skipped delivered])
+    end
+
+    it "A, then the Owner taking it themselves, sends nothing" do
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: owner.id })
+      drain!
+      expect(sent).to eq([])
+      expect(deliveries.pluck(:status)).to eq(%w[skipped])
+    end
+
+    it "assigning someone while closing or marking spam sends nothing" do
+      expect do
+        patch_inquiry(owner, inquiry, { status: "closed", closing_outcome: "done", assigned_to_staff_user_id: guam_desk.id })
+        expect(response).to have_http_status(:ok)
+        spam = inquiry!(guam)
+        patch_inquiry(owner, spam, { status: "spam", assigned_to_staff_user_id: guam_desk.id })
+        expect(response).to have_http_status(:ok)
+      end.not_to have_enqueued_job(StaffAlertJob)
+    end
+
+    it "a hand-back within a second raises no Owner warning" do
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: nil })
+      drain!
+      expect(sent).to eq([])
+      expect(deliveries.pluck(:status, :error_code)).to eq([ [ "skipped", "superseded" ] ])
+      expect(NotificationDelivery.needing_attention).to be_empty
+      get "/api/v1/admin/overview", headers: staff_headers(owner)
+      expect(response.parsed_body.dig("counts", "failed_alerts").to_i).to eq(0)
+    end
+
+    it "skips, without a warning, a person switched off before the email went out" do
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      guam_desk.update!(deactivated_at: Time.current)
+      drain!
+      expect(sent).to eq([])
+      expect(deliveries.pluck(:status, :error_code)).to eq([ [ "skipped", "assignee_gone" ] ])
+      expect(NotificationDelivery.needing_attention).to be_empty
+    end
+  end
+
+  describe "an assignee who was switched off or moved" do
+    it "doesn't block saving the status, and still refuses giving it to them anew" do
+      inquiry = inquiry!(guam)
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      guam_desk.update!(deactivated_at: Time.current)
+
+      patch_inquiry(owner, inquiry, { status: "closed", closing_outcome: "done", assigned_to_staff_user_id: guam_desk.id })
+      expect(response).to have_http_status(:ok)
+      expect(inquiry.reload).to have_attributes(status: "closed", assigned_to_staff_user_id: guam_desk.id)
+
+      fresh = inquiry!(guam)
+      patch_inquiry(owner, fresh, { assigned_to_staff_user_id: guam_desk.id })
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+  end
+
+  describe "notes in the database" do
+    let!(:inquiry) { inquiry!(guam) }
+
+    def savepoint(&) = ActiveRecord::Base.transaction(requires_new: true, &)
+
+    it "nulls the author when that staff member is deleted, and refuses any other change" do
+      author = staff_with_roles!("owner")
+      note = InquiryNote.create!(inquiry: inquiry, author_staff_user: author, body: "Synthetic note")
+      author.staff_role_assignments.delete_all
+      StaffUser.where(id: author.id).delete_all
+      expect(note.reload).to have_attributes(author_staff_user_id: nil, body: "Synthetic note")
+
+      other = InquiryNote.create!(inquiry: inquiry, author_staff_user: owner, body: "Kept")
+      expect { savepoint { InquiryNote.where(id: other.id).update_all(author_staff_user_id: nil) } }
+        .to raise_error(ActiveRecord::StatementInvalid, /cannot be changed/)
+    end
+
+    it "refuses deleting notes on their own, in the model and in SQL, but lets them go with their inquiry" do
+      note = InquiryNote.create!(inquiry: inquiry, author_staff_user: owner, body: "Synthetic note")
+      expect { note.destroy }.to raise_error(ActiveRecord::ReadOnlyRecord)
+      expect { savepoint { InquiryNote.delete_all } }.to raise_error(ActiveRecord::StatementInvalid, /append-only/)
+      expect { savepoint { ActiveRecord::Base.connection.execute("DELETE FROM inquiry_notes") } }
+        .to raise_error(ActiveRecord::StatementInvalid, /append-only/)
+      expect { savepoint { ActiveRecord::Base.connection.execute("TRUNCATE inquiry_notes") } }
+        .to raise_error(ActiveRecord::StatementInvalid, /append-only; TRUNCATE/)
+      expect(InquiryNote.count).to eq(1)
+
+      Inquiry.where(id: inquiry.id).delete_all
+      expect(InquiryNote.count).to eq(0)
+    end
+
+    it "lets the preview purge delete old inquiries and their notes" do
+      PlatformRuntimeMarker.delete_all
+      PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")
+      old = inquiry!(guam, at: 30.days.ago)
+      InquiryNote.create!(inquiry: old, author_staff_user: owner, body: "Old note")
+      InquiryNote.create!(inquiry: inquiry, author_staff_user: owner, body: "Recent note")
+
+      result = PreviewPiiPurgeJob.perform_now(cutoff: 14.days.ago, env: { "PLATFORM_MODE" => "preview" })
+      expect(result).to include(purged_inquiries_count: 1)
+      expect(InquiryNote.pluck(:inquiry_id)).to eq([ inquiry.id ])
+    end
+  end
+
+  describe "privacy and load" do
+    it "keeps note text and search words out of the logs" do
+      inquiry = inquiry!(guam)
+      logged = []
+      callback = ->(*, payload) { logged << payload[:params] << payload[:request]&.filtered_path }
+      ActiveSupport::Notifications.subscribed(callback, "process_action.action_controller") do
+        post "/api/v1/admin/inquiries/#{inquiry.id}/notes", params: { note: { body: "Synthetic secret note" } },
+                                                            as: :json, headers: staff_headers(owner)
+        get "/api/v1/admin/inquiries?q=zephyrine.private%40example.test", headers: staff_headers(owner)
+      end
+      text = logged.to_s
+      expect(text).to include("[FILTERED]")
+      expect(text).not_to include("Synthetic secret note", "zephyrine")
+    end
+
+    it "only reads note[body], never a bare body" do
+      inquiry = inquiry!(guam)
+      post "/api/v1/admin/inquiries/#{inquiry.id}/notes", params: { body: "Bare body" }, as: :json,
+                                                          headers: staff_headers(owner)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(InquiryNote.count).to eq(0)
+    end
+
+    it "never lets a browser keep an inquiry answer" do
+      inquiry = inquiry!(guam)
+      get "/api/v1/admin/inquiries", headers: staff_headers(owner)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      get "/api/v1/admin/inquiries/#{inquiry.id}", headers: staff_headers(owner)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      post "/api/v1/admin/inquiries/#{inquiry.id}/handoff", headers: staff_headers(owner)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+    end
+
+    it "matches phone digits only when the search looks like a phone number" do
+      grill = inquiry!(guam, name: "Synthetic Buyer", org: "Synthetic 671 Grill", phone: "+1 (671) 000-0111")
+      other = inquiry!(guam, name: "Synthetic Other", phone: "+1 (671) 000-0222")
+      expect(ids(list(owner, "q=#{CGI.escape("671 Grill")}"))).to eq([ grill.id ])
+      expect(ids(list(owner, "q=671"))).to contain_exactly(grill.id, other.id)
+      expect(ids(list(owner, "q=#{CGI.escape("(671) 000-0222")}"))).to eq([ other.id ])
+    end
+
+    it "shows text saved to the old notes box during the deploy as a legacy note" do
+      inquiry = inquiry!(guam)
+      inquiry.update_columns(internal_notes: "Written by a screen loaded before the deploy")
+      get "/api/v1/admin/inquiries/#{inquiry.id}", headers: staff_headers(owner)
+      expect(response.parsed_body.dig("inquiry", "notes").last)
+        .to include("body" => "Written by a screen loaded before the deploy", "source" => "imported")
+    end
+
+    it "throttles searches (30 a minute per connection) but not plain list loads" do
+      original_store = Rack::Attack.cache.store
+      Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+      stub_const("Rack::Attack::INQUIRY_SEARCH_THROTTLE_LIMIT", 2)
+      headers = staff_headers(owner).merge("REMOTE_ADDR" => "203.0.113.91")
+
+      2.times do
+        get "/api/v1/admin/inquiries?q=synthetic", headers: headers
+        expect(response).to have_http_status(:ok)
+      end
+      get "/api/v1/admin/inquiries?q=synthetic", headers: headers
+      expect(response).to have_http_status(:too_many_requests)
+      get "/api/v1/admin/inquiries", headers: headers
+      expect(response).to have_http_status(:ok)
+    ensure
+      Rack::Attack.cache.store = original_store
     end
   end
 end

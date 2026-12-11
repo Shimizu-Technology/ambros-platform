@@ -273,7 +273,7 @@ export function NotificationRecipientsView({ api, onNavigate }: NotificationReci
         <Section
           id="alert-problems"
           title="Emails that didn't go out"
-          description="From the last 7 days. Fix who gets emails below, then open each one and follow up by hand."
+          description="From the last 7 days: new inquiries, inquiries given to someone, and job applications. Fix who gets emails below, then open each one and follow up by hand."
           data-testid="alert-problems"
         >
           <ul className="divide-y divide-hairline rounded-lg border border-hairline">

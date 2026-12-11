@@ -294,6 +294,18 @@ RSpec.describe AuditLogPresenter do
       spam = record!("inquiry.updated", target_type: "Inquiry", target_id: 999_034,
                                         metadata: { public_reference: "INQ-11", status_from: "new", status_to: "spam", updated_fields: [ "status" ] })
       expect(sentence_for(spam)).to eq("Sam Example marked inquiry INQ-11 as not a real inquiry (spam)")
+
+      outcome_only = record!("inquiry.updated", target_type: "Inquiry", target_id: 999_035,
+                                                metadata: { public_reference: "INQ-12", closing_outcome: "referred",
+                                                            updated_fields: [ "closing_outcome" ] })
+      expect(sentence_for(outcome_only)).to eq("Sam Example changed how inquiry INQ-12 ended to Referred")
+
+      unassigned = record!("inquiry.updated", target_type: "Inquiry", target_id: 999_036,
+                                              metadata: { public_reference: "INQ-13", status_from: "assigned", status_to: "new",
+                                                          assigned_to_staff_user_id: nil,
+                                                          updated_fields: %w[assigned_to_staff_user_id status] })
+      expect(sentence_for(unassigned))
+        .to eq("Sam Example took inquiry INQ-13 off the person who had it, so nobody has it now")
     end
 
     it "sees a move between two pickup stores that share a name as a role change" do

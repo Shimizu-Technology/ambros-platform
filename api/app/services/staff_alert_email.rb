@@ -58,7 +58,7 @@ class StaffAlertEmail
       return failure("assignee_gone", sandboxed: sandbox) if route.source == :assignee_gone
       if !sandbox && route.addresses.empty?
         code = if alert_kind == "inquiry_assigned"
-          "assignee_personal_address"
+          route.skipped_personal ? "assignee_personal_address" : "assignee_bad_address"
         else
           route.skipped_personal ? "personal_address_only" : "no_recipient"
         end

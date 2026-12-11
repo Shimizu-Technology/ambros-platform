@@ -26,6 +26,9 @@ class StaffAlertJob < ApplicationJob
     record = delivery.subject_record
     return delivery.mark_failed!("record_gone") if record.nil?
 
+    skip = skip_reason(delivery, record)
+    return delivery.mark_skipped!(skip) if skip
+
     delivery.mark_attempt!
     result = send_alert(delivery, record)
 
@@ -43,6 +46,24 @@ class StaffAlertJob < ApplicationJob
   private
 
   RECORD_RETRIES = 2
+
+  # An "inquiry given to you" alert only goes out while it still applies: the inquiry is still
+  # Assigned to the person it was queued for, and no later hand-over replaced it. Otherwise it is
+  # skipped (not failed), so a quick A→B or a hand-back doesn't email the wrong person or warn the
+  # Owner. Checked again on every retry.
+  def skip_reason(delivery, inquiry)
+    return nil unless delivery.alert_kind == "inquiry_assigned"
+
+    superseded =
+      delivery.target_staff_user_id.nil? ||
+      inquiry.status != "assigned" ||
+      inquiry.assigned_to_staff_user_id != delivery.target_staff_user_id ||
+      NotificationDelivery.where(alert_kind: "inquiry_assigned", subject_id: inquiry.id)
+                          .where("id > ?", delivery.id).exists?
+    return "superseded" if superseded
+
+    "assignee_gone" unless inquiry.assigned_to_staff_user&.active?
+  end
 
   # The email is already out, so this must never raise (a retry of this job would send it again).
   # Saving "delivered" is tried RECORD_RETRIES more times here; after that a database-only

@@ -29,6 +29,7 @@ import {
   StatusSlot,
   TextArea,
   buttonClasses,
+  useUnsavedChangesWarning,
 } from "../ui";
 
 interface Draft {
@@ -41,7 +42,7 @@ function draftFrom(inquiry: AdminInquiry): Draft {
   return {
     status: inquiry.status,
     assigneeId: inquiry.assigned_to_staff_user_id ? String(inquiry.assigned_to_staff_user_id) : "",
-    outcome: inquiry.closing_outcome ?? "",
+    outcome: inquiry.closing_outcome ?? (inquiry.status === "closed" ? "done" : ""),
   };
 }
 
@@ -81,34 +82,65 @@ export function InquiryDetail({
   const [printBusy, setPrintBusy] = useState(false);
   const [printError, setPrintError] = useState<unknown>(null);
   const [handoff, setHandoff] = useState<AdminInquiryHandoff | null>(null);
+  const [claiming, setClaiming] = useState(false);
 
   const reply = replyHref(inquiry);
   const call = telHref(inquiry.contact_phone);
   const details = detailEntries(inquiry.details_json);
   const outcomes = outcomesFor(inquiry.kind);
+  const notes = inquiry.notes ?? [];
+  const stored = draftFrom(inquiry);
   const dirty =
-    draft.status !== inquiry.status ||
-    draft.assigneeId !==
-      (inquiry.assigned_to_staff_user_id ? String(inquiry.assigned_to_staff_user_id) : "") ||
-    (draft.status === "closed" && draft.outcome !== (inquiry.closing_outcome ?? ""));
+    draft.status !== stored.status ||
+    draft.assigneeId !== stored.assigneeId ||
+    (draft.status === "closed" && draft.outcome !== stored.outcome);
+  useUnsavedChangesWarning(dirty || noteText.trim().length > 0);
   const canTakeIt =
+    canManage &&
     myStaffId != null &&
-    String(myStaffId) !== draft.assigneeId &&
+    String(myStaffId) !== stored.assigneeId &&
     assignableStaff.some((staff) => staff.id === myStaffId);
+  // The person who has it, when they can't be picked any more (switched off or moved to another
+  // island): still shown, so the choice isn't silently blank.
+  const formerAssignee =
+    inquiry.assigned_to_staff_user_id != null &&
+    !assignableStaff.some((staff) => staff.id === inquiry.assigned_to_staff_user_id)
+      ? {
+          id: inquiry.assigned_to_staff_user_id,
+          label: `${inquiry.assigned_to_staff_user_name ?? "Someone"} (no longer active)`,
+        }
+      : null;
 
-  // Print once the summary has rendered, then put the page back.
+  // Print once the summary has rendered. The page goes back only when printing has finished
+  // (afterprint, or the print media query turning off): Safari and iOS return from print() before
+  // the print sheet has rendered, so removing it any sooner would print the whole admin screen.
   useEffect(() => {
     if (!handoff) return;
     const body = document.body;
+    const media = typeof window.matchMedia === "function" ? window.matchMedia("print") : null;
+    let printing = false;
+    const onMedia = (event: MediaQueryListEvent) => {
+      if (event.matches) printing = true;
+      else if (printing) finish();
+    };
+    function detach() {
+      body.classList.remove("printing-handoff");
+      window.removeEventListener("afterprint", finish);
+      media?.removeEventListener?.("change", onMedia);
+    }
+    function finish() {
+      detach();
+      setHandoff(null);
+    }
     body.classList.add("printing-handoff");
-    const done = () => body.classList.remove("printing-handoff");
-    window.addEventListener("afterprint", done, { once: true });
+    window.addEventListener("afterprint", finish);
+    media?.addEventListener?.("change", onMedia);
     try {
       window.print();
-    } finally {
-      done();
+    } catch {
+      finish();
     }
-    return () => window.removeEventListener("afterprint", done);
+    return detach;
   }, [handoff]);
 
   // The same rule the server applies: giving it to someone moves New to Assigned, and taking
@@ -146,10 +178,11 @@ export function InquiryDetail({
       });
       setDraft(draftFrom(updated));
       setSaved(
-        updated.assigned_to_staff_user_id &&
+        updated.status === "assigned" &&
+          updated.assigned_to_staff_user_id &&
           updated.assigned_to_staff_user_id !== myStaffId &&
           updated.assigned_to_staff_user_id !== inquiry.assigned_to_staff_user_id
-          ? `Saved. We've emailed ${updated.assigned_to_staff_user_name ?? "them"} to let them know.`
+          ? `Saved. We'll email ${updated.assigned_to_staff_user_name ?? "them"} to let them know.`
           : "Saved.",
       );
       onUpdated(updated);
@@ -157,6 +190,27 @@ export function InquiryDetail({
       setSaveError(err);
     } finally {
       setSaving(false);
+    }
+  }
+
+  // "Give it to me": one tap, saved straight away. Only the person is sent, so the server moves
+  // New to Assigned and leaves a closed inquiry closed.
+  async function claim() {
+    if (myStaffId == null) return;
+    setClaiming(true);
+    setSaveError(null);
+    setSaved(null);
+    try {
+      const { inquiry: updated } = await api.updateInquiry(id, {
+        assigned_to_staff_user_id: myStaffId,
+      });
+      setDraft(draftFrom(updated));
+      setSaved("It's yours now.");
+      onUpdated(updated);
+    } catch (err) {
+      setSaveError(err);
+    } finally {
+      setClaiming(false);
     }
   }
 
@@ -193,6 +247,7 @@ export function InquiryDetail({
 
   return (
     <div
+      id={`inquiry-detail-${id}`}
       data-testid={`inquiry-detail-panel-${id}`}
       className="space-y-5 border-t border-hairline bg-neutral-50 px-4 py-5 sm:px-6"
     >
@@ -297,6 +352,9 @@ export function InquiryDetail({
               <Field label="Who has it" id={`inquiry-assignee-${id}`}>
                 <Select value={draft.assigneeId} onChange={(e) => chooseAssignee(e.target.value)}>
                   <option value="">Nobody yet</option>
+                  {formerAssignee && (
+                    <option value={String(formerAssignee.id)}>{formerAssignee.label}</option>
+                  )}
                   {assignableStaff.map((staff) => (
                     <option key={staff.id} value={String(staff.id)}>
                       {staff.full_name}
@@ -304,10 +362,13 @@ export function InquiryDetail({
                   ))}
                 </Select>
               </Field>
-              {canManage && canTakeIt && (
+              {canTakeIt && (
                 <Button
                   icon={<UserCheck className="h-4 w-4" aria-hidden="true" />}
-                  onClick={() => chooseAssignee(String(myStaffId))}
+                  onClick={() => void claim()}
+                  loading={claiming}
+                  loadingLabel="Saving…"
+                  disabled={saving}
                   data-testid={`inquiry-take-${id}`}
                 >
                   Give it to me
@@ -393,11 +454,11 @@ export function InquiryDetail({
         <p className="text-sm text-neutral-600">
           Only staff see these. Each note keeps who wrote it and when.
         </p>
-        {inquiry.notes.length === 0 ? (
+        {notes.length === 0 ? (
           <p className="text-[15px] text-neutral-700">No notes yet.</p>
         ) : (
           <ol className="space-y-3" data-testid={`inquiry-notes-${id}`}>
-            {inquiry.notes.map((note) => (
+            {notes.map((note) => (
               <li key={note.id} className="rounded-lg border border-hairline bg-neutral-50 p-3">
                 <p className="text-sm text-neutral-600">
                   {note.source === "imported"

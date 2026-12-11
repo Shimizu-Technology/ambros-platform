@@ -226,7 +226,12 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
     rows: [],
   });
 
+  // Only the newest request's answer is used: a slow answer for an older search or tab can't
+  // replace the list the person is now looking at.
+  const requestId = useRef(0);
+
   const loadInquiries = useCallback(async () => {
+    const ticket = ++requestId.current;
     setLoading(true);
     setLoadError(null);
     try {
@@ -240,6 +245,7 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
         sort: filters.sort,
         page: filters.page,
       });
+      if (ticket !== requestId.current) return;
       if (kept.current.key !== filterKey) kept.current = { key: filterKey, rows: [] };
       const next = [...data.inquiries];
       for (const { inquiry, index } of kept.current.rows) {
@@ -261,9 +267,9 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
         setFilters((prev) => ({ ...prev, branchId: "" }));
       }
     } catch (err) {
-      setLoadError(err);
+      if (ticket === requestId.current) setLoadError(err);
     } finally {
-      setLoading(false);
+      if (ticket === requestId.current) setLoading(false);
     }
   }, [api, filters, canViewAllBranches, derivedCanViewAll, filterKey]);
 
@@ -335,7 +341,19 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
   const searching = filters.query.length > 0;
 
   const list = (
-    <div className="overflow-hidden rounded-xl border border-hairline bg-white">
+    <div
+      className="overflow-hidden rounded-xl border border-hairline bg-white"
+      aria-busy={loading || undefined}
+    >
+      {loading && inquiries.length > 0 && (
+        <p
+          role="status"
+          data-testid="inquiries-refreshing"
+          className="border-b border-hairline px-4 py-2 text-sm text-neutral-600 sm:px-6"
+        >
+          Updating the list…
+        </p>
+      )}
       {meta.search?.limited && (
         <InlineStatus tone="info" className="m-4" data-testid="inquiries-search-limited">
           Names, emails and phone numbers were searched in the newest{" "}
@@ -392,8 +410,6 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                           <Badge tone={ageTone(days)}>{ageWords(days)}</Badge>
                         </span>
                       )}
-                      <Badge>{inquiry.kind_label}</Badge>
-                      <Badge>{inquiry.branch_name}</Badge>
                       {inquiry.is_individual_team_request && (
                         <span data-testid="individual-team-badge">
                           <Badge tone="warning">One team</Badge>
@@ -417,13 +433,16 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                       {inquiry.assigned_to_staff_user_name
                         ? `With ${inquiry.assigned_to_staff_user_name}`
                         : "Nobody has it yet"}{" "}
-                      · {inquiry.assigned_team_label} · Came in {formatWhen(inquiry.created_at)} ·{" "}
+                      · {inquiry.kind_label} · {inquiry.branch_name} · {inquiry.assigned_team_label}{" "}
+                      · Came in {formatWhen(inquiry.created_at)} ·{" "}
                       <span className="font-mono">{inquiry.public_reference}</span>
                     </p>
                   </div>
                   <Button
                     onClick={() => setExpandedId(expanded ? null : inquiry.id)}
                     aria-expanded={expanded}
+                    aria-controls={expanded ? `inquiry-detail-${inquiry.id}` : undefined}
+                    aria-label={`${expanded ? "Close" : "Open"} the inquiry from ${inquiry.contact_name}`}
                     data-testid={`inquiry-toggle-${inquiry.id}`}
                     icon={
                       expanded ? (

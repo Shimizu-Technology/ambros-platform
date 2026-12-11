@@ -346,12 +346,19 @@ describe("InquiriesView (slice I1)", () => {
       }),
     );
     expect((await screen.findByTestId("inquiry-save-feedback-101")).textContent).toBe(
-      "Saved. We've emailed Synthetic Marketing Lead to let them know.",
+      "Saved. We'll email Synthetic Marketing Lead to let them know.",
     );
 
-    // "Give it to me" picks the signed-in person.
+    // "Give it to me" is one tap: it saves straight away, sending only the person.
     fireEvent.click(within(panel).getByTestId("inquiry-take-101"));
+    await waitFor(() =>
+      expect(api.updateInquiry).toHaveBeenLastCalledWith(101, { assigned_to_staff_user_id: 1 }),
+    );
+    expect((await within(panel).findByTestId("inquiry-save-feedback-101")).textContent).toBe(
+      "It's yours now.",
+    );
     expect((within(panel).getByLabelText("Who has it") as HTMLSelectElement).value).toBe("1");
+    expect(within(panel).queryByTestId("inquiry-take-101")).toBeNull();
   });
 
   it("closes with an outcome (Approved and Declined only for sponsorships)", async () => {
@@ -471,7 +478,72 @@ describe("InquiriesView (slice I1)", () => {
     expect(summary.textContent).toContain("coach@example.test");
     expect(summary.textContent).toContain("Single team uniform sponsorship");
     expect(summary.parentElement).toBe(document.body);
+    // print() returning is not the end of printing (Safari and iOS return before the sheet is
+    // drawn): the page stays set to print only the summary until afterprint.
+    expect(document.body.classList.contains("printing-handoff")).toBe(true);
+    fireEvent(window, new Event("afterprint"));
+    await waitFor(() => expect(screen.queryByTestId("inquiry-handoff")).toBeNull());
     expect(document.body.classList.contains("printing-handoff")).toBe(false);
+  });
+
+  it("puts the page back if the inquiry closes while printing", async () => {
+    vi.spyOn(window, "print").mockImplementation(() => {});
+    render(<InquiriesView api={buildMockApi()} me={{ staff_user: ME }} />);
+    await screen.findByTestId("inquiry-row-101");
+    fireEvent.click(screen.getByTestId("inquiry-toggle-101"));
+    fireEvent.click(await screen.findByTestId("inquiry-print-101"));
+    await screen.findByTestId("inquiry-handoff");
+    fireEvent.click(screen.getByTestId("inquiry-toggle-101"));
+    expect(document.body.classList.contains("printing-handoff")).toBe(false);
+    expect(screen.queryByTestId("inquiry-handoff")).toBeNull();
+  });
+
+  it("ignores a slow answer for an older search", async () => {
+    let releaseOld: (value: AdminInquiriesResponse) => void = () => {};
+    const listInquiries = vi
+      .fn()
+      .mockResolvedValueOnce(listResponse())
+      .mockImplementationOnce(() => new Promise((resolve) => (releaseOld = resolve)))
+      .mockResolvedValueOnce(listResponse({ inquiries: [SAMPLE_INQUIRIES[1]!] }));
+    render(<InquiriesView api={buildMockApi({ listInquiries })} />);
+    await screen.findByTestId("inquiry-row-101");
+
+    fireEvent.change(screen.getByLabelText("Find an inquiry"), { target: { value: "coach" } });
+    fireEvent.click(screen.getByTestId("inquiry-search-submit"));
+    expect(await screen.findByTestId("inquiries-refreshing")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Find an inquiry"), { target: { value: "host" } });
+    fireEvent.click(screen.getByTestId("inquiry-search-submit"));
+    await waitFor(() => expect(screen.queryByTestId("inquiry-row-101")).toBeNull());
+
+    releaseOld(listResponse({ inquiries: [SAMPLE_INQUIRIES[0]!] }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByTestId("inquiry-row-101")).toBeNull();
+    expect(screen.getByTestId("inquiry-row-102")).toBeTruthy();
+  });
+
+  it("keeps a person who was switched off in the list, and still saves the status", async () => {
+    const api = buildMockApi({
+      listInquiries: vi.fn().mockResolvedValue(
+        listResponse({
+          inquiries: [
+            {
+              ...SAMPLE_INQUIRIES[1]!,
+              assigned_to_staff_user_id: 9,
+              assigned_to_staff_user_name: "Synthetic Former Staff",
+              notes: undefined as unknown as AdminInquiry["notes"],
+            },
+          ],
+        }),
+      ),
+    });
+    render(<InquiriesView api={api} />);
+    fireEvent.click(await screen.findByTestId("inquiry-toggle-102"));
+    const panel = await screen.findByTestId("inquiry-detail-panel-102");
+    const who = within(panel).getByLabelText("Who has it") as HTMLSelectElement;
+    expect(who.value).toBe("9");
+    expect(who.selectedOptions[0]!.textContent).toBe("Synthetic Former Staff (no longer active)");
+    // A missing notes list doesn't break the panel.
+    expect(within(panel).getByText("No notes yet.")).toBeTruthy();
   });
 
   it("opens the inquiry an alert email links to (?inquiry=<id>), fetching it when it isn't on the page", async () => {

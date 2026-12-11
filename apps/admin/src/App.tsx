@@ -104,6 +104,12 @@ function syncSectionToUrl(section: AdminSectionId, clearSectionParams: boolean) 
     if (clearSectionParams && section !== "audit_logs") {
       ACTIVITY_URL_KEYS.forEach((key) => url.searchParams.delete(key));
     }
+    // So do the Inquiries filters and search (inq_*), which can hold a customer's name.
+    if (clearSectionParams && section !== "inquiries") {
+      [...url.searchParams.keys()]
+        .filter((key) => key.startsWith("inq_"))
+        .forEach((key) => url.searchParams.delete(key));
+    }
     // A section the person picks is a new history entry, so Back returns to the screen (and the
     // filters) they left. Re-picking the screen they're on adds nothing.
     const next = `${url.pathname}${url.search}${url.hash}`;

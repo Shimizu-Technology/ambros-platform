@@ -76,6 +76,14 @@ class Rack::Attack
     req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/admin/notification_recipients/[^/]+/send_test(?:\.[^/]+)?/?\z})
   end
 
+  # Inquiry search (slice I1): each search decrypts up to 2,000 inquiries, so a connection gets 30
+  # searches a minute. Plain list loads (no q) aren't counted here.
+  INQUIRY_SEARCH_THROTTLE_LIMIT = positive_int_env("INQUIRY_SEARCH_RATE_LIMIT", 30)
+  throttle("admin/inquiry_search/ip", limit: proc { INQUIRY_SEARCH_THROTTLE_LIMIT }, period: 1.minute) do |req|
+    req.ip if req.get? && path_of(req).match?(%r{\A/api/v1/admin/inquiries(?:\.json)?/?\z}) &&
+              req.params["q"].to_s.strip.present?
+  end
+
   # Careers private applicant document upload-token throttle
   throttle(
     "careers/upload_tokens/ip",

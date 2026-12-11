@@ -5,8 +5,10 @@
 #   queued     waiting for StaffAlertJob (or between retries)
 #   delivered  the email service accepted it (sandboxed = it went to the test inbox)
 #   failed     it will not be sent; error_code says why, and the Owner's Overview counts it
+#   skipped    not sent on purpose (an inquiry_assigned alert that no longer applies: handed to
+#              someone else, handed back or closed first); never counted as a problem
 class NotificationDelivery < ApplicationRecord
-  STATUSES = %w[queued delivered failed].freeze
+  STATUSES = %w[queued delivered failed skipped].freeze
   # inquiry_assigned (slice I1): the person an inquiry was just given to.
   SUBJECT_TYPES = {
     "new_inquiry" => "Inquiry", "new_application" => "JobApplication", "inquiry_assigned" => "Inquiry"
@@ -32,7 +34,10 @@ class NotificationDelivery < ApplicationRecord
     "queue_failed" => "This email couldn't be lined up to send. Ask Shimizu Technology to check it.",
     "stuck" => "This email has been waiting to send for a while. Ask Shimizu Technology to check it.",
     "assignee_gone" =>
-      "Nobody has this inquiry any more (it was handed back before the email went out), so nobody was emailed.",
+      "The person given this inquiry no longer has access, so nobody was emailed. Give it to someone else.",
+    "assignee_bad_address" =>
+      "The person given this inquiry has a sign-in address that doesn't look like an email address. " \
+      "Fix it on the Staff screen and let them know by hand.",
     "assignee_personal_address" =>
       "The person given this inquiry signs in with a personal address (like Gmail), which can't get these " \
       "emails. Let them know by hand."
@@ -52,13 +57,16 @@ class NotificationDelivery < ApplicationRecord
   # saved, and a queue hiccup must not turn the customer's submission into an error. A row that
   # was saved but couldn't be queued is marked failed ("queue_failed") for the Owner's Overview;
   # if even that write fails (the database is down), the error is only logged.
-  def self.queue_for!(alert_kind, record)
+  #
+  # target_staff_user_id: for inquiry_assigned, the person the inquiry was given to.
+  def self.queue_for!(alert_kind, record, target_staff_user_id: nil)
     delivery = create!(
       alert_kind: alert_kind,
       subject_type: SUBJECT_TYPES.fetch(alert_kind),
       subject_id: record.id,
       reference: record.public_reference,
-      branch_id: record.branch_id
+      branch_id: record.branch_id,
+      target_staff_user_id: target_staff_user_id
     )
     begin
       StaffAlertJob.perform_later(delivery.id)
@@ -100,6 +108,13 @@ class NotificationDelivery < ApplicationRecord
     return if status == "delivered"
 
     update!(status: "failed", error_code: error_code, last_error: detail.to_s.first(200).presence)
+  end
+
+  # Not sent on purpose (see "skipped" above). A delivered row stays delivered.
+  def mark_skipped!(reason)
+    return if status == "delivered"
+
+    update!(status: "skipped", error_code: reason, last_error: nil)
   end
 
   # Between retries: still queued, but the screen can show the last error.
