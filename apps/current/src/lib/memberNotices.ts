@@ -5,14 +5,17 @@
  *
  * Both come from the server, per member: history rows carry a `notice`, and `/rewards/me` carries
  * `reopened_at` when staff unpaused the account. What this device has shown is one marker per
- * member code in localStorage. Reading it (preview) never writes; the marker moves only once the
+ * member code, kept together in one localStorage key and capped at MAX_MEMBERS (the least recently
+ * shown drop off), so a shared phone doesn't pile up keys. Reading it (preview) never writes; the marker moves only once the
  * notice is on screen (commit), so a cancelled load or a sign-out race can't swallow a notice.
  * Storage can be blocked or empty; then the app shows the notice again, and the History list
  * still has every change.
  */
 import type { ApiHistoryRow } from "./rewardsApi";
 
-const SEEN_PREFIX = "cg_member_seen_v2:";
+const SEEN_KEY = "cg_member_seen_v3";
+/** How many members' markers one device keeps; the least recently shown go first. */
+export const MAX_MEMBERS = 30;
 /** On a device that has never seen this member's history, only changes this recent count. */
 export const FIRST_LOOK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const REOPENED_NOTICE = "Your account is open again. Welcome back.";
@@ -21,6 +24,27 @@ export const REOPENED_NOTICE = "Your account is open again. Welcome back.";
 interface SeenMarker {
   id: number | null;
   reopenedAt: string | null;
+  /** When it was last written (ms), to drop the oldest past MAX_MEMBERS. */
+  at: number;
+}
+
+function readAll(): Record<string, SeenMarker> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(SEEN_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, SeenMarker> = {};
+    for (const [ref, raw] of Object.entries(parsed as Record<string, Partial<SeenMarker>>)) {
+      if (!raw || typeof raw !== "object") continue;
+      out[ref] = {
+        id: typeof raw.id === "number" && Number.isInteger(raw.id) ? raw.id : null,
+        reopenedAt: typeof raw.reopenedAt === "string" ? raw.reopenedAt : null,
+        at: typeof raw.at === "number" ? raw.at : 0,
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
 }
 
 /** A notice ready to show, and what to record once it has been shown. */
@@ -32,16 +56,7 @@ export interface PendingNotice {
 }
 
 function readMarker(memberRef: string): SeenMarker {
-  try {
-    const raw = window.localStorage.getItem(`${SEEN_PREFIX}${memberRef}`);
-    const parsed = raw ? (JSON.parse(raw) as Partial<SeenMarker>) : {};
-    return {
-      id: typeof parsed.id === "number" && Number.isInteger(parsed.id) ? parsed.id : null,
-      reopenedAt: typeof parsed.reopenedAt === "string" ? parsed.reopenedAt : null,
-    };
-  } catch {
-    return { id: null, reopenedAt: null };
-  }
+  return readAll()[memberRef] ?? { id: null, reopenedAt: null, at: 0 };
 }
 
 /**
@@ -83,12 +98,14 @@ export function previewNotice(
 }
 
 /** Records a notice as shown on this device. Call it once the notice is on screen. */
-export function commitNotice(notice: PendingNotice) {
+export function commitNotice(notice: PendingNotice, now: number = Date.now()) {
+  const all = readAll();
+  all[notice.memberRef] = { id: notice.seenId, reopenedAt: notice.reopenedAt, at: now };
+  const kept = Object.entries(all)
+    .sort(([, a], [, b]) => b.at - a.at)
+    .slice(0, MAX_MEMBERS);
   try {
-    window.localStorage.setItem(
-      `${SEEN_PREFIX}${notice.memberRef}`,
-      JSON.stringify({ id: notice.seenId, reopenedAt: notice.reopenedAt }),
-    );
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify(Object.fromEntries(kept)));
   } catch {
     // Blocked storage: the notice may show again, which is harmless.
   }

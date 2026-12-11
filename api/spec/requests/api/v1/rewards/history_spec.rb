@@ -152,6 +152,10 @@ RSpec.describe "GET /api/v1/rewards/history", type: :request do
     get "/api/v1/rewards/me", headers: json_headers(bearer(member_access_token(other)))
     expect(response.parsed_body.dig("consumer", "reopened_at")).to be_nil
 
+    # Closing the account clears the stamp with the rest of what it held.
+    ConsumerAccountClosure.call(account: member)
+    expect(member.reload).to have_attributes(status: "closed", reopened_at: nil)
+
     closing = other
     other_token = member_access_token(closing)
     ConsumerAccountClosure.call(account: closing)

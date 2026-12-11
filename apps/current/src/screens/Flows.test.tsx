@@ -1051,7 +1051,9 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     expect((await screen.findByTestId("member-notice")).textContent).toContain(
       "Current Guam added 5 points (goodwill).",
     );
-    expect(window.localStorage.getItem("cg_member_seen_v2:CGR-SYNTHETIC2")).toContain('"id":11');
+    expect(
+      JSON.parse(window.localStorage.getItem("cg_member_seen_v3")!)["CGR-SYNTHETIC2"],
+    ).toMatchObject({ id: 11 });
   });
 
   it("never shows one member's history to the next member on the same phone (slice M5)", async () => {
@@ -1109,6 +1111,60 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       expect(document.body.textContent).not.toContain("CG-AAA234");
       cleanup();
     }
+  });
+
+  it("ignores member A's history load that settles after member B signs in (slice M5)", async () => {
+    window.localStorage.clear();
+    const memberB = { ...ACCOUNT, public_reference: "CGR-SYNTHETIC3" };
+    const rowFor = (id: number, title: string) => ({
+      rows: [
+        {
+          id,
+          kind: "redemption" as const,
+          points: -90,
+          title,
+          detail: null,
+          notice: id === 21 ? "Late notice for A." : null,
+          created_at: new Date().toISOString(),
+        },
+      ],
+      next: null,
+    });
+    const slowA = deferred<ReturnType<typeof rowFor>>();
+    let signedInB = false;
+    const listHistory = vi.fn(() =>
+      signedInB ? Promise.resolve(rowFor(31, "Member B scan")) : slowA.promise,
+    );
+    const rewardsApi = api({
+      restore: vi.fn(async () => ACCOUNT),
+      me: vi.fn(async () => (signedInB ? memberB : ACCOUNT)),
+      verify: vi.fn(async () => {
+        signedInB = true;
+        return memberB;
+      }),
+    });
+    renderApp("/rewards", { clients: liveClients({ listHistory }), rewardsApi });
+    await screen.findByTestId("rewards-history");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Join, it’s free" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Already a member? Sign in" }));
+    const signin = await screen.findByTestId("join-signin");
+    fireEvent.change(within(signin).getByLabelText("Mobile number"), {
+      target: { value: "6710000000" },
+    });
+    fireEvent.click(within(signin).getByRole("button", { name: "Text me a code" }));
+    fireEvent.change(await screen.findByLabelText("6-digit code"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    const history = await screen.findByTestId("rewards-history");
+    await within(history).findByText("Member B scan");
+
+    // A's load lands late: neither its rows nor its notice reach B.
+    slowA.resolve(rowFor(21, "Member A cap pickup CG-AAA234"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.body.textContent).not.toContain("CG-AAA234");
+    expect(screen.queryByText("Late notice for A.")).toBeNull();
   });
 
   it("shows how long a waiting pickup is held, with the photo ID reminder (slice M5)", async () => {

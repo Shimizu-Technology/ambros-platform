@@ -7,6 +7,8 @@ export function applyNoindex(doc: Document = document): () => void {
   const existing = doc.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
   if (existing) {
     const previous = existing.getAttribute("content");
+    // Already noindex (a preview build's "noindex,nofollow"): leave it exactly as it is.
+    if (/(^|,)\s*noindex\s*(,|$)/i.test(previous ?? "")) return () => {};
     existing.setAttribute("content", "noindex");
     return () => {
       if (previous === null) existing.removeAttribute("content");

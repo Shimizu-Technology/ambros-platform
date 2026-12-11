@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
-import { commitNotice, previewNotice, REOPENED_NOTICE } from "./memberNotices";
+import { commitNotice, MAX_MEMBERS, previewNotice, REOPENED_NOTICE } from "./memberNotices";
 import type { ApiHistoryRow } from "./rewardsApi";
 
 const NOW = Date.parse("2026-12-11T00:00:00Z");
@@ -53,5 +53,19 @@ describe("member notices (slice M5)", () => {
     expect(previewNotice("CGR-B", [], null, NOW)).toBeNull();
     const later = new Date(NOW).toISOString();
     expect(previewNotice("CGR-A", [], later, NOW)?.text).toBe(REOPENED_NOTICE);
+  });
+
+  it("keeps one capped key, dropping the least recently shown member", () => {
+    for (let i = 0; i < MAX_MEMBERS + 5; i += 1) {
+      commitNotice(previewNotice(`CGR-${i}`, [row(9, `For ${i}.`)], null, NOW)!, NOW + i);
+    }
+    expect(Object.keys(window.localStorage)).toEqual(["cg_member_seen_v3"]);
+    const kept = Object.keys(JSON.parse(window.localStorage.getItem("cg_member_seen_v3")!));
+    expect(kept).toHaveLength(MAX_MEMBERS);
+    expect(kept).not.toContain("CGR-0");
+    expect(kept).toContain(`CGR-${MAX_MEMBERS + 4}`);
+    // The oldest member was dropped, so their notice would show again; a kept one stays quiet.
+    expect(previewNotice("CGR-0", [row(9, "For 0.")], null, NOW)).not.toBeNull();
+    expect(previewNotice(`CGR-${MAX_MEMBERS + 4}`, [row(9, "x")], null, NOW)).toBeNull();
   });
 });
