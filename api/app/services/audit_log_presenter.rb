@@ -157,6 +157,10 @@ class AuditLogPresenter
     "reward_item.updated" => ->(e) { "edited #{e.the("Rewards shop item", "title")}#{e.fields_parenthetical}" },
     "reward_item.deleted" => ->(e) { "removed #{e.the("Rewards shop item", "title", deleted: true)}" },
     "reward_item.restocked" => ->(e) { e.restock_words },
+    "reward_category.created" => ->(e) { "added #{e.the("Rewards shop category")}" },
+    "reward_category.updated" => ->(e) { "edited #{e.the("Rewards shop category")}#{e.fields_parenthetical}" },
+    "reward_category.deleted" => ->(e) { "removed #{e.the("Rewards shop category", deleted: true)}" },
+    "reward_category.reordered" => ->(_e) { "changed the order of the Rewards shop categories" },
     "reward_redemption.cancelled" => ->(e) { "cancelled a Rewards order#{e.reward_item_words}#{e.parenthetical(e.refund_words)}" },
     "reward_redemption.expired" => lambda { |e|
       "closed a Rewards pickup#{e.reward_item_words} nobody collected#{e.parenthetical(e.refund_words)}"
@@ -221,7 +225,7 @@ class AuditLogPresenter
   TARGET_TYPES = %w[
     StaffUser StaffRole Branch Announcement Brand BrandCategory HistoryMilestone LeadershipProfile ContactDesk
     CommunityInitiative CuratedEvent MediaAsset ExternalEventSnapshot Promotion RewardQrBatch JobPosting
-    ApplicationFormTemplate PickupStore RewardItem
+    ApplicationFormTemplate PickupStore RewardItem RewardCategory
   ].freeze
 
   def self.present(logs)
