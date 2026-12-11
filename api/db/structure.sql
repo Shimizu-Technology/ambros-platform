@@ -985,7 +985,7 @@ CREATE TABLE public.consent_events (
     CONSTRAINT consent_events_opt_in_wording_not_blank CHECK ((((action)::text <> 'opt_in'::text) OR ((char_length(btrim((consent_text_version)::text)) > 0) AND (char_length(btrim(consent_text)) > 0) AND ((consent_text_sha256)::text ~ '^[0-9a-f]{64}$'::text)))),
     CONSTRAINT consent_events_valid_action CHECK (((action)::text = ANY ((ARRAY['opt_in'::character varying, 'opt_out'::character varying])::text[]))),
     CONSTRAINT consent_events_valid_channel CHECK (((channel)::text = ANY ((ARRAY['email'::character varying, 'sms'::character varying])::text[]))),
-    CONSTRAINT consent_events_valid_source CHECK (((source)::text = ANY ((ARRAY['signup'::character varying, 'preferences'::character varying, 'unsubscribe_link'::character varying, 'staff'::character varying, 'import'::character varying, 'keyword'::character varying])::text[])))
+    CONSTRAINT consent_events_valid_source CHECK (((source)::text = ANY ((ARRAY['signup'::character varying, 'preferences'::character varying, 'unsubscribe_link'::character varying, 'staff'::character varying, 'import'::character varying, 'keyword'::character varying, 'bounce'::character varying, 'complaint'::character varying])::text[])))
 );
 
 
@@ -1377,6 +1377,13 @@ CREATE TABLE public.email_campaign_recipients (
     link_token_digest character varying,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    delivered_at timestamp(6) without time zone,
+    opened_at timestamp(6) without time zone,
+    clicked_at timestamp(6) without time zone,
+    bounced_at timestamp(6) without time zone,
+    bounce_type character varying,
+    complained_at timestamp(6) without time zone,
+    unsubscribed_at timestamp(6) without time zone,
     CONSTRAINT email_campaign_recipients_skip_reason CHECK ((((status)::text <> 'skipped'::text) OR (skip_reason IS NOT NULL))),
     CONSTRAINT email_campaign_recipients_valid_status CHECK (((status)::text = ANY ((ARRAY['queued'::character varying, 'sending'::character varying, 'sent'::character varying, 'skipped'::character varying, 'failed'::character varying])::text[])))
 );
@@ -2392,6 +2399,37 @@ CREATE SEQUENCE public.promotions_id_seq
 --
 
 ALTER SEQUENCE public.promotions_id_seq OWNED BY public.promotions.id;
+
+
+--
+-- Name: resend_webhook_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.resend_webhook_events (
+    id bigint NOT NULL,
+    svix_id character varying NOT NULL,
+    event_type character varying NOT NULL,
+    received_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: resend_webhook_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.resend_webhook_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: resend_webhook_events_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.resend_webhook_events_id_seq OWNED BY public.resend_webhook_events.id;
 
 
 --
@@ -3841,6 +3879,13 @@ ALTER TABLE ONLY public.promotions ALTER COLUMN id SET DEFAULT nextval('public.p
 
 
 --
+-- Name: resend_webhook_events id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.resend_webhook_events ALTER COLUMN id SET DEFAULT nextval('public.resend_webhook_events_id_seq'::regclass);
+
+
+--
 -- Name: reward_categories id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4370,6 +4415,14 @@ ALTER TABLE ONLY public.promotion_brands
 
 ALTER TABLE ONLY public.promotions
     ADD CONSTRAINT promotions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: resend_webhook_events resend_webhook_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.resend_webhook_events
+    ADD CONSTRAINT resend_webhook_events_pkey PRIMARY KEY (id);
 
 
 --
@@ -5589,6 +5642,20 @@ CREATE UNIQUE INDEX index_promotions_on_slug ON public.promotions USING btree (s
 --
 
 CREATE INDEX index_promotions_on_updated_by_staff_user_id ON public.promotions USING btree (updated_by_staff_user_id);
+
+
+--
+-- Name: index_resend_webhook_events_on_received_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_resend_webhook_events_on_received_at ON public.resend_webhook_events USING btree (received_at);
+
+
+--
+-- Name: index_resend_webhook_events_on_svix_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_resend_webhook_events_on_svix_id ON public.resend_webhook_events USING btree (svix_id);
 
 
 --
@@ -7470,6 +7537,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211320100'),
 ('20261211320000'),
 ('20261211310000'),
 ('20261211300100'),

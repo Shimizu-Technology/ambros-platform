@@ -91,6 +91,7 @@ import type {
   AdminCampaignInput,
   AdminCampaignOptions,
   AdminCampaignPreview,
+  AdminCampaignReport,
   AdminCampaignsResponse,
   AdminMemberList,
   AdminMemberListsResponse,
@@ -609,7 +610,7 @@ export interface AdminApiClient {
   callOffDrawing: (id: number) => Promise<AdminCallOffResponse>;
   /** Member emails (slice N4): campaigns, their approval and sending, and imported lists. */
   listCampaigns: () => Promise<AdminCampaignsResponse>;
-  getCampaign: (id: number) => Promise<{ campaign: AdminCampaign }>;
+  getCampaign: (id: number) => Promise<{ campaign: AdminCampaign; report: AdminCampaignReport }>;
   campaignOptions: () => Promise<AdminCampaignOptions>;
   previewCampaign: (
     input: Pick<AdminCampaignInput, "subject" | "preheader" | "body_markdown">,
@@ -1514,7 +1515,9 @@ export function createAdminApiClient(
       }),
     listCampaigns: () => request<AdminCampaignsResponse>("/api/v1/admin/email_campaigns"),
     getCampaign: (id) =>
-      request<{ campaign: AdminCampaign }>(`/api/v1/admin/email_campaigns/${id}`),
+      request<{ campaign: AdminCampaign; report: AdminCampaignReport }>(
+        `/api/v1/admin/email_campaigns/${id}`,
+      ),
     campaignOptions: () => request<AdminCampaignOptions>("/api/v1/admin/email_campaigns/options"),
     previewCampaign: (input) =>
       request<AdminCampaignPreview>("/api/v1/admin/email_campaigns/preview", {

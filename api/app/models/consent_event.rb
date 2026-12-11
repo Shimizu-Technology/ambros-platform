@@ -10,7 +10,8 @@ require "digest"
 class ConsentEvent < ApplicationRecord
   CHANNELS = %w[email sms].freeze
   ACTIONS = %w[opt_in opt_out].freeze
-  SOURCES = %w[signup preferences unsubscribe_link staff import keyword].freeze
+  # bounce and complaint (slice N4): a hard bounce or a spam complaint reported by Resend's webhook.
+  SOURCES = %w[signup preferences unsubscribe_link staff import keyword bounce complaint].freeze
   PURGE_SETTING = "ambros.consent_events_purge".freeze
 
   SOURCE_WORDS = {
@@ -19,7 +20,9 @@ class ConsentEvent < ApplicationRecord
     "unsubscribe_link" => "Unsubscribe link",
     "staff" => "By staff",
     "import" => "Imported list",
-    "keyword" => "Texted a reply word"
+    "keyword" => "Texted a reply word",
+    "bounce" => "Email address doesn't work",
+    "complaint" => "Marked our email as spam"
   }.freeze
 
   validates :channel, inclusion: { in: CHANNELS }

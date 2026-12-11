@@ -83,6 +83,15 @@ for (const width of [390, 1280]) {
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     });
 
+    test("read a sent email's report", async ({ page }) => {
+      await page.getByTestId("campaign-row").nth(1).getByRole("button").click();
+      await expect(page.getByTestId("campaign-skipped")).toContainText(
+        "Got another email from us too recently",
+      );
+      await expect(page.getByTestId("campaign-counts")).toContainText("Marked as spam");
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+
     test("import a list", async ({ page }) => {
       await page.getByRole("tab", { name: /Lists/ }).click();
       await expect(page.getByText("Synthetic night market")).toBeVisible();

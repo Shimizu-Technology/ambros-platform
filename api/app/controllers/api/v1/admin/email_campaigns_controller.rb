@@ -45,8 +45,7 @@ module Api
 
         def show
           counts = @campaign.recipients.group(:email_campaign_id, :status).count
-          skipped = @campaign.recipients.where(status: "skipped").group(:skip_reason).count
-          render json: { campaign: campaign_json(@campaign, counts).merge(skipped_by_reason: skipped) }
+          render json: { campaign: campaign_json(@campaign, counts), report: EmailCampaignSender.report(@campaign) }
         end
 
         def options

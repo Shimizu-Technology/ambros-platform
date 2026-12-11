@@ -2455,8 +2455,21 @@ export interface AdminCampaign {
   /** This person wrote, changed or submitted it (so can't approve it unless they're an Owner). */
   you_wrote_it: boolean;
   counts: { total: number; waiting: number; sent: number; skipped: number; failed: number };
-  /** GET /email_campaigns/:id only. */
-  skipped_by_reason?: Record<string, number>;
+}
+
+/** GET /email_campaigns/:id: what happened to a campaign, from sending and Resend's webhook. */
+export interface AdminCampaignReport {
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  unsubscribed: number;
+  bounced: number;
+  complained: number;
+  failed: number;
+  waiting: number;
+  skipped: number;
+  skipped_by_reason: Array<{ reason: string; words: string; count: number }>;
 }
 
 export interface AdminCampaignsResponse {

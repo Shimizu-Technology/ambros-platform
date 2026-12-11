@@ -68,6 +68,11 @@ Rails.application.routes.draw do
         post "wins/:id/pickup", to: "redemptions#book_prize", as: :win_pickup
       end
 
+      # Resend's delivery webhook (slice N4): Svix-signed, no sign-in.
+      namespace :webhooks do
+        post "resend", to: "resend#create"
+      end
+
       namespace :admin do
         get :me, to: "me#show"
         # Slice SI1: the person closed the Overview's welcome card.
