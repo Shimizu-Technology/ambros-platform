@@ -32,6 +32,10 @@ RSpec.describe "Admin Notify me counts", type: :request do
     expect(rows[quiet.id]["notify_me"]).to eq("waiting" => 0, "told" => 0, "emailed" => 0)
   end
 
+  it "hands back a frozen zero row for a target nobody asked about" do
+    expect(NotifyInterest.counts_for("promotion", [ 0 ])[0]).to be_frozen
+  end
+
   it "counts them on a promotion a save returns" do
     counts!(promotion, waiting: 1)
 

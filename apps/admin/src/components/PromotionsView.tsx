@@ -637,12 +637,12 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                           ? "Shares with the standard 21+ card"
                           : "Shares with its own photo"}
                       </p>
-                      {notifyMeWords(promotion.notify_me) ? (
+                      {notifyMeWords(promotion.notify_me, "promotion") ? (
                         <p
                           className="text-sm font-medium text-neutral-800 tabular-nums"
                           data-testid={`promotion-notify-me-${promotion.id}`}
                         >
-                          {notifyMeWords(promotion.notify_me)}
+                          {notifyMeWords(promotion.notify_me, "promotion")}
                         </p>
                       ) : null}
                     </div>

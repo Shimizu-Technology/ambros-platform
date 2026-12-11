@@ -174,7 +174,7 @@ describe("Rewards item list (slice R1a)", () => {
     expect(canopy.textContent).toContain("Synthetic demo notice");
   });
 
-  it("says who's waiting on Notify me, and who was told", async () => {
+  it("says who asked to be told when it's back in stock, and who was told", async () => {
     const towel = ITEMS.find((i) => i.title === "Synthetic Towel")!;
     const cap = ITEMS.find((i) => i.title === "Synthetic Cap")!;
     await renderPanel(
@@ -189,10 +189,10 @@ describe("Rewards item list (slice R1a)", () => {
       }),
     );
     expect(within(rowFor("Synthetic Towel")).getByTestId("reward-item-notify-me").textContent).toBe(
-      "4 people waiting to be told",
+      "4 people asked to be told when it's back in stock",
     );
     expect(within(rowFor("Synthetic Cap")).getByTestId("reward-item-notify-me").textContent).toBe(
-      "Told 2 people (1 by email)",
+      "Told 2 people so far (1 also by email)",
     );
     expect(within(rowFor("Synthetic Canopy")).queryByTestId("reward-item-notify-me")).toBeNull();
   });

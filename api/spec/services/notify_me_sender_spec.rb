@@ -147,6 +147,24 @@ RSpec.describe NotifyMeSender, type: :request do
     expect(late.reload.notified_at).to be_present
   end
 
+  it "leaves an interest made while a batch checks the target for a later batch" do
+    early = notify_interest!(create_active_member!(demo_phone(104)), item)
+    item.update_columns(stock_qty: 1)
+    during = nil
+    allow(described_class).to receive(:ready_scope).and_wrap_original do |original, *args|
+      # Committed while the check runs: a moment after the batch started looking.
+      during ||= begin
+        sleep 0.002
+        notify_interest!(create_active_member!(demo_phone(105)), item)
+      end
+      original.call(*args)
+    end
+
+    expect(described_class.claim_batch!("reward_item", item.id, Time.current)).to include(notified: 1)
+    expect(early.reload.notified_at).to be_present
+    expect(during.reload.active?).to be(true)
+  end
+
   it "stops a batch when the item sold out again before it was claimed" do
     member = create_active_member!(demo_phone(101))
     interest = notify_interest!(member, item)

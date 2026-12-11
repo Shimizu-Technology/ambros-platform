@@ -787,12 +787,12 @@ export function RewardItemsPanel({
                           {activityWords(item)}
                         </p>
                       ) : null}
-                      {notifyMeWords(item.notify_me) ? (
+                      {notifyMeWords(item.notify_me, "item") ? (
                         <p
                           className="text-sm font-medium text-neutral-800 tabular-nums"
                           data-testid="reward-item-notify-me"
                         >
-                          {notifyMeWords(item.notify_me)}
+                          {notifyMeWords(item.notify_me, "item")}
                         </p>
                       ) : null}
                       <div className="flex flex-wrap gap-1.5">

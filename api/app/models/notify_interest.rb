@@ -24,10 +24,10 @@ class NotifyInterest < ApplicationRecord
   scope :for_target, ->(type, id) { where(target_type: type, target_id: id) }
 
   # For the admin lists, in one grouped query: per target id, how many members are still waiting,
-  # how many were told and how many of those got the email too. Targets nobody asked about get
-  # zeros.
+  # how many were told and how many of those got the email too (running totals: each sell-out and
+  # restock adds new rows). Targets nobody asked about get zeros.
   def self.counts_for(type, ids)
-    empty = { waiting: 0, told: 0, emailed: 0 }
+    empty = { waiting: 0, told: 0, emailed: 0 }.freeze
     rows = where(target_type: type, target_id: ids).group(:target_id).pluck(
       :target_id,
       Arel.sql("COUNT(*) FILTER (WHERE notified_at IS NULL AND cancelled_at IS NULL)"),
