@@ -536,6 +536,11 @@ RSpec.describe "Admin inquiries rebuilt (slice I1)", type: :request do
       expect(response).to have_http_status(:too_many_requests)
       get "/api/v1/admin/inquiries", headers: headers
       expect(response).to have_http_status(:ok)
+      # A format suffix or HEAD is the same search and counts against the same budget.
+      get "/api/v1/admin/inquiries.xml?q=synthetic", headers: headers
+      expect(response).to have_http_status(:too_many_requests)
+      head "/api/v1/admin/inquiries?q=synthetic", headers: headers
+      expect(response).to have_http_status(:too_many_requests)
     ensure
       Rack::Attack.cache.store = original_store
     end

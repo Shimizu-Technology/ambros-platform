@@ -433,7 +433,7 @@ export function InquiryDetail({
               variant="primary"
               loading={saving}
               loadingLabel="Saving…"
-              disabled={!dirty}
+              disabled={!dirty || claiming}
               fullWidthOnMobile
               data-testid={`inquiry-save-btn-${id}`}
             >
