@@ -1,15 +1,24 @@
 require "rqrcode_core"
+require "zlib"
 
-# The one-time printable sheet for a Rewards QR batch: one Letter page with 3-5 cut-out cards,
-# each carrying its QR (the /s/{code} short link), the typed-code fallback, the points, the brand
-# and the expiry. Built in memory by RewardQrBatchCreator while the raw tokens exist, returned to
-# the admin once, and never stored.
+# The printable card file for a Rewards QR batch: Letter pages of 5 cut-out cards each (every card
+# the same size, so the proof card matches the run), each card carrying its QR (the
+# /s/{code} short link), the typed-code fallback, the points, the brand and the expiry. Built in
+# memory by RewardQrPrintJob while the raw tokens exist; the job keeps it in the private bucket
+# until its one download.
 #
 # Plain PDF 1.4 written by hand like CareersApplicationPdfBuilder: Helvetica text plus the QR drawn
-# as filled squares, so no font or image files are involved.
+# as filled squares, so no font or image files are involved. Each page's drawing is Flate-compressed
+# and each QR is drawn in module units (one rectangle per run of dark modules in a row), so a
+# 5,000-card run stays a few megabytes.
+#
+# sample: true prints the proof card staff check before a run: the same layout, but the QR and the
+# typed code say SAMPLE and can't be claimed (they aren't a 28-character code).
 class RewardQrCardPdfBuilder
   Card = Data.define(:serial, :url, :display_code)
 
+  CARDS_PER_PAGE = 5
+  SAMPLE_DISPLAY_CODE = "SAMPLE - NOT A REAL CODE".freeze
   PAGE_WIDTH = 612
   PAGE_HEIGHT = 792
   MARGIN = 36
@@ -30,35 +39,48 @@ class RewardQrCardPdfBuilder
     556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584
   ].freeze
 
-  def self.build(batch:, brand_name:, cards:)
-    new(batch: batch, brand_name: brand_name, cards: cards).build
+  def self.build(batch:, brand_name:, cards:, sample: false)
+    new(batch: batch, brand_name: brand_name, cards: cards, sample: sample).build
   end
 
-  def initialize(batch:, brand_name:, cards:)
+  # The proof card for a batch that hasn't been made yet (an unsaved RewardQrBatch).
+  def self.build_sample(batch:, brand_name:, short_link_base_url:)
+    card = Card.new(serial: 1, url: "#{short_link_base_url.to_s.chomp('/')}/s/SAMPLE", display_code: SAMPLE_DISPLAY_CODE)
+    build(batch: batch, brand_name: brand_name, cards: [ card ], sample: true)
+  end
+
+  def initialize(batch:, brand_name:, cards:, sample: false)
     @batch = batch
     @brand_name = brand_name
     @cards = cards
+    @sample = sample
   end
 
   def build
-    assemble(page_stream)
+    assemble(@cards.each_slice(CARDS_PER_PAGE).map { |page_cards| Zlib::Deflate.deflate(page_stream(page_cards)) })
   end
 
   private
 
+  # A full page's card height, for every batch size and the proof card.
   def card_height
-    usable = PAGE_HEIGHT - (2 * MARGIN) - (CARD_GAP * (@cards.size - 1))
-    [ usable / @cards.size, 200 ].min
+    (PAGE_HEIGHT - (2 * MARGIN) - (CARD_GAP * (CARDS_PER_PAGE - 1))) / CARDS_PER_PAGE
   end
 
-  def page_stream
+  def page_stream(page_cards)
     height = card_height
     commands = []
-    @cards.each_with_index do |card, index|
+    page_cards.each_with_index do |card, index|
       top = PAGE_HEIGHT - MARGIN - (index * (height + CARD_GAP))
       commands.concat(card_commands(card, x: MARGIN, top: top, width: PAGE_WIDTH - (2 * MARGIN), height: height))
     end
     commands.join("\n")
+  end
+
+  def footer(card)
+    return "SAMPLE CARD - for checking the print only. It can't be claimed." if @sample
+
+    "Card #{card.serial} of #{@cards.size} - #{@batch.public_reference}"
   end
 
   def card_commands(card, x:, top:, width:, height:)
@@ -84,7 +106,7 @@ class RewardQrCardPdfBuilder
       [ :bold, 11, card.display_code ],
       [ :regular, 8, "One claim per card. Expires #{expires} (Guam time)." ],
       [ :regular, 8, "21+ only. Rewards are for Guam residents 21 and older. Enjoy responsibly." ],
-      [ :regular, 7, "Card #{card.serial} of #{@cards.size} - #{@batch.public_reference}" ]
+      [ :regular, 7, footer(card) ]
     ]
     # Each baseline drops by its line's nominal size plus 4pt (a shrunk brand name keeps its slot,
     # so the code and expiry never move). Fits the shortest card (5 per page, 134pt tall): the last
@@ -101,25 +123,31 @@ class RewardQrCardPdfBuilder
     commands
   end
 
-  # Error correction M survives a crease or a smudge on a printed card.
+  # Error correction M survives a crease or a smudge on a printed card. Drawn in module units (the
+  # cm scales one unit to one module, origin at the QR's bottom-left module), one rectangle per run
+  # of dark modules in a row.
   def qr_commands(url, x:, y:, size:)
     qr = RQRCodeCore::QRCode.new(url, level: :m)
     count = qr.module_count
     module_size = size.to_f / (count + (2 * QR_QUIET_MODULES))
     origin_x = x + (QR_QUIET_MODULES * module_size)
-    origin_top = y + size - (QR_QUIET_MODULES * module_size)
+    origin_y = y + (QR_QUIET_MODULES * module_size)
 
     rects = []
     count.times do |row|
-      count.times do |col|
-        next unless qr.checked?(row, col)
+      col = 0
+      while col < count
+        unless qr.checked?(row, col)
+          col += 1
+          next
+        end
 
-        rx = origin_x + (col * module_size)
-        ry = origin_top - ((row + 1) * module_size)
-        rects << format("%.3f %.3f %.3f %.3f re", rx, ry, module_size, module_size)
+        start = col
+        col += 1 while col < count && qr.checked?(row, col)
+        rects << "#{start} #{count - row - 1} #{col - start} 1 re"
       end
     end
-    [ "q 0 g", *rects, "f Q" ]
+    [ format("q %.4f 0 0 %.4f %.3f %.3f cm 0 g", module_size, module_size, origin_x, origin_y), *rects, "f Q" ]
   end
 
   def escape_pdf(ascii)
@@ -158,22 +186,27 @@ class RewardQrCardPdfBuilder
     end
   end
 
-  def assemble(stream)
+  # Objects 1-4 are the catalog, the page tree and the two fonts; each page is then a page object
+  # followed by its compressed content stream.
+  def assemble(streams)
+    page_ids = streams.each_index.map { |index| 5 + (2 * index) }
     objects = [
       "<< /Type /Catalog /Pages 2 0 R >>",
-      "<< /Type /Pages /Kids [ 5 0 R ] /Count 1 >>",
+      "<< /Type /Pages /Kids [ #{page_ids.map { |id| "#{id} 0 R" }.join(' ')} ] /Count #{streams.size} >>",
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
-      "<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 #{PAGE_WIDTH} #{PAGE_HEIGHT} ] " \
-      "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>",
-      "<< /Length #{stream.bytesize} >>\nstream\n#{stream}\nendstream"
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"
     ]
+    streams.each_with_index do |stream, index|
+      objects << "<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 #{PAGE_WIDTH} #{PAGE_HEIGHT} ] " \
+                 "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents #{page_ids[index] + 1} 0 R >>"
+      objects << "<< /Length #{stream.bytesize} /Filter /FlateDecode >>\nstream\n".b + stream.b + "\nendstream".b
+    end
 
-    output = +"%PDF-1.4\n"
+    output = +"%PDF-1.4\n".b
     offsets = []
     objects.each_with_index do |body, index|
       offsets << output.bytesize
-      output << "#{index + 1} 0 obj\n#{body}\nendobj\n"
+      output << "#{index + 1} 0 obj\n".b << body.b << "\nendobj\n".b
     end
 
     xref_offset = output.bytesize

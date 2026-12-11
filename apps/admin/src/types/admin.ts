@@ -1571,18 +1571,40 @@ export interface AdminJobApplicationsResponse {
 
 export type AdminRewardQrBatchStatus = "active" | "expired" | "void";
 
+/** pdf: print it here. csv: a file of links and codes for a print company. */
+export type AdminRewardQrPrintFormat = "pdf" | "csv";
+
+/**
+ * The batch's one-time card file. queued: still being made. ready: waiting for its one download.
+ * downloaded: done. deleted: 24 hours passed (or the batch was voided) before anyone downloaded it.
+ * failed: it couldn't be made; the batch has no codes.
+ */
+export type AdminRewardQrPrintStatus = "queued" | "ready" | "downloaded" | "deleted" | "failed";
+
 export interface AdminRewardQrBatch {
   id: number;
   public_reference: string;
   label: string;
+  /** Where the batch went. */
+  note: string | null;
   brand: { id: number; name: string; slug: string };
   points_value: number;
   codes_count: number;
   claimed_count: number;
+  points_issued: number;
+  claims_last_7_days: number;
+  last_claimed_at: string | null;
   status: AdminRewardQrBatchStatus;
+  print_format: AdminRewardQrPrintFormat;
+  print_status: AdminRewardQrPrintStatus;
+  print_file_expires_at: string | null;
+  print_downloaded_at: string | null;
+  print_downloaded_by: string | null;
   expires_at: string;
   expires_on: string;
-  pdf_generated_at: string;
+  /** The latest last day the batch can be moved to (two years after it was made). */
+  latest_expires_on: string;
+  pdf_generated_at: string | null;
   voided_at: string | null;
   created_at: string;
 }
@@ -1590,25 +1612,50 @@ export interface AdminRewardQrBatch {
 export interface AdminRewardQrBatchesResponse {
   reward_qr_batches: AdminRewardQrBatch[];
   eligible_brands: { id: number; name: string; slug: string }[];
+  /** False for view-only staff: no create, sample, note, last-day, download or void. */
+  can_manage?: boolean;
   limits: {
     codes_count: { min: number; max: number };
     points_value: { min: number; max: number };
+    note?: { max: number };
+    file_hours?: number;
   };
 }
 
 export interface AdminRewardQrBatchInput {
   brand_id: number;
   label: string;
+  note?: string;
   points_value: number;
   codes_count: number;
+  print_format: AdminRewardQrPrintFormat;
   /** Guam date (YYYY-MM-DD); cards work through the end of that day in Pacific/Guam. */
   expires_on: string;
 }
 
-/** Returned once, at creation. The raw codes are never stored, so the PDF can't be fetched again. */
+/** The batch is queued; its card file is made in the background (print_status). */
 export interface AdminRewardQrBatchCreateResponse {
   reward_qr_batch: AdminRewardQrBatch;
+}
+
+export interface AdminRewardQrProofInput {
+  brand_id: number;
+  points_value: number;
+  expires_on: string;
+}
+
+/** One sample card that can't be claimed, to check the printer. */
+export interface AdminRewardQrProofResponse {
   pdf: { filename: string; content_type: "application/pdf"; base64: string };
+}
+
+/** The one signed link to the card file. It works for `expires_in` seconds. */
+export interface AdminRewardQrDownloadResponse {
+  download_url: string;
+  filename: string;
+  content_type: string;
+  expires_in: number;
+  reward_qr_batch: AdminRewardQrBatch;
 }
 
 /** Current Guam promotions (p2.03). */

@@ -1,6 +1,7 @@
 # Voids a Rewards QR batch: every unclaimed card then answers 410; points already claimed stay.
 # The batch row is locked first and the voided check runs under that lock, so two staff voiding
 # at once produce one void and one audit row. Returns true when this call voided the batch.
+# A card file still waiting for its download is deleted right after (RewardQrPrintPurgeJob).
 class RewardQrBatchVoider
   # Fired before and after the row lock; the race spec uses them to prove two voids overlapped.
   BEFORE_LOCK_EVENT = "before_lock.reward_qr_batch_void".freeze
@@ -8,7 +9,7 @@ class RewardQrBatchVoider
 
   def self.call(batch:, staff_user:, request_id: nil)
     ActiveSupport::Notifications.instrument(BEFORE_LOCK_EVENT, reward_qr_batch_id: batch.id)
-    ActiveRecord::Base.transaction do
+    voided = ActiveRecord::Base.transaction do
       batch.lock!
       ActiveSupport::Notifications.instrument(LOCKED_EVENT, reward_qr_batch_id: batch.id)
       next false if batch.voided?
@@ -24,5 +25,7 @@ class RewardQrBatchVoider
       )
       true
     end
+    RewardQrPrintPurgeJob.perform_later if voided
+    voided
   end
 end

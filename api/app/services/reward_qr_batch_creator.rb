@@ -1,11 +1,11 @@
-# Creates a Rewards QR batch and its printable card PDF in one transaction (admin only; the
-# controller checks `current.qr_batches: manage`).
+# Creates a Rewards QR batch (admin only; the controller checks `current.qr_batches: manage`) and
+# queues RewardQrPrintJob, which makes its codes and its one-time card file.
 #
-# Raw tokens live only in this call: each code row stores HMAC(token), the PDF carries the token
-# inside the QR's short link and as the typed code, and the PDF goes back to the admin once. If
-# the PDF can't be built, nothing is saved, so a batch never exists without its printed sheet.
+# No token exists yet when this returns: the job generates them, stores only HMAC(token) per code,
+# and puts the card file (the only copy of the raw tokens) in the private bucket. The job's only
+# argument is the batch id, so no token ever sits in the queue table.
 class RewardQrBatchCreator
-  Result = Data.define(:batch, :pdf)
+  Result = Data.define(:batch)
 
   def self.call(...)
     new(...).call
@@ -18,31 +18,22 @@ class RewardQrBatchCreator
     @request_id = request_id
   end
 
-  # Raises ActiveRecord::RecordInvalid for a bad brand (including tobacco), points, count or expiry.
+  # Raises ActiveRecord::RecordInvalid for a bad brand (including tobacco), points, count, format,
+  # note or expiry.
   def call
-    ActiveRecord::Base.transaction do
-      now = Time.current
+    batch = ActiveRecord::Base.transaction do
       batch = RewardQrBatch.new(
         brand_id: @attributes[:brand_id],
         label: @attributes[:label],
+        note: @attributes[:note],
         points_value: @attributes[:points_value],
         codes_count: @attributes[:codes_count],
+        print_format: @attributes[:print_format].presence || "pdf",
+        print_status: "queued",
         expires_at: @attributes[:expires_at],
-        pdf_generated_at: now,
         created_by_staff_user: @staff_user
       )
       batch.save!
-
-      cards = Array.new(batch.codes_count) do |index|
-        token = RewardQrToken.generate
-        batch.reward_qr_codes.create!(serial: index + 1, code_hmac_hash: RewardQrToken.digest(token))
-        RewardQrCardPdfBuilder::Card.new(
-          serial: index + 1,
-          url: "#{@short_link_base_url}/s/#{token}",
-          display_code: RewardQrToken.display(token)
-        )
-      end
-      pdf = RewardQrCardPdfBuilder.build(batch: batch, brand_name: batch.brand.name, cards: cards)
 
       AuditLog.record!(
         actor: @staff_user,
@@ -55,12 +46,16 @@ class RewardQrBatchCreator
           brand_slug: batch.brand.slug,
           points_value: batch.points_value,
           codes_count: batch.codes_count,
+          print_format: batch.print_format,
           expires_at: batch.expires_at.utc.iso8601
         },
         request_id: @request_id
       )
-
-      Result.new(batch: batch, pdf: pdf)
+      batch
     end
+
+    # After the commit, so the job always finds the batch.
+    RewardQrPrintJob.perform_later(batch.id, @short_link_base_url)
+    Result.new(batch: batch)
   end
 end

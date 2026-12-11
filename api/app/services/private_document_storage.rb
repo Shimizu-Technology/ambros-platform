@@ -47,6 +47,15 @@ class PrivateDocumentStorage
       raise StorageUnavailableError, "Private document storage error: #{e.class}"
     end
 
+    # Server-side encrypted, like every presigned upload into this bucket.
+    def put_object(key:, body:, content_type: "application/octet-stream")
+      client.put_object(bucket: resolve_bucket!, key: key, body: body, content_type: content_type,
+                        server_side_encryption: "AES256")
+      true
+    rescue Aws::Errors::ServiceError, Seahorse::Client::NetworkingError => e
+      raise StorageUnavailableError, "Private document storage error: #{e.class}"
+    end
+
     def head_object(key:)
       response = client.head_object(bucket: resolve_bucket!, key: key)
       {
@@ -299,6 +308,10 @@ class PrivateDocumentStorage
 
     def presign_post(**kwargs)
       active_adapter.presign_post(**kwargs)
+    end
+
+    def put_object(key:, body:, content_type: "application/octet-stream")
+      active_adapter.put_object(key: key, body: body, content_type: content_type)
     end
 
     def head_object(key:)
