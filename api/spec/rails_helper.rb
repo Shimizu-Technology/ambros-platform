@@ -25,10 +25,9 @@ RSpec.configure do |config|
     TurnstileVerifier.custom_verifier = nil
     ConsumerOtpDelivery.sandbox_sender = nil
     ConsumerOtpDelivery.sms_adapter = nil
-    CareersNotificationService.delivery_adapter = nil
+    StaffAlertEmail.custom_sender = nil
     CareersRetentionPurgeJob.attachment_cleanup_hook = nil
     PrivateDocumentStorage.adapter = nil
-    InquiryNotificationService.custom_sender = nil
     CmsBundleStorage.adapter = nil
     CmsMediaUploader.client_factory = nil
     NetlifyRebuildHookService.http_poster = nil

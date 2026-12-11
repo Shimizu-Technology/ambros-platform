@@ -7,7 +7,7 @@ module AuditLogVocabulary
   # System. `phrase` is how the area reads inside a sentence ("made a change in the Ambros site").
   AREAS = [
     Area.new(key: "staff", label: "Staff & roles", phrase: "Staff & roles",
-             prefixes: %w[staff. staff_role. staff_security.]),
+             prefixes: %w[staff. staff_role. staff_security. notification_recipient.]),
     Area.new(key: "ambros", label: "Ambros site", phrase: "the Ambros site",
              prefixes: %w[homepage. site_settings. branch. announcement. brand. brand_category. history_milestone.
                           leadership_profile. contact_desk. community_initiative. curated_event. media_asset.

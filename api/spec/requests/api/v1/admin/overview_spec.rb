@@ -11,6 +11,7 @@ RSpec.describe "Admin overview counts", type: :request do
 
   ALL_KEYS = %w[
     new_inquiries new_applications pickups_today photos_to_clear announcements_ending_soon low_stock_items
+    failed_alerts
   ].freeze
 
   before do
@@ -117,7 +118,7 @@ RSpec.describe "Admin overview counts", type: :request do
       body = overview_as(staff_with_roles!("owner"))
       expect(body["counts"]).to eq(
         "new_inquiries" => 3, "new_applications" => 3, "pickups_today" => 3, "photos_to_clear" => 2,
-        "announcements_ending_soon" => 3, "low_stock_items" => 2
+        "announcements_ending_soon" => 3, "low_stock_items" => 2, "failed_alerts" => 0
       )
       expect(body).to include("ending_soon_days" => 7, "low_stock_at" => 5)
       expect(response.headers["Cache-Control"]).to include("no-store")

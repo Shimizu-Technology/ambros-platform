@@ -90,6 +90,9 @@ import type {
   StaffRolePreview,
   StaffRolesResponse,
   StaffSecuritySettings,
+  NotificationRecipient,
+  NotificationRecipientInput,
+  NotificationRecipientsResponse,
   StaffUser,
   StaffUsersListResponse,
 } from "../types/admin";
@@ -228,6 +231,14 @@ export interface AdminApiClient {
   updateStaffSecuritySettings: (payload: {
     require_staff_mfa: boolean;
   }) => Promise<{ staff_security_settings: StaffSecuritySettings }>;
+  /** Owner-only "Who gets emails" (slice N1a). */
+  listNotificationRecipients: () => Promise<NotificationRecipientsResponse>;
+  createNotificationRecipient: (
+    payload: NotificationRecipientInput,
+  ) => Promise<{ recipient: NotificationRecipient }>;
+  deleteNotificationRecipient: (id: number) => Promise<unknown>;
+  /** Sends one test email now; `test_site` means it went to the test inbox. */
+  sendNotificationTest: (id: number) => Promise<{ sent: boolean; test_site: boolean }>;
   createStaffRole: (payload: StaffRoleInput) => Promise<{ staff_role: AdminStaffRole }>;
   updateStaffRole: (id: number, payload: StaffRoleInput) => Promise<{ staff_role: AdminStaffRole }>;
   resetStaffRole: (id: number) => Promise<{ staff_role: AdminStaffRole }>;
@@ -693,6 +704,20 @@ export function createAdminApiClient(
       request<{ staff_security_settings: StaffSecuritySettings }>(
         "/api/v1/admin/staff_security_settings",
         { method: "PATCH", body: JSON.stringify(payload) },
+      ),
+    listNotificationRecipients: () =>
+      request<NotificationRecipientsResponse>("/api/v1/admin/notification_recipients"),
+    createNotificationRecipient: (payload) =>
+      request<{ recipient: NotificationRecipient }>("/api/v1/admin/notification_recipients", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    deleteNotificationRecipient: (id) =>
+      request<unknown>(`/api/v1/admin/notification_recipients/${id}`, { method: "DELETE" }),
+    sendNotificationTest: (id) =>
+      request<{ sent: boolean; test_site: boolean }>(
+        `/api/v1/admin/notification_recipients/${id}/send_test`,
+        { method: "POST" },
       ),
     createStaffRole: (payload) =>
       request<{ staff_role: AdminStaffRole }>("/api/v1/admin/staff_roles", {

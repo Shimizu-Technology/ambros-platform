@@ -101,6 +101,12 @@ export const SECTIONS: Record<AdminSectionId, SectionInfo> = {
   },
   staff: { id: "staff", label: "Staff", description: "Invite people and choose what they can do." },
   roles: { id: "roles", label: "Roles", description: "Choose what each role can see and change." },
+  notifications: {
+    id: "notifications",
+    label: "Who gets emails",
+    description:
+      "Choose who gets an email when a customer sends an inquiry or someone applies for a job.",
+  },
   site_settings: {
     id: "site_settings",
     label: "Legal pages",
@@ -143,7 +149,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Settings",
     collapsible: true,
-    items: ["staff", "roles", "site_settings", "audit_logs"],
+    items: ["staff", "roles", "notifications", "site_settings", "audit_logs"],
   },
 ];
 

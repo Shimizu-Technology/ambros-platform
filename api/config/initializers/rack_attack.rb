@@ -69,6 +69,13 @@ class Rack::Attack
     req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/jobs/[^/]+/applications(?:\.json)?/?\z})
   end
 
+  # "Send a test" on the Owner's "Who gets emails" screen (slice N1a): each press is a real email,
+  # so 5 per 10 minutes per connection is plenty and keeps the button from becoming a mail cannon.
+  NOTIFICATION_TEST_THROTTLE_LIMIT = positive_int_env("NOTIFICATION_TEST_RATE_LIMIT", 5)
+  throttle("admin/notification_test/ip", limit: proc { NOTIFICATION_TEST_THROTTLE_LIMIT }, period: 10.minutes) do |req|
+    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/admin/notification_recipients/[^/]+/send_test(?:\.[^/]+)?/?\z})
+  end
+
   # Careers private applicant document upload-token throttle
   throttle(
     "careers/upload_tokens/ip",

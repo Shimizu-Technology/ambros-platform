@@ -15,6 +15,8 @@ module Api
       #                              cleared for the live site
       #   announcements_ending_soon  ambros.announcements (view), live ones ending within ENDING_SOON_DAYS
       #   low_stock_items            current.rewards_catalog (view), shown prize items with LOW_STOCK_AT or fewer left
+      #   failed_alerts              Owner only: staff alert emails that failed, or never left the queue,
+      #                              in the last week (NotificationDelivery.needing_attention)
       #
       # One COUNT per number, no rows loaded, and the ability reads the assignments the sign-in
       # already loaded, so the query count is fixed whatever the data.
@@ -47,6 +49,8 @@ module Api
             out[:announcements_ending_soon] = in_branches(announcements_ending_soon, "ambros.announcements").count
           end
           out[:low_stock_items] = low_stock_items.count if current_ability.can_any?("current.rewards_catalog", :view)
+          # The Owner fixes who gets emails, so the Owner hears when one didn't go out (slice N1a).
+          out[:failed_alerts] = NotificationDelivery.needing_attention.count if current_ability.owner?
           out
         end
 

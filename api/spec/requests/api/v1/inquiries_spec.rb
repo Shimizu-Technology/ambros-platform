@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queue RBAC", type: :request do
+  include ActiveJob::TestHelper
+
   let!(:guam) do
     Branch.find_or_create_by!(slug: "guam-hq") do |b|
       b.name = "Guam Headquarters"
@@ -96,7 +98,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
   describe "POST /api/v1/public/inquiries" do
     it "routes all 5 inquiry doors to their strict code-mapped teams, encrypts PII in Postgres, and reroutes preview alerts to sandbox" do
       sent_envelopes = []
-      InquiryNotificationService.custom_sender = lambda do |envelope|
+      StaffAlertEmail.custom_sender = lambda do |envelope|
         sent_envelopes << envelope
         { delivered: true, id: "re_test_#{sent_envelopes.size}" }
       end
@@ -134,7 +136,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
           details_json: details_for_kind
         }
 
-        post "/api/v1/public/inquiries", params: payload, as: :json
+        perform_enqueued_jobs { post "/api/v1/public/inquiries", params: payload, as: :json }
 
         expect(response).to have_http_status(:created), "Expected 201 for #{kind}, got #{response.status}: #{response.body}"
         body = response.parsed_body
@@ -153,7 +155,8 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
 
       expect(sent_envelopes.size).to eq(5)
       expect(sent_envelopes.map { |e| e[:to] }.uniq).to eq([ [ "admin@shimizu-technology.com" ] ])
-      expect(sent_envelopes.all? { |e| e[:subject].start_with?("[PREVIEW SANDBOX] ") }).to be(true)
+      expect(sent_envelopes.all? { |e| e[:subject].start_with?("[Test site] ") }).to be(true)
+      expect(NotificationDelivery.where(alert_kind: "new_inquiry").pluck(:status, :sandboxed).uniq).to eq([ [ "delivered", true ] ])
 
       # Verify raw SQL ciphertext in PostgreSQL does NOT contain plaintext PII or raw IP
       sponsorship = Inquiry.find_by!(kind: "sponsorship")
@@ -270,24 +273,43 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       expect(saved.details_hash["estimated_headcount"]).to eq(250)
     end
 
-    it "still returns 201 when notification dispatch raises a transient network error after persistence" do
-      InquiryNotificationService.custom_sender = lambda do |_envelope|
+    it "still returns 201 when the email service is unreachable, and records the retried, failed alert" do
+      attempts = 0
+      StaffAlertEmail.custom_sender = lambda do |_envelope|
+        attempts += 1
         raise Errno::EHOSTUNREACH, "Resend temporarily unreachable"
       end
 
-      post "/api/v1/public/inquiries",
-           params: {
-             kind: "general",
-             branch_id: guam.id,
-             contact_name: "Synthetic Network Resilience",
-             contact_email: "resilient@example.test",
-             message: "Should still persist and return 201 if Resend raises."
-           },
-           as: :json
+      perform_enqueued_jobs do
+        post "/api/v1/public/inquiries",
+             params: {
+               kind: "general",
+               branch_id: guam.id,
+               contact_name: "Synthetic Network Resilience",
+               contact_email: "resilient@example.test",
+               message: "Should still persist and return 201 if Resend raises."
+             },
+             as: :json
+      end
 
       expect(response).to have_http_status(:created)
       expect(Inquiry.count).to eq(1)
-      expect(Inquiry.last.public_reference).to eq(response.parsed_body["public_reference"])
+      inquiry = Inquiry.last
+      expect(inquiry.public_reference).to eq(response.parsed_body["public_reference"])
+      expect(attempts).to eq(StaffAlertJob::MAX_ATTEMPTS)
+      delivery = NotificationDelivery.find_by!(subject_type: "Inquiry", subject_id: inquiry.id)
+      expect(delivery).to have_attributes(status: "failed", attempts: StaffAlertJob::MAX_ATTEMPTS,
+                                          error_code: "provider_unavailable", last_error: "network_error")
+    end
+
+    it "still returns 201 when the alert can't even be queued" do
+      allow(StaffAlertJob).to receive(:perform_later).and_raise(ActiveRecord::ConnectionNotEstablished)
+      post "/api/v1/public/inquiries",
+           params: { kind: "general", branch_id: guam.id, contact_name: "Synthetic Queue Outage",
+                     contact_email: "queue@example.test", message: "Queue is down." },
+           as: :json
+      expect(response).to have_http_status(:created)
+      expect(NotificationDelivery.last).to have_attributes(status: "failed", error_code: "queue_failed")
     end
 
     it "distinguishes sponsorship league_or_major_event vs individual_team requests" do

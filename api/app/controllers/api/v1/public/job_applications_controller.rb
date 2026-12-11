@@ -84,7 +84,8 @@ module Api
             job: job,
             raw_tokens: raw_tokens
           )
-          CareersNotificationService.notify_new_application(application)
+          # The HR alert goes out from StaffAlertJob, with retries (slice N1a).
+          NotificationDelivery.queue_for!("new_application", application)
 
           preview_mode = PlatformMode.current == "preview"
           confirmation_notice =
