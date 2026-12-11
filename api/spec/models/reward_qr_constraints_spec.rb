@@ -121,12 +121,14 @@ RSpec.describe "Rewards QR and ledger database constraints" do
       end
 
       # The marker lives only inside this savepoint (preview and production markers can't be
-      # deleted afterwards), and the reset is rolled back either way.
+      # deleted afterwards), and the reset is rolled back either way. The window is opened by hand
+      # so the trigger itself is what refuses (the model refuses earlier on production: see
+      # "reward_ledger_entries append-only").
       def reset_in_window(environment)
         savepoint do
           PlatformRuntimeMarker.delete_all
           PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: environment) if environment
-          RewardLedgerEntry.allow_purge_in_current_transaction!
+          connection.execute("SET LOCAL #{RewardLedgerEntry::PURGE_SETTING} = 'on'")
           code.update_columns(claimed_by_consumer_id: nil, claimed_at: nil)
           raise ActiveRecord::Rollback
         end
@@ -271,11 +273,40 @@ RSpec.describe "Rewards QR and ledger database constraints" do
         PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: environment) if environment
         expect do
           savepoint do
-            RewardLedgerEntry.allow_purge_in_current_transaction!
+            # Set by hand: the model's own refusal (below) would stop this before the trigger.
+            connection.execute("SET LOCAL #{RewardLedgerEntry::PURGE_SETTING} = 'on'")
             connection.execute("DELETE FROM reward_ledger_entries")
           end
         end.to raise_error(ActiveRecord::StatementInvalid, /platform_environment=#{environment || 'unset'}/)
       end
+      expect(RewardLedgerEntry.exists?(entry.id)).to be(true)
+    end
+
+    # p2.08: direct deletion is refused before the window opens when either the process or the
+    # database says production. The trigger can't see PLATFORM_MODE, so this is the only layer
+    # for a production process pointed at a non-production database.
+    it "refuses to open the purge window when PLATFORM_MODE=production, even on a test database" do
+      set_marker("test")
+      expect do
+        savepoint do
+          RewardLedgerEntry.allow_purge_in_current_transaction!(env: { "PLATFORM_MODE" => "production" })
+          RewardLedgerEntry.delete_all
+        end
+      end.to raise_error(PlatformMode::ProductionRefusalError, /reward_ledger_entries purge/)
+      expect(RewardLedgerEntry.exists?(entry.id)).to be(true)
+    end
+
+    it "refuses to open the purge window on a production database, whatever PLATFORM_MODE says" do
+      set_marker("production")
+      [ {}, { "PLATFORM_MODE" => "preview" } ].each do |env|
+        expect do
+          savepoint do
+            RewardLedgerEntry.allow_purge_in_current_transaction!(env: env)
+            RewardLedgerEntry.delete_all
+          end
+        end.to raise_error(PlatformMode::ProductionRefusalError, /platform_runtime_markers="production"/)
+      end
+      expect(RewardLedgerEntry.exists?(entry.id)).to be(true)
     end
 
     it "can't be opened by a session's temp platform_runtime_markers on a production database" do

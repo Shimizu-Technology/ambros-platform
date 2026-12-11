@@ -1,5 +1,7 @@
 module PlatformMode
   class ConfigurationError < StandardError; end
+  # Raised by refuse_production! (p2.08): a preview-only data wipe was asked for on production.
+  class ProductionRefusalError < StandardError; end
 
   ALLOWED_MODES = %w[preview production].freeze
   REQUIRED_ENCRYPTION_KEYS = %w[
@@ -37,6 +39,19 @@ module PlatformMode
 
   def current(env: ENV)
     env["PLATFORM_MODE"].to_s.strip.presence || Rails.env.to_s
+  end
+
+  # The hard stop for preview-only wipes (the preview PII purge and the purge windows of the
+  # append-only ledger and consent tables): refuses when the process says production OR the
+  # database's own marker does, so neither a wrong env var nor a pointed-at production database is
+  # enough on its own to let a wipe through.
+  def refuse_production!(operation, env: ENV)
+    mode = current(env: env)
+    marker = PlatformRuntimeMarker.current_environment
+    return unless mode == "production" || marker == "production"
+
+    raise ProductionRefusalError,
+          "Refusing #{operation}: PLATFORM_MODE=#{mode.inspect}, platform_runtime_markers=#{marker.inspect}."
   end
 
   def enforced?(env: ENV)

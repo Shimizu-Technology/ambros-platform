@@ -171,6 +171,35 @@ RSpec.describe "Rewards signup 21+ check (Pacific/Guam)", type: :request do
     end
   end
 
+  # p2.08 (Join age check 4): the date of birth is checked and dropped. A member who passes, signs
+  # in and opts in leaves the date in no row of any table, in any spelling.
+  describe "no birth date in the database" do
+    before { travel_to guam.local(2026, 12, 10, 9, 0) }
+
+    it "stores the date of birth nowhere after a passing signup and sign-in" do
+      log = capture_rails_log do
+        sign_up_and_verify!(phone: allowlisted_phone, birth_date: "1987-04-23", email: "dob-scan@example.test",
+                            sms_marketing_opt_in: true)
+      end
+      expect(ConsumerAccount.count).to eq(1)
+      expect(ConsentEvent.count).to eq(1)
+
+      connection = ActiveRecord::Base.connection
+      tables_containing = lambda do |text|
+        connection.tables.select do |table|
+          connection.select_value(
+            "SELECT count(*) FROM #{connection.quote_table_name(table)} AS t WHERE t::text LIKE #{connection.quote("%#{text}%")}"
+          ).to_i.positive?
+        end
+      end
+      # The scan does see plain values: today's date is in the new rows' timestamps.
+      expect(tables_containing.call("2026-12-1")).to include("consumer_accounts", "consent_events")
+      spellings = [ "1987-04-23", "04/23/1987", "4/23/1987", "19870423", "23/04/1987" ]
+      expect(spellings.flat_map { |spelling| tables_containing.call(spelling).map { |table| "#{table} (#{spelling})" } }).to be_empty
+      spellings.each { |spelling| expect(log).not_to include(spelling) }
+    end
+  end
+
   describe "no birth date or phone in logs" do
     before { travel_to guam.local(2026, 12, 10, 9, 0) }
 
