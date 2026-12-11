@@ -456,9 +456,14 @@ export interface AdminApiClient {
     payload: AdminJobPostingInput,
   ) => Promise<{ job_posting: AdminJobPosting }>;
   deleteJobPosting: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  /** "Make a copy": the same job as a new draft. */
+  duplicateJobPosting: (id: number) => Promise<{ job_posting: AdminJobPosting }>;
   listJobApplications: (options?: {
     status?: string;
     ref?: string;
+    /** A name or reference, searched on the server across every application the person can see. */
+    q?: string;
+    jobPostingId?: number;
     page?: number;
     perPage?: number;
   }) => Promise<AdminJobApplicationsResponse>;
@@ -1151,10 +1156,16 @@ export function createAdminApiClient(
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/job_postings/${id}`, {
         method: "DELETE",
       }),
+    duplicateJobPosting: (id) =>
+      request<{ job_posting: AdminJobPosting }>(`/api/v1/admin/job_postings/${id}/duplicate`, {
+        method: "POST",
+      }),
     listJobApplications: (options) => {
       const params = new URLSearchParams();
       if (options?.status) params.set("status", options.status);
       if (options?.ref) params.set("ref", options.ref);
+      if (options?.q?.trim()) params.set("q", options.q.trim());
+      if (options?.jobPostingId) params.set("job_posting_id", String(options.jobPostingId));
       if (options?.page && options.page > 0) params.set("page", String(options.page));
       if (options?.perPage && options.perPage > 0) params.set("per_page", String(options.perPage));
       const qs = params.toString();

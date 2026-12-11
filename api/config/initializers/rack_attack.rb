@@ -84,6 +84,14 @@ class Rack::Attack
               req.params["q"].to_s.strip.present?
   end
 
+  # Applicant name search (slice C1-HR): the same budget and rule as inquiry search, since each
+  # search decrypts up to 2,000 applications.
+  APPLICATION_SEARCH_THROTTLE_LIMIT = positive_int_env("APPLICATION_SEARCH_RATE_LIMIT", 30)
+  throttle("admin/application_search/ip", limit: proc { APPLICATION_SEARCH_THROTTLE_LIMIT }, period: 1.minute) do |req|
+    req.ip if (req.get? || req.head?) && path_of(req).match?(%r{\A/api/v1/admin/job_applications(?:\.[^/]+)?/?\z}) &&
+              req.params["q"].to_s.strip.present?
+  end
+
   # Careers private applicant document upload-token throttle
   throttle(
     "careers/upload_tokens/ip",

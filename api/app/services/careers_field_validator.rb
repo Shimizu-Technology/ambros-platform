@@ -226,15 +226,25 @@ class CareersFieldValidator
     "protected_class" => "prohibited protected-class or medical/citizenship question"
   }.freeze
 
-  def self.normalize_fields(raw_fields)
+  # A question with no key gets one made from its words (slice C1-HR): staff never type keys.
+  # Keys already on the form, and reserved_keys (a job's template questions), are never reused,
+  # so an existing question keeps its key and the answers stored under it.
+  def self.normalize_fields(raw_fields, reserved_keys: [])
     return raw_fields unless raw_fields.is_a?(Array)
+
+    taken = reserved_keys.map(&:to_s).to_set
+    raw_fields.each do |entry|
+      taken << entry.transform_keys(&:to_s)["key"].to_s.strip.downcase if entry.is_a?(Hash)
+    end
 
     raw_fields.map do |entry|
       next entry unless entry.is_a?(Hash)
 
       stringified = entry.transform_keys(&:to_s)
+      key = stringified["key"].to_s.strip.downcase
+      key = generate_key(stringified["label"], taken) if key.empty?
       normalized = {
-        "key" => stringified["key"].to_s.strip.downcase,
+        "key" => key,
         "label" => stringified["label"].to_s.strip,
         "field_type" => stringified["field_type"].to_s.strip.downcase,
         "required" => ActiveModel::Type::Boolean.new.cast(stringified["required"]) == true
@@ -255,6 +265,22 @@ class CareersFieldValidator
 
       normalized
     end
+  end
+
+  # "Do you have a valid driver's license?" -> "do_you_have_a_valid_driver_s_license": always a
+  # valid KEY_FORMAT key, unique among `taken` (which it joins).
+  def self.generate_key(label, taken)
+    base = I18n.transliterate(label.to_s).downcase.gsub(/[^a-z0-9]+/, "_").gsub(/\A_+|_+\z/, "")
+    base = "question_#{base}" unless base.match?(/\A[a-z]/)
+    base = base.first(56).sub(/_+\z/, "")
+    key = base
+    suffix = 1
+    while taken.include?(key)
+      suffix += 1
+      key = "#{base}_#{suffix}"
+    end
+    taken << key
+    key
   end
 
   def self.validate_fields(fields, errors:, attribute:, reserved_keys: [], max_total: MAX_FIELDS)

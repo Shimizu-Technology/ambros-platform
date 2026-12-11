@@ -4,6 +4,7 @@ import { createPickupDeskMock, type PickupDeskRequest } from "./pickupDeskMock";
 import { createMediaMock, harnessMediaAccess, type MediaRequest } from "./mediaMock";
 import { createRewardItemsMock } from "./rewardItemsMock";
 import { createInquiriesMock, type InquiryRequest } from "./inquiriesMock";
+import { createCareersMock, type CareerRequest } from "./careersMock";
 import { OWNER_PERMISSIONS, permissionMap } from "../test/roleFixtures";
 import { screenReaders } from "./screenFixtures";
 import type {
@@ -254,6 +255,8 @@ export interface HarnessHooks {
   mediaRequests: MediaRequest[];
   /** Every inquiry change, note and print (e2e/admin-inquiries.spec.ts). */
   inquiryRequests: InquiryRequest[];
+  /** Every job change and applicant search (e2e/admin-careers.spec.ts). */
+  careerRequests: CareerRequest[];
 }
 
 declare global {
@@ -627,6 +630,7 @@ export function createHarnessApi(): AdminApiClient {
     pickupRequests: [],
     mediaRequests: [],
     inquiryRequests: [],
+    careerRequests: [],
   };
   if (typeof window !== "undefined") window.__ambrosHarness = hooks;
 
@@ -726,6 +730,7 @@ export function createHarnessApi(): AdminApiClient {
   const api: Partial<AdminApiClient> = {
     ...screenReaders(),
     ...createInquiriesMock(hooks.inquiryRequests),
+    ...createCareersMock(hooks.careerRequests),
     getMe: async () => me,
     // Pickup-only staff see only their store's pickups due today.
     ...(pickupOnly

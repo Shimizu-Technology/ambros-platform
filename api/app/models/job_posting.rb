@@ -15,6 +15,7 @@ class JobPosting < ApplicationRecord
   has_many :pending_uploads, dependent: :destroy
 
   before_validation :normalize_fields
+  before_validation :assign_slug_from_title, on: :create
   before_validation :sync_published_at
 
   validates :slug, presence: true, uniqueness: true, format: { with: SLUG_FORMAT }
@@ -84,8 +85,18 @@ class JobPosting < ApplicationRecord
     self.status = status.to_s.strip.downcase if status.present?
     self.custom_fields_json = [] if custom_fields_json.nil?
     if custom_fields_json.is_a?(Array)
-      self.custom_fields_json = CareersFieldValidator.normalize_fields(custom_fields_json)
+      self.custom_fields_json = CareersFieldValidator.normalize_fields(custom_fields_json, reserved_keys: template_field_keys)
     end
+  end
+
+  def assign_slug_from_title
+    self.slug = self.class.unique_slug_for(title, fallback: "job") if slug.blank? && title.present?
+  end
+
+  def template_field_keys
+    return [] unless application_form_template&.active? && application_form_template.fields_json.is_a?(Array)
+
+    application_form_template.fields_json.filter_map { |f| f.is_a?(Hash) ? (f["key"] || f[:key]) : nil }
   end
 
   def sync_published_at
@@ -123,18 +134,11 @@ class JobPosting < ApplicationRecord
   end
 
   def validate_custom_fields_json
-    template_keys =
-      if application_form_template&.active? && application_form_template.fields_json.is_a?(Array)
-        application_form_template.fields_json.filter_map { |f| f.is_a?(Hash) ? (f["key"] || f[:key]) : nil }
-      else
-        []
-      end
-
     CareersFieldValidator.validate_fields(
       custom_fields_json,
       errors: errors,
       attribute: :custom_fields_json,
-      reserved_keys: template_keys
+      reserved_keys: template_field_keys
     )
   end
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "../lib/api";
 import type {
   AdminApplicationFormTemplate,
@@ -10,6 +10,12 @@ import type {
 } from "../types/admin";
 import { CareersView } from "./CareersView";
 import { EVERYWHERE, branchScope, fixtureAssignment, permissionMap } from "../test/roleFixtures";
+
+// Slice C1-HR: Careers, Applications and Application forms on the UI kit in plain words. Jobs
+// carry duties, requirements, pay and a last day to apply, how many applied, Make a copy and
+// Close (not Delete) once people applied; applications show when they applied, search the
+// server by name, filter by job and link to email and phone; forms hide keys and web addresses,
+// say how many jobs use them, refuse a delete while in use and preview as applicants see them.
 
 const SAMPLE_APPLICATION: AdminJobApplication = {
   id: 501,
@@ -56,6 +62,76 @@ const SAMPLE_APPLICATION: AdminJobApplication = {
   created_at: "2026-12-09T01:00:00Z",
   updated_at: "2026-12-09T01:00:00Z",
 };
+
+const GUAM = {
+  id: 1,
+  slug: "guam-hq",
+  name: "Guam Headquarters",
+  territory_code: "GU",
+  timezone: "Pacific/Guam",
+};
+const SAIPAN = {
+  id: 2,
+  slug: "saipan",
+  name: "Saipan Branch",
+  territory_code: "MP",
+  timezone: "Pacific/Guam",
+};
+
+function posting(id: number, overrides: Partial<AdminJobPosting> = {}): AdminJobPosting {
+  return {
+    id,
+    branch_id: 1,
+    branch_slug: "guam-hq",
+    branch_name: "Guam Headquarters",
+    application_form_template_id: null,
+    application_form_template_name: null,
+    slug: `posting-${id}`,
+    title: `Posting ${id}`,
+    department: null,
+    employment_type: "full_time",
+    location_label: null,
+    summary: "Synthetic posting.",
+    responsibilities: null,
+    qualifications: null,
+    compensation_note: null,
+    custom_fields_json: [],
+    printable_pdf_url: null,
+    application_pdf_url: "https://example.test/apply.pdf",
+    status: "open",
+    published_at: null,
+    closes_at: null,
+    sort_order: 1,
+    is_sample: false,
+    applications_count: 0,
+    new_applications_count: 0,
+    created_at: "2026-12-08T00:00:00Z",
+    updated_at: "2026-12-08T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function template(
+  id: number,
+  overrides: Partial<AdminApplicationFormTemplate> = {},
+): AdminApplicationFormTemplate {
+  return {
+    id,
+    branch_id: null,
+    branch_slug: null,
+    branch_name: null,
+    slug: `tpl-${id}`,
+    name: `Template ${id}`,
+    description: null,
+    fields_json: [],
+    active: true,
+    jobs_count: 0,
+    active_jobs_count: 0,
+    created_at: "2026-12-08T00:00:00Z",
+    updated_at: "2026-12-08T00:00:00Z",
+    ...overrides,
+  };
+}
 
 function buildMe(role: "hr_manager" | "branch_manager"): AdminMeResponse {
   return {
@@ -113,31 +189,35 @@ function buildMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
   return {
     listJobPostings: vi.fn().mockResolvedValue({
       job_postings: [],
-      branches: [
-        {
-          id: 1,
-          slug: "guam-hq",
-          name: "Guam Headquarters",
-          territory_code: "GU",
-          timezone: "Pacific/Guam",
-        },
-      ],
+      branches: [GUAM],
       templates: [],
       can_manage_all_branches: true,
     }),
+    createJobPosting: vi.fn(),
+    updateJobPosting: vi.fn(),
+    deleteJobPosting: vi.fn().mockImplementation(async (id: number) => ({ deleted: true, id })),
+    duplicateJobPosting: vi.fn(),
     listJobApplications: vi.fn().mockResolvedValue({
       job_applications: [SAMPLE_APPLICATION],
-      meta: { page: 1, per_page: 25, total_count: 1, total_pages: 1 },
+      jobs: [
+        {
+          id: 11,
+          title: "Synthetic Warehouse Associate (Guam)",
+          status: "open",
+          branch_id: 1,
+          branch_name: "Guam Headquarters",
+        },
+        {
+          id: 12,
+          title: "Synthetic Driver",
+          status: "closed",
+          branch_id: 1,
+          branch_name: "Guam Headquarters",
+        },
+      ],
+      meta: { page: 1, per_page: 25, total_count: 1, total_pages: 1, search: null },
     }),
     updateJobApplication: vi.fn().mockResolvedValue({ job_application: SAMPLE_APPLICATION }),
-    getJobApplicationDocumentDownload: vi.fn().mockResolvedValue({
-      download_url: "https://private-storage.example.test/resumes/501/resume.pdf?X-Amz-Expires=60",
-      expires_in: 60,
-      filename: "candidate-resume.pdf",
-      content_type: "application/pdf",
-      byte_size: 245_760,
-      content_disposition: 'attachment; filename="candidate-resume.pdf"',
-    }),
     downloadJobApplicationDocument: vi.fn().mockResolvedValue({
       blob: new Blob(["%PDF-1.4\nsynthetic-resume"], { type: "application/pdf" }),
       filename: "candidate-resume.pdf",
@@ -148,6 +228,9 @@ function buildMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
       branches: [],
       can_manage_global: true,
     }),
+    createApplicationFormTemplate: vi.fn(),
+    updateApplicationFormTemplate: vi.fn(),
+    deleteApplicationFormTemplate: vi.fn(),
     ...overrides,
   } as unknown as AdminApiClient;
 }
@@ -158,322 +241,302 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("CareersView HR applicant document metadata & audited stream download", () => {
-  it("displays attached document metadata for authorized HR manager and triggers audited blob download", async () => {
+async function openApplication(name = "Synthetic Applicant One") {
+  fireEvent.click(await screen.findByRole("button", { name: `Open the application from ${name}` }));
+}
+
+describe("Applications", () => {
+  it("shows when each person applied first, and opens with email and call links and their files", async () => {
     const api = buildMockApi();
     const clickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => undefined);
-    const originalCreateObjectUrl = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
-    const originalRevokeObjectUrl = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
-    const createObjectUrlSpy = vi
-      .fn()
-      .mockReturnValue("blob:https://admin.example.test/synthetic-doc-id");
-    const revokeObjectUrlSpy = vi.fn();
-    Object.defineProperty(URL, "createObjectURL", {
-      configurable: true,
-      writable: true,
-      value: createObjectUrlSpy,
-    });
-    Object.defineProperty(URL, "revokeObjectURL", {
-      configurable: true,
-      writable: true,
-      value: revokeObjectUrlSpy,
-    });
+    const createObjectURL = vi.fn().mockReturnValue("blob:https://admin.example.test/doc");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
 
-    try {
-      render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
-
-      await waitFor(() => {
-        expect(
-          screen.getByTestId(`admin-application-row-${SAMPLE_APPLICATION.public_reference}`),
-        ).toBeTruthy();
-      });
-
-      expect(screen.getByText(/1 Attachment/i)).toBeTruthy();
-
-      fireEvent.click(screen.getByRole("button", { name: /Review Application/i }));
-
-      expect(screen.getByTestId("application-document-row-701").textContent).toContain(
-        "candidate-resume.pdf",
-      );
-      expect(screen.getByTestId("application-document-row-701").textContent).toContain(
-        "PDF · 240.0 KB",
-      );
-
-      fireEvent.click(screen.getByTestId("download-document-btn-701"));
-
-      await waitFor(() => {
-        expect(api.downloadJobApplicationDocument).toHaveBeenCalledWith(
-          501,
-          701,
-          "candidate-resume.pdf",
-        );
-      });
-      expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
-      expect(clickSpy).toHaveBeenCalledTimes(1);
-      expect(revokeObjectUrlSpy).not.toHaveBeenCalled();
-      await waitFor(
-        () => {
-          expect(revokeObjectUrlSpy).toHaveBeenCalledWith(
-            "blob:https://admin.example.test/synthetic-doc-id",
-          );
-        },
-        { timeout: 2500 },
-      );
-      expect(screen.getByRole("status").textContent).toMatch(
-        /Downloaded "candidate-resume\.pdf" securely/i,
-      );
-    } finally {
-      if (originalCreateObjectUrl) {
-        Object.defineProperty(URL, "createObjectURL", originalCreateObjectUrl);
-      } else {
-        delete (URL as unknown as Record<string, unknown>).createObjectURL;
-      }
-      if (originalRevokeObjectUrl) {
-        Object.defineProperty(URL, "revokeObjectURL", originalRevokeObjectUrl);
-      } else {
-        delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
-      }
-    }
-  });
-
-  it("streams mode=stream with Clerk Bearer token and parses attachment filename in AdminApiClient", async () => {
-    const pdfBlob = new Blob(["%PDF-1.4\nstreamed-body"], { type: "application/pdf" });
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      expect(String(input)).toBe(
-        "https://api.example.test/api/v1/admin/job_applications/501/documents/701/download?mode=stream",
-      );
-      expect(init?.method).toBe("GET");
-      expect((init?.headers as Record<string, string>)?.Authorization).toBe(
-        "Bearer synthetic-clerk-jwt",
-      );
-      return {
-        ok: true,
-        status: 200,
-        headers: new Headers({
-          "Content-Type": "application/pdf",
-          "Content-Disposition": 'attachment; filename="streamed-resume.pdf"',
-          "X-Content-Type-Options": "nosniff",
-          "Cache-Control": "no-store",
-        }),
-        blob: async () => pdfBlob,
-      } as Response;
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    const client = createAdminApiClient(
-      async () => "synthetic-clerk-jwt",
-      "https://api.example.test",
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+    const row = await screen.findByTestId(
+      `admin-application-row-${SAMPLE_APPLICATION.public_reference}`,
     );
-    const result = await client.downloadJobApplicationDocument(501, 701, "fallback.pdf");
+    const applied = within(row).getByTestId("application-applied-501");
+    expect(applied.textContent).toBe("Applied Dec 9, 2026");
+    // The applied date comes before the name; retention isn't on the row.
+    expect(row.textContent!.indexOf("Applied")).toBeLessThan(
+      row.textContent!.indexOf("Synthetic Applicant One"),
+    );
+    expect(row.textContent).not.toMatch(/Retain/);
+    expect(row.textContent).toContain("1 file");
 
-    expect(result.filename).toBe("streamed-resume.pdf");
-    expect(result.contentType).toBe("application/pdf");
-    expect(result.blob).toBe(pdfBlob);
+    await openApplication();
+    expect(screen.getByTestId("application-email-501").getAttribute("href")).toBe(
+      "mailto:applicant-one@example.test",
+    );
+    expect(screen.getByTestId("application-call-501").getAttribute("href")).toBe(
+      "tel:+16710000199",
+    );
+    expect(screen.getByText(/This one goes on Dec 9, 2027/)).toBeTruthy();
+    expect(screen.getByTestId("application-document-row-701").textContent).toContain(
+      "PDF · 240 KB",
+    );
+    // No developer words.
+    expect(document.body.textContent).not.toMatch(/Pipeline|Audited|Encrypted|Snapshotted/);
+
+    fireEvent.click(screen.getByTestId("download-document-btn-701"));
+    await waitFor(() =>
+      expect(api.downloadJobApplicationDocument).toHaveBeenCalledWith(
+        501,
+        701,
+        "candidate-resume.pdf",
+      ),
+    );
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Downloaded "candidate-resume.pdf".')).toBeTruthy();
+    vi.unstubAllGlobals();
   });
 
-  it("shows clear inline error feedback if document stream download returns 403", async () => {
+  it("explains a refused download in plain words", async () => {
     const api = buildMockApi({
       downloadJobApplicationDocument: vi.fn().mockRejectedValue(
         new AdminApiError({
           status: 403,
           error: "forbidden",
           code: "application_scope_forbidden",
-          message: "You can only download applicant documents for your assigned Oceania branch.",
+          message: "HTTP 403",
         }),
       ),
     });
-
     render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Review Application/i })).toBeTruthy();
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /Review Application/i }));
+    await openApplication();
     fireEvent.click(screen.getByTestId("download-document-btn-701"));
-
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toMatch(/assigned Oceania branch/i);
-    });
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "You don't have access to do that. Ask an Owner if you need it.",
+    );
   });
 
-  it("never renders HR Applicant Inbox or document download controls for branch_manager", async () => {
+  it("searches the server by name, filters by job, and says when only the newest were searched", async () => {
     const api = buildMockApi();
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+    await screen.findByTestId(`admin-application-row-${SAMPLE_APPLICATION.public_reference}`);
 
-    render(<CareersView api={api} me={buildMe("branch_manager")} initialTab="applications" />);
-
-    await waitFor(() => {
-      expect(api.listJobPostings).toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Find an applicant"), {
+      target: { value: "  synthetic one " },
     });
+    fireEvent.click(screen.getByTestId("application-search-submit"));
+    await waitFor(() =>
+      expect(api.listJobApplications).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: "synthetic one", page: 1 }),
+      ),
+    );
 
+    fireEvent.change(screen.getByLabelText("Job"), { target: { value: "12" } });
+    await waitFor(() =>
+      expect(api.listJobApplications).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: "synthetic one", jobPostingId: 12 }),
+      ),
+    );
+
+    vi.mocked(api.listJobApplications).mockResolvedValueOnce({
+      job_applications: [],
+      meta: {
+        page: 1,
+        per_page: 25,
+        total_count: 0,
+        total_pages: 1,
+        search: { query: "nobody", scan_limit: 2000, limited: true },
+      },
+    });
+    fireEvent.change(screen.getByLabelText("Find an applicant"), { target: { value: "nobody" } });
+    fireEvent.click(screen.getByTestId("application-search-submit"));
+    expect((await screen.findByTestId("applications-search-limited")).textContent).toContain(
+      "newest 2,000",
+    );
+    expect(screen.getByTestId("applications-empty-state").textContent).toContain(
+      'Nobody matches "nobody"',
+    );
+  });
+
+  it("opens on New from the Overview tile's address, then takes the filter off the address", async () => {
+    window.history.replaceState(null, "", "/?section=applications&status=new");
+    const api = buildMockApi();
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+    await waitFor(() =>
+      expect(api.listJobApplications).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "new" }),
+      ),
+    );
+    expect((screen.getByLabelText("Show") as HTMLSelectElement).value).toBe("new");
+    expect(window.location.search).toBe("?section=applications");
+  });
+
+  it("opens the application an alert email links to", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/?section=applications&ref=${SAMPLE_APPLICATION.public_reference}`,
+    );
+    const api = buildMockApi();
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+    expect(await screen.findByTestId("application-detail-501")).toBeTruthy();
+    expect(api.listJobApplications).toHaveBeenCalledWith(
+      expect.objectContaining({ q: SAMPLE_APPLICATION.public_reference }),
+    );
+  });
+
+  it("never loads applications for staff who only manage jobs", async () => {
+    const api = buildMockApi();
+    render(<CareersView api={api} me={buildMe("branch_manager")} initialTab="applications" />);
+    await waitFor(() => expect(api.listJobPostings).toHaveBeenCalled());
     expect(screen.queryByTestId("hr-applicant-inbox")).toBeNull();
-    expect(screen.queryByTestId("download-document-btn-701")).toBeNull();
+    expect(screen.getByTestId("branch-manager-careers-scope")).toBeTruthy();
     expect(api.listJobApplications).not.toHaveBeenCalled();
-    expect(api.downloadJobApplicationDocument).not.toHaveBeenCalled();
   });
 });
 
-describe("CareersView tabs follow each careers permission separately", () => {
-  it("shows only Form Templates, and loads only templates, for someone who holds careers.templates alone", async () => {
-    const api = buildMockApi();
-    render(<CareersView api={api} me={withCareersPermissions(["careers.templates"])} />);
-
-    await waitFor(() => {
-      expect(api.listApplicationFormTemplates).toHaveBeenCalled();
+describe("Jobs", () => {
+  it("saves duties, requirements, pay and the last day to apply (end of that day on the island), with no web address typed", async () => {
+    const job = posting(31);
+    const api = buildMockApi({
+      listJobPostings: vi.fn().mockResolvedValue({
+        job_postings: [job],
+        branches: [GUAM],
+        templates: [],
+        can_manage_all_branches: true,
+      }),
+      updateJobPosting: vi.fn().mockImplementation(async (_id, payload) => ({
+        job_posting: { ...job, ...payload },
+      })),
     });
-    expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.queryByTestId("branch-manager-careers-scope")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Jobs" })).toBeNull();
-    expect(api.listJobPostings).not.toHaveBeenCalled();
-    expect(api.listJobApplications).not.toHaveBeenCalled();
+    render(<CareersView api={api} me={buildMe("hr_manager")} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change Posting 31" }));
+    const editor = screen.getByTestId("job-editor-31");
+    expect(within(editor).queryByText(/slug|URL/i)).toBeNull();
+
+    fireEvent.change(within(editor).getByLabelText("What the job involves (optional)"), {
+      target: { value: "Load trucks.\nCount stock." },
+    });
+    fireEvent.change(within(editor).getByLabelText("What we're looking for (optional)"), {
+      target: { value: "Can lift 50 lb." },
+    });
+    fireEvent.change(within(editor).getByLabelText("Pay (optional)"), {
+      target: { value: "$15 to $18 an hour" },
+    });
+    fireEvent.change(within(editor).getByLabelText("Last day to apply (optional)"), {
+      target: { value: "2027-01-31" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(api.updateJobPosting).toHaveBeenCalledTimes(1));
+    const payload = vi.mocked(api.updateJobPosting).mock.calls[0]![1];
+    expect(payload).toMatchObject({
+      responsibilities: "Load trucks.\nCount stock.",
+      qualifications: "Can lift 50 lb.",
+      compensation_note: "$15 to $18 an hour",
+      closes_at: "2027-01-31T13:59:59.000Z",
+    });
+    expect(payload).not.toHaveProperty("slug");
+    const row = await screen.findByTestId("admin-job-row-posting-31");
+    expect(row.textContent).toContain("Last day to apply: Jan 31, 2027");
+    expect(row.textContent).toContain("Pay: $15 to $18 an hour");
   });
 
-  it("offers only the permitted tabs and falls back to the first one when the requested tab isn't permitted", async () => {
-    const api = buildMockApi();
-    render(
-      <CareersView
-        api={api}
-        me={withCareersPermissions(["careers.jobs", "careers.applications"])}
-        initialTab="templates"
-      />,
+  it("shows how many applied, offers Close instead of Delete once people applied, and links to their applications", async () => {
+    const applied = posting(41, { applications_count: 3, new_applications_count: 1 });
+    const empty = posting(42);
+    const api = buildMockApi({
+      listJobPostings: vi.fn().mockResolvedValue({
+        job_postings: [applied, empty],
+        branches: [GUAM],
+        templates: [],
+        can_manage_all_branches: true,
+      }),
+      updateJobPosting: vi
+        .fn()
+        .mockResolvedValue({ job_posting: { ...applied, status: "closed" } }),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} />);
+
+    const appliedRow = await screen.findByTestId("admin-job-row-posting-41");
+    expect(within(appliedRow).getByTestId("job-applicants-41").textContent).toContain(
+      "3 applied · 1 new",
+    );
+    expect(within(appliedRow).queryByRole("button", { name: "Delete Posting 41" })).toBeNull();
+    const emptyRow = screen.getByTestId("admin-job-row-posting-42");
+    expect(emptyRow.textContent).toContain("Nobody has applied yet");
+    expect(within(emptyRow).getByRole("button", { name: "Delete Posting 42" })).toBeTruthy();
+    expect(within(emptyRow).queryByRole("button", { name: "Close Posting 42" })).toBeNull();
+
+    fireEvent.click(within(appliedRow).getByRole("button", { name: "Close Posting 41" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("3 applications are kept");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close the job" }));
+    await waitFor(() =>
+      expect(api.updateJobPosting).toHaveBeenCalledWith(41, { status: "closed" }),
+    );
+    await waitFor(() =>
+      expect(within(appliedRow).queryByRole("button", { name: "Close Posting 41" })).toBeNull(),
     );
 
-    await waitFor(() => {
-      expect(api.listJobPostings).toHaveBeenCalled();
-    });
-    const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual(["Jobs", "Applications"]);
-    expect(screen.getByRole("tab", { name: "Jobs" }).getAttribute("aria-selected")).toBe("true");
-    expect(api.listApplicationFormTemplates).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("tab", { name: "Applications" }));
-    await waitFor(() => {
-      expect(api.listJobApplications).toHaveBeenCalled();
-    });
+    fireEvent.click(within(appliedRow).getByTestId("job-applicants-41"));
+    await waitFor(() =>
+      expect(api.listJobApplications).toHaveBeenCalledWith(
+        expect.objectContaining({ jobPostingId: 41 }),
+      ),
+    );
+    expect(screen.getByRole("tab", { name: "Applications" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
   });
 
-  it("opens on the Applicant Inbox for someone who holds careers.applications but not careers.jobs", async () => {
-    const api = buildMockApi();
-    render(<CareersView api={api} me={withCareersPermissions(["careers.applications"])} />);
-
-    await waitFor(() => {
-      expect(api.listJobApplications).toHaveBeenCalled();
-    });
-    expect(api.listJobPostings).not.toHaveBeenCalled();
-    expect(api.listApplicationFormTemplates).not.toHaveBeenCalled();
-  });
-
-  it("shows templates outside the manage scope as view only and offers only manageable branches", async () => {
-    const tpl = (id: number, branchId: number | null): AdminApplicationFormTemplate => ({
-      id,
-      branch_id: branchId,
-      branch_slug: branchId ? `branch-${branchId}` : null,
-      branch_name: branchId === 2 ? "Saipan Branch" : branchId === 1 ? "Guam Headquarters" : null,
-      slug: `tpl-${id}`,
-      name: `Template ${id}`,
-      description: null,
-      fields_json: [],
-      active: true,
-      created_at: "2026-12-08T00:00:00Z",
-      updated_at: "2026-12-08T00:00:00Z",
-    });
-    const ref = (id: number) => ({
-      id,
-      slug: `branch-${id}`,
-      name: id === 2 ? "Saipan Branch" : "Guam Headquarters",
-      territory_code: id === 2 ? "MP" : "GU",
-      timezone: "Pacific/Guam",
+  it("makes a copy as a draft and opens it to change", async () => {
+    const source = posting(51, { title: "Synthetic Driver" });
+    const copy = posting(52, {
+      title: "Synthetic Driver (copy)",
+      status: "draft",
+      slug: "synthetic-driver-copy",
     });
     const api = buildMockApi({
-      listApplicationFormTemplates: vi.fn().mockResolvedValue({
-        application_form_templates: [tpl(1, null), tpl(2, 1), tpl(3, 2)],
-        branches: [ref(1), ref(2)],
-        manageable_branches: [ref(2)],
-        can_manage_global: false,
+      listJobPostings: vi.fn().mockResolvedValue({
+        job_postings: [source],
+        branches: [GUAM],
+        templates: [],
+        can_manage_all_branches: true,
       }),
+      duplicateJobPosting: vi.fn().mockResolvedValue({ job_posting: copy }),
     });
-    const me = {
-      ...withCareersPermissions(["careers.templates"]),
-      permissions: {
-        "careers.templates": {
-          view: EVERYWHERE,
-          manage: branchScope(2),
-        },
-      },
-    };
-    render(<CareersView api={api} me={me} />);
-
-    await screen.findByText("Template 3");
-    expect(screen.getByTestId("template-view-only-1")).toBeTruthy();
-    expect(screen.getByTestId("template-view-only-2")).toBeTruthy();
-    expect(screen.queryByTestId("template-view-only-3")).toBeNull();
-    expect(screen.getByTestId("locked-template-branch-scope").textContent).toContain(
-      "Saipan Branch",
-    );
-
-    cleanup();
-    const viewOnly = {
-      view: EVERYWHERE,
-      manage: { all: false, branch_ids: [], pickup_store_ids: [] },
-    };
-    render(
-      <CareersView api={api} me={{ ...me, permissions: { "careers.templates": viewOnly } }} />,
-    );
-    await screen.findByText("Template 3");
-    expect(screen.queryByRole("button", { name: /Save Template/ })).toBeNull();
-    expect(screen.getByTestId("template-view-only-3")).toBeTruthy();
+    render(<CareersView api={api} me={buildMe("hr_manager")} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Make a copy of Synthetic Driver" }));
+    expect(await screen.findByTestId("job-editor-52")).toBeTruthy();
+    expect(api.duplicateJobPosting).toHaveBeenCalledWith(51);
+    expect(screen.getByRole("status").textContent).toContain('Made a copy of "Synthetic Driver"');
   });
 
-  it("makes postings and application review read-only where the person can only view", async () => {
-    const posting = (id: number, branchId: number): AdminJobPosting => ({
-      id,
-      branch_id: branchId,
-      branch_slug: `branch-${branchId}`,
-      branch_name: branchId === 1 ? "Guam Headquarters" : "Saipan Branch",
-      application_form_template_id: null,
-      application_form_template_name: null,
-      slug: `posting-${id}`,
-      title: `Posting ${id}`,
-      department: null,
-      employment_type: "full_time",
-      location_label: null,
-      summary: "Synthetic posting.",
-      responsibilities: null,
-      qualifications: null,
-      compensation_note: null,
-      custom_fields_json: [],
-      printable_pdf_url: null,
-      application_pdf_url: "https://example.test/apply.pdf",
-      status: "open",
-      published_at: null,
-      closes_at: null,
-      sort_order: 1,
-      is_sample: false,
-      created_at: "2026-12-08T00:00:00Z",
-      updated_at: "2026-12-08T00:00:00Z",
+  it("asks before switching tabs with unsaved changes", async () => {
+    const api = buildMockApi({
+      listJobPostings: vi.fn().mockResolvedValue({
+        job_postings: [posting(61)],
+        branches: [GUAM],
+        templates: [],
+        can_manage_all_branches: true,
+      }),
     });
+    render(<CareersView api={api} me={buildMe("hr_manager")} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change Posting 61" }));
+    fireEvent.change(screen.getByLabelText("Pay (optional)"), { target: { value: "$20 an hour" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Application forms" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Leave without saving?");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stay here" }));
+    expect((screen.getByLabelText("Pay (optional)") as HTMLInputElement).value).toBe("$20 an hour");
+    expect(api.listApplicationFormTemplates).not.toHaveBeenCalled();
+  });
+
+  it("makes jobs read-only where the person can only view, and offers only islands they manage", async () => {
     const none = { all: false, branch_ids: [], pickup_store_ids: [] };
     const api = buildMockApi({
       listJobPostings: vi.fn().mockResolvedValue({
-        job_postings: [posting(31, 1), posting(32, 2)],
-        branches: [
-          {
-            id: 1,
-            slug: "guam-hq",
-            name: "Guam Headquarters",
-            territory_code: "GU",
-            timezone: "Pacific/Guam",
-          },
-          {
-            id: 2,
-            slug: "saipan",
-            name: "Saipan Branch",
-            territory_code: "MP",
-            timezone: "Pacific/Guam",
-          },
-        ],
+        job_postings: [posting(31), posting(32, { branch_id: 2, branch_name: "Saipan Branch" })],
+        branches: [GUAM, SAIPAN],
         templates: [],
         can_manage_all_branches: false,
       }),
@@ -489,15 +552,233 @@ describe("CareersView tabs follow each careers permission separately", () => {
 
     expect(await screen.findByTestId("posting-view-only-31")).toBeTruthy();
     expect(screen.queryByTestId("posting-view-only-32")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /New Job Posting/ }));
-    const branchSelect = screen.getByLabelText("Island company") as HTMLSelectElement;
-    expect(Array.from(branchSelect.options).map((o) => o.textContent)).toEqual(["Saipan Branch"]);
+    fireEvent.click(screen.getByRole("button", { name: "Add a job" }));
+    const island = screen.getByLabelText("Island") as HTMLSelectElement;
+    expect(Array.from(island.options).map((o) => o.textContent)).toEqual(["Saipan Branch"]);
+    fireEvent.click(
+      within(screen.getByTestId("job-editor-new")).getByRole("button", { name: "Cancel" }),
+    );
 
     fireEvent.click(screen.getByRole("tab", { name: "Applications" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Review Application/ }));
+    await openApplication();
     expect((screen.getByTestId("app-review-fields-501") as HTMLFieldSetElement).disabled).toBe(
       true,
     );
     expect(screen.getByTestId("download-document-btn-701")).toBeTruthy();
+  });
+});
+
+describe("Application forms", () => {
+  it("says how many jobs use each form, explains why one can't be deleted, and previews it", async () => {
+    const busy = template(1, {
+      name: "Warehouse questions",
+      jobs_count: 2,
+      active_jobs_count: 1,
+      fields_json: [
+        { key: "weekends", label: "Can you work weekends?", field_type: "yes_no", required: true },
+        {
+          key: "shift",
+          label: "Which shift?",
+          field_type: "select",
+          required: false,
+          options: ["Day", "Night"],
+        },
+      ],
+    });
+    const idle = template(2, { name: "Unused form" });
+    const api = buildMockApi({
+      listApplicationFormTemplates: vi.fn().mockResolvedValue({
+        application_form_templates: [busy, idle],
+        branches: [GUAM],
+        can_manage_global: true,
+      }),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="templates" />);
+
+    expect((await screen.findByTestId("template-usage-1")).textContent).toBe(
+      "2 questions · Used by 2 jobs",
+    );
+    expect(screen.getByTestId("template-usage-2").textContent).toBe(
+      "0 questions · Not used by any job",
+    );
+    const deleteBusy = screen.getByRole("button", {
+      name: "Delete Warehouse questions",
+    }) as HTMLButtonElement;
+    expect(deleteBusy.disabled).toBe(true);
+    expect(screen.getByTestId("disabled-reason").textContent).toBe(
+      "Can't delete: 1 open or draft job uses it.",
+    );
+    expect(
+      (screen.getByRole("button", { name: "Delete Unused form" }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview Warehouse questions" }));
+    const preview = screen.getByTestId("form-preview");
+    expect(preview.textContent).toContain("Can you work weekends?");
+    expect(within(preview).getByRole("combobox").textContent).toContain("Night");
+    expect(document.body.textContent).not.toMatch(/Field Key|Slug|tpl-1/);
+  });
+
+  it("makes a form with no web address or question keys typed, and explains a refused question", async () => {
+    const api = buildMockApi({
+      listApplicationFormTemplates: vi.fn().mockResolvedValue({
+        application_form_templates: [],
+        branches: [GUAM],
+        can_manage_global: true,
+      }),
+      createApplicationFormTemplate: vi.fn().mockRejectedValueOnce(
+        new AdminApiError({
+          status: 422,
+          error: "validation_failed",
+          code: "validation_failed",
+          message:
+            "Fields json field #1 ('What is your SSN?') is not allowed: prohibited sensitive identifier (SSN/TIN)",
+          details: {
+            fields_json: [
+              "field #1 ('What is your SSN?') is not allowed: prohibited sensitive identifier (SSN/TIN)",
+            ],
+          },
+        }),
+      ),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="templates" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Make a form" }));
+    const editor = screen.getByTestId("template-editor-new");
+    fireEvent.change(within(editor).getByLabelText("Form name"), {
+      target: { value: "Warehouse questions" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "Add a question" }));
+    fireEvent.change(within(editor).getByLabelText("Question 1"), {
+      target: { value: "What is your SSN?" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save the form" }));
+
+    expect((await within(editor).findByRole("alert")).textContent).toContain(
+      '"What is your SSN?" can\'t be asked.',
+    );
+    const payload = vi.mocked(api.createApplicationFormTemplate).mock.calls[0]![0];
+    expect(payload).not.toHaveProperty("slug");
+    expect(payload.fields_json).toEqual([
+      { key: "", label: "What is your SSN?", field_type: "yes_no", required: true },
+    ]);
+
+    fireEvent.click(within(editor).getByRole("button", { name: "Preview the form" }));
+    expect(within(editor).getByTestId("form-preview").textContent).toContain("What is your SSN?");
+  });
+
+  it("shows forms outside the manage scope as view only and offers only islands the person manages", async () => {
+    const api = buildMockApi({
+      listApplicationFormTemplates: vi.fn().mockResolvedValue({
+        application_form_templates: [
+          template(1),
+          template(2, { branch_id: 1, branch_name: "Guam Headquarters" }),
+          template(3, { branch_id: 2, branch_name: "Saipan Branch" }),
+        ],
+        branches: [GUAM, SAIPAN],
+        manageable_branches: [SAIPAN],
+        can_manage_global: false,
+      }),
+    });
+    const me = {
+      ...withCareersPermissions(["careers.templates"]),
+      permissions: { "careers.templates": { view: EVERYWHERE, manage: branchScope(2) } },
+    };
+    render(<CareersView api={api} me={me} />);
+
+    await screen.findByText("Template 3");
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByTestId("template-view-only-1")).toBeTruthy();
+    expect(screen.getByTestId("template-view-only-2")).toBeTruthy();
+    expect(screen.queryByTestId("template-view-only-3")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Make a form" }));
+    expect(screen.getByTestId("locked-template-branch-scope").textContent).toContain(
+      "Saipan Branch",
+    );
+    expect(api.listJobPostings).not.toHaveBeenCalled();
+    expect(api.listJobApplications).not.toHaveBeenCalled();
+  });
+});
+
+describe("Tabs follow each careers permission separately", () => {
+  it("offers only the permitted tabs and falls back to the first one when the requested tab isn't permitted", async () => {
+    const api = buildMockApi();
+    render(
+      <CareersView
+        api={api}
+        me={withCareersPermissions(["careers.jobs", "careers.applications"])}
+        initialTab="templates"
+      />,
+    );
+    await waitFor(() => expect(api.listJobPostings).toHaveBeenCalled());
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Jobs",
+      "Applications",
+    ]);
+    expect(screen.getByRole("tab", { name: "Jobs" }).getAttribute("aria-selected")).toBe("true");
+    expect(api.listApplicationFormTemplates).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Applications" }));
+    await waitFor(() => expect(api.listJobApplications).toHaveBeenCalled());
+  });
+
+  it("opens on Applications for someone who holds careers.applications but not careers.jobs", async () => {
+    const api = buildMockApi();
+    render(<CareersView api={api} me={withCareersPermissions(["careers.applications"])} />);
+    await waitFor(() => expect(api.listJobApplications).toHaveBeenCalled());
+    expect(api.listJobPostings).not.toHaveBeenCalled();
+    expect(api.listApplicationFormTemplates).not.toHaveBeenCalled();
+  });
+});
+
+describe("AdminApiClient document download", () => {
+  it("streams mode=stream with the sign-in token and reads the file name", async () => {
+    const pdfBlob = new Blob(["%PDF-1.4\nstreamed-body"], { type: "application/pdf" });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe(
+        "https://api.example.test/api/v1/admin/job_applications/501/documents/701/download?mode=stream",
+      );
+      expect(init?.method).toBe("GET");
+      expect((init?.headers as Record<string, string>)?.Authorization).toBe(
+        "Bearer synthetic-clerk-jwt",
+      );
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({
+          "Content-Type": "application/pdf",
+          "Content-Disposition": 'attachment; filename="streamed-resume.pdf"',
+        }),
+        blob: async () => pdfBlob,
+      } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createAdminApiClient(
+      async () => "synthetic-clerk-jwt",
+      "https://api.example.test",
+    );
+    const result = await client.downloadJobApplicationDocument(501, 701, "fallback.pdf");
+    expect(result.filename).toBe("streamed-resume.pdf");
+    expect(result.blob).toBe(pdfBlob);
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the name search and job filter to the server", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers({ "Content-Type": "application/json" }),
+          json: async () => ({ job_applications: [] }),
+          text: async () => JSON.stringify({ job_applications: [] }),
+        }) as unknown as Response,
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createAdminApiClient(async () => "t", "https://api.example.test");
+    await client.listJobApplications({ q: " Zephyrine ", jobPostingId: 4, status: "new", page: 2 });
+    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe(
+      "https://api.example.test/api/v1/admin/job_applications?status=new&q=Zephyrine&job_posting_id=4&page=2",
+    );
+    vi.unstubAllGlobals();
   });
 });

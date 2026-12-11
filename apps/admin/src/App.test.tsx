@@ -914,6 +914,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       },
     })),
     deleteJobPosting: vi.fn().mockImplementation(async (id) => ({ deleted: true, id })),
+    duplicateJobPosting: vi.fn(),
     listJobApplications: vi.fn().mockResolvedValue({
       job_applications: [
         {
@@ -2034,13 +2035,13 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(window.location.search).toContain("tab=applications");
 
     // Expand application inline below row and verify status-only save omits unchanged legal_hold
-    fireEvent.click(screen.getByRole("button", { name: "Review Application" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Open the application from/ }));
     expect(screen.getByText(/Are you legally authorized to work in this territory/i)).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Pipeline Status"), {
+    fireEvent.change(screen.getByLabelText("Where it stands"), {
       target: { value: "reviewing" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save Application Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
       expect(api.updateJobApplication).toHaveBeenCalledWith(100, {
@@ -2050,14 +2051,14 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     });
 
     // Now explicitly toggle legal hold + status and verify legal_hold fields ARE sent
-    fireEvent.change(screen.getByLabelText("Pipeline Status"), {
+    fireEvent.change(screen.getByLabelText("Where it stands"), {
       target: { value: "interview" },
     });
-    fireEvent.click(screen.getByRole("checkbox", { name: /Place Legal Hold/i }));
-    fireEvent.change(screen.getByLabelText("Legal hold reason"), {
+    fireEvent.click(screen.getByRole("checkbox", { name: /Keep this application/i }));
+    fireEvent.change(screen.getByLabelText(/^Why it.s being kept/), {
       target: { value: "Compliance hold" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save Application Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
       expect(api.updateJobApplication).toHaveBeenCalledWith(
@@ -2071,7 +2072,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     });
 
     // Switch to Form Templates tab
-    fireEvent.click(screen.getByRole("tab", { name: "Form templates" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Application forms" }));
     await waitFor(() => {
       expect(screen.getByTestId("admin-template-row-default-standard-application")).toBeTruthy();
     });
@@ -2124,7 +2125,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(screen.getByTestId("branch-manager-careers-scope")).toBeTruthy();
     });
     expect(screen.queryByRole("tab", { name: "Applications" })).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Form templates" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Application forms" })).toBeNull();
     expect(bmApi.listJobApplications).not.toHaveBeenCalled();
     expect(bmApi.listApplicationFormTemplates).not.toHaveBeenCalled();
   });
@@ -2197,10 +2198,10 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     // Lands directly in Careers -> Applicant Inbox with ref filter applied and row auto-expanded!
     await waitFor(() => {
       expect(screen.getByTestId("hr-applicant-inbox")).toBeTruthy();
-      expect(screen.getByText(/Applicant Contact \(Encrypted at Rest\)/i)).toBeTruthy();
+      expect(screen.getByText("How to reach them")).toBeTruthy();
     });
     expect(api.listJobApplications).toHaveBeenCalledWith(
-      expect.objectContaining({ ref: "APP-20261209-XYZ789", page: 1, perPage: 25 }),
+      expect.objectContaining({ q: "APP-20261209-XYZ789", page: 1, perPage: 25 }),
     );
 
     // Pagination Next button requests page 2

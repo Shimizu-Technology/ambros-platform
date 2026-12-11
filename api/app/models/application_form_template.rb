@@ -6,6 +6,7 @@ class ApplicationFormTemplate < ApplicationRecord
   has_many :job_postings, dependent: :nullify
 
   before_validation :normalize_fields
+  before_validation :assign_slug_from_name, on: :create
   before_destroy :refuse_destroy_with_active_postings
 
   validates :slug, presence: true, uniqueness: true, format: { with: SLUG_FORMAT }
@@ -35,6 +36,10 @@ class ApplicationFormTemplate < ApplicationRecord
     self.fields_json = CareersFieldValidator.normalize_fields(fields_json) if fields_json.is_a?(Array)
   end
 
+  def assign_slug_from_name
+    self.slug = self.class.unique_slug_for(name, fallback: "form") if slug.blank? && name.present?
+  end
+
   def validate_branch_exists
     return if branch_id.nil?
     return if branch.present?
@@ -56,7 +61,7 @@ class ApplicationFormTemplate < ApplicationRecord
   def refuse_destroy_with_active_postings
     return unless active_job_postings_attached?
 
-    errors.add(:base, "cannot be deleted while active or open job postings still reference this template")
+    errors.add(:base, "This form is still used by an open or draft job, so it can't be deleted.")
     throw(:abort)
   end
 end

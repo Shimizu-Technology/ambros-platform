@@ -44,7 +44,7 @@ const SAMPLE_SETTINGS: PublicSiteSettings = {
   ...DEFAULT_SITE_SETTINGS,
 };
 
-function renderJobApplyPage() {
+function renderJobApplyPage(job: PublicJobDetail = SAMPLE_JOB) {
   return render(
     <MemoryRouter initialEntries={["/careers/synthetic-warehouse-associate-guam"]}>
       <Routes>
@@ -55,7 +55,7 @@ function renderJobApplyPage() {
               siteSettings={SAMPLE_SETTINGS}
               apiBaseUrl="https://api.example.test"
               skipRemoteFetch
-              initialJob={SAMPLE_JOB}
+              initialJob={job}
               initialPlatformMode="preview"
             />
           }
@@ -69,6 +69,31 @@ afterEach(() => {
   cleanup();
   window.sessionStorage.clear();
   vi.restoreAllMocks();
+});
+
+describe("JobApplyPage role details (slice C1-HR)", () => {
+  it("shows the duties and requirements staff typed, one per line, with the pay and the last day to apply", () => {
+    renderJobApplyPage({
+      ...SAMPLE_JOB,
+      responsibilities: "Load trucks.\nCount stock.",
+      qualifications: "Can lift 50 lb.",
+      compensation_note: "$15 to $18 an hour",
+      closes_at: "2027-01-31T13:59:59Z",
+    });
+    const duties = screen.getByText(/Load trucks\./);
+    expect(duties.textContent).toBe("Load trucks.\nCount stock.");
+    expect(duties.className).toContain("whitespace-pre-line");
+    expect(screen.getByText("Can lift 50 lb.")).toBeTruthy();
+    expect(screen.getByTestId("job-pay").textContent).toBe("$15 to $18 an hour");
+    // 11:59:59 pm on January 31 in Guam.
+    expect(screen.getByTestId("job-closes").textContent).toBe("Apply by January 31, 2027");
+  });
+
+  it("leaves the closing line out when there's no last day", () => {
+    renderJobApplyPage();
+    expect(screen.queryByTestId("job-closes")).toBeNull();
+    expect(screen.getByTestId("job-pay").textContent).toBe("Competitive hourly pay");
+  });
 });
 
 describe("JobApplyPage private applicant document upload", () => {

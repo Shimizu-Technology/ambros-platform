@@ -4,6 +4,14 @@ module Api
       class JobPostingsController < BaseController
         before_action :require_jobs_access!
 
+        # What "Make a copy" carries over. The copy is a draft with a new web address, no closing
+        # date and no publish date.
+        DUPLICATED_ATTRIBUTES = %w[
+          branch_id application_form_template_id department employment_type location_label summary
+          responsibilities qualifications compensation_note custom_fields_json printable_pdf_url
+          sort_order is_sample
+        ].freeze
+
         def index
           postings = scoped_postings.includes(:branch, :application_form_template)
                                     .order(sort_order: :asc, updated_at: :desc, id: :desc)
@@ -12,6 +20,7 @@ module Api
 
           postings = postings.to_a
           @public_posting_ids = PublicVisibility.job_posting_ids(postings.map(&:id))
+          @application_counts = application_counts_for(postings.map(&:id))
 
           render json: {
             job_postings: postings.map { |posting| serialize_posting(posting) },
@@ -99,10 +108,46 @@ module Api
           render_validation_error(e.record)
         end
 
+        # "Make a copy" (slice C1-HR): the same job as a new draft, with its own web address and no
+        # closing date, so last year's posting can be reused without retyping it.
+        def duplicate
+          source = JobPosting.includes(:branch, :application_form_template).find_by(id: params[:id])
+          return render_job_not_found if source.nil?
+          return render_job_forbidden unless current_ability.manage_jobs?(branch_id: source.branch_id)
+
+          copy = JobPosting.new(source.attributes.slice(*DUPLICATED_ATTRIBUTES))
+          copy.assign_attributes(title: "#{source.title.first(153)} (copy)", status: "draft")
+
+          ActiveRecord::Base.transaction do
+            copy.save!
+
+            AuditLog.record!(
+              actor: current_staff_user,
+              action: "careers.job_posting.created",
+              target_type: "JobPosting",
+              target_id: copy.id,
+              metadata: {
+                slug: copy.slug,
+                branch_id: copy.branch_id,
+                status: copy.status,
+                duplicated_from_id: source.id
+              },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { job_posting: serialize_posting(copy.reload) }, status: :created
+        rescue ActiveRecord::RecordInvalid => e
+          render_validation_error(e.record)
+        end
+
         def destroy
           posting = JobPosting.find_by(id: params[:id])
           return render_job_not_found if posting.nil?
           return render_job_forbidden unless current_ability.manage_jobs?(branch_id: posting.branch_id)
+          # Applications are kept for the retention period, so a job people applied to is closed,
+          # never deleted. The rescue below covers one that arrives while this request runs.
+          return render_job_has_applications if posting.job_applications.exists?
 
           ActiveRecord::Base.transaction do
             posting_id = posting.id
@@ -125,14 +170,30 @@ module Api
 
           render json: { deleted: true, id: posting.id }
         rescue ActiveRecord::DeleteRestrictionError
-          render json: {
-            error: "validation_failed",
-            code: "job_has_applications",
-            message: "Cannot delete a job posting that already has submitted applications. Close the posting instead."
-          }, status: :unprocessable_content
+          render_job_has_applications
         end
 
         private
+
+        def render_job_has_applications
+          render json: {
+            error: "validation_failed",
+            code: "job_has_applications",
+            message: "People have applied to this job, so it can't be deleted. Close it instead: " \
+                     "it comes off the website and the applications are kept."
+          }, status: :unprocessable_content
+        end
+
+        # { job_posting_id => { total:, new: } } in one grouped query for the whole list.
+        def application_counts_for(posting_ids)
+          return {} if posting_ids.empty?
+
+          JobApplication.where(job_posting_id: posting_ids).group(:job_posting_id, :status).count
+                        .each_with_object(Hash.new { |h, k| h[k] = { total: 0, new: 0 } }) do |((id, status), n), out|
+            out[id][:total] += n
+            out[id][:new] += n if status == "new"
+          end
+        end
 
         def require_jobs_access!
           return if current_ability.can_any?("careers.jobs", required_level)
@@ -276,7 +337,10 @@ module Api
         end
 
         def serialize_posting(posting)
+          counts = (@application_counts || application_counts_for([ posting.id ])).fetch(posting.id, { total: 0, new: 0 })
           {
+            applications_count: counts[:total],
+            new_applications_count: counts[:new],
             id: posting.id,
             publicly_visible: publicly_visible_posting?(posting),
             branch_id: posting.branch_id,

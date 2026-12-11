@@ -49,6 +49,22 @@ interface JobApplicationDraft {
   consentAttested: boolean;
 }
 
+/** "January 31, 2027": the job's last day to apply, on its island's calendar. */
+function formatClosingDay(iso: string, timeZone: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: timeZone || "Pacific/Guam",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
 function getDraftStorageKey(slug: string): string {
   return `ambros_job_apply_draft_${slug}`;
 }
@@ -890,11 +906,18 @@ export function JobApplyPage({
                     </p>
                   </div>
                 )}
-                {job.compensation_note && (
-                  <div className="border-t border-line pt-3">
-                    <p className="m-0 text-[13.5px] font-semibold text-ink">
-                      {job.compensation_note}
-                    </p>
+                {(job.compensation_note || job.closes_at) && (
+                  <div className="space-y-1 border-t border-line pt-3">
+                    {job.compensation_note && (
+                      <p data-testid="job-pay" className="m-0 text-[13.5px] font-semibold text-ink">
+                        {job.compensation_note}
+                      </p>
+                    )}
+                    {job.closes_at && (
+                      <p data-testid="job-closes" className="m-0 text-[13.5px] text-ink-2">
+                        Apply by {formatClosingDay(job.closes_at, job.branch.timezone)}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

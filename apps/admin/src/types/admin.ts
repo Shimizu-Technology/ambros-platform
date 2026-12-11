@@ -1324,6 +1324,10 @@ export interface CareerFieldDefinition {
 }
 
 export interface AdminApplicationFormTemplate {
+  /** Jobs using this form ("Used by 2 jobs"). */
+  jobs_count?: number;
+  /** Open or draft jobs using it: while above 0 the form can't be deleted. */
+  active_jobs_count?: number;
   id: number;
   branch_id: number | null;
   branch_slug: string | null;
@@ -1367,6 +1371,9 @@ export interface AdminJobTemplateRef {
 export interface AdminJobPosting {
   /** The public website shows it right now (API PublicVisibility); drives "See it on the website". */
   publicly_visible?: boolean;
+  /** Everyone who applied, and how many of them are still New. */
+  applications_count?: number;
+  new_applications_count?: number;
   id: number;
   branch_id: number;
   branch_slug: string;
@@ -1492,10 +1499,22 @@ export interface AdminJobApplicationsMeta {
   per_page: number;
   total_count: number;
   total_pages: number;
+  /** Set when a name search ran: `limited` means only the newest `scan_limit` were searched. */
+  search?: { query: string; scan_limit: number; limited: boolean } | null;
+}
+
+/** A job to filter applications by: every job on the islands the person reviews. */
+export interface AdminJobApplicationJobRef {
+  id: number;
+  title: string;
+  status: JobPostingStatus;
+  branch_id: number;
+  branch_name: string;
 }
 
 export interface AdminJobApplicationsResponse {
   job_applications: AdminJobApplication[];
+  jobs?: AdminJobApplicationJobRef[];
   meta?: AdminJobApplicationsMeta;
 }
 

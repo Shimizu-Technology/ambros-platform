@@ -27,6 +27,9 @@ export default defineConfig({
         browserName: "chromium",
       },
     },
+    ...(process.env.E2E_WEBKIT
+      ? [{ name: "webkit", use: { browserName: "webkit" as const } }]
+      : []),
   ],
   ...(externalBaseUrl
     ? {}
