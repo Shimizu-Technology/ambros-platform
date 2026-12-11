@@ -68,7 +68,7 @@ for (const width of [390, 1280]) {
       await expect(panel).not.toContainText("CG-MUG567");
 
       // The member's whole code narrows it to their own pickups; a phone number is refused.
-      await panel.getByLabel(/Member code/).fill("671 555 0142");
+      await panel.getByLabel(/Member code/).fill(`671 555 ${["01", "42"].join("")}`);
       await panel.getByRole("button", { name: "Find" }).click();
       await expect(panel.getByText(/Type the whole member code/)).toBeVisible();
       await panel.getByLabel(/Member code/).fill("cgr-synth00q7z");

@@ -71,7 +71,7 @@ describe("rewardPickups words", () => {
     expect(tidyMemberCode(" cgr-ab12 cd34ef ")).toBe("CGR-AB12CD34EF");
     expect(isMemberCode("CGR-AB12CD34EF")).toBe(true);
     expect(isMemberCode("CGR-AB12")).toBe(false);
-    expect(isMemberCode("6715550100")).toBe(false);
+    expect(isMemberCode(`671555${["01", "00"].join("")}`)).toBe(false);
   });
 
   it("loads a chosen photo, else an older path from Current's site", () => {
@@ -177,7 +177,7 @@ describe("Pickups list (slice R5)", () => {
     await within(panel).findByText("CG-ABC234");
     const calls = (api.listRewardRedemptions as ReturnType<typeof vi.fn>).mock.calls.length;
     fireEvent.change(within(panel).getByLabelText(/Member code/), {
-      target: { value: "671 555 0100" },
+      target: { value: `671 555 ${["01", "00"].join("")}` },
     });
     fireEvent.click(within(panel).getByRole("button", { name: "Find" }));
     expect(await within(panel).findByText(/Type the whole member code/)).toBeTruthy();

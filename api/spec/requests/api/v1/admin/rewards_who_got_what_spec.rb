@@ -123,7 +123,7 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
     end
 
     it "answers a filter it can't read in plain words" do
-      get "/api/v1/admin/reward_redemptions", params: { member: "671 555 0100" }, headers: h(viewer)
+      get "/api/v1/admin/reward_redemptions", params: { member: demo_phone(0) }, headers: h(viewer)
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["message"]).to eq("Type the whole member code, like CGR-AB12CD34EF.")
 
