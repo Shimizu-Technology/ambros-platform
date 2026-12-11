@@ -17,7 +17,7 @@
 #
 # No DDL transaction: the table, its foreign keys (brief locks on inquiries and staff_users) and
 # the trigger each commit on their own and are idempotent, so the locks are released before the
-# backfill, which moves one inquiry per short transaction. A retry after a failure is safe.
+# backfill, which moves one inquiry per short transaction under its row lock. A retry is safe.
 #
 # Reversible: the way down copies each imported note back into internal_notes, then drops the
 # table. Notes added after this migration are lost on the way down (there was nowhere to keep
@@ -55,7 +55,7 @@ class CreateInquiryNotes < ActiveRecord::Migration[8.1]
     add_index :inquiry_notes, %i[inquiry_id created_at id], if_not_exists: true
     add_index :inquiry_notes, :author_staff_user_id, if_not_exists: true
     unless check_constraint_exists?(:inquiry_notes, name: "inquiry_notes_source_check")
-      add_check_constraint :inquiry_notes, "source IN ('staff', 'imported')", name: "inquiry_notes_source_check"
+      add_check_constraint :inquiry_notes, "source IN ('staff', 'imported', 'legacy_tab')", name: "inquiry_notes_source_check"
     end
 
     execute <<~SQL
@@ -112,18 +112,22 @@ class CreateInquiryNotes < ActiveRecord::Migration[8.1]
 
   private
 
-  # One inquiry per short transaction: its note is written and its old box cleared together. An
-  # inquiry that already has an imported note (a retried migration) is only cleared.
+  # One inquiry per short transaction, under its row lock (SELECT ... FOR UPDATE) on a fresh read:
+  # the old code, still serving during the pre-deploy, can't write the box between the read and
+  # the clear, so a note saved then is either imported here or left in the box (and shown as a
+  # legacy note) — never lost. A retried migration doesn't import the same text twice.
   def move_notes_into_table
     [ MigrationInquiry, MigrationNote ].each(&:reset_column_information)
-    MigrationInquiry.where("internal_notes IS NOT NULL").select(:id, :internal_notes, :updated_at)
-                    .find_in_batches(batch_size: BATCH) do |batch|
-      batch.each do |inquiry|
-        text = inquiry.internal_notes.to_s.strip
+    MigrationInquiry.where("internal_notes IS NOT NULL").in_batches(of: BATCH) do |batch|
+      batch.pluck(:id).each do |id|
         MigrationInquiry.transaction do
-          if text.present? && !MigrationNote.exists?(inquiry_id: inquiry.id, source: "imported")
-            MigrationNote.create!(inquiry_id: inquiry.id, body: text, source: "imported",
-                                  created_at: inquiry.updated_at)
+          inquiry = MigrationInquiry.lock.select(:id, :internal_notes, :updated_at).find_by(id: id)
+          next if inquiry.nil? || inquiry.internal_notes.nil?
+
+          text = inquiry.internal_notes.to_s.strip
+          imported = MigrationNote.where(inquiry_id: id, source: "imported").map(&:body)
+          if text.present? && !imported.include?(text)
+            MigrationNote.create!(inquiry_id: id, body: text, source: "imported", created_at: inquiry.updated_at)
           end
           # update_columns: no callbacks, and updated_at stays as it was.
           inquiry.update_columns(internal_notes: nil)

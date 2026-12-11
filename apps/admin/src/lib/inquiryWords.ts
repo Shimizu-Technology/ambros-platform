@@ -69,9 +69,9 @@ export function ageInDays(createdAt: string, now: number = Date.now()): number {
   return Math.max(0, Math.floor((now - created) / DAY_MS));
 }
 
-/** "Came in today", "1 day old", "12 days old". */
+/** "Less than a day old", "1 day old", "12 days old": whole 24-hour days, so midnight changes nothing. */
 export function ageWords(days: number): string {
-  if (days <= 0) return "Came in today";
+  if (days <= 0) return "Less than a day old";
   return days === 1 ? "1 day old" : `${days} days old`;
 }
 
@@ -131,3 +131,9 @@ export function formatWhen(iso: string): string {
     minute: "2-digit",
   }).format(new Date(parsed));
 }
+
+/**
+ * Tells the admin shell the address changed in place (replaceState doesn't fire popstate), so
+ * "Keep editing" after a Back restores the Inquiries filters and search, not the ones it first saw.
+ */
+export const URL_REPLACED_EVENT = "ambros-admin:url-replaced";

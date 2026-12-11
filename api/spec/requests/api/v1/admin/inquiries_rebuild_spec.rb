@@ -220,9 +220,11 @@ RSpec.describe "Admin inquiries rebuilt (slice I1)", type: :request do
         [ "Sent the price list.", owner.id ]
       ])
 
-      # Old screens that still send the single notes box can't replace the timeline.
+      # Old screens that still send the single notes box can't replace the timeline: their text
+      # is added after it (see the legacy-tab spec below).
       patch_inquiry(owner, inquiry, { internal_notes: "Overwrite everything" })
-      expect(inquiry.reload.notes.map(&:body)).to eq([ "Called back, left a voicemail.", "Sent the price list." ])
+      expect(inquiry.reload.notes.map(&:body))
+        .to eq([ "Called back, left a voicemail.", "Sent the price list.", "Overwrite everything" ])
 
       # One note can't be edited: the model and the database both refuse.
       note = inquiry.notes.first
@@ -286,6 +288,7 @@ RSpec.describe "Admin inquiries rebuilt (slice I1)", type: :request do
       delivery = NotificationDelivery.order(:id).last
       expect(delivery).to have_attributes(alert_kind: "inquiry_assigned", subject_type: "Inquiry",
                                           subject_id: inquiry.id, status: "queued")
+      expect(response.parsed_body["assignee_alert_queued"]).to be(true)
 
       # Same person again: nothing new.
       expect { patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id }) }
@@ -543,6 +546,79 @@ RSpec.describe "Admin inquiries rebuilt (slice I1)", type: :request do
       expect(response).to have_http_status(:too_many_requests)
     ensure
       Rack::Attack.cache.store = original_store
+    end
+
+    it "shows the last page when the page asked for has emptied" do
+      3.times { inquiry!(guam) }
+      body = list(owner, "per_page=2&page=5")
+      expect(body["meta"]).to include("page" => 2, "total_pages" => 2)
+      expect(body["inquiries"].size).to eq(1)
+    end
+  end
+
+  # CodeRabbit on beab4b6: the deploy window and quick hand-overs.
+  describe "a tab still on the old screen during the deploy" do
+    let!(:inquiry) { inquiry!(guam) }
+
+    it "adds the old notes box text as a note instead of dropping it, once" do
+      InquiryNote.create!(inquiry: inquiry, body: "Imported by the migration", source: "imported")
+      # The old screen sends its whole form on every save: status, person and the notes box.
+      old_payload = { status: "assigned", assigned_to_staff_user_id: guam_desk.id,
+                      internal_notes: "Imported by the migration\nCalled them back on Friday." }
+      patch_inquiry(owner, inquiry, old_payload)
+      expect(response).to have_http_status(:ok)
+      notes = response.parsed_body.dig("inquiry", "notes")
+      expect(notes.map { |n| [ n["body"], n["source"], n["author_staff_user_id"] ] }).to eq([
+        [ "Imported by the migration", "imported", nil ],
+        [ "Imported by the migration\nCalled them back on Friday.", "legacy_tab", owner.id ]
+      ])
+      expect(inquiry.reload.internal_notes).to be_nil
+
+      # Saving again with the same box adds nothing; the unchanged imported text adds nothing.
+      patch_inquiry(owner, inquiry, old_payload)
+      patch_inquiry(owner, inquiry, old_payload.merge(internal_notes: "Imported by the migration"))
+      expect(inquiry.notes.reload.count).to eq(2)
+      expect(AuditLog.where(action: "inquiry.note_added", target_id: inquiry.id.to_s).count).to eq(1)
+    end
+  end
+
+  describe "hand-overs that cross" do
+    let!(:inquiry) { inquiry!(guam) }
+    let!(:desk_c) { staff_with_roles!([ "inquiries-desk", { branch: guam } ]) }
+    let(:sent) { [] }
+
+    before do
+      StaffAlertEmail.custom_sender = ->(envelope) { sent << envelope[:to]; { status: "delivered", id: "re_i1" } }
+      allow(InquiryNotificationService).to receive(:preview_sandbox_mode?).and_return(false)
+    end
+
+    it "B then C: B's waiting email is skipped when C is queued, and only C is emailed" do
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      first = NotificationDelivery.where(alert_kind: "inquiry_assigned").order(:id).last
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: desk_c.id })
+      expect(first.reload).to have_attributes(status: "skipped", error_code: "superseded")
+
+      # The jobs run in either order: B's sees it's settled, C's sends to C.
+      jobs = enqueued_jobs.dup
+      clear_enqueued_jobs
+      jobs.reverse_each { |job| StaffAlertJob.perform_now(*job["arguments"]) }
+      expect(sent).to eq([ [ desk_c.email ] ])
+    end
+
+    it "a hand-back before the job runs sends nothing, and the email goes to whoever has it at send time" do
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      delivery = NotificationDelivery.where(alert_kind: "inquiry_assigned").order(:id).last
+      Inquiry.where(id: inquiry.id).update_all(status: "new", assigned_to_staff_user_id: nil)
+      StaffAlertJob.perform_now(delivery.id)
+      expect(sent).to eq([])
+      expect(delivery.reload).to have_attributes(status: "skipped", error_code: "superseded")
+    end
+
+    it "says the email was queued only when it was" do
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: owner.id })
+      expect(response.parsed_body["assignee_alert_queued"]).to be(false)
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      expect(response.parsed_body["assignee_alert_queued"]).to be(true)
     end
   end
 end

@@ -32,7 +32,7 @@ import {
   useUnsavedChangesWarning,
 } from "../ui";
 
-interface Draft {
+export interface Draft {
   status: InquiryStatus;
   assigneeId: string;
   outcome: InquiryClosingOutcome | "";
@@ -56,6 +56,11 @@ export interface InquiryDetailProps {
   /** The signed-in person, for "Give it to me". */
   myStaffId?: number | null;
   onUpdated: (inquiry: AdminInquiry) => void;
+  /**
+   * Unsaved choices and note text per inquiry, kept by the list so closing and reopening a row
+   * doesn't throw them away.
+   */
+  drafts?: Map<number, { draft: Draft; noteText: string }>;
 }
 
 /**
@@ -69,13 +74,16 @@ export function InquiryDetail({
   assignableStaff,
   myStaffId,
   onUpdated,
+  drafts,
 }: InquiryDetailProps) {
   const id = inquiry.id;
-  const [draft, setDraft] = useState<Draft>(() => draftFrom(inquiry));
+  const [draft, setDraft] = useState<Draft>(
+    () => drafts?.get(inquiry.id)?.draft ?? draftFrom(inquiry),
+  );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<unknown>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  const [noteText, setNoteText] = useState("");
+  const [noteText, setNoteText] = useState(() => drafts?.get(inquiry.id)?.noteText ?? "");
   const [noteBusy, setNoteBusy] = useState(false);
   const [noteError, setNoteError] = useState<unknown>(null);
   const [noteAdded, setNoteAdded] = useState(false);
@@ -95,6 +103,14 @@ export function InquiryDetail({
     draft.assigneeId !== stored.assigneeId ||
     (draft.status === "closed" && draft.outcome !== stored.outcome);
   useUnsavedChangesWarning(dirty || noteText.trim().length > 0);
+  const busy = saving || claiming;
+
+  // Remember unsaved choices and note text for this inquiry until they're saved.
+  useEffect(() => {
+    if (!drafts) return;
+    if (dirty || noteText.trim()) drafts.set(id, { draft, noteText });
+    else drafts.delete(id);
+  }, [drafts, id, draft, noteText, dirty]);
   const canTakeIt =
     canManage &&
     myStaffId != null &&
@@ -137,8 +153,9 @@ export function InquiryDetail({
     media?.addEventListener?.("change", onMedia);
     try {
       window.print();
-    } catch {
+    } catch (err) {
       finish();
+      setPrintError(err instanceof Error ? err : new Error("print failed"));
     }
     return detach;
   }, [handoff]);
@@ -171,17 +188,15 @@ export function InquiryDetail({
     setSaveError(null);
     setSaved(null);
     try {
-      const { inquiry: updated } = await api.updateInquiry(id, {
+      const { inquiry: updated, assignee_alert_queued: alertQueued } = await api.updateInquiry(id, {
         status: draft.status,
         assigned_to_staff_user_id: draft.assigneeId ? Number.parseInt(draft.assigneeId, 10) : null,
         closing_outcome: draft.status === "closed" && draft.outcome ? draft.outcome : null,
       });
       setDraft(draftFrom(updated));
+      // Only when the API says the email was queued.
       setSaved(
-        updated.status === "assigned" &&
-          updated.assigned_to_staff_user_id &&
-          updated.assigned_to_staff_user_id !== myStaffId &&
-          updated.assigned_to_staff_user_id !== inquiry.assigned_to_staff_user_id
+        alertQueued
           ? `Saved. We'll email ${updated.assigned_to_staff_user_name ?? "them"} to let them know.`
           : "Saved.",
       );
@@ -216,13 +231,15 @@ export function InquiryDetail({
 
   async function addNote(event: FormEvent) {
     event.preventDefault();
-    if (!noteText.trim()) return;
+    const sent = noteText;
+    if (!sent.trim()) return;
     setNoteBusy(true);
     setNoteError(null);
     setNoteAdded(false);
     try {
-      const { inquiry: updated } = await api.addInquiryNote(id, noteText.trim());
-      setNoteText("");
+      const { inquiry: updated } = await api.addInquiryNote(id, sent.trim());
+      // The box is read-only while it sends; clear it only if it still holds what was sent.
+      setNoteText((current) => (current === sent ? "" : current));
       setNoteAdded(true);
       onUpdated(updated);
     } catch (err) {
@@ -335,7 +352,7 @@ export function InquiryDetail({
         className="rounded-lg border border-hairline bg-white p-4"
       >
         <fieldset
-          disabled={!canManage}
+          disabled={!canManage || busy}
           data-testid={`inquiry-triage-fields-${id}`}
           className="m-0 min-w-0 space-y-4 border-0 p-0"
         >
@@ -480,6 +497,8 @@ export function InquiryDetail({
                 rows={3}
                 maxLength={4000}
                 value={noteText}
+                readOnly={noteBusy}
+                aria-busy={noteBusy || undefined}
                 onChange={(e) => {
                   setNoteText(e.target.value);
                   setNoteAdded(false);

@@ -6,7 +6,7 @@
 #
 # source "imported" is the inquiry's old single notes box, moved here by the migration.
 class InquiryNote < ApplicationRecord
-  SOURCES = %w[staff imported].freeze
+  SOURCES = %w[staff imported legacy_tab].freeze
   MAX_LENGTH = 4000
 
   encrypts :body

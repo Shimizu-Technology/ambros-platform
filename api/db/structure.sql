@@ -1352,7 +1352,7 @@ CREATE TABLE public.inquiry_notes (
     body text NOT NULL,
     source character varying DEFAULT 'staff'::character varying NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT inquiry_notes_source_check CHECK (((source)::text = ANY ((ARRAY['staff'::character varying, 'imported'::character varying])::text[])))
+    CONSTRAINT inquiry_notes_source_check CHECK (((source)::text = ANY ((ARRAY['staff'::character varying, 'imported'::character varying, 'legacy_tab'::character varying])::text[])))
 );
 
 

@@ -229,6 +229,12 @@ export function createInquiriesMock(requests: InquiryRequest[]): Partial<AdminAp
           assigned_to_staff_user_name: STAFF.find((s) => s.id === assignee)?.name ?? null,
           updated_at: new Date().toISOString(),
         }),
+        // As the API: the "given to you" email is queued for someone else, newly given it.
+        assignee_alert_queued:
+          !!assignee &&
+          assignee !== ME.id &&
+          assignee !== row.assigned_to_staff_user_id &&
+          status === "assigned",
       };
     },
     addInquiryNote: async (id, body) => {

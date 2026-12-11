@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminShell } from "../App";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { ageInDays, ageWords, replyHref } from "../lib/inquiryWords";
@@ -174,6 +174,12 @@ function buildMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
                 ? "Synthetic Super Admin"
                 : null,
         }),
+        // As the API: queued only for someone else, newly given it, while Assigned.
+        assignee_alert_queued:
+          assignee !== null &&
+          assignee !== 1 &&
+          assignee !== target.assigned_to_staff_user_id &&
+          (payload.status ?? target.status) === "assigned",
       };
     }),
     addInquiryNote: vi.fn().mockImplementation(async (id, body) => {
@@ -231,7 +237,7 @@ describe("InquiriesView (slice I1)", () => {
     expect(within(row).getByText("New")).toBeTruthy();
     expect(within(row).queryByText("NEW")).toBeNull();
     expect(screen.getByTestId("inquiry-age-101").textContent).toBe("3 days old");
-    expect(screen.getByTestId("inquiry-age-102").textContent).toBe("Came in today");
+    expect(screen.getByTestId("inquiry-age-102").textContent).toBe("Less than a day old");
     expect(within(row).getByTestId("individual-team-badge")).toBeTruthy();
     expect(within(row).getByText("Nobody has it yet", { exact: false })).toBeTruthy();
     // Open work comes first by default, oldest first.
@@ -544,6 +550,151 @@ describe("InquiriesView (slice I1)", () => {
     expect(who.selectedOptions[0]!.textContent).toBe("Synthetic Former Staff (no longer active)");
     // A missing notes list doesn't break the panel.
     expect(within(panel).getByText("No notes yet.")).toBeTruthy();
+
+    // Changing only the status saves, and keeps them on it (the API skips the check for them).
+    fireEvent.change(within(panel).getByLabelText("Where it stands"), {
+      target: { value: "closed" },
+    });
+    fireEvent.click(within(panel).getByTestId("inquiry-save-btn-102"));
+    await waitFor(() =>
+      expect(api.updateInquiry).toHaveBeenCalledWith(102, {
+        status: "closed",
+        assigned_to_staff_user_id: 9,
+        closing_outcome: "done",
+      }),
+    );
+    expect((await within(panel).findByTestId("inquiry-save-feedback-102")).textContent).toBe(
+      "Saved.",
+    );
+  });
+
+  it("refreshes with the filters on screen when a note finishes saving later", async () => {
+    let finishNote: () => void = () => {};
+    const base = buildMockApi();
+    const api = buildMockApi({
+      addInquiryNote: vi.fn().mockImplementation(
+        (id: number, body: string) =>
+          new Promise((resolve) => {
+            finishNote = () => resolve(base.addInquiryNote(id, body));
+          }),
+      ),
+    });
+    render(<InquiriesView api={api} me={{ staff_user: ME }} />);
+    fireEvent.click(await screen.findByTestId("inquiry-toggle-102"));
+    const panel = await screen.findByTestId("inquiry-detail-panel-102");
+    const box = within(panel).getByLabelText("Add a note") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Called back." } });
+    fireEvent.click(within(panel).getByTestId("inquiry-add-note-102"));
+    // The box is read-only while the note sends, so nothing typed now can be lost.
+    await waitFor(() => expect(box.readOnly).toBe(true));
+
+    fireEvent.change(selectIn("Topic"), { target: { value: "bulk_event" } });
+    await waitFor(() =>
+      expect(api.listInquiries).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: "bulk_event" }),
+      ),
+    );
+    const callsBefore = (api.listInquiries as ReturnType<typeof vi.fn>).mock.calls.length;
+    finishNote();
+    await waitFor(() =>
+      expect((api.listInquiries as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
+        callsBefore + 1,
+      ),
+    );
+    expect(api.listInquiries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "bulk_event" }),
+    );
+    expect(box.value).toBe("");
+  });
+
+  it("keeps unsaved choices and note text when a row is closed and opened again", async () => {
+    render(<InquiriesView api={buildMockApi()} me={{ staff_user: ME }} />);
+    fireEvent.click(await screen.findByTestId("inquiry-toggle-101"));
+    let panel = await screen.findByTestId("inquiry-detail-panel-101");
+    fireEvent.change(within(panel).getByLabelText("Where it stands"), {
+      target: { value: "spam" },
+    });
+    fireEvent.change(within(panel).getByLabelText("Add a note"), {
+      target: { value: "Half-written note" },
+    });
+    fireEvent.click(screen.getByTestId("inquiry-toggle-101"));
+    expect(screen.queryByTestId("inquiry-detail-panel-101")).toBeNull();
+    fireEvent.click(screen.getByTestId("inquiry-toggle-101"));
+    panel = await screen.findByTestId("inquiry-detail-panel-101");
+    expect((within(panel).getByLabelText("Where it stands") as HTMLSelectElement).value).toBe(
+      "spam",
+    );
+    expect((within(panel).getByLabelText("Add a note") as HTMLTextAreaElement).value).toBe(
+      "Half-written note",
+    );
+  });
+
+  it("says so when the browser refuses to print", async () => {
+    vi.spyOn(window, "print").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    render(<InquiriesView api={buildMockApi()} me={{ staff_user: ME }} />);
+    fireEvent.click(await screen.findByTestId("inquiry-toggle-101"));
+    fireEvent.click(await screen.findByTestId("inquiry-print-101"));
+    expect(await screen.findByText("That didn't print. Try again.")).toBeTruthy();
+    expect(document.body.classList.contains("printing-handoff")).toBe(false);
+  });
+
+  it("Back with an unsent note, then Keep editing, puts back the search in the field and the address", async () => {
+    window.history.replaceState(null, "", "/?section=inquiries");
+    render(
+      <AdminShell
+        isLoaded
+        isSignedIn
+        userEmail="super-admin@example.test"
+        api={buildMockApi()}
+        onSignOut={vi.fn()}
+      />,
+    );
+    await screen.findByTestId("inquiry-row-101");
+    fireEvent.change(screen.getByLabelText("Find an inquiry"), { target: { value: "coach" } });
+    fireEvent.click(screen.getByTestId("inquiry-search-submit"));
+    await waitFor(() => expect(window.location.search).toContain("inq_q=coach"));
+    fireEvent.click(await screen.findByTestId("inquiry-toggle-101"));
+    const panel = await screen.findByTestId("inquiry-detail-panel-101");
+    fireEvent.change(within(panel).getByLabelText("Add a note"), {
+      target: { value: "Not sent yet" },
+    });
+
+    act(() => {
+      window.history.pushState(null, "", "/?section=dashboard");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    const prompt = await screen.findByRole("alertdialog");
+    fireEvent.click(within(prompt).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    expect(window.location.search).toContain("section=inquiries");
+    expect(window.location.search).toContain("inq_q=coach");
+    expect((screen.getByLabelText("Find an inquiry") as HTMLInputElement).value).toBe("coach");
+    expect((within(panel).getByLabelText("Add a note") as HTMLTextAreaElement).value).toBe(
+      "Not sent yet",
+    );
+  });
+
+  it("drops the one-team filter for topics where it doesn't apply, in the address too", async () => {
+    window.history.replaceState(null, "", "/?inq_kind=general&inq_team_only=true");
+    const api = buildMockApi();
+    render(<InquiriesView api={api} />);
+    await screen.findByTestId("inquiry-row-101");
+    expect(api.listInquiries).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "general", individual_team_only: false }),
+    );
+    expect(window.location.search).not.toContain("inq_team_only");
+
+    fireEvent.change(selectIn("Topic"), { target: { value: "sponsorship" } });
+    fireEvent.click(screen.getByTestId("individual-team-filter-toggle"));
+    await waitFor(() => expect(window.location.search).toContain("inq_team_only=true"));
+    fireEvent.change(selectIn("Topic"), { target: { value: "new_account" } });
+    await waitFor(() => expect(window.location.search).not.toContain("inq_team_only"));
+    expect(api.listInquiries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "new_account", individual_team_only: false }),
+    );
   });
 
   it("opens the inquiry an alert email links to (?inquiry=<id>), fetching it when it isn't on the page", async () => {
@@ -743,7 +894,7 @@ describe("InquiriesView (slice I1)", () => {
 describe("inquiry words", () => {
   it("words the age plainly and builds a reply link with the reference", () => {
     const now = Date.parse("2026-12-10T12:00:00Z");
-    expect(ageWords(ageInDays("2026-12-10T08:00:00Z", now))).toBe("Came in today");
+    expect(ageWords(ageInDays("2026-12-10T08:00:00Z", now))).toBe("Less than a day old");
     expect(ageWords(ageInDays("2026-12-09T08:00:00Z", now))).toBe("1 day old");
     expect(ageWords(ageInDays("2026-12-08T11:00:00Z", now))).toBe("2 days old");
     expect(replyHref({ contact_email: "not an email", public_reference: "INQ-1" })).toBeNull();

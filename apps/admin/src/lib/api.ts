@@ -413,7 +413,10 @@ export interface AdminApiClient {
   updateInquiry: (
     id: number,
     payload: AdminInquiryUpdateInput,
-  ) => Promise<{ inquiry: AdminInquiry }>;
+  ) => Promise<{
+    inquiry: AdminInquiry;
+    /** The "given to you" email was queued. */ assignee_alert_queued?: boolean;
+  }>;
   /** Adds one note to the inquiry's timeline (notes are never edited). */
   addInquiryNote: (
     id: number,
@@ -1064,10 +1067,13 @@ export function createAdminApiClient(
     },
     getInquiry: (id) => request<{ inquiry: AdminInquiry }>(`/api/v1/admin/inquiries/${id}`),
     updateInquiry: (id, payload) =>
-      request<{ inquiry: AdminInquiry }>(`/api/v1/admin/inquiries/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ inquiry: payload }),
-      }),
+      request<{ inquiry: AdminInquiry; assignee_alert_queued?: boolean }>(
+        `/api/v1/admin/inquiries/${id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ inquiry: payload }),
+        },
+      ),
     addInquiryNote: (id, body) =>
       request<{ note: AdminInquiryNote; inquiry: AdminInquiry }>(
         `/api/v1/admin/inquiries/${id}/notes`,

@@ -81,7 +81,7 @@ for (const width of [390, 1280]) {
     await expect(row).toContainText(TARGET);
     await expect(page.locator('[data-testid^="inquiry-row-"]')).toHaveCount(1);
     await expect(page).toHaveURL(/inq_q=zephyrine/);
-    await expect(page.getByTestId("inquiry-age-1")).toHaveText("Came in today");
+    await expect(page.getByTestId("inquiry-age-1")).toHaveText("Less than a day old");
 
     await page.getByTestId("inquiry-toggle-1").click();
     const panel = page.getByTestId("inquiry-detail-panel-1");

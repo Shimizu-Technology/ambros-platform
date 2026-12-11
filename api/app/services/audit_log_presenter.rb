@@ -711,7 +711,7 @@ class AuditLogPresenter
       if fields.include?("assigned_to_staff_user_id")
         assignee = record("StaffUser", meta["assigned_to_staff_user_id"])
         clauses << if unassigned
-          "took #{ref} off the person who had it, so nobody has it now"
+          "took #{ref} back from the person who had it"
         else
           "assigned #{ref} to #{assignee ? staff_name(assignee) : "a former staff member"}"
         end
@@ -726,7 +726,7 @@ class AuditLogPresenter
         end
         # Assigning moves New to Assigned, and unassigning moves it back: one clause says it.
         clauses << status unless (meta["status_to"] == "assigned" && clauses.any?) ||
-                                 (meta["status_to"] == "new" && unassigned)
+                                 (meta["status_to"] == "new" && meta["status_from"] == "assigned" && unassigned)
       elsif fields.include?("closing_outcome") && outcome
         clauses << "changed how #{ref} ended to #{outcome}"
       end

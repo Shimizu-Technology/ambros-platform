@@ -49,4 +49,18 @@ RSpec.describe CreateInquiryNotes do
 
     migrate(:up)
   end
+
+  it "on a retry, imports only text it hasn't imported yet (a note the old code saved meanwhile)" do
+    inquiry = inquiry!("First box text")
+    described_class.new.send(:move_notes_into_table)
+    # The old code, still serving during the pre-deploy, saved the box again before the retry.
+    inquiry.update_columns(internal_notes: "First box text\nAdded during the deploy")
+    other = inquiry!("First box text")
+    described_class.new.send(:move_notes_into_table)
+
+    expect(InquiryNote.where(inquiry_id: inquiry.id).order(:id).map(&:body))
+      .to eq([ "First box text", "First box text\nAdded during the deploy" ])
+    expect(InquiryNote.where(inquiry_id: other.id).map(&:body)).to eq([ "First box text" ])
+    expect(Inquiry.where(id: [ inquiry.id, other.id ]).pluck(:internal_notes)).to all(be_nil)
+  end
 end

@@ -305,7 +305,15 @@ RSpec.describe AuditLogPresenter do
                                                           assigned_to_staff_user_id: nil,
                                                           updated_fields: %w[assigned_to_staff_user_id status] })
       expect(sentence_for(unassigned))
-        .to eq("Sam Example took inquiry INQ-13 off the person who had it, so nobody has it now")
+        .to eq("Sam Example took inquiry INQ-13 back from the person who had it")
+
+      # Reopening a closed inquiry and taking the person off it says both.
+      reopened = record!("inquiry.updated", target_type: "Inquiry", target_id: 999_037,
+                                            metadata: { public_reference: "INQ-14", status_from: "closed", status_to: "new",
+                                                        assigned_to_staff_user_id: nil,
+                                                        updated_fields: %w[assigned_to_staff_user_id closing_outcome status] })
+      expect(sentence_for(reopened))
+        .to eq("Sam Example took inquiry INQ-14 back from the person who had it and reopened inquiry INQ-14")
     end
 
     it "sees a move between two pickup stores that share a name as a role change" do

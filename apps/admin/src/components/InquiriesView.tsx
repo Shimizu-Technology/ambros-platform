@@ -11,6 +11,7 @@ import {
 import type { AdminApiClient } from "../lib/api";
 import { canEverywhere, canForBranch } from "../lib/permissions";
 import {
+  URL_REPLACED_EVENT,
   KIND_WORDS,
   OUTCOME_WORDS,
   STATUS_FILTER_WORDS,
@@ -34,7 +35,7 @@ import type {
   InquiryTab,
 } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
-import { InquiryDetail } from "./InquiryDetail";
+import { InquiryDetail, type Draft } from "./InquiryDetail";
 import {
   ApiErrorMessage,
   Badge,
@@ -102,18 +103,24 @@ function readInitialFilters(): Filters {
   const rawBranch = params.get("inq_branch")?.trim() ?? "";
   const rawPage = params.get("inq_page")?.trim() ?? "";
 
+  const kind = (KINDS as string[]).includes(rawKind) ? (rawKind as InquiryKind) : "";
   return {
     tab: (TABS as string[]).includes(rawTab) ? (rawTab as InquiryTab) : fallback.tab,
     status: (STATUS_FILTERS as string[]).includes(rawStatus)
       ? (rawStatus as InquiryStatusFilter)
       : fallback.status,
-    kind: (KINDS as string[]).includes(rawKind) ? (rawKind as InquiryKind) : "",
+    kind,
     branchId: /^\d+$/.test(rawBranch) ? Number.parseInt(rawBranch, 10) : "",
-    individualTeamOnly: params.get("inq_team_only") === "true",
+    // "One team" only means something for sponsorships (or every topic).
+    individualTeamOnly: params.get("inq_team_only") === "true" && teamOnlyApplies(kind),
     query: (params.get("inq_q") ?? "").trim().slice(0, 100),
     sort: rawSort === "oldest" || rawSort === "newest" ? rawSort : "",
     page: /^\d+$/.test(rawPage) ? Math.max(1, Number.parseInt(rawPage, 10)) : 1,
   };
+}
+
+function teamOnlyApplies(kind: InquiryKind | ""): boolean {
+  return kind === "" || kind === "sponsorship";
 }
 
 function syncFiltersToUrl(filters: Filters) {
@@ -134,6 +141,7 @@ function syncFiltersToUrl(filters: Filters) {
   const nextQuery = params.toString();
   const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}${window.location.hash}`;
   window.history.replaceState(window.history.state, "", nextUrl);
+  window.dispatchEvent(new Event(URL_REPLACED_EVENT));
 }
 
 /**
@@ -303,9 +311,13 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
       show(onPage);
       return;
     }
+    // A newer list load (another search or tab) started meanwhile wins: the linked inquiry isn't
+    // pushed into a list it no longer belongs to.
+    const ticket = requestId.current;
     Promise.resolve()
       .then(() => api.getInquiry(id))
       .then(({ inquiry }) => {
+        if (ticket !== requestId.current) return;
         kept.current = { key: filterKey, rows: [{ inquiry, index: 0 }] };
         setInquiries((prev) => [inquiry, ...prev.filter((item) => item.id !== inquiry.id)]);
         show(inquiry);
@@ -326,6 +338,11 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
     ];
     setInquiries((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
   }
+
+  const latest = useRef({ replace: replaceInquiry, load: loadInquiries });
+  latest.current = { replace: replaceInquiry, load: loadInquiries };
+  // Unsaved choices and note text per inquiry, so closing a row and opening it again keeps them.
+  const drafts = useRef(new Map<number, { draft: Draft; noteText: string }>());
 
   function submitSearch(event: FormEvent) {
     event.preventDefault();
@@ -468,9 +485,12 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                         staff.branch_ids.includes(inquiry.branch_id),
                     )}
                     myStaffId={myStaffId}
+                    drafts={drafts.current}
                     onUpdated={(updated) => {
-                      replaceInquiry(updated);
-                      void loadInquiries();
+                      // A save that finishes later uses the filters on screen then, not the
+                      // ones when it started.
+                      latest.current.replace(updated);
+                      void latest.current.load();
                     }}
                   />
                 )}
@@ -520,7 +540,7 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
           <Field
             label="Find an inquiry"
             id="inquiry-search"
-            help="Name, business, email, phone or reference (INQ-…). Searches every inquiry you can see, not just this page."
+            help="A reference (INQ-…) is found among every inquiry you can see. A name, business, email or phone number is looked for in your newest 2,000 inquiries."
           >
             <TextInput
               type="search"
@@ -563,7 +583,10 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
           <Field label="Topic" id="admin-inq-kind-filter">
             <Select
               value={filters.kind}
-              onChange={(e) => update({ kind: e.target.value as InquiryKind | "" })}
+              onChange={(e) => {
+                const kind = e.target.value as InquiryKind | "";
+                update({ kind, ...(teamOnlyApplies(kind) ? {} : { individualTeamOnly: false }) });
+              }}
             >
               <option value="">All topics</option>
               {KINDS.map((kind) => (

@@ -100,6 +100,8 @@ module Api
 
           total_count = filtered.count
           total_pages = [ (total_count.to_f / per_page).ceil, 1 ].max
+          # A page past the end (the last page emptied since the screen asked) shows the last one.
+          page = [ page, total_pages ].min
 
           inquiries = filtered
                       .includes(:branch, :assigned_to_staff_user, notes: :author_staff_user)
@@ -194,39 +196,50 @@ module Api
           render json: { handoff: serialize_handoff(inquiry) }
         end
 
+        # Everything from reading the inquiry to queueing the "given to you" email happens under
+        # the inquiry's row lock, on a fresh copy of the row: two people saving at once are
+        # applied one after the other, so status is always worked out from the real current
+        # assignee (an unassign racing an assign can't leave "New" with someone on it), and only
+        # the latest hand-over's email stays queued.
         def update
-          inquiry = Inquiry.includes(:branch, :assigned_to_staff_user).find_by(id: params[:id])
+          inquiry = Inquiry.find_by(id: params[:id])
           return render_inquiry_not_found if inquiry.nil?
           return render_inquiry_forbidden unless current_ability.manage_inquiries?(branch_id: inquiry.branch_id)
 
-          attrs = inquiry_update_params.to_h.symbolize_keys
-          if attrs.key?(:assigned_to_staff_user_id)
-            # Re-sending the person who already has it is no change, even if they have since been
-            # switched off or moved to another island: saving the status alone must still work.
-            if same_assignee?(attrs[:assigned_to_staff_user_id], inquiry)
-              attrs.delete(:assigned_to_staff_user_id)
-            else
-              valid_assignee, assignee_id = parse_assignee_id(attrs[:assigned_to_staff_user_id], inquiry: inquiry)
-              return render_invalid_assignee unless valid_assignee
-
-              attrs[:assigned_to_staff_user_id] = assignee_id
-            end
-          end
-          # For one release: a screen loaded before this deploy closes without an outcome. Treat
-          # that as Done rather than refusing it.
-          if attrs[:status].to_s.strip.downcase == "closed" && !attrs.key?(:closing_outcome)
-            attrs[:closing_outcome] = inquiry.closing_outcome.presence || "done"
-          end
-
-          previous_status = inquiry.status
-          previous_assignee_id = inquiry.assigned_to_staff_user_id
-          inquiry.assign_attributes(attrs)
-          apply_assignment_rules(inquiry, status_given: attrs.key?(:status))
-          changed_fields = inquiry.changed.sort
-          newly_assigned = inquiry.assigned_to_staff_user_id.present? &&
-                           inquiry.assigned_to_staff_user_id != previous_assignee_id
-
+          invalid_assignee = false
+          alert_queued = false
           ActiveRecord::Base.transaction do
+            inquiry.lock!
+            attrs = inquiry_update_params.to_h.symbolize_keys
+            legacy_text = attrs.key?(:internal_notes) ? attrs.delete(:internal_notes) : nil
+            if attrs.key?(:assigned_to_staff_user_id)
+              # Re-sending the person who already has it is no change, even if they have since
+              # been switched off or moved to another island: saving the status alone must work.
+              if same_assignee?(attrs[:assigned_to_staff_user_id], inquiry)
+                attrs.delete(:assigned_to_staff_user_id)
+              else
+                valid_assignee, assignee_id = parse_assignee_id(attrs[:assigned_to_staff_user_id], inquiry: inquiry)
+                unless valid_assignee
+                  invalid_assignee = true
+                  raise ActiveRecord::Rollback
+                end
+
+                attrs[:assigned_to_staff_user_id] = assignee_id
+              end
+            end
+            # For one release: a screen loaded before this deploy closes without an outcome. Treat
+            # that as Done rather than refusing it.
+            if attrs[:status].to_s.strip.downcase == "closed" && !attrs.key?(:closing_outcome)
+              attrs[:closing_outcome] = inquiry.closing_outcome.presence || "done"
+            end
+
+            previous_status = inquiry.status
+            previous_assignee_id = inquiry.assigned_to_staff_user_id
+            inquiry.assign_attributes(attrs)
+            apply_assignment_rules(inquiry, status_given: attrs.key?(:status))
+            changed_fields = inquiry.changed.sort
+            newly_assigned = inquiry.assigned_to_staff_user_id.present? &&
+                             inquiry.assigned_to_staff_user_id != previous_assignee_id
             inquiry.save!
 
             if changed_fields.any?
@@ -255,18 +268,20 @@ module Api
                 request_id: request.request_id
               )
             end
-          end
 
-          # The person it was given to gets an email (no customer details in it), unless they took
-          # it themselves or it was closed or marked spam in the same save. Queued after the save,
-          # so a queue hiccup can't undo it. StaffAlertJob skips it if it no longer applies.
-          if newly_assigned && inquiry.status == "assigned" &&
-             inquiry.assigned_to_staff_user_id != current_staff_user.id
-            NotificationDelivery.queue_for!("inquiry_assigned", inquiry,
-                                            target_staff_user_id: inquiry.assigned_to_staff_user_id)
-          end
+            append_legacy_tab_note(inquiry, legacy_text)
 
-          render json: { inquiry: serialize_admin_inquiry(reload_inquiry(inquiry)) }
+            # The person it was given to gets an email (no customer details in it), unless they
+            # took it themselves or it was closed or marked spam in the same save. Any older email
+            # still waiting for this inquiry is skipped: only the latest hand-over is told.
+            if newly_assigned && inquiry.status == "assigned" &&
+               inquiry.assigned_to_staff_user_id != current_staff_user.id
+              alert_queued = queue_assignee_alert(inquiry)
+            end
+          end
+          return render_invalid_assignee if invalid_assignee
+
+          render json: { inquiry: serialize_admin_inquiry(reload_inquiry(inquiry)), assignee_alert_queued: alert_queued }
         rescue ActiveRecord::RecordInvalid => e
           render_validation_failed(e.record)
         end
@@ -287,6 +302,38 @@ module Api
             code: "insufficient_permission",
             message: "You don't have access to inquiries. Ask an Owner if you need it."
           )
+        end
+
+        # For one release: a tab loaded before this deploy still sends the old single notes box
+        # with every save. Text that isn't already on the timeline (or in the old box) becomes a
+        # note from the person saving, source "legacy_tab", instead of being dropped.
+        def append_legacy_tab_note(inquiry, raw_text)
+          text = raw_text.to_s.strip
+          return if text.empty? || text == inquiry.internal_notes.to_s.strip
+          return if inquiry.notes.reload.any? { |note| note.body == text }
+
+          note = InquiryNote.create!(inquiry: inquiry, body: text, author_staff_user: current_staff_user,
+                                     source: "legacy_tab")
+          AuditLog.record!(
+            actor: current_staff_user,
+            action: "inquiry.note_added",
+            target_type: "Inquiry",
+            target_id: inquiry.id,
+            metadata: { public_reference: inquiry.public_reference, branch_id: inquiry.branch_id, note_id: note.id },
+            request_id: request.request_id
+          )
+        end
+
+        # Called under the inquiry's row lock. Returns whether the email was queued.
+        def queue_assignee_alert(inquiry)
+          NotificationDelivery.where(alert_kind: "inquiry_assigned", subject_id: inquiry.id, status: "queued")
+                              .find_each { |older| older.mark_skipped!("superseded") }
+          # A savepoint, so a failed insert (queue_for! never raises) can't poison the save around it.
+          delivery = ActiveRecord::Base.transaction(requires_new: true) do
+            NotificationDelivery.queue_for!("inquiry_assigned", inquiry,
+                                            target_staff_user_id: inquiry.assigned_to_staff_user_id)
+          end
+          delivery.present? && delivery.persisted? && delivery.reload.status == "queued"
         end
 
         # Status follows the assignee when the request doesn't say the status (the server rule, so
@@ -401,10 +448,11 @@ module Api
           StaffUser.active.with_access.where(id: matching_ids).order(:id)
         end
 
-        # Notes are added one at a time (create_note); the old single notes box isn't written.
+        # Notes are added one at a time (create_note).
         def inquiry_update_params
           source = params[:inquiry].is_a?(ActionController::Parameters) ? params[:inquiry] : params
-          source.permit(:status, :assigned_to_staff_user_id, :closing_outcome)
+          # internal_notes: only from a tab loaded before the deploy (append_legacy_tab_note).
+          source.permit(:status, :assigned_to_staff_user_id, :closing_outcome, :internal_notes)
         end
 
         def parse_positive_integer(raw_value)
