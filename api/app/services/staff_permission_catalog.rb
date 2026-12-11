@@ -63,6 +63,14 @@ class StaffPermissionCatalog
       "Rewards members' points" ],
     [ "current.member_accounts", "current", "Pause, unpause or close a Rewards member's account", "global", %w[manage], true,
       "Rewards member accounts" ],
+    # Slice N4: email campaigns to Rewards members. Both sensitive: they reach every member who
+    # said yes, and the screen shows masked member codes. `view` sees campaigns and their reports,
+    # `manage` writes, schedules, sends and stops them and imports lists. Approving is its own
+    # permission so the person who writes a campaign isn't the one who approves it.
+    [ "current.campaigns", "current", "Email campaigns to Rewards members", "global", BOTH, true,
+      "email campaigns to Rewards members" ],
+    [ "current.campaign_approvals", "current", "Approve email campaigns before they go out", "global", %w[manage], true,
+      "email campaign approvals" ],
     [ "careers.jobs", "careers", "Job postings", "branch", BOTH, false, "job postings" ],
     [ "careers.templates", "careers", "Application form templates", "branch", BOTH, false, "application templates" ],
     [ "careers.applications", "careers", "Applicants and résumé downloads", "branch", BOTH, true, "applicants and résumés" ],

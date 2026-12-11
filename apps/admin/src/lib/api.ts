@@ -87,6 +87,15 @@ import type {
   AdminRewardRedemption,
   AdminDrawing,
   AdminDrawingsResponse,
+  AdminCampaign,
+  AdminCampaignInput,
+  AdminCampaignOptions,
+  AdminCampaignPreview,
+  AdminCampaignsResponse,
+  AdminMemberList,
+  AdminMemberListsResponse,
+  AdminSegmentPreview,
+  CampaignSegment,
   AdminCallOffResponse,
   AdminRewardRedemptionFilters,
   AdminRewardRedemptionsResponse,
@@ -598,6 +607,32 @@ export interface AdminApiClient {
     note?: string,
   ) => Promise<{ drawing: AdminDrawing }>;
   callOffDrawing: (id: number) => Promise<AdminCallOffResponse>;
+  /** Member emails (slice N4): campaigns, their approval and sending, and imported lists. */
+  listCampaigns: () => Promise<AdminCampaignsResponse>;
+  getCampaign: (id: number) => Promise<{ campaign: AdminCampaign }>;
+  campaignOptions: () => Promise<AdminCampaignOptions>;
+  previewCampaign: (
+    input: Pick<AdminCampaignInput, "subject" | "preheader" | "body_markdown">,
+  ) => Promise<AdminCampaignPreview>;
+  previewSegment: (segment: CampaignSegment) => Promise<AdminSegmentPreview>;
+  createCampaign: (input: AdminCampaignInput) => Promise<{ campaign: AdminCampaign }>;
+  updateCampaign: (
+    id: number,
+    input: AdminCampaignInput & { lock_version: number },
+  ) => Promise<{ campaign: AdminCampaign }>;
+  deleteCampaign: (id: number) => Promise<void>;
+  /** submit, approve (with the lock_version the approver read), send_back, unschedule, send_now, stop. */
+  campaignAction: (
+    id: number,
+    action: "submit" | "approve" | "send_back" | "unschedule" | "send_now" | "stop",
+    lockVersion?: number,
+  ) => Promise<{ campaign: AdminCampaign }>;
+  scheduleCampaign: (id: number, scheduledFor: string) => Promise<{ campaign: AdminCampaign }>;
+  testSendCampaign: (id: number) => Promise<{ sent: boolean; sandboxed: boolean }>;
+  listMemberLists: () => Promise<AdminMemberListsResponse>;
+  /** The CSV's text, read in the browser; the server keeps only the members it matched. */
+  importMemberList: (name: string, csv: string) => Promise<{ list: AdminMemberList }>;
+  deleteMemberList: (id: number) => Promise<void>;
   /** The warehouse's "To send to stores" list for a Guam day or range (slice R5). */
   getPickList: (range: {
     from: string;
@@ -1477,6 +1512,61 @@ export function createAdminApiClient(
       request<AdminCallOffResponse>(`/api/v1/admin/reward_drawings/${id}/call_off`, {
         method: "POST",
       }),
+    listCampaigns: () => request<AdminCampaignsResponse>("/api/v1/admin/email_campaigns"),
+    getCampaign: (id) =>
+      request<{ campaign: AdminCampaign }>(`/api/v1/admin/email_campaigns/${id}`),
+    campaignOptions: () => request<AdminCampaignOptions>("/api/v1/admin/email_campaigns/options"),
+    previewCampaign: (input) =>
+      request<AdminCampaignPreview>("/api/v1/admin/email_campaigns/preview", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    previewSegment: (segment) =>
+      request<AdminSegmentPreview>("/api/v1/admin/email_campaigns/segment_preview", {
+        method: "POST",
+        body: JSON.stringify({ segment }),
+      }),
+    createCampaign: (input) =>
+      request<{ campaign: AdminCampaign }>("/api/v1/admin/email_campaigns", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    updateCampaign: (id, input) =>
+      request<{ campaign: AdminCampaign }>(`/api/v1/admin/email_campaigns/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    deleteCampaign: async (id) => {
+      await request<Record<string, never>>(`/api/v1/admin/email_campaigns/${id}`, {
+        method: "DELETE",
+      });
+    },
+    campaignAction: (id, action, lockVersion) =>
+      request<{ campaign: AdminCampaign }>(`/api/v1/admin/email_campaigns/${id}/${action}`, {
+        method: "POST",
+        body: JSON.stringify(lockVersion === undefined ? {} : { lock_version: lockVersion }),
+      }),
+    scheduleCampaign: (id, scheduledFor) =>
+      request<{ campaign: AdminCampaign }>(`/api/v1/admin/email_campaigns/${id}/schedule`, {
+        method: "POST",
+        body: JSON.stringify({ scheduled_for: scheduledFor }),
+      }),
+    testSendCampaign: (id) =>
+      request<{ sent: boolean; sandboxed: boolean }>(
+        `/api/v1/admin/email_campaigns/${id}/test_send`,
+        { method: "POST" },
+      ),
+    listMemberLists: () => request<AdminMemberListsResponse>("/api/v1/admin/member_lists"),
+    importMemberList: (name, csv) =>
+      request<{ list: AdminMemberList }>("/api/v1/admin/member_lists", {
+        method: "POST",
+        body: JSON.stringify({ name, csv }),
+      }),
+    deleteMemberList: async (id) => {
+      await request<Record<string, never>>(`/api/v1/admin/member_lists/${id}`, {
+        method: "DELETE",
+      });
+    },
     // A POST, so a typed phone number or code never lands in a URL or an access log.
     lookupMember: (input) =>
       request<{ member: { id: string } }>("/api/v1/admin/members/lookup", {

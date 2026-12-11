@@ -46,6 +46,10 @@ services:
       # Current Guam address at switch-over.
       - key: MEMBER_EMAIL_FROM
         sync: false
+      # Slice N4: at most one member email campaign per member per this many days (1 to 30).
+      # Unset or out of range: 3.
+      - key: EMAIL_CAMPAIGN_CAP_DAYS
+        value: "3"
       - key: DATABASE_URL
         sync: false
       - key: SECRET_KEY_BASE

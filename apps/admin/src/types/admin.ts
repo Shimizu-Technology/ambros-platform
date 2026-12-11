@@ -21,6 +21,7 @@ export type AdminSectionId =
   | "rewards_shop"
   | "rewards_pickup"
   | "members"
+  | "messages"
   | "media"
   | "notifications";
 
@@ -2401,4 +2402,119 @@ export interface AdminMemberDetail {
   ledger_next: string | null;
   redemptions: AdminMemberRedemption[];
   redemptions_next: string | null;
+}
+
+/* ---- Member emails (slice N4) ------------------------------------------------------------- */
+
+export type CampaignStatus =
+  "draft" | "awaiting_approval" | "approved" | "scheduled" | "sending" | "sent" | "stopped";
+
+export type CampaignSegmentKind =
+  | "all_opted_in"
+  | "island"
+  | "drawing_entrants"
+  | "redeemed_recently"
+  | "notify_waiting"
+  | "inactive"
+  | "list";
+
+/** Who a campaign goes to, as the server stores it (CampaignSegment). */
+export interface CampaignSegment {
+  kind: CampaignSegmentKind;
+  branch_id?: number | null;
+  reward_item_id?: number | null;
+  days?: number | null;
+  target_type?: "promotion" | "reward_item" | null;
+  target_id?: number | null;
+  member_list_id?: number | null;
+}
+
+export interface AdminCampaign {
+  id: number;
+  subject: string;
+  preheader: string | null;
+  body_markdown: string;
+  segment: CampaignSegment;
+  /** "Members on Guam Headquarters" */
+  segment_words: string;
+  status: CampaignStatus;
+  status_words: string;
+  lock_version: number;
+  created_by: string | null;
+  last_edited_by: string | null;
+  submitted_by: string | null;
+  submitted_at: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  scheduled_for: string | null;
+  send_started_at: string | null;
+  sent_at: string | null;
+  stopped_at: string | null;
+  created_at: string;
+  updated_at: string;
+  /** This person wrote, changed or submitted it (so can't approve it unless they're an Owner). */
+  you_wrote_it: boolean;
+  counts: { total: number; waiting: number; sent: number; skipped: number; failed: number };
+  /** GET /email_campaigns/:id only. */
+  skipped_by_reason?: Record<string, number>;
+}
+
+export interface AdminCampaignsResponse {
+  campaigns: AdminCampaign[];
+  can_manage: boolean;
+  can_approve: boolean;
+  is_owner: boolean;
+  /** At most one campaign per member per this many days. */
+  cap_days: number;
+}
+
+export interface AdminCampaignInput {
+  subject: string;
+  preheader: string;
+  body_markdown: string;
+  segment: CampaignSegment;
+}
+
+export interface AdminCampaignOptions {
+  islands: Array<{ id: number; name: string }>;
+  drawings: Array<{ id: number; title: string }>;
+  notify_targets: Array<{
+    target_type: "promotion" | "reward_item";
+    target_id: number;
+    title: string;
+    waiting: number;
+  }>;
+  lists: Array<{ id: number; name: string; matched_count: number }>;
+}
+
+export interface AdminCampaignPreview {
+  subject: string;
+  html: string;
+  text: string;
+  address_missing: boolean;
+}
+
+export interface AdminSegmentPreview {
+  count: number;
+  eligible_count: number;
+  /** Masked member codes ("CGR-•••••3XQ"), never a phone or email. */
+  sample: string[];
+  not_eligible: Array<{ reason: string; words: string; count: number }>;
+  words: string;
+}
+
+export interface AdminMemberList {
+  id: number;
+  name: string;
+  rows_total: number;
+  matched_count: number;
+  refused: Array<{ reason: string; words: string; count: number }>;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface AdminMemberListsResponse {
+  lists: AdminMemberList[];
+  can_manage: boolean;
+  max_rows: number;
 }

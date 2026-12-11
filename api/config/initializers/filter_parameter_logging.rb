@@ -55,5 +55,9 @@ Rails.application.config.filter_parameters += [
   :claim_code,
   :upload_tokens,
   :original_filename,
-  :filename
+  :filename,
+  # Member lists (slice N4): the CSV's text (emails, phone numbers) and an uploaded file, matched
+  # exactly so other keys stay readable.
+  /\Acsv\z/,
+  /\Afile\z/
 ]
