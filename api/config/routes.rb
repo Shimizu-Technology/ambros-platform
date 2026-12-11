@@ -75,6 +75,7 @@ Rails.application.routes.draw do
         end
         resources :media_uploads, only: %i[create show] do
           post :finalize, on: :member
+          post :check, on: :collection
         end
         resources :community_initiatives, only: %i[index create update destroy] do
           patch :reorder, on: :collection

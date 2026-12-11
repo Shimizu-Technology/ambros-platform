@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { AdminApiClient } from "../lib/api";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { TOBACCO_REFUSAL } from "../lib/mediaAnswers";
 import { fakeGetPhotoPicker, pickerOption, pickerResponse } from "../test/photoPicker";
 import type { LibraryPhoto, MediaSlotKey, PhotoPickerQuery } from "../types/admin";
 import { scrollLockCount, unlockScroll } from "../ui";
@@ -56,7 +57,8 @@ type Mocks = Record<
   | "startMediaUpload"
   | "sendFileToStorage"
   | "finalizeMediaUpload"
-  | "getMediaUpload",
+  | "getMediaUpload"
+  | "checkMediaUpload",
   Mock
 >;
 
@@ -77,6 +79,7 @@ function makeApi(getPhotoPicker = fakeGetPhotoPicker([HARBOR, CREW, LAGER])) {
       upload: { url: "https://storage.example.test/", fields: { key: "incoming/up-1" } },
     }),
     sendFileToStorage: vi.fn(async () => undefined),
+    checkMediaUpload: vi.fn().mockResolvedValue({ slot: "homepage", conflicts: [] }),
     finalizeMediaUpload: vi.fn().mockResolvedValue({
       media_upload: {
         id: "up-1",
@@ -107,7 +110,9 @@ function Harness({
   slot = "homepage",
   onChange = () => undefined,
   branchId,
+  altHint,
 }: {
+  altHint?: string;
   api: AdminApiClient;
   initial?: number | null;
   slot?: MediaSlotKey;
@@ -122,6 +127,7 @@ function Harness({
       label="Team photo"
       value={value}
       branchId={branchId}
+      altHint={altHint}
       onChange={(id) => {
         setValue(id);
         onChange(id);
@@ -161,6 +167,7 @@ async function uploadNewPhoto() {
   answer("Is this an old photo for the history pages?", "No", upload);
   answer("Does this photo show alcohol?", "No", upload);
   answer("Does it show tobacco or vaping?", "No", upload);
+  answer("Are there people in the photo?", "Yes", upload);
   answer("Could anyone in it be under 21?", "No", upload);
   answer("Who owns this photo?", "Not sure", upload);
   fireEvent.click(within(upload).getByRole("button", { name: "Upload photo" }));
@@ -269,6 +276,7 @@ describe("PhotoPicker", () => {
     expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
       "up-1",
       expect.objectContaining({ usage_scope: "open_corporate" }),
+      expect.objectContaining({ keepInPhotos: false }),
     );
     expect(pickerFake).toHaveBeenLastCalledWith(
       expect.objectContaining({ slot: "island_crest", branchId: 7, includeId: 50 }),
@@ -848,5 +856,456 @@ describe("PhotoPicker: a new photo's check that's superseded (Gemini re-review)"
     expect(onChange).toHaveBeenLastCalledWith(2);
     const again = await openPicker();
     expect(within(again).queryByTestId("photo-picker-checking-upload")).toBeNull();
+  });
+});
+
+describe("PhotoPicker upload: know before you upload (slice M-Q0)", () => {
+  const UNDER_21 = "Photos for Rewards items can't show anyone who might be under 21.";
+
+  /** The API's check: someone who may be under 21 can't go on a Rewards item. */
+  function rewardsApi() {
+    const api = makeApi();
+    api.checkMediaUpload.mockImplementation(
+      async (input: { answers: { shows_minors?: boolean } }) => ({
+        slot: "reward_item",
+        conflicts: input.answers.shows_minors
+          ? [{ question: "minors", message: UNDER_21, reasons: ["It may show someone under 21."] }]
+          : [],
+      }),
+    );
+    return api;
+  }
+
+  async function openUpload(api: AdminApiClient, props: { altHint?: string } = {}) {
+    render(<Harness api={api} slot="reward_item" {...props} />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    const upload = await screen.findByTestId("media-upload-dialog");
+    fireEvent.change(within(upload).getByTestId("photo-file-input"), {
+      target: { files: [new File(["synthetic"], "canopy.jpg", { type: "image/jpeg" })] },
+    });
+    return upload;
+  }
+
+  it("warns under the under-21 question as soon as it's answered, before anything uploads", async () => {
+    const api = rewardsApi();
+    const upload = await openUpload(api, { altHint: "Synthetic Canopy" });
+    answer("Are there people in the photo?", "Yes", upload);
+    answer("Could anyone in it be under 21?", "Yes", upload);
+
+    const warning = await within(upload).findByTestId("answer-warning-minors");
+    expect(warning.textContent).toBe(UNDER_21);
+    // It sits with the question that caused it.
+    expect(warning.closest("[data-question='minors']")).not.toBeNull();
+    expect(api.checkMediaUpload).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        slot: "reward_item",
+        answers: { shows_minors: true, usage_scope: "current_guam" },
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(within(upload).getByTestId("upload-slot-conflict")).toBeTruthy();
+    // No plain "Upload photo": only the explicit Photos-only choice, or a different photo.
+    expect(within(upload).queryByRole("button", { name: "Upload photo" })).toBeNull();
+    expect(within(upload).getByTestId("upload-choose-different")).toBeTruthy();
+    expect(api.startMediaUpload).not.toHaveBeenCalled();
+
+    // Changing the answer clears the warning.
+    answer("Could anyone in it be under 21?", "No", upload);
+    await waitFor(() => expect(within(upload).queryByTestId("answer-warning-minors")).toBeNull());
+    expect(within(upload).getByRole("button", { name: "Upload photo" })).toBeTruthy();
+  });
+
+  it("uploads only through Save to Photos only, and says so to the server", async () => {
+    const api = rewardsApi();
+    const upload = await openUpload(api, { altHint: "Synthetic Canopy" });
+    answer("Are there people in the photo?", "Yes", upload);
+    answer("Could anyone in it be under 21?", "Not sure", upload);
+    answer("Does this photo show alcohol?", "No", upload);
+    answer("Does it show tobacco or vaping?", "No", upload);
+    answer("Who owns this photo?", "Not sure", upload);
+    await within(upload).findByTestId("answer-warning-minors");
+
+    fireEvent.click(
+      within(upload).getByRole("button", { name: "Save to Photos only (can't go here)" }),
+    );
+    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalled());
+    expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
+      "up-1",
+      expect.objectContaining({ shows_minors: true, alt_text: "Synthetic Canopy" }),
+      expect.objectContaining({ keepInPhotos: true }),
+    );
+  });
+
+  it("asks about age only when there are people, and No people uploads cleanly", async () => {
+    const api = rewardsApi();
+    const upload = await openUpload(api, { altHint: "Synthetic Canopy" });
+    expect(
+      within(upload).queryByRole("radiogroup", { name: "Could anyone in it be under 21?" }),
+    ).toBeNull();
+    answer("Are there people in the photo?", "No people", upload);
+    expect(
+      within(upload).queryByRole("radiogroup", { name: "Could anyone in it be under 21?" }),
+    ).toBeNull();
+    answer("Does this photo show alcohol?", "Yes", upload);
+    answer("Does it show tobacco or vaping?", "No", upload);
+    answer("Who owns this photo?", "Not sure", upload);
+    fireEvent.click(within(upload).getByRole("button", { name: "Upload photo" }));
+
+    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalled());
+    expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
+      "up-1",
+      expect.objectContaining({
+        shows_minors: false,
+        usage_scope: "current_guam",
+        depicts_alcohol_or_tobacco: true,
+      }),
+      expect.objectContaining({ keepInPhotos: false }),
+    );
+    expect(within(upload).queryByTestId("answer-warning-minors")).toBeNull();
+  });
+
+  it("fills in the description from the record, still editable, and skips the site question the spot decides", async () => {
+    const api = rewardsApi();
+    const upload = await openUpload(api, { altHint: "Synthetic Canopy" });
+    const description = within(upload).getByLabelText(
+      "Describe the photo for people who can't see it",
+    ) as HTMLTextAreaElement;
+    expect(description.value).toBe("Synthetic Canopy");
+    expect(upload.textContent).toContain("We filled this in for you.");
+    fireEvent.change(description, { target: { value: "Synthetic Canopy at the beach" } });
+    expect(description.value).toBe("Synthetic Canopy at the beach");
+    expect(
+      within(upload).queryByRole("radiogroup", { name: "Which website is this photo for?" }),
+    ).toBeNull();
+    // The description comes after the questions that can stop the photo going here.
+    const people = within(upload).getByRole("radiogroup", {
+      name: "Are there people in the photo?",
+    });
+    expect(
+      people.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("starts with an empty description when the record has no name yet", async () => {
+    const upload = await openUpload(rewardsApi(), { altHint: "  " });
+    const description = within(upload).getByLabelText(
+      "Describe the photo for people who can't see it",
+    ) as HTMLTextAreaElement;
+    expect(description.value).toBe("");
+  });
+
+  it("shows the server's refusal under the question too, if the form's check was skipped", async () => {
+    const api = makeApi();
+    api.finalizeMediaUpload.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 422,
+        error: "validation_failed",
+        code: "slot_conflict",
+        message: `This photo can't be used here. ${UNDER_21}`,
+        details: { minors: [UNDER_21] },
+      }),
+    );
+    const upload = await openUpload(api, { altHint: "Synthetic Canopy" });
+    answer("Are there people in the photo?", "Yes", upload);
+    answer("Could anyone in it be under 21?", "Yes", upload);
+    answer("Does this photo show alcohol?", "No", upload);
+    answer("Does it show tobacco or vaping?", "No", upload);
+    answer("Who owns this photo?", "Not sure", upload);
+    fireEvent.click(within(upload).getByRole("button", { name: "Upload photo" }));
+    expect((await within(upload).findByTestId("answer-warning-minors")).textContent).toBe(UNDER_21);
+    expect(
+      within(upload).getByRole("button", { name: "Save to Photos only (can't go here)" }),
+    ).toBeTruthy();
+  });
+});
+
+describe("PhotoPicker upload: the site question", () => {
+  it("asks it for a 21+ event, and presets Ambros for an all-ages event", async () => {
+    const api = makeApi();
+    const { unmount } = render(<Harness api={api} slot="event_21" />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    let upload = await screen.findByTestId("media-upload-dialog");
+    expect(
+      within(upload).getByRole("radiogroup", { name: "Which website is this photo for?" }),
+    ).toBeTruthy();
+    unmount();
+
+    render(<Harness api={api} slot="event" />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    upload = await screen.findByTestId("media-upload-dialog");
+    expect(
+      within(upload).queryByRole("radiogroup", { name: "Which website is this photo for?" }),
+    ).toBeNull();
+    answer("Are there people in the photo?", "No people", upload);
+    // Where it may be used isn't decided until the alcohol answer (alcohol makes it an alcohol
+    // brand photo), so it isn't sent before then.
+    await waitFor(() =>
+      expect(api.checkMediaUpload).toHaveBeenLastCalledWith(
+        expect.objectContaining({ slot: "event", answers: { shows_minors: false } }),
+        expect.any(AbortSignal),
+      ),
+    );
+    answer("Does this photo show alcohol?", "No", upload);
+    await waitFor(() =>
+      expect(api.checkMediaUpload).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          slot: "event",
+          answers: expect.objectContaining({ usage_scope: "open_corporate" }),
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+});
+
+describe("PhotoPicker upload: the check's timing and failures (M-Q0 review)", () => {
+  const UNDER_21 = "Photos for Rewards items can't show anyone who might be under 21.";
+  const conflict = { question: "minors", message: UNDER_21, reasons: [] };
+
+  async function openUpload(api: AdminApiClient) {
+    render(<Harness api={api} slot="reward_item" altHint="Synthetic Canopy" />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    const upload = await screen.findByTestId("media-upload-dialog");
+    fireEvent.change(within(upload).getByTestId("photo-file-input"), {
+      target: { files: [new File(["a"], "canopy-a.jpg", { type: "image/jpeg" })] },
+    });
+    return upload;
+  }
+
+  function answerRest(upload: HTMLElement, minors = "No") {
+    answer("Are there people in the photo?", "Yes", upload);
+    answer("Could anyone in it be under 21?", minors, upload);
+    answer("Does this photo show alcohol?", "No", upload);
+    answer("Does it show tobacco or vaping?", "No", upload);
+    answer("Who owns this photo?", "Not sure", upload);
+  }
+
+  it("never shows an answer about older answers, even one that lands before the next check starts", async () => {
+    const api = makeApi();
+    const first = deferred<{ slot: string; conflicts: unknown[] }>();
+    api.checkMediaUpload.mockImplementationOnce(() => first.promise);
+    api.checkMediaUpload.mockResolvedValue({ slot: "reward_item", conflicts: [] });
+    const upload = await openUpload(api);
+    answer("Are there people in the photo?", "Yes", upload);
+    answer("Could anyone in it be under 21?", "Yes", upload);
+    await waitFor(() => expect(api.checkMediaUpload).toHaveBeenCalledTimes(1));
+    // The answer changes; the old answer arrives while the next check is still waiting to start.
+    answer("Could anyone in it be under 21?", "No", upload);
+    first.resolve({ slot: "reward_item", conflicts: [conflict] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(within(upload).queryByTestId("answer-warning-minors")).toBeNull();
+    await waitFor(() => expect(api.checkMediaUpload).toHaveBeenCalledTimes(2));
+    expect(within(upload).queryByTestId("answer-warning-minors")).toBeNull();
+  });
+
+  it("unlocks Upload when the check fails, and says the server checks again", async () => {
+    const api = makeApi();
+    api.checkMediaUpload.mockResolvedValueOnce({ slot: "reward_item", conflicts: [conflict] });
+    api.checkMediaUpload.mockRejectedValue(new Error("offline"));
+    const upload = await openUpload(api);
+    answer("Are there people in the photo?", "Yes", upload);
+    answer("Could anyone in it be under 21?", "Yes", upload);
+    await within(upload).findByTestId("answer-warning-minors");
+    // The next answers can't be checked: the old warning must not keep Upload locked.
+    answer("Does this photo show alcohol?", "No", upload);
+    await within(upload).findByTestId("upload-check-note");
+    expect(within(upload).queryByTestId("answer-warning-minors")).toBeNull();
+    expect(within(upload).getByRole("button", { name: "Upload photo" })).toBeTruthy();
+  });
+
+  it("stops at Cancel while the answers are checked before upload, and locks the form meanwhile", async () => {
+    const api = makeApi();
+    const pending = deferred<{ slot: string; conflicts: unknown[] }>();
+    api.checkMediaUpload.mockResolvedValue({ slot: "reward_item", conflicts: [] });
+    const upload = await openUpload(api);
+    answerRest(upload);
+    await waitFor(() => expect(api.checkMediaUpload).toHaveBeenCalled());
+    let signal: AbortSignal | undefined;
+    api.checkMediaUpload.mockImplementation((_input: unknown, s?: AbortSignal) => {
+      signal = s;
+      return pending.promise;
+    });
+    fireEvent.click(within(upload).getByRole("button", { name: "Upload photo" }));
+    const checking = await within(upload).findByRole("button", { name: /Checking/ });
+    // A second press does nothing; the answers can't change mid-check.
+    fireEvent.click(checking);
+    expect(
+      within(within(upload).getByRole("radiogroup", { name: "Who owns this photo?" }))
+        .getAllByRole("radio")
+        .every((radio) => (radio as HTMLButtonElement).disabled),
+    ).toBe(true);
+    fireEvent.click(within(upload).getByRole("button", { name: "Cancel" }));
+    expect(signal?.aborted).toBe(true);
+    pending.resolve({ slot: "reward_item", conflicts: [] });
+    await within(upload).findByText("The upload was stopped. Nothing was saved.");
+    expect(api.startMediaUpload).not.toHaveBeenCalled();
+    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when a different photo is chosen while the answers are checked", async () => {
+    const api = makeApi();
+    const pending = deferred<{ slot: string; conflicts: unknown[] }>();
+    api.checkMediaUpload.mockResolvedValue({ slot: "reward_item", conflicts: [] });
+    const upload = await openUpload(api);
+    answerRest(upload);
+    await waitFor(() => expect(api.checkMediaUpload).toHaveBeenCalled());
+    api.checkMediaUpload.mockImplementationOnce(() => pending.promise);
+    fireEvent.click(within(upload).getByRole("button", { name: "Upload photo" }));
+    await within(upload).findByRole("button", { name: /Checking/ });
+    fireEvent.change(within(upload).getByTestId("photo-file-input"), {
+      target: { files: [new File(["b"], "canopy-b.jpg", { type: "image/jpeg" })] },
+    });
+    pending.resolve({ slot: "reward_item", conflicts: [] });
+    await within(upload).findByText(/You chose a different photo, so nothing was uploaded/);
+    expect(api.startMediaUpload).not.toHaveBeenCalled();
+    expect(upload.textContent).toContain("canopy-b.jpg");
+  });
+
+  it("says only what's wrong with a file that can't be used, chosen mid-check", async () => {
+    const api = makeApi();
+    const pending = deferred<{ slot: string; conflicts: unknown[] }>();
+    api.checkMediaUpload.mockResolvedValue({ slot: "reward_item", conflicts: [] });
+    const upload = await openUpload(api);
+    answerRest(upload);
+    await waitFor(() => expect(api.checkMediaUpload).toHaveBeenCalled());
+    api.checkMediaUpload.mockImplementationOnce(() => pending.promise);
+    fireEvent.click(within(upload).getByRole("button", { name: "Upload photo" }));
+    await within(upload).findByRole("button", { name: /Checking/ });
+    fireEvent.change(within(upload).getByTestId("photo-file-input"), {
+      target: { files: [new File(["x"], "notes.txt", { type: "text/plain" })] },
+    });
+    pending.resolve({ slot: "reward_item", conflicts: [] });
+    await waitFor(() => expect(within(upload).getByRole("button", { name: "Upload photo" })));
+    expect(upload.textContent).toContain("Upload a JPG, PNG, WebP or HEIC photo.");
+    expect(upload.textContent).not.toContain("You chose a different photo");
+    expect(api.startMediaUpload).not.toHaveBeenCalled();
+  });
+
+  it("keeps a check that clears the warning when Save to Photos only is pressed with no photo", async () => {
+    const api = makeApi();
+    api.checkMediaUpload.mockResolvedValueOnce({ slot: "reward_item", conflicts: [conflict] });
+    const clearing = deferred<{ slot: string; conflicts: unknown[] }>();
+    render(<Harness api={api} slot="reward_item" altHint="Synthetic Canopy" />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    const upload = await screen.findByTestId("media-upload-dialog");
+    answer("Are there people in the photo?", "Yes", upload);
+    answer("Could anyone in it be under 21?", "Yes", upload);
+    await within(upload).findByTestId("answer-warning-minors");
+    // The answer that clears it is being checked when the person presses Photos only, with no
+    // photo chosen yet: nothing starts, and the check still lands.
+    api.checkMediaUpload.mockImplementationOnce(() => clearing.promise);
+    answer("Could anyone in it be under 21?", "No", upload);
+    await waitFor(() => expect(api.checkMediaUpload).toHaveBeenCalledTimes(2));
+    fireEvent.click(within(upload).getByTestId("upload-keep-in-photos"));
+    expect(await within(upload).findByText("Choose a photo first.")).toBeTruthy();
+    clearing.resolve({ slot: "reward_item", conflicts: [] });
+    await waitFor(() => expect(within(upload).queryByTestId("answer-warning-minors")).toBeNull());
+    expect(within(upload).getByRole("button", { name: "Upload photo" })).toBeTruthy();
+    expect(within(upload).getByTestId("upload-answers").getAttribute("data-spot-check")).toBe(
+      "done",
+    );
+    expect(api.startMediaUpload).not.toHaveBeenCalled();
+  });
+
+  it("doesn't offer Photos only for tobacco, which can't be saved anywhere", async () => {
+    const api = makeApi();
+    api.checkMediaUpload.mockResolvedValue({
+      slot: "homepage",
+      conflicts: [
+        {
+          question: "tobacco",
+          message: "Photos for the homepage can't show tobacco or vaping.",
+          reasons: [],
+        },
+      ],
+    });
+    render(<Harness api={api} slot="homepage" />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    const upload = await screen.findByTestId("media-upload-dialog");
+    answer("Does it show tobacco or vaping?", "Yes", upload);
+    const box = await within(upload).findByTestId("upload-slot-conflict");
+    expect(box.textContent).toContain(TOBACCO_REFUSAL);
+    expect(within(upload).queryByTestId("upload-keep-in-photos")).toBeNull();
+    expect(within(upload).getByTestId("upload-choose-different")).toBeTruthy();
+  });
+
+  it("keeps the server's refusal on screen: the same answers aren't checked over it", async () => {
+    const api = makeApi();
+    api.checkMediaUpload.mockResolvedValue({ slot: "reward_item", conflicts: [] });
+    api.finalizeMediaUpload.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 422,
+        error: "validation_failed",
+        code: "slot_conflict",
+        message: `This photo can't be used here. ${UNDER_21}`,
+        details: { minors: [UNDER_21] },
+      }),
+    );
+    const upload = await openUpload(api);
+    answerRest(upload);
+    fireEvent.click(within(upload).getByRole("button", { name: "Upload photo" }));
+    await within(upload).findByTestId("answer-warning-minors");
+    const calls = api.checkMediaUpload.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(api.checkMediaUpload.mock.calls.length).toBe(calls);
+    expect(within(upload).getByTestId("answer-warning-minors").textContent).toBe(UNDER_21);
+    // The file is stored; the note no longer points at a button that isn't there.
+    expect(upload.textContent).toContain("or save it to Photos only.");
+    expect(upload.textContent).not.toContain("press Upload photo again");
+  });
+
+  it("never picks a photo kept in Photos only, even if it would fit here", async () => {
+    const pickerFake = vi.fn(async (query: PhotoPickerQuery) =>
+      pickerResponse(
+        query.includeId === 50
+          ? [pickerOption(50, { alt_text: "Synthetic Canopy" }), HARBOR]
+          : [HARBOR],
+        query.slot,
+      ),
+    );
+    const api = makeApi(pickerFake);
+    api.checkMediaUpload.mockResolvedValue({ slot: "reward_item", conflicts: [conflict] });
+    const onChange = vi.fn();
+    render(<Harness api={api} slot="reward_item" altHint="Synthetic Canopy" onChange={onChange} />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    const upload = await screen.findByTestId("media-upload-dialog");
+    fireEvent.change(within(upload).getByTestId("photo-file-input"), {
+      target: { files: [new File(["a"], "canopy.jpg", { type: "image/jpeg" })] },
+    });
+    answerRest(upload, "Yes");
+    fireEvent.click(
+      await within(upload).findByRole("button", { name: "Save to Photos only (can't go here)" }),
+    );
+    const note = await screen.findByTestId("photo-picker-upload-note");
+    expect(note.textContent).toContain("Your photo is saved in Photos only.");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId("photo-picker-current").textContent).toBe("No photo");
+  });
+
+  it("links each warning and error to its question for screen readers", async () => {
+    const api = makeApi();
+    api.checkMediaUpload.mockResolvedValue({ slot: "reward_item", conflicts: [conflict] });
+    const upload = await openUpload(api);
+    answer("Are there people in the photo?", "Yes", upload);
+    answer("Could anyone in it be under 21?", "Yes", upload);
+    const warning = await within(upload).findByTestId("answer-warning-minors");
+    const group = within(upload).getByRole("radiogroup", {
+      name: "Could anyone in it be under 21?",
+    });
+    expect(group.getAttribute("aria-describedby")?.split(" ")).toContain(warning.id);
+    expect(group.getAttribute("aria-invalid")).toBeNull();
+
+    fireEvent.click(within(upload).getByTestId("upload-keep-in-photos"));
+    const owner = within(upload).getByRole("radiogroup", { name: "Who owns this photo?" });
+    await waitFor(() => expect(owner.getAttribute("aria-invalid")).toBe("true"));
+    const errorId = owner.getAttribute("aria-describedby")!.split(" ").pop()!;
+    expect(document.getElementById(errorId)?.textContent).toBe("Choose who owns the photo.");
   });
 });

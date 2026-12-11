@@ -23,6 +23,10 @@ export interface SegmentedControlProps<T extends string> {
   className?: string;
   /** Test hook and stable id prefix. */
   name?: string;
+  /** Ids of the help, warning or error text that describes this question (aria-describedby). */
+  describedBy?: string;
+  /** The answer has an error: marked aria-invalid for screen readers. */
+  invalid?: boolean;
 }
 
 /**
@@ -38,6 +42,8 @@ export function SegmentedControl<T extends string>({
   disabled = false,
   className,
   name,
+  describedBy,
+  invalid = false,
 }: SegmentedControlProps<T>) {
   const autoId = useId();
   const groupId = name ?? autoId;
@@ -131,6 +137,8 @@ export function SegmentedControl<T extends string>({
       {collapsed ? (
         <select
           aria-label={label}
+          aria-describedby={describedBy || undefined}
+          aria-invalid={invalid || undefined}
           value={value}
           disabled={disabled}
           data-segmented-select={groupId}
@@ -155,6 +163,8 @@ export function SegmentedControl<T extends string>({
         <div
           role="radiogroup"
           aria-label={label}
+          aria-describedby={describedBy || undefined}
+          aria-invalid={invalid || undefined}
           aria-disabled={disabled || undefined}
           data-segmented={groupId}
           onKeyDown={onKeyDown}

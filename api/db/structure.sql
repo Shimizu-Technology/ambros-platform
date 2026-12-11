@@ -1564,6 +1564,7 @@ CREATE TABLE public.media_uploads (
     consumed_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    brand_category_id bigint,
     CONSTRAINT media_uploads_allowed_content_type CHECK (((declared_content_type)::text = ANY ((ARRAY['image/jpeg'::character varying, 'image/png'::character varying, 'image/webp'::character varying, 'image/heic'::character varying, 'image/heif'::character varying])::text[]))),
     CONSTRAINT media_uploads_byte_size_range CHECK (((declared_byte_size >= 1) AND (declared_byte_size <= 26214400))),
     CONSTRAINT media_uploads_incoming_prefix CHECK (((incoming_object_key)::text ~~ 'incoming/%'::text)),
@@ -5841,6 +5842,7 @@ SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261211110000'),
+('20261211101500'),
 ('20261211061000'),
 ('20261211060000'),
 ('20261211050000'),

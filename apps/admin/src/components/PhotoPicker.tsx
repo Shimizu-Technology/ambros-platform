@@ -22,13 +22,24 @@ import { ApiErrorMessage, Button, ChoiceTile, Dialog, InlineStatus } from "../ui
 import { FocalPointArea } from "./FocalPointArea";
 import { MediaUploadDialog } from "./MediaUploadDialog";
 
-/** Where the photo is for, so the upload dialog can fill in the site question. */
+/**
+ * Where the photo is for, so the upload dialog can fill in the site question and skip it (slice
+ * M-Q0). Every spot decides the website except a 21+ event, which can be on either site. An
+ * all-ages event is on Ambros: its photos must be open-page safe, which Current Guam photos aren't.
+ */
 const CURRENT_GUAM_SLOTS: ReadonlySet<MediaSlotKey> = new Set(["promotion_hero", "reward_item"]);
-const EITHER_SITE_SLOTS: ReadonlySet<MediaSlotKey> = new Set(["event", "event_21"]);
+const EITHER_SITE_SLOTS: ReadonlySet<MediaSlotKey> = new Set(["event_21"]);
 
-function presetAnswersFor(slot: MediaSlotKey): Partial<PhotoAnswers> {
-  if (EITHER_SITE_SLOTS.has(slot)) return {};
-  return { site: CURRENT_GUAM_SLOTS.has(slot) ? "current" : "ambros" };
+function uploadPresetFor(
+  slot: MediaSlotKey,
+  altHint?: string | null,
+): { answers: Partial<PhotoAnswers>; siteDecided: boolean } {
+  const answers: Partial<PhotoAnswers> = {};
+  const alt = altHint?.trim();
+  if (alt) answers.altText = alt;
+  if (EITHER_SITE_SLOTS.has(slot)) return { answers, siteDecided: false };
+  answers.site = CURRENT_GUAM_SLOTS.has(slot) ? "current" : "ambros";
+  return { answers, siteDecided: true };
 }
 
 /** "It shows alcohol." from the API's reasons, joined for one sentence. */
@@ -69,6 +80,11 @@ export interface PhotoPickerDialogProps extends PhotoPickerTarget {
   returnFocusRef?: RefObject<HTMLElement | null>;
   /** How long search waits for typing to stop before asking the server. */
   searchDelayMs?: number;
+  /**
+   * A description to start a new upload from, made from the record ("Synthetic Lager logo").
+   * Staff can change it; without one the description starts empty.
+   */
+  altHint?: string | null;
 }
 
 /**
@@ -93,13 +109,19 @@ export function PhotoPickerDialog({
   uploadPollMs,
   returnFocusRef,
   searchDelayMs = 250,
+  altHint = null,
 }: PhotoPickerDialogProps) {
   const [data, setData] = useState<PhotoPickerResponse | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [search, setSearch] = useState("");
   const [showIneligible, setShowIneligible] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadNote, setUploadNote] = useState<{ alt: string; reasons: string[] } | null>(null);
+  // A new photo that isn't used here: it didn't fit, or staff chose "Save to Photos only".
+  const [uploadNote, setUploadNote] = useState<{
+    alt: string;
+    reasons: string[];
+    keptInPhotos?: boolean;
+  } | null>(null);
   const [checkingUpload, setCheckingUpload] = useState(false);
   // A new photo that's ready but whose check against this spot didn't get an answer.
   const [uncheckedUpload, setUncheckedUpload] = useState<{ id: number; alt: string } | null>(null);
@@ -177,6 +199,7 @@ export function PhotoPickerDialog({
   const ineligible = (data?.options ?? []).filter((option) => !option.eligible);
   const searching = search.trim() !== "";
 
+  const uploadPreset = uploadPresetFor(slot, altHint);
   const uploadAccess: MediaLibraryAccess = {
     view_library: false,
     manage_library: data?.access.manage_library ?? false,
@@ -214,11 +237,17 @@ export function PhotoPickerDialog({
     setUploadNote({ alt, reasons: option?.reasons ?? [] });
   }
 
-  function uploaded(photo: LibraryPhoto | null) {
+  function uploaded(photo: LibraryPhoto | null, info?: { keptInPhotos: boolean }) {
     // Refused, slow or stopped: the upload dialog says so and stays open.
     if (!photo || photo.status !== "ready") return;
     // The picker closed, or another photo was chosen, since this upload started.
     if (uploadSessionRef.current !== sessionRef.current) return;
+    // Staff chose "Save to Photos only": never put it here, even if it would fit now.
+    if (info?.keptInPhotos) {
+      setUploadOpen(false);
+      setUploadNote({ alt: photo.alt_text, reasons: [], keptInPhotos: true });
+      return;
+    }
     void checkUpload(photo.id, photo.alt_text);
   }
 
@@ -329,7 +358,16 @@ export function PhotoPickerDialog({
             Your photo is ready, but we couldn't check whether it fits here. Check again.
           </InlineStatus>
         )}
-        {uploadNote && (
+        {uploadNote?.keptInPhotos && (
+          <InlineStatus tone="info" data-testid="photo-picker-upload-note">
+            <p className="font-semibold">Your photo is saved in Photos only.</p>
+            <p>
+              “{uploadNote.alt}” isn't used here, as you chose. Choose another photo, or upload a
+              different one.
+            </p>
+          </InlineStatus>
+        )}
+        {uploadNote && !uploadNote.keptInPhotos && (
           <InlineStatus tone="warning" data-testid="photo-picker-upload-note">
             <p className="font-semibold">Your photo is ready, but it can't be used here.</p>
             <p>
@@ -461,8 +499,9 @@ export function PhotoPickerDialog({
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         access={uploadAccess}
-        presetSlot={{ key: slot, label: data?.label ?? label, branchId, brandId }}
-        presetAnswers={presetAnswersFor(slot)}
+        presetSlot={{ key: slot, label: data?.label ?? label, branchId, brandId, brandCategoryId }}
+        presetAnswers={uploadPreset.answers}
+        siteDecided={uploadPreset.siteDecided}
         onFinished={uploaded}
         {...(uploadPollMs !== undefined ? { pollMs: uploadPollMs, maxPollMs: uploadPollMs } : {})}
       />
@@ -511,6 +550,8 @@ export interface PhotoPickerProps extends PhotoPickerTarget {
   /** For tests and the e2e harness: `${testId}`, `${testId}-choose`, … */
   testId?: string;
   uploadPollMs?: number;
+  /** A description to start a new upload from, made from the record (slice M-Q0). */
+  altHint?: string | null;
 }
 
 /**
@@ -539,6 +580,7 @@ export function PhotoPicker({
   brandId = null,
   brandCategoryId = null,
   uploadPollMs,
+  altHint = null,
 }: PhotoPickerProps) {
   const labelId = useId();
   const helpId = useId();
@@ -888,6 +930,7 @@ export function PhotoPicker({
         brandCategoryId={brandCategoryId}
         uploadPollMs={uploadPollMs}
         returnFocusRef={chooseRef}
+        altHint={altHint}
       />
     </div>
   );

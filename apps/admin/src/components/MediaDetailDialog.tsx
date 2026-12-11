@@ -87,6 +87,8 @@ export function MediaDetailDialog({
       const next = await api.getLibraryPhoto(photoId);
       if (ticket !== ticketRef.current) return;
       setDetail(next);
+      // Known limit: "Are there people?" isn't stored, so a saved photo reopens as "Yes" with its
+      // under-21 answer; a "No people" photo shows "Yes" + "No", which saves the same fields.
       setAnswers(answersFromPhoto(next.media_asset));
       setFocal(next.media_asset.focal_point);
       setErrors({});

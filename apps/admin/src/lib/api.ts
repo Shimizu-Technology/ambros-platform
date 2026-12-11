@@ -49,6 +49,9 @@ import type {
   MediaLibraryResponse,
   MediaPhotoDetail,
   MediaStorageTarget,
+  MediaUploadCheckInput,
+  MediaUploadCheckResponse,
+  MediaUploadFinalizeOptions,
   MediaUploadPollResponse,
   MediaUploadStartInput,
   MediaUploadStartResponse,
@@ -328,10 +331,20 @@ export interface AdminApiClient {
     onProgress: (fraction: number) => void,
     signal?: AbortSignal,
   ) => Promise<void>;
+  /**
+   * Sends the answers. A spot's upload whose answers don't fit is refused (`slot_conflict`) unless
+   * `keepInPhotos` says staff chose to save it to Photos only.
+   */
   finalizeMediaUpload: (
     uploadId: string,
     answers: MediaAnswersInput,
+    options?: MediaUploadFinalizeOptions,
   ) => Promise<MediaUploadPollResponse>;
+  /** Would these answers fit this spot? Asked while staff answer, before anything uploads. */
+  checkMediaUpload: (
+    input: MediaUploadCheckInput,
+    signal?: AbortSignal,
+  ) => Promise<MediaUploadCheckResponse>;
   getMediaUpload: (uploadId: string) => Promise<MediaUploadPollResponse>;
   createHistoryMilestone: (
     payload: AdminHistoryMilestoneInput,
@@ -872,16 +885,35 @@ export function createAdminApiClient(
           slot: input.slot,
           branch_id: input.branchId,
           brand_id: input.brandId,
+          brand_category_id: input.brandCategoryId,
           media_asset_id: input.mediaAssetId,
         }),
       }),
     sendFileToStorage: (target, file, onProgress, signal) =>
       sendToStorage(target, file, onProgress, signal),
-    finalizeMediaUpload: (uploadId, answers) =>
+    finalizeMediaUpload: (uploadId, answers, options = {}) =>
       request<MediaUploadPollResponse>(
         `/api/v1/admin/media_uploads/${encodeURIComponent(uploadId)}/finalize`,
-        { method: "POST", body: JSON.stringify({ media_asset: answers }) },
+        {
+          method: "POST",
+          body: JSON.stringify({
+            media_asset: answers,
+            ...(options.keepInPhotos ? { keep_in_photos: true } : {}),
+          }),
+        },
       ),
+    checkMediaUpload: (input, signal) =>
+      request<MediaUploadCheckResponse>("/api/v1/admin/media_uploads/check", {
+        method: "POST",
+        signal,
+        body: JSON.stringify({
+          slot: input.slot,
+          branch_id: input.branchId ?? undefined,
+          brand_id: input.brandId ?? undefined,
+          brand_category_id: input.brandCategoryId ?? undefined,
+          media_asset: input.answers,
+        }),
+      }),
     getMediaUpload: (uploadId) =>
       request<MediaUploadPollResponse>(
         `/api/v1/admin/media_uploads/${encodeURIComponent(uploadId)}`,
