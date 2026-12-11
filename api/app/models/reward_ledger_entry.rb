@@ -2,12 +2,21 @@
 # The database refuses UPDATE always, and DELETE or TRUNCATE outside the preview purge
 # (protect_reward_ledger_entries); these model guards fail the same way, earlier.
 class RewardLedgerEntry < ApplicationRecord
-  ENTRY_KINDS = %w[qr_claim redemption redemption_refund].freeze
+  ENTRY_KINDS = %w[qr_claim redemption redemption_refund staff_adjustment].freeze
+  # Slice M2: why staff changed a member's points. The database CHECK holds the same list.
+  ADJUSTMENT_REASONS = {
+    "lost_or_damaged_card" => "lost or damaged card",
+    "scan_failed" => "scan failed",
+    "goodwill" => "goodwill",
+    "correction" => "correction",
+    "other" => "other"
+  }.freeze
   PURGE_SETTING = "ambros.reward_ledger_purge".freeze
 
   belongs_to :consumer_account
   belongs_to :reward_qr_code, optional: true
   belongs_to :reward_redemption, optional: true
+  belongs_to :adjusted_by_staff_user, class_name: "StaffUser", optional: true
 
   validates :entry_kind, inclusion: { in: ENTRY_KINDS }
   validates :delta_points, numericality: { only_integer: true, other_than: 0 }
@@ -28,6 +37,16 @@ class RewardLedgerEntry < ApplicationRecord
   # unique index on (reward_redemption_id, entry_kind) back both up in the database.
   def self.redemption_key(reward_redemption_id)
     "redemption:#{reward_redemption_id}"
+  end
+
+  # Per member, so one staff request key can never land on two members.
+  def self.staff_adjustment_key(consumer_account_id, request_key)
+    "staff_adjustment:#{consumer_account_id}:#{request_key}"
+  end
+
+  # What the member (and staff) read for an adjustment: "Adjusted by Current Guam: scan failed".
+  def self.adjustment_words(reason)
+    "Adjusted by Current Guam: #{ADJUSTMENT_REASONS.fetch(reason.to_s, "other")}"
   end
 
   def self.redemption_refund_key(reward_redemption_id)

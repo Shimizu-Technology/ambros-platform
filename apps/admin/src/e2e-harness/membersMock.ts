@@ -1,6 +1,7 @@
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type {
   AdminMember,
+  AdminMemberDetail,
   AdminMemberLedgerRow,
   AdminMemberRedemption,
   MemberLookupInput,
@@ -30,6 +31,9 @@ const MEMBER: AdminMember = {
   points_earned: 540,
   points_spent: 300,
   points_returned: 100,
+  points_adjusted: 0,
+  waiting_pickups: 2,
+  suspension: null,
 };
 
 /** Eight lines, newest first: two pages of five. */
@@ -126,8 +130,32 @@ function page<T extends { id: number }>(rows: T[], before: string | null) {
 
 export function createMembersMock(): Pick<
   AdminApiClient,
-  "lookupMember" | "getMember" | "listMemberLedger" | "listMemberRedemptions"
+  | "lookupMember"
+  | "getMember"
+  | "listMemberLedger"
+  | "listMemberRedemptions"
+  | "adjustMemberPoints"
+  | "suspendMember"
+  | "unsuspendMember"
+  | "closeMember"
 > {
+  // Slice M2: changes stay in this page's memory, like the API's answers.
+  let member: AdminMember = { ...MEMBER };
+  const ledgerRows: AdminMemberLedgerRow[] = [...LEDGER];
+  let closed = false;
+  let nextId = 100;
+  const keys = new Set<string>();
+  const detail = (): AdminMemberDetail => {
+    const l = page(ledgerRows, null);
+    const r = page(REDEMPTIONS, null);
+    return {
+      member,
+      ledger: l.rows,
+      ledger_next: l.next,
+      redemptions: r.rows,
+      redemptions_next: r.next,
+    };
+  };
   const wait = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
   const miss = () =>
     new AdminApiError({
@@ -137,8 +165,10 @@ export function createMembersMock(): Pick<
       message: NOT_FOUND,
     });
   const known = (id: string) => {
-    if (id !== TOKEN) throw miss();
+    if (id !== TOKEN || closed) throw miss();
   };
+  const refuse = (status: number, code: string, message: string) =>
+    new AdminApiError({ status, error: "validation_failed", code, message });
   return {
     lookupMember: async (input: MemberLookupInput) => {
       await wait();
@@ -152,26 +182,72 @@ export function createMembersMock(): Pick<
             (r) =>
               r.confirmation_code.replace("CG-", "") === input.pickup_code.replace(/^CG-?/, ""),
           ));
-      if (!matches) throw miss();
+      if (!matches || closed) throw miss();
       return { member: { id: TOKEN } };
     },
     getMember: async (id) => {
       await wait();
       known(id);
-      const l = page(LEDGER, null);
-      const r = page(REDEMPTIONS, null);
-      return {
-        member: MEMBER,
-        ledger: l.rows,
-        ledger_next: l.next,
-        redemptions: r.rows,
-        redemptions_next: r.next,
+      return detail();
+    },
+    adjustMemberPoints: async (id, input) => {
+      await wait();
+      known(id);
+      if (keys.has(input.request_key)) return detail();
+      if (member.points_balance + input.points < 0) {
+        throw refuse(422, "would_go_negative", "That would take their points below zero.");
+      }
+      keys.add(input.request_key);
+      member = {
+        ...member,
+        points_balance: member.points_balance + input.points,
+        points_adjusted: member.points_adjusted + input.points,
       };
+      const words = input.reason.replace(/_/g, " ");
+      ledgerRows.unshift({
+        ...ledger(
+          nextId++,
+          input.points,
+          "staff_adjustment",
+          `Adjusted by Current Guam: ${words}`,
+          {},
+        ),
+        created_at: new Date().toISOString(),
+        adjustment: { reason: input.reason, note: input.note, by: "Synthetic Owner" },
+      });
+      return detail();
+    },
+    suspendMember: async (id, input) => {
+      await wait();
+      known(id);
+      member = {
+        ...member,
+        status: "suspended",
+        status_label: "Paused",
+        suspension: {
+          suspended_at: new Date().toISOString(),
+          reason: input.reason,
+          by: "Synthetic Owner",
+        },
+      };
+      return detail();
+    },
+    unsuspendMember: async (id) => {
+      await wait();
+      known(id);
+      member = { ...member, status: "active", status_label: "Active", suspension: null };
+      return detail();
+    },
+    closeMember: async (id) => {
+      await wait();
+      known(id);
+      closed = true;
+      return { closed: true };
     },
     listMemberLedger: async (id, before) => {
       await wait();
       known(id);
-      const l = page(LEDGER, before);
+      const l = page(ledgerRows, before);
       return { ledger: l.rows, ledger_next: l.next };
     },
     listMemberRedemptions: async (id, before) => {

@@ -47,6 +47,9 @@ class ConsumerSignup
       # Counted under the lock, so simultaneous requests cannot exceed the per-number limit.
       ConsumerPhoneGuard.for_phone!(phone).register_otp_request!(now: at)
       purpose = "signup"
+      # A paused account (slice M2) can't sign up again over itself: that would reset it to
+      # pending and let the code reactivate it. Returned, not raised, so the request still counts.
+      next :suspended if account&.suspended?
 
       if account&.active?
         # Existing member: send a sign-in code and change nothing, so the response does not reveal
@@ -70,6 +73,7 @@ class ConsumerSignup
       ConsumerOtpIssuer.create_challenge!(account: account, phone_e164: phone, purpose: purpose,
                                           remote_ip: remote_ip, now: at)
     end
+    raise ConsumerAuthError.new(:account_suspended) if pending == :suspended
 
     Outcome.new(issued: ConsumerOtpIssuer.dispatch(pending))
   rescue ActiveRecord::RecordNotUnique

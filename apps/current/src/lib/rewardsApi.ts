@@ -66,6 +66,7 @@ export type RewardsErrorCode =
   | "otp_locked"
   | "otp_invalid"
   | "signup_conflict"
+  | "account_suspended"
   | "otp_delivery_unavailable"
   | "invalid_refresh_token"
   | "invalid_consumer_token"
@@ -108,6 +109,8 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   otp_locked: "Too many wrong codes. Wait 15 minutes, then ask for a new code.",
   otp_invalid: "That code doesn’t match or has expired. Check the text or send a new code.",
   signup_conflict: "We couldn’t finish signing you up. Try again.",
+  // Staff paused this account (slice M2). The same words the API sends.
+  account_suspended: "This account is paused. Contact Current Guam.",
   otp_delivery_unavailable: "We couldn’t send a code right now. Try again in a little while.",
   invalid_refresh_token: "Your Rewards session ended. Sign in again.",
   invalid_consumer_token: "Your Rewards session ended. Sign in again.",

@@ -54,6 +54,8 @@ export const ALL_PERMISSION_KEYS = [
   "current.qr_batches",
   "current.redemptions",
   "current.members",
+  "current.member_points",
+  "current.member_accounts",
   "careers.jobs",
   "careers.templates",
   "careers.applications",

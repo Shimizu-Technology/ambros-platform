@@ -14,8 +14,12 @@ class AdminMemberHistory
   PICKUP_CODE_FORMAT = /\A(?:CG-?)?([A-Z0-9]{6})\z/
   MEMBER_CODE_FORMAT = /\ACGR-?([A-Z0-9]{10})\z/
 
+  # Staff can find and open a member who finished signing up, paused (slice M2) or not.
+  VISIBLE_STATUSES = %w[active suspended].freeze
+
   STATUS_WORDS = {
-    "active" => "Active", "pending_verification" => "Not finished signing up", "closed" => "Closed"
+    "active" => "Active", "suspended" => "Paused", "pending_verification" => "Not finished signing up",
+    "closed" => "Closed"
   }.freeze
 
   class << self
@@ -30,7 +34,7 @@ class AdminMemberHistory
       return nil unless data.is_a?(Hash) && data["s"] == staff_user.id
 
       id = StaffAbility.strict_id(data["a"])
-      id && ConsumerAccount.find_by(id: id, status: "active")
+      id && ConsumerAccount.find_by(id: id, status: VISIBLE_STATUSES)
     rescue ActiveSupport::MessageVerifier::InvalidSignature, ArgumentError
       nil
     end
@@ -76,7 +80,10 @@ class AdminMemberHistory
       points_balance: sums.values.sum,
       points_earned: sums.fetch("qr_claim", 0),
       points_spent: -sums.fetch("redemption", 0),
-      points_returned: sums.fetch("redemption_refund", 0)
+      points_returned: sums.fetch("redemption_refund", 0),
+      points_adjusted: sums.fetch("staff_adjustment", 0),
+      waiting_pickups: @account.reward_redemptions.where(kind: "pickup", status: "pending_pickup").count,
+      suspension: suspension
     }
   end
 
@@ -84,7 +91,8 @@ class AdminMemberHistory
   # are this member's only, so it can't reach anyone else's).
   def ledger_page(before: nil)
     scope = @account.reward_ledger_entries
-                    .includes({ reward_qr_code: { reward_qr_batch: :brand } }, { reward_redemption: :reward_item })
+                    .includes({ reward_qr_code: { reward_qr_batch: :brand } }, { reward_redemption: :reward_item },
+                              :adjusted_by_staff_user)
                     .order(id: :desc)
     page(scope, before) { |entry| ledger_row(entry) }
   end
@@ -99,6 +107,17 @@ class AdminMemberHistory
   end
 
   private
+
+  # Why and since when a paused account is paused, and who paused it. nil when it isn't.
+  def suspension
+    return nil unless @account.suspended?
+
+    {
+      suspended_at: @account.suspended_at.iso8601,
+      reason: @account.suspended_reason,
+      by: RewardShopPayload.staff_name(@account.suspended_by_staff_user)
+    }
+  end
 
   # Staff see the last two digits only ("•••-•••-••23"): enough to check with a caller, too little
   # to be someone's number. The member's own app keeps its four-digit mask.
@@ -129,7 +148,19 @@ class AdminMemberHistory
       batch_label: batch&.label,
       pickup_code: redemption&.confirmation_code,
       redemption_id: redemption&.id,
+      adjustment: adjustment(entry),
       created_at: entry.created_at.iso8601
+    }
+  end
+
+  # A staff adjustment's reason, staff note and who made it; nil for every other row.
+  def adjustment(entry)
+    return nil unless entry.entry_kind == "staff_adjustment"
+
+    {
+      reason: entry.adjustment_reason,
+      note: entry.adjustment_note,
+      by: RewardShopPayload.staff_name(entry.adjusted_by_staff_user)
     }
   end
 
@@ -142,6 +173,8 @@ class AdminMemberHistory
       redemption&.kind == "raffle_entry" ? "Entered the drawing for #{title}" : "Booked #{title} for pickup"
     when "redemption_refund"
       refund_words(redemption)
+    when "staff_adjustment"
+      RewardLedgerEntry.adjustment_words(entry.adjustment_reason)
     else
       entry.reason
     end
