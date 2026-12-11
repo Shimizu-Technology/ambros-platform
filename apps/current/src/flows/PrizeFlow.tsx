@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconBack, IconCheck } from "../components/Icons";
 import { useSheet } from "../components/Sheet";
 import { randomCode, type MemberWin } from "../data/rewards";
@@ -22,9 +22,25 @@ const PRIZE_ERRORS = new Set([
   "not_found",
 ]);
 
+/** What to say when a retried booking comes back already ended (the first try went through). */
+function replayedPrizeMessage(status: string): string {
+  switch (status) {
+    case "fulfilled":
+      return "This prize pickup was already booked, and it has since been picked up.";
+    case "cancelled":
+      return "This prize pickup was already booked, and it has since been cancelled. Check the You won card.";
+    default:
+      return "This prize pickup was already booked, and it has since ended. Check the You won card.";
+  }
+}
+
 /**
  * A drawing winner books the pickup for their prize (slice D1): store → day → time → confirm, the
  * same steps as merch, but free. The desk hands it over with the code and a 21+ photo ID.
+ *
+ * The request key belongs to one choice of store, day and time: a retry of that same choice reuses
+ * it (and gets the first booking back), a changed choice gets a new one. While it sends, the choice
+ * can't change, and the confirmation shows what was sent, not the current lists.
  */
 export function PrizeFlow({ win }: { win: MemberWin }) {
   const app = useAppState();
@@ -37,8 +53,17 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [code, setCode] = useState("");
-  // One key per confirmation: a retry after a lost answer returns the same booking.
+  const [notice, setNotice] = useState("");
+  const [booked, setBooked] = useState<{
+    storeName: string;
+    dayLong: string;
+    windowLabel: string;
+  } | null>(null);
+  // One key per confirmation intent: kept across a retry, replaced when the choice changes.
   const intentKey = useRef<string | null>(null);
+  useEffect(() => {
+    intentKey.current = null;
+  }, [storeId, day, windowId]);
   const keyFor = () => (intentKey.current ??= `cgw${randomCode(21)}`);
 
   const store = app.data.stores.find((s) => s.id === storeId) ?? null;
@@ -48,8 +73,25 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
   const windowLabel = windows.find((w) => w.id === windowId)?.label ?? "";
   const claimBy = Date.parse(win.claimBy);
 
+  // The chosen store left the list (a refresh): start over from the store step, with a word why.
+  const storeGone = (step === "day" || step === "window" || step === "review") && !store;
+  useEffect(() => {
+    if (!storeGone) return;
+    setStoreId(null);
+    setDay(null);
+    setWindowId(null);
+    setNotice("That store isn’t taking pickups any more. Pick another store.");
+    setStep("store");
+  }, [storeGone]);
+
   const back = (to: Step) => (
-    <button type="button" className="btn btn-ghost" aria-label="Back" onClick={() => setStep(to)}>
+    <button
+      type="button"
+      className="btn btn-ghost"
+      aria-label="Back"
+      disabled={busy}
+      onClick={() => setStep(to)}
+    >
       <IconBack />
     </button>
   );
@@ -57,13 +99,20 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
   async function confirm() {
     const book = app.pickupClient.bookPrize;
     if (!store || !day || !windowId || busy || !book) return;
+    // What is being sent, for the confirmation (never the lists as they are later).
+    const sent = { storeName: store.name, dayLong: chosenDay?.long ?? day, windowLabel };
     setBusy(true);
     setError("");
     try {
       const res = await book(win.id, { storeId: store.id, day, windowId, requestKey: keyFor() });
       intentKey.current = null;
-      setCode(res.confirmationCode);
       app.retryOrders();
+      if (res.status && res.status !== "pending_pickup") {
+        setError(replayedPrizeMessage(res.status));
+        return;
+      }
+      setBooked(sent);
+      setCode(res.confirmationCode);
       setStep("done");
     } catch (err) {
       if (err instanceof RewardsApiError && err.status > 0) {
@@ -106,6 +155,11 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
     return (
       <div data-testid="prize-store">
         {head}
+        {notice ? (
+          <p className="msg pad" role="status" data-testid="prize-notice">
+            {notice}
+          </p>
+        ) : null}
         <p className="lbl">Where do you want to pick it up?</p>
         {app.data.stores.length === 0 ? (
           <p className="hint">No stores are taking pickups right now. Check back soon.</p>
@@ -276,7 +330,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
     );
   }
 
-  if (step === "done" && store) {
+  if (step === "done" && booked) {
     return (
       <div data-testid="prize-done">
         <div className="done">
@@ -284,7 +338,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
             <IconCheck />
           </div>
           <h2>Prize pickup booked</h2>
-          <p>Show this code and a 21+ photo ID at {store.name}.</p>
+          <p>Show this code and a 21+ photo ID at {booked.storeName}.</p>
           <div className="code num" aria-label={`Pickup code ${code}`}>
             {code}
           </div>
@@ -297,9 +351,9 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
           <div>
             <dt>When</dt>
             <dd>
-              {chosenDay?.long}
+              {booked.dayLong}
               <br />
-              {windowLabel}
+              {booked.windowLabel}
             </dd>
           </div>
         </dl>

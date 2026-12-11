@@ -22,6 +22,7 @@ const due: AdminDrawing = {
   members_count: 37,
   eligible_members_count: 36,
   refunded_entries_count: 0,
+  entries_left_to_refund: 0,
   points_cost: 20,
   drawn: false,
   winners: [],
@@ -44,6 +45,7 @@ const winner: AdminDrawingWinner = {
   redrawn_at: null,
   redrawn_by: null,
   redraw_reason: null,
+  redraw_note: null,
   replaces_winner_id: null,
 };
 
@@ -62,6 +64,7 @@ const listed = (drawings: AdminDrawing[], canManage = true): AdminDrawingsRespon
   can_manage: canManage,
   claim_days: 14,
   max_winners: 20,
+  next_page: null,
 });
 
 describe("RewardDrawingsPanel", () => {
@@ -127,9 +130,13 @@ describe("RewardDrawingsPanel", () => {
       active: false,
     };
     const client = api(listed([due]), {
-      callOffDrawing: vi
-        .fn()
-        .mockResolvedValue({ drawing: off, refunded_entries: 40, refunded_points: 2960 }),
+      callOffDrawing: vi.fn().mockResolvedValue({
+        drawing: off,
+        refunded_entries: 40,
+        refunded_points: 2960,
+        remaining_entries: 0,
+        finishing_in_background: false,
+      }),
     });
     render(<RewardDrawingsPanel api={client} />);
     fireEvent.click(await screen.findByRole("button", { name: "Call off and refund" }));
@@ -153,7 +160,12 @@ describe("RewardDrawingsPanel", () => {
           ...drawn,
           winners: [
             { ...winner, id: 93 },
-            { ...winner, status: "redrawn", redraw_reason: "not_eligible" },
+            {
+              ...winner,
+              status: "redrawn",
+              redraw_reason: "not_eligible",
+              redraw_note: "Lives off island",
+            },
           ],
         },
       }),
@@ -171,9 +183,82 @@ describe("RewardDrawingsPanel", () => {
     const confirm = within(dialog).getByRole("button", { name: "Draw someone else" });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(dialog).getByRole("radio", { name: /can't win/ }));
+    // A reason in their own words first.
     fireEvent.click(confirm);
-    await waitFor(() => expect(client.redrawWinner).toHaveBeenCalledWith(91, "not_eligible"));
-    expect(await screen.findByText(/this member couldn't win/)).toBeTruthy();
+    expect(within(dialog).getByRole("alert").textContent).toContain("why they can't win");
+    expect(client.redrawWinner).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByLabelText("Why can't they win?"), {
+      target: { value: "Lives off island" },
+    });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(client.redrawWinner).toHaveBeenCalledWith(91, "not_eligible", "Lives off island"),
+    );
+    expect(await screen.findByText(/this member couldn't win \(Lives off island\)/)).toBeTruthy();
+  });
+
+  it("offers Finish refunding for a call-off that stopped part way", async () => {
+    const stuck: AdminDrawing = {
+      ...due,
+      called_off_at: "2026-12-11T00:00:00Z",
+      refunded_entries_count: 100,
+      entries_left_to_refund: 48,
+    };
+    const client = api(listed([stuck]), {
+      callOffDrawing: vi.fn().mockResolvedValue({
+        drawing: { ...stuck, refunded_entries_count: 148, entries_left_to_refund: 0 },
+        refunded_entries: 48,
+        refunded_points: 960,
+        remaining_entries: 0,
+        finishing_in_background: false,
+      }),
+    });
+    render(<RewardDrawingsPanel api={client} />);
+    const row = await screen.findByTestId("drawing-row");
+    expect(row.textContent).toContain("48 entries still to refund.");
+    fireEvent.click(within(row).getByRole("button", { name: "Finish refunding" }));
+    await waitFor(() => expect(client.callOffDrawing).toHaveBeenCalledWith(7));
+    expect((await screen.findByTestId("drawings-notice")).textContent).toContain(
+      "48 entries refunded",
+    );
+    expect(screen.queryByRole("button", { name: "Finish refunding" })).toBeNull();
+  });
+
+  it("reads the list again once a draw date passes, without reopening the tab", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const soon: AdminDrawing = {
+        ...due,
+        draw_due: false,
+        draw_at: new Date(Date.now() + 60_000).toISOString(),
+      };
+      const listDrawings = vi
+        .fn()
+        .mockResolvedValueOnce(listed([soon]))
+        .mockResolvedValue(listed([{ ...soon, draw_due: true }]));
+      render(<RewardDrawingsPanel api={api(listed([]), { listDrawings })} />);
+      await screen.findByText(/You can draw winners from/);
+      expect(screen.queryByRole("button", { name: "Draw winners" })).toBeNull();
+      await vi.advanceTimersByTimeAsync(62_000);
+      expect(await screen.findByRole("button", { name: "Draw winners" })).toBeTruthy();
+      expect(listDrawings).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("loads older drawings on request", async () => {
+    const older: AdminDrawing = { ...due, id: 8, title: "Synthetic Older Drawing" };
+    const listDrawings = vi
+      .fn()
+      .mockImplementation(async (page?: number) =>
+        page === 2 ? listed([older]) : { ...listed([due]), next_page: 2 },
+      );
+    render(<RewardDrawingsPanel api={api(listed([]), { listDrawings })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show older drawings" }));
+    expect(await screen.findByText("Synthetic Older Drawing")).toBeTruthy();
+    expect(screen.getAllByTestId("drawing-row")).toHaveLength(2);
+    expect(listDrawings).toHaveBeenLastCalledWith(2);
   });
 
   it("shows view-only staff the drawings with no actions", async () => {

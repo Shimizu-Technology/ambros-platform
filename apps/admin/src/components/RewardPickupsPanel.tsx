@@ -244,7 +244,11 @@ export function RewardPickupsPanel({
     try {
       const res = await api.cancelRewardRedemption(redemption.id);
       setConfirm(null);
-      setNotice("Pickup cancelled. The member got their points back.");
+      setNotice(
+        redemption.prize
+          ? "Prize pickup cancelled. The winner can book another time until their claim date."
+          : "Pickup cancelled. The member got their points back.",
+      );
       // Show the refund at once, even if the reload below fails: the row is no longer waiting.
       const updated = res.reward_redemption;
       setLoaded((prev) =>
@@ -461,7 +465,8 @@ export function RewardPickupsPanel({
                         </div>
                         <p className="text-sm text-neutral-700 tabular-nums">
                           <span className="font-semibold">{r.confirmation_code}</span> · Member{" "}
-                          {r.member_reference} · {r.points_spent} pts
+                          {r.member_reference} ·{" "}
+                          {r.prize ? "Drawing prize (free)" : `${r.points_spent} pts`}
                         </p>
                         <p className="text-sm text-neutral-600">
                           {r.pickup_store
@@ -515,8 +520,12 @@ export function RewardPickupsPanel({
       <ConfirmDialog
         open={confirm !== null}
         title={`Cancel pickup ${confirm?.confirmation_code ?? ""}?`}
-        message="The member gets their points back and the item goes back in stock. This can't be undone."
-        confirmLabel="Cancel and refund"
+        message={
+          confirm?.prize
+            ? "This is a drawing prize, so there are no points to give back. The winner can book another time until their claim date."
+            : "The member gets their points back and the item goes back in stock. This can't be undone."
+        }
+        confirmLabel={confirm?.prize ? "Cancel the pickup" : "Cancel and refund"}
         cancelLabel="Keep the pickup"
         busy={busyId !== null}
         busyLabel="Cancelling…"

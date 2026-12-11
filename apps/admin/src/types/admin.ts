@@ -2041,6 +2041,8 @@ export interface AdminRewardRedemption {
   no_show_at?: string | null;
   /** Internal: when the warehouse marked it sent to the store. Members never see this. */
   dispatched_at?: string | null;
+  /** Slice D1: a drawing winner's free prize pickup (no points or stock come back on a cancel). */
+  prize?: boolean;
   created_at: string;
 }
 
@@ -2081,6 +2083,8 @@ export interface AdminDrawingWinner {
   redrawn_at: string | null;
   redrawn_by: string | null;
   redraw_reason: "did_not_claim" | "not_eligible" | null;
+  /** Why they couldn't win (staff's own words; required for not_eligible). */
+  redraw_note: string | null;
   replaces_winner_id: number | null;
 }
 
@@ -2096,13 +2100,26 @@ export interface AdminDrawing {
   /** Members who can win: not paused or closed. */
   eligible_members_count: number;
   refunded_entries_count: number;
+  /** A called-off drawing's entries not refunded yet ("Finish refunding"). */
+  entries_left_to_refund: number;
   points_cost: number;
   drawn: boolean;
   winners: AdminDrawingWinner[];
 }
 
+export interface AdminCallOffResponse {
+  drawing: AdminDrawing;
+  refunded_entries: number;
+  refunded_points: number;
+  /** Entries still to refund; a big drawing finishes in the background. */
+  remaining_entries: number;
+  finishing_in_background: boolean;
+}
+
 export interface AdminDrawingsResponse {
   drawings: AdminDrawing[];
+  /** The next page of older drawings, or null. */
+  next_page: number | null;
   can_manage: boolean;
   claim_days: number;
   max_winners: number;

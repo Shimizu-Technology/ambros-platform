@@ -11,6 +11,7 @@ import {
   Field,
   InlineStatus,
   Select,
+  TextArea,
 } from "../ui";
 
 /**
@@ -18,7 +19,28 @@ import {
  * winners with Redraw, and "Call off and refund". Needs `current.redemptions`: view to look,
  * manage to act. The server checks every action and writes it to the activity log; members show
  * as a masked code only.
+ *
+ * "Draw winners" and the "didn't claim" redraw depend on the clock, so the list is read again at
+ * the next draw date or claim date it shows, and when the page comes back into view. The server
+ * decides either way.
  */
+
+/** The longest wait before re-reading the list for a deadline (setTimeout's own limit is ~24 days). */
+const MAX_DEADLINE_WAIT_MS = 6 * 60 * 60 * 1000;
+const REDRAW_NOTE_MAX = 300;
+
+/** The soonest future draw date or claim date the list shows, in ms from now; null for none. */
+function nextDeadlineIn(drawings: AdminDrawing[], now: number = Date.now()): number | null {
+  const times: number[] = [];
+  for (const d of drawings) {
+    if (d.called_off_at) continue;
+    if (!d.drawn && !d.draw_due && d.draw_at) times.push(Date.parse(d.draw_at));
+    for (const w of d.winners)
+      if (w.status === "won" && w.claim_open) times.push(Date.parse(w.claim_by));
+  }
+  const future = times.filter((t) => Number.isFinite(t) && t > now);
+  return future.length ? Math.min(...future) - now : null;
+}
 
 type RedrawReason = "did_not_claim" | "not_eligible";
 
@@ -72,6 +94,23 @@ const EMAIL_WORDS: Record<AdminDrawingWinner["email"], string> = {
   skipped: "No email sent.",
 };
 
+function callOffWords(
+  title: string,
+  res: {
+    refunded_entries: number;
+    refunded_points: number;
+    remaining_entries: number;
+    finishing_in_background: boolean;
+  },
+) {
+  const done = `${plural(res.refunded_entries, "entry", "entries")} refunded (${plural(res.refunded_points, "point", "points")})`;
+  if (res.remaining_entries <= 0) return `${title} is called off. ${done}.`;
+  const left = plural(res.remaining_entries, "entry", "entries");
+  return res.finishing_in_background
+    ? `${title} is called off. ${done} so far; the other ${left} are being refunded now.`
+    : `${title} is called off. ${done} so far; ${left} still to refund. Tap Finish refunding.`;
+}
+
 const REDRAW_WORDS: Record<RedrawReason, string> = {
   did_not_claim: "didn't claim it in time",
   not_eligible: "couldn't win",
@@ -91,17 +130,26 @@ export function RewardDrawingsPanel({ api }: { api: AdminApiClient }) {
     winner: AdminDrawingWinner;
   } | null>(null);
   const [redrawReason, setRedrawReason] = useState<RedrawReason | null>(null);
+  const [redrawNote, setRedrawNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [finishing, setFinishing] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const latest = useRef(0);
+  // How many pages are showing, so a refresh reads the same ones again.
+  const pages = useRef(1);
 
   const load = useCallback(async () => {
     const id = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const res = await api.listDrawings();
-      if (id === latest.current) setData(res);
+      let res = await api.listDrawings(1);
+      const drawings = [...res.drawings];
+      for (let page = 2; page <= pages.current && res.next_page; page += 1) {
+        res = await api.listDrawings(page);
+        drawings.push(...res.drawings);
+      }
+      if (id === latest.current) setData({ ...res, drawings });
     } catch (err) {
       if (id === latest.current) setError(message(err, "We couldn't load the prize drawings."));
     } finally {
@@ -112,6 +160,37 @@ export function RewardDrawingsPanel({ api }: { api: AdminApiClient }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Read again when the page comes back into view.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [load]);
+
+  // Read again just after the next draw date or claim date shown.
+  const deadline = data ? nextDeadlineIn(data.drawings) : null;
+  useEffect(() => {
+    if (deadline === null) return;
+    const timer = window.setTimeout(
+      () => void load(),
+      Math.min(deadline + 1000, MAX_DEADLINE_WAIT_MS),
+    );
+    return () => window.clearTimeout(timer);
+  }, [deadline, load]);
+
+  async function showOlder() {
+    if (!data?.next_page) return;
+    try {
+      const res = await api.listDrawings(data.next_page);
+      pages.current = data.next_page;
+      setData((prev) => (prev ? { ...res, drawings: [...prev.drawings, ...res.drawings] } : res));
+    } catch (err) {
+      setError(message(err, "We couldn't load older drawings."));
+    }
+  }
 
   function replace(drawing: AdminDrawing) {
     setData((prev) =>
@@ -155,9 +234,7 @@ export function RewardDrawingsPanel({ api }: { api: AdminApiClient }) {
     try {
       const res = await api.callOffDrawing(callOffFor.id);
       replace(res.drawing);
-      setNotice(
-        `${res.drawing.title} is called off. ${plural(res.refunded_entries, "entry", "entries")} refunded (${plural(res.refunded_points, "point", "points")}).`,
-      );
+      setNotice(callOffWords(res.drawing.title, res));
       setCallOffFor(null);
     } catch (err) {
       setActionError(message(err, "We couldn't call off this drawing. Try again."));
@@ -166,12 +243,36 @@ export function RewardDrawingsPanel({ api }: { api: AdminApiClient }) {
     }
   }
 
+  // A call-off that stopped part way (or is still running in the background): refund what's left.
+  async function finishRefunds(drawing: AdminDrawing) {
+    setFinishing(drawing.id);
+    setError(null);
+    try {
+      const res = await api.callOffDrawing(drawing.id);
+      replace(res.drawing);
+      setNotice(callOffWords(res.drawing.title, res));
+    } catch (err) {
+      setError(message(err, "We couldn't finish the refunds. Try again."));
+    } finally {
+      setFinishing(null);
+    }
+  }
+
   async function confirmRedraw() {
     if (!redrawFor || !redrawReason) return;
+    const note = redrawNote.trim();
+    if (redrawReason === "not_eligible" && !note) {
+      setActionError("Say in a few words why they can't win.");
+      return;
+    }
     setBusy(true);
     setActionError(null);
     try {
-      const res = await api.redrawWinner(redrawFor.winner.id, redrawReason);
+      const res = await api.redrawWinner(
+        redrawFor.winner.id,
+        redrawReason,
+        redrawReason === "not_eligible" ? note : undefined,
+      );
       replace(res.drawing);
       setNotice(
         `Drew a new winner for prize ${redrawFor.winner.position} in ${res.drawing.title}.`,
@@ -263,7 +364,20 @@ export function RewardDrawingsPanel({ api }: { api: AdminApiClient }) {
                 <p className="text-sm text-neutral-700">
                   Called off {guamShortDate(d.called_off_at)}.{" "}
                   {plural(d.refunded_entries_count, "entry", "entries")} refunded.
+                  {d.entries_left_to_refund > 0
+                    ? ` ${plural(d.entries_left_to_refund, "entry", "entries")} still to refund.`
+                    : ""}
                 </p>
+              ) : null}
+              {canManage && d.called_off_at && d.entries_left_to_refund > 0 ? (
+                <Button
+                  variant="primary"
+                  onClick={() => void finishRefunds(d)}
+                  loading={finishing === d.id}
+                  fullWidthOnMobile
+                >
+                  Finish refunding
+                </Button>
               ) : null}
 
               {current.length > 0 || past.length > 0 ? (
@@ -318,6 +432,7 @@ export function RewardDrawingsPanel({ api }: { api: AdminApiClient }) {
                               <Button
                                 onClick={() => {
                                   setActionError(null);
+                                  setRedrawNote("");
                                   setRedrawReason(
                                     claimable(w)
                                       ? "did_not_claim"
@@ -336,7 +451,8 @@ export function RewardDrawingsPanel({ api }: { api: AdminApiClient }) {
                           <p className="text-neutral-600">
                             Someone else was drawn {guamShortDate(w.redrawn_at)}
                             {w.redrawn_by ? ` by ${w.redrawn_by}` : ""}: this member{" "}
-                            {w.redraw_reason ? REDRAW_WORDS[w.redraw_reason] : "was replaced"}.
+                            {w.redraw_reason ? REDRAW_WORDS[w.redraw_reason] : "was replaced"}
+                            {w.redraw_note ? ` (${w.redraw_note})` : ""}.
                           </p>
                         ) : null}
                       </li>
@@ -375,6 +491,11 @@ export function RewardDrawingsPanel({ api }: { api: AdminApiClient }) {
           );
         })}
       </ul>
+      {data.next_page ? (
+        <Button onClick={() => void showOlder()} fullWidthOnMobile>
+          Show older drawings
+        </Button>
+      ) : null}
 
       <Dialog
         open={drawFor !== null}
@@ -506,6 +627,19 @@ export function RewardDrawingsPanel({ api }: { api: AdminApiClient }) {
                 </span>
               </label>
             ))}
+            {redrawReason === "not_eligible" ? (
+              <Field
+                label="Why can't they win?"
+                help={`A few words, up to ${REDRAW_NOTE_MAX} characters.`}
+              >
+                <TextArea
+                  value={redrawNote}
+                  maxLength={REDRAW_NOTE_MAX}
+                  rows={2}
+                  onChange={(e) => setRedrawNote(e.target.value)}
+                />
+              </Field>
+            ) : null}
             {redrawFor.winner.prize_pickup?.status === "pending_pickup" ? (
               <p className="text-sm text-neutral-700">Their booked pickup is cancelled.</p>
             ) : null}

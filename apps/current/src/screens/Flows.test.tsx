@@ -979,6 +979,87 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     );
   });
 
+  describe("prize pickup booking (slice D1)", () => {
+    const win = {
+      id: 5,
+      itemTitle: "Synthetic Cooler",
+      status: "choose_pickup" as const,
+      claimBy: new Date(Date.now() + 10 * 86400_000).toISOString(),
+      pickupCode: null,
+    };
+
+    async function toPrizeReview(windowIndex = 0) {
+      fireEvent.click(await screen.findByRole("button", { name: "Choose a pickup" }));
+      const stores = await screen.findByRole("group", { name: "Pickup store" });
+      fireEvent.click(within(stores).getAllByRole("button")[0]!);
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      fireEvent.click(
+        within(screen.getByRole("group", { name: "Pickup day" })).getAllByRole("button")[0]!,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      fireEvent.click(
+        within(screen.getByRole("group", { name: "Pickup time" })).getAllByRole("button")[
+          windowIndex
+        ]!,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      return screen.findByTestId("prize-review");
+    }
+
+    it("retries an unchanged choice with the same key, and a changed choice with a new one", async () => {
+      const bookPrize = vi
+        .fn()
+        .mockRejectedValueOnce(new RewardsApiError("network", 0))
+        .mockRejectedValueOnce(new RewardsApiError("network", 0))
+        .mockResolvedValue({
+          confirmationCode: "CG-WIN567",
+          balance: 200,
+          status: "pending_pickup",
+        });
+      const clients = liveClients({
+        listRedemptions: vi.fn(async () => ({ redemptions: [], balance: 200, wins: [win] })),
+        bookPrize,
+      });
+      renderApp("/rewards", { clients, rewardsApi: restoring() });
+      let review = await toPrizeReview(0);
+      fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+      await within(review).findByText(/couldn’t confirm that went through/);
+      fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+      await waitFor(() => expect(bookPrize).toHaveBeenCalledTimes(2));
+      const key = (n: number) => (bookPrize.mock.calls[n]![1] as { requestKey: string }).requestKey;
+      expect(key(1)).toBe(key(0));
+
+      // A different time: a new intent, so never the earlier booking back.
+      fireEvent.click(within(review).getByRole("button", { name: "Back" }));
+      fireEvent.click(
+        within(screen.getByRole("group", { name: "Pickup time" })).getAllByRole("button")[1]!,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      review = await screen.findByTestId("prize-review");
+      fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+      expect((await screen.findByTestId("prize-done")).textContent).toContain("CG-WIN567");
+      expect(key(2)).not.toBe(key(0));
+    });
+
+    it("says so when a retried booking comes back already ended", async () => {
+      const clients = liveClients({
+        listRedemptions: vi.fn(async () => ({ redemptions: [], balance: 200, wins: [win] })),
+        bookPrize: vi.fn(async () => ({
+          confirmationCode: "CG-OLD234",
+          balance: 200,
+          status: "cancelled" as const,
+        })),
+      });
+      renderApp("/rewards", { clients, rewardsApi: restoring() });
+      const review = await toPrizeReview(0);
+      fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
+      expect(
+        await within(review).findByText(/already booked, and it has since been cancelled/),
+      ).toBeTruthy();
+      expect(screen.queryByTestId("prize-done")).toBeNull();
+    });
+  });
+
   it("lists the member's history in plain words, newest first, with older pages on request (slice M5)", async () => {
     window.localStorage.clear();
     const listHistory = vi.fn(async (before?: string | null) =>
@@ -1872,6 +1953,28 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
     const detail = await screen.findByTestId("item-detail");
     expect(within(detail).getByTestId("raffle-ended").textContent).toContain("Draw closed");
+    expect(within(detail).queryByTestId("raffle-closed")).toBeNull();
+  });
+
+  it("shows a called-off drawing as closed, with its points back and no way to enter (slice D1)", async () => {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: base.items.map((i) =>
+        i.id === "raffle-canopy"
+          ? { ...i, entriesOpen: false, entriesClosedReason: "called_off" as const }
+          : i,
+      ),
+    });
+    renderApp("/rewards", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
+    const detail = await screen.findByTestId("item-detail");
+    const closed = within(detail).getByTestId("raffle-called-off") as HTMLButtonElement;
+    expect(closed.textContent).toContain("Drawing called off");
+    expect(closed.disabled).toBe(true);
+    expect(detail.textContent).toContain("Everyone’s points went back.");
+    expect(within(detail).queryByRole("button", { name: /^Enter/ })).toBeNull();
     expect(within(detail).queryByTestId("raffle-closed")).toBeNull();
   });
 

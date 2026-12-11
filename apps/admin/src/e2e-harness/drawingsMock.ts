@@ -13,7 +13,15 @@ export function createDrawingsMock(): Pick<
   const now = Date.now();
   const iso = (offsetDays: number) => new Date(now + offsetDays * 86_400_000).toISOString();
   let nextWinner = 500;
-  const pool = ["CGR-•••••7KQ", "CGR-•••••2MD", "CGR-•••••9TX", "CGR-•••••4HB", "CGR-•••••6WR"];
+  // Enough distinct synthetic members for the most winners a draw allows (20) plus redraws; each
+  // is used once per drawing, as the real draw never picks a member twice.
+  const pool = Array.from({ length: 40 }, (_, i) => `CGR-•••••${String(i + 100).padStart(3, "0")}`);
+  const unused = (d: AdminDrawing) => {
+    const used = new Set(d.winners.map((w) => w.member_reference));
+    const member = pool.find((m) => !used.has(m));
+    if (!member) throw new Error("harness: no synthetic member left for this drawing");
+    return member;
+  };
 
   const winner = (position: number, member: string, extra: Partial<AdminDrawingWinner> = {}) => ({
     id: ++nextWinner,
@@ -32,6 +40,7 @@ export function createDrawingsMock(): Pick<
     redrawn_at: null,
     redrawn_by: null,
     redraw_reason: null,
+    redraw_note: null,
     replaces_winner_id: null,
     ...extra,
   });
@@ -48,6 +57,7 @@ export function createDrawingsMock(): Pick<
       members_count: 37,
       eligible_members_count: 36,
       refunded_entries_count: 0,
+      entries_left_to_refund: 0,
       points_cost: 20,
       drawn: false,
       winners: [],
@@ -63,6 +73,7 @@ export function createDrawingsMock(): Pick<
       members_count: 20,
       eligible_members_count: 20,
       refunded_entries_count: 0,
+      entries_left_to_refund: 0,
       points_cost: 25,
       drawn: true,
       winners: [
@@ -91,6 +102,7 @@ export function createDrawingsMock(): Pick<
       members_count: 9,
       eligible_members_count: 9,
       refunded_entries_count: 0,
+      entries_left_to_refund: 0,
       points_cost: 10,
       drawn: false,
       winners: [],
@@ -115,6 +127,7 @@ export function createDrawingsMock(): Pick<
       can_manage: true,
       claim_days: 14,
       max_winners: 20,
+      next_page: null,
     }),
     drawWinners: async (id, count) => {
       const d = find(id);
@@ -126,11 +139,17 @@ export function createDrawingsMock(): Pick<
           message: "Winners were already drawn for this drawing. Refresh to see them.",
         });
       }
-      d.winners = Array.from({ length: count }, (_, i) => winner(i + 1, pool[i % pool.length]!));
+      d.winners = [];
+      for (let position = 1; position <= count; position += 1) {
+        d.winners.push(winner(position, unused(d)));
+      }
+      if (new Set(d.winners.map((w) => w.member_reference)).size !== d.winners.length) {
+        throw new Error("harness: a member was drawn twice");
+      }
       d.drawn = true;
       return { drawing: structuredClone(d), replayed: false };
     },
-    redrawWinner: async (winnerId, reason) => {
+    redrawWinner: async (winnerId, reason, note) => {
       const d = drawings.find((x) => x.winners.some((w) => w.id === winnerId));
       if (!d)
         throw new AdminApiError({
@@ -142,10 +161,10 @@ export function createDrawingsMock(): Pick<
       const old = d.winners.find((w) => w.id === winnerId)!;
       old.status = "redrawn";
       old.redraw_reason = reason;
+      old.redraw_note = note ?? null;
       old.redrawn_at = new Date().toISOString();
       old.redrawn_by = "Synthetic Owner";
-      const used = new Set(d.winners.map((w) => w.member_reference));
-      const fresh = winner(old.position, pool.find((m) => !used.has(m)) ?? "CGR-•••••8ZZ", {
+      const fresh = winner(old.position, unused(d), {
         replaces_winner_id: old.id,
       });
       d.winners = [...d.winners, fresh];
@@ -164,6 +183,8 @@ export function createDrawingsMock(): Pick<
         drawing: structuredClone(d),
         refunded_entries: refunded,
         refunded_points: refunded * d.points_cost,
+        remaining_entries: 0,
+        finishing_in_background: false,
       };
     },
   };

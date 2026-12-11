@@ -54,12 +54,15 @@ for (const width of [390, 1280]) {
       await cooler.getByRole("button", { name: "Draw winners" }).click();
       const dialog = page.getByTestId("draw-dialog");
       await expect(dialog).toContainText("This can't be undone");
-      await dialog.getByLabel("How many winners?").selectOption("2");
-      await dialog.getByRole("button", { name: "Draw 2 winners" }).click();
+      await dialog.getByLabel("How many winners?").selectOption("6");
+      await dialog.getByRole("button", { name: "Draw 6 winners" }).click();
       await expect(page.getByTestId("drawings-notice")).toContainText(
-        "Drew 2 winners for Synthetic Island Cooler.",
+        "Drew 6 winners for Synthetic Island Cooler.",
       );
-      await expect(cooler.getByTestId("winner-row")).toHaveCount(2);
+      await expect(cooler.getByTestId("winner-row")).toHaveCount(6);
+      // Six different members: nobody wins the same drawing twice.
+      const codes = await cooler.getByTestId("winner-row").locator(".font-mono").allTextContents();
+      expect(new Set(codes).size).toBe(6);
       await expect(cooler.getByTestId("winner-row").first()).toContainText(
         "Hasn't booked a pickup yet.",
       );
@@ -68,6 +71,7 @@ for (const width of [390, 1280]) {
       const redraw = page.getByTestId("redraw-dialog");
       await expect(redraw.getByRole("radio", { name: /didn't claim/ })).toBeDisabled();
       await redraw.getByRole("radio", { name: /can't win/ }).check();
+      await redraw.getByLabel("Why can't they win?").fill("Lives off island");
       await redraw.getByRole("button", { name: "Draw someone else" }).click();
       await expect(page.getByTestId("drawings-notice")).toContainText(
         "Drew a new winner for prize 1",
