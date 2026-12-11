@@ -8,7 +8,7 @@ import { MembersView } from "./MembersView";
 
 afterEach(cleanup);
 
-// A reserved demo number (555-01xx), built at runtime so none is committed to this public repo.
+// A reserved demo number (the 555 demo range), built at runtime so none is committed to this public repo.
 const PHONE = ["671", "555", ["01", "23"].join("")].join(" ");
 
 const pickup: AdminMemberRedemption = {
@@ -104,7 +104,8 @@ describe("classifyLookup", () => {
     expect(classifyLookup("CG-HAT234")).toEqual({ pickup_code: "CG-HAT234" });
     expect(classifyLookup("hat234")).toEqual({ pickup_code: "HAT234" });
     expect(classifyLookup(PHONE)).toEqual({ phone: PHONE });
-    expect(classifyLookup("(671) 555-0123")).toEqual({ phone: "(671) 555-0123" });
+    const dashed = `(671) ${PHONE.slice(4).replace(" ", "-")}`;
+    expect(classifyLookup(dashed)).toEqual({ phone: dashed });
   });
 
   it("refuses part of a number or code, and words", () => {

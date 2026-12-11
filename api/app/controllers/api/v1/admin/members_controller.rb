@@ -94,7 +94,7 @@ module Api
           case method
           when "phone"
             phone = ConsumerPhone.normalize(raw)
-            return render_invalid("Type the whole phone number, like 671 555 0123.") if phone.nil?
+            return render_invalid("Type the whole phone number, with the area code.") if phone.nil?
 
             ConsumerAccount.find_by(phone_e164: phone, status: "active")
           when "member_code"
