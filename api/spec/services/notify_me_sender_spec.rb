@@ -66,14 +66,77 @@ RSpec.describe NotifyMeSender, type: :request do
     expect(MarketingEligibility.check(member, "email").reason).to eq(:not_opted_in)
   end
 
-  it "keeps the email's idempotency key the same on a retry, though the unsubscribe link is new each time" do
+  it "sends byte-identical retries: one unsubscribe link per delivery, in the body and the header" do
     member = email_member!(demo_phone(83), email: "fan@example.test")
-    interest = notify_interest!(member, promotion)
+    notify_interest!(member, promotion)
     travel_to(live) { described_class.sweep! }
-    keys = []
-    StaffAlertEmail.custom_sender = ->(mail) { keys << mail[:idempotency_key]; { status: "network_error" } }
-    2.times { StaffAlertEmail.deliver("notify_me", interest.reload, idempotency_scope: "spec-scope") }
-    expect(keys.uniq.size).to eq(1)
+    attempts = []
+    StaffAlertEmail.custom_sender = ->(mail) { attempts << mail; { status: "network_error" } }
+    delivery = deliveries.sole
+    2.times do
+      StaffAlertJob.perform_now(delivery.id)
+    rescue StaffAlertJob::RetryableFailure
+      nil
+    end
+    expect(attempts.size).to eq(2)
+    expect(attempts.first).to eq(attempts.last)
+    token = delivery.reload.link_token
+    expect(attempts.first[:text]).to include("/unsubscribe/#{token}")
+    expect(attempts.first[:headers]["List-Unsubscribe"]).to end_with("/unsubscribe/#{token}>")
+    # Stored encrypted, never as the plain token.
+    raw = NotificationDelivery.connection.select_value("SELECT link_token FROM notification_deliveries WHERE id = #{delivery.id}")
+    expect(raw).not_to include(token)
+  end
+
+  it "sends member email from Current Guam, never Ambros Staff Admin" do
+    sent = capture_member_emails!
+    member = email_member!(demo_phone(95), email: "fan@example.test")
+    notify_interest!(member, promotion)
+    travel_to(live) { described_class.sweep! }
+    run_member_email_jobs!("notify_me")
+    expect(sent.sole[:from]).to eq("Current Guam <noreply@shimizu-technology.com>")
+
+    stub_env("MEMBER_EMAIL_FROM" => "Current Guam <rewards@example.test>")
+    interest = NotifyInterest.find_by(consumer_account: member)
+    StaffAlertEmail.deliver("notify_me", interest, link_token: deliveries.sole.link_token)
+    expect(sent.last[:from]).to eq("Current Guam <rewards@example.test>")
+  end
+
+  it "skips the email and the notice when the target was deleted after the send" do
+    sent = capture_member_emails!
+    member = email_member!(demo_phone(96), email: "fan@example.test")
+    notify_interest!(member, item)
+    item.update_columns(stock_qty: 2)
+    described_class.sweep!
+    item.reward_item_categories.delete_all
+    RewardItem.where(id: item.id).delete_all
+
+    run_member_email_jobs!("notify_me")
+    expect(sent).to be_empty
+    expect(deliveries.sole).to have_attributes(status: "skipped", error_code: "target_gone")
+    expect(described_class.notice_for(member)).to be_nil
+  end
+
+  it "stops waiting on a promotion that ended or was turned off before it started" do
+    ended = create_promotion!(brands: [ promo_brand("spec-sender-lager") ], starts_at: 2.days.from_now,
+                              ends_at: 3.days.from_now)
+    off = create_promotion!(brands: [ promo_brand("spec-sender-lager") ], starts_at: 2.days.from_now)
+    still = create_promotion!(brands: [ promo_brand("spec-sender-lager") ], starts_at: 2.days.from_now)
+    rows = [ ended, off, still ].each_with_index.map do |target, n|
+      notify_interest!(create_active_member!(demo_phone(97 + n)), target)
+    end
+    off.update!(active: false)
+
+    travel_to(4.days.from_now - 12.hours) { described_class.sweep! }
+    expect(rows.map { |row| row.reload.cancel_reason }).to eq([ "target_closed", "target_closed", nil ])
+    expect(rows.last.notified_at).to be_present
+  end
+
+  it "stops a batch when the item sold out again before it was claimed" do
+    member = create_active_member!(demo_phone(101))
+    interest = notify_interest!(member, item)
+    expect(described_class.claim_batch!("reward_item", item.id, Time.current)).to be_nil
+    expect(interest.reload.active?).to be(true)
   end
 
   it "gives an unconfirmed or suppressed address the in-app notice only" do

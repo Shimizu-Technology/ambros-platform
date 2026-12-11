@@ -27,6 +27,10 @@
 # (InquiryNotificationService.resolve_sandbox_email) with "[Test site]" in the subject.
 class StaffAlertEmail
   DEFAULT_FROM_EMAIL = "Ambros Staff Admin <noreply@shimizu-technology.com>".freeze
+  # Slice N3: every email to a member (drawing win, confirm link, Notify me) comes from Current
+  # Guam, never "Ambros Staff Admin". MEMBER_EMAIL_FROM sets it; production gets the real Current
+  # Guam address at switch-over.
+  DEFAULT_MEMBER_FROM_EMAIL = "Current Guam <noreply@shimizu-technology.com>".freeze
   TEST_SITE_PREFIX = StaffInviteEmail::TEST_SITE_PREFIX
   TEST_SUBJECT = "Test email from Ambros Staff Admin".freeze
 
@@ -57,8 +61,9 @@ class StaffAlertEmail
     # "staff-alert-<mode>-<delivery id>"). A digest of what is sent (to, subject, text) is added, so
     # a retry of the same email reuses the key and can't send it twice, while changed content (or
     # a delivery id reused after a database reset) gets a new key.
-    # issued_at: when the delivery was queued (the confirm link's 48 hours count from it).
-    def deliver(alert_kind, record, env: ENV, idempotency_scope: nil, issued_at: nil)
+    # link_token: the delivery's own confirm or unsubscribe token (NotificationDelivery#link_token!),
+    # so a retry sends the same link and the same bytes.
+    def deliver(alert_kind, record, env: ENV, idempotency_scope: nil, link_token: nil)
       route = route_for(alert_kind, record)
       sandbox = InquiryNotificationService.preview_sandbox_mode?(env: env)
       return failure("assignee_gone", sandboxed: sandbox) if route.source == :assignee_gone
@@ -71,11 +76,10 @@ class StaffAlertEmail
         return failure(code, sandboxed: false)
       end
 
-      content = content_for(alert_kind, record, env: env, issued_at: issued_at || Time.current)
+      content = content_for(alert_kind, record, env: env, link_token: link_token)
       mail = envelope(content, route.addresses, sandbox: sandbox, env: env,
-                                                private_to: NotificationDelivery::MEMBER_KINDS.include?(alert_kind))
+                                                member: NotificationDelivery::MEMBER_KINDS.include?(alert_kind))
       mail[:idempotency_key] = idempotency_key(idempotency_scope, mail) if idempotency_scope
-      mail.delete(:idempotency_text)
       send_envelope(mail, recipient_count: sandbox ? 1 : route.addresses.size, sandbox: sandbox, env: env)
     rescue InquiryNotificationService::ConfigurationError => e
       failure("email_not_set_up", detail: e.message, sandboxed: true)
@@ -165,47 +169,55 @@ class StaffAlertEmail
       Route.new(addresses: [], source: :nobody, skipped_personal: skipped)
     end
 
-    # idempotency_text: the body without anything that changes on each build (the Notify me
-    # email's unsubscribe link), when the content gives one.
     def idempotency_key(scope, mail)
-      basis = mail.slice(:from, :to, :subject).merge(text: mail[:idempotency_text] || mail[:text])
-      digest = Digest::SHA256.hexdigest(JSON.generate(basis))
+      digest = Digest::SHA256.hexdigest(JSON.generate(mail.slice(:from, :to, :subject, :text)))
       "#{scope}-#{digest[0, 12]}"
     end
 
     private
 
-    def content_for(alert_kind, record, env:, issued_at:)
+    def content_for(alert_kind, record, env:, link_token:)
       case alert_kind
       when "new_inquiry" then InquiryNotificationService.content(record, env: env)
       when "new_application" then CareersNotificationService.content(record, env: env)
       when "inquiry_assigned" then InquiryNotificationService.assigned_content(record, env: env)
       when "drawing_winner" then RewardDrawingNotice.email_content(record)
-      when "email_confirmation" then EmailConfirmation.email_content(record, issued_at: issued_at, env: env)
-      when "notify_me" then NotifyMeSender.email_content(record, env: env)
+      when "email_confirmation" then EmailConfirmation.email_content(token: link_token!(link_token), env: env)
+      when "notify_me" then NotifyMeSender.email_content(record, unsubscribe_token: link_token!(link_token), env: env)
       else raise ArgumentError, "unknown alert kind #{alert_kind}"
       end
     end
 
-    # private_to: a member's email, so the test-inbox copy doesn't write their address down.
-    def envelope(content, addresses, sandbox:, env:, private_to: false)
+    def link_token!(token)
+      raise ArgumentError, "a member link email needs its delivery's link_token" if token.blank?
+
+      token
+    end
+
+    # member: a member's email, so it comes from Current Guam and the test-inbox copy doesn't write
+    # their address down.
+    def envelope(content, addresses, sandbox:, env:, member: false)
       lines = content[:lines]
       if sandbox
         intended =
-          if private_to then "On the live site this would go to the member's own email."
+          if member then "On the live site this would go to the member's own email."
           elsif addresses.any? then "On the live site this would go to: #{addresses.join(', ')}"
           else "On the live site nobody is set up to get this email yet."
           end
         lines = [ "This email is from the test site, so it came to the test inbox.", intended, "", *lines ]
       end
+      from = if member
+        env["MEMBER_EMAIL_FROM"].to_s.strip.presence || DEFAULT_MEMBER_FROM_EMAIL
+      else
+        env["RESEND_FROM_EMAIL"].to_s.strip.presence || DEFAULT_FROM_EMAIL
+      end
       {
-        from: env["RESEND_FROM_EMAIL"].to_s.strip.presence || DEFAULT_FROM_EMAIL,
+        from: from,
         to: sandbox ? [ InquiryNotificationService.resolve_sandbox_email(env: env) ] : addresses,
         subject: sandbox ? "#{TEST_SITE_PREFIX}#{content[:subject]}" : content[:subject],
         text: lines.join("\n"),
-        # Slice N3: List-Unsubscribe on a marketing email; the stable body for its idempotency key.
-        headers: content[:headers],
-        idempotency_text: content[:idempotency_text]
+        # Slice N3: List-Unsubscribe on a marketing email.
+        headers: content[:headers]
       }.compact
     end
 

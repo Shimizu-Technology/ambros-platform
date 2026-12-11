@@ -47,6 +47,8 @@ In production/preview (`RAILS_ENV=production` or `PLATFORM_MODE_ENFORCE=true`), 
 
 Render runs `bundle exec rails db:migrate platform:init_marker` as `preDeployCommand` (see `../render.yaml`) so the database marker is initialized idempotently before Puma boots. `PlatformRuntimeMarker.ensure!` refuses to overwrite an existing different environment marker.
 
+Member email (slice N3): `MEMBER_EMAIL_FROM` is the sender on every email to a Rewards member (the "Confirm your email" link, Notify me, the prize drawing win), never the staff sender `RESEND_FROM_EMAIL`. Unset, it is `Current Guam <noreply@shimizu-technology.com>`; production gets the real Current Guam address at switch-over. `API_PUBLIC_URL` (the API's own https address) builds the confirm and unsubscribe links in those emails; in production, member link emails fail as "email not set up" without it.
+
 ## Current Guam Rewards consumer auth (Lane 2)
 
 Consumer accounts never touch Clerk or `staff_users`. Routes live under `/api/v1/rewards`:

@@ -71,6 +71,41 @@ RSpec.describe "Rewards Notify me", type: :request do
     expect(NotifyInterest.count).to eq(0)
   end
 
+  it "refuses past the per-member limit" do
+    stub_const("NotifyInterest::MAX_ACTIVE_PER_MEMBER", 1)
+    ask(member, "promotion", upcoming.id)
+    expect(response).to have_http_status(:created)
+    ask(member, "reward_item", sold_out.id)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body).to include("code" => "too_many")
+    # Asking again for one already saved still answers with it.
+    ask(member, "promotion", upcoming.id)
+    expect(response).to have_http_status(:created)
+  end
+
+  describe "a restock" do
+    include ActiveJob::TestHelper
+
+    let(:marketer) { staff_with_roles!("current-guam-marketing") }
+
+    before { configure_test_clerk_jwks! }
+
+    def restock(item, change)
+      post "/api/v1/admin/reward_items/#{item.id}/restock",
+           params: { change: change, reason: "shipment_received" }.to_json,
+           headers: staff_headers(marketer).merge("Content-Type" => "application/json")
+    end
+
+    it "from 0 to more than 0 queues the Notify me send when members are waiting" do
+      notify_interest!(member, sold_out)
+      expect { restock(sold_out, 5) }.to have_enqueued_job(NotifyInterestSweepJob)
+      expect(response).to have_http_status(:ok)
+
+      quiet = shop_item!(slug: "spec-notify-nobody", stock: 0)
+      expect { restock(quiet, 5) }.not_to have_enqueued_job(NotifyInterestSweepJob)
+    end
+  end
+
   it "needs a signed-in active member" do
     post "/api/v1/rewards/notify_interests", params: { target_type: "promotion", target_id: upcoming.id }.to_json,
                                              headers: json_headers

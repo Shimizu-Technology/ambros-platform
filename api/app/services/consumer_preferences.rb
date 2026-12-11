@@ -15,9 +15,17 @@
 module ConsumerPreferences
   BOOLEAN = ActiveModel::Type::Boolean.new
 
+  # confirmation_queued: whether this request queued a "Confirm your email" link (the app says so
+  # only when it did).
+  Outcome = Data.define(:account, :confirmation_queued)
+
   module_function
 
   def update!(account:, params:, now: nil)
+    apply!(account: account, params: params, now: now).account
+  end
+
+  def apply!(account:, params:, now: nil)
     ConsumerAuthLock.for_account(account, now: now) do |locked, at|
       raise ConsumerAuthError.new(:invalid_consumer_token) unless locked&.active?
 
@@ -29,10 +37,10 @@ module ConsumerPreferences
       apply_email!(locked, params, at)
       apply_channel!(locked, "email", params, at) unless email_off
       apply_channel!(locked, "sms", params, at)
-      if locked.email != email_before || (locked.email_marketing_opt_in && !emails_on_before)
-        EmailConfirmation.queue_automatic(locked, at)
-      end
-      locked
+      address_changed = locked.email != email_before
+      queued = (address_changed || (locked.email_marketing_opt_in && !emails_on_before)) &&
+               EmailConfirmation.queue_automatic(locked, at, address_changed: address_changed)
+      Outcome.new(account: locked, confirmation_queued: queued == true)
     end
   end
 

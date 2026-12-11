@@ -1832,6 +1832,7 @@ CREATE TABLE public.notification_deliveries (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     target_staff_user_id bigint,
+    link_token text,
     CONSTRAINT notification_deliveries_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying, 'inquiry_assigned'::character varying, 'drawing_winner'::character varying, 'email_confirmation'::character varying, 'notify_me'::character varying])::text[]))),
     CONSTRAINT notification_deliveries_status_check CHECK (((status)::text = ANY ((ARRAY['queued'::character varying, 'delivered'::character varying, 'failed'::character varying, 'skipped'::character varying])::text[])))
 );
@@ -1870,7 +1871,7 @@ CREATE TABLE public.notify_interests (
     channels character varying[] DEFAULT '{}'::character varying[] NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT notify_interests_cancel_reason CHECK ((((cancelled_at IS NULL) AND (cancel_reason IS NULL)) OR ((cancelled_at IS NOT NULL) AND ((cancel_reason)::text = ANY ((ARRAY['member'::character varying, 'account_closed'::character varying, 'member_inactive'::character varying, 'target_gone'::character varying])::text[]))))),
+    CONSTRAINT notify_interests_cancel_reason CHECK ((((cancelled_at IS NULL) AND (cancel_reason IS NULL)) OR ((cancelled_at IS NOT NULL) AND ((cancel_reason)::text = ANY ((ARRAY['member'::character varying, 'account_closed'::character varying, 'member_inactive'::character varying, 'target_gone'::character varying, 'target_closed'::character varying])::text[]))))),
     CONSTRAINT notify_interests_told_or_cancelled CHECK (((notified_at IS NULL) OR (cancelled_at IS NULL))),
     CONSTRAINT notify_interests_valid_channels CHECK ((channels <@ ARRAY['in_app'::character varying, 'email'::character varying, 'sms'::character varying])),
     CONSTRAINT notify_interests_valid_target_type CHECK (((target_type)::text = ANY ((ARRAY['promotion'::character varying, 'reward_item'::character varying])::text[])))

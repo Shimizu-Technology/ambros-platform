@@ -18,14 +18,17 @@ module Api
         end
 
         def create
-          case EmailConfirmation.confirm!(params[:token])
+          case (status = EmailConfirmation.confirm!(params[:token]))
           when :confirmed, :already
             render_page(:ok, "Your email is confirmed", "Thanks. You can close this page.")
           when :email_changed
             render_page(:gone, "This link is for an old email",
                         "Your account has a different email now. Open Preferences in Current Guam Rewards to get a new link.")
+          when :inactive
+            render_page(:forbidden, "This account can’t confirm an email right now",
+                        "Your Current Guam Rewards account is paused or closed. Contact Current Guam if you think that’s wrong.")
           else
-            render_refused(EmailConfirmation.resolve(params[:token]).first)
+            render_refused(status)
           end
         end
 

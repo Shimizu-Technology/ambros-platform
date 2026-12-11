@@ -12,11 +12,13 @@
 #     Quiet hours are for texts only, so email goes whenever the target is ready;
 #   - texts wait for N5 (see .sms_allowed?).
 #
-# Once per interest: each batch locks its rows (FOR UPDATE SKIP LOCKED), marks them notified and
-# commits before any email is queued, so two sweeps at once split the rows and never tell anyone
-# twice. A member who is paused or closed when the send runs is skipped (the interest is cancelled,
-# never told), as are interests on a target that was deleted. Each target's run is audited with
-# its counts (no members named).
+# Once per interest: each batch locks its rows (FOR UPDATE SKIP LOCKED), checks the target is still
+# ready, marks them notified and writes their email deliveries in the same transaction, so two
+# sweeps at once split the rows and never tell anyone twice, and a crash can't leave an interest
+# marked "emailed" with no email queued. A member who is paused or closed when the send runs is
+# skipped (the interest is cancelled, never told), as are interests on a target that was deleted
+# (target_gone) and on a promotion that ended or was turned off before it started (target_closed).
+# Each target's run is audited with its counts (no members named).
 module NotifyMeSender
   BATCH_SIZE = 100
 
@@ -27,17 +29,34 @@ module NotifyMeSender
   # Sends for every ready target. Returns { [type, id] => Outcome }.
   def sweep!(now: Time.current)
     cancel_orphans!(now)
-    ready_targets(now).to_h { |type, id| [ [ type, id ], send_for!(type, id, now: now) ] }
+    cancel_closed_promotions!(now)
+    ready_targets(now).to_h do |type, id|
+      outcome = begin
+        send_for!(type, id, now: now)
+      rescue StandardError => e
+        # This target's batch rolled back and the next sweep tries it again; the others still go.
+        Rails.logger.error("[NotifyMeSender] #{type} #{id} not sent: #{e.class}")
+        Outcome.new(notified: 0, emailed: 0, skipped: 0)
+      end
+      [ [ type, id ], outcome ]
+    end
   end
 
   # [[type, id], ...] with members waiting.
   def ready_targets(now)
     waiting = ->(type) { NotifyInterest.active.where(target_type: type).select(:target_id) }
-    promotions = Promotion.publicly_visible.where(id: waiting.call("promotion"))
-                          .where("starts_at <= ? AND ends_at > ?", now, now).order(:id).pluck(:id)
-    items = RewardItem.publicly_visible.where(id: waiting.call("reward_item"), kind: "merch")
-                      .where("stock_qty > 0").order(:id).pluck(:id)
+    promotions = ready_scope("promotion", now).where(id: waiting.call("promotion")).order(:id).pluck(:id)
+    items = ready_scope("reward_item", now).where(id: waiting.call("reward_item")).order(:id).pluck(:id)
     promotions.map { |id| [ "promotion", id ] } + items.map { |id| [ "reward_item", id ] }
+  end
+
+  # The promotion has started (and not ended), or the item is back in stock, and members can see it.
+  def ready_scope(type, now)
+    if type == "promotion"
+      Promotion.publicly_visible.where("starts_at <= ? AND ends_at > ?", now, now)
+    else
+      RewardItem.publicly_visible.where(kind: "merch").where("stock_qty > 0")
+    end
   end
 
   # Whether a member may still ask to be told about this target: the promotion hasn't started, or
@@ -64,7 +83,7 @@ module NotifyMeSender
       batch = claim_batch!(type, id, now)
       break if batch.nil?
 
-      batch[:emails].each { |interest| totals[:emailed] += 1 if NotificationDelivery.queue_for!("notify_me", interest) }
+      totals[:emailed] += batch[:emailed]
       totals[:notified] += batch[:notified]
       totals[:skipped] += batch[:skipped]
     end
@@ -72,10 +91,13 @@ module NotifyMeSender
     Outcome.new(**totals)
   end
 
-  # One batch, in its own transaction: the rows are told (or cancelled) and committed before their
-  # emails are queued. nil when nothing is left to claim (another sweep may hold the rest).
+  # One batch, in its own transaction: the rows are told (or cancelled) and their email deliveries
+  # written together. nil when nothing is left to claim (another sweep may hold the rest) or the
+  # target stopped being ready (sold out again, or turned off) since the sweep looked.
   def claim_batch!(type, id, now)
     NotifyInterest.transaction do
+      next nil unless ready_scope(type, now).exists?(id: id)
+
       rows = NotifyInterest.active.for_target(type, id).order(:id).limit(BATCH_SIZE)
                            .lock("FOR UPDATE SKIP LOCKED").to_a
       next nil if rows.empty?
@@ -104,13 +126,32 @@ module NotifyMeSender
         channels << "sms" if sms_allowed?(account, now)
         interest.update!(notified_at: now, channels: channels)
       end
-      { emails: emails, notified: rows.size - skipped, skipped: skipped }
+      emails.each { |interest| queue_email!(interest) }
+      { emailed: emails.size, notified: rows.size - skipped, skipped: skipped }
     end
+  end
+
+  # Inside the batch's transaction: a failure rolls the whole batch back, to be claimed again by
+  # the next sweep, so "email" in channels always has its delivery row. The job row is written in
+  # the same database (Solid Queue).
+  def queue_email!(interest)
+    delivery = NotificationDelivery.create!(alert_kind: "notify_me", subject_type: "NotifyInterest",
+                                            subject_id: interest.id, reference: interest.public_reference)
+    StaffAlertJob.perform_later(delivery.id)
   end
 
   # Texts ship with N5 (provider, STOP handling, quiet hours 8am to 9pm Guam time, monthly cap).
   def sms_allowed?(_account, _now)
     false
+  end
+
+  # A promotion that ended, or was turned off (or hidden) before it started, will never start for
+  # these members: they stop waiting.
+  def cancel_closed_promotions!(now)
+    open = Promotion.publicly_visible.where("ends_at > ?", now).select(:id)
+    NotifyInterest.active.where(target_type: "promotion").where(target_id: Promotion.select(:id))
+                  .where.not(target_id: open)
+                  .update_all(cancelled_at: now, cancel_reason: "target_closed", updated_at: now)
   end
 
   # Interests on a promotion or item that was deleted can never be sent.
@@ -143,14 +184,16 @@ module NotifyMeSender
     end
   end
 
-  # The /rewards/me heads-up: the member's newest notice from the last NOTICE_WINDOW, or nil.
+  # The /rewards/me heads-up: the member's newest notice from the last NOTICE_WINDOW whose target
+  # still exists (a deleted one has no title to show), or nil.
   def notice_for(account, now: Time.current)
-    interest = NotifyInterest.notified.where(consumer_account_id: account.id)
-                             .where(notified_at: (now - NotifyInterest::NOTICE_WINDOW)..)
-                             .order(notified_at: :desc, id: :desc).first
+    recent = NotifyInterest.notified.where(consumer_account_id: account.id)
+                           .where(notified_at: (now - NotifyInterest::NOTICE_WINDOW)..)
+                           .order(notified_at: :desc, id: :desc).limit(10)
+    interest, target = recent.lazy.map { |row| [ row, row.target ] }.find { |_row, record| record }
     return nil if interest.nil?
 
-    message = message_for(interest.target_type, interest.target)
+    message = message_for(interest.target_type, target)
     { at: interest.notified_at.iso8601(6), text: "#{message[:what]} #{message[:where]}" }
   end
 
@@ -158,32 +201,31 @@ module NotifyMeSender
   # or was paused or closed, after the batch was claimed).
   def skip_reason(interest)
     account = interest.consumer_account
+    return "target_gone" if interest.target.nil?
     return "member_inactive" unless account&.active?
     return "not_allowed" unless MarketingEligibility.allowed?(account, "email")
 
     nil
   end
 
-  # The email, with the unsubscribe link and the company address. The idempotency text leaves the
-  # unsubscribe link out (it is encrypted afresh each time), so a retry keeps the same key.
-  def email_content(interest, env: ENV)
+  # The email, with the unsubscribe link (the delivery's own token, so every retry is identical)
+  # and the company address.
+  def email_content(interest, unsubscribe_token:, env: ENV)
     base = MemberEmail.api_url(env: env)
     app = MemberEmail.app_url(env: env)
     raise InquiryNotificationService::ConfigurationError, "API_PUBLIC_URL unset" if base.nil? || app.nil?
 
     account = interest.consumer_account
     message = message_for(interest.target_type, interest.target)
-    unsubscribe = MarketingUnsubscribe.url_for(account, "email", base_url: base)
+    unsubscribe = MarketingUnsubscribe.url_for(account, "email", base_url: base, token: unsubscribe_token)
     footer = MemberEmail.marketing_footer(unsubscribe)
     raise InquiryNotificationService::ConfigurationError, "company address unset" if footer.nil?
 
-    body = [ message[:what], "", "#{message[:where]} #{app}", "",
-             "You asked us to tell you once, so this is the only email about it." ]
     {
       subject: message[:subject],
-      lines: body + footer,
-      idempotency_text: (body + footer.reject { |line| line == "Stop these emails: #{unsubscribe}" }).join("\n"),
-      headers: MarketingUnsubscribe.headers(account, base_url: base)
+      lines: [ message[:what], "", "#{message[:where]} #{app}", "",
+               "You asked us to tell you once, so this is the only email about it.", *footer ],
+      headers: MarketingUnsubscribe.headers(account, base_url: base, token: unsubscribe_token)
     }
   end
 end

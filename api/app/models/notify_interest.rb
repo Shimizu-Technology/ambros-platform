@@ -7,7 +7,7 @@
 #   cancelled  the member took it back, or it can't be sent (cancel_reason)
 class NotifyInterest < ApplicationRecord
   TARGETS = { "promotion" => "Promotion", "reward_item" => "RewardItem" }.freeze
-  CANCEL_REASONS = %w[member account_closed member_inactive target_gone].freeze
+  CANCEL_REASONS = %w[member account_closed member_inactive target_gone target_closed].freeze
   CHANNELS = %w[in_app email sms].freeze
   # A member can wait on this many things at once.
   MAX_ACTIVE_PER_MEMBER = 50

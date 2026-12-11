@@ -120,7 +120,7 @@ for (const width of [390, 1280]) {
     await page.getByRole("button", { name: "Save email" }).click();
     const confirm = page.getByTestId("prefs-email-unverified");
     await expect(confirm).toContainText(
-      "Confirm your email: we sent a link to member@example.test",
+      "Confirm your email: tap the link we email to member@example.test",
     );
     const resend = confirm.getByTestId("prefs-email-resend");
     expect((await resend.boundingBox())!.height).toBeGreaterThanOrEqual(44);

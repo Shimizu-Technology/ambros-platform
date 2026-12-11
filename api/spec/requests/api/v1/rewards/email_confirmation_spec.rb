@@ -99,11 +99,14 @@ RSpec.describe "Rewards email confirmation", type: :request do
     path = emailed_link_path(sent)
     real = path.split("/").last
 
-    forged = EmailConfirmation.verifier.generate({ "a" => account.id, "h" => "0" * 64, "x" => 1.day.from_now.to_i },
-                                                 purpose: "other")
-    other_key = ActiveSupport::MessageVerifier.new("x" * 32, digest: "SHA256", serializer: JSON, url_safe: true)
-                                              .generate({ "a" => account.id, "h" => ConsentEvent.contact_hmac("email", "member@example.test"),
-                                                          "x" => 1.day.from_now.to_i }, purpose: EmailConfirmation::PURPOSE)
+    forged = EmailConfirmation.encryptor.encrypt_and_sign(
+      { "a" => account.id, "h" => "0" * 64, "x" => 1.day.from_now.to_i }, purpose: "other"
+    )
+    other_key = ActiveSupport::MessageEncryptor.new("x" * 32, cipher: "aes-256-gcm", serializer: JSON, url_safe: true)
+                                               .encrypt_and_sign({ "a" => account.id, "h" => ConsentEvent.contact_hmac("email", "member@example.test"),
+                                                                   "x" => 1.day.from_now.to_i }, purpose: EmailConfirmation::PURPOSE)
+    # Opaque: nothing about the account can be read from the link.
+    expect(Base64.urlsafe_decode64(real.split("--").first)).not_to include(account.id.to_s)
     [ forged, other_key, real.reverse, "#{real}x", "nonsense" ].each do |bad|
       post "/api/v1/public/email_confirmation/#{bad}"
       expect(response).to have_http_status(:not_found)
@@ -146,6 +149,70 @@ RSpec.describe "Rewards email confirmation", type: :request do
     post "/api/v1/rewards/me/email_confirmation", headers: json_headers(bearer(token))
     expect(response).to have_http_status(:too_many_requests)
     expect(NotificationDelivery.where(alert_kind: "email_confirmation").count).to eq(EmailConfirmation::DAILY_LIMIT)
+  end
+
+  it "sends a link for a corrected address within the minute, and says whether one was sent" do
+    capture_member_emails!
+    token = token_for_me
+    patch_me(token, { email: "typo@example.test" })
+    expect(response.parsed_body["email_confirmation_queued"]).to be(true)
+    patch_me(token, { email: "member@example.test" })
+    expect(response.parsed_body["email_confirmation_queued"]).to be(true)
+    expect(NotificationDelivery.where(alert_kind: "email_confirmation", subject_id: account.id).count).to eq(2)
+
+    # Nothing about the address changed: no link, and the answer says so.
+    patch_me(token, { sms_marketing_opt_in: false })
+    expect(response.parsed_body["email_confirmation_queued"]).to be(false)
+
+    # The daily limit still holds for new addresses.
+    (EmailConfirmation::DAILY_LIMIT - 2).times { |n| patch_me(token, { email: "fix-#{n}@example.test" }) }
+    patch_me(token, { email: "one-more@example.test" })
+    expect(response.parsed_body["email_confirmation_queued"]).to be(false)
+    expect(NotificationDelivery.where(alert_kind: "email_confirmation", subject_id: account.id).count)
+      .to eq(EmailConfirmation::DAILY_LIMIT)
+  end
+
+  it "refuses to confirm for a paused or closed account" do
+    sent = capture_member_emails!
+    patch_me(token_for_me, { email: "member@example.test" })
+    path = emailed_link_path(sent)
+
+    account.update!(status: "suspended", suspended_at: Time.current, suspended_reason: "Spec pause")
+    post path
+    expect(response).to have_http_status(:forbidden)
+    expect(account.reload.email_verified_at).to be_nil
+
+    account.update!(status: "active", suspended_at: nil, suspended_reason: nil)
+    ConsumerAccountClosure.call(account: account)
+    post path
+    expect(response).not_to have_http_status(:ok)
+    expect(account.reload.email_verified_at).to be_nil
+  end
+
+  describe "rate limits" do
+    around do |example|
+      original_store = Rack::Attack.cache.store
+      Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+      example.run
+    ensure
+      Rack::Attack.cache.store = original_store
+    end
+
+    it "limits bad confirm tokens per connection, trailing slash included, and lets a genuine one through" do
+      sent = capture_member_emails!
+      patch_me(token_for_me, { email: "member@example.test" })
+      path = emailed_link_path(sent)
+      stub_const("Rack::Attack::EMAIL_CONFIRMATION_INVALID_LIMIT", 2)
+      headers = { "REMOTE_ADDR" => "198.51.100.40" }
+      2.times do
+        post "/api/v1/public/email_confirmation/forged-token/", headers: headers
+        expect(response).to have_http_status(:not_found)
+      end
+      post "/api/v1/public/email_confirmation/forged-token", headers: headers
+      expect(response).to have_http_status(:too_many_requests)
+      post path, headers: headers
+      expect(response).to have_http_status(:ok)
+    end
   end
 
   it "skips a queued link once the address is confirmed or removed" do

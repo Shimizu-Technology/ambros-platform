@@ -6,7 +6,12 @@ import { App } from "../App";
 import { createFixtureClients, type DataClients } from "../data/clients";
 import type { PromotionLookup } from "../data/promotions";
 import type { Promotion } from "../data/types";
-import { RewardsApiError, type ConsumerSummary, type RewardsApi } from "../lib/rewardsApi";
+import {
+  RewardsApiError,
+  tokenStore,
+  type ConsumerSummary,
+  type RewardsApi,
+} from "../lib/rewardsApi";
 
 afterEach(() => {
   cleanup();
@@ -340,6 +345,41 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("promo-notify").textContent).toContain("Notify me when it starts"),
     );
+  });
+
+  it("keeps a tap made while the saved list was still loading", async () => {
+    let finishList: (targets: { type: "promotion"; id: number }[]) => void = () => {};
+    const api = memberApi({
+      notifyInterests: vi.fn(
+        () => new Promise<{ type: "promotion"; id: number }[]>((resolve) => (finishList = resolve)),
+      ),
+    });
+    renderMember(api);
+    fireEvent.click(await screen.findByTestId("promo-notify"));
+    await waitFor(() =>
+      expect(screen.getByTestId("promo-notify").getAttribute("aria-pressed")).toBe("true"),
+    );
+    // The list left before the save landed, so it doesn't have it yet.
+    finishList([]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByTestId("promo-notify").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("ignores a late failure from a session that has since ended", async () => {
+    let fail: (error: unknown) => void = () => {};
+    const api = memberApi({
+      setNotifyInterest: vi.fn(() => new Promise<void>((_resolve, reject) => (fail = reject))),
+    });
+    renderMember(api);
+    fireEvent.click(await screen.findByTestId("promo-notify"));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(api.signOut).toHaveBeenCalled());
+    // Someone signs in on this tab before the old request answers.
+    tokenStore.set("acc-next", "cgr_next");
+    fail(new RewardsApiError("invalid_consumer_token", 401));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(tokenStore.access).toBe("acc-next");
+    expect(screen.queryByTestId("promo-notify-error")).toBeNull();
   });
 
   it("shows what the server already has as saved", async () => {

@@ -51,6 +51,9 @@ class NotificationDelivery < ApplicationRecord
       "emails. Let them know by hand."
   }.freeze
 
+  # Slice N3: the confirm or unsubscribe token a member email carries (see #link_token!).
+  encrypts :link_token
+
   belongs_to :branch, optional: true
 
   validates :alert_kind, inclusion: { in: SUBJECT_TYPES.keys }
@@ -118,6 +121,32 @@ class NotificationDelivery < ApplicationRecord
   end
 
   def delivered? = status == "delivered"
+
+  # Slice N3: the token for this member email's link (confirm, or unsubscribe), minted on the first
+  # attempt and kept, so a retry after a timeout sends the same bytes and Resend's idempotency key
+  # holds. Minted again only when the member's address changed since (the old token names the old
+  # address, and the email now goes to the new one). nil for other kinds.
+  def link_token!(record)
+    account = record.is_a?(ConsumerAccount) ? record : record.consumer_account
+    current = ConsentEvent.contact_hmac("email", account&.email)
+    return nil if current.nil?
+    return link_token if link_token.present? && link_token_hmac == current
+
+    token =
+      case alert_kind
+      when "email_confirmation" then EmailConfirmation.token_for(account, issued_at: created_at)
+      when "notify_me" then MarketingUnsubscribe.token_for(account, "email")
+      end
+    update!(link_token: token) if token
+    token
+  end
+
+  def link_token_hmac
+    case alert_kind
+    when "email_confirmation" then EmailConfirmation.read(link_token)&.dig("h")
+    when "notify_me" then MarketingUnsubscribe.resolve(link_token)&.contact_hmac
+    end
+  end
 
   def mark_attempt!
     update!(attempts: attempts + 1, last_attempted_at: Time.current)

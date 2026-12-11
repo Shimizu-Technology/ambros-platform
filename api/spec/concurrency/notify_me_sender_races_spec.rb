@@ -12,6 +12,9 @@ RSpec.describe "Notify me sending concurrency" do
     @promotion = create_promotion!(brands: [ @brand ], starts_at: 1.minute.ago)
     @members = []
     stub_const("NotifyMeSender::BATCH_SIZE", 2)
+    # audit_logs is append-only (and exempt from the committed-rows guard): a committed entry here
+    # would stay behind for every later spec. The audit is covered in notify_me_sender_spec.
+    allow(AuditLog).to receive(:record!)
   end
 
   after do

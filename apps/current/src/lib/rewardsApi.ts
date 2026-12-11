@@ -41,6 +41,8 @@ export interface ConsumerSummary {
   won_at?: string | null;
   /** The newest "Notify me" this member was told about (slice N3), or null. Said once. */
   notify_notice?: { at: string; text: string } | null;
+  /** On a saved change (PATCH /me): whether a "Confirm your email" link was just sent (slice N3). */
+  email_confirmation_queued?: boolean;
 }
 
 /**
@@ -615,20 +617,23 @@ export function createRewardsApi(
         before ? `/history?before=${encodeURIComponent(before)}` : "/history",
       ),
     async updatePreferences(input) {
-      const res = await authed<{ consumer: ConsumerSummary; points_balance?: unknown }>(
-        "PATCH",
-        "/me",
-        {
-          ...(input.email !== undefined ? { email: input.email ?? "" } : {}),
-          ...(input.emailOptIn !== undefined ? { email_marketing_opt_in: input.emailOptIn } : {}),
-          ...(input.emailConsentVersion
-            ? { email_consent_text_version: input.emailConsentVersion }
-            : {}),
-          ...(input.smsOptIn !== undefined ? { sms_marketing_opt_in: input.smsOptIn } : {}),
-          ...(input.smsConsentVersion ? { sms_consent_text_version: input.smsConsentVersion } : {}),
-        },
-      );
-      return toSummary(res.consumer, res.points_balance);
+      const res = await authed<{
+        consumer: ConsumerSummary;
+        points_balance?: unknown;
+        email_confirmation_queued?: unknown;
+      }>("PATCH", "/me", {
+        ...(input.email !== undefined ? { email: input.email ?? "" } : {}),
+        ...(input.emailOptIn !== undefined ? { email_marketing_opt_in: input.emailOptIn } : {}),
+        ...(input.emailConsentVersion
+          ? { email_consent_text_version: input.emailConsentVersion }
+          : {}),
+        ...(input.smsOptIn !== undefined ? { sms_marketing_opt_in: input.smsOptIn } : {}),
+        ...(input.smsConsentVersion ? { sms_consent_text_version: input.smsConsentVersion } : {}),
+      });
+      return {
+        ...toSummary(res.consumer, res.points_balance),
+        email_confirmation_queued: res.email_confirmation_queued === true,
+      };
     },
     async notifyInterests() {
       const res = await authed<{ interests?: unknown }>("GET", "/notify_interests");

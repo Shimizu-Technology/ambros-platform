@@ -56,16 +56,18 @@ module MarketingUnsubscribe
     false
   end
 
-  def url_for(account, channel, base_url:)
+  # token: one already minted for this email (slice N3 keeps one per delivery, so a retry sends the
+  # same link); a new one otherwise.
+  def url_for(account, channel, base_url:, token: nil)
     raise ArgumentError, "base_url is required" if base_url.blank?
 
-    "#{base_url.to_s.chomp('/')}/api/v1/public/unsubscribe/#{token_for(account, channel)}"
+    "#{base_url.to_s.chomp('/')}/api/v1/public/unsubscribe/#{token || token_for(account, channel)}"
   end
 
   # The List-Unsubscribe pair for a marketing email (RFC 2369 and RFC 8058 one-click).
-  def headers(account, base_url:, channel: "email")
+  def headers(account, base_url:, channel: "email", token: nil)
     {
-      "List-Unsubscribe" => "<#{url_for(account, channel, base_url: base_url)}>",
+      "List-Unsubscribe" => "<#{url_for(account, channel, base_url: base_url, token: token)}>",
       "List-Unsubscribe-Post" => "List-Unsubscribe=One-Click"
     }
   end

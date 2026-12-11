@@ -63,6 +63,8 @@ class StaffAlertJob < ApplicationJob
   private
 
   RECORD_RETRIES = 2
+  # Slice N3: member emails with a confirm or unsubscribe link minted once per delivery.
+  LINK_KINDS = %w[email_confirmation notify_me].freeze
 
   # An "inquiry given to you" alert only goes out while it still applies: the inquiry is still
   # Assigned to the person it was queued for. Otherwise it is skipped (not failed), so a quick A→B
@@ -129,7 +131,8 @@ class StaffAlertJob < ApplicationJob
   # A bug or an outage we didn't foresee: record the class name (never the message, which can echo
   # an address) and try again like any other passing failure.
   def send_alert(delivery, record)
-    StaffAlertEmail.deliver(delivery.alert_kind, record, issued_at: delivery.created_at,
+    link_token = delivery.link_token!(record) if LINK_KINDS.include?(delivery.alert_kind)
+    StaffAlertEmail.deliver(delivery.alert_kind, record, link_token: link_token,
                                                          idempotency_scope: "staff-alert-#{PlatformMode.current}-#{delivery.id}")
   rescue StandardError => e
     StaffAlertEmail::Result.new(status: "failed", error_code: "unexpected", detail: e.class.name, transient: true,

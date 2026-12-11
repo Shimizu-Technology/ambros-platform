@@ -246,6 +246,9 @@ export function AppStateProvider({
     initialSession?.status === "member" && initialSession.kind === "demo" ? DEMO_MEMBER_POINTS : 0,
   );
   const [notified, setNotifiedState] = useState<Set<string>>(() => new Set());
+  // This session's own Notify me taps (key → on), so a list load that left before a tap landed
+  // can't undo it.
+  const notifyEdits = useRef(new Map<string, boolean>());
   const [orders, setOrders] = useState<PickupOrder[]>([]);
   const [entries, setEntries] = useState<{ code: string; itemId: string; n: number }[]>([]);
   const [ordersStatus, setOrdersStatus] = useState<AppStateValue["ordersStatus"]>("idle");
@@ -385,6 +388,7 @@ export function AppStateProvider({
     // Not a live member any more (until setLiveMember), so no reconcile runs for this session.
     liveMember.current = false;
     setNotifiedState(new Set());
+    notifyEdits.current = new Map();
     setOrders([]);
     setEntries([]);
     setServerRedemptions(null);
@@ -500,13 +504,18 @@ export function AppStateProvider({
     rewardsApi.notifyInterests().then(
       (targets) => {
         if (cancelled || sessionGen.current !== generation) return;
-        setNotifiedState(
-          (prev) =>
-            new Set([
-              ...[...prev].filter((key) => parseNotifyKey(key) === null),
-              ...targets.map(notifyKey),
-            ]),
-        );
+        setNotifiedState((prev) => {
+          const next = new Set([
+            ...[...prev].filter((key) => parseNotifyKey(key) === null),
+            ...targets.map(notifyKey),
+          ]);
+          // Taps made while the list was loading win over what it says.
+          for (const [key, on] of notifyEdits.current) {
+            if (on) next.add(key);
+            else next.delete(key);
+          }
+          return next;
+        });
       },
       () => {
         // Not loaded: the buttons show "Notify me", and tapping one saves it again (no harm).
@@ -518,6 +527,7 @@ export function AppStateProvider({
   }, [liveAccountRef, rewardsApi]);
 
   const setNotified = useCallback((key: string, on: boolean) => {
+    notifyEdits.current.set(key, on);
     setNotifiedState((prev) => {
       const next = new Set(prev);
       if (on) next.add(key);
@@ -766,9 +776,12 @@ export function AppStateProvider({
         // A demo drop, or the demo member: this device only. The ref, not `session`, so a call
         // right after Join (same render) already counts as the live member.
         if (!target || !liveMember.current) return;
+        const generation = sessionGen.current;
         try {
           await rewardsApi.setNotifyInterest(target, on);
         } catch (err) {
+          // Signed out or in as someone else meanwhile: this answer belongs to the old session.
+          if (sessionGen.current !== generation) return;
           setNotified(key, !on);
           if (err instanceof RewardsApiError && err.status === 401) endSessionNow();
           throw err;

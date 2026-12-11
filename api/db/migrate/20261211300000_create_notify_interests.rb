@@ -2,8 +2,8 @@
 # a promotion starts or a sold-out shop item is back in stock.
 #
 # A row is active until it is notified (notified_at) or cancelled (cancelled_at, with a reason: the
-# member took it back, their account was closed or paused when the send ran, or the target was
-# removed). A member has at most one active row per target (the partial unique index); once told,
+# member took it back, their account was closed or paused when the send ran, the target was
+# removed, or the promotion ended or was turned off before it started). A member has at most one active row per target (the partial unique index); once told,
 # they may ask again the next time the item sells out.
 #
 # channels records how the member was told ({in_app}, {in_app,email}); N5 adds sms. The email
@@ -37,7 +37,7 @@ class CreateNotifyInterests < ActiveRecord::Migration[8.1]
     add_check_constraint :notify_interests,
                          "(cancelled_at IS NULL AND cancel_reason IS NULL) OR " \
                          "(cancelled_at IS NOT NULL AND cancel_reason IN " \
-                         "('member', 'account_closed', 'member_inactive', 'target_gone'))",
+                         "('member', 'account_closed', 'member_inactive', 'target_gone', 'target_closed'))",
                          name: "notify_interests_cancel_reason"
     add_check_constraint :notify_interests, "channels <@ ARRAY['in_app', 'email', 'sms']::varchar[]",
                          name: "notify_interests_valid_channels"
