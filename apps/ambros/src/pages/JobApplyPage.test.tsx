@@ -200,6 +200,11 @@ describe("JobApplyPage when HR changed the questions (form_version)", () => {
     );
     expect(posted[0]).toMatchObject({ answers: expect.objectContaining({ job_shift: "Night" }) });
     expect((screen.getByLabelText(/Which shift/i) as HTMLSelectElement).value).toBe("");
+    // Only the questions changed: the consent tick stays.
+    expect(
+      (screen.getByRole("checkbox", { name: /Applicant privacy notice/i }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
     expect(
       (screen.getByRole("button", { name: /Submit Application/i }) as HTMLButtonElement).disabled,
     ).toBe(false);
@@ -311,6 +316,111 @@ describe("JobApplyPage when the applicant privacy notice changed (slice L1)", ()
       privacy_notice_version: "2027-01-v2",
       consent_attested: true,
       applicant_full_name: "Synthetic Candidate",
+    });
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("JobApplyPage when the questions and the notice both changed", () => {
+  it("reloads both and unticks consent, so the retry can't send the new version with the old tick", async () => {
+    const loaded: PublicJobDetail = { ...SAMPLE_JOB, form_version: "old-version" };
+    const current: PublicJobDetail = {
+      ...SAMPLE_JOB,
+      form_version: "new-version",
+      effective_fields: [
+        ...SAMPLE_JOB.effective_fields,
+        { key: "job_notes", label: "Anything else?", field_type: "text", required: false },
+      ],
+    };
+    let jobLoads = 0;
+    const posted: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/applications")) {
+        posted.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            error: "conflict",
+            code: "form_changed",
+            message: "This form was updated. Please check your answers.",
+          }),
+        } as Response;
+      }
+      if (url.endsWith(`/jobs/${SAMPLE_JOB.slug}`)) {
+        jobLoads += 1;
+        const first = jobLoads === 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            job: first ? loaded : current,
+            applicant_privacy_notice: first
+              ? "Synthetic older applicant notice."
+              : "Synthetic newer applicant notice.",
+            privacy_notice_version: first ? "2026-12-v1" : "2027-01-v2",
+            platform_mode: "preview",
+          }),
+        } as Response;
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/careers/${SAMPLE_JOB.slug}`]}>
+        <Routes>
+          <Route
+            path="/careers/:slug"
+            element={
+              <JobApplyPage siteSettings={SAMPLE_SETTINGS} apiBaseUrl="https://api.example.test" />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Synthetic older applicant notice.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Full name/i), {
+      target: { value: "Synthetic Candidate" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
+      target: { value: "candidate@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/Phone number/i), {
+      target: { value: "+1 (671) 000-0123" },
+    });
+    fireEvent.click(screen.getByLabelText(/^Yes$/i));
+    const consent = () =>
+      screen.getByRole("checkbox", { name: /Applicant privacy notice/i }) as HTMLInputElement;
+    fireEvent.click(consent());
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("application-submit-error").textContent).toContain(
+        "This form was updated.",
+      ),
+    );
+    expect(posted[0]).toMatchObject({
+      privacy_notice_version: "2026-12-v1",
+      consent_attested: true,
+    });
+    expect(screen.getByLabelText(/Anything else/i)).toBeTruthy();
+    expect(screen.getByText("Synthetic newer applicant notice.")).toBeTruthy();
+    expect(consent().checked).toBe(false);
+    expect(screen.getByText("Read the updated notice above, then tick this box.")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.id).toBe("applicant-consent"));
+
+    // The retry can't go out until the applicant ticks the box for the new words.
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+    expect(posted).toHaveLength(1);
+    fireEvent.click(consent());
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(posted[1]).toMatchObject({
+      privacy_notice_version: "2027-01-v2",
+      form_version: "new-version",
+      consent_attested: true,
     });
     vi.unstubAllGlobals();
   });

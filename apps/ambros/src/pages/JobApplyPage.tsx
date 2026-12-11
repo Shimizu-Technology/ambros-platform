@@ -461,7 +461,11 @@ export function JobApplyPage({
    * HR changed the questions after this page loaded: load them again, keep each answer whose
    * question still exists with the same kind of answer, and ask the applicant to check the rest.
    */
-  async function reloadChangedForm(loaded: PublicJobDetail, message: string) {
+  async function reloadChangedForm(
+    loaded: PublicJobDetail,
+    shownNoticeVersion: string | undefined,
+    message: string,
+  ) {
     const result = await fetchPublicJob(loaded.slug, apiBaseUrl);
     if (result.status !== "ok") {
       setSubmitError(
@@ -493,7 +497,16 @@ export function JobApplyPage({
       privacyNoticeVersion: result.privacyNoticeVersion,
       platformMode: result.platformMode,
     });
+    // The notice changed too: the old tick was for other words, so ask again.
+    if (result.privacyNoticeVersion !== shownNoticeVersion) askConsentAgain();
     setSubmitError(message);
+  }
+
+  /** The applicant privacy notice changed: untick consent and point at the box. */
+  function askConsentAgain() {
+    setConsentAttested(false);
+    setFieldErrors({ consent_attested: ["Read the updated notice above, then tick this box."] });
+    window.requestAnimationFrame(() => document.getElementById("applicant-consent")?.focus());
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -546,11 +559,9 @@ export function JobApplyPage({
         applicantPrivacyNotice: result.applicantPrivacyNotice ?? state.applicantPrivacyNotice,
         privacyNoticeVersion: result.privacyNoticeVersion ?? undefined,
       });
-      setConsentAttested(false);
-      setFieldErrors({ consent_attested: ["Read the updated notice above, then tick this box."] });
+      askConsentAgain();
       setSubmitError(result.message);
       setSubmitting(false);
-      document.getElementById("applicant-consent")?.focus();
       return;
     }
 
@@ -559,7 +570,7 @@ export function JobApplyPage({
       setTurnstileToken("");
       // Submit stays off until the new questions are in, so a second tap can't resend the old form.
       try {
-        await reloadChangedForm(state.job, result.message);
+        await reloadChangedForm(state.job, state.privacyNoticeVersion, result.message);
       } finally {
         setSubmitting(false);
       }
