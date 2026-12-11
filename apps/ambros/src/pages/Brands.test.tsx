@@ -436,7 +436,12 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     ]);
     expect(content.textContent).toContain("Lager detail copy.");
     expect(content.textContent).not.toMatch(/21\+|All ages/);
-    expect(document.title).toBe("Newly Added Lager · Ambros Inc.");
+    // The fetch resolves outside act(), so React commits the content first and runs the
+    // metadata useEffect in a later task. Under CPU load waitFor can see the content before
+    // that effect has run, so wait for the title instead of reading it once.
+    await waitFor(() => {
+      expect(document.title).toBe("Newly Added Lager · Ambros Inc.");
+    });
     expect(document.head.querySelector('meta[property="og:image"]')).toBeNull();
     expectNoGate(appRoot);
 
