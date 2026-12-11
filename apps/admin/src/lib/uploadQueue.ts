@@ -960,6 +960,9 @@ export class UploadQueue {
       if (!this.live(item, generation)) return;
       if (looked === "held") {
         this.update(item, { status: "sent" });
+        // Outside the try below, so the pump is ours to run (a no-op while the queue is held; a
+        // refusal from before the latest hold leaves it un-held, and the photo goes again now).
+        this.pumpSoon();
         return;
       }
       const status = looked?.media_upload.status;
@@ -1149,7 +1152,7 @@ export class UploadQueue {
     for (const item of waiting) groups.set(item.api, [...(groups.get(item.api) ?? []), item]);
     this.polling = true;
     try {
-      for (const [api, group] of groups) {
+      rounds: for (const [api, group] of groups) {
         for (let start = 0; start < group.length; start += STATUS_BATCH) {
           // Held by an earlier answer in this round: the rest wait for the hold to clear.
           if (this.held) return;
@@ -1169,8 +1172,13 @@ export class UploadQueue {
             if (held) {
               // The server still has these photos: the queue waits until a try again works
               // (unless this check started before the latest hold).
-              if (epoch === this.holdEpoch) this.hold(held);
-              return;
+              if (epoch === this.holdEpoch) {
+                this.hold(held);
+                return;
+              }
+              // A refusal from before the latest hold says nothing about the sign-in now: end this
+              // round and ask again on the next one.
+              break rounds;
             }
             if (error instanceof AdminApiError && FINAL_POLL_STATUSES.has(error.status)) {
               for (const item of chunk) this.lose(item, plainMessage(error, LOST_MESSAGE));

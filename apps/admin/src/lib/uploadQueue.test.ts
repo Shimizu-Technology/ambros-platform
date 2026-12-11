@@ -1202,6 +1202,36 @@ describe("UploadQueue (slice M-Q1)", () => {
       );
     });
 
+    it("keeps checking photos when a status check from before the latest hold is refused", async () => {
+      const { api, statuses } = makeApi();
+      const queue = makeQueue(api);
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      const [a] = queue.addFiles(batch, [file("a.jpg")]).added;
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("sent"));
+      // The first status check hangs; a later send is refused, so the queue holds.
+      let refuseCheck: () => void = () => {};
+      api.getMediaUploads.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            refuseCheck = () => reject(expired());
+          }),
+      );
+      queue.answer(batch, { [a!]: ANSWERS });
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+      await vi.waitFor(() => expect(api.getMediaUploads).toHaveBeenCalled());
+      api.startMediaUpload.mockRejectedValueOnce(expired());
+      queue.addFiles(batch, [file("b.jpg")]);
+      await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
+      queue.tryAgain();
+      // The old check is refused after the try again: the queue stays un-held and keeps asking.
+      refuseCheck();
+      statuses.set("up-1", "ready");
+      await vi.waitFor(() =>
+        expect(itemsOf(queue).find((i) => i.key === a)!.status).toBe("ready"),
+      );
+      expect(queue.getSnapshot().held).toBeNull();
+    });
+
     it("holds when the sign-in runs out while asking about a lost answer, then finishes", async () => {
       const { api } = makeApi();
       const queue = makeQueue(api);
