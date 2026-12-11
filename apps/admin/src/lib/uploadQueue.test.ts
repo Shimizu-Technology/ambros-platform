@@ -683,7 +683,24 @@ describe("UploadQueue (slice M-Q1)", () => {
       const names = Array.from({ length: 7 }, (_, n) => file(`p${n}.jpg`));
       const { added } = queue.addFiles(batch, names);
       await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
+      // Every answer waits until the test lets it go.
+      const realFinalize = api.finalizeMediaUpload.getMockImplementation()!;
+      const waiting: (() => void)[] = [];
+      api.finalizeMediaUpload.mockImplementation(
+        (id: string) => new Promise((resolve) => waiting.push(() => resolve(realFinalize(id)))),
+      );
       queue.answer(batch, Object.fromEntries(added.map((key) => [key, ANSWERS])));
+      await vi.waitFor(() => expect(waiting).toHaveLength(3));
+      await tick(20);
+      expect(waiting).toHaveLength(3);
+      waiting[0]!();
+      await vi.waitFor(() => expect(waiting).toHaveLength(4));
+      for (let i = 1; i < 7; i += 1) {
+        await vi.waitFor(() => expect(waiting.length).toBeGreaterThan(i));
+        const out = itemsOf(queue).filter((item) => item.status === "finishing").length;
+        expect(out).toBeLessThanOrEqual(3);
+        waiting[i]!();
+      }
       await vi.waitFor(() =>
         expect(itemsOf(queue).every((i) => i.status === "processing")).toBe(true),
       );
@@ -942,16 +959,21 @@ describe("UploadQueue (slice M-Q1)", () => {
       const queue = makeQueue(api);
       const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
       const [key] = queue.addFiles(batch, [file()]).added;
+      // Every check from here fails; the fifth one ends the waiting, not the fourth or sixth.
+      let failed = 0;
+      const statusOnFifth: string[] = [];
+      api.getMediaUploads.mockImplementation(async () => {
+        failed += 1;
+        if (failed === 5) queueMicrotask(() => statusOnFifth.push(itemsOf(queue)[0]!.status));
+        throw new Error("offline");
+      });
       queue.answer(batch, { [key!]: ANSWERS });
-      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
-      api.getMediaUploads.mockRejectedValue(new Error("offline"));
       await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("unknown"));
-      expect(api.getMediaUploads.mock.calls.length).toBeGreaterThanOrEqual(5);
+      expect(failed).toBe(5);
+      await tick(20);
+      expect(failed).toBe(5);
       expect(itemsOf(queue)[0]).toMatchObject({ retryable: true });
       expect(queue.hasUnsent()).toBe(false);
-      const calls = api.getMediaUploads.mock.calls.length;
-      await tick(20);
-      expect(api.getMediaUploads.mock.calls.length).toBe(calls);
 
       api.getMediaUploads.mockReset();
       api.getMediaUploads.mockImplementation(async (ids: string[]) => ({
@@ -1075,6 +1097,200 @@ describe("UploadQueue (slice M-Q1)", () => {
         // b.jpg's own answers work: now the rest go.
         finishB();
         await vi.waitFor(() => expect(api.startMediaUpload.mock.calls.length - before).toBe(3));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("Neon round 6 (slice M-Q1)", () => {
+    const expired = () =>
+      new AdminApiError({
+        status: 401,
+        error: "unauthorized",
+        code: "invalid_staff_token",
+        message: "",
+      });
+
+    it("lets a photo be replaced again once the first replacement is ready", async () => {
+      const { api, statuses } = makeApi();
+      const queue = makeQueue(api);
+      const target = { purpose: "replace" as const, mediaAssetId: 7 };
+      const first = queue.createBatch({ label: "Replacement photo", target });
+      const [a] = queue.addFiles(first, [file("a.jpg")]).added;
+      queue.answer(first, { [a!]: ANSWERS });
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+      statuses.set("up-1", "ready");
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("ready"));
+      const second = queue.createBatch({ label: "Replacement photo", target });
+      const [b] = queue.addFiles(second, [file("b.jpg")]).added;
+      queue.answer(second, { [b!]: ANSWERS });
+      await vi.waitFor(() =>
+        expect(itemsOf(queue).find((i) => i.key === b)!.status).toBe("processing"),
+      );
+      expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2);
+    });
+
+    it("refuses a second replacement while the first one's outcome isn't known", async () => {
+      const { api } = makeApi();
+      const queue = makeQueue(api);
+      const target = { purpose: "replace" as const, mediaAssetId: 7 };
+      const first = queue.createBatch({ label: "Replacement photo", target });
+      const [a] = queue.addFiles(first, [file("a.jpg")]).added;
+      queue.answer(first, { [a!]: ANSWERS });
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+      api.getMediaUploads.mockRejectedValue(new Error("offline"));
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("unknown"));
+      const second = queue.createBatch({ label: "Replacement photo", target });
+      const [b] = queue.addFiles(second, [file("b.jpg")]).added;
+      queue.answer(second, { [b!]: ANSWERS });
+      await vi.waitFor(() =>
+        expect(itemsOf(queue).find((i) => i.key === b)!.status).toBe("failed"),
+      );
+      expect(itemsOf(queue).find((i) => i.key === b)!.message).toContain("already being replaced");
+    });
+
+    it("shows the ready note after Retry on a photo that was unknown", async () => {
+      const { api, statuses } = makeApi();
+      const queue = makeQueue(api);
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      const [key] = queue.addFiles(batch, [file()]).added;
+      queue.answer(batch, { [key!]: ANSWERS });
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+      const realPoll = api.getMediaUploads.getMockImplementation()!;
+      api.getMediaUploads.mockRejectedValue(new Error("offline"));
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("unknown"));
+      // The batch settled once (with nothing ready, so no note).
+      expect(queue.getSnapshot().notices).toEqual([]);
+      api.getMediaUploads.mockImplementation(realPoll);
+      statuses.set("up-1", "ready");
+      queue.retry(key!);
+      await vi.waitFor(() => expect(queue.getSnapshot().notices).toHaveLength(1));
+      expect(queue.getSnapshot().notices[0]!.text).toBe("Your photo is ready.");
+    });
+
+    it("doesn't hold again for a refusal that started before the latest hold", async () => {
+      const { api } = makeApi();
+      const queue = makeQueue(api);
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      const [a, b] = queue.addFiles(batch, [file("a.jpg"), file("b.jpg")]).added;
+      await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
+      // R1 (a.jpg) is refused at once; R2 (b.jpg), already out, is refused later.
+      let refuseR2: () => void = () => {};
+      api.finalizeMediaUpload
+        .mockImplementationOnce(async () => {
+          throw expired();
+        })
+        .mockImplementationOnce(
+          () =>
+            new Promise((_, reject) => {
+              refuseR2 = () => reject(expired());
+            }),
+        );
+      queue.answer(batch, { [a!]: ANSWERS, [b!]: ANSWERS });
+      await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
+      queue.tryAgain();
+      expect(queue.getSnapshot().held).toBeNull();
+      refuseR2();
+      // R3 (b.jpg again, from since the hold) works: the queue stays un-held and goes on.
+      await vi.waitFor(() =>
+        expect(itemsOf(queue).find((i) => i.key === b)!.status).toBe("processing"),
+      );
+      expect(queue.getSnapshot().held).toBeNull();
+      await vi.waitFor(() =>
+        expect(itemsOf(queue).find((i) => i.key === a)!.status).toBe("processing"),
+      );
+    });
+
+    it("holds when the sign-in runs out while asking about a lost answer, then finishes", async () => {
+      const { api } = makeApi();
+      const queue = makeQueue(api);
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      const [key] = queue.addFiles(batch, [file()]).added;
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("sent"));
+      api.finalizeMediaUpload.mockRejectedValueOnce(
+        new AdminApiError({
+          status: 422,
+          error: "validation_failed",
+          code: "upload_not_pending",
+          message: "This upload was already finished.",
+        }),
+      );
+      api.getMediaUploads.mockRejectedValueOnce(expired());
+      queue.answer(batch, { [key!]: ANSWERS });
+      await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
+      expect(itemsOf(queue)[0]!.status).toBe("sent");
+      queue.tryAgain();
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+      expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("CodeRabbit round 2 (slice M-Q1)", () => {
+    it("asks the server before sending again when an answer's reply was lost and the time ran out", async () => {
+      const { api, statuses } = makeApi();
+      let clock = Date.now();
+      const queue = makeQueue(api, { now: () => clock });
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      const [key] = queue.addFiles(batch, [file()]).added;
+      const realFinalize = api.finalizeMediaUpload.getMockImplementation()!;
+      // The server takes the answers; the reply is lost.
+      api.finalizeMediaUpload.mockImplementationOnce(async (id: string) => {
+        await realFinalize(id);
+        throw new AdminApiError({
+          status: 0,
+          error: "upload_failed",
+          code: "x",
+          message: "Offline.",
+        });
+      });
+      queue.answer(batch, { [key!]: ANSWERS });
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("failed"));
+      // Hours later, after the answer window: Retry asks first and takes the photo made.
+      clock += 7 * 3_600_000;
+      queue.retry(key!);
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+      expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
+      expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(1);
+      statuses.set("up-1", "ready");
+      await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("ready"));
+    });
+
+    it("frees the sending slot when an answer's reply never comes, and Retry checks first", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { api } = makeApi();
+        const queue = makeQueue(api, { sendAtOnce: 1 });
+        const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+        const [a, b] = queue.addFiles(batch, [file("a.jpg"), file("b.jpg")]).added;
+        await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
+        api.finalizeMediaUpload.mockImplementationOnce(() => new Promise(() => {}));
+        queue.answer(batch, { [a!]: ANSWERS, [b!]: ANSWERS });
+        await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("finishing"));
+        await vi.advanceTimersByTimeAsync(60_000);
+        await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("failed"));
+        expect(itemsOf(queue)[0]!.retryable).toBe(true);
+        // The other photo got the slot.
+        await vi.waitFor(() =>
+          expect(itemsOf(queue).find((i) => i.key === b)!.status).toBe("processing"),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("counts a status reply that never comes as a failed check", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { api } = makeApi();
+        const queue = makeQueue(api);
+        const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+        const [key] = queue.addFiles(batch, [file()]).added;
+        queue.answer(batch, { [key!]: ANSWERS });
+        await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+        api.getMediaUploads.mockImplementation(() => new Promise(() => {}));
+        for (let i = 0; i < 5; i += 1) await vi.advanceTimersByTimeAsync(30_100);
+        await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("unknown"));
       } finally {
         vi.useRealTimers();
       }

@@ -181,6 +181,7 @@ export function PhotoPickerDialog({
     spot: string;
   } | null>(null);
   const onUploadStartedRef = useRef(onUploadStarted);
+  const uploadButtonRef = useRef<HTMLButtonElement | null>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onUploadStartedRef.current = onUploadStarted;
@@ -195,7 +196,11 @@ export function PhotoPickerDialog({
   } | null>(null);
   const [checkingUpload, setCheckingUpload] = useState(false);
   // A new photo that's ready but whose check against this spot didn't get an answer.
-  const [uncheckedUpload, setUncheckedUpload] = useState<{ id: number; alt: string } | null>(null);
+  const [uncheckedUpload, setUncheckedUpload] = useState<{
+    id: number;
+    alt: string;
+    uploadKey?: string;
+  } | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const gridRef = useRef<HTMLUListElement | null>(null);
   const ineligibleId = useId();
@@ -237,9 +242,11 @@ export function PhotoPickerDialog({
   // A fresh list each time the dialog opens (photos may have been added meanwhile).
   useEffect(() => {
     sessionRef.current += 1;
-    // A check still out belongs to the session just ended: never leave its "Checking…" behind.
+    // A check still out belongs to the session just ended: never leave its "Checking…" behind,
+    // and the photo it was checking goes back to the tray.
     setCheckingUpload(false);
     setPendingUpload(null);
+    releaseClaim();
     if (!open) {
       ticketRef.current += 1;
       return;
@@ -283,35 +290,58 @@ export function PhotoPickerDialog({
     places: [],
   };
 
+  // The new photo this picker took from the tray while checking it: given back to the tray
+  // (to offer in Photos) if the picker closes, moves on or turns it down.
+  const claimedRef = useRef<string | null>(null);
+  function releaseClaim() {
+    const key = claimedRef.current;
+    claimedRef.current = null;
+    if (key) uploads?.queue.unclaim(key);
+  }
+  useEffect(
+    () => () => releaseClaim(),
+    // On unmount only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   function choose(option: PhotoPickerOption) {
     sessionRef.current += 1;
     setCheckingUpload(false);
     setPendingUpload(null);
+    releaseClaim();
     onPick(option);
   }
 
   /** Checks a new photo against this spot: chosen if it fits, explained if not. */
   async function checkUpload(id: number, alt: string, uploadKey?: string) {
     const session = sessionRef.current;
+    if (uploadKey) claimedRef.current = uploadKey;
     setCheckingUpload(true);
     setUncheckedUpload(null);
-    const next = await load(id);
+    // A check that never answers becomes "Check again" (the same limit as the field's).
+    const next = await withDeadline(load(id), NEW_PHOTO_CHECK_TIMEOUT_MS).catch(() => null);
+    // The picker closed or moved on meanwhile: the session change already gave the photo back.
     if (session !== sessionRef.current) return;
     setCheckingUpload(false);
     if (!next) {
-      // No answer is not a "no": keep the photo so the check can run again.
-      setUncheckedUpload({ id, alt });
-      if (uploadKey) uploads?.queue.unclaim(uploadKey);
+      // No answer is not a "no": keep the photo so the check can run again (the tray offers
+      // it in Photos meanwhile).
+      setUncheckedUpload({ id, alt, uploadKey });
+      releaseClaim();
       return;
     }
     const option = next.options.find((o) => o.id === id) ?? null;
     if (option?.eligible) {
+      // Taken: it stays "added to the form".
+      claimedRef.current = null;
+      if (uploadKey) uploads?.queue.claim(uploadKey);
       choose(option);
       return;
     }
     setUploadNote({ alt, reasons: option?.reasons ?? [] });
     // Not used here: the tray offers it in Photos.
-    if (uploadKey) uploads?.queue.unclaim(uploadKey);
+    releaseClaim();
   }
 
   /** Opens the upload questions for this slot; the photo uploads in the tray. */
@@ -339,8 +369,9 @@ export function PhotoPickerDialog({
           },
       // Answering later: the picker steps aside so the tray at the bottom can be reached.
       onAnswerLater: handOff ? undefined : () => onCloseRef.current(),
-      // Keyboard focus goes back to the field's button when the questions close.
-      returnFocusRef,
+      // Keyboard focus goes back to the field's button when the questions close, or to this
+      // picker's own Upload button when the picker stays open (the mosaic).
+      returnFocusRef: handOff ? returnFocusRef : uploadButtonRef,
     });
     // The field takes over now; the picker closes and the questions are the only sheet.
     handOff?.(batchId);
@@ -435,6 +466,7 @@ export function PhotoPickerDialog({
             </span>
           </label>
           <Button
+            ref={uploadButtonRef}
             variant="secondary"
             icon={<ImagePlus className="h-4 w-4" aria-hidden="true" />}
             onClick={startUpload}
@@ -479,7 +511,13 @@ export function PhotoPickerDialog({
             action={
               <Button
                 variant="secondary"
-                onClick={() => void checkUpload(uncheckedUpload.id, uncheckedUpload.alt)}
+                onClick={() =>
+                  void checkUpload(
+                    uncheckedUpload.id,
+                    uncheckedUpload.alt,
+                    uncheckedUpload.uploadKey,
+                  )
+                }
               >
                 Check again
               </Button>
@@ -741,6 +779,8 @@ export function PhotoPicker({
   >(null);
   // Bumped whenever the field's photo changes another way: a new photo's late check never lands.
   const newPhotoTicketRef = useRef(0);
+  // The new photo this field took from the tray while checking it (see releaseFieldClaim).
+  const fieldClaimRef = useRef<string | null>(null);
   const valueRef = useRef(value);
   useEffect(() => {
     valueRef.current = value;
@@ -763,11 +803,15 @@ export function PhotoPicker({
     () => () => {
       ticketRef.current += 1;
       focalTicketRef.current += 1;
-      // A new photo's check that answers after the form closed never fills anything in.
+      // A new photo's check that answers after the form closed never fills anything in, and the
+      // photo goes back to the tray.
       newPhotoTicketRef.current += 1;
+      releaseFieldClaim();
       // A form that closes mid-check doesn't stay blocked.
       onCheckingRef.current?.(false);
     },
+    // On unmount only (the tray's context never changes while the field is on screen).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
   // Save waits while the photo is checked against a new rule, and while a new photo uploads.
@@ -902,6 +946,14 @@ export function PhotoPicker({
     setPending(null);
     setNewPhotoCheck(null);
     setNewPhotoNote(null);
+    releaseFieldClaim();
+  }
+
+  /** Gives the photo this field took from the tray back (to offer in Photos), if it holds one. */
+  function releaseFieldClaim() {
+    const key = fieldClaimRef.current;
+    fieldClaimRef.current = null;
+    if (key) uploads?.queue.unclaim(key);
   }
 
   // The new photo is ready: filled in if it fits and the field still holds what it did when the
@@ -928,6 +980,7 @@ export function PhotoPicker({
         return false;
       }
       // Taken for now; given back to the tray if the check turns it down.
+      fieldClaimRef.current = item.key;
       void checkNewPhoto(photo.id, photo.alt_text, item.key);
       return true;
     });
@@ -947,9 +1000,8 @@ export function PhotoPicker({
     setNewPhotoNote(null);
     setNewPhotoCheck({ state: "checking", uploadKey });
     // Turned down (or not checked): the tray offers the photo in Photos instead.
-    const giveBack = () => {
-      if (uploadKey) uploads?.queue.unclaim(uploadKey);
-    };
+    if (uploadKey) fieldClaimRef.current = uploadKey;
+    const giveBack = () => releaseFieldClaim();
     // The field as the check starts: the photo goes in only if it's still the same afterwards.
     const before = latestRef.current;
     const valueBefore = valueRef.current;
@@ -974,6 +1026,9 @@ export function PhotoPicker({
       setManage(answer.access.manage_library);
       const option = answer.options.find((o) => o.id === id) ?? null;
       if (option?.eligible) {
+        // Taken: it stays (or becomes again, after "Check again") "added to the form".
+        fieldClaimRef.current = null;
+        if (uploadKey) uploads?.queue.claim(uploadKey);
         pick(option);
         return;
       }

@@ -1916,3 +1916,68 @@ describe("PhotoPicker field: CodeRabbit review (slice M-Q1)", () => {
     }
   });
 });
+
+describe("PhotoPicker field: the photo goes back to the tray (Neon round 6)", () => {
+  it("gives the photo back when the form closes mid-check: Open, and no 'added to the form'", async () => {
+    const check = deferred<ReturnType<typeof pickerResponse>>();
+    const api = makeApi(
+      vi.fn(async (query: PhotoPickerQuery) =>
+        query.includeId === 50 ? check.promise : pickerResponse([HARBOR], query.slot),
+      ),
+    );
+    function Screen() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          {open && <Harness api={api} />}
+          <button type="button" onClick={() => setOpen(false)}>
+            Close form
+          </button>
+        </>
+      );
+    }
+    render(<Screen />);
+    await openPicker();
+    await uploadNewPhoto();
+    await screen.findByTestId("photo-picker-checking-upload");
+    const tray = screen.getByTestId("upload-tray");
+    await waitFor(() => expect(tray.textContent).toContain("added to the form"));
+    fireEvent.click(screen.getByRole("button", { name: "Close form" }));
+    await waitFor(() => expect(tray.textContent).not.toContain("added to the form"));
+    expect(within(tray).getByRole("button", { name: "Open" })).toBeTruthy();
+    expect(within(tray).getByTestId("upload-tray-notice")).toBeTruthy();
+    check.resolve(pickerResponse([pickerOption(50)], "homepage"));
+  });
+
+  it("takes the photo again when Check again works", async () => {
+    let fail = true;
+    const api = makeApi(
+      vi.fn(async (query: PhotoPickerQuery) => {
+        if (query.includeId === 50 && fail) throw new Error("offline");
+        return pickerResponse(
+          query.includeId === 50
+            ? [pickerOption(50, { alt_text: "Synthetic new crew photo" }), HARBOR]
+            : [HARBOR],
+          query.slot,
+        );
+      }),
+    );
+    render(<Harness api={api} />);
+    await openPicker();
+    await uploadNewPhoto();
+    const unchecked = await screen.findByTestId("photo-picker-upload-unchecked");
+    const tray = screen.getByTestId("upload-tray");
+    // Given back while it couldn't be checked: the tray offers it.
+    await waitFor(() => expect(within(tray).getByRole("button", { name: "Open" })).toBeTruthy());
+    fail = false;
+    fireEvent.click(within(unchecked).getByRole("button", { name: "Check again" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("photo-picker-current").textContent).toBe(
+        "Synthetic new crew photo",
+      ),
+    );
+    await waitFor(() => expect(tray.textContent).toContain("added to the form"));
+    expect(within(tray).queryByRole("button", { name: "Open" })).toBeNull();
+    expect(within(tray).queryByTestId("upload-tray-notice")).toBeNull();
+  });
+});

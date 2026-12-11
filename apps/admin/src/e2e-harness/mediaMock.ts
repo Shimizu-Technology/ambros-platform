@@ -526,6 +526,18 @@ export function createMediaMock({
           context?.drawImage(bitmap, 0, 0);
           window.__ambrosHarness.lastStoredCornerAlpha =
             context?.getImageData(0, 0, 1, 1).data[3] ?? null;
+          // The red channel of the top-left and top-right corners (which way a photo was turned).
+          const wide = document.createElement("canvas");
+          wide.width = bitmap.width;
+          wide.height = bitmap.height;
+          const all = wide.getContext("2d");
+          all?.drawImage(bitmap, 0, 0);
+          window.__ambrosHarness.lastStoredCornersRed = all
+            ? [
+                all.getImageData(4, 4, 1, 1).data[0]!,
+                all.getImageData(bitmap.width - 5, 4, 1, 1).data[0]!,
+              ]
+            : null;
         }
         bitmap.close();
       } catch {
@@ -617,6 +629,8 @@ export function createMediaMock({
     // The upload tray's one request for every photo it waits on (the person's own uploads).
     getMediaUploads: async (uploadIds) => {
       requests.push({ kind: "status", body: uploadIds });
+      // The e2e checks can keep status answers waiting (photos stay "getting ready").
+      while (window.__ambrosHarness?.holdStatus) await wait(50);
       return {
         media_uploads: uploadIds.filter((id) => uploads.has(id)).map((id) => poll(id)),
       };

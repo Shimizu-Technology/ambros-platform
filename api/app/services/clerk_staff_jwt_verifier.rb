@@ -30,7 +30,7 @@ class ClerkStaffJwtVerifier
   JWKS_FAILURE_COOLDOWN = 30
   FETCH_ERRORS = [ JSON::ParserError, SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET,
                    Errno::EHOSTUNREACH, Errno::ENETUNREACH, OpenSSL::SSL::SSLError, EOFError,
-                   JwksUnavailableError ].freeze
+                   Net::HTTPBadResponse, JwksUnavailableError ].freeze
   ALLOWED_ALGORITHMS = %w[RS256].freeze
 
   @mutex = Mutex.new

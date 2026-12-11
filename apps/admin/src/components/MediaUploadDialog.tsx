@@ -41,6 +41,8 @@ import { MediaAnswersFields } from "./MediaAnswersFields";
 
 export const PHOTO_CHANGED_MESSAGE =
   "You chose a different photo while the answers were checked, so nothing was finished. Check the answers, then press Upload again.";
+/** How long Upload's last check of the answers may take before it counts as "no answer". */
+export const SUBMIT_CHECK_TIMEOUT_MS = 15_000;
 export const DESTINATION_CHANGED_MESSAGE =
   "You changed where the photo goes while the answers were checked, so nothing was finished. Check the answers, then press Upload again.";
 export const CHECK_FAILED_NOTE =
@@ -427,13 +429,21 @@ export function MediaUploadDialog({
       const controller = new AbortController();
       submitRef.current = controller;
       setSubmitting(true);
+      // Closing aborts everything; the time limit aborts only the checks.
+      const checkController = new AbortController();
+      controller.signal.addEventListener("abort", () => checkController.abort());
       const results = await Promise.all(
         [...neededInputs.entries()].map(async ([key, input]) => {
+          // One check that never answers can't hold Upload: after a while it's "no answer",
+          // like a failed one (finalize checks again).
+          const timer = window.setTimeout(() => checkController.abort(), SUBMIT_CHECK_TIMEOUT_MS);
           try {
-            const answer = await api.checkMediaUpload(input, controller.signal);
+            const answer = await api.checkMediaUpload(input, checkController.signal);
             return [key, answer.conflicts] as const;
           } catch {
             return [key, null] as const;
+          } finally {
+            window.clearTimeout(timer);
           }
         }),
       );
@@ -463,11 +473,27 @@ export function MediaUploadDialog({
       const next = { ...checked };
       for (const [key, conflicts] of results) if (conflicts) next[key] = conflicts;
       setChecked(next);
-      const conflicting = results.find(([, conflicts]) => conflicts && conflicts.length > 0);
+      // Only answers a photo still here uses can block (a removed photo's don't).
+      const stillHere = new Set(
+        queue
+          .getSnapshot()
+          .items.filter(
+            (item) => item.batchId === batchId && !item.answered && !isFinished(item.status),
+          )
+          .map((item) => item.key),
+      );
+      const inUse = new Set(
+        items
+          .filter((item) => stillHere.has(item.key))
+          .map((item) => checkKeyOf(checkInputFor(answersFor(item.key)))),
+      );
+      const conflicting = results.find(
+        ([key, conflicts]) => conflicts && conflicts.length > 0 && inUse.has(key),
+      );
       if (conflicting) {
         // Show the answers that can't go here.
         const key =
-          checkKeyOf(checkInputFor(answers)) === conflicting[0]
+          usesShared && checkKeyOf(checkInputFor(answers)) === conflicting[0]
             ? "batch"
             : (items.find(
                 (item) =>
@@ -733,6 +759,7 @@ export function MediaUploadDialog({
                           editing === item.key ? backToShared(item.key) : editOwn(item.key)
                         }
                         aria-pressed={editing === item.key}
+                        disabled={submitting}
                         data-testid="upload-photo-own"
                       >
                         {own ? "Own answers" : "Different answers"}
@@ -805,7 +832,11 @@ export function MediaUploadDialog({
               : `These answers apply to all ${items.length} photos`}
           </p>
           {editingItem && (
-            <Button variant="secondary" onClick={() => shareAnswers(editingItem.key)}>
+            <Button
+              variant="secondary"
+              onClick={() => shareAnswers(editingItem.key)}
+              disabled={submitting}
+            >
               Use the shared answers
             </Button>
           )}

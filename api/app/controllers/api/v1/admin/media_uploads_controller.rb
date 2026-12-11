@@ -127,6 +127,9 @@ module Api
           render_not_pending
         rescue MediaUploadFinalizer::NotReplaceable
           render_plain_error(:unprocessable_content, "media_asset_not_ready", "Only a finished photo that isn't archived can be replaced.")
+        rescue MediaUploadFinalizer::ReplaceInProgress
+          render_plain_error(:conflict, "replace_in_progress",
+                             "This photo is already being replaced. Wait for that one, then try again.")
         rescue MediaUploadFinalizer::RightsRequired => e
           render_plain_error(:forbidden, "media_rights_required", e.message)
         rescue ActiveRecord::RecordInvalid => e

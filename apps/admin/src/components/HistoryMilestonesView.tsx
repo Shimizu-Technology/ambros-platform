@@ -89,7 +89,7 @@ interface MilestoneEditorFormProps {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onCancel: () => void;
   /** Which milestone the form is editing ("new" for a new one), for its photo fields. */
-  recordKey: number | "new";
+  recordKey: number | string;
 }
 
 function MilestoneEditorForm({
@@ -318,6 +318,8 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   const [reordering, setReordering] = useState(false);
   const [createFormOpen, setCreateFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  // Counts new drafts (see openCreateForm).
+  const [draftCount, setDraftCount] = useState(0);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [form, setForm] = useState<MilestoneFormState>(emptyFormState);
   const [formError, setFormError] = useState<string | null>(null);
@@ -365,6 +367,9 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   );
 
   const openCreateForm = () => {
+    // A new draft is a new record to its photo fields: a photo still uploading for the last one
+    // never fills it.
+    setDraftCount((n) => n + 1);
     setEditingId(null);
     setConfirmDeleteId(null);
     setForm(emptyFormState());
@@ -598,7 +603,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
         <MilestoneEditorForm
           api={api}
           mode="create"
-          recordKey="new"
+          recordKey={`new-${draftCount}`}
           form={form}
           setForm={setForm}
           saving={saving}

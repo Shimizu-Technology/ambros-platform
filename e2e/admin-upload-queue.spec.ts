@@ -105,6 +105,10 @@ for (const width of WIDTHS) {
       await expect(tray.getByTestId("upload-row")).toHaveCount(3);
       await expect(dialog.getByRole("progressbar")).toHaveCount(0);
 
+      // The server keeps them "getting ready" until the trip to another section is done.
+      await page.evaluate(() => {
+        window.__ambrosHarness!.holdStatus = true;
+      });
       await answerQuestions(dialog);
       await dialog.getByLabel("What's in these photos?").fill("Synthetic crates at the dock");
       // The third photo gets its own description.
@@ -120,11 +124,25 @@ for (const width of WIDTHS) {
       await dialog.getByRole("button", { name: "Upload 3 photos" }).click();
       await expect(dialog).toBeHidden();
 
-      // Off to another section while they finish.
+      // Off to another section while they're still unfinished.
       await goTo(page, width, "Brands");
       await expect(page.locator("h1:not(.rt-content h1)")).toHaveText("Brands");
       await expect(tray).toBeVisible();
+      await expect(
+        tray.locator("[data-testid='upload-row'][data-status='processing']"),
+      ).toHaveCount(3, { timeout: 15_000 });
       expect(await sideways(page)).toBe(0);
+      // One status request about all three at once.
+      await expect
+        .poll(async () =>
+          (await mediaRequests(page)).some(
+            (r) => r.kind === "status" && Array.isArray(r.body) && r.body.length === 3,
+          ),
+        )
+        .toBe(true);
+      await page.evaluate(() => {
+        window.__ambrosHarness!.holdStatus = false;
+      });
       await goTo(page, width, "Photos");
       await page.getByTestId("photo-grid").waitFor();
 
@@ -143,8 +161,6 @@ for (const width of WIDTHS) {
         "Synthetic crates at the dock",
         "Synthetic forklift at the dock",
       ]);
-      // One status request a tick for all of them, never one per photo.
-      expect((await mediaRequests(page)).some((r) => r.kind === "status")).toBe(true);
       expect(await undersized(page, "[data-testid='upload-tray']")).toEqual([]);
 
       // The tray folds down to its summary, and closes once everything's done.
@@ -326,6 +342,9 @@ for (const width of WIDTHS) {
         gradient.addColorStop(1, "#f4a259");
         context.fillStyle = gradient;
         context.fillRect(0, 0, 3600, 2400);
+        // A red marker in the top-left corner: turned clockwise, it ends up top-right.
+        context.fillStyle = "#ff0000";
+        context.fillRect(0, 0, 300, 300);
         let seed = 11;
         const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
         for (let i = 0; i < 4000; i++) {
@@ -360,6 +379,11 @@ for (const width of WIDTHS) {
           timeout: 15_000,
         })
         .toEqual({ width: 1600, height: 2400 });
+      const [topLeft, topRight] = (await page.evaluate(
+        () => window.__ambrosHarness!.lastStoredCornersRed,
+      ))!;
+      expect(topRight).toBeGreaterThan(200);
+      expect(topLeft).toBeLessThan(200);
     });
 
     test("a transparent PNG over 2400px stays a PNG, and stays transparent", async ({ page }) => {

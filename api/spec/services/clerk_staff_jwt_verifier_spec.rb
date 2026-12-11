@@ -123,6 +123,12 @@ RSpec.describe ClerkStaffJwtVerifier do
       end
     end
 
+    it "treats a reply that isn't even HTTP as an outage" do
+      fail_fetches_with(Net::HTTPBadResponse)
+      expect { verify(build_staff_jwt(sub: "user_synthetic")) }
+        .to raise_error(described_class::JwksUnavailableError)
+    end
+
     it "treats a network that can't be reached as an outage" do
       fail_fetches_with(Errno::ENETUNREACH)
       expect { verify(build_staff_jwt(sub: "user_synthetic")) }

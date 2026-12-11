@@ -169,6 +169,8 @@ export function AdminShell({
   // "Open in Photos" waiting on the move to Photos (which may ask about unsaved changes first):
   // the request and what the tray does on success happen only once the move goes ahead.
   const pendingPhoto = useRef<{ id: number | null; then?: () => void } | null>(null);
+  // Counts requests, so two in the same millisecond are still two.
+  const photoNonce = useRef(0);
 
   const showSection = useCallback((nextSection: AdminSectionId) => {
     const photo = pendingPhoto.current;
@@ -178,7 +180,8 @@ export function AdminShell({
     syncSectionToUrl(nextSection, true);
     if (typeof window !== "undefined") shownUrl.current = window.location.href;
     if (photo) {
-      setPhotoRequest({ id: photo.id, nonce: Date.now() });
+      photoNonce.current += 1;
+      setPhotoRequest({ id: photo.id, nonce: photoNonce.current });
       photo.then?.();
       // The photo's own panel opens and takes focus: the screen doesn't pull it away.
       if (photo.id !== null) return;
@@ -302,6 +305,8 @@ export function AdminShell({
   // those entries shows that screen again.
   useEffect(() => {
     const onPop = () => {
+      // A Back or Forward replaces any move to Photos still waiting on a question.
+      pendingPhoto.current = null;
       const section = parseSectionFromUrl();
       // The same screen (an Activity log filter, the skip link's #admin-main): nothing to ask.
       if (section === activeRef.current) {

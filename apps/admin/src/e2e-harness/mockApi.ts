@@ -256,6 +256,10 @@ export interface HarnessHooks {
   lastStoredImageSize?: { width: number; height: number };
   /** The alpha of the last stored photo's top-left pixel (0 is see-through). */
   lastStoredCornerAlpha?: number | null;
+  /** Red at the last stored photo's top-left and top-right corners. */
+  lastStoredCornersRed?: [number, number] | null;
+  /** While true, the harness keeps status answers waiting. */
+  holdStatus?: boolean;
   /** Every inquiry change, note and print (e2e/admin-inquiries.spec.ts). */
   inquiryRequests: InquiryRequest[];
 }

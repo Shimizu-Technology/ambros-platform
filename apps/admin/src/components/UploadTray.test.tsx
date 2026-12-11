@@ -110,6 +110,10 @@ describe("UploadTray (slice M-Q1)", () => {
     expect(traySummary([item({ status: "ready" }), item({ key: "b", status: "ready" })])).toBe(
       "2 photos ready",
     );
+    // A photo it couldn't check on needs a look too.
+    expect(traySummary([item({ status: "unknown" }), item({ key: "b", status: "ready" })])).toBe(
+      "1 photo ready · 1 needs a look",
+    );
     // Everything still going is only waiting for answers: say that, not "Uploading 0 of 3".
     expect(
       traySummary([

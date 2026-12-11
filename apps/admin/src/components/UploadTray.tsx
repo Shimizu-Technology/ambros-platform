@@ -44,7 +44,7 @@ export function traySummary(items: UploadItem[]): string {
   const finished = items.filter((item) => isFinished(item.status)).length;
   const ready = items.filter((item) => item.status === "ready").length;
   const problems = items.filter(
-    (item) => item.status === "failed" || item.status === "conflict",
+    (item) => item.status === "failed" || item.status === "conflict" || item.status === "unknown",
   ).length;
   const waitingAnswers = items.filter((item) => !item.answered && !isFinished(item.status)).length;
   const parts: string[] = [];

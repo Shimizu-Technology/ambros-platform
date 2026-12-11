@@ -69,6 +69,8 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
+  // Counts new drafts (see openCreate).
+  const [draftCount, setDraftCount] = useState(0);
   const [form, setForm] = useState<ProfileFormState>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -112,6 +114,9 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
 
   // New leaders go to the end of the row (the API places them); staff reorder with the arrows.
   const openCreate = () => {
+    // A new draft is a new record to its portrait field: a photo still uploading for the last one
+    // never fills it.
+    setDraftCount((n) => n + 1);
     setForm(emptyForm());
     setEditingId("new");
     setFormError(null);
@@ -224,7 +229,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             noneText="No photo (name and title only)"
             value={form.photo_media_id}
             onChange={(id) => setForm((p) => ({ ...p, photo_media_id: id }))}
-            recordKey={editingId ?? "new"}
+            recordKey={editingId === "new" || editingId === null ? `new-${draftCount}` : editingId}
             onCheckingChange={photoHold.track("portrait")}
             testId="leadership-portrait"
             altHint={nameHint(form.name, "Portrait of {name}")}

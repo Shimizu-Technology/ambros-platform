@@ -142,6 +142,11 @@ interface ItemRecord extends UploadItem {
   resends: number;
   /** Status checks about it that failed in a row. */
   pollFailures: number;
+  /**
+   * Its answers were sent at least once: the server may have taken them even if the reply never
+   * came, so it's asked before the photo is ever sent again.
+   */
+  finalizeTried: boolean;
 }
 
 interface BatchRecord extends UploadBatch {
@@ -195,9 +200,31 @@ const FINISHED: ReadonlySet<UploadItemStatus> = new Set([
   "stopped",
   "unknown",
 ]);
+/** How long the answers' request may take before the photo is offered Retry (which asks first). */
+export const FINALIZE_DEADLINE_MS = 60_000;
+/** How long one status request may take before it counts as a failed check. */
+export const STATUS_DEADLINE_MS = 30_000;
+
+/** The answer, or a rejection once `ms` have gone by (the request itself may still finish). */
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** Status checks that fail in a row before a photo shows as "we couldn't check". */
 export const MAX_POLL_FAILURES = 5;
-export const UNKNOWN_MESSAGE = "We couldn't check this photo. It may be fine: Retry asks again.";
+export const UNKNOWN_MESSAGE = "It may be fine: Retry asks again.";
 
 /** Whether a request the pump just called has started (read after the call, which changes it). */
 function startedAs(item: { status: UploadItemStatus }, status: UploadItemStatus): boolean {
@@ -516,6 +543,7 @@ export class UploadQueue {
         controller: null,
         resends: 0,
         pollFailures: 0,
+        finalizeTried: false,
       });
       added.push(key);
     }
@@ -572,6 +600,8 @@ export class UploadQueue {
     const item = this.items.find((i) => i.key === key);
     if (!item) return;
     if (item.status === "unknown") {
+      const batch = this.batchOf(item);
+      if (batch) batch.noticed = false;
       this.update(item, { status: "processing", message: null, pollFailures: 0 });
     }
     if (item.status === "processing") {
@@ -586,7 +616,7 @@ export class UploadQueue {
     const batch = this.batchOf(item);
     if (batch) batch.noticed = false;
     item.resends = 0;
-    if (item.uploadId && this.storedStillTaken(item)) {
+    if (item.uploadId && (this.storedStillTaken(item) || item.finalizeTried)) {
       this.update(item, { status: "sent", message: null, progress: 1 });
     } else if (item.file || item.sendFile) {
       this.update(item, { status: "waiting", message: null, progress: 0, uploadId: null });
@@ -638,6 +668,25 @@ export class UploadQueue {
     this.emit();
     this.pump();
     this.checkBatchDone(batch);
+  }
+
+  /**
+   * A form takes a ready photo after all (it gave it back while its check couldn't answer, and
+   * "Check again" worked): the tray stops offering it.
+   */
+  claim(key: string) {
+    const item = this.items.find((i) => i.key === key);
+    if (!item || item.claimed || item.status !== "ready") return;
+    item.claimed = true;
+    this.notices = this.notices.filter((notice) => notice.batchId !== item.batchId);
+    const batch = this.batchOf(item);
+    if (batch) {
+      batch.noticed = false;
+      this.emit();
+      this.checkBatchDone(batch);
+      return;
+    }
+    this.emit();
   }
 
   /**
@@ -863,6 +912,7 @@ export class UploadQueue {
         uploadId: started.media_upload.id,
         expiresAt: left === null ? null : this.now() + left,
         sentFor: version,
+        finalizeTried: false,
       });
       // Its answers, if they're in, go from the pump (finally, below).
       this.update(item, { status: "sent", progress: 1 });
@@ -877,9 +927,10 @@ export class UploadQueue {
       }
       const held = holdFor(error);
       if (held) {
-        // Back where it was: it goes again once the hold clears.
+        // Back where it was: it goes again once the hold clears. Only a request from since the
+        // latest hold can hold again (an older refusal says nothing about the sign-in now).
         this.update(item, { status: "waiting", progress: 0, uploadId: null, message: null });
-        this.hold(held);
+        if (epoch === this.holdEpoch) this.hold(held);
         return;
       }
       // A refusal (no permission, a file the API won't take) says why and offers no Retry.
@@ -899,6 +950,38 @@ export class UploadQueue {
 
   private async finalize(item: ItemRecord) {
     if (item.status !== "sent" || !item.answers || !item.uploadId || this.held) return;
+    // Its answers went before and the reply never came, and now its time looks up: ask the
+    // server first, so a photo it already made is never made twice.
+    if (!this.storedStillTaken(item) && item.finalizeTried) {
+      const generation = this.generation;
+      const epoch = this.holdEpoch;
+      this.update(item, { status: "finishing", message: null });
+      const looked = await this.lookUp(item, epoch);
+      if (!this.live(item, generation)) return;
+      if (looked === "held") {
+        this.update(item, { status: "sent" });
+        return;
+      }
+      const status = looked?.media_upload.status;
+      if (looked && status !== "pending" && status !== "expired") {
+        this.adopt(item, looked);
+        this.pumpSoon();
+        return;
+      }
+      if (!looked) {
+        this.update(item, {
+          status: "failed",
+          message: "It may have gone through already. Try again in a minute.",
+          retryable: true,
+        });
+        this.settle(item);
+        this.pumpSoon();
+        return;
+      }
+      // The server never took it: it's safe to send again (below).
+      item.finalizeTried = false;
+      this.update(item, { status: "sent" });
+    }
     if (!this.storedStillTaken(item)) {
       // The stored file's time is up, or it was sent for another spot: send it again (a few
       // times at most, so nothing can loop).
@@ -928,9 +1011,10 @@ export class UploadQueue {
         (other) =>
           other !== item &&
           this.batchOf(other)?.target?.mediaAssetId === replacing &&
+          // Still going (or not known to have finished): a ready one is done and doesn't block.
           (other.status === "finishing" ||
             other.status === "processing" ||
-            other.status === "ready"),
+            other.status === "unknown"),
       )
     ) {
       this.release(item);
@@ -947,10 +1031,16 @@ export class UploadQueue {
     const generation = this.generation;
     const epoch = this.holdEpoch;
     this.update(item, { status: "finishing", message: null });
+    item.finalizeTried = true;
     try {
-      const answer = await item.api.finalizeMediaUpload(item.uploadId, answers.attributes, {
-        keepInPhotos: answers.keepInPhotos,
-      });
+      // A reply that never comes doesn't hold a sending slot forever: the photo is offered
+      // Retry, which asks the server what became of these answers first.
+      const answer = await withDeadline(
+        item.api.finalizeMediaUpload(item.uploadId, answers.attributes, {
+          keepInPhotos: answers.keepInPhotos,
+        }),
+        FINALIZE_DEADLINE_MS,
+      );
       if (!this.live(item, generation)) return;
       this.release(item);
       this.update(item, { status: "processing", photo: answer.media_asset, pollFailures: 0 });
@@ -962,7 +1052,7 @@ export class UploadQueue {
       if (held) {
         // Its answers go again once the hold clears; the stored file is still good.
         this.update(item, { status: "sent", message: null });
-        this.hold(held);
+        if (epoch === this.holdEpoch) this.hold(held);
         return;
       }
       if (error instanceof AdminApiError && error.code === "slot_conflict") {
@@ -979,26 +1069,24 @@ export class UploadQueue {
       // was lost (a dropped connection, then Retry). Ask the server about this upload first and
       // take its photo, rather than sending the file again and making a second photo.
       if (error instanceof AdminApiError && error.code === "upload_not_pending") {
-        const row = await this.lookUp(item);
+        const looked = await this.lookUp(item, epoch);
         if (!this.live(item, generation)) return;
+        if (looked === "held") {
+          // The sign-in ran out while asking: the answers go again once the hold clears.
+          this.update(item, { status: "sent", message: null });
+          return;
+        }
+        const row = looked;
         const status = row?.media_upload.status;
         if (row && status !== "pending" && status !== "expired") {
-          this.release(item);
-          this.update(item, {
-            status: "processing",
-            photo: row.media_asset ?? item.photo,
-            message: null,
-            pollFailures: 0,
-          });
-          this.apply(item, row);
-          this.startPolling(true);
+          this.adopt(item, row);
           return;
         }
         if (!row) {
           // No answer about it: sending it again could make a second photo, so it waits for Retry.
           this.update(item, {
             status: "failed",
-            message: "We couldn't check whether this photo went through. Try again in a minute.",
+            message: "It may have gone through already. Try again in a minute.",
             retryable: true,
           });
           this.settle(item);
@@ -1068,13 +1156,20 @@ export class UploadQueue {
           const chunk = group.slice(start, start + STATUS_BATCH);
           let rows: MediaUploadPollResponse[];
           try {
-            rows = (await api.getMediaUploads(chunk.map((item) => item.uploadId!))).media_uploads;
+            // A reply that never finishes counts as a failed check, so the round goes on.
+            rows = (
+              await withDeadline(
+                api.getMediaUploads(chunk.map((item) => item.uploadId!)),
+                STATUS_DEADLINE_MS,
+              )
+            ).media_uploads;
           } catch (error) {
             if (generation !== this.generation) return;
             const held = holdFor(error);
             if (held) {
-              // The server still has these photos: the queue waits until a try again works.
-              this.hold(held);
+              // The server still has these photos: the queue waits until a try again works
+              // (unless this check started before the latest hold).
+              if (epoch === this.holdEpoch) this.hold(held);
               return;
             }
             if (error instanceof AdminApiError && FINAL_POLL_STATUSES.has(error.status)) {
@@ -1121,17 +1216,43 @@ export class UploadQueue {
     this.startPolling(false);
   }
 
-  /** This photo's upload as the server has it now, or null when it can't say. */
-  private async lookUp(item: ItemRecord): Promise<MediaUploadPollResponse | null> {
+  /** The server already made this photo from these answers: the photo takes that one. */
+  private adopt(item: ItemRecord, row: MediaUploadPollResponse) {
+    this.release(item);
+    item.finalizeTried = false;
+    this.update(item, {
+      status: "processing",
+      photo: row.media_asset ?? item.photo,
+      message: null,
+      pollFailures: 0,
+    });
+    this.apply(item, row);
+    this.startPolling(true);
+  }
+
+  /**
+   * This photo's upload as the server has it now, null when it can't say, or "held" when the
+   * sign-in ran out (or can't be checked) while asking.
+   */
+  private async lookUp(
+    item: ItemRecord,
+    epoch: number,
+  ): Promise<MediaUploadPollResponse | null | "held"> {
     if (!item.uploadId) return null;
     try {
-      const rows = (await item.api.getMediaUploads([item.uploadId])).media_uploads;
+      const rows = (
+        await withDeadline(item.api.getMediaUploads([item.uploadId]), STATUS_DEADLINE_MS)
+      ).media_uploads;
+      this.worked(epoch);
       return (
         (Array.isArray(rows) ? rows : []).find((row) => row?.media_upload?.id === item.uploadId) ??
         null
       );
-    } catch {
-      return null;
+    } catch (error) {
+      const held = holdFor(error);
+      if (!held) return null;
+      if (epoch === this.holdEpoch) this.hold(held);
+      return "held";
     }
   }
 

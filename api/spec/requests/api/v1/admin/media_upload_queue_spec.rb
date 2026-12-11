@@ -126,4 +126,50 @@ RSpec.describe "Admin media upload queue", type: :request do
       expect(response.parsed_body["message"]).to eq("This upload took too long and expired. Upload the photo again.")
     end
   end
+
+  describe "one replacement at a time" do
+    let(:photo) do
+      MediaAsset.create!(object_key: "media/2026/synthetic-dock-large.webp", alt_text: "Synthetic dock",
+                         license_status: "needs_rights", usage_scope: "open_corporate",
+                         variants: { "thumb" => "media/2026/synthetic-dock-thumb.webp",
+                                     "medium" => "media/2026/synthetic-dock-medium.webp",
+                                     "large" => "media/2026/synthetic-dock-large.webp" })
+    end
+
+    def replace_upload!
+      post "/api/v1/admin/media_uploads",
+           params: { purpose: "replace", media_asset_id: photo.id, filename: "dock.jpg", content_type: "image/jpeg",
+                     byte_size: photo_bytes.bytesize },
+           as: :json, headers: staff_headers(owner)
+      expect(response).to have_http_status(:created), response.body
+      key = response.parsed_body.dig("upload", "fields", "key")
+      private_storage.put_object(key: key, body: photo_bytes, content_type: "image/jpeg")
+      response.parsed_body.dig("media_upload", "id")
+    end
+
+    def finalize_replace(upload_id)
+      post "/api/v1/admin/media_uploads/#{upload_id}/finalize", params: {}, as: :json, headers: staff_headers(owner)
+    end
+
+    it "refuses a second replacement while the first is still processing" do
+      first = replace_upload!
+      second = replace_upload!
+
+      finalize_replace(first)
+      expect(response).to have_http_status(:accepted), response.body
+      finalize_replace(second)
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["code"]).to eq("replace_in_progress")
+      expect(MediaUpload.find_by(public_id: second).status).to eq("pending")
+    end
+
+    it "takes the next replacement once the first has finished" do
+      first = replace_upload!
+      finalize_replace(first)
+      MediaUpload.find_by(public_id: first).update!(status: "ready")
+
+      finalize_replace(replace_upload!)
+      expect(response).to have_http_status(:accepted), response.body
+    end
+  end
 end

@@ -85,6 +85,8 @@ export function MediaDetailDialog({
   // A focus-point save belongs to the photo shown when it started: bumped only when the photo
   // changes (or is reloaded after a replacement), not by the reload a Save changes does.
   const focalTicketRef = useRef(0);
+  // A picture refresh (imageRefreshKey) belongs to the photo open when it started.
+  const imageTicketRef = useRef(0);
   const load = useCallback(async () => {
     const ticket = ++ticketRef.current;
     if (photoId === null) return;
@@ -108,15 +110,16 @@ export function MediaDetailDialog({
   useEffect(() => {
     setDetail(null);
     setAnswers(null);
-    // A save or its error for the photo shown before never carries over to this one.
+    // A save or its error for the photo shown before never carries over to this one, nor does a
+    // picture refresh still out for it.
     focalTicketRef.current += 1;
+    imageTicketRef.current += 1;
     setFocalSaving(false);
     setFocalError(null);
     void load();
   }, [load, reloadKey]);
 
   // Only the picture and status: the answers (and any unsaved edits to them) stay as they are.
-  const imageTicketRef = useRef(0);
   useEffect(() => {
     if (!imageRefreshKey || photoId === null) return;
     const ticket = ++imageTicketRef.current;
@@ -140,6 +143,8 @@ export function MediaDetailDialog({
                   height: next.media_asset.height,
                   object_key: next.media_asset.object_key,
                 },
+                // Where it can be used follows its status (it was "still processing" before).
+                can_be_used_on: next.can_be_used_on,
               }
             : current,
         );

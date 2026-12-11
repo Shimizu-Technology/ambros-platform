@@ -866,7 +866,14 @@ describe("MediaLibraryView upload tray (slice M-Q1)", () => {
   it("refreshes the open photo's picture when its replacement is ready, keeping unsaved edits", async () => {
     let ready = false;
     const api = makeApi(OWNER_ACCESS, [photo(1)]);
-    const replaced = photo(1, { thumb_url: "https://media.example.test/1-new-thumb.webp" });
+    const replaced = photo(1, {
+      thumb_url: "https://media.example.test/1-new-thumb.webp",
+      variants: {
+        thumb: "https://media.example.test/1-new-thumb.webp",
+        medium: "https://media.example.test/1-new-medium.webp",
+        large: "https://media.example.test/1-new-large.webp",
+      },
+    });
     api.getMediaUpload.mockImplementation(async () => ({
       media_upload: {
         id: "up-1",
@@ -894,8 +901,15 @@ describe("MediaLibraryView upload tray (slice M-Q1)", () => {
     ready = true;
     await rowStatus("ready");
     await waitFor(() => expect(api.getLibraryPhoto.mock.calls.length).toBeGreaterThan(loads));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    // The answers being edited are untouched.
+    // The panel shows the new picture...
+    await waitFor(() =>
+      expect(
+        Array.from(panel.querySelectorAll("img")).some(
+          (img) => img.getAttribute("src") === "https://media.example.test/1-new-large.webp",
+        ),
+      ).toBe(true),
+    );
+    // ...and the answers being edited are untouched.
     expect(
       (
         within(panel).getByLabelText(

@@ -10,6 +10,7 @@
 class MediaUploadFinalizer
   class NotPending < StandardError; end
   class NotReplaceable < StandardError; end
+  class ReplaceInProgress < StandardError; end
   class RightsRequired < StandardError; end
 
   # Test seam: runs inside the lock, before the re-check (spec/concurrency).
@@ -60,6 +61,10 @@ class MediaUploadFinalizer
 
       asset = MediaAsset.lock.find(@upload.media_asset_id)
       raise NotReplaceable unless asset.ready?
+      # One replacement at a time (slice M-Q1): another one still processing for this photo could
+      # swap the file after this one. Checked under the photo's lock, so two finalizes can't both pass.
+      raise ReplaceInProgress if MediaUpload.where(media_asset_id: asset.id, purpose: "replace", status: "processing")
+                                            .where.not(id: @upload.id).exists?
 
       answers = attributes.to_h.stringify_keys
       asset.assign_attributes(answers)
