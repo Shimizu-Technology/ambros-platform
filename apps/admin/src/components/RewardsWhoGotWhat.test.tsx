@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AdminApiClient } from "../lib/api";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
 import {
   activityWords,
   guamDay,
@@ -185,6 +185,27 @@ describe("Pickups list (slice R5)", () => {
         (within(panel).getByRole("button", { name: "Show more" }) as HTMLButtonElement).disabled,
       ).toBe(true),
     );
+  });
+
+  it("shows an out-of-date Show more link next to the button, drops it, and starts again from page 1", async () => {
+    const api = pickupsApi();
+    render(<RewardPickupsPanel api={api} canManage={false} />);
+    const panel = await screen.findByTestId("reward-redemptions-panel");
+    const more = await within(panel).findByRole("button", { name: "Show more" });
+    (api.listRewardRedemptions as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new AdminApiError({
+        status: 422,
+        error: "invalid_filter",
+        code: "invalid_filter",
+        message: "That page link is out of date. Start again from the first page.",
+      }),
+    );
+    fireEvent.click(more);
+    expect(await within(panel).findByText(/page link is out of date/)).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Show more" })).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Start from the first page" }));
+    expect(await within(panel).findByRole("button", { name: "Show more" })).toBeTruthy();
+    expect(within(panel).queryByText(/page link is out of date/)).toBeNull();
   });
 
   it("asks for a whole member code before searching, and downloads the filtered list", async () => {

@@ -129,6 +129,8 @@ export function RewardPickupsPanel({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
+  // A failed "Show more" is shown next to that button, not above the list.
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [confirm, setConfirm] = useState<AdminRewardRedemption | null>(null);
@@ -141,6 +143,8 @@ export function RewardPickupsPanel({
       const id = ++latest.current;
       setLoading(true);
       setError(null);
+      setRowError(null);
+      setMoreError(null);
       try {
         const res = await api.listRewardRedemptions(toApiFilters(next));
         if (id !== latest.current) return;
@@ -165,7 +169,7 @@ export function RewardPickupsPanel({
     // Never while the first page is reloading: its cursor would belong to the old answer.
     if (!data?.next_cursor || loadingMore || loading) return;
     const id = latest.current;
-    setRowError(null);
+    setMoreError(null);
     setLoadingMore(true);
     try {
       const res = await api.listRewardRedemptions({
@@ -183,7 +187,12 @@ export function RewardPickupsPanel({
           : prev,
       );
     } catch (err) {
-      if (id === latest.current) setRowError(message(err, "We couldn't load more pickups."));
+      if (id !== latest.current) return;
+      setMoreError(message(err, "We couldn't load more pickups."));
+      // A refused page link (out of date, or from a changed search) can't work again: drop it so
+      // "Show more" isn't offered with it, and offer the first page instead.
+      if (err instanceof AdminApiError && err.status === 422)
+        setLoaded((prev) => (prev ? { ...prev, next_cursor: null } : prev));
     } finally {
       setLoadingMore(false);
     }
@@ -481,6 +490,14 @@ export function RewardPickupsPanel({
           </ul>
         )}
       </div>
+      {moreError ? (
+        <InlineStatus
+          tone="error"
+          action={<Button onClick={() => void load(filters)}>Start from the first page</Button>}
+        >
+          {moreError}
+        </InlineStatus>
+      ) : null}
       {data?.next_cursor ? (
         <div className="flex justify-center">
           <Button
