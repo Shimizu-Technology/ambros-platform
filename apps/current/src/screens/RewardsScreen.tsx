@@ -12,9 +12,10 @@ import type { RewardItem } from "../data/types";
 import { ItemFlow } from "../flows/ItemFlow";
 import { isRaffle, progressTo } from "../lib/ladder";
 import { shopItems, itemsInCategory } from "../lib/shop";
-import { guamDay, monthShort, weekdayMonthDay } from "../lib/time";
+import { guamDay, monthDay, monthShort, weekdayMonthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
+import { RewardsHistory } from "./RewardsHistory";
 
 function PointsHeader() {
   const app = useAppState();
@@ -133,6 +134,11 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
           <span>
             {order.storeName} · {order.dayLabel}, {order.windowLabel}
           </span>
+          {order.expiresAt && !Number.isNaN(Date.parse(order.expiresAt)) ? (
+            <span className="order-hold" data-testid={`order-hold-${order.code}`}>
+              Bring a photo ID. Held until {monthDay(Date.parse(order.expiresAt))}.
+            </span>
+          ) : null}
           {error ? (
             <span className="msg" role="alert">
               {error}
@@ -338,6 +344,7 @@ export function RewardsScreen() {
               </ul>
             </section>
           ) : null}
+          <RewardsHistory />
           <section className="rs" aria-labelledby="h-sa">
             <div className="sh-row">
               <h2 className="sh" id="h-sa">

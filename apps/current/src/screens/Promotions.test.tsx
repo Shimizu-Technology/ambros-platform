@@ -186,7 +186,7 @@ describe("promotion review fixes", () => {
     expect(document.head.querySelector('meta[property="og:url"]')).toBeNull();
   });
 
-  it("a shared link to a promo that has ended or hasn't started lands on the Drop tab", async () => {
+  it("a shared link to a promo that has ended or hasn't started says so on the Drop tab (slice W4)", async () => {
     const now = Date.now();
     const ended = {
       ...livePromo(),
@@ -202,12 +202,33 @@ describe("promotion review fixes", () => {
       startsAt: new Date(now + DAY).toISOString(),
       endsAt: new Date(now + 9 * DAY).toISOString(),
     };
-    for (const slug of ["synthetic-ended", "synthetic-later"]) {
+    for (const [slug, state, words] of [
+      ["synthetic-ended", "ended", "This promotion ended on"],
+      ["synthetic-later", "scheduled", "This promotion starts on"],
+    ] as const) {
       renderAt(`/promos/${slug}`, clients([ended, later]));
       expect(await screen.findByTestId("drop-hero")).toBeTruthy();
+      const notice = await screen.findByTestId("promo-not-running");
+      expect(notice.getAttribute("data-state")).toBe(state);
+      expect(notice.textContent).toContain(words);
       expect(screen.queryByTestId("promo-sheet")).toBeNull();
       cleanup();
     }
+  });
+
+  it("asks the API about a link the feed doesn't list, and says when it ended", async () => {
+    const appClients = clients([]);
+    const lookupPromotion = vi.fn(async () => ({
+      status: "ended" as const,
+      title: "Synthetic Summer Flyaway",
+      endsAt: "2026-11-30T14:00:00Z",
+    }));
+    appClients.promotions = { ...appClients.promotions, lookupPromotion };
+    renderAt("/promos/synthetic-summer", appClients);
+    const notice = await screen.findByTestId("promo-not-running");
+    expect(lookupPromotion).toHaveBeenCalledWith("synthetic-summer");
+    expect(notice.textContent).toContain("Synthetic Summer Flyaway");
+    expect(notice.textContent).toContain("This promotion ended on Tue, Dec 1.");
   });
 
   for (const [label, getPromotions] of [

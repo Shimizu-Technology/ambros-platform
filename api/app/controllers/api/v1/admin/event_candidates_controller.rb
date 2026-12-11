@@ -181,9 +181,16 @@ module Api
             # HåfaPass's own 21+ marking always carries over; staff can add it to any other event.
             age_gate_21: @snapshot.adults_only? || bool.cast(promote_params[:age_gate_21]) == true,
             giveaway: bool.cast(promote_params[:giveaway]) == true,
+            # Slice W4: the ticket price travels with the event (the public feed never reads snapshots).
+            price_from_cents: price_from_cents,
             is_sample: false,
             active: true
           }
+        end
+
+        def price_from_cents
+          cents = @snapshot.payload["price_from_cents"]
+          cents.is_a?(Integer) && cents >= 0 ? cents : nil
         end
 
         # Ends with the snapshot's own id, so two events whose upstream slugs share a truncated

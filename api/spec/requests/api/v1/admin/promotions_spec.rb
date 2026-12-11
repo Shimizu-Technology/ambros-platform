@@ -84,6 +84,15 @@ RSpec.describe "Current Guam promotions", type: :request do
 
       get "/api/v1/public/promotions/spec-hidden"
       expect(response).to have_http_status(:not_found)
+
+      # Slice W4: an ended promotion's link says when it ended, without its rules.
+      get "/api/v1/public/promotions/spec-ended"
+      expect(response).to have_http_status(:ok)
+      ended = response.parsed_body["promotion"]
+      expect(ended).to include("slug" => "spec-ended", "ended" => true)
+      expect(ended["ends_at"]).to be_present
+      expect(ended).not_to have_key("official_rules_markdown")
+      expect(ended).not_to have_key("sase_amoe_instructions")
     end
 
     it "lists a running promotion even when more scheduled ones than the feed limit start later" do

@@ -8,7 +8,8 @@ import { useSheet } from "../components/Sheet";
 import { ScreenState } from "../components/ScreenState";
 import { ItemFlow } from "../flows/ItemFlow";
 import { JoinFlow } from "../flows/JoinFlow";
-import { PromoSheet } from "../flows/PromoSheet";
+import { PromoNotRunningSheet, PromoSheet } from "../flows/PromoSheet";
+import { promotionLookupFrom, type PromotionLookup } from "../data/promotions";
 import type { Promotion } from "../data/types";
 import { mediaUrl } from "../lib/config";
 import { countdownTo, promoRows, type DropPhase } from "../lib/dropState";
@@ -387,7 +388,7 @@ export function DropScreen() {
 
 /**
  * `/promos/:slug`, the link a promo share sends: the Drop tab with that promo's sheet open. A
- * promo that is no longer running (or never existed) lands on the Drop tab.
+ * promo that ended or hasn't started says so (slice W4); one that's gone lands on the Drop tab.
  */
 export function PromoLanding() {
   const { slug } = useParams();
@@ -397,19 +398,36 @@ export function PromoLanding() {
   const opened = useRef<string | null>(null);
   const { promotionsStatus } = app.data;
   const promotions = app.data.promotions.promotions;
+  const lookup = app.clients.promotions.lookupPromotion;
 
   useEffect(() => {
     if (promotionsStatus === "loading" || !slug || opened.current === slug) return;
     opened.current = slug;
-    // Only a promotion running right now opens; an ended or not-yet-started one falls back to
-    // the Drop tab like any promotion that's gone.
-    const now = Date.now();
-    const promo = promotions.find(
-      (p) => p.slug === slug && Date.parse(p.startsAt) <= now && now < Date.parse(p.endsAt),
-    );
-    if (promo) sheet.open(<PromoSheet promo={promo} />, "Promotion");
-    else navigate("/", { replace: true });
-  }, [promotionsStatus, slug, promotions, sheet, navigate]);
+    const show = (found: PromotionLookup) => {
+      if (opened.current !== slug) return;
+      if (found.status === "running")
+        sheet.open(<PromoSheet promo={found.promotion} />, "Promotion");
+      else if (found.status === "ended")
+        sheet.open(
+          <PromoNotRunningSheet title={found.title} state="ended" at={found.endsAt} />,
+          "Promotion",
+        );
+      else if (found.status === "scheduled")
+        sheet.open(
+          <PromoNotRunningSheet title={found.title} state="scheduled" at={found.startsAt} />,
+          "Promotion",
+        );
+      else navigate("/", { replace: true });
+    };
+    const listed = promotions.find((p) => p.slug === slug);
+    const fromList = listed ? promotionLookupFrom(listed) : null;
+    // The feed lists running and scheduled promotions only, so anything else asks the API.
+    if (fromList?.status === "running" || !lookup) {
+      show(fromList ?? { status: "missing" });
+      return;
+    }
+    lookup(slug).then(show, () => show(fromList ?? { status: "missing" }));
+  }, [promotionsStatus, slug, promotions, sheet, navigate, lookup]);
 
   return <DropScreen />;
 }

@@ -9,6 +9,7 @@
  *   GET    /api/v1/rewards/redemptions     Bearer → 200 { redemptions, points_balance } (p2.06)
  *   POST   /api/v1/rewards/redemptions     Bearer, item + pickup (or raffle entries) → 201
  *   POST   /api/v1/rewards/redemptions/:code/cancel  Bearer → 200 (points back) or 409
+ *   GET    /api/v1/rewards/history     Bearer, ?before= → 200 { history, history_next } (slice M5)
  * Errors are `{ error, code, message }`; under-21 is 422 `under_21` and creates nothing.
  *
  * Tokens: the access token lives in memory only. The API returns the refresh token in the JSON
@@ -17,6 +18,7 @@
  * drop it from the body and from sessionStorage.
  */
 import { getApiBaseUrl } from "./config";
+import { markPaused } from "./memberNotices";
 
 export interface ConsumerSummary {
   public_reference: string;
@@ -237,6 +239,28 @@ export interface RewardsApi {
   redeem(input: RedeemInput): Promise<ApiRedemptionCreated>;
   /** Cancels a pending pickup; the points come back. */
   cancelRedemption(confirmationCode: string): Promise<ApiRedemptionCancelled>;
+  /** The member's own points history, newest first; `before` is the last page's cursor. */
+  history(before?: string | null): Promise<ApiHistoryPage>;
+}
+
+/** One row of the member's points history (`MemberRewardsHistory`), already in plain words. */
+export interface ApiHistoryRow {
+  id: number;
+  kind: "qr_claim" | "redemption" | "redemption_refund" | "staff_adjustment";
+  points: number;
+  title: string;
+  /** The pickup's status in words ("Picked up Dec 9 at …"), or null. */
+  detail: string | null;
+  /** One sentence for a change the member didn't make themselves, shown once; null otherwise. */
+  notice: string | null;
+  created_at: string;
+}
+
+export interface ApiHistoryPage {
+  history: ApiHistoryRow[];
+  /** Cursor for the next (older) page, or null at the end. */
+  history_next: string | null;
+  points_balance: number;
 }
 
 /** One row of the member's redemptions (`RewardShopPayload.consumer_redemption`). */
@@ -333,8 +357,10 @@ export function createRewardsApi(
       payload = null;
     }
     if (!response.ok) {
-      const code = (payload as { code?: unknown } | null)?.code;
-      throw new RewardsApiError(errorCodeFor(response.status, code), response.status);
+      const code = errorCodeFor(response.status, (payload as { code?: unknown } | null)?.code);
+      // Remembered so the app can say "Your account is open again" once staff unpause it.
+      if (code === "account_suspended") markPaused();
+      throw new RewardsApiError(code, response.status);
     }
     return payload as T;
   }
@@ -466,6 +492,11 @@ export function createRewardsApi(
       }),
     cancelRedemption: (code) =>
       authed<ApiRedemptionCancelled>("POST", `/redemptions/${encodeURIComponent(code)}/cancel`),
+    history: (before) =>
+      authed<ApiHistoryPage>(
+        "GET",
+        before ? `/history?before=${encodeURIComponent(before)}` : "/history",
+      ),
     signup(input) {
       // The birth date goes to the server once; nothing here stores or logs it.
       return call<OtpSent>("POST", "/signup", {

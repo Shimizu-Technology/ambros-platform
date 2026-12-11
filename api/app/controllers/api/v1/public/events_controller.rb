@@ -18,7 +18,9 @@ module Api
         def show
           scope_param = params[:site_scope].to_s.strip.downcase
           effective_scope = CuratedEvent::SITE_SCOPES.include?(scope_param) ? scope_param : "ambros"
-          event = CuratedEvent.publicly_visible
+          # Past events still open (slice W4): a shared link or last year's search result says the
+          # event has ended instead of "not found".
+          event = CuratedEvent.publicly_visible(include_past: true)
                               .for_site_scope(effective_scope)
                               .includes(:branch, :media)
                               .find_by(slug: params[:slug].to_s.strip.downcase)
@@ -31,8 +33,9 @@ module Api
             return
           end
 
+          ended = (event.ends_at || event.starts_at) < Time.current
           render json: {
-            event: serialize_event_detail(event),
+            event: serialize_event_detail(event, ended: ended, scope: effective_scope),
             og: event.og_metadata
           }
         end
@@ -68,7 +71,9 @@ module Api
           )
         end
 
-        def serialize_event_detail(event)
+        # An ended event drops its registration link (nothing to sign up for) and points at the next
+        # upcoming event with the same name, years aside ("Derby 2026" -> "Derby 2027").
+        def serialize_event_detail(event, ended:, scope:)
           {
             id: event.id,
             slug: event.slug,
@@ -80,14 +85,29 @@ module Api
             venue: event.venue,
             summary: event.summary,
             rules_pdf_url: event.rules_pdf_url,
-            partner_link_url: event.partner_link_url,
+            partner_link_url: ended ? nil : event.partner_link_url,
             source_kind: event.source_kind,
             age_gate_21: event.age_gate_21,
             is_sample: event.is_sample,
             branch: serialize_branch(event.branch),
             media: event.media&.public_payload(for_open_corporate: true),
-            updated_at: event.updated_at.iso8601
+            updated_at: event.updated_at.iso8601,
+            ended: ended,
+            next_event: ended ? next_event(event, scope) : nil
           }
+        end
+
+        def next_event(event, scope)
+          stem = title_stem(event.title)
+          return nil if stem.empty?
+
+          upcoming = CuratedEvent.publicly_visible.for_site_scope(scope).where.not(id: event.id).order(:starts_at, :id)
+          match = upcoming.limit(200).find { |candidate| title_stem(candidate.title) == stem }
+          match && { slug: match.slug, title: match.title, starts_at: match.starts_at.iso8601 }
+        end
+
+        def title_stem(title)
+          title.to_s.downcase.gsub(/\b(19|20)\d{2}\b/, " ").gsub(/[^a-z0-9]+/, " ").squish
         end
 
         def serialize_branch(branch)

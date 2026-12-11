@@ -32,6 +32,7 @@ import {
   type ConsumerSummary,
   type RewardsApi,
 } from "../lib/rewardsApi";
+import { REOPENED_NOTICE, takeHistoryNotice, takeReopened } from "../lib/memberNotices";
 import { peekPendingScanCode, setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
 
 export interface PickupOrder {
@@ -44,6 +45,8 @@ export interface PickupOrder {
   /** Live pickups only: the server's status, and whether it can still be cancelled. */
   status?: MemberRedemption["status"];
   cancellable?: boolean;
+  /** Live pickups only: when the store stops holding it (ISO). */
+  expiresAt?: string | null;
 }
 
 export type Session =
@@ -155,6 +158,14 @@ interface AppStateValue {
   entries: Record<string, number>;
   /** Raffle entries just made, by confirmation code (so the server's copy never doubles them). */
   addEntries: (itemId: string, n: number, code: string) => void;
+  /**
+   * How many of each item this member has toward its per-member limit, as far as the app knows:
+   * waiting and collected pickups, and drawing entries (slice M6). The server's rule is the real one.
+   */
+  heldCounts: Record<string, number>;
+  /** One-time status notice for the signed-in member (slice M5), or null. */
+  notice: string | null;
+  dismissNotice: () => void;
   dropOverride: DropPhase | null;
   setDropOverride: (phase: DropPhase | null) => void;
   itemById: (id: string) => RewardItem | undefined;
@@ -212,6 +223,7 @@ export function AppStateProvider({
   // The member's own pickups and entries from the server (live members), mapped to orders below
   // once the catalog is in.
   const [serverRedemptions, setServerRedemptions] = useState<MemberRedemption[] | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [dropOverride, setDropOverride] = useState<DropPhase | null>(initialDropOverride);
 
   // Each balance write bumps this, so a `/me` response that left before a claim can't roll the
@@ -346,6 +358,7 @@ export function AppStateProvider({
     setEntries([]);
     setServerRedemptions(null);
     setOrdersStatus("idle");
+    setNotice(null);
   }, []);
 
   /** The server ended the session: clear both tokens and go back to visitor. */
@@ -381,6 +394,32 @@ export function AppStateProvider({
       cancelled = true;
     };
   }, [liveAccountRef, clients, ordersAttempt]);
+
+  // Once per sign-in or app open: anything that changed without the member (a missed or expired
+  // pickup, a staff cancel or adjustment, a lifted pause) shows once as a notice.
+  useEffect(() => {
+    if (!liveAccountRef) return;
+    let cancelled = false;
+    const generation = sessionGen.current;
+    const reopened = takeReopened();
+    const show = (fromHistory: string | null) => {
+      if (cancelled || sessionGen.current !== generation) return;
+      const text = [reopened ? REOPENED_NOTICE : null, fromHistory].filter(Boolean).join(" ");
+      if (text) setNotice(text);
+    };
+    const listHistory = clients.pickup.listHistory;
+    if (clients.pickup.source !== "live" || !listHistory) {
+      show(null);
+      return;
+    }
+    listHistory().then(
+      (page) => show(takeHistoryNotice(liveAccountRef, page.rows)),
+      () => show(null),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [liveAccountRef, clients]);
 
   // Stock changes with every booking and cancel: re-read the catalog quietly (no loading state).
   const refreshCatalogNow = useCallback(() => {
@@ -614,6 +653,9 @@ export function AppStateProvider({
       orders: mergeOrders(orders, serverRedemptions, data.catalog.items),
       addOrder: (order) => setOrders((prev) => [order, ...prev]),
       entries: mergeEntries(entries, serverRedemptions),
+      heldCounts: heldCounts(orders, serverRedemptions, mergeEntries(entries, serverRedemptions)),
+      notice,
+      dismissNotice: () => setNotice(null),
       addEntries: (itemId, n, code) =>
         setEntries((prev) =>
           prev.some((e) => e.code === code) ? prev : [...prev, { code, itemId, n }],
@@ -640,6 +682,7 @@ export function AppStateProvider({
     orders,
     entries,
     serverRedemptions,
+    notice,
     ordersStatus,
     refreshCatalogNow,
     balanceStale,
@@ -697,9 +740,37 @@ function mergeOrders(
       windowLabel: r.windowLabel ?? "",
       status: r.status,
       cancellable: r.cancellable,
+      expiresAt: r.expiresAt,
     });
   }
-  return [...local.filter((o) => o.status !== "cancelled"), ...fromServer];
+  // A pickup booked in this session takes its hold date from the server's copy once it's in.
+  const held = new Map((server ?? []).map((r) => [r.code, r.expiresAt]));
+  return [
+    ...local
+      .filter((o) => o.status !== "cancelled")
+      .map((o) => (o.expiresAt || !held.get(o.code) ? o : { ...o, expiresAt: held.get(o.code) })),
+    ...fromServer,
+  ];
+}
+
+/** Per item: waiting and collected pickups, plus drawing entries (what counts toward a limit). */
+function heldCounts(
+  local: PickupOrder[],
+  server: MemberRedemption[] | null,
+  entriesByItem: Record<string, number>,
+): Record<string, number> {
+  const pickups = new Map<string, string>();
+  for (const r of server ?? []) {
+    if (r.kind === "pickup" && (r.status === "pending_pickup" || r.status === "fulfilled"))
+      pickups.set(r.code, r.itemId);
+  }
+  const known = new Set((server ?? []).map((r) => r.code));
+  for (const o of local) {
+    if (!known.has(o.code) && o.status !== "cancelled") pickups.set(o.code, o.item.id);
+  }
+  const out: Record<string, number> = { ...entriesByItem };
+  for (const itemId of pickups.values()) out[itemId] = (out[itemId] ?? 0) + 1;
+  return out;
 }
 
 /** Raffle entries per item, one count per confirmation code (the server's and this session's). */

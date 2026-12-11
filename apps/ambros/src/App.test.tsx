@@ -886,6 +886,46 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(document.getElementById("age-gate")).toBeNull();
   });
 
+  it("says a past event has ended and links to the next one with the same name (slice W4)", async () => {
+    renderAtRoute("/events/synthetic-open-derby", {
+      initialEventDetail: {
+        ...FIXTURE_OPEN_EVENT_DETAIL,
+        event: {
+          ...FIXTURE_OPEN_EVENT_DETAIL.event,
+          ended: true,
+          partner_link_url: null,
+          next_event: {
+            slug: "synthetic-open-derby-2027",
+            title: "Synthetic Island Derby 2027",
+            starts_at: "2027-06-01T08:00:00+10:00",
+          },
+        },
+      },
+    });
+
+    const banner = await screen.findByTestId("event-ended");
+    expect(banner.textContent).toContain("This event has ended.");
+    expect(
+      within(banner)
+        .getByRole("link", { name: "Synthetic Island Derby 2027" })
+        .getAttribute("href"),
+    ).toBe("/events/synthetic-open-derby-2027");
+  });
+
+  it("links an ended event with no next one back to upcoming events", async () => {
+    renderAtRoute("/events/synthetic-open-derby", {
+      initialEventDetail: {
+        ...FIXTURE_OPEN_EVENT_DETAIL,
+        event: { ...FIXTURE_OPEN_EVENT_DETAIL.event, ended: true, next_event: null },
+      },
+    });
+
+    const banner = await screen.findByTestId("event-ended");
+    expect(within(banner).getByRole("link", { name: "Upcoming events" }).getAttribute("href")).toBe(
+      "/events",
+    );
+  });
+
   it("shows a clean error state with Retry (never hardcoded fallback events) when /events has no API URL", async () => {
     render(
       <MemoryRouter initialEntries={["/events"]}>

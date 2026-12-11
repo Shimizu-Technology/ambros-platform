@@ -10,6 +10,7 @@ import type { RewardsApi } from "./lib/rewardsApi";
 import { DropScreen, PromoLanding } from "./screens/DropScreen";
 import { EventsScreen } from "./screens/EventsScreen";
 import { NotFoundPage, PrivacyPage, TermsPage } from "./screens/LegalPages";
+import { MemberNotice } from "./components/MemberNotice";
 import { RewardsScreen } from "./screens/RewardsScreen";
 import { ScanScreen, ShortLinkRedirect } from "./screens/ScanScreen";
 import { ShopScreen } from "./screens/ShopScreen";
@@ -42,6 +43,7 @@ function Shell() {
       </a>
       <Header />
       <main id="main">
+        <MemberNotice />
         <Routes>
           <Route path="/" element={<DropScreen />} />
           <Route path="/promos/:slug" element={<PromoLanding />} />

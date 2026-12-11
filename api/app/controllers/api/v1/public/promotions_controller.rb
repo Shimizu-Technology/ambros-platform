@@ -30,6 +30,13 @@ module Api
           end
 
           response.headers["Cache-Control"] = "public, max-age=60"
+          # Slice W4: an ended promotion's shared link says when it ended. No rules or links: it
+          # isn't running, so there's nothing to enter.
+          if promotion.ends_at <= Time.current
+            render json: { promotion: serialize_ended(promotion) }
+            return
+          end
+
           render json: { promotion: serialize(promotion) }
         end
 
@@ -37,6 +44,19 @@ module Api
 
         def base_scope
           Promotion.publicly_visible.includes(:hero_media, promotion_brands: { brand: :brand_category })
+        end
+
+        def serialize_ended(promotion)
+          {
+            id: promotion.id,
+            slug: promotion.slug,
+            title: promotion.title,
+            kicker: promotion.kicker,
+            starts_at: promotion.starts_at.iso8601,
+            ends_at: promotion.ends_at.iso8601,
+            timezone: promotion.timezone,
+            ended: true
+          }
         end
 
         def serialize(promotion)
@@ -59,7 +79,8 @@ module Api
             eligibility_note: Promotion::ELIGIBILITY_NOTE,
             share_advisory: Promotion::SHARE_ADVISORY,
             is_sample: promotion.is_sample,
-            og: promotion.og_metadata
+            og: promotion.og_metadata,
+            ended: false
           }
         end
       end

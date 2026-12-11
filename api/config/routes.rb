@@ -45,6 +45,7 @@ Rails.application.routes.draw do
         get :me, to: "me#show"
         delete :me, to: "me#destroy"
         post :claims, to: "claims#create"
+        get :history, to: "history#index"
         get :redemptions, to: "redemptions#index"
         post :redemptions, to: "redemptions#create"
         post "redemptions/:confirmation_code/cancel", to: "redemptions#cancel", as: :redemption_cancel

@@ -66,6 +66,24 @@ RSpec.describe "Current Guam This Week public API", type: :request do
       expect(snapshot_reads).to be_empty
     end
 
+    it "sends the event photo under its slot rule and the ticket price (slice W4)" do
+      photo = MediaAsset.create!(object_key: "events/cg-w4-open.jpg", public_url: "https://media.shimizu-technology.com/events/cg-w4-open.jpg",
+                                 alt_text: "Crowd at a synthetic beach concert", license_status: "ambros_official",
+                                 depicts_alcohol_or_tobacco: false, needs_supplier_clearance: false, usage_scope: "open_corporate")
+      internal.update!(media: photo, price_from_cents: 1500)
+
+      get "/api/v1/public/current_events"
+      row = response.parsed_body["events"].find { |e| e["slug"] == "cg-internal-night" }
+      expect(row["media"]).to eq("url" => photo.public_url, "alt_text" => "Crowd at a synthetic beach concert")
+      expect(row["price_from_cents"]).to eq(1500)
+      expect(response.parsed_body["events"].find { |e| e["slug"] == "cg-golf" }).to include("media" => nil, "price_from_cents" => nil)
+
+      # A photo whose flags changed after it was attached stops showing.
+      photo.update_columns(shows_minors: true)
+      get "/api/v1/public/current_events"
+      expect(response.parsed_body["events"].find { |e| e["slug"] == "cg-internal-night" }["media"]).to be_nil
+    end
+
     it "refuses is_sample fallback rows in production mode" do
       sample = curated!("cg-sample-golf", source_kind: "hafagolf", is_sample: true,
                                           partner_link_url: "https://golf.shimizu-technology.com")
