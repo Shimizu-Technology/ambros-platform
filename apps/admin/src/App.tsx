@@ -276,7 +276,18 @@ export function AdminShell({
     try {
       const me = await api.getMe();
       setGate({ status: "authorized", me });
-      // A screen this person can't open (or one that isn't built yet) shows the Overview.
+      // A screen this person can't open (or one that isn't built yet) shows the Overview, and the
+      // address drops what that screen would have read (an application reference, a filter).
+      if (typeof window !== "undefined" && !canOpen(me, activeRef.current)) {
+        try {
+          const url = new URL(window.location.href);
+          ["ref", "status", "tab"].forEach((key) => url.searchParams.delete(key));
+          window.history.replaceState(window.history.state, "", url);
+          shownUrl.current = window.location.href;
+        } catch {
+          // Ignore history errors in restricted test environments
+        }
+      }
       setActiveSection((prev) => (canOpen(me, prev) ? prev : "dashboard"));
     } catch (err) {
       if (err instanceof AdminApiError) {

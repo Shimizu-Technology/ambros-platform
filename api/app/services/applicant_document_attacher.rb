@@ -42,9 +42,15 @@ class ApplicantDocumentAttacher
     cleaned
   end
 
+  # Locks run parent before child, the same order as a job delete (the job's row, then its
+  # pending uploads): a FOR KEY SHARE on the job first, so a delete either finishes before this
+  # (and the job is gone: job_not_open) or waits for the application and then refuses.
   def self.save_with_documents!(application:, job:, raw_tokens:)
     if raw_tokens.empty?
-      application.save!
+      ActiveRecord::Base.transaction do
+        lock_job_for_submit!(job)
+        application.save!
+      end
       return []
     end
 
@@ -56,6 +62,7 @@ class ApplicantDocumentAttacher
 
     begin
       ActiveRecord::Base.transaction do
+        lock_job_for_submit!(job)
         pending_ids = verified_uploads.map { |item| item.pending_upload.id }.sort
         locked_by_id = PendingUpload.where(id: pending_ids)
                                     .order(:id)
@@ -131,6 +138,12 @@ class ApplicantDocumentAttacher
     end
 
     created_documents
+  end
+
+  def self.lock_job_for_submit!(job)
+    return if JobPosting.where(id: job.id).lock("FOR KEY SHARE").pluck(:id).any?
+
+    raise AttachmentError.new("job_not_open", "This job is no longer accepting applications.")
   end
 
   def self.verify_all_pending_uploads!(raw_tokens:, job:)

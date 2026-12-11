@@ -49,6 +49,22 @@ interface JobApplicationDraft {
   consentAttested: boolean;
 }
 
+/** "January 31, 2027": the job's last day to apply, on its island's calendar. */
+function formatClosingDay(iso: string, timeZone: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: timeZone || "Pacific/Guam",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
 function getDraftStorageKey(slug: string): string {
   return `ambros_job_apply_draft_${slug}`;
 }
@@ -438,6 +454,44 @@ export function JobApplyPage({
     window.requestAnimationFrame(() => document.getElementById(first.id)?.focus());
   }
 
+  /**
+   * HR changed the questions after this page loaded: load them again, keep each answer whose
+   * question still exists with the same kind of answer, and ask the applicant to check the rest.
+   */
+  async function reloadChangedForm(loaded: PublicJobDetail, message: string) {
+    const result = await fetchPublicJob(loaded.slug, apiBaseUrl);
+    if (result.status !== "ok") {
+      setSubmitError(
+        "This form was updated. Please reload the page and check your answers before sending.",
+      );
+      return;
+    }
+    const oldTypes = new Map(loaded.effective_fields.map((f) => [f.key, f.field_type]));
+    setAnswers((current) => {
+      const kept: Record<string, string | boolean> = {};
+      for (const field of result.job.effective_fields) {
+        if (oldTypes.get(field.key) !== field.field_type || !(field.key in current)) continue;
+        const value = current[field.key]!;
+        // A choice that was removed or renamed is dropped, so the dropdown asks again.
+        if (
+          field.field_type === "select" &&
+          !(typeof value === "string" && (field.options ?? []).includes(value))
+        ) {
+          continue;
+        }
+        kept[field.key] = value;
+      }
+      return kept;
+    });
+    setState({
+      status: "ready",
+      job: result.job,
+      applicantPrivacyNotice: result.applicantPrivacyNotice,
+      platformMode: result.platformMode,
+    });
+    setSubmitError(message);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (state.status !== "ready" || submitting || uploadingDocument) return;
@@ -473,9 +527,22 @@ export function JobApplyPage({
         turnstile_token: turnstileToken || undefined,
         upload_token: attachedDocument?.uploadToken,
         answers,
+        form_version: state.job.form_version,
       },
       apiBaseUrl,
     );
+
+    if (result.status === "form_changed") {
+      resetTurnstileWidget(turnstileWidgetIdRef.current);
+      setTurnstileToken("");
+      // Submit stays off until the new questions are in, so a second tap can't resend the old form.
+      try {
+        await reloadChangedForm(state.job, result.message);
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
     setSubmitting(false);
 
     if (result.status === "created") {
@@ -747,6 +814,8 @@ export function JobApplyPage({
     (field) => (fieldErrors[field.key] ?? []).length > 0,
   );
   const pdfHref = resolveJobPdfHref(job, apiBaseUrl);
+  // Left out when the date can't be read, rather than "Apply by " with nothing after it.
+  const closingDay = job.closes_at ? formatClosingDay(job.closes_at, job.branch.timezone) : "";
 
   return (
     <div>
@@ -786,10 +855,14 @@ export function JobApplyPage({
             <a
               href={pdfHref}
               download={`ambros-application-${job.slug}.pdf`}
-              className="ambros-btn ambros-btn--line h-[42px] px-4 text-[13.5px]"
+              // Wraps instead of running off a phone screen when the system font is wide (the
+              // button style keeps text on one line).
+              className="ambros-btn ambros-btn--line h-auto min-h-[42px] max-w-full whitespace-normal px-4 py-2 text-left text-[13.5px] leading-snug"
             >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Prefer paper? Download the PDF application</span>
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                Prefer paper? Download the PDF application
+              </span>
             </a>
           </div>
         </div>
@@ -864,7 +937,7 @@ export function JobApplyPage({
         ) : (
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             {/* Role Details Sidebar */}
-            <aside className="space-y-6">
+            <aside className="min-w-0 space-y-6 [overflow-wrap:anywhere]">
               <div className="hair-section space-y-4">
                 <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                   About this role
@@ -890,18 +963,25 @@ export function JobApplyPage({
                     </p>
                   </div>
                 )}
-                {job.compensation_note && (
-                  <div className="border-t border-line pt-3">
-                    <p className="m-0 text-[13.5px] font-semibold text-ink">
-                      {job.compensation_note}
-                    </p>
+                {(job.compensation_note || closingDay) && (
+                  <div className="space-y-1 border-t border-line pt-3">
+                    {job.compensation_note && (
+                      <p data-testid="job-pay" className="m-0 text-[13.5px] font-semibold text-ink">
+                        {job.compensation_note}
+                      </p>
+                    )}
+                    {closingDay && (
+                      <p data-testid="job-closes" className="m-0 text-[13.5px] text-ink-2">
+                        Apply by {closingDay}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
             </aside>
 
             {/* Online Application Form */}
-            <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-6">
+            <form onSubmit={(e) => void handleSubmit(e)} noValidate className="min-w-0 space-y-6">
               <div className="hair-section space-y-5">
                 <h2 className="ambros-display m-0 text-[20px] font-bold uppercase text-ink">
                   Online employment application

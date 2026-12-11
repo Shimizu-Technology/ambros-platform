@@ -111,7 +111,11 @@ module Api
           serialize_job_summary(job).merge(
             responsibilities: job.responsibilities,
             qualifications: job.qualifications,
-            effective_fields: job.effective_fields
+            effective_fields: job.effective_fields,
+            # Sent back with the application: a page opened before HR changed the questions is
+            # refused (form_changed) instead of saving answers against keys that now mean
+            # something else.
+            form_version: job.form_version
           )
         end
       end

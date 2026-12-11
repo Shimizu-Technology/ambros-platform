@@ -101,7 +101,9 @@ Rails.application.routes.draw do
           end
         end
         resources :application_form_templates, only: %i[index create update destroy]
-        resources :job_postings, only: %i[index create update destroy]
+        resources :job_postings, only: %i[index create update destroy] do
+          member { post :duplicate }
+        end
         resources :job_applications, only: %i[index show update] do
           resources :documents, only: [], controller: "job_application_documents" do
             member do

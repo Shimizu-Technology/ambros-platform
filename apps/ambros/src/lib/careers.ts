@@ -41,6 +41,8 @@ export interface PublicJobDetail extends PublicJobSummary {
   responsibilities: string | null;
   qualifications: string | null;
   effective_fields: CareerFieldDefinition[];
+  /** A fingerprint of the questions; sent back on submit so a changed form is noticed. */
+  form_version?: string;
 }
 
 export type FetchPublicJobsResult =
@@ -68,6 +70,7 @@ export interface SubmitJobApplicationInput {
   upload_token?: string;
   upload_tokens?: string[];
   answers: Record<string, string | boolean | number>;
+  form_version?: string;
 }
 
 export interface AttachedDocumentSummary {
@@ -212,6 +215,8 @@ export type SubmitJobApplicationResult =
       details: Record<string, string[]>;
     }
   | { status: "rate_limited"; message: string }
+  // HR changed the questions after this page loaded (409 form_changed).
+  | { status: "form_changed"; message: string }
   | { status: "error"; message: string };
 
 export const CAREERS_UNAVAILABLE_MESSAGE = "Open positions are unavailable right now.";
@@ -385,6 +390,16 @@ export async function submitJobApplication(
       return {
         status: "created",
         application: body.application as SubmittedJobApplicationReceipt,
+      };
+    }
+
+    if (response.status === 409 && body.code === "form_changed") {
+      return {
+        status: "form_changed",
+        message:
+          typeof body.message === "string"
+            ? body.message
+            : "This form was updated. Please check your answers.",
       };
     }
 
