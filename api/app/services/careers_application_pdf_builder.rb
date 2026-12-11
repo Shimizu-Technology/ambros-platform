@@ -1,155 +1,402 @@
+# The printable employment application for one job (slice C4): Letter pages with the Ambros
+# wordmark and colours, fill-in boxes for the applicant's details, each of the job's questions with
+# the right kind of answer space (boxes and lines, a box per choice, Yes and No boxes, month and
+# year), grouped under its section, then the applicant privacy notice with its version, the
+# consent box, a signature and date line, and a small "For HR" box for the reference HR gives it
+# when they add it to the inbox (slice C5). The first page carries a QR that opens the online form.
+# Every page is numbered.
+#
+# Plain PDF 1.4 written by hand like RewardQrCardPdfBuilder (whose QR drawing and Helvetica widths
+# this reuses): Helvetica text, lines and filled shapes, so no font or image files are involved.
+# Layout works in blocks: each block knows its height and draws itself at a top edge, and a block
+# that doesn't fit starts the next page (a section heading moves with its first question).
 class CareersApplicationPdfBuilder
   PAGE_WIDTH = 612
   PAGE_HEIGHT = 792
-  MARGIN_X = 50
-  TOP_Y = 744
-  BOTTOM_Y = 64
-  MAX_CHARS_PER_LINE = 86
+  MARGIN_X = 48
+  CONTENT_WIDTH = PAGE_WIDTH - (2 * MARGIN_X)
+  FIRST_PAGE_TOP = 626
+  NEXT_PAGE_TOP = 734
+  CONTENT_BOTTOM = 58
+  QR_SIZE = 88
+  BOX_HEIGHT = 22
+  CHECKBOX = 10
+  # Bold Helvetica runs about a tenth wider than regular; wrapping uses that margin.
+  BOLD_WIDTH_FACTOR = 1.1
 
-  def self.build(job_posting:, privacy_notice:)
-    new(job_posting: job_posting, privacy_notice: privacy_notice).build
+  # Heritage Mosaic colours (AGENTS.md), as PDF RGB fractions.
+  CRIMSON = "0.890 0.149 0.153".freeze # #E32627
+  CRIMSON_DARK = "0.718 0.114 0.125".freeze # #B71D20
+  INK = "0.110 0.098 0.086".freeze # #1C1916
+  INK_SOFT = "0.290 0.263 0.235".freeze # #4A433C
+  KRAFT = "0.663 0.529 0.353".freeze # #A9875A
+  PAPER = "0.922 0.890 0.839".freeze # #EBE3D6
+
+  FALLBACK_NOTICE = "Information on this application is seen only by Ambros Inc. Human Resources staff and is kept " \
+                    "for 12 months after the later of the date you apply or the date we make a decision.".freeze
+  CONSENT_TEXT = "I've read the applicant notice and the Privacy Policy, and the information I'm giving is true and complete.".freeze
+  DEV_SITE_URL = "http://localhost:5173".freeze
+
+  # Curly quotes, dashes and the middle dot (in branch names) as their plain ASCII stand-ins.
+  TYPOGRAPHY = { "‘" => "'", "’" => "'", "“" => "\"", "”" => "\"", "–" => "-", "—" => "-", "·" => "-" }.freeze
+
+  Block = Data.define(:height, :draw, :keep_with_next)
+
+  # notice_version: the applicant notice version the printout carries (SiteSetting's, by default).
+  # apply_url: where the QR points; nil leaves the QR off (no site address configured).
+  def self.build(job_posting:, privacy_notice:, notice_version: nil, apply_url: :default)
+    url = apply_url == :default ? apply_url_for(job_posting) : apply_url
+    new(job_posting: job_posting, privacy_notice: privacy_notice, notice_version: notice_version, apply_url: url).build
   end
 
-  def initialize(job_posting:, privacy_notice:)
+  # The public apply page, on the Ambros site (AMBROS_SITE_URL; localhost in development). nil in
+  # preview or production when it isn't set, so a printout never points somewhere wrong.
+  def self.apply_url_for(job_posting, env: ENV)
+    base = MemberEmail.configured_url(env["AMBROS_SITE_URL"], env) ||
+           (PlatformMode.enforced?(env: env) ? nil : DEV_SITE_URL)
+    base && "#{base}/careers/#{job_posting.slug}/apply"
+  end
+
+  def initialize(job_posting:, privacy_notice:, notice_version:, apply_url:)
     @job_posting = job_posting
     @privacy_notice = privacy_notice.to_s.strip
+    @notice_version = notice_version.presence || SiteSetting.current.applicant_notice_version
+    @apply_url = apply_url
   end
 
   def build
-    lines = compose_lines
-    pages = paginate(lines)
-    assemble_pdf(pages)
+    pages = paginate(compose_blocks)
+    assemble_pdf(pages.each_with_index.map { |commands, index| page_commands(commands, index, pages.size) })
   end
 
   private
 
-  def compose_lines
-    items = []
-    branch = @job_posting.branch
+  # ---- Content -----------------------------------------------------------------------------
 
-    items << { font: :bold, size: 16, text: "AMBROS INC. - EMPLOYMENT APPLICATION", gap: 22 }
-    items << { font: :regular, size: 10, text: "Generations serving Micronesia. | Printable Walk-In / Drop-Off Form", gap: 18 }
-    items << { font: :bold, size: 12, text: "Position: #{@job_posting.title}", gap: 16 }
-    items << {
-      font: :regular,
-      size: 10,
-      text: "Branch: #{branch.name} (#{branch.territory_code}) | Type: #{format_employment_type(@job_posting.employment_type)}",
-      gap: 14
-    }
-    if @job_posting.department.present? || @job_posting.location_label.present?
-      meta = [
-        (@job_posting.department.present? ? "Department: #{@job_posting.department}" : nil),
-        (@job_posting.location_label.present? ? "Location: #{@job_posting.location_label}" : nil)
-      ].compact.join(" | ")
-      items << { font: :regular, size: 10, text: meta, gap: 14 }
-    end
+  def compose_blocks
+    blocks = []
+    blocks << section_heading("About you")
+    blocks << box_row([ [ "Full name", 1.0 ] ])
+    blocks << box_row([ [ "Email", 0.6 ], [ "Phone", 0.4 ] ])
+    blocks << box_row([ [ "Mailing address", 1.0 ] ])
 
-    items << { font: :regular, size: 10, text: "-" * 86, gap: 16 }
-    items << { font: :bold, size: 11, text: "APPLICANT INFORMATION", gap: 16 }
-    items << { font: :regular, size: 10, text: "Full Name: ____________________________________________________________________", gap: 20 }
-    items << { font: :regular, size: 10, text: "Email Address: ________________________________________________________________", gap: 20 }
-    items << { font: :regular, size: 10, text: "Phone Number: _________________________________________________________________", gap: 20 }
-    items << { font: :regular, size: 10, text: "Mailing Address: ______________________________________________________________", gap: 22 }
-
-    fields = @job_posting.effective_fields
+    fields = Array(@job_posting.effective_fields).map { |field| field.to_h.transform_keys(&:to_s) }
     if fields.any?
-      items << { font: :bold, size: 11, text: "POSITION QUESTIONS", gap: 16 }
-      fields.each_with_index do |field, idx|
-        required_tag = field["required"] ? " (Required)" : ""
-        wrap_text("#{idx + 1}. #{field['label']}#{required_tag}", MAX_CHARS_PER_LINE).each do |line|
-          items << { font: :bold, size: 10, text: line, gap: 14 }
+      required_note = fields.any? { |field| field["required"] == true }
+      current_section = nil
+      blocks << section_heading("Questions for this job", note: required_note ? "* means it must be answered" : nil)
+      fields.each_with_index do |field, index|
+        section = field["section"].to_s.strip.presence
+        if section && section != current_section
+          blocks << subsection_heading(section)
+          current_section = section
         end
-
-        if field["help_text"].present?
-          wrap_text("   Note: #{field['help_text']}", MAX_CHARS_PER_LINE).each do |line|
-            items << { font: :regular, size: 9, text: line, gap: 12 }
-          end
-        end
-
-        case field["field_type"]
-        when "yes_no"
-          items << { font: :regular, size: 10, text: "   [  ] Yes      [  ] No", gap: 18 }
-        when "checkbox"
-          items << { font: :regular, size: 10, text: "   [  ] Checked / Confirmed", gap: 18 }
-        when "select"
-          opts = Array(field["options"]).map { |opt| "[  ] #{opt}" }.join("   ")
-          wrap_text("   #{opts}", MAX_CHARS_PER_LINE).each do |line|
-            items << { font: :regular, size: 10, text: line, gap: 16 }
-          end
-        when "textarea"
-          items << { font: :regular, size: 10, text: "   __________________________________________________________________________", gap: 16 }
-          items << { font: :regular, size: 10, text: "   __________________________________________________________________________", gap: 20 }
-        when "date_month_year"
-          items << { font: :regular, size: 10, text: "   Month / Year (MM/YYYY): _______________________", gap: 18 }
-        else
-          items << { font: :regular, size: 10, text: "   __________________________________________________________________________", gap: 18 }
-        end
+        blocks << question_block(field, index + 1)
       end
     end
 
-    items << { font: :regular, size: 10, text: "-" * 86, gap: 16 }
-    items << { font: :bold, size: 11, text: "APPLICANT PRIVACY NOTICE & CERTIFICATION", gap: 15 }
-    notice_text = @privacy_notice.presence ||
-                  "Information submitted on this application is accessible only to authorized Human Resources staff and retained for 12 months in accordance with applicable recordkeeping requirements."
-    wrap_text(notice_text, MAX_CHARS_PER_LINE).each do |line|
-      items << { font: :regular, size: 9, text: line, gap: 12 }
+    blocks << section_heading("Privacy notice and your signature")
+    notice_paragraphs.each do |paragraph|
+      wrap(paragraph, 8.5, CONTENT_WIDTH).each { |line| blocks << text_line(line, size: 8.5, leading: 11) }
+      blocks << spacer(4)
     end
-
-    items << { font: :regular, size: 9, text: "I certify that the information provided in this application is accurate and complete.", gap: 20 }
-    items << { font: :regular, size: 10, text: "Applicant Signature: _____________________________________   Date: _______________", gap: 18 }
-    items << { font: :regular, size: 9, text: "Submit online at /careers/#{@job_posting.slug}/apply or drop off at #{branch.name}.", gap: 14 }
-    items
+    blocks << text_line("Applicant notice version #{@notice_version}", size: 8, leading: 14, color: INK_SOFT, bold: true)
+    blocks << checkbox_statement(CONSENT_TEXT)
+    blocks << signature_block
+    blocks << hr_box
+    blocks
   end
 
-  def paginate(items)
-    pages = []
-    current_page = []
-    y = TOP_Y
+  # The notice is stored as light Markdown (the legal pages editor): keep its words, drop the marks.
+  def notice_paragraphs
+    text = @privacy_notice.presence || FALLBACK_NOTICE
+    text.split(/\n\s*\n/).map do |paragraph|
+      paragraph.gsub(/\[([^\]]+)\]\([^)]*\)/, '\1')
+               .gsub(/^\s*#+\s*/, "")
+               .gsub(/^\s*[-*]\s+/, "- ")
+               .gsub(/(\*\*|__|`)/, "")
+               .gsub(/\s+/, " ")
+               .strip
+    end.reject(&:empty?)
+  end
 
-    items.each do |item|
-      if y - item[:gap] < BOTTOM_Y && current_page.any?
-        pages << current_page
-        current_page = []
-        y = TOP_Y
+  def question_block(field, number)
+    label = "#{number}. #{field['label']}#{field['required'] == true ? ' *' : ''}"
+    label_lines = wrap(label, 10, CONTENT_WIDTH, bold: true)
+    help_lines = field["help_text"].present? ? wrap(field["help_text"], 8.5, CONTENT_WIDTH - 12) : []
+    answer_height, answer = answer_space(field)
+    height = (label_lines.size * 13) + (help_lines.size * 11) + 4 + answer_height + 12
+
+    draw = lambda do |top|
+      y = top
+      out = []
+      label_lines.each do |line|
+        y -= 13
+        out << text(MARGIN_X, y + 3, line, size: 10, bold: true)
       end
-      current_page << item.merge(y: y)
-      y -= item[:gap]
+      help_lines.each do |line|
+        y -= 11
+        out << text(MARGIN_X + 12, y + 2, line, size: 8.5, color: INK_SOFT)
+      end
+      out.concat(answer.call(y - 4))
+      out
     end
+    Block.new(height: height, draw: draw, keep_with_next: false)
+  end
 
-    pages << current_page if current_page.any?
+  # [height, ->(top) { commands }] for the kind of answer the question wants.
+  def answer_space(field)
+    x = MARGIN_X + 12
+    width = CONTENT_WIDTH - 12
+    case field["field_type"].to_s
+    when "yes_no"
+      [ 14, ->(top) { checkbox_with_label(x, top, "Yes") + checkbox_with_label(x + 70, top, "No") } ]
+    when "checkbox"
+      [ 14, ->(top) { checkbox_with_label(x, top, "Yes") } ]
+    when "select"
+      rows = option_rows(Array(field["options"]).map(&:to_s), width)
+      [ rows.size * 16, lambda do |top|
+        rows.each_with_index.flat_map do |row, row_index|
+          row.flat_map { |option, offset| checkbox_with_label(x + offset, top - (row_index * 16), option) }
+        end
+      end ]
+    when "textarea"
+      [ 66, ->(top) { [ box(x, top - 66, width, 66), *[ 22, 44 ].map { |down| rule(x + 6, top - down, width - 12) } ] } ]
+    when "date_month_year"
+      [ BOX_HEIGHT, lambda do |top|
+        [
+          box(x, top - BOX_HEIGHT, 44, BOX_HEIGHT),
+          text(x + 50, top - 15, "/", size: 12),
+          box(x + 60, top - BOX_HEIGHT, 64, BOX_HEIGHT),
+          text(x + 132, top - 15, "Month / Year (MM / YYYY)", size: 8, color: INK_SOFT)
+        ]
+      end ]
+    when "number"
+      [ BOX_HEIGHT, ->(top) { [ box(x, top - BOX_HEIGHT, 140, BOX_HEIGHT) ] } ]
+    else
+      [ BOX_HEIGHT, ->(top) { [ box(x, top - BOX_HEIGHT, width, BOX_HEIGHT) ] } ]
+    end
+  end
+
+  # Choices flow left to right, a box and its words each, onto as many rows as they need.
+  def option_rows(options, width)
+    rows = [ [] ]
+    cursor = 0
+    options.each do |option|
+      words = truncate(option, 9.5, width - CHECKBOX - 6)
+      item_width = CHECKBOX + 6 + text_width(words, 9.5) + 18
+      if cursor.positive? && cursor + item_width > width
+        rows << []
+        cursor = 0
+      end
+      rows.last << [ words, cursor ]
+      cursor += item_width
+    end
+    rows
+  end
+
+  def section_heading(title, note: nil)
+    draw = lambda do |top|
+      band_bottom = top - 22
+      out = [ fill(PAPER, MARGIN_X, band_bottom, CONTENT_WIDTH, 22), fill(CRIMSON, MARGIN_X, band_bottom, 4, 22) ]
+      out << text(MARGIN_X + 12, band_bottom + 7, title.upcase, size: 10.5, bold: true)
+      if note
+        out << text(MARGIN_X + CONTENT_WIDTH - 8 - text_width(note, 8), band_bottom + 7.5, note, size: 8, color: INK_SOFT)
+      end
+      out
+    end
+    Block.new(height: 34, draw: draw, keep_with_next: true)
+  end
+
+  def subsection_heading(title)
+    draw = lambda do |top|
+      [ text(MARGIN_X, top - 12, title, size: 10.5, bold: true, color: CRIMSON_DARK), stroke_line(KRAFT, MARGIN_X, top - 16, CONTENT_WIDTH, 0.6) ]
+    end
+    Block.new(height: 24, draw: draw, keep_with_next: true)
+  end
+
+  # One labelled box, or several side by side (widths as fractions of the row).
+  def box_row(items)
+    gap = 12
+    available = CONTENT_WIDTH - (gap * (items.size - 1))
+    draw = lambda do |top|
+      x = MARGIN_X
+      items.flat_map do |label, fraction|
+        width = available * fraction
+        cell = [ text(x, top - 9, label, size: 8, color: INK_SOFT, bold: true), box(x, top - 12 - BOX_HEIGHT, width, BOX_HEIGHT) ]
+        x += width + gap
+        cell
+      end
+    end
+    Block.new(height: 12 + BOX_HEIGHT + 10, draw: draw, keep_with_next: false)
+  end
+
+  def checkbox_statement(statement)
+    lines = wrap(statement, 9.5, CONTENT_WIDTH - CHECKBOX - 8)
+    draw = lambda do |top|
+      out = [ box(MARGIN_X, top - CHECKBOX - 2, CHECKBOX, CHECKBOX) ]
+      lines.each_with_index { |line, index| out << text(MARGIN_X + CHECKBOX + 8, top - 10 - (index * 12), line, size: 9.5) }
+      out
+    end
+    Block.new(height: (lines.size * 12) + 12, draw: draw, keep_with_next: true)
+  end
+
+  def signature_block
+    draw = lambda do |top|
+      line_y = top - 30
+      sign_width = CONTENT_WIDTH * 0.62
+      date_x = MARGIN_X + sign_width + 24
+      [
+        stroke_line(INK, MARGIN_X, line_y, sign_width, 0.9),
+        text(MARGIN_X, line_y - 11, "Applicant signature", size: 8, color: INK_SOFT),
+        stroke_line(INK, date_x, line_y, MARGIN_X + CONTENT_WIDTH - date_x, 0.9),
+        text(date_x, line_y - 11, "Date", size: 8, color: INK_SOFT)
+      ]
+    end
+    Block.new(height: 52, draw: draw, keep_with_next: false)
+  end
+
+  def hr_box
+    draw = lambda do |top|
+      height = 40
+      bottom = top - height
+      [
+        "q #{KRAFT} RG 0.75 w [3 2] 0 d #{num(MARGIN_X)} #{num(bottom)} #{num(CONTENT_WIDTH)} #{height} re S Q",
+        text(MARGIN_X + 10, top - 13, "FOR HR ONLY", size: 7.5, bold: true, color: INK_SOFT),
+        text(MARGIN_X + 10, bottom + 9, "Received on ____________   by ____________   Added to the inbox as APP-________________", size: 8.5, color: INK_SOFT)
+      ]
+    end
+    Block.new(height: 48, draw: draw, keep_with_next: false)
+  end
+
+  def text_line(line, size:, leading:, color: INK, bold: false)
+    Block.new(height: leading, draw: ->(top) { [ text(MARGIN_X, top - size, line, size: size, color: color, bold: bold) ] }, keep_with_next: false)
+  end
+
+  def spacer(height)
+    Block.new(height: height, draw: ->(_top) { [] }, keep_with_next: false)
+  end
+
+  # ---- Pages -------------------------------------------------------------------------------
+
+  # Each page's drawing commands. A heading that would end a page goes over with what follows it.
+  def paginate(blocks)
+    pages = [ [] ]
+    top = FIRST_PAGE_TOP
+    blocks.each_with_index do |block, index|
+      needed = block.height
+      last = index
+      while blocks[last].keep_with_next && blocks[last + 1]
+        last += 1
+        needed += blocks[last].height
+      end
+      if top - needed < CONTENT_BOTTOM && pages.last.any?
+        pages << []
+        top = NEXT_PAGE_TOP
+      end
+      pages.last.concat(block.draw.call(top))
+      top -= block.height
+    end
     pages
   end
 
-  def assemble_pdf(pages)
+  def page_commands(body, index, count)
+    header = index.zero? ? first_page_header : continued_header
+    footer_text = "Ambros Inc. - Employment application - #{@job_posting.title}"
+    page_words = "Page #{index + 1} of #{count}"
+    footer = [
+      stroke_line(KRAFT, MARGIN_X, 44, CONTENT_WIDTH, 0.6),
+      text(MARGIN_X, 32, truncate(footer_text, 7.5, CONTENT_WIDTH - 80), size: 7.5, color: INK_SOFT),
+      text(MARGIN_X + CONTENT_WIDTH - text_width(page_words, 7.5), 32, page_words, size: 7.5, color: INK_SOFT)
+    ]
+    (header + body + footer).join("\n")
+  end
+
+  def first_page_header
+    branch = @job_posting.branch
+    out = [ fill(CRIMSON, 0, PAGE_HEIGHT - 10, PAGE_WIDTH, 10) ]
+    out << text(MARGIN_X, 742, "AMBROS", size: 28, bold: true, color: CRIMSON)
+    out << text(MARGIN_X, 726, "Ambros Inc.  |  Employment application", size: 10, bold: true, color: INK_SOFT)
+    title_width = @apply_url ? CONTENT_WIDTH - QR_SIZE - 16 : CONTENT_WIDTH
+    title_lines = wrap(@job_posting.title, 16, title_width, bold: true).first(2)
+    y = 700
+    title_lines.each do |line|
+      out << text(MARGIN_X, y, line, size: 16, bold: true)
+      y -= 19
+    end
+    meta = [ branch.name, format_employment_type(@job_posting.employment_type), @job_posting.department, @job_posting.location_label ]
+           .map(&:presence).compact.join("  |  ")
+    out << text(MARGIN_X, y + 2, truncate(meta, 9.5, title_width), size: 9.5, color: INK_SOFT)
+    out << text(MARGIN_X, y - 13, truncate("Fill this in by hand and bring it to #{branch.name}, or apply online.", 8.5, title_width),
+                size: 8.5, color: INK_SOFT)
+    if @apply_url
+      qr_x = MARGIN_X + CONTENT_WIDTH - QR_SIZE
+      out.concat(RewardQrCardPdfBuilder.qr_commands(@apply_url, x: qr_x, y: 640, size: QR_SIZE))
+      caption = "Scan to apply online"
+      out << text(qr_x + ((QR_SIZE - text_width(caption, 7.5)) / 2.0), 634, caption, size: 7.5, bold: true, color: INK_SOFT)
+    end
+    out << stroke_line(KRAFT, MARGIN_X, FIRST_PAGE_TOP + 4, CONTENT_WIDTH, 1.2)
+    out
+  end
+
+  def continued_header
+    [
+      fill(CRIMSON, 0, PAGE_HEIGHT - 6, PAGE_WIDTH, 6),
+      text(MARGIN_X, 758, "AMBROS", size: 13, bold: true, color: CRIMSON),
+      text(MARGIN_X + 66, 758, truncate("Employment application - #{@job_posting.title} (continued)", 9, CONTENT_WIDTH - 66), size: 9, color: INK_SOFT),
+      stroke_line(KRAFT, MARGIN_X, 748, CONTENT_WIDTH, 0.8)
+    ]
+  end
+
+  # ---- Drawing -----------------------------------------------------------------------------
+
+  def text(x, y, words, size:, bold: false, color: INK)
+    "BT #{bold ? '/F2' : '/F1'} #{num(size)} Tf #{color} rg 1 0 0 1 #{num(x)} #{num(y)} Tm (#{escape_pdf_text(words)}) Tj ET"
+  end
+
+  def box(x, y, width, height)
+    "q #{INK_SOFT} RG 0.8 w #{num(x)} #{num(y)} #{num(width)} #{num(height)} re S Q"
+  end
+
+  def fill(color, x, y, width, height)
+    "q #{color} rg #{num(x)} #{num(y)} #{num(width)} #{num(height)} re f Q"
+  end
+
+  def stroke_line(color, x, y, width, line_width)
+    "q #{color} RG #{num(line_width)} w #{num(x)} #{num(y)} m #{num(x + width)} #{num(y)} l S Q"
+  end
+
+  def rule(x, y, width)
+    "q 0.75 G 0.5 w #{num(x)} #{num(y)} m #{num(x + width)} #{num(y)} l S Q"
+  end
+
+  def checkbox_with_label(x, top, label)
+    [ box(x, top - CHECKBOX - 1, CHECKBOX, CHECKBOX), text(x + CHECKBOX + 6, top - 9.5, label, size: 9.5) ]
+  end
+
+  def num(value)
+    rounded = value.to_f.round(2)
+    rounded == rounded.to_i ? rounded.to_i.to_s : rounded.to_s
+  end
+
+  # ---- Text --------------------------------------------------------------------------------
+
+  def assemble_pdf(streams)
     # Object 1: Catalog, Object 2: Pages, Object 3: Helvetica, Object 4: Helvetica-Bold
     # Per page: Page object + Content stream object
     objects = []
-    page_object_ids = []
-
-    next_id = 5
-    page_entries = pages.map do |page_items|
-      page_id = next_id
-      content_id = next_id + 1
-      next_id += 2
-      page_object_ids << page_id
-      { page_id: page_id, content_id: content_id, items: page_items }
-    end
-
+    page_ids = streams.each_index.map { |index| 5 + (2 * index) }
     objects << "<< /Type /Catalog /Pages 2 0 R >>"
-    kids = page_object_ids.map { |id| "#{id} 0 R" }.join(" ")
-    objects << "<< /Type /Pages /Kids [ #{kids} ] /Count #{page_object_ids.length} >>"
-    objects << "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
-    objects << "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"
-
-    page_entries.each do |entry|
-      stream = build_page_stream(entry[:items])
-      objects << "<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 #{PAGE_WIDTH} #{PAGE_HEIGHT} ] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents #{entry[:content_id]} 0 R >>"
+    objects << "<< /Type /Pages /Kids [ #{page_ids.map { |id| "#{id} 0 R" }.join(' ')} ] /Count #{page_ids.length} >>"
+    objects << "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    objects << "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+    streams.each_with_index do |stream, index|
+      objects << "<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 #{PAGE_WIDTH} #{PAGE_HEIGHT} ] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents #{page_ids[index] + 1} 0 R >>"
       objects << "<< /Length #{stream.bytesize} >>\nstream\n#{stream}\nendstream"
     end
 
     output = +"%PDF-1.4\n"
-    offsets = [ 0 ]
-
+    offsets = []
     objects.each_with_index do |body, idx|
       offsets << output.bytesize
       output << "#{idx + 1} 0 obj\n#{body}\nendobj\n"
@@ -158,48 +405,39 @@ class CareersApplicationPdfBuilder
     xref_offset = output.bytesize
     output << "xref\n0 #{objects.length + 1}\n"
     output << "0000000000 65535 f \n"
-    offsets[1..].each do |offset|
-      output << format("%010d 00000 n \n", offset)
-    end
-
+    offsets.each { |offset| output << format("%010d 00000 n \n", offset) }
     output << "trailer\n<< /Size #{objects.length + 1} /Root 1 0 R >>\n"
     output << "startxref\n#{xref_offset}\n%%EOF\n"
     output.b
   end
 
-  def build_page_stream(items)
-    commands = [ "BT" ]
-    items.each do |item|
-      font_key = item[:font] == :bold ? "/F2" : "/F1"
-      commands << "#{font_key} #{item[:size]} Tf"
-      commands << "1 0 0 1 #{MARGIN_X} #{item[:y]} Tm"
-      commands << "(#{escape_pdf_text(item[:text])}) Tj"
-    end
-    commands << "ET"
-    commands.join("\n")
+  def plain(str)
+    sanitized = str.to_s.dup.force_encoding(Encoding::UTF_8).scrub(" ").gsub(/[‘’“”–—·]/, TYPOGRAPHY)
+    I18n.transliterate(sanitized, replacement: " ")
+        .encode("ASCII", invalid: :replace, undef: :replace, replace: " ")
+        .gsub(/[\r\n\t]+/, " ")
   end
 
   def escape_pdf_text(str)
-    sanitized = str.to_s
-                   .tr("\u2018\u2019\u201C\u201D\u2013\u2014", "''\"\"--")
-    transliterated = I18n.transliterate(sanitized, replacement: " ")
-    ascii = transliterated
-            .encode("ASCII", invalid: :replace, undef: :replace, replace: " ")
-            .gsub(/[\r\n\t]+/, " ")
-    ascii.gsub("\\") { "\\\\" }.gsub("(") { "\\(" }.gsub(")") { "\\)" }
+    plain(str).gsub("\\") { "\\\\" }.gsub("(") { "\\(" }.gsub(")") { "\\)" }
   end
 
-  def wrap_text(text, width)
-    words = text.to_s.split(/\s+/)
+  def text_width(words, size, bold: false)
+    RewardQrCardPdfBuilder.text_width(plain(words), size) * (bold ? BOLD_WIDTH_FACTOR : 1)
+  end
+
+  # Lines of `text` that each fit `width` points at `size` (a word longer than a line is cut).
+  def wrap(words_text, size, width, bold: false)
+    words = plain(words_text).split(/\s+/).reject(&:empty?)
     return [ "" ] if words.empty?
 
     lines = []
     current = +""
     words.each do |word|
-      if current.empty?
-        current << word
-      elsif current.length + 1 + word.length <= width
-        current << " " << word
+      word = truncate(word, size, width, bold: bold) if text_width(word, size, bold: bold) > width
+      candidate = current.empty? ? word : "#{current} #{word}"
+      if current.empty? || text_width(candidate, size, bold: bold) <= width
+        current = candidate
       else
         lines << current
         current = +word
@@ -207,6 +445,14 @@ class CareersApplicationPdfBuilder
     end
     lines << current unless current.empty?
     lines
+  end
+
+  def truncate(words, size, width, bold: false)
+    ascii = plain(words)
+    return ascii if text_width(ascii, size, bold: bold) <= width
+
+    ascii = ascii[0...-1] while ascii.length.positive? && text_width("#{ascii.rstrip}...", size, bold: bold) > width
+    "#{ascii.rstrip}..."
   end
 
   def format_employment_type(type)

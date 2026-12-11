@@ -3,6 +3,10 @@ require "securerandom"
 
 class JobApplication < ApplicationRecord
   STATUSES = %w[new reviewing interview closed].freeze
+  # How it came in (slice C5): the apply page, or a paper form HR typed in or scanned.
+  SOURCES = %w[online paper].freeze
+  # SiteSetting.next_applicant_notice_version's shape: the Guam month, then a count.
+  NOTICE_VERSION_FORMAT = /\A\d{4}-\d{2}-v\d+\z/
   DEFAULT_RETENTION_PERIOD = 12.months
   SHA256_HEX_REGEX = /\A[0-9a-f]{64}\z/
   # A whole reference as generate_public_reference makes it: APP-20261209-AB12CD (6 letters or
@@ -22,6 +26,7 @@ class JobApplication < ApplicationRecord
   belongs_to :job_posting
   belongs_to :branch
   belongs_to :reviewed_by_staff_user, class_name: "StaffUser", optional: true
+  belongs_to :entered_by_staff_user, class_name: "StaffUser", optional: true
   has_many :job_application_documents, dependent: :destroy
   has_many :pending_uploads, foreign_key: :consumed_by_job_application_id, dependent: :delete_all, inverse_of: :consumed_by_job_application
 
@@ -37,6 +42,9 @@ class JobApplication < ApplicationRecord
   validates :consent_attested_at, presence: true
   validates :privacy_notice_version, presence: true, length: { maximum: 64 }
   validates :status, presence: true, inclusion: { in: STATUSES }
+  validates :source, inclusion: { in: SOURCES }
+  # HR types the version printed on the paper form, so it must look like one we issue.
+  validates :privacy_notice_version, format: { with: NOTICE_VERSION_FORMAT, message: "must look like 2026-12-v1" }, if: :paper?
   validates :retain_until, presence: true
   validates :submitted_ip_hash, format: { with: SHA256_HEX_REGEX }, allow_nil: true
 
@@ -63,6 +71,10 @@ class JobApplication < ApplicationRecord
     salt = env["APPLICANT_IP_HASH_SALT"].to_s.strip.presence ||
            Rails.application.secret_key_base.to_s
     OpenSSL::HMAC.hexdigest("SHA256", salt, cleaned)
+  end
+
+  def paper?
+    source == "paper"
   end
 
   def legal_hold?

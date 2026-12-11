@@ -19,7 +19,10 @@ async function horizontalOverflow(page: Page) {
   return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 }
 
-/** Controls under 44px tall or wide. A checkbox or radio counts by its label, which is the target. */
+/**
+ * Controls under 44px tall or wide. A checkbox, radio or file picker counts by its label, which is
+ * the target.
+ */
 async function undersized(page: Page) {
   return page.evaluate(() => {
     // The screen, and any confirmation open over it (dialogs render outside the screen).
@@ -36,7 +39,8 @@ async function undersized(page: Page) {
     );
     for (const node of nodes) {
       const target =
-        node instanceof HTMLInputElement && (node.type === "checkbox" || node.type === "radio")
+        node instanceof HTMLInputElement &&
+        (node.type === "checkbox" || node.type === "radio" || node.type === "file")
           ? node.closest("label")!
           : node;
       const box = target.getBoundingClientRect();
@@ -181,6 +185,50 @@ for (const width of [390, 1280]) {
     await expect(preview.getByRole("combobox")).toContainText("Night shift");
     await expect(preview.getByRole("textbox")).toBeDisabled();
     await fits(page);
+  });
+  // Slices C4 and C5: print a job's blank form, then add a walk-in's filled one to the inbox.
+  test(`prints blank applications and adds a paper application at ${width}px`, async ({ page }) => {
+    await open(page, width);
+    const jobRow = page.getByTestId("admin-job-row-synthetic-warehouse-associate");
+    const download = page.waitForEvent("download");
+    await jobRow.getByTestId("job-print-1").click();
+    expect((await download).suggestedFilename()).toBe(
+      "ambros-application-synthetic-warehouse-associate.pdf",
+    );
+    expect((await requests(page)).some((r) => r.action === "print_blank" && r.id === 1)).toBe(true);
+
+    await page.getByRole("tab", { name: "Applications" }).click();
+    await page.getByTestId("add-paper-application").click();
+    const form = page.getByTestId("paper-application-form");
+    await form.getByLabel("Job they applied for").selectOption("1");
+    await form.getByLabel("Full name").fill("Synthetic Walk In Paper");
+    await form.getByLabel("Phone").fill("+1 671 000 0600");
+    await form.getByLabel("Email").fill("walk-in@example.test");
+    await form.getByLabel(/Can you work weekends\?/).selectOption("yes");
+    await form.getByTestId("paper-scan-input").setInputFiles({
+      name: "paper-form.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\nsynthetic"),
+    });
+    await expect(form.getByLabel("Notice version on the printed form")).toHaveValue("2026-12-v2");
+    await fits(page);
+    await form.getByText("The applicant signed the paper form's privacy notice").click();
+    await form.getByRole("button", { name: "Add application" }).click();
+
+    await expect(page.getByText(/Added the paper application APP-20261212-PAPER/)).toBeVisible();
+    await expect(page.getByLabel("Came in")).toHaveValue("paper");
+    const row = page.locator('[data-testid^="admin-application-row-"]').first();
+    await expect(row).toContainText("Synthetic Walk In Paper");
+    await expect(row.locator('[data-testid^="application-paper-"]')).toHaveText("Paper");
+    await expect(page.locator('[data-testid^="admin-application-row-"]')).toHaveCount(1);
+    await fits(page);
+    const added = (await requests(page)).find((r) => r.action === "paper_add");
+    expect(added?.payload).toMatchObject({
+      notice_signed: true,
+      privacy_notice_version: "2026-12-v2",
+      answers: { work_weekends: "yes" },
+      scan_upload_tokens: ["scan-paper-form.pdf"],
+    });
   });
 }
 

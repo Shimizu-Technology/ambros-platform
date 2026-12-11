@@ -135,7 +135,7 @@ class RewardQrCardPdfBuilder
     qr_size = height - 24
     qr_x = x + 12
     qr_y = bottom + 12
-    commands.concat(qr_commands(card.url, x: qr_x, y: qr_y, size: qr_size))
+    commands.concat(self.class.qr_commands(card.url, x: qr_x, y: qr_y, size: qr_size))
 
     text_x = qr_x + qr_size + 18
     text_width = x + width - TEXT_RIGHT_PADDING - text_x
@@ -166,38 +166,38 @@ class RewardQrCardPdfBuilder
     commands
   end
 
-  # Error correction M survives a crease or a smudge on a printed card. Drawn in module units (the
-  # cm scales one unit to one module, origin at the QR's bottom-left module), one rectangle per run
-  # of dark modules in a row.
-  def qr_commands(url, x:, y:, size:)
-    qr = RQRCodeCore::QRCode.new(url, level: :m)
-    count = qr.module_count
-    module_size = size.to_f / (count + (2 * QR_QUIET_MODULES))
-    origin_x = x + (QR_QUIET_MODULES * module_size)
-    origin_y = y + (QR_QUIET_MODULES * module_size)
-
-    rects = []
-    count.times do |row|
-      col = 0
-      while col < count
-        unless qr.checked?(row, col)
-          col += 1
-          next
-        end
-
-        start = col
-        col += 1 while col < count && qr.checked?(row, col)
-        rects << "#{start} #{count - row - 1} #{col - start} 1 re"
-      end
-    end
-    [ format("q %.4f 0 0 %.4f %.3f %.3f cm 0 g", module_size, module_size, origin_x, origin_y), *rects, "f Q" ]
-  end
-
   def escape_pdf(ascii)
     ascii.gsub("\\") { "\\\\" }.gsub("(") { "\\(" }.gsub(")") { "\\)" }
   end
 
   class << self
+    # Error correction M survives a crease or a smudge on a printed card. Drawn in module units (the
+    # cm scales one unit to one module, origin at the QR's bottom-left module), one rectangle per run
+    # of dark modules in a row.
+    def qr_commands(url, x:, y:, size:)
+      qr = RQRCodeCore::QRCode.new(url, level: :m)
+      count = qr.module_count
+      module_size = size.to_f / (count + (2 * QR_QUIET_MODULES))
+      origin_x = x + (QR_QUIET_MODULES * module_size)
+      origin_y = y + (QR_QUIET_MODULES * module_size)
+
+      rects = []
+      count.times do |row|
+        col = 0
+        while col < count
+          unless qr.checked?(row, col)
+            col += 1
+            next
+          end
+
+          start = col
+          col += 1 while col < count && qr.checked?(row, col)
+          rects << "#{start} #{count - row - 1} #{col - start} 1 re"
+        end
+      end
+      [ format("q %.4f 0 0 %.4f %.3f %.3f cm 0 g", module_size, module_size, origin_x, origin_y), *rects, "f Q" ]
+    end
+
     # What Helvetica (WinAnsi, ASCII subset) will actually draw for this text.
     def pdf_ascii(text)
       utf8 = text.to_s.dup.force_encoding(Encoding::UTF_8).scrub("?")

@@ -21,7 +21,14 @@ const BRANCHES = [
 ];
 
 export interface CareerRequest {
-  action: "update_job" | "create_job" | "duplicate_job" | "delete_job" | "search";
+  action:
+    | "update_job"
+    | "create_job"
+    | "duplicate_job"
+    | "delete_job"
+    | "search"
+    | "print_blank"
+    | "paper_add";
   id?: number;
   payload?: unknown;
 }
@@ -307,6 +314,7 @@ export function createCareersMock(requests: CareerRequest[]): Partial<AdminApiCl
       if (options?.status) rows = rows.filter((a) => a.status === options.status);
       if (options?.jobPostingId)
         rows = rows.filter((a) => a.job_posting_id === options.jobPostingId);
+      if (options?.source) rows = rows.filter((a) => (a.source ?? "online") === options.source);
       const query = options?.q?.trim().toLowerCase() ?? "";
       if (query) {
         requests.push({ action: "search", payload: query });
@@ -334,6 +342,80 @@ export function createCareersMock(requests: CareerRequest[]): Partial<AdminApiCl
           total_count: rows.length,
           total_pages: totalPages,
           search: query ? { query, scan_limit: 2000, limited: false } : null,
+        },
+      };
+    },
+    downloadJobApplicationPdf: async (jobId, slug) => {
+      requests.push({ action: "print_blank", id: jobId });
+      return {
+        blob: new Blob(["%PDF-1.4\nsynthetic-blank-form"], { type: "application/pdf" }),
+        filename: `ambros-application-${slug}.pdf`,
+        contentType: "application/pdf",
+      };
+    },
+    getPaperApplicationForm: async (jobId) => {
+      const found = jobs.find((j) => j.id === jobId)!;
+      return {
+        job: {
+          id: found.id,
+          title: found.title,
+          branch_id: found.branch_id,
+          branch_name: found.branch_name,
+        },
+        fields:
+          found.application_form_template_id === 1 ? STANDARD_QUESTIONS : found.custom_fields_json,
+        privacy_notice_version: "2026-12-v2",
+      };
+    },
+    startPaperScanUpload: async (_jobId, file) => ({
+      upload_token: `scan-${file.filename}`,
+      filename: file.filename,
+      content_type: file.contentType,
+      upload: {
+        url: "https://private-storage.example.test/upload",
+        fields: { key: "incoming/scan" },
+      },
+    }),
+    createPaperApplication: async (payload) => {
+      requests.push({ action: "paper_add", payload });
+      const found = jobs.find((j) => j.id === payload.job_posting_id)!;
+      const id = ++nextId;
+      const now = new Date().toISOString();
+      const reference = `APP-20261212-PAPER${id}`;
+      const created: AdminJobApplication = {
+        ...applications[0]!,
+        id,
+        public_reference: reference,
+        job_posting_id: found.id,
+        job_slug: found.slug,
+        job_title: found.title,
+        branch_id: found.branch_id,
+        branch_name: found.branch_name,
+        applicant_full_name: payload.applicant_full_name,
+        applicant_email: payload.applicant_email,
+        applicant_phone: payload.applicant_phone,
+        applicant_address: payload.applicant_address ?? null,
+        answers_json: [],
+        privacy_notice_version: payload.privacy_notice_version,
+        source: "paper",
+        entered_by_name: "Synthetic HR Manager",
+        status: "new",
+        documents: payload.scan_upload_tokens.map((token, index) => ({
+          id: 5000 + id * 10 + index,
+          filename: token.replace(/^scan-/, ""),
+          content_type: "application/pdf",
+          byte_size: 2048,
+          uploaded_at: now,
+        })),
+        created_at: now,
+        updated_at: now,
+      };
+      applications = [created, ...applications];
+      return {
+        job_application: {
+          id,
+          public_reference: reference,
+          documents_count: created.documents!.length,
         },
       };
     },

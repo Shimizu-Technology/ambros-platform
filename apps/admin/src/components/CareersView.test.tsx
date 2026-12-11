@@ -224,6 +224,14 @@ function buildMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
       filename: "candidate-resume.pdf",
       contentType: "application/pdf",
     }),
+    downloadJobApplicationPdf: vi.fn().mockResolvedValue({
+      blob: new Blob(["%PDF-1.4\nblank-form"], { type: "application/pdf" }),
+      filename: "ambros-application-synthetic.pdf",
+      contentType: "application/pdf",
+    }),
+    getPaperApplicationForm: vi.fn(),
+    startPaperScanUpload: vi.fn(),
+    createPaperApplication: vi.fn(),
     listApplicationFormTemplates: vi.fn().mockResolvedValue({
       application_form_templates: [],
       branches: [],
@@ -1330,5 +1338,178 @@ describe("CodeRabbit round 2 on #94", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
     expect(list.mock.calls.length).toBe(calls);
     expect((screen.getByLabelText(/^Notes for HR/) as HTMLTextAreaElement).value).toBe("Keep me");
+  });
+});
+
+describe("Slices C4 and C5: printing blank applications and paper applications", () => {
+  it("downloads the blank application from a job row, or opens the job's own PDF", async () => {
+    const ours = posting(61);
+    const theirs = posting(62, {
+      printable_pdf_url: "https://media.example.test/forms/driver.pdf",
+    });
+    const api = buildMockApi({
+      listJobPostings: vi.fn().mockResolvedValue({
+        job_postings: [ours, theirs],
+        branches: [GUAM],
+        templates: [],
+        can_manage_all_branches: true,
+      }),
+    });
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+    render(<CareersView api={api} me={buildMe("hr_manager")} />);
+
+    const row = await screen.findByTestId("admin-job-row-posting-61");
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Print blank applications for Posting 61" }),
+    );
+    await waitFor(() =>
+      expect(api.downloadJobApplicationPdf).toHaveBeenCalledWith(61, "posting-61"),
+    );
+    expect(await screen.findByText(/Downloaded the blank application/)).toBeTruthy();
+
+    const own = within(screen.getByTestId("admin-job-row-posting-62")).getByTestId("job-print-62");
+    expect(own.tagName).toBe("A");
+    expect(own.getAttribute("href")).toBe("https://media.example.test/forms/driver.pdf");
+    clickSpy.mockRestore();
+  });
+
+  it("marks paper applications, filters by how they came in, and says which notice they signed", async () => {
+    const paper: AdminJobApplication = {
+      ...SAMPLE_APPLICATION,
+      source: "paper",
+      entered_by_name: "Synthetic HR Manager",
+      privacy_notice_version: "2026-09-v1",
+    };
+    const api = buildMockApi({
+      listJobApplications: vi.fn().mockResolvedValue({
+        job_applications: [paper],
+        jobs: [],
+        meta: { page: 1, per_page: 25, total_count: 1, total_pages: 1, search: null },
+      }),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+
+    expect((await screen.findByTestId("application-paper-501")).textContent).toBe("Paper");
+    fireEvent.click(screen.getByTestId("application-toggle-501"));
+    expect(screen.getByTestId("application-consent-501").textContent).toContain(
+      "by Synthetic HR Manager. They signed the privacy notice on the form (version 2026-09-v1).",
+    );
+
+    fireEvent.change(screen.getByLabelText("Came in"), { target: { value: "paper" } });
+    await waitFor(() =>
+      expect(api.listJobApplications).toHaveBeenLastCalledWith(
+        expect.objectContaining({ source: "paper" }),
+      ),
+    );
+  });
+
+  it("adds a walk-in's paper application with typed answers, a scan and the signed notice", async () => {
+    const jobs = [
+      {
+        id: 11,
+        title: "Synthetic Warehouse Associate (Guam)",
+        status: "open",
+        branch_id: 1,
+        branch_name: "Guam Headquarters",
+      },
+    ];
+    const api = buildMockApi({
+      listJobApplications: vi.fn().mockResolvedValue({
+        job_applications: [],
+        jobs,
+        meta: { page: 1, per_page: 25, total_count: 0, total_pages: 1, search: null },
+      }),
+      getPaperApplicationForm: vi.fn().mockResolvedValue({
+        job: { id: 11, title: jobs[0]!.title, branch_id: 1, branch_name: "Guam Headquarters" },
+        fields: [
+          {
+            key: "weekends",
+            label: "Can you work weekends?",
+            field_type: "yes_no",
+            required: true,
+          },
+        ],
+        privacy_notice_version: "2026-12-v2",
+      }),
+      startPaperScanUpload: vi.fn().mockResolvedValue({
+        upload_token: "scan-token",
+        filename: "form.pdf",
+        content_type: "application/pdf",
+        upload: {
+          url: "https://private-storage.example.test/upload",
+          fields: { key: "incoming/x.pdf" },
+        },
+      }),
+      sendFileToStorage: vi.fn().mockResolvedValue(undefined),
+      createPaperApplication: vi.fn().mockResolvedValue({
+        job_application: { id: 900, public_reference: "APP-20261212-PAPER1", documents_count: 1 },
+      }),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+
+    fireEvent.click(await screen.findByTestId("add-paper-application"));
+    await screen.findByLabelText("Full name");
+    expect(api.getPaperApplicationForm).toHaveBeenCalledWith(11);
+    fireEvent.change(screen.getByLabelText("Full name"), {
+      target: { value: "Synthetic Walk In" },
+    });
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "+1 671 000 0500" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "walkin@example.test" } });
+    fireEvent.change(screen.getByLabelText(/Can you work weekends\?/), {
+      target: { value: "yes" },
+    });
+    expect(
+      (screen.getByLabelText("Notice version on the printed form") as HTMLInputElement).value,
+    ).toBe("2026-12-v2");
+    const scan = new File(["%PDF-1.4"], "form.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByTestId("paper-scan-input"), { target: { files: [scan] } });
+    expect(screen.getByText("form.pdf")).toBeTruthy();
+
+    const submit = screen.getByTestId("paper-application-submit") as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("paper-notice-signed"));
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(api.createPaperApplication).toHaveBeenCalled());
+    expect(api.startPaperScanUpload).toHaveBeenCalledWith(11, {
+      filename: "form.pdf",
+      contentType: "application/pdf",
+      byteSize: scan.size,
+    });
+    expect(api.createPaperApplication).toHaveBeenCalledWith({
+      job_posting_id: 11,
+      applicant_full_name: "Synthetic Walk In",
+      applicant_email: "walkin@example.test",
+      applicant_phone: "+1 671 000 0500",
+      applicant_address: null,
+      answers: { weekends: "yes" },
+      notice_signed: true,
+      privacy_notice_version: "2026-12-v2",
+      scan_upload_tokens: ["scan-token"],
+    });
+    expect(
+      await screen.findByText("Added the paper application APP-20261212-PAPER1."),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(api.listJobApplications).toHaveBeenLastCalledWith(
+        expect.objectContaining({ source: "paper" }),
+      ),
+    );
+  });
+
+  it("doesn't offer paper applications to someone who can only look at applications", async () => {
+    const me = buildMe("hr_manager");
+    const viewOnly: AdminMeResponse = {
+      ...me,
+      permissions: {
+        ...permissionMap({}),
+        "careers.applications": { view: EVERYWHERE, manage: branchScope() },
+      },
+    };
+    render(<CareersView api={buildMockApi()} me={viewOnly} initialTab="applications" />);
+    await screen.findByTestId("hr-applicant-inbox");
+    await waitFor(() => expect(screen.queryByTestId("add-paper-application")).toBeNull());
   });
 });

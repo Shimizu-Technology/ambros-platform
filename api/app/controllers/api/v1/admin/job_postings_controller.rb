@@ -148,6 +148,23 @@ module Api
           render_form_gone
         end
 
+        # "Print blank applications" (slice C4): the same printable form the public site gives out,
+        # for any job this person can see (a draft too, to check it before it opens). A job with its
+        # own PDF (printable_pdf_url) is opened from that link on the screen instead.
+        def application_pdf
+          posting = scoped_postings.includes(:branch, :application_form_template).find_by(id: params[:id])
+          return render_job_not_found if posting.nil?
+
+          site_setting = SiteSetting.current
+          pdf = CareersApplicationPdfBuilder.build(
+            job_posting: posting,
+            privacy_notice: site_setting.applicant_privacy_notice,
+            notice_version: site_setting.applicant_notice_version
+          )
+          response.headers["X-Content-Type-Options"] = "nosniff"
+          send_data pdf, filename: "ambros-application-#{posting.slug}.pdf", type: "application/pdf", disposition: "attachment"
+        end
+
         def destroy
           posting = JobPosting.find_by(id: params[:id])
           return render_job_not_found if posting.nil?

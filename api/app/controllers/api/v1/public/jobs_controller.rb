@@ -53,9 +53,11 @@ module Api
             return
           end
 
+          site_setting = SiteSetting.current
           pdf_bytes = CareersApplicationPdfBuilder.build(
             job_posting: job,
-            privacy_notice: SiteSetting.current.applicant_privacy_notice
+            privacy_notice: site_setting.applicant_privacy_notice,
+            notice_version: site_setting.applicant_notice_version
           )
 
           response.headers["X-Content-Type-Options"] = "nosniff"
