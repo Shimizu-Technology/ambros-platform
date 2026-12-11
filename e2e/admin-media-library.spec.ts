@@ -115,6 +115,10 @@ for (const width of WIDTHS) {
       await expect(note).toContainText("2 photos are waiting for approval.");
       await note.getByRole("button", { name: "Show them" }).click();
       await expect(note).toHaveCount(0);
+      // The filtered list has loaded (the mock answers after a pause), so the first tile is a
+      // photo waiting for approval, never the old list's first one.
+      await expect(page.getByTestId("photo-tile")).toHaveCount(2);
+      await expect(page.getByTestId("photo-tile").first()).toContainText("Waiting for approval");
 
       await page.getByTestId("photo-tile").first().click();
       const dialog = page.getByTestId("media-detail-dialog");
