@@ -221,6 +221,10 @@ RSpec.describe AuditLogPresenter do
                              { public_reference: "INQ-88", status_from: "new", status_to: "assigned", assigned_to_staff_user_id: assignee.id,
                                updated_fields: %w[assigned_to_staff_user_id status] }, :staff,
                              "Sam Example assigned inquiry INQ-88 to Ana Example" ],
+      "inquiry.note_added" => [ "Inquiry", 999_023, { public_reference: "INQ-88", note_id: 5 }, :staff,
+                                "Sam Example added a note to inquiry INQ-88" ],
+      "inquiry.handoff_printed" => [ "Inquiry", 999_023, { public_reference: "INQ-88" }, :staff,
+                                     "Sam Example printed the handoff summary for inquiry INQ-88" ],
       "preview.pii_purged" => [ "PreviewPiiPurge", "retention_14d", { purged_applications_count: 4, purged_inquiries_count: 9, purge_all: false }, :system,
                                 "Automatic: removed old test data from the preview site (4 applications, 9 inquiries)" ],
       "cms.seed_bundle_loaded" => [ "CmsSeedBundle", "seed", { source: "seed", counts: { brands: 3 } }, :system,
@@ -281,6 +285,15 @@ RSpec.describe AuditLogPresenter do
       closed = record!("inquiry.updated", target_type: "Inquiry", target_id: 999_032,
                                           metadata: { public_reference: "INQ-9", status_from: "assigned", status_to: "closed", updated_fields: [ "status" ] })
       expect(sentence_for(closed)).to eq("Sam Example closed inquiry INQ-9")
+
+      done = record!("inquiry.updated", target_type: "Inquiry", target_id: 999_033,
+                                        metadata: { public_reference: "INQ-10", status_from: "assigned", status_to: "closed",
+                                                    closing_outcome: "approved", updated_fields: %w[closing_outcome status] })
+      expect(sentence_for(done)).to eq("Sam Example closed inquiry INQ-10 (Approved)")
+
+      spam = record!("inquiry.updated", target_type: "Inquiry", target_id: 999_034,
+                                        metadata: { public_reference: "INQ-11", status_from: "new", status_to: "spam", updated_fields: [ "status" ] })
+      expect(sentence_for(spam)).to eq("Sam Example marked inquiry INQ-11 as not a real inquiry (spam)")
     end
 
     it "sees a move between two pickup stores that share a name as a role change" do

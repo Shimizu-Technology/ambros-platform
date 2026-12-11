@@ -231,10 +231,11 @@ export function NotificationRecipientsView({ api, onNavigate }: NotificationReci
   }
 
   function openRecord(problem: NotificationProblem) {
-    onNavigate(problem.alert_kind === "new_inquiry" ? "inquiries" : "applications");
+    const inquiry = problem.alert_kind !== "new_application";
+    onNavigate(inquiry ? "inquiries" : "applications");
     // The screen reads these once when it opens.
     const url = new URL(window.location.href);
-    if (problem.alert_kind === "new_inquiry") {
+    if (inquiry) {
       url.searchParams.set("inquiry", String(problem.subject_id));
     } else if (problem.reference) {
       url.searchParams.set("tab", "applications");
@@ -280,7 +281,13 @@ export function NotificationRecipientsView({ api, onNavigate }: NotificationReci
               <ListRow
                 key={problem.id}
                 data-testid="problem-row"
-                title={`${problem.alert_kind === "new_inquiry" ? "Inquiry" : "Job application"} ${problem.reference ?? ""}`.trim()}
+                title={`${
+                  problem.alert_kind === "new_application"
+                    ? "Job application"
+                    : problem.alert_kind === "inquiry_assigned"
+                      ? "Inquiry given to someone"
+                      : "Inquiry"
+                } ${problem.reference ?? ""}`.trim()}
                 meta={
                   <>
                     <p className="text-neutral-800">{problem.problem}</p>
@@ -292,7 +299,7 @@ export function NotificationRecipientsView({ api, onNavigate }: NotificationReci
                 }
                 actions={
                   problem.problem_code !== "record_gone" &&
-                  (problem.alert_kind === "new_inquiry" || problem.reference) ? (
+                  (problem.alert_kind !== "new_application" || problem.reference) ? (
                     <Button onClick={() => openRecord(problem)}>Open it</Button>
                   ) : undefined
                 }

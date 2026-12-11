@@ -93,7 +93,12 @@ Rails.application.routes.draw do
         resources :announcements, only: %i[index create update destroy]
         resources :brand_categories, only: %i[index update]
         resources :brands, only: %i[index show create update destroy]
-        resources :inquiries, only: %i[index show update]
+        resources :inquiries, only: %i[index show update] do
+          member do
+            post :notes, action: :create_note
+            post :handoff
+          end
+        end
         resources :application_form_templates, only: %i[index create update destroy]
         resources :job_postings, only: %i[index create update destroy]
         resources :job_applications, only: %i[index show update] do

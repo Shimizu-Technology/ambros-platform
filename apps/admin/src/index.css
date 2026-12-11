@@ -157,3 +157,16 @@ summary:focus-visible {
 .rt-content code {
   font: inherit;
 }
+
+/* Inquiries: "Print for a sales rep" prints only the handoff summary (slice I1). */
+[data-print-handoff] {
+  display: none;
+}
+@media print {
+  body.printing-handoff > :not([data-print-handoff]) {
+    display: none !important;
+  }
+  body.printing-handoff > [data-print-handoff] {
+    display: block !important;
+  }
+}

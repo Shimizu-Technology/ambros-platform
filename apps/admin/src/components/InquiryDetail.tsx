@@ -1,0 +1,491 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { Mail, Phone, Printer, StickyNote, UserCheck } from "lucide-react";
+import { telHref } from "@ambros/contact-links";
+import type { AdminApiClient } from "../lib/api";
+import {
+  OUTCOME_WORDS,
+  STATUS_CHOICES,
+  detailEntries,
+  detailLabel,
+  detailValue,
+  formatWhen,
+  outcomesFor,
+  replyHref,
+} from "../lib/inquiryWords";
+import type {
+  AdminAssignableStaffRef,
+  AdminInquiry,
+  AdminInquiryHandoff,
+  InquiryClosingOutcome,
+  InquiryStatus,
+} from "../types/admin";
+import {
+  ApiErrorMessage,
+  Button,
+  Field,
+  InlineStatus,
+  Select,
+  StatusSlot,
+  TextArea,
+  buttonClasses,
+} from "../ui";
+
+interface Draft {
+  status: InquiryStatus;
+  assigneeId: string;
+  outcome: InquiryClosingOutcome | "";
+}
+
+function draftFrom(inquiry: AdminInquiry): Draft {
+  return {
+    status: inquiry.status,
+    assigneeId: inquiry.assigned_to_staff_user_id ? String(inquiry.assigned_to_staff_user_id) : "",
+    outcome: inquiry.closing_outcome ?? "",
+  };
+}
+
+export interface InquiryDetailProps {
+  api: AdminApiClient;
+  inquiry: AdminInquiry;
+  /** Can change who has it, where it stands and add notes (inquiries: manage on its island). */
+  canManage: boolean;
+  /** People who can take inquiries on this island. */
+  assignableStaff: AdminAssignableStaffRef[];
+  /** The signed-in person, for "Give it to me". */
+  myStaffId?: number | null;
+  onUpdated: (inquiry: AdminInquiry) => void;
+}
+
+/**
+ * One inquiry, opened under its row: the customer's details with reply and call buttons, who has
+ * it and where it stands, the notes timeline, and a printable summary for a sales rep (slice I1).
+ */
+export function InquiryDetail({
+  api,
+  inquiry,
+  canManage,
+  assignableStaff,
+  myStaffId,
+  onUpdated,
+}: InquiryDetailProps) {
+  const id = inquiry.id;
+  const [draft, setDraft] = useState<Draft>(() => draftFrom(inquiry));
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [noteError, setNoteError] = useState<unknown>(null);
+  const [noteAdded, setNoteAdded] = useState(false);
+  const [printBusy, setPrintBusy] = useState(false);
+  const [printError, setPrintError] = useState<unknown>(null);
+  const [handoff, setHandoff] = useState<AdminInquiryHandoff | null>(null);
+
+  const reply = replyHref(inquiry);
+  const call = telHref(inquiry.contact_phone);
+  const details = detailEntries(inquiry.details_json);
+  const outcomes = outcomesFor(inquiry.kind);
+  const dirty =
+    draft.status !== inquiry.status ||
+    draft.assigneeId !==
+      (inquiry.assigned_to_staff_user_id ? String(inquiry.assigned_to_staff_user_id) : "") ||
+    (draft.status === "closed" && draft.outcome !== (inquiry.closing_outcome ?? ""));
+  const canTakeIt =
+    myStaffId != null &&
+    String(myStaffId) !== draft.assigneeId &&
+    assignableStaff.some((staff) => staff.id === myStaffId);
+
+  // Print once the summary has rendered, then put the page back.
+  useEffect(() => {
+    if (!handoff) return;
+    const body = document.body;
+    body.classList.add("printing-handoff");
+    const done = () => body.classList.remove("printing-handoff");
+    window.addEventListener("afterprint", done, { once: true });
+    try {
+      window.print();
+    } finally {
+      done();
+    }
+    return () => window.removeEventListener("afterprint", done);
+  }, [handoff]);
+
+  // The same rule the server applies: giving it to someone moves New to Assigned, and taking
+  // the person off moves Assigned back to New.
+  function chooseAssignee(value: string) {
+    setSaved(null);
+    setDraft((prev) => {
+      let status = prev.status;
+      if (value && status === "new") status = "assigned";
+      if (!value && status === "assigned") status = "new";
+      return { ...prev, assigneeId: value, status };
+    });
+  }
+
+  function chooseStatus(value: InquiryStatus) {
+    setSaved(null);
+    setDraft((prev) => ({
+      ...prev,
+      status: value,
+      assigneeId: value === "new" ? "" : prev.assigneeId,
+      outcome: value === "closed" ? prev.outcome || "done" : "",
+    }));
+  }
+
+  async function save(event?: FormEvent) {
+    event?.preventDefault();
+    setSaving(true);
+    setSaveError(null);
+    setSaved(null);
+    try {
+      const { inquiry: updated } = await api.updateInquiry(id, {
+        status: draft.status,
+        assigned_to_staff_user_id: draft.assigneeId ? Number.parseInt(draft.assigneeId, 10) : null,
+        closing_outcome: draft.status === "closed" && draft.outcome ? draft.outcome : null,
+      });
+      setDraft(draftFrom(updated));
+      setSaved(
+        updated.assigned_to_staff_user_id &&
+          updated.assigned_to_staff_user_id !== myStaffId &&
+          updated.assigned_to_staff_user_id !== inquiry.assigned_to_staff_user_id
+          ? `Saved. We've emailed ${updated.assigned_to_staff_user_name ?? "them"} to let them know.`
+          : "Saved.",
+      );
+      onUpdated(updated);
+    } catch (err) {
+      setSaveError(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function addNote(event: FormEvent) {
+    event.preventDefault();
+    if (!noteText.trim()) return;
+    setNoteBusy(true);
+    setNoteError(null);
+    setNoteAdded(false);
+    try {
+      const { inquiry: updated } = await api.addInquiryNote(id, noteText.trim());
+      setNoteText("");
+      setNoteAdded(true);
+      onUpdated(updated);
+    } catch (err) {
+      setNoteError(err);
+    } finally {
+      setNoteBusy(false);
+    }
+  }
+
+  async function print() {
+    setPrintBusy(true);
+    setPrintError(null);
+    try {
+      const { handoff: summary } = await api.printInquiryHandoff(id);
+      setHandoff(summary);
+    } catch (err) {
+      setPrintError(err);
+    } finally {
+      setPrintBusy(false);
+    }
+  }
+
+  return (
+    <div
+      data-testid={`inquiry-detail-panel-${id}`}
+      className="space-y-5 border-t border-hairline bg-neutral-50 px-4 py-5 sm:px-6"
+    >
+      {inquiry.is_individual_team_request && (
+        <InlineStatus tone="warning">
+          This sponsorship request is for one sports team, not a league or a big community event.
+          Ambros mostly sponsors leagues and big events.
+        </InlineStatus>
+      )}
+
+      {/* The customer and what they asked */}
+      <section
+        aria-labelledby={`inquiry-contact-${id}`}
+        className="space-y-3 rounded-lg border border-hairline bg-white p-4"
+      >
+        <h3 id={`inquiry-contact-${id}`} className="text-base font-bold text-neutral-950">
+          Contact
+        </h3>
+        <div className="space-y-1 text-[15px] text-neutral-900">
+          <p className="font-semibold break-words">{inquiry.contact_name}</p>
+          {inquiry.organization_name && <p className="break-words">{inquiry.organization_name}</p>}
+          <p className="break-all text-neutral-700">{inquiry.contact_email}</p>
+          {inquiry.contact_phone && (
+            <p className="tabular-nums text-neutral-700">{inquiry.contact_phone}</p>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {reply && (
+            <a
+              href={reply}
+              data-testid={`inquiry-email-${id}`}
+              className={buttonClasses({ variant: "primary", fullWidthOnMobile: true })}
+            >
+              <Mail className="h-4 w-4" aria-hidden="true" />
+              Reply by email
+            </a>
+          )}
+          {call && (
+            <a
+              href={call}
+              data-testid={`inquiry-call-${id}`}
+              className={buttonClasses({ fullWidthOnMobile: true })}
+            >
+              <Phone className="h-4 w-4" aria-hidden="true" />
+              Call
+            </a>
+          )}
+          <Button
+            icon={<Printer className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => void print()}
+            loading={printBusy}
+            loadingLabel="Getting it ready…"
+            fullWidthOnMobile
+            data-testid={`inquiry-print-${id}`}
+          >
+            Print for a sales rep
+          </Button>
+        </div>
+        <ApiErrorMessage error={printError} fallback="That didn't print. Try again." />
+
+        {details.length > 0 && (
+          <dl className="grid grid-cols-1 gap-3 border-t border-hairline pt-3 text-[15px] sm:grid-cols-2">
+            {details.map(([key, val]) => (
+              <div key={key}>
+                <dt className="text-sm text-neutral-600">{detailLabel(key)}</dt>
+                <dd className="font-medium break-words text-neutral-900">
+                  {detailValue(key, val)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <div className="space-y-1 border-t border-hairline pt-3">
+          <p className="text-sm text-neutral-600">Their message</p>
+          <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-neutral-900">
+            {inquiry.message}
+          </p>
+        </div>
+      </section>
+
+      {/* Who has it and where it stands */}
+      <form
+        onSubmit={(event) => void save(event)}
+        aria-labelledby={`inquiry-handling-${id}`}
+        className="rounded-lg border border-hairline bg-white p-4"
+      >
+        <fieldset
+          disabled={!canManage}
+          data-testid={`inquiry-triage-fields-${id}`}
+          className="m-0 min-w-0 space-y-4 border-0 p-0"
+        >
+          <h3 id={`inquiry-handling-${id}`} className="text-base font-bold text-neutral-950">
+            Who's handling it
+          </h3>
+          {!canManage && (
+            <p className="text-sm text-neutral-600">
+              You can read this inquiry, but only staff who look after this island can change it.
+            </p>
+          )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Field label="Who has it" id={`inquiry-assignee-${id}`}>
+                <Select value={draft.assigneeId} onChange={(e) => chooseAssignee(e.target.value)}>
+                  <option value="">Nobody yet</option>
+                  {assignableStaff.map((staff) => (
+                    <option key={staff.id} value={String(staff.id)}>
+                      {staff.full_name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {canManage && canTakeIt && (
+                <Button
+                  icon={<UserCheck className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => chooseAssignee(String(myStaffId))}
+                  data-testid={`inquiry-take-${id}`}
+                >
+                  Give it to me
+                </Button>
+              )}
+            </div>
+            <Field label="Where it stands" id={`inquiry-status-${id}`}>
+              <Select
+                value={draft.status}
+                onChange={(e) => chooseStatus(e.target.value as InquiryStatus)}
+              >
+                {STATUS_CHOICES.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {draft.status === "closed" && (
+              <Field
+                label="How did it end?"
+                id={`inquiry-outcome-${id}`}
+                help={
+                  inquiry.kind === "sponsorship"
+                    ? "Approved or Declined for a sponsorship, Done, or Referred to someone else."
+                    : undefined
+                }
+              >
+                <Select
+                  value={draft.outcome}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      outcome: e.target.value as InquiryClosingOutcome,
+                    }))
+                  }
+                >
+                  {outcomes.map((outcome) => (
+                    <option key={outcome} value={outcome}>
+                      {OUTCOME_WORDS[outcome]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
+          </div>
+
+          <ApiErrorMessage error={saveError} fallback="That didn't save. Try again." />
+          <StatusSlot>
+            {saved && (
+              <p
+                data-testid={`inquiry-save-feedback-${id}`}
+                className="text-[15px] font-semibold text-emerald-800"
+              >
+                {saved}
+              </p>
+            )}
+          </StatusSlot>
+          {canManage && (
+            <Button
+              type="submit"
+              variant="primary"
+              loading={saving}
+              loadingLabel="Saving…"
+              disabled={!dirty}
+              fullWidthOnMobile
+              data-testid={`inquiry-save-btn-${id}`}
+            >
+              Save changes
+            </Button>
+          )}
+        </fieldset>
+      </form>
+
+      {/* Notes: a timeline, newest at the bottom. Nobody's note is ever replaced. */}
+      <section
+        aria-labelledby={`inquiry-notes-heading-${id}`}
+        className="space-y-3 rounded-lg border border-hairline bg-white p-4"
+      >
+        <h3 id={`inquiry-notes-heading-${id}`} className="text-base font-bold text-neutral-950">
+          Notes
+        </h3>
+        <p className="text-sm text-neutral-600">
+          Only staff see these. Each note keeps who wrote it and when.
+        </p>
+        {inquiry.notes.length === 0 ? (
+          <p className="text-[15px] text-neutral-700">No notes yet.</p>
+        ) : (
+          <ol className="space-y-3" data-testid={`inquiry-notes-${id}`}>
+            {inquiry.notes.map((note) => (
+              <li key={note.id} className="rounded-lg border border-hairline bg-neutral-50 p-3">
+                <p className="text-sm text-neutral-600">
+                  {note.source === "imported"
+                    ? "From the old notes box"
+                    : (note.author_name ?? "A former staff member")}{" "}
+                  · {formatWhen(note.created_at)}
+                </p>
+                <p className="mt-1 whitespace-pre-line break-words text-[15px] text-neutral-900">
+                  {note.body}
+                </p>
+              </li>
+            ))}
+          </ol>
+        )}
+        {canManage && (
+          <form onSubmit={(event) => void addNote(event)} className="space-y-3">
+            <Field label="Add a note" id={`inquiry-note-input-${id}`}>
+              <TextArea
+                rows={3}
+                maxLength={4000}
+                value={noteText}
+                onChange={(e) => {
+                  setNoteText(e.target.value);
+                  setNoteAdded(false);
+                }}
+                placeholder="What happened, or what should happen next"
+              />
+            </Field>
+            <ApiErrorMessage error={noteError} fallback="That note didn't save. Try again." />
+            <StatusSlot>
+              {noteAdded && (
+                <p className="text-[15px] font-semibold text-emerald-800">Note added.</p>
+              )}
+            </StatusSlot>
+            <Button
+              type="submit"
+              icon={<StickyNote className="h-4 w-4" aria-hidden="true" />}
+              loading={noteBusy}
+              loadingLabel="Adding…"
+              disabled={!noteText.trim()}
+              fullWidthOnMobile
+              data-testid={`inquiry-add-note-${id}`}
+            >
+              Add note
+            </Button>
+          </form>
+        )}
+      </section>
+
+      {handoff && createPortal(<HandoffSummary handoff={handoff} />, document.body)}
+    </div>
+  );
+}
+
+/** The paper copy for a sales rep who doesn't use the admin: contact details and the message. */
+function HandoffSummary({ handoff }: { handoff: AdminInquiryHandoff }) {
+  const details = detailEntries(handoff.details_json);
+  return (
+    <div data-print-handoff data-testid="inquiry-handoff" className="p-8 text-black">
+      <h1 className="text-2xl font-bold">Ambros website inquiry {handoff.public_reference}</h1>
+      <p className="mt-1">
+        {handoff.kind_label} · {handoff.assigned_team_label} · {handoff.branch_name}
+      </p>
+      <p>Came in {formatWhen(handoff.created_at)}</p>
+      <h2 className="mt-6 text-lg font-bold">Contact</h2>
+      <p>{handoff.contact_name}</p>
+      {handoff.organization_name && <p>{handoff.organization_name}</p>}
+      <p>{handoff.contact_email}</p>
+      {handoff.contact_phone && <p>{handoff.contact_phone}</p>}
+      {details.length > 0 && (
+        <dl className="mt-4">
+          {details.map(([key, val]) => (
+            <div key={key}>
+              <dt className="inline font-semibold">{detailLabel(key)}: </dt>
+              <dd className="inline">{detailValue(key, val)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <h2 className="mt-6 text-lg font-bold">Their message</h2>
+      <p className="whitespace-pre-line">{handoff.message}</p>
+      <p className="mt-8 text-sm">
+        Printed {formatWhen(handoff.printed_at)} by {handoff.printed_by}
+        {handoff.assigned_to_staff_user_name
+          ? `. Ambros contact: ${handoff.assigned_to_staff_user_name}`
+          : ""}
+        . This page has a customer's private details: keep it safe and shred it when you're done.
+      </p>
+    </div>
+  );
+}

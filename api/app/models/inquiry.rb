@@ -25,7 +25,12 @@ class Inquiry < ApplicationRecord
     "brand_partnerships" => "Brand Partnerships",
     "island_desk" => "Island Desk"
   }.freeze
-  STATUSES = %w[new assigned closed].freeze
+  # spam: "not a real inquiry". It leaves the New count and the open lists.
+  STATUSES = %w[new assigned closed spam].freeze
+  OPEN_STATUSES = %w[new assigned].freeze
+  # How a closed inquiry ended. Approved and declined are for sponsorship requests.
+  CLOSING_OUTCOMES = %w[done approved declined referred].freeze
+  SPONSORSHIP_OUTCOMES = %w[approved declined].freeze
   SPONSORSHIP_SCOPES = %w[league_or_major_event individual_team].freeze
   ALLOWED_DETAILS_KEYS = %w[
     event_date
@@ -53,6 +58,8 @@ class Inquiry < ApplicationRecord
 
   belongs_to :branch
   belongs_to :assigned_to_staff_user, class_name: "StaffUser", optional: true
+  # Append-only (InquiryNote); the database deletes them with the inquiry.
+  has_many :notes, -> { timeline }, class_name: "InquiryNote", inverse_of: :inquiry
 
   before_validation :normalize_fields
   before_validation :assign_public_reference, on: :create
@@ -62,6 +69,7 @@ class Inquiry < ApplicationRecord
   validates :kind, presence: true, inclusion: { in: KINDS }
   validates :assigned_team, presence: true, inclusion: { in: TEAM_BY_KIND.values }
   validates :status, presence: true, inclusion: { in: STATUSES }
+  validates :closing_outcome, inclusion: { in: CLOSING_OUTCOMES }, allow_nil: true
   validates :contact_name, presence: true, length: { maximum: 160 }
   validates :contact_email, presence: true,
                             length: { maximum: 254 },
@@ -78,6 +86,8 @@ class Inquiry < ApplicationRecord
   validate :validate_bulk_event_age_attestation
   validate :validate_details_json
   validate :validate_sample_disallowed_in_production
+  validate :validate_status_and_assignee
+  validate :validate_closing_outcome
 
   scope :recent_first, -> { order(created_at: :desc, id: :desc) }
 
@@ -118,6 +128,8 @@ class Inquiry < ApplicationRecord
     self.organization_name = organization_name.to_s.strip.presence
     self.message = message.to_s.strip if message.present?
     self.internal_notes = internal_notes.to_s.strip.presence
+    self.closing_outcome = closing_outcome.to_s.strip.downcase.presence
+    self.closing_outcome = nil unless status == "closed"
     self.attested_21_plus = ActiveModel::Type::Boolean.new.cast(attested_21_plus) == true
     self.is_individual_team_request = ActiveModel::Type::Boolean.new.cast(is_individual_team_request) == true
     self.is_sample = ActiveModel::Type::Boolean.new.cast(is_sample) == true
@@ -257,6 +269,26 @@ class Inquiry < ApplicationRecord
       unless val.is_a?(String) && val.length <= MAX_DETAIL_VALUE_LENGTH
         errors.add(:details_json, "#{key} must be text up to #{MAX_DETAIL_VALUE_LENGTH} characters")
       end
+    end
+  end
+
+  # "Assigned" means someone has it; "New" means nobody has it yet. The controller moves New to
+  # Assigned when someone is assigned, so staff only see this when they pick a mismatched pair.
+  def validate_status_and_assignee
+    if status == "assigned" && assigned_to_staff_user_id.nil?
+      errors.add(:base, "Choose who has it before marking it Assigned.")
+    elsif status == "new" && assigned_to_staff_user_id.present?
+      errors.add(:base, "An inquiry someone has can't be New. Remove the person first.")
+    end
+  end
+
+  def validate_closing_outcome
+    return unless status == "closed"
+
+    if closing_outcome.blank?
+      errors.add(:base, "Choose how it ended before closing it.")
+    elsif SPONSORSHIP_OUTCOMES.include?(closing_outcome) && kind != "sponsorship"
+      errors.add(:base, "Approved and Declined are only for sponsorship requests. Choose Done or Referred.")
     end
   end
 

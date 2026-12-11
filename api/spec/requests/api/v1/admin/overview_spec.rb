@@ -32,7 +32,7 @@ RSpec.describe "Admin overview counts", type: :request do
     # Inquiries: two new in Guam, one new in Saipan, one already assigned in Guam.
     2.times { inquiry!(guam) }
     inquiry!(saipan)
-    inquiry!(guam).update!(status: "assigned")
+    inquiry!(guam).update!(status: "assigned", assigned_to_staff_user: staff_with_roles!("owner"))
 
     # Applications: one new in Guam, two new in Saipan, one being reviewed in Saipan.
     guam_job = job!(guam, "spec-ov-guam-job")

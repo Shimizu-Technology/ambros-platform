@@ -46,6 +46,8 @@ const TASKS: Task[] = [
     viewTitle: "Check new inquiries",
     hint: "Messages customers sent from the website.",
     count: { key: "new_inquiries", words: NEW },
+    // Opens the list on New, the inquiries the count is about.
+    query: { inq_status: "new" },
   },
   {
     section: "careers",

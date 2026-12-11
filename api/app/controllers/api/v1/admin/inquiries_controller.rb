@@ -6,6 +6,17 @@ module Api
 
         DEFAULT_PER_PAGE = 25
         MAX_PER_PAGE = 100
+        # "open" is New and Assigned together; "all" (or none) leaves spam out.
+        STATUS_FILTERS = (Inquiry::STATUSES + %w[open all]).freeze
+        ASSIGNED_FILTERS = %w[me none].freeze
+        SORTS = %w[oldest newest].freeze
+        # Search reads the contact details, which are encrypted with a random IV, so the database
+        # can't match them. It decrypts the newest SEARCH_SCAN_LIMIT inquiries the person can see
+        # (after the tab, status and topic filters), SEARCH_BATCH at a time, and matches in Ruby.
+        # The reference isn't encrypted, so it is matched in SQL across every inquiry they can see.
+        SEARCH_SCAN_LIMIT = 2000
+        SEARCH_BATCH = 200
+        MAX_QUERY_LENGTH = 100
 
         def index
           base_scope = scoped_inquiries
@@ -29,13 +40,9 @@ module Api
             filtered = base_scope
           end
 
-          if params[:status].present?
-            status_filter = params[:status].to_s.strip.downcase
-            unless Inquiry::STATUSES.include?(status_filter)
-              return render_invalid_filter(:status, "must be one of: #{Inquiry::STATUSES.join(', ')}")
-            end
-
-            filtered = filtered.where(status: status_filter)
+          status_filter = params[:status].to_s.strip.downcase.presence
+          if status_filter && !STATUS_FILTERS.include?(status_filter)
+            return render_invalid_filter(:status, "must be one of: #{STATUS_FILTERS.join(', ')}")
           end
 
           if params[:kind].present?
@@ -51,6 +58,39 @@ module Api
             filtered = filtered.where(is_individual_team_request: true)
           end
 
+          # The tab: Mine, Unassigned (nobody has it) or All.
+          assigned_filter = params[:assigned_to].to_s.strip.downcase.presence
+          if assigned_filter && !ASSIGNED_FILTERS.include?(assigned_filter)
+            return render_invalid_filter(:assigned_to, "must be one of: #{ASSIGNED_FILTERS.join(', ')}")
+          end
+
+          sort = params[:sort].to_s.strip.downcase.presence
+          return render_invalid_filter(:sort, "must be oldest or newest") if sort && !SORTS.include?(sort)
+
+          # Tab counts: open inquiries (New or Assigned) under the island and topic filters.
+          open_scope = filtered.where(status: Inquiry::OPEN_STATUSES)
+          tab_counts = {
+            mine: open_scope.where(assigned_to_staff_user_id: current_staff_user.id).count,
+            unassigned: open_scope.where(assigned_to_staff_user_id: nil).count,
+            all: open_scope.count
+          }
+
+          filtered = apply_assigned_filter(filtered, assigned_filter)
+          status_counts = filtered.group(:status).count
+          filtered = apply_status_filter(filtered, status_filter)
+
+          search = nil
+          query = params[:q].to_s.strip.first(MAX_QUERY_LENGTH)
+          if query.present?
+            matched_ids, limited = search_ids(filtered, query)
+            filtered = filtered.where(id: matched_ids)
+            search = { query: query, scan_limit: SEARCH_SCAN_LIMIT, limited: limited }
+          end
+
+          # Open work reads oldest first (what has waited longest); everything else newest first.
+          sort ||= %w[new assigned open].include?(status_filter) ? "oldest" : "newest"
+          direction = sort == "oldest" ? :asc : :desc
+
           raw_page = params[:page].to_i
           page = raw_page.positive? ? raw_page : 1
           raw_per_page = params[:per_page].to_i
@@ -60,8 +100,8 @@ module Api
           total_pages = [ (total_count.to_f / per_page).ceil, 1 ].max
 
           inquiries = filtered
-                      .includes(:branch, :assigned_to_staff_user)
-                      .recent_first
+                      .includes(:branch, :assigned_to_staff_user, notes: :author_staff_user)
+                      .order(created_at: direction, id: direction)
                       .offset((page - 1) * per_page)
                       .limit(per_page)
           branches = scoped_branch_refs.ordered
@@ -78,24 +118,78 @@ module Api
               page: page,
               per_page: per_page,
               total_count: total_count,
-              total_pages: total_pages
+              total_pages: total_pages,
+              sort: sort,
+              search: search
             },
+            tab_counts: tab_counts,
             counts: {
-              total: base_scope.count,
-              new: base_scope.where(status: "new").count,
-              assigned: base_scope.where(status: "assigned").count,
-              closed: base_scope.where(status: "closed").count,
-              individual_team_requests: base_scope.where(is_individual_team_request: true).count
+              total: status_counts.except("spam").values.sum,
+              open: Inquiry::OPEN_STATUSES.sum { |status| status_counts.fetch(status, 0) },
+              new: status_counts.fetch("new", 0),
+              assigned: status_counts.fetch("assigned", 0),
+              closed: status_counts.fetch("closed", 0),
+              spam: status_counts.fetch("spam", 0),
+              individual_team_requests: base_scope.where(is_individual_team_request: true)
+                                                  .where.not(status: "spam").count
             }
           }
         end
 
         def show
-          inquiry = Inquiry.includes(:branch, :assigned_to_staff_user).find_by(id: params[:id])
+          inquiry = Inquiry.includes(:branch, :assigned_to_staff_user, notes: :author_staff_user).find_by(id: params[:id])
           return render_inquiry_not_found if inquiry.nil?
           return render_inquiry_forbidden unless current_ability.can?("inquiries", :view, branch_id: inquiry.branch_id)
 
           render json: { inquiry: serialize_admin_inquiry(inquiry) }
+        end
+
+        # POST /admin/inquiries/:id/notes { note: { body } }: adds one note to the timeline. Notes
+        # are never edited or replaced. The audit entry says a note was added, never what it says.
+        def create_note
+          inquiry = Inquiry.find_by(id: params[:id])
+          return render_inquiry_not_found if inquiry.nil?
+          return render_inquiry_forbidden unless current_ability.manage_inquiries?(branch_id: inquiry.branch_id)
+
+          source = params[:note].is_a?(ActionController::Parameters) ? params[:note] : params
+          note = InquiryNote.new(inquiry: inquiry, body: source[:body], author_staff_user: current_staff_user,
+                                 source: "staff")
+          ActiveRecord::Base.transaction do
+            note.save!
+            AuditLog.record!(
+              actor: current_staff_user,
+              action: "inquiry.note_added",
+              target_type: "Inquiry",
+              target_id: inquiry.id,
+              metadata: { public_reference: inquiry.public_reference, branch_id: inquiry.branch_id, note_id: note.id },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { note: note.admin_payload, inquiry: serialize_admin_inquiry(reload_inquiry(inquiry)) },
+                 status: :created
+        rescue ActiveRecord::RecordInvalid => e
+          render_validation_failed(e.record)
+        end
+
+        # POST /admin/inquiries/:id/handoff: the printable summary for a sales rep who doesn't use
+        # the admin (contact details and the message). It puts customer details on paper, so each
+        # print is recorded in the activity log (without the details themselves).
+        def handoff
+          inquiry = Inquiry.includes(:branch, :assigned_to_staff_user).find_by(id: params[:id])
+          return render_inquiry_not_found if inquiry.nil?
+          return render_inquiry_forbidden unless current_ability.can?("inquiries", :view, branch_id: inquiry.branch_id)
+
+          AuditLog.record!(
+            actor: current_staff_user,
+            action: "inquiry.handoff_printed",
+            target_type: "Inquiry",
+            target_id: inquiry.id,
+            metadata: { public_reference: inquiry.public_reference, branch_id: inquiry.branch_id },
+            request_id: request.request_id
+          )
+
+          render json: { handoff: serialize_handoff(inquiry) }
         end
 
         def update
@@ -103,7 +197,7 @@ module Api
           return render_inquiry_not_found if inquiry.nil?
           return render_inquiry_forbidden unless current_ability.manage_inquiries?(branch_id: inquiry.branch_id)
 
-          attrs = inquiry_update_params
+          attrs = inquiry_update_params.to_h.symbolize_keys
           if attrs.key?(:assigned_to_staff_user_id)
             valid_assignee, assignee_id = parse_assignee_id(attrs[:assigned_to_staff_user_id], inquiry: inquiry)
             return render_invalid_assignee unless valid_assignee
@@ -111,10 +205,15 @@ module Api
             attrs[:assigned_to_staff_user_id] = assignee_id
           end
 
+          previous_status = inquiry.status
+          previous_assignee_id = inquiry.assigned_to_staff_user_id
+          inquiry.assign_attributes(attrs)
+          apply_assignment_rules(inquiry, status_given: attrs[:status].present?)
+          changed_fields = inquiry.changed.sort
+          newly_assigned = inquiry.assigned_to_staff_user_id.present? &&
+                           inquiry.assigned_to_staff_user_id != previous_assignee_id
+
           ActiveRecord::Base.transaction do
-            previous_status = inquiry.status
-            inquiry.assign_attributes(attrs)
-            changed_fields = inquiry.changed.sort
             inquiry.save!
 
             if changed_fields.any?
@@ -129,6 +228,7 @@ module Api
                 metadata[:status_from] = previous_status
                 metadata[:status_to] = inquiry.status
               end
+              metadata[:closing_outcome] = inquiry.closing_outcome if inquiry.closing_outcome.present?
               if changed_fields.include?("assigned_to_staff_user_id")
                 metadata[:assigned_to_staff_user_id] = inquiry.assigned_to_staff_user_id
               end
@@ -144,17 +244,23 @@ module Api
             end
           end
 
-          render json: { inquiry: serialize_admin_inquiry(inquiry.reload) }
+          # The person it was given to gets an email (no customer details in it), unless they
+          # took it themselves. Queued after the save, so a queue hiccup can't undo it.
+          if newly_assigned && inquiry.assigned_to_staff_user_id != current_staff_user.id
+            NotificationDelivery.queue_for!("inquiry_assigned", inquiry)
+          end
+
+          render json: { inquiry: serialize_admin_inquiry(reload_inquiry(inquiry)) }
         rescue ActiveRecord::RecordInvalid => e
-          render json: {
-            error: "validation_failed",
-            code: "validation_failed",
-            message: e.record.errors.full_messages.to_sentence,
-            details: e.record.errors.messages
-          }, status: :unprocessable_content
+          render_validation_failed(e.record)
         end
 
         private
+
+        # Printing the handoff summary only needs to see the inquiry.
+        def required_level
+          action_name == "handoff" ? :view : super
+        end
 
         def require_inquiry_access!
           return if current_ability.can_any?("inquiries", required_level)
@@ -163,8 +269,71 @@ module Api
             :forbidden,
             error: "forbidden",
             code: "insufficient_permission",
-            message: "You do not have permission to access the inquiry queue."
+            message: "You don't have access to inquiries. Ask an Owner if you need it."
           )
+        end
+
+        # Status follows the assignee (the server rule, so every client gets it):
+        # - giving a New inquiry to someone moves it to Assigned;
+        # - taking the person off an Assigned inquiry moves it back to New, unless the request
+        #   asked for Assigned outright (then the model refuses the pair with a plain message).
+        # Closed and spam inquiries keep their status whoever has them.
+        def apply_assignment_rules(inquiry, status_given:)
+          return unless inquiry.assigned_to_staff_user_id_changed?
+
+          if inquiry.assigned_to_staff_user_id.present? && inquiry.status == "new"
+            inquiry.status = "assigned"
+          elsif inquiry.assigned_to_staff_user_id.nil? && inquiry.status == "assigned" &&
+                !(status_given && inquiry.status_changed?)
+            inquiry.status = "new"
+          end
+        end
+
+        def apply_assigned_filter(scope, filter)
+          case filter
+          when "me" then scope.where(assigned_to_staff_user_id: current_staff_user.id)
+          when "none" then scope.where(assigned_to_staff_user_id: nil)
+          else scope
+          end
+        end
+
+        def apply_status_filter(scope, filter)
+          case filter
+          when nil, "all" then scope.where.not(status: "spam")
+          when "open" then scope.where(status: Inquiry::OPEN_STATUSES)
+          else scope.where(status: filter)
+          end
+        end
+
+        # [matching ids, whether older inquiries were left out of the decrypted scan]
+        def search_ids(scope, query)
+          words = query.downcase.split(/\s+/).reject(&:empty?)
+          digits = query.gsub(/\D/, "")
+          reference_ids = scope.where("inquiries.public_reference ILIKE ?",
+                                      "%#{Inquiry.sanitize_sql_like(query)}%").pluck(:id)
+
+          newest_ids = scope.reorder(created_at: :desc, id: :desc).limit(SEARCH_SCAN_LIMIT).pluck(:id)
+          matched = []
+          newest_ids.each_slice(SEARCH_BATCH) do |ids|
+            Inquiry.where(id: ids)
+                   .select(:id, :contact_name, :contact_email, :contact_phone, :organization_name)
+                   .each { |row| matched << row.id if search_match?(row, words, digits) }
+          end
+          limited = newest_ids.size == SEARCH_SCAN_LIMIT && scope.count > SEARCH_SCAN_LIMIT
+          [ (reference_ids + matched).uniq, limited ]
+        end
+
+        # Every word appears in the name, business or email; or the digits (3 or more) appear in
+        # the phone number, whatever its punctuation.
+        def search_match?(row, words, digits)
+          haystack = [ row.contact_name, row.organization_name, row.contact_email ].compact.join(" ").downcase
+          return true if words.any? && words.all? { |word| haystack.include?(word) }
+
+          digits.length >= 3 && row.contact_phone.to_s.gsub(/\D/, "").include?(digits)
+        end
+
+        def reload_inquiry(inquiry)
+          Inquiry.includes(:branch, :assigned_to_staff_user, notes: :author_staff_user).find(inquiry.id)
         end
 
         def scoped_inquiries
@@ -204,9 +373,10 @@ module Api
           StaffUser.active.with_access.where(id: matching_ids).order(:id)
         end
 
+        # Notes are added one at a time (create_note); the old single notes box isn't written.
         def inquiry_update_params
           source = params[:inquiry].is_a?(ActionController::Parameters) ? params[:inquiry] : params
-          source.permit(:status, :assigned_to_staff_user_id, :internal_notes)
+          source.permit(:status, :assigned_to_staff_user_id, :closing_outcome)
         end
 
         def parse_positive_integer(raw_value)
@@ -231,11 +401,20 @@ module Api
           [ true, parsed ]
         end
 
+        def render_validation_failed(record)
+          render json: {
+            error: "validation_failed",
+            code: "validation_failed",
+            message: record.errors.full_messages.to_sentence,
+            details: record.errors.messages
+          }, status: :unprocessable_content
+        end
+
         def render_invalid_assignee
           render json: {
             error: "validation_failed",
             code: "validation_failed",
-            message: "Assigned staff user must be an active staff account authorized for this branch's inquiries.",
+            message: "That person can't take inquiries for this island. Choose someone from the list.",
             details: { assigned_to_staff_user_id: [ "must be an active staff account authorized for this branch" ] }
           }, status: :unprocessable_content
         end
@@ -254,7 +433,7 @@ module Api
             :forbidden,
             error: "forbidden",
             code: "inquiry_scope_forbidden",
-            message: "You can only access inquiries for your assigned Oceania branch."
+            message: "This inquiry is for an island you don't look after."
           )
         end
 
@@ -262,7 +441,7 @@ module Api
           render json: {
             error: "not_found",
             code: "inquiry_not_found",
-            message: "Inquiry not found."
+            message: "We couldn't find that inquiry. It may have been removed."
           }, status: :not_found
         end
 
@@ -306,12 +485,32 @@ module Api
             attested_21_plus: inquiry.attested_21_plus,
             is_individual_team_request: inquiry.is_individual_team_request,
             status: inquiry.status,
+            closing_outcome: inquiry.closing_outcome,
             assigned_to_staff_user_id: inquiry.assigned_to_staff_user_id,
             assigned_to_staff_user_name: inquiry.assigned_to_staff_user&.full_name,
-            internal_notes: inquiry.internal_notes,
+            notes: inquiry.notes.map(&:admin_payload),
             is_sample: inquiry.is_sample,
             created_at: inquiry.created_at.iso8601,
             updated_at: inquiry.updated_at.iso8601
+          }
+        end
+
+        def serialize_handoff(inquiry)
+          {
+            public_reference: inquiry.public_reference,
+            kind_label: inquiry.kind_label,
+            assigned_team_label: inquiry.assigned_team_label,
+            branch_name: inquiry.branch.name,
+            contact_name: inquiry.contact_name,
+            organization_name: inquiry.organization_name,
+            contact_email: inquiry.contact_email,
+            contact_phone: inquiry.contact_phone,
+            details_json: inquiry.details_hash,
+            message: inquiry.message,
+            assigned_to_staff_user_name: inquiry.assigned_to_staff_user&.full_name,
+            created_at: inquiry.created_at.iso8601,
+            printed_at: Time.current.iso8601,
+            printed_by: current_staff_user.full_name
           }
         end
       end

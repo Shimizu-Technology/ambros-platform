@@ -7,7 +7,10 @@
 #   failed     it will not be sent; error_code says why, and the Owner's Overview counts it
 class NotificationDelivery < ApplicationRecord
   STATUSES = %w[queued delivered failed].freeze
-  SUBJECT_TYPES = { "new_inquiry" => "Inquiry", "new_application" => "JobApplication" }.freeze
+  # inquiry_assigned (slice I1): the person an inquiry was just given to.
+  SUBJECT_TYPES = {
+    "new_inquiry" => "Inquiry", "new_application" => "JobApplication", "inquiry_assigned" => "Inquiry"
+  }.freeze
   # How far back the Overview and the "Who gets emails" screen look for problems.
   PROBLEM_WINDOW = 7.days
   # A queued alert this old was never picked up (the job runner is down): count it as a problem.
@@ -27,7 +30,12 @@ class NotificationDelivery < ApplicationRecord
     "idempotency_conflict" =>
       "The email service refused this email because an earlier try didn't match it. Ask Shimizu Technology to check it.",
     "queue_failed" => "This email couldn't be lined up to send. Ask Shimizu Technology to check it.",
-    "stuck" => "This email has been waiting to send for a while. Ask Shimizu Technology to check it."
+    "stuck" => "This email has been waiting to send for a while. Ask Shimizu Technology to check it.",
+    "assignee_gone" =>
+      "Nobody has this inquiry any more (it was handed back before the email went out), so nobody was emailed.",
+    "assignee_personal_address" =>
+      "The person given this inquiry signs in with a personal address (like Gmail), which can't get these " \
+      "emails. Let them know by hand."
   }.freeze
 
   belongs_to :branch, optional: true
