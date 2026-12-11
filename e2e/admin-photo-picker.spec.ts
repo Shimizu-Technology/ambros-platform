@@ -291,13 +291,14 @@ for (const width of WIDTHS) {
         .getByTestId("photo-file-input")
         .setInputFiles({ name: "tasting.png", mimeType: "image/png", buffer: PNG });
       await answer(upload, "Does this photo show alcohol?", "Yes");
-      await expect
-        .poll(async () =>
-          (await mediaRequests(page)).some(
-            (r) => r.kind === "check" && r.body.answers.depicts_alcohol_or_tobacco === true,
-          ),
-        )
-        .toBe(true);
+      // The dialog marks the answers on screen as checked only once the check's answer for
+      // exactly these answers has been applied.
+      await expect(upload.getByTestId("upload-answers")).toHaveAttribute("data-spot-check", "done");
+      expect(
+        (await mediaRequests(page)).some(
+          (r) => r.kind === "check" && r.body.answers.depicts_alcohol_or_tobacco === true,
+        ),
+      ).toBe(true);
       await expect(upload.getByTestId("answer-warning-alcohol")).toHaveCount(0);
       await expect(upload.getByTestId("upload-slot-conflict")).toHaveCount(0);
     });

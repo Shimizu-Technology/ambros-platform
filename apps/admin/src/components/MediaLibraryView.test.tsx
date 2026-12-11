@@ -1240,9 +1240,14 @@ describe("MediaUploadDialog session state (re-review fixes)", () => {
 
   it("uploads again after it was closed while the answers were still with the server", async () => {
     const finalize = deferred<MediaUploadPollResponse>();
+    const second = deferred<MediaUploadPollResponse>();
     const api = makeApi(OWNER_ACCESS, [], {
-      finalizeMediaUpload: vi.fn().mockImplementationOnce(() => finalize.promise),
+      finalizeMediaUpload: vi
+        .fn()
+        .mockImplementationOnce(() => finalize.promise)
+        .mockImplementationOnce(() => second.promise),
     });
+    api.getMediaUpload.mockResolvedValue(READY);
     const dialog = (open: boolean) => (
       <MediaUploadDialog
         api={api}
@@ -1268,8 +1273,15 @@ describe("MediaUploadDialog session state (re-review fixes)", () => {
     fireEvent.click(within(shown).getByRole("button", { name: "Upload photo" }));
     await waitFor(() => expect(api.startMediaUpload).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2));
-    // The first finalize answering late changes nothing on the new upload.
+    // The first finalize answers late, while the second is still out: the new upload keeps its
+    // own state ("Sending answers…"), then finishes on its own answer.
     finalize.resolve(PROCESSING as MediaUploadPollResponse);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(within(shown).getByRole("button", { name: /Sending answers/ })).toBeTruthy();
+    expect(within(shown).queryByText("Getting your photo ready…")).toBeNull();
+    second.resolve(PROCESSING as MediaUploadPollResponse);
+    expect(await within(shown).findByText("Your photo is ready.")).toBeTruthy();
+    expect(api.getMediaUpload).toHaveBeenCalledWith("up-1");
   });
 
   it("keeps a request from an earlier opening out of the next one", async () => {

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { TOBACCO_REFUSAL } from "../lib/mediaAnswers";
 import { fakeGetPhotoPicker, pickerOption, pickerResponse } from "../test/photoPicker";
 import type { LibraryPhoto, MediaSlotKey, PhotoPickerQuery } from "../types/admin";
 import { scrollLockCount, unlockScroll } from "../ui";
@@ -1182,6 +1183,56 @@ describe("PhotoPicker upload: the check's timing and failures (M-Q0 review)", ()
     expect(upload.textContent).toContain("Upload a JPG, PNG, WebP or HEIC photo.");
     expect(upload.textContent).not.toContain("You chose a different photo");
     expect(api.startMediaUpload).not.toHaveBeenCalled();
+  });
+
+  it("keeps a check that clears the warning when Save to Photos only is pressed with no photo", async () => {
+    const api = makeApi();
+    api.checkMediaUpload.mockResolvedValueOnce({ slot: "reward_item", conflicts: [conflict] });
+    const clearing = deferred<{ slot: string; conflicts: unknown[] }>();
+    render(<Harness api={api} slot="reward_item" altHint="Synthetic Canopy" />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    const upload = await screen.findByTestId("media-upload-dialog");
+    answer("Are there people in the photo?", "Yes", upload);
+    answer("Could anyone in it be under 21?", "Yes", upload);
+    await within(upload).findByTestId("answer-warning-minors");
+    // The answer that clears it is being checked when the person presses Photos only, with no
+    // photo chosen yet: nothing starts, and the check still lands.
+    api.checkMediaUpload.mockImplementationOnce(() => clearing.promise);
+    answer("Could anyone in it be under 21?", "No", upload);
+    await waitFor(() => expect(api.checkMediaUpload).toHaveBeenCalledTimes(2));
+    fireEvent.click(within(upload).getByTestId("upload-keep-in-photos"));
+    expect(await within(upload).findByText("Choose a photo first.")).toBeTruthy();
+    clearing.resolve({ slot: "reward_item", conflicts: [] });
+    await waitFor(() => expect(within(upload).queryByTestId("answer-warning-minors")).toBeNull());
+    expect(within(upload).getByRole("button", { name: "Upload photo" })).toBeTruthy();
+    expect(within(upload).getByTestId("upload-answers").getAttribute("data-spot-check")).toBe(
+      "done",
+    );
+    expect(api.startMediaUpload).not.toHaveBeenCalled();
+  });
+
+  it("doesn't offer Photos only for tobacco, which can't be saved anywhere", async () => {
+    const api = makeApi();
+    api.checkMediaUpload.mockResolvedValue({
+      slot: "homepage",
+      conflicts: [
+        {
+          question: "tobacco",
+          message: "Photos for the homepage can't show tobacco or vaping.",
+          reasons: [],
+        },
+      ],
+    });
+    render(<Harness api={api} slot="homepage" />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    const upload = await screen.findByTestId("media-upload-dialog");
+    answer("Does it show tobacco or vaping?", "Yes", upload);
+    const box = await within(upload).findByTestId("upload-slot-conflict");
+    expect(box.textContent).toContain(TOBACCO_REFUSAL);
+    expect(within(upload).queryByTestId("upload-keep-in-photos")).toBeNull();
+    expect(within(upload).getByTestId("upload-choose-different")).toBeTruthy();
   });
 
   it("keeps the server's refusal on screen: the same answers aren't checked over it", async () => {

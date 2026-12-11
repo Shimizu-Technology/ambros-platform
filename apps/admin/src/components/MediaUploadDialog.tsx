@@ -4,6 +4,7 @@ import { AdminApiError, UPLOAD_ABORTED_CODE, type AdminApiClient } from "../lib/
 import {
   EMPTY_ANSWERS,
   PHOTO_ACCEPT,
+  TOBACCO_REFUSAL,
   answerErrors,
   answersFromPhoto,
   attributesFromAnswers,
@@ -145,6 +146,13 @@ export function MediaUploadDialog({
   const [checkNote, setCheckNote] = useState<string | null>(null);
   const checkTicketRef = useRef(0);
   const checkedKeyRef = useRef("");
+  // The same, as state, so the page can say when the answers on screen have been checked
+  // (data-spot-check, for people's tools and the e2e checks).
+  const [checkedKey, setCheckedKey] = useState("");
+  function markChecked(key: string) {
+    checkedKeyRef.current = key;
+    setCheckedKey(key);
+  }
   const inputRef = useRef<HTMLInputElement | null>(null);
   // The upload in flight, so Cancel, closing and unmounting can stop it. It is also the one lock
   // on submit: set from the press of the button until that upload ends, and cleared when the
@@ -200,7 +208,7 @@ export function MediaUploadDialog({
     if (checkKey === checkedKeyRef.current) return;
     const ticket = ++checkTicketRef.current;
     if (!checkInput) {
-      checkedKeyRef.current = "";
+      markChecked("");
       setConflicts([]);
       setCheckNote(null);
       return;
@@ -217,13 +225,13 @@ export function MediaUploadDialog({
       try {
         const answer = await api.checkMediaUpload(checkInput, controller.signal);
         if (!current()) return;
-        checkedKeyRef.current = checkKey;
+        markChecked(checkKey);
         setConflicts(answer.conflicts);
         setCheckNote(null);
       } catch {
         if (!current()) return;
         // No answer is not a "no": nothing stays locked, and finalize checks again.
-        checkedKeyRef.current = "";
+        markChecked("");
         setConflicts([]);
         setCheckNote(CHECK_FAILED_NOTE);
       }
@@ -287,7 +295,7 @@ export function MediaUploadDialog({
     setStored(null);
     setResult(null);
     checkTicketRef.current += 1;
-    checkedKeyRef.current = "";
+    markChecked("");
     setConflicts([]);
     setCheckNote(null);
   }, [open, replacing, access.upload_slots]);
@@ -401,8 +409,6 @@ export function MediaUploadDialog({
    */
   async function submit(keepInPhotos = false) {
     if (abortRef.current) return;
-    // A check still out for earlier answers can't change the warnings from here on.
-    checkTicketRef.current += 1;
     setApiError(null);
     setNotice(null);
     const nextErrors = answerErrors(answers);
@@ -412,8 +418,11 @@ export function MediaUploadDialog({
     else if (needsSlot && slot?.branches && branchId === null) missingSlot = "Choose the island.";
     setSlotError(missingSlot);
     if (!file) setFileError("Choose a photo first.");
+    // Nothing starts while something is missing, so a check still out stays wanted until here.
     if (!file || missingSlot || Object.keys(nextErrors).length > 0) return;
 
+    // The upload starts: a check still out for earlier answers can't change the warnings now.
+    checkTicketRef.current += 1;
     const controller = new AbortController();
     abortRef.current = controller;
     const session = sessionRef.current;
@@ -453,7 +462,7 @@ export function MediaUploadDialog({
           return;
         }
         if (found) {
-          checkedKeyRef.current = checkingKey;
+          markChecked(checkingKey);
           setConflicts(found);
           setCheckNote(null);
           if (found.length > 0) {
@@ -523,7 +532,7 @@ export function MediaUploadDialog({
       // The background check sees these answers as checked, so it never clears the refusal.
       if (error instanceof AdminApiError && error.code === "slot_conflict") {
         checkTicketRef.current += 1;
-        checkedKeyRef.current = checkingKey;
+        markChecked(checkingKey);
         setConflicts(conflictsFromDetails(error.details));
         setCheckNote(null);
         setPhase("form");
@@ -564,6 +573,10 @@ export function MediaUploadDialog({
   // explicit "Save to Photos only".
   const blocked = conflicts.length > 0 && checkTarget !== null && !done && !waiting;
   const spotLabel = presetSlot?.label ?? slot?.label ?? "this spot";
+  // Tobacco can't be saved anywhere, so "Save to Photos only" couldn't help: it isn't offered.
+  const tobaccoRefused = answers.tobacco === "yes";
+  // "done" once the answers on screen have been checked against the spot (data-spot-check).
+  const spotCheck = !checkKey ? "none" : checkedKey === checkKey ? "done" : "pending";
 
   const footer = blocked ? (
     <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -575,22 +588,24 @@ export function MediaUploadDialog({
       >
         Cancel
       </Button>
-      <Button
-        variant="secondary"
-        onClick={() => void submit(true)}
-        loading={busy}
-        loadingLabel={
-          phase === "sending"
-            ? `Uploading… ${percent}%`
-            : phase === "checking"
-              ? "Checking…"
-              : "Sending answers…"
-        }
-        data-testid="upload-keep-in-photos"
-        fullWidthOnMobile
-      >
-        Save to Photos only (can't go here)
-      </Button>
+      {!tobaccoRefused && (
+        <Button
+          variant="secondary"
+          onClick={() => void submit(true)}
+          loading={busy}
+          loadingLabel={
+            phase === "sending"
+              ? `Uploading… ${percent}%`
+              : phase === "checking"
+                ? "Checking…"
+                : "Sending answers…"
+          }
+          data-testid="upload-keep-in-photos"
+          fullWidthOnMobile
+        >
+          Save to Photos only (can't go here)
+        </Button>
+      )}
       <Button
         variant="primary"
         onClick={() => inputRef.current?.click()}
@@ -884,25 +899,31 @@ export function MediaUploadDialog({
             </div>
           )}
 
-          <MediaAnswersFields
-            answers={answers}
-            onChange={setAnswers}
-            errors={errors}
-            canClearRights={access.clear_rights}
-            savedOwner={replacing ? answersFromPhoto(replacing).owner : undefined}
-            disabled={busy}
-            warnings={conflictWarnings(conflicts, answers)}
-            hideSite={siteDecided}
-            altPrefilled={Boolean(presetAnswers?.altText) && !replacing}
-          />
+          <div data-testid="upload-answers" data-spot-check={spotCheck}>
+            <MediaAnswersFields
+              answers={answers}
+              onChange={setAnswers}
+              errors={errors}
+              canClearRights={access.clear_rights}
+              savedOwner={replacing ? answersFromPhoto(replacing).owner : undefined}
+              disabled={busy}
+              warnings={conflictWarnings(conflicts, answers)}
+              hideSite={siteDecided}
+              altPrefilled={Boolean(presetAnswers?.altText) && !replacing}
+            />
+          </div>
 
           {blocked && (
             <InlineStatus tone="warning" data-testid="upload-slot-conflict">
               <p className="font-semibold">This photo can't be used here ({spotLabel}).</p>
-              <p>
-                See the note under the answer above. Change the answer if it's wrong, choose a
-                different photo, or save this one to Photos only for somewhere else.
-              </p>
+              {tobaccoRefused ? (
+                <p>{TOBACCO_REFUSAL}</p>
+              ) : (
+                <p>
+                  See the note under the answer above. Change the answer if it's wrong, choose a
+                  different photo, or save this one to Photos only for somewhere else.
+                </p>
+              )}
             </InlineStatus>
           )}
 
