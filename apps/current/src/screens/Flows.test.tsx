@@ -746,6 +746,56 @@ describe("Rewards shop (p2.06)", () => {
   });
 });
 
+describe("Shop all rows come from the API (slice C1-Shop)", () => {
+  it("shows the API's rows in its order, a staff-made category with its items, and All", async () => {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    const [first, second, third] = base.items.filter((i) => i.category !== "raffle");
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: base.items.map((i) =>
+        i.id === first!.id
+          ? { ...i, category: "beach-gear", alsoIn: [] }
+          : i.id === second!.id
+            ? // Its category is hidden (not a row): never moved to another row.
+              { ...i, category: "drinkware", alsoIn: [] }
+            : i,
+      ),
+      categories: [
+        { id: "new", label: "New this week" },
+        { id: "beach-gear", label: "Beach Gear" },
+        { id: "shirts", label: "Shirts" },
+        { id: "all", label: "All" },
+      ],
+    });
+    renderApp("/rewards", { session: DEMO, clients });
+    const rows = await screen.findByTestId("shop-categories");
+    expect(
+      within(rows)
+        .getAllByRole("link")
+        .map((a) => a.querySelector("b")?.textContent),
+    ).toEqual(["New this week", "Beach Gear", "Shirts", "All"]);
+    cleanup();
+
+    renderApp("/rewards/shop/beach-gear", { session: DEMO, clients });
+    const grid = await screen.findByTestId("shop-grid");
+    expect(within(grid).getByTestId(`tile-${first!.id}`)).toBeTruthy();
+    expect(within(grid).queryByTestId(`tile-${second!.id}`)).toBeNull();
+    cleanup();
+
+    // A link to a row that isn't shown (the hidden "drinkware") lands on All, where its items are.
+    renderApp("/rewards/shop/drinkware", { session: DEMO, clients });
+    const all = await screen.findByTestId("shop-grid");
+    expect(
+      within(screen.getByTestId("shop-chips"))
+        .getByRole("link", { name: /^All/ })
+        .getAttribute("aria-current"),
+    ).toBe("page");
+    expect(within(all).getByTestId(`tile-${second!.id}`)).toBeTruthy();
+    expect(within(all).getByTestId(`tile-${third!.id}`)).toBeTruthy();
+  });
+});
+
 describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", () => {
   const ACCOUNT = {
     public_reference: "CGR-SYNTHETIC2",

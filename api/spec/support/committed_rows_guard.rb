@@ -64,10 +64,12 @@ RSpec.configure do |config|
     CommittedRowsGuard.verify!(before, "This example")
   end
 
-  # Seed the built-in roles first (idempotent; legacy_staff_roles.rb does it too) so the snapshot
+  # Seed the built-in roles and shop categories first (idempotent; legacy_staff_roles.rb does it too) so the snapshot
   # doesn't depend on which support file's before(:suite) hook runs first.
   config.before(:suite) do
     StaffRoleDefaults.ensure_seeded!
+    # The starting Rewards shop categories (slice C1-Shop): structure.sql carries no rows.
+    RewardCategory.ensure_defaults!
     CommittedRowsGuard.suite_snapshot = CommittedRowsGuard.snapshot
   end
   config.after(:suite) { CommittedRowsGuard.verify!(CommittedRowsGuard.suite_snapshot, "This run") }

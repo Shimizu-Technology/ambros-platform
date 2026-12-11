@@ -23,6 +23,8 @@ const hat: AdminRewardItem = {
   kind: "merch",
   category: "hats",
   also_in: [],
+  category_id: 1,
+  also_in_ids: [],
   brand_id: null,
   brand: null,
   points_cost: 80,
@@ -49,6 +51,11 @@ const hat: AdminRewardItem = {
   updated_at: "2026-12-10T00:00:00Z",
 };
 
+const CATEGORIES = [
+  { id: 1, slug: "hats", name: "Hats", active: true, system: false },
+  { id: 5, slug: "raffle", name: "Prize drawings", active: true, system: true },
+];
+
 const raffle: AdminRewardItem = {
   ...hat,
   id: 2,
@@ -56,6 +63,7 @@ const raffle: AdminRewardItem = {
   title: "Synthetic Canopy",
   kind: "raffle",
   category: "raffle",
+  category_id: 5,
   stock_qty: 1,
   out_of_stock: false,
   raffle_notice: NOTICE,
@@ -130,7 +138,7 @@ function makeApi(canManage: boolean) {
     listRewardItems: vi.fn().mockResolvedValue({
       reward_items: [hat, raffle],
       eligible_brands: [],
-      categories: [],
+      categories: CATEGORIES,
       raffle_notice: NOTICE,
       bookable_store_count: 1,
       platform_mode: "preview",
@@ -254,7 +262,7 @@ describe("RewardsShopView", () => {
     (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValue({
       reward_items: [{ ...raffle, draw_at: "2027-01-03T16:00:00Z" }],
       eligible_brands: [],
-      categories: [],
+      categories: CATEGORIES,
       raffle_notice: NOTICE,
       can_manage: true,
     });
@@ -370,7 +378,7 @@ describe("RewardsShopView", () => {
     (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValue({
       reward_items: [{ ...hat, stock_qty: 7, updated_at: "2026-12-10T05:00:00.123456Z" }, raffle],
       eligible_brands: [],
-      categories: [],
+      categories: CATEGORIES,
       raffle_notice: NOTICE,
       can_manage: true,
     });
@@ -422,7 +430,7 @@ describe("RewardsShopView", () => {
     finish({
       reward_items: [hat, raffle],
       eligible_brands: [],
-      categories: [],
+      categories: CATEGORIES,
       raffle_notice: NOTICE,
       can_manage: true,
     });
@@ -450,7 +458,7 @@ describe("RewardsShopView", () => {
         { ...hat, brand_id: 44, brand: { id: 44, name: "Retired Lager", slug: "retired-lager" } },
       ],
       eligible_brands: [],
-      categories: [],
+      categories: CATEGORIES,
       raffle_notice: NOTICE,
       can_manage: true,
     });
@@ -616,7 +624,7 @@ describe("RewardsShopView", () => {
         },
       ],
       eligible_brands: [],
-      categories: [],
+      categories: CATEGORIES,
       raffle_notice: NOTICE,
       can_manage: true,
     });

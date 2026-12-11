@@ -177,6 +177,47 @@ $$;
 
 
 --
+-- Name: guard_reward_category(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.guard_reward_category() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.system THEN
+      RAISE EXCEPTION 'reward_categories: Prize drawings (the system category) cannot be deleted';
+    END IF;
+    RETURN OLD;
+  END IF;
+  IF NEW.slug IS DISTINCT FROM OLD.slug OR NEW.system IS DISTINCT FROM OLD.system THEN
+    RAISE EXCEPTION 'reward_categories: a category''s slug and system flag never change';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: guard_reward_item_category(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.guard_reward_item_category() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM reward_categories WHERE id = NEW.reward_category_id AND system) THEN
+    RAISE EXCEPTION 'reward_item_categories: Prize drawings is never an extra category';
+  END IF;
+  IF EXISTS (SELECT 1 FROM reward_items WHERE id = NEW.reward_item_id AND kind = 'raffle') THEN
+    RAISE EXCEPTION 'reward_item_categories: a prize drawing has no extra categories';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: prevent_audit_logs_mutation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -532,6 +573,59 @@ BEGIN
 
   RAISE EXCEPTION 'a claimed reward_qr_code cannot be unclaimed or reassigned'
     USING ERRCODE = '23514';
+END;
+$$;
+
+
+--
+-- Name: sync_reward_item_also_in(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.sync_reward_item_also_in() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  -- New code writes the join rows itself (RewardItem#write_also_in_links).
+  IF COALESCE(current_setting('ambros.also_in_written', true), '') = 'on' THEN
+    RETURN NULL;
+  END IF;
+  DELETE FROM reward_item_categories AS link
+  WHERE link.reward_item_id = NEW.id
+    AND NOT EXISTS (
+      SELECT 1 FROM reward_categories AS c
+      WHERE c.id = link.reward_category_id AND c.slug = ANY (NEW.also_in_categories)
+        AND c.id IS DISTINCT FROM NEW.category_id
+    );
+  IF NEW.kind <> 'raffle' THEN
+    INSERT INTO reward_item_categories (reward_item_id, reward_category_id, created_at)
+    SELECT NEW.id, c.id, now() FROM reward_categories AS c
+    WHERE c.slug = ANY (NEW.also_in_categories) AND c.id IS DISTINCT FROM NEW.category_id AND NOT c.system
+    ON CONFLICT (reward_item_id, reward_category_id) DO NOTHING;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: sync_reward_item_category(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.sync_reward_item_category() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  -- Old code writes only the string: find its category. New code writes category_id: the
+  -- string follows it, so the two never disagree.
+  IF NEW.category_id IS NULL
+     OR (TG_OP = 'UPDATE' AND NEW.category IS DISTINCT FROM OLD.category
+         AND NEW.category_id IS NOT DISTINCT FROM OLD.category_id) THEN
+    NEW.category_id := (SELECT id FROM reward_categories WHERE slug = NEW.category);
+  END IF;
+  IF NEW.category_id IS NOT NULL THEN
+    NEW.category := COALESCE((SELECT slug FROM reward_categories WHERE id = NEW.category_id), NEW.category);
+  END IF;
+  RETURN NEW;
 END;
 $$;
 
@@ -1988,6 +2082,77 @@ ALTER SEQUENCE public.promotions_id_seq OWNED BY public.promotions.id;
 
 
 --
+-- Name: reward_categories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reward_categories (
+    id bigint NOT NULL,
+    slug character varying NOT NULL,
+    name character varying NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    system boolean DEFAULT false NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT reward_categories_name_length CHECK (((char_length(btrim((name)::text)) >= 1) AND (char_length(btrim((name)::text)) <= 40))),
+    CONSTRAINT reward_categories_reserved_slugs CHECK (((slug)::text <> ALL ((ARRAY['new'::character varying, 'all'::character varying, 'drop'::character varying])::text[]))),
+    CONSTRAINT reward_categories_slug_format CHECK ((((slug)::text ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text) AND (char_length((slug)::text) <= 40))),
+    CONSTRAINT reward_categories_sort_order_non_negative CHECK ((sort_order >= 0)),
+    CONSTRAINT reward_categories_system_slug CHECK ((system = ((slug)::text = 'raffle'::text)))
+);
+
+
+--
+-- Name: reward_categories_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.reward_categories_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: reward_categories_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.reward_categories_id_seq OWNED BY public.reward_categories.id;
+
+
+--
+-- Name: reward_item_categories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reward_item_categories (
+    id bigint NOT NULL,
+    reward_item_id bigint NOT NULL,
+    reward_category_id bigint NOT NULL,
+    created_at timestamp(6) without time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: reward_item_categories_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.reward_item_categories_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: reward_item_categories_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.reward_item_categories_id_seq OWNED BY public.reward_item_categories.id;
+
+
+--
 -- Name: reward_items; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2022,6 +2187,7 @@ CREATE TABLE public.reward_items (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     prize_content_attested boolean DEFAULT false NOT NULL,
+    category_id bigint NOT NULL,
     CONSTRAINT reward_items_draw_only_for_raffles CHECK (((draw_at IS NULL) OR ((kind)::text = 'raffle'::text))),
     CONSTRAINT reward_items_image_path_format CHECK (((image_path IS NULL) OR (((image_path)::text ~ '^[a-z0-9][a-z0-9/._-]{0,200}$'::text) AND ((image_path)::text !~ '(^|/)[.]{1,2}(/|$)'::text) AND ((image_path)::text !~ '//'::text)))),
     CONSTRAINT reward_items_official_rules_url_https CHECK (((official_rules_url IS NULL) OR ((official_rules_url)::text ~ '^https://[^/?#[:space:]]+([/?#][^[:space:]]*)?$'::text))),
@@ -2032,8 +2198,6 @@ CREATE TABLE public.reward_items (
     CONSTRAINT reward_items_sizes_array CHECK ((jsonb_typeof(sizes_json) = 'array'::text)),
     CONSTRAINT reward_items_stock_qty_non_negative CHECK ((stock_qty >= 0)),
     CONSTRAINT reward_items_title_length CHECK (((char_length((title)::text) >= 1) AND (char_length((title)::text) <= 120))),
-    CONSTRAINT reward_items_valid_also_in_categories CHECK ((also_in_categories <@ ARRAY['hats'::character varying, 'shirts'::character varying, 'outdoor'::character varying, 'holiday'::character varying])),
-    CONSTRAINT reward_items_valid_category CHECK (((category)::text = ANY ((ARRAY['hats'::character varying, 'shirts'::character varying, 'outdoor'::character varying, 'holiday'::character varying, 'raffle'::character varying])::text[]))),
     CONSTRAINT reward_items_valid_kind CHECK (((kind)::text = ANY ((ARRAY['merch'::character varying, 'raffle'::character varying])::text[])))
 );
 
@@ -3213,6 +3377,20 @@ ALTER TABLE ONLY public.promotions ALTER COLUMN id SET DEFAULT nextval('public.p
 
 
 --
+-- Name: reward_categories id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_categories ALTER COLUMN id SET DEFAULT nextval('public.reward_categories_id_seq'::regclass);
+
+
+--
+-- Name: reward_item_categories id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_item_categories ALTER COLUMN id SET DEFAULT nextval('public.reward_item_categories_id_seq'::regclass);
+
+
+--
 -- Name: reward_items id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3673,6 +3851,22 @@ ALTER TABLE ONLY public.promotion_brands
 
 ALTER TABLE ONLY public.promotions
     ADD CONSTRAINT promotions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reward_categories reward_categories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_categories
+    ADD CONSTRAINT reward_categories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reward_item_categories reward_item_categories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_item_categories
+    ADD CONSTRAINT reward_item_categories_pkey PRIMARY KEY (id);
 
 
 --
@@ -4724,6 +4918,48 @@ CREATE INDEX index_promotions_on_updated_by_staff_user_id ON public.promotions U
 
 
 --
+-- Name: index_reward_categories_on_active_and_sort_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_categories_on_active_and_sort_order ON public.reward_categories USING btree (active, sort_order);
+
+
+--
+-- Name: index_reward_categories_on_lower_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_categories_on_lower_name ON public.reward_categories USING btree (lower((name)::text));
+
+
+--
+-- Name: index_reward_categories_on_slug; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_categories_on_slug ON public.reward_categories USING btree (slug);
+
+
+--
+-- Name: index_reward_categories_one_system; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_categories_one_system ON public.reward_categories USING btree (system) WHERE system;
+
+
+--
+-- Name: index_reward_item_categories_on_reward_category_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_item_categories_on_reward_category_id ON public.reward_item_categories USING btree (reward_category_id);
+
+
+--
+-- Name: index_reward_item_categories_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_item_categories_unique ON public.reward_item_categories USING btree (reward_item_id, reward_category_id);
+
+
+--
 -- Name: index_reward_items_on_active_and_position; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4735,6 +4971,13 @@ CREATE INDEX index_reward_items_on_active_and_position ON public.reward_items US
 --
 
 CREATE INDEX index_reward_items_on_brand_id ON public.reward_items USING btree (brand_id);
+
+
+--
+-- Name: index_reward_items_on_category_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_items_on_category_id ON public.reward_items USING btree (category_id);
 
 
 --
@@ -5466,6 +5709,34 @@ CREATE TRIGGER protect_reward_qr_code_claims BEFORE UPDATE ON public.reward_qr_c
 
 
 --
+-- Name: reward_categories reward_categories_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reward_categories_guard BEFORE DELETE OR UPDATE ON public.reward_categories FOR EACH ROW EXECUTE FUNCTION public.guard_reward_category();
+
+
+--
+-- Name: reward_item_categories reward_item_categories_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reward_item_categories_guard BEFORE INSERT OR UPDATE ON public.reward_item_categories FOR EACH ROW EXECUTE FUNCTION public.guard_reward_item_category();
+
+
+--
+-- Name: reward_items reward_items_sync_also_in; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reward_items_sync_also_in AFTER INSERT OR UPDATE OF also_in_categories, category, category_id ON public.reward_items FOR EACH ROW EXECUTE FUNCTION public.sync_reward_item_also_in();
+
+
+--
+-- Name: reward_items reward_items_sync_category; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reward_items_sync_category BEFORE INSERT OR UPDATE OF category, category_id ON public.reward_items FOR EACH ROW EXECUTE FUNCTION public.sync_reward_item_category();
+
+
+--
 -- Name: reward_ledger_entries reward_ledger_entries_append_only; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -6181,6 +6452,30 @@ ALTER TABLE ONLY public.contact_desks
 
 
 --
+-- Name: reward_item_categories fk_reward_item_categories_category; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_item_categories
+    ADD CONSTRAINT fk_reward_item_categories_category FOREIGN KEY (reward_category_id) REFERENCES public.reward_categories(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: reward_item_categories fk_reward_item_categories_item; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_item_categories
+    ADD CONSTRAINT fk_reward_item_categories_item FOREIGN KEY (reward_item_id) REFERENCES public.reward_items(id) ON DELETE CASCADE;
+
+
+--
+-- Name: reward_items fk_reward_items_category; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_items
+    ADD CONSTRAINT fk_reward_items_category FOREIGN KEY (category_id) REFERENCES public.reward_categories(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: reward_redemptions fk_reward_redemptions_dispatched_by; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6195,6 +6490,10 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211170300'),
+('20261211170200'),
+('20261211170100'),
+('20261211170000'),
 ('20261211160200'),
 ('20261211160100'),
 ('20261211160000'),

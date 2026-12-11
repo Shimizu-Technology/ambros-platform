@@ -16,6 +16,9 @@ RSpec.describe CreateRewardItemsAndRedemptions do
   after { PickupStore.reset_column_information }
 
   it "keeps a legacy store with a 121-character name, and refuses that length on new writes" do
+    # The category links (20261211170000) point at reward_items; drop them first, as rolling back
+    # in order would. The example's transaction puts them back.
+    connection.execute("DROP TABLE reward_item_categories")
     migrate(:down)
     long = "L" * 121
     connection.execute(<<~SQL)
