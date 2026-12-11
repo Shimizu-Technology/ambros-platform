@@ -148,6 +148,7 @@ function makeApi(
       access,
     }),
     getLibraryPhoto: vi.fn(async (id: number) => detail(photos.find((p) => p.id === id)!)),
+    getMediaApprovalQueue: vi.fn().mockResolvedValue({ waiting: 0, on_records: 0 }),
     updateLibraryPhoto: vi.fn(async (id: number) => ({
       media_asset: photos.find((p) => p.id === id)!,
     })),
@@ -273,7 +274,7 @@ describe("MediaLibraryView", () => {
     expect(tiles).toHaveLength(4);
     expect(tiles[0]!.textContent).toContain("Synthetic photo 1");
     expect(tiles[0]!.textContent).toContain("Ready");
-    expect(tiles[1]!.textContent).toContain("Not cleared for the live site");
+    expect(tiles[1]!.textContent).toContain("Waiting for approval");
     expect(tiles[2]!.textContent).toContain("Processing");
     expect(tiles[3]!.textContent).toContain("Refused");
     expect(tiles[3]!.textContent).toContain("This file isn't a photo we can use.");
@@ -281,6 +282,70 @@ describe("MediaLibraryView", () => {
     expect(api.listLibraryPhotos).toHaveBeenCalledWith(
       expect.objectContaining({ page: 1, perPage: 24, status: "current", q: "" }),
     );
+  });
+
+  // Slice M-Rights: the approval queue.
+  it("says how many photos wait for approval, and shows them on request", async () => {
+    const api = makeApi(OWNER_ACCESS, [photo(1)], {
+      getMediaApprovalQueue: vi.fn().mockResolvedValue({ waiting: 3, on_records: 1 }),
+    });
+    renderView(api);
+    const note = await screen.findByTestId("media-approval-queue");
+    expect(note.textContent).toContain("3 photos are waiting for approval.");
+    expect(note.textContent).toContain("1 of them is on a record that stays hidden");
+    expect(note.textContent).toContain("Open one to approve it.");
+    fireEvent.click(within(note).getByRole("button", { name: "Show them" }));
+    await waitFor(() =>
+      expect(api.listLibraryPhotos).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: "not_cleared", page: 1 }),
+      ),
+    );
+    expect(screen.queryByTestId("media-approval-queue")).toBeNull();
+  });
+
+  it("shows a recorded supplier approval and what waits for approval in the photo's panel", async () => {
+    const approved = photo(1, {
+      supplier_approved_at: "2026-12-12T02:00:00Z",
+      supplier_approved_by: "Synthetic Lead",
+      supplier_approval_note: "Supplier email",
+    });
+    const waiting = photo(2, { cleared_for_live: false, waiting_for_approval: true });
+    const api = makeApi(EDITOR_ACCESS, [approved, waiting]);
+    renderView(api);
+    const tiles = within(await screen.findByTestId("photo-grid")).getAllByTestId("photo-tile");
+    fireEvent.click(tiles[0]!);
+    const line = await screen.findByTestId("photo-supplier-approval");
+    expect(line.textContent).toBe(
+      "The supplier approved it on 12 Dec 2026 (recorded by Synthetic Lead). How: Supplier email",
+    );
+    const panel = screen.getByTestId("media-detail-dialog");
+    fireEvent.click(within(panel).getAllByRole("button", { name: "Close" }).at(-1)!);
+    await waitFor(() => expect(screen.queryByTestId("photo-supplier-approval")).toBeNull());
+    fireEvent.click(tiles[1]!);
+    const banner = await screen.findByTestId("photo-waiting-for-approval");
+    expect(banner.textContent).toContain("until the Owner or a marketing lead approves it");
+  });
+
+  // Neon review: a rights holder's decision stays theirs.
+  it("locks a recorded supplier approval for staff without the rights permission", async () => {
+    const approved = photo(1, {
+      license_status: "licensed",
+      supplier_approved_at: "2026-12-12T02:00:00Z",
+      supplier_approval_note: "Supplier email",
+    });
+    const api = makeApi(EDITOR_ACCESS, [approved]);
+    renderView(api);
+    fireEvent.click(
+      within(await screen.findByTestId("photo-grid")).getAllByTestId("photo-tile")[0]!,
+    );
+    const panel = await screen.findByTestId("media-detail-dialog");
+    const owner = await within(panel).findByRole("radiogroup", { name: "Who owns this photo?" });
+    const radios = within(owner).getAllByRole("radio") as HTMLButtonElement[];
+    expect(radios.filter((radio) => !radio.disabled).map((radio) => radio.textContent)).toEqual([
+      "Supplier photo, approved",
+    ]);
+    expect((within(panel).getByTestId("approval-note") as HTMLInputElement).disabled).toBe(true);
+    expect(within(panel).getByText(/Only they can change who owns this photo/)).toBeTruthy();
   });
 
   it("filters in plain words and pages with page/per_page", async () => {
@@ -430,8 +495,10 @@ describe("MediaLibraryView", () => {
     const owner = within(dialog).getByRole("radiogroup", { name: "Who owns this photo?" });
     const disabled = (name: string) =>
       (within(owner).getByRole("radio", { name }) as HTMLButtonElement).disabled;
-    expect(disabled("Ambros")).toBe(true);
+    // Staff mark Ambros's own photos themselves (slice M-Rights); someone else's need the rights.
+    expect(disabled("Ambros")).toBe(false);
     expect(disabled("We have permission")).toBe(true);
+    expect(disabled("Supplier photo, approved")).toBe(true);
     expect(disabled("Not sure")).toBe(false);
     expect(within(dialog).getByText(/Only the Owner or a marketing lead can choose/)).toBeTruthy();
 

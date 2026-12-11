@@ -12,8 +12,8 @@ module Api
       #   assigned_to_me             inquiries (view), open ones (New or Assigned) given to this person, their islands
       #   new_applications           careers.applications (view), their islands
       #   pickups_today              pickup.fulfill (manage), pending pickups due today (Guam) at their stores
-      #   photos_to_clear            media.rights (manage) and media.assets (view), finished photos not yet
-      #                              cleared for the live site
+      #   photos_to_clear            media.rights (manage) and media.assets (view), photos waiting for
+      #                              approval (MediaAsset.waiting_for_approval, the M-Rights approval queue)
       #   announcements_ending_soon  ambros.announcements (view), live ones ending within ENDING_SOON_DAYS
       #   low_stock_items            current.rewards_catalog (view), shown prize items with 1 to LOW_STOCK_AT left
       #   sold_out_items             current.rewards_catalog (view), shown prize items with none left
@@ -31,7 +31,6 @@ module Api
       #
       # Adding a number: one COUNT, gated on the permission that lets someone act on it, a key in
       # the admin's OverviewCountKey type, and a line in its NEEDS list (SectionOverviewView.tsx).
-      # Slice M-Rights adds "photos waiting for approval" this way.
       #
       # One COUNT per number, no rows loaded, and the ability reads the assignments the sign-in
       # already loaded, so the query count is fixed whatever the data.
@@ -146,10 +145,9 @@ module Api
           scope.all ? relation : relation.where(pickup_store_id: scope.pickup_store_ids)
         end
 
-        # MediaAsset#cleared_for_live? as SQL, over finished photos only.
+        # The approval queue (slice M-Rights): the same photos GET /admin/media_assets/approval_queue counts.
         def photos_to_clear
-          MediaAsset.ready.where(license_status: MediaAsset::UNSERVEABLE_PRODUCTION_LICENSE_STATUSES)
-                    .or(MediaAsset.ready.where(needs_supplier_clearance: true))
+          MediaAsset.waiting_for_approval
         end
 
         def announcements_ending_soon

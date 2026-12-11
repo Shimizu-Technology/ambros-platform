@@ -46,7 +46,8 @@ RSpec.describe "Admin content lists (W1)", type: :request do
         "id" => photo.id,
         "url" => "https://cdn.example.test/media/2026/spec-w1-event-large.webp",
         "thumb_url" => "https://cdn.example.test/media/2026/spec-w1-event-thumb.webp",
-        "alt_text" => "Synthetic event photo"
+        "alt_text" => "Synthetic event photo",
+        "waiting_for_approval" => false
       )
       expect(events["spec-w1-plain"]["media"]).to be_nil
 

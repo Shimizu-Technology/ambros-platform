@@ -38,7 +38,7 @@ import type {
 import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
 import { nameHint } from "../lib/mediaAnswers";
-import { PhotoPicker } from "./PhotoPicker";
+import { PhotoPicker, PhotoWaitingBadge } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
 import { usePhotoSaveHold } from "../lib/photoSaveHold";
 import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
@@ -1255,6 +1255,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                           <Badge tone={item.active ? "success" : "neutral"}>
                             {item.active ? "Showing" : "Hidden"}
                           </Badge>
+                          {item.media?.waiting_for_approval && <PhotoWaitingBadge />}
                         </div>
                         {item.metric_highlight ? (
                           <p
@@ -1400,6 +1401,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                               </span>
                             ) : null}
                             {item.active ? null : <Badge>Hidden</Badge>}
+                            {item.media?.waiting_for_approval && <PhotoWaitingBadge />}
                             {item.active && eventTab(item, now) === "past" ? (
                               <Badge>Past</Badge>
                             ) : null}

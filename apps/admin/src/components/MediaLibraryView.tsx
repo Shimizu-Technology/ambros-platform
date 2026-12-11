@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ImageOff, ImagePlus, Images } from "lucide-react";
+import { Clock, ImageOff, ImagePlus, Images } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import { photoStatus } from "../lib/mediaAnswers";
 import type {
   AdminMeResponse,
   AdminSectionId,
   LibraryPhoto,
+  MediaApprovalQueue,
   MediaLibraryAccess,
   MediaLibraryQuery,
   MediaPhotoDetail,
@@ -40,7 +41,7 @@ type StatusFilter = NonNullable<MediaLibraryQuery["status"]>;
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "current", label: "Everything except archived" },
   { value: "ready", label: "Ready" },
-  { value: "not_cleared", label: "Not cleared for the live site" },
+  { value: "not_cleared", label: "Waiting for approval" },
   { value: "processing", label: "Processing" },
   { value: "refused", label: "Refused" },
   { value: "archived", label: "Archived" },
@@ -78,7 +79,7 @@ function FilterSwitch({
   );
 }
 
-/** A starting status filter from the address (the Overview's "Clear photos" tile). */
+/** A starting status filter from the address (the Overview's "Approve photos" tile). */
 function statusFromUrl(): StatusFilter {
   if (typeof window === "undefined") return "current";
   const raw = new URLSearchParams(window.location.search).get("status");
@@ -119,6 +120,8 @@ export function MediaLibraryView({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [toast, setToast] = useState<{ message: string; nonce: number } | null>(null);
+  // The approval queue's size (slice M-Rights), for people who see the whole library.
+  const [approvalQueue, setApprovalQueue] = useState<MediaApprovalQueue | null>(null);
 
   const [openId, setOpenId] = useState<number | null>(initialPhotoId);
   // A photo just made ready (or refused) by the tray: the open panel refreshes its picture
@@ -164,6 +167,15 @@ export function MediaLibraryView({
       setPhotos(answer.media_assets);
       setTotal(answer.meta.total);
       setAccess(answer.access);
+      if (answer.access.view_library) {
+        // A count that doesn't load just leaves the note out.
+        void api
+          .getMediaApprovalQueue()
+          .then((queue) => {
+            if (ticket === requestRef.current) setApprovalQueue(queue);
+          })
+          .catch(() => undefined);
+      }
     } catch (error) {
       if (ticket !== requestRef.current) return;
       setLoadError(error);
@@ -262,6 +274,32 @@ export function MediaLibraryView({
           ) : undefined
         }
       />
+
+      {approvalQueue && approvalQueue.waiting > 0 && status !== "not_cleared" && (
+        <div
+          className="flex flex-wrap items-center gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-950"
+          data-testid="media-approval-queue"
+        >
+          <Clock className="h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+          <p className="min-w-0 flex-1 basis-56 text-[15px]">
+            <span className="font-semibold">
+              {approvalQueue.waiting === 1
+                ? "1 photo is waiting for approval."
+                : `${approvalQueue.waiting} photos are waiting for approval.`}
+            </span>{" "}
+            {approvalQueue.on_records > 0 &&
+              (approvalQueue.on_records === 1
+                ? "1 of them is on a record that stays hidden on the live site until it's approved. "
+                : `${approvalQueue.on_records} of them are on records that stay hidden on the live site until they're approved. `)}
+            {access?.clear_rights
+              ? "Open one to approve it."
+              : "The Owner or a marketing lead approves them."}
+          </p>
+          <Button variant="secondary" onClick={() => filter(setStatus)("not_cleared")}>
+            Show them
+          </Button>
+        </div>
+      )}
 
       <Card className="space-y-4">
         <div className="grid gap-4 md:grid-cols-3">

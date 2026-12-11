@@ -25,6 +25,12 @@ class MediaAsset < ApplicationRecord
   KINDS = %w[image document].freeze
   VARIANT_NAMES = %w[thumb medium large].freeze
   CLEARED_LICENSE_STATUSES = %w[licensed ambros_official].freeze
+  # Slice M-Rights (PLAN decision 2): trusted editors mark the photos Ambros took itself; only the
+  # licenses that rest on someone else's say-so (permission, a supplier's approval) need media.rights.
+  RIGHTS_GATED_LICENSE_STATUSES = %w[licensed].freeze
+  # "Supplier photo, approved" (slice M-Rights): set together, carried through a replacement.
+  SUPPLIER_APPROVAL_ATTRIBUTES = %w[supplier_approved_at supplier_approved_by_staff_user_id supplier_approval_note].freeze
+  SUPPLIER_APPROVAL_NOTE_MAX = 300
   FOCAL_POINT_FORMAT = HeroMosaicTile::FOCAL_POINT_FORMAT
   ALT_TEXT_MAX = 250
   NOT_READY_MESSAGE = "must be a finished photo (still processing, refused or archived)".freeze
@@ -36,6 +42,7 @@ class MediaAsset < ApplicationRecord
   ].freeze
 
   belongs_to :uploaded_by_staff_user, class_name: "StaffUser", optional: true
+  belongs_to :supplier_approved_by_staff_user, class_name: "StaffUser", optional: true
 
   before_validation :normalize_fields
   # On assignment, not just before validation, so the media.rights check (clearance_change?) sees
@@ -48,6 +55,7 @@ class MediaAsset < ApplicationRecord
   validates :kind, inclusion: { in: KINDS }
   validates :focal_point, format: { with: FOCAL_POINT_FORMAT, message: "must look like \"50% 40%\"" }, allow_nil: true
   validates :credit, length: { maximum: 200 }, allow_nil: true
+  validates :supplier_approval_note, length: { maximum: SUPPLIER_APPROVAL_NOTE_MAX }, allow_nil: true
   validates :license_status, presence: true, inclusion: { in: LICENSE_STATUSES }
   validates :usage_scope, presence: true, inclusion: { in: USAGE_SCOPES }
   validates :depicts_alcohol_or_tobacco, inclusion: { in: [ true, false ] }
@@ -61,6 +69,11 @@ class MediaAsset < ApplicationRecord
   after_commit :trigger_open_page_rebuild, on: %i[create update destroy]
 
   scope :ready, -> { where(status: "ready") }
+  # Slice M-Rights: the approval queue. Finished photos the live site won't show until the Owner or a
+  # marketing lead approves them (rights not cleared, or the supplier hasn't approved yet).
+  scope :waiting_for_approval, lambda {
+    ready.where(license_status: UNSERVEABLE_PRODUCTION_LICENSE_STATUSES).or(ready.where(needs_supplier_clearance: true))
+  }
 
   scope :open_corporate_eligible, lambda { |mode: PlatformMode.current|
     relation = ready.where(usage_scope: OPEN_CORPORATE_HERO_SCOPES, depicts_alcohol_or_tobacco: false, shows_minors: false)
@@ -242,17 +255,80 @@ class MediaAsset < ApplicationRecord
 
   # A record's chosen photo as an admin list shows it: enough for a thumbnail, nothing else.
   def list_thumb_payload
-    { id: id, url: ready? ? resolved_url : nil, thumb_url: list_thumb_url, alt_text: alt_text }
+    { id: id, url: ready? ? resolved_url : nil, thumb_url: list_thumb_url, alt_text: alt_text,
+      waiting_for_approval: waiting_for_approval? }
   end
 
-  # True when this change marks the photo cleared for the live site: a cleared license, or a
-  # supplier approval (needs_supplier_clearance going from true to false). Only media.rights
-  # (and the Owner) may make it.
+  # True when this change needs media.rights (the Owner and marketing leads): it clears the photo on
+  # someone else's say-so ("We have permission", or a supplier approval: needs_supplier_clearance
+  # going from true to false, or an approval recorded), or it undoes such a decision (a recorded
+  # approval or "We have permission" changed or taken away). "Ambros owns it" is not one: trusted
+  # editors mark Ambros's own photos themselves (slice M-Rights, PLAN decision 2).
   def clearance_change?
-    license_cleared = CLEARED_LICENSE_STATUSES.include?(license_status.to_s.strip) && (new_record? || license_status_changed?)
+    license_cleared = RIGHTS_GATED_LICENSE_STATUSES.include?(license_status.to_s.strip) && (new_record? || license_status_changed?)
     supplier_cleared = persisted? && needs_supplier_clearance_changed? && needs_supplier_clearance_was == true &&
                        !needs_supplier_clearance?
-    license_cleared || supplier_cleared
+    approval_recorded = supplier_approved_at.present? && (new_record? || supplier_approved_at_changed?)
+    license_cleared || supplier_cleared || approval_recorded || rights_decision_undone?
+  end
+
+  # A rights holder's decision changed: anything about a recorded supplier approval, or a photo
+  # moved off "We have permission".
+  def rights_decision_undone?
+    return false unless persisted?
+
+    approval_touched = supplier_approved_at_was.present? &&
+                       (%w[supplier_approved_at supplier_approval_note license_status needs_supplier_clearance] & changed).any?
+    license_left = RIGHTS_GATED_LICENSE_STATUSES.include?(license_status_was.to_s) && license_status_changed?
+    approval_touched || license_left
+  end
+
+  # "Supplier photo, approved" (slice M-Rights): the supplier said yes, so the photo is cleared, and
+  # who recorded it, when and how it came in are kept. The caller checks media.rights first.
+  def record_supplier_approval(staff_user, note)
+    self.needs_supplier_clearance = false
+    self.license_status = "licensed"
+    self.supplier_approved_at = Time.current
+    self.supplier_approved_by_staff_user = staff_user
+    self.supplier_approval_note = note.to_s.strip.presence
+  end
+
+  def supplier_approved?
+    supplier_approved_at.present?
+  end
+
+  # After a save: audit a supplier approval recorded or withdrawn (explicitly, or because the photo
+  # went back to waiting on the supplier or to another owner).
+  def audit_supplier_approval_change!(actor:, request_id: nil)
+    return unless saved_change_to_supplier_approved_at?
+
+    before, after = saved_change_to_supplier_approved_at
+    action = if after.present? then "media_asset.supplier_approved"
+    elsif before.present? then "media_asset.supplier_approval_withdrawn"
+    end
+    return if action.nil?
+
+    AuditLog.record!(actor: actor, action: action, target_type: "MediaAsset", target_id: id,
+                     metadata: after.present? ? { with_note: supplier_approval_note.present? } : {},
+                     request_id: request_id)
+  end
+
+  # The fields the last save changed, for an audit entry (callbacks included).
+  def saved_field_names
+    (saved_changes.keys - %w[updated_at]).sort
+  end
+
+  # An approval belongs to "Supplier photo, approved": a photo moved back to waiting on the supplier,
+  # or to another owner, no longer carries it.
+  def forget_supplier_approval
+    self.supplier_approved_at = nil
+    self.supplier_approved_by_staff_user = nil
+    self.supplier_approval_note = nil
+  end
+
+  # The live site won't show it until it's approved, in any mode (preview shows it meanwhile).
+  def waiting_for_approval?
+    ready? && !cleared_for_live?
   end
 
   # Shown on the live site as far as rights go: a cleared license and no supplier approval pending.
@@ -272,7 +348,8 @@ class MediaAsset < ApplicationRecord
     needs_supplier_clearance: "Answer whether a supplier sent the photo.",
     shows_minors: "Answer whether anyone in the photo could be under 21.",
     focal_point: "Set the focus point as two percentages, like \"50% 40%\".",
-    credit: "Keep the photo credit under 200 characters."
+    credit: "Keep the photo credit under 200 characters.",
+    supplier_approval_note: "Keep the approval note under #{SUPPLIER_APPROVAL_NOTE_MAX} characters."
   }.freeze
   PLAIN_ERROR_FALLBACK = "This photo couldn't be saved. Check its answers and try again.".freeze
 
@@ -312,6 +389,10 @@ class MediaAsset < ApplicationRecord
       usage_scope: usage_scope,
       serveable_in_current_mode: serveable_in_current_mode?,
       cleared_for_live: cleared_for_live?,
+      waiting_for_approval: waiting_for_approval?,
+      supplier_approved_at: supplier_approved_at&.iso8601,
+      supplier_approved_by: supplier_approved_by_staff_user&.full_name,
+      supplier_approval_note: supplier_approval_note,
       mosaic_safe: open_page_safe?,
       open_page_safe: open_page_safe?,
       processed_at: processed_at&.iso8601,
@@ -354,7 +435,10 @@ class MediaAsset < ApplicationRecord
     self.usage_scope = usage_scope.to_s.strip if usage_scope.present?
     self.focal_point = focal_point.to_s.strip.presence
     self.credit = credit.to_s.strip.presence
+    self.supplier_approval_note = supplier_approval_note.to_s.strip.presence
+    forget_supplier_approval if supplier_approved? && (needs_supplier_clearance? || license_status != "licensed")
   end
+
 
   def validate_public_url
     uri = URI.parse(public_url)
@@ -429,8 +513,8 @@ class MediaAsset < ApplicationRecord
     self.class.lock.where(id: id).pick(:id)
     before = dup.tap { |copy| copy.assign_attributes(changed_attributes) }
     MediaSlots.usages_for(self).each do |usage|
-      introduced = MediaSlots.refusal_reasons(self, usage.slot, brand: usage.brand) -
-                   MediaSlots.refusal_reasons(before, usage.slot, brand: usage.brand)
+      introduced = MediaSlots.refusal_reasons(self, usage.slot, brand: usage.brand, hidden: usage.hidden) -
+                   MediaSlots.refusal_reasons(before, usage.slot, brand: usage.brand, hidden: usage.hidden)
       introduced.each do |reason|
         field = GUARD_REASON_FIELDS.find { |fragment, _| reason.include?(fragment) }&.last || :status
         errors.add(field, "#{usage.label} uses this photo, and #{reason}. Choose a different photo there first.",

@@ -14,7 +14,8 @@ import type {
 export type YesNo = "yes" | "no" | "";
 export type MinorsAnswer = "yes" | "no" | "not_sure" | "";
 export type SiteAnswer = "ambros" | "current" | "";
-export type OwnerAnswer = "ambros" | "permission" | "supplier" | "not_sure" | "";
+export type OwnerAnswer =
+  "ambros" | "permission" | "supplier" | "supplier_approved" | "not_sure" | "";
 
 export interface PhotoAnswers {
   altText: string;
@@ -27,6 +28,8 @@ export interface PhotoAnswers {
   people: YesNo;
   minors: MinorsAnswer;
   owner: OwnerAnswer;
+  /** How the supplier's approval came in ("AB InBev email 12 Dec"), for "Supplier photo, approved". */
+  approvalNote: string;
 }
 
 export const EMPTY_ANSWERS: PhotoAnswers = {
@@ -39,29 +42,39 @@ export const EMPTY_ANSWERS: PhotoAnswers = {
   people: "",
   minors: "",
   owner: "",
+  approvalNote: "",
 };
 
 export const ALT_TEXT_MAX = 250;
 export const CREDIT_MAX = 200;
+export const APPROVAL_NOTE_MAX = 300;
 
 export const TOBACCO_REFUSAL =
   "We can't use photos that show tobacco or vaping on our websites. Choose a different photo.";
 export const RIGHTS_ONLY_REASON =
   "Only the Owner or a marketing lead can choose this, because it clears the photo for the live site.";
 
-/** Owner answers that clear a photo for the live site: only media.rights may choose them. */
-export const CLEARING_OWNER_ANSWERS: ReadonlySet<OwnerAnswer> = new Set(["ambros", "permission"]);
+/**
+ * Owner answers that clear a photo on someone else's say-so: only media.rights may choose them.
+ * "Ambros" isn't one: staff mark the photos Ambros took itself (slice M-Rights).
+ */
+export const CLEARING_OWNER_ANSWERS: ReadonlySet<OwnerAnswer> = new Set([
+  "permission",
+  "supplier_approved",
+]);
 
 /** What the saved fields say, as answers (a photo staff open again shows what they chose). */
 export function answersFromPhoto(photo: LibraryPhoto): PhotoAnswers {
   const supplier = photo.needs_supplier_clearance;
   const owner: OwnerAnswer = supplier
     ? "supplier"
-    : photo.license_status === "ambros_official"
-      ? "ambros"
-      : photo.license_status === "licensed"
-        ? "permission"
-        : "not_sure";
+    : photo.supplier_approved_at
+      ? "supplier_approved"
+      : photo.license_status === "ambros_official"
+        ? "ambros"
+        : photo.license_status === "licensed"
+          ? "permission"
+          : "not_sure";
   return {
     altText: photo.alt_text ?? "",
     credit: photo.credit ?? "",
@@ -74,6 +87,7 @@ export function answersFromPhoto(photo: LibraryPhoto): PhotoAnswers {
     people: "yes",
     minors: photo.shows_minors ? "yes" : "no",
     owner,
+    approvalNote: photo.supplier_approval_note ?? "",
   };
 }
 
@@ -91,17 +105,27 @@ export function usageScopeFor(answers: PhotoAnswers): MediaUsageScope {
  */
 export function licenseFor(owner: OwnerAnswer, canClearRights: boolean): MediaLicenseStatus {
   if (owner === "ambros") return "ambros_official";
-  if (owner === "permission") return "licensed";
+  if (owner === "permission" || owner === "supplier_approved") return "licensed";
   if (owner === "supplier") return canClearRights ? "licensed" : "needs_rights";
   return "needs_rights";
+}
+
+type ApprovalInput = Pick<MediaAnswersInput, "supplier_approved" | "supplier_approval_note">;
+
+/** The supplier's approval, sent beside the answers when they say "Supplier photo, approved". */
+function approvalFields(answers: PhotoAnswers): ApprovalInput {
+  return answers.owner === "supplier_approved"
+    ? { supplier_approved: true, supplier_approval_note: answers.approvalNote.trim() || null }
+    : {};
 }
 
 /** Every field the answers set, for a new photo. */
 export function attributesFromAnswers(
   answers: PhotoAnswers,
   canClearRights: boolean,
-): Required<Omit<MediaAnswersInput, "focal_point">> {
+): Required<Omit<MediaAnswersInput, "focal_point" | keyof ApprovalInput>> & ApprovalInput {
   return {
+    ...approvalFields(answers),
     alt_text: answers.altText.trim(),
     credit: answers.credit.trim() || null,
     license_status: licenseFor(answers.owner, canClearRights),
@@ -220,6 +244,16 @@ export function changedAttributes(
       out.needs_supplier_clearance = next.needs_supplier_clearance;
     }
   }
+  // A new approval, or a changed note on one already recorded, is recorded again (who and when).
+  if (
+    answers.owner === "supplier_approved" &&
+    (before.owner !== "supplier_approved" ||
+      answers.approvalNote.trim() !== (photo.supplier_approval_note ?? ""))
+  ) {
+    Object.assign(out, approvalFields(answers));
+  } else if (before.owner === "supplier_approved" && answers.owner !== "supplier_approved") {
+    out.supplier_approved = false;
+  }
   return out;
 }
 
@@ -248,6 +282,12 @@ export function answerErrors(answers: PhotoAnswers): AnswerErrors {
   if (!answers.people) errors.people = "Answer this question.";
   else if (answers.people === "yes" && !answers.minors) errors.minors = "Answer this question.";
   if (!answers.owner) errors.owner = "Choose who owns the photo.";
+  if (
+    answers.owner === "supplier_approved" &&
+    answers.approvalNote.trim().length > APPROVAL_NOTE_MAX
+  ) {
+    errors.approvalNote = `Keep the note under ${APPROVAL_NOTE_MAX} characters.`;
+  }
   return errors;
 }
 
@@ -265,7 +305,7 @@ export function photoStatus(photo: LibraryPhoto): { label: string; tone: StatusT
     default:
       return photo.cleared_for_live
         ? { label: "Ready", tone: "success" }
-        : { label: "Not cleared for the live site", tone: "warning" };
+        : { label: "Waiting for approval", tone: "warning" };
   }
 }
 

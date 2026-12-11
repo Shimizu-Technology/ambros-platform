@@ -47,6 +47,7 @@ import type {
   AdminMeResponse,
   LibraryPhoto,
   MediaAnswersInput,
+  MediaApprovalQueue,
   MediaLibraryQuery,
   MediaLibraryResponse,
   MediaPhotoDetail,
@@ -356,6 +357,8 @@ export interface AdminApiClient {
   /** The Photos screen (slice M2): one page of the library, and what this person may do. */
   listLibraryPhotos: (query: MediaLibraryQuery) => Promise<MediaLibraryResponse>;
   getLibraryPhoto: (id: number) => Promise<MediaPhotoDetail>;
+  /** How many photos wait for approval (slice M-Rights): the Photos screen and the Overview. */
+  getMediaApprovalQueue: () => Promise<MediaApprovalQueue>;
   updateLibraryPhoto: (
     id: number,
     answers: MediaAnswersInput,
@@ -1000,6 +1003,8 @@ export function createAdminApiClient(
       return request<MediaLibraryResponse>(`/api/v1/admin/media_assets?${params.toString()}`);
     },
     getLibraryPhoto: (id) => request<MediaPhotoDetail>(`/api/v1/admin/media_assets/${id}`),
+    getMediaApprovalQueue: () =>
+      request<MediaApprovalQueue>("/api/v1/admin/media_assets/approval_queue"),
     updateLibraryPhoto: (id, answers) =>
       request<{ media_asset: LibraryPhoto }>(`/api/v1/admin/media_assets/${id}`, {
         method: "PATCH",

@@ -182,7 +182,8 @@ module Api
             usage_scope: asset.usage_scope,
             depicts_alcohol_or_tobacco: asset.depicts_alcohol_or_tobacco,
             needs_supplier_clearance: asset.needs_supplier_clearance,
-            serveable_in_current_mode: asset.serveable_in_current_mode?
+            serveable_in_current_mode: asset.serveable_in_current_mode?,
+            waiting_for_approval: asset.waiting_for_approval?
           }
         end
       end

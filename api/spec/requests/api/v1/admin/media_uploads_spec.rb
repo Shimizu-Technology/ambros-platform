@@ -370,7 +370,7 @@ RSpec.describe "Admin media uploads", type: :request do
 
     it "doesn't let trailing spaces slip a cleared license past the rights check" do
       upload_id = upload!(island_manager, slot: "island_hero", branch_id: guam.id)
-      [ "licensed ", " ambros_official", "licensed\t" ].each do |sneaky|
+      [ "licensed ", " licensed", "licensed\t" ].each do |sneaky|
         finalize(island_manager, upload_id, license_status: sneaky)
         expect(response).to have_http_status(:forbidden), sneaky.inspect
         expect(response.parsed_body["code"]).to eq("media_rights_required")
@@ -385,8 +385,10 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(response.parsed_body["code"]).to eq("media_rights_required")
       expect(response.parsed_body["message"]).to start_with("Only the Owner or a marketing lead")
 
-      finalize(island_manager, upload_id, license_status: "needs_rights")
+      # "Ambros owns it" needs no media.rights (slice M-Rights, PLAN decision 2).
+      finalize(island_manager, upload_id, license_status: "ambros_official")
       expect(response).to have_http_status(:accepted)
+      expect(MediaAsset.last.license_status).to eq("ambros_official")
 
       marketing_id = upload!(marketing, slot: "promotion_hero")
       finalize(marketing, marketing_id, license_status: "licensed", usage_scope: "current_guam")
@@ -426,6 +428,43 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(public_storage.objects.keys & old_keys).to eq([])
       expect(poll(owner, upload_id).dig("media_upload", "status")).to eq("ready")
       expect(AuditLog.where(target_id: photo.id.to_s).pluck(:action)).to include("media_asset.replace_started", "media_asset.replaced")
+    end
+
+    # Slice M-Rights: "Supplier photo, approved" (or taking it back) rides with the new file.
+    it "records a supplier's approval sent with a replacement when the file is swapped" do
+      start_replace(owner, supplier_approved: true, supplier_approval_note: "Synthetic supplier email")
+      expect(response).to have_http_status(:accepted), response.body
+      expect(photo.reload.supplier_approved_at).to be_nil
+
+      perform_enqueued_jobs
+      photo.reload
+      expect(photo).to have_attributes(license_status: "licensed", needs_supplier_clearance: false,
+                                       supplier_approved_by_staff_user_id: owner.id,
+                                       supplier_approval_note: "Synthetic supplier email")
+      expect(photo.supplier_approved_at).to be_present
+      entry = AuditLog.where(action: "media_asset.supplier_approved", target_id: photo.id.to_s).sole
+      expect(entry.actor_staff_user_id).to eq(owner.id)
+    end
+
+    it "takes back a supplier's approval with a replacement, and audits it" do
+      photo.update_columns(supplier_approved_at: 1.day.ago, supplier_approved_by_staff_user_id: owner.id,
+                           supplier_approval_note: "Synthetic email")
+      start_replace(owner, supplier_approved: false)
+      expect(response).to have_http_status(:accepted), response.body
+
+      perform_enqueued_jobs
+      expect(photo.reload.supplier_approved_at).to be_nil
+      expect(photo.supplier_approval_note).to be_nil
+      expect(AuditLog.where(action: "media_asset.supplier_approval_withdrawn", target_id: photo.id.to_s).count).to eq(1)
+    end
+
+    it "keeps recording a supplier's approval with a replacement to media.rights" do
+      waiting = ready_photo("spec-replace-waiting", license_status: "needs_rights", needs_supplier_clearance: true)
+      upload_id = upload!(site_editor, purpose: "replace", media_asset_id: waiting.id)
+      finalize(site_editor, upload_id, alt_text: waiting.alt_text, license_status: "needs_rights", supplier_approved: true)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("media_rights_required")
+      expect(enqueued_jobs).to be_empty
     end
 
     it "refuses answers that would break a page using the photo, before processing" do
@@ -499,6 +538,37 @@ RSpec.describe "Admin media uploads", type: :request do
       uncleared = ready_photo("spec-replace-uncleared", license_status: "needs_rights")
       presign(site_editor, purpose: "replace", media_asset_id: uncleared.id)
       expect(response).to have_http_status(:created)
+    end
+  end
+
+  # Slice M-Rights: a photo waiting for approval goes up for a spot whose record can stay hidden,
+  # never for the homepage; a supplier's approval can be recorded with the upload.
+  describe "production rights at finalize" do
+    before { allow(PlatformMode).to receive(:current).and_return("production") }
+
+    it "accepts a photo waiting for approval where the record can be hidden, and refuses it on the homepage" do
+      upload_id = upload!(island_manager, slot: "island_hero", branch_id: guam.id)
+      finalize(island_manager, upload_id, license_status: "needs_rights")
+      expect(response).to have_http_status(:accepted), response.body
+
+      homepage_id = upload!(site_editor, slot: "homepage")
+      finalize(site_editor, homepage_id, license_status: "needs_rights")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("slot_conflict")
+    end
+
+    it "records a supplier's approval sent with the upload, for media.rights only" do
+      upload_id = upload!(island_manager, slot: "island_hero", branch_id: guam.id)
+      finalize(island_manager, upload_id, supplier_approved: true)
+      expect(response).to have_http_status(:forbidden)
+
+      marketing_id = upload!(marketing, slot: "promotion_hero")
+      finalize(marketing, marketing_id, usage_scope: "current_guam", supplier_approved: true, supplier_approval_note: "Synthetic email")
+      expect(response).to have_http_status(:accepted), response.body
+      asset = MediaAsset.find(response.parsed_body.dig("media_asset", "id"))
+      expect(asset).to have_attributes(license_status: "licensed", needs_supplier_clearance: false,
+                                       supplier_approved_by_staff_user_id: marketing.id, supplier_approval_note: "Synthetic email")
+      expect(AuditLog.where(action: "media_asset.supplier_approved", target_id: asset.id).count).to eq(1)
     end
   end
 end

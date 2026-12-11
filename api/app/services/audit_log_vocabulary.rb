@@ -59,6 +59,8 @@ module AuditLogVocabulary
     "depicts_alcohol_or_tobacco" => "alcohol or tobacco marker", "needs_supplier_clearance" => "supplier clearance",
     "usage_scope" => "where it can be used", "shows_minors" => "minors marker", "object_key" => "file",
     "public_url" => "file link", "focal_point" => "focus point", "credit" => "credit",
+    "supplier_approved_at" => "supplier approval date", "supplier_approved_by_staff_user_id" => "who recorded the supplier approval",
+    "supplier_approval_note" => "supplier approval note",
     # Promotions and Rewards
     "official_rules_markdown" => "official rules", "sase_amoe_instructions" => "free-entry instructions",
     "og_image_approved" => "sharing image approval", "is_raffle_demo" => "prize drawing demo setting",

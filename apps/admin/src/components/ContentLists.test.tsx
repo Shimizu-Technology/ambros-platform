@@ -217,7 +217,7 @@ describe("Events and community programs lists", () => {
     metric_highlight: null,
     body: "Synthetic body.",
     media_id: 7,
-    media: { id: 7, url: null, thumb_url: PHOTO, alt_text: "x" },
+    media: { id: 7, url: null, thumb_url: PHOTO, alt_text: "x", waiting_for_approval: true },
     sort_order: 10,
     active: true,
     created_at: T,
@@ -240,6 +240,10 @@ describe("Events and community programs lists", () => {
     expect(thumbImg("initiative-thumb-1")?.getAttribute("src")).toBe(PHOTO);
     expect(row.textContent).toContain("Showing");
     expect(row.textContent).not.toContain("synthetic-reef");
+    // Slice M-Rights: its photo isn't approved for the live site yet.
+    expect(row.querySelector("[data-testid='photo-waiting-badge']")?.textContent).toBe(
+      "Photo waiting for approval",
+    );
   });
 
   it("splits events into Upcoming, Past and Hidden with date, time, island and site in words", async () => {

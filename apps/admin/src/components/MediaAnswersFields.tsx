@@ -2,6 +2,7 @@ import { useId } from "react";
 import { TriangleAlert } from "lucide-react";
 import {
   ALT_TEXT_MAX,
+  APPROVAL_NOTE_MAX,
   CLEARING_OWNER_ANSWERS,
   type AnswerErrors,
   type ConflictWarnings,
@@ -142,8 +143,14 @@ export function MediaAnswersFields({
 }: MediaAnswersFieldsProps) {
   const set = <K extends keyof PhotoAnswers>(key: K, value: PhotoAnswers[K]) =>
     onChange({ ...answers, [key]: value });
+  // A rights holder's decision ("We have permission", a recorded supplier approval) stays theirs:
+  // without media.rights the answer can't be chosen, and a saved one can't be left (slice M-Rights).
+  const savedDecision =
+    !canClearRights && savedOwner !== undefined && CLEARING_OWNER_ANSWERS.has(savedOwner);
   const ownerLocked = (value: OwnerAnswer) =>
-    !canClearRights && CLEARING_OWNER_ANSWERS.has(value) && savedOwner !== value;
+    !canClearRights &&
+    ((CLEARING_OWNER_ANSWERS.has(value) && savedOwner !== value) ||
+      (savedDecision && value !== savedOwner));
   // A warning about a question that isn't on screen shows above the questions instead.
   const general = [
     warnings.photo,
@@ -239,9 +246,11 @@ export function MediaAnswersFields({
         name="owner"
         question="Who owns this photo?"
         help={
-          canClearRights
-            ? undefined
-            : "Only the Owner or a marketing lead can choose “Ambros” or “We have permission”, because that clears the photo for the live site. Choose “Not sure” and they'll check it."
+          savedDecision
+            ? "The Owner or a marketing lead decided this. Only they can change who owns this photo."
+            : canClearRights
+              ? "Choose “Ambros” for photos our own staff took."
+              : "Choose “Ambros” for photos our own staff took. Only the Owner or a marketing lead can choose “We have permission” or “Supplier photo, approved”. If it's someone else's photo, choose “Not sure” and they'll check it."
         }
         options={[
           { value: "ambros", label: "Ambros", disabled: ownerLocked("ambros") },
@@ -250,8 +259,17 @@ export function MediaAnswersFields({
             label: "We have permission",
             disabled: ownerLocked("permission"),
           },
-          { value: "supplier", label: "Supplier photo – needs their approval" },
-          { value: "not_sure", label: "Not sure" },
+          {
+            value: "supplier",
+            label: "Supplier photo – needs their approval",
+            disabled: ownerLocked("supplier"),
+          },
+          {
+            value: "supplier_approved",
+            label: "Supplier photo, approved",
+            disabled: ownerLocked("supplier_approved"),
+          },
+          { value: "not_sure", label: "Not sure", disabled: ownerLocked("not_sure") },
         ]}
         value={answers.owner}
         onChange={(value) => set("owner", value)}
@@ -259,6 +277,22 @@ export function MediaAnswersFields({
         warning={warnings.owner}
         disabled={disabled}
       />
+
+      {answers.owner === "supplier_approved" && (
+        <Field
+          label="How did the supplier approve it? (optional)"
+          help={`For example: “AB InBev email, 12 Dec, J. Santos”. ${answers.approvalNote.trim().length} of ${APPROVAL_NOTE_MAX} letters.`}
+          error={errors.approvalNote}
+        >
+          <TextInput
+            value={answers.approvalNote}
+            maxLength={APPROVAL_NOTE_MAX + 50}
+            disabled={disabled || !canClearRights}
+            onChange={(event) => set("approvalNote", event.target.value)}
+            data-testid="approval-note"
+          />
+        </Field>
+      )}
 
       <Field
         label={altLabel}
@@ -301,6 +335,7 @@ export function MediaAnswersSummary({ answers }: { answers: PhotoAnswers }) {
     ambros: "Ambros",
     permission: "We have permission",
     supplier: "Supplier photo – needs their approval",
+    supplier_approved: "Supplier photo, approved",
     not_sure: "Not sure",
   };
   const rows: [string, string][] = [
@@ -313,6 +348,9 @@ export function MediaAnswersSummary({ answers }: { answers: PhotoAnswers }) {
     ["Shows alcohol or tobacco", yesNo(answers.alcohol)],
     ["Anyone could be under 21", answers.people === "no" ? "No people" : yesNo(answers.minors)],
     ["Who owns it", owner[answers.owner] ?? "Not sure"],
+    ...(answers.owner === "supplier_approved" && answers.approvalNote
+      ? ([["How the supplier approved it", answers.approvalNote]] as [string, string][])
+      : []),
   ];
   return (
     <dl className="grid gap-x-4 gap-y-2 text-[15px] sm:grid-cols-[minmax(0,14rem)_1fr]">
