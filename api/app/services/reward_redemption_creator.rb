@@ -200,6 +200,8 @@ class RewardRedemptionCreator
     # is closed for good; RewardDrawingCallOff sets it under this same item lock.
     raise RewardRedemptionError.new(:raffle_called_off) if item.drawing_called_off?
     raise RewardRedemptionError.new(:raffle_closed) if item.draw_at && at >= item.draw_at
+    # Drawn already (and the draw date since moved later): an entry now could never win.
+    raise RewardRedemptionError.new(:raffle_closed) if item.reward_drawing_winners.exists?
     raise RewardRedemptionError.new(:raffle_rules_required) unless item.raffle_entries_open?(at: at)
 
     entries = Integer(@entries.to_s.presence || "1", 10, exception: false)

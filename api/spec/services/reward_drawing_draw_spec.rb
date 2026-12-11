@@ -99,6 +99,13 @@ RSpec.describe "Prize drawings (slice D1)" do
       expect(RewardDrawingWinner.count).to eq(0)
     end
 
+    it "takes no entries once drawn, even if the draw date is moved later" do
+      enter!(member!(1), 1)
+      draw!
+      drawing.update_columns(draw_at: 10.days.from_now)
+      expect { enter!(member!(2), 1) }.to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("raffle_closed") }
+    end
+
     it "gives the same answer back for a retry by the same person with the same key" do
       enter!(member!(1), 1)
       first = draw!(key: "same-draw-key")
