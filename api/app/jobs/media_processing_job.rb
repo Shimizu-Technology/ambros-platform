@@ -18,8 +18,12 @@
 #
 # Storage outages retry three times, then refuse; a bad file or missing bucket configuration
 # refuses at once.
+#
+# It runs on the `media` queue, whose worker has one thread (config/queue.yml), so only one photo is
+# decoded at a time on the small API instance.
 class MediaProcessingJob < ApplicationJob
-  queue_as :default
+  # Jobs enqueued before this moved here stay on "default", which the general worker still runs.
+  queue_as :media
   self.log_arguments = false
 
   STORAGE_ERRORS = [ PrivateDocumentStorage::StorageUnavailableError, PublicMediaStorage::StorageUnavailableError ].freeze

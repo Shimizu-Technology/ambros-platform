@@ -52,16 +52,138 @@ RSpec.describe "Rack::Attack per-IP scoping", type: :request do
     expect(response).to have_http_status(:too_many_requests)
   end
 
-  it "keeps non-public reads (staff and rewards APIs) on the baseline" do
+  it "keeps non-public reads outside the admin API (Rewards) on the baseline" do
     stub_const("Rack::Attack::BASELINE_THROTTLE_LIMIT", 2)
 
     2.times do
-      get "/api/v1/admin/branches", headers: office_ip
+      get "/api/v1/rewards/me", headers: office_ip
       expect(response).not_to have_http_status(:too_many_requests)
     end
 
-    get "/api/v1/admin/branches", headers: office_ip
+    get "/api/v1/rewards/me", headers: office_ip
     expect(response).to have_http_status(:too_many_requests)
+  end
+
+  # Slice M-Q1: a 20-photo batch from a shared office IP must not use up everyone's budget. The
+  # admin API gets one wider per-IP budget; nothing in an unverified token picks the bucket.
+  describe "the admin API" do
+    before { configure_test_clerk_jwks! }
+
+    let(:staff) { staff_with_roles!("owner") }
+
+    def admin_get(headers = {})
+      get "/api/v1/admin/media_uploads", params: { ids: SecureRandom.uuid }, headers: office_ip.merge(headers)
+    end
+
+    it "has its own wider per-IP budget instead of the baseline" do
+      stub_const("Rack::Attack::BASELINE_THROTTLE_LIMIT", 2)
+      stub_const("Rack::Attack::ADMIN_THROTTLE_LIMIT", 4)
+
+      4.times do
+        admin_get(staff_headers(staff))
+        expect(response).to have_http_status(:ok)
+      end
+      admin_get(staff_headers(staff))
+      expect(response).to have_http_status(:too_many_requests)
+    end
+
+    it "defaults to 1500 calls per 5 minutes per IP, enough for a 20-photo batch beside other staff" do
+      expect(Rack::Attack::ADMIN_THROTTLE_LIMIT).to eq(1500)
+    end
+
+    it "can't be sidestepped with a different token on each call" do
+      stub_const("Rack::Attack::ADMIN_THROTTLE_LIMIT", 3)
+      tokens = Array.new(4) do |n|
+        build_staff_jwt(sub: staff.clerk_user_id, mfa: true, extra: { "sid" => "sess_synthetic_#{n}" })
+      end
+
+      tokens.first(3).each do |token|
+        admin_get(auth_headers(token))
+        expect(response).to have_http_status(:ok)
+      end
+      admin_get(auth_headers(tokens.last))
+      expect(response).to have_http_status(:too_many_requests)
+    end
+
+    it "answers 429 to failing tokens once an IP is over the limit, but never to a valid token" do
+      stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 3)
+
+      3.times do |n|
+        admin_get(auth_headers("made-up-token-#{n}"))
+        expect(response).to have_http_status(:unauthorized)
+      end
+      admin_get(auth_headers("made-up-token-over"))
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.parsed_body["message"]).to include("Too many sign-in attempts")
+      expect(response.headers["Retry-After"]).to be_present
+
+      # Someone else at the same office IP, signed in properly, is never refused.
+      admin_get(staff_headers(staff))
+      expect(response).to have_http_status(:ok)
+
+      # Another IP is unaffected.
+      get "/api/v1/admin/media_uploads", params: { ids: SecureRandom.uuid },
+                                         headers: { "REMOTE_ADDR" => "203.0.113.78" }.merge(auth_headers("made-up"))
+      expect(response).to have_http_status(:unauthorized)
+    end
+
+    it "doesn't count expired tokens: a real session that ran out isn't a guess" do
+      stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 2)
+      expired = build_staff_jwt(sub: staff.clerk_user_id, mfa: true, iat: 2.hours.ago.to_i, exp: 1.hour.ago.to_i)
+
+      5.times do
+        admin_get(auth_headers(expired))
+        expect(response).to have_http_status(:unauthorized)
+        expect(response.parsed_body["message"]).to eq("Staff session token has expired")
+      end
+      admin_get(auth_headers("made-up-token"))
+      expect(response).to have_http_status(:unauthorized)
+    end
+
+    it "answers 503 when Clerk's keys can't be fetched, and doesn't count it" do
+      stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 1)
+      allow(ClerkStaffJwtVerifier).to receive(:verify)
+        .and_raise(ClerkStaffJwtVerifier::JwksUnavailableError, "Unable to fetch Clerk JWKS (HTTP 502)")
+
+      3.times do
+        admin_get(staff_headers(staff))
+        expect(response).to have_http_status(:service_unavailable)
+        expect(response.parsed_body["code"]).to eq("staff_auth_unavailable")
+      end
+      # Not counted: with a limit of 1, a first made-up token is still only "not signed in".
+      allow(ClerkStaffJwtVerifier).to receive(:verify).and_call_original
+      admin_get(auth_headers("made-up-token"))
+      expect(response).to have_http_status(:unauthorized)
+    end
+
+    it "answers 503, not counted, for a token with a rotated key while Clerk is down" do
+      stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 1)
+      allow(ClerkStaffJwtVerifier).to receive(:verify)
+        .and_raise(ClerkStaffJwtVerifier::JwksUnavailableError, "Unable to fetch Clerk JWKS (HTTP 502)")
+      2.times do
+        admin_get(staff_headers(staff))
+        expect(response).to have_http_status(:service_unavailable)
+      end
+      allow(ClerkStaffJwtVerifier).to receive(:verify).and_call_original
+      admin_get(auth_headers("made-up-token"))
+      expect(response).to have_http_status(:unauthorized)
+    end
+
+    it "doesn't count good sign-ins" do
+      stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 2)
+
+      5.times do
+        admin_get(staff_headers(staff))
+        expect(response).to have_http_status(:ok)
+      end
+      admin_get(auth_headers("made-up-token"))
+      expect(response).to have_http_status(:unauthorized)
+    end
+
+    it "keeps the Send a test throttle on Who gets emails" do
+      expect(Rack::Attack.throttles.keys).to include("admin/notification_test/ip", "admin/ip")
+      expect(Rack::Attack.blocklists.keys).to be_empty
+    end
   end
 
   describe ".positive_int_env" do

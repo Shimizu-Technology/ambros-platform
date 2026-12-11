@@ -73,7 +73,7 @@ Rails.application.routes.draw do
             get :usages
           end
         end
-        resources :media_uploads, only: %i[create show] do
+        resources :media_uploads, only: %i[index create show] do
           post :finalize, on: :member
           post :check, on: :collection
         end

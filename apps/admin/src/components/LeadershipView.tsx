@@ -12,6 +12,8 @@ import type {
 import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
+import { usePhotoSaveHold } from "../lib/photoSaveHold";
+import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
 
 interface LeadershipViewProps {
   api: AdminApiClient;
@@ -67,6 +69,8 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
+  // Counts new drafts (see openCreate).
+  const [draftCount, setDraftCount] = useState(0);
   const [form, setForm] = useState<ProfileFormState>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -110,14 +114,20 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
 
   // New leaders go to the end of the row (the API places them); staff reorder with the arrows.
   const openCreate = () => {
+    // A new draft is a new record to its portrait field: a photo still uploading for the last one
+    // never fills it.
+    setDraftCount((n) => n + 1);
     setForm(emptyForm());
     setEditingId("new");
     setFormError(null);
     setFeedback(null);
   };
 
+  const photoHold = usePhotoSaveHold();
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // A new portrait still uploading (or being checked): Save waits for it.
+    if (photoHold.holding) return;
     setFormError(null);
     const photoId = form.photo_media_id;
     const payload: AdminLeadershipProfileInput = {
@@ -219,6 +229,8 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             noneText="No photo (name and title only)"
             value={form.photo_media_id}
             onChange={(id) => setForm((p) => ({ ...p, photo_media_id: id }))}
+            recordKey={editingId === "new" || editingId === null ? `new-${draftCount}` : editingId}
+            onCheckingChange={photoHold.track("portrait")}
             testId="leadership-portrait"
             altHint={nameHint(form.name, "Portrait of {name}")}
           />
@@ -254,11 +266,13 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             </p>
           ) : null}
         </div>
+        <PhotoSaveHoldNote reason={photoHold.reason} />
         <Button
           type="submit"
           variant="primary"
           loading={saving}
           loadingLabel="Saving…"
+          disabled={photoHold.holding}
           icon={<Save className="h-4 w-4" aria-hidden="true" />}
         >
           Save
