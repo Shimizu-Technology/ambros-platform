@@ -4,6 +4,8 @@
 #   and platform_runtime_markers.platform_environment='preview').
 # - consumer_auth_retention: daily prune of revoked/expired Rewards sessions (+ refresh tokens), old
 #   OTP challenges and idle per-number guards. Production-safe; never touches accounts or live sessions.
+# - reward_qr_print_purge: hourly; deletes Rewards QR card files (private bucket, qr-print/) once
+#   downloaded, 24 hours old, or in a voided batch. Production-safe and idempotent.
 # - reward_redemption_expiry: hourly; a Rewards pickup still pending 7 days after its window ended
 #   expires, refunding its points and restoring stock_qty (+1). Production-safe and idempotent.
 production:
@@ -42,3 +44,9 @@ production:
     class: RewardRedemptionExpiryJob
     queue: default
     schedule: every hour at minute 20
+  # Slice Q6: a QR card file holds the only copy of its batch's codes, so it is deleted once its
+  # download link has expired, after 24 hours without a download, or when the batch is voided.
+  reward_qr_print_purge:
+    class: RewardQrPrintPurgeJob
+    queue: default
+    schedule: every hour at minute 40

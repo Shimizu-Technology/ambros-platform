@@ -2296,16 +2296,30 @@ CREATE TABLE public.reward_qr_batches (
     points_value integer NOT NULL,
     codes_count integer NOT NULL,
     expires_at timestamp(6) without time zone NOT NULL,
-    pdf_generated_at timestamp(6) without time zone NOT NULL,
+    pdf_generated_at timestamp(6) without time zone,
     voided_at timestamp(6) without time zone,
     created_by_staff_user_id bigint,
     voided_by_staff_user_id bigint,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT reward_qr_batches_codes_count_range CHECK (((codes_count >= 1) AND (codes_count <= 500))),
+    note text,
+    print_format character varying DEFAULT 'pdf'::character varying NOT NULL,
+    print_status character varying DEFAULT 'downloaded'::character varying NOT NULL,
+    print_storage_key character varying,
+    print_file_expires_at timestamp(6) without time zone,
+    print_downloaded_at timestamp(6) without time zone,
+    print_downloaded_by_staff_user_id bigint,
+    print_deleted_at timestamp(6) without time zone,
+    CONSTRAINT reward_qr_batches_codes_count_range CHECK (((codes_count >= 1) AND (codes_count <= 5000))),
     CONSTRAINT reward_qr_batches_expires_after_creation CHECK ((expires_at > created_at)),
     CONSTRAINT reward_qr_batches_label_length CHECK (((char_length((label)::text) >= 1) AND (char_length((label)::text) <= 120))),
-    CONSTRAINT reward_qr_batches_points_value_range CHECK (((points_value >= 1) AND (points_value <= 1000)))
+    CONSTRAINT reward_qr_batches_note_length CHECK ((char_length(note) <= 500)),
+    CONSTRAINT reward_qr_batches_pdf_codes_count CHECK ((((print_format)::text <> 'pdf'::text) OR (codes_count <= 1000))),
+    CONSTRAINT reward_qr_batches_points_value_range CHECK (((points_value >= 1) AND (points_value <= 1000))),
+    CONSTRAINT reward_qr_batches_print_format CHECK (((print_format)::text = ANY ((ARRAY['pdf'::character varying, 'csv'::character varying])::text[]))),
+    CONSTRAINT reward_qr_batches_print_status CHECK (((print_status)::text = ANY ((ARRAY['queued'::character varying, 'ready'::character varying, 'downloaded'::character varying, 'deleted'::character varying, 'failed'::character varying])::text[]))),
+    CONSTRAINT reward_qr_batches_ready_file_shape CHECK ((((print_status)::text <> 'ready'::text) OR ((print_storage_key IS NOT NULL) AND (print_file_expires_at IS NOT NULL) AND (pdf_generated_at IS NOT NULL)))),
+    CONSTRAINT reward_qr_batches_unbuilt_file_shape CHECK ((((print_status)::text <> ALL ((ARRAY['queued'::character varying, 'failed'::character varying])::text[])) OR (print_storage_key IS NULL)))
 );
 
 
@@ -5103,6 +5117,13 @@ CREATE INDEX index_reward_qr_batches_on_created_by_staff_user_id ON public.rewar
 
 
 --
+-- Name: index_reward_qr_batches_on_print_downloaded_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_batches_on_print_downloaded_by_staff_user_id ON public.reward_qr_batches USING btree (print_downloaded_by_staff_user_id);
+
+
+--
 -- Name: index_reward_qr_batches_on_public_reference; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5114,6 +5135,20 @@ CREATE UNIQUE INDEX index_reward_qr_batches_on_public_reference ON public.reward
 --
 
 CREATE INDEX index_reward_qr_batches_on_voided_by_staff_user_id ON public.reward_qr_batches USING btree (voided_by_staff_user_id);
+
+
+--
+-- Name: index_reward_qr_batches_with_print_file; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_batches_with_print_file ON public.reward_qr_batches USING btree (print_status) WHERE (print_storage_key IS NOT NULL);
+
+
+--
+-- Name: index_reward_qr_codes_claimed_by_batch; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_codes_claimed_by_batch ON public.reward_qr_codes USING btree (reward_qr_batch_id, claimed_at) WHERE (claimed_at IS NOT NULL);
 
 
 --
@@ -5828,6 +5863,14 @@ CREATE TRIGGER staff_role_permissions_not_on_owner BEFORE INSERT OR UPDATE ON pu
 --
 
 CREATE TRIGGER staff_roles_identity_immutable BEFORE UPDATE ON public.staff_roles FOR EACH ROW EXECUTE FUNCTION public.prevent_staff_role_identity_change();
+
+
+--
+-- Name: reward_qr_batches fk_rails_09975ce5de; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_qr_batches
+    ADD CONSTRAINT fk_rails_09975ce5de FOREIGN KEY (print_downloaded_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
 
 
 --
@@ -6581,6 +6624,9 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211250200'),
+('20261211250100'),
+('20261211250000'),
 ('20261211210100'),
 ('20261211210000'),
 ('20261211200200'),

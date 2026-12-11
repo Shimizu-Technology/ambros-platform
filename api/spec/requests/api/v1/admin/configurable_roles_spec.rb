@@ -470,19 +470,22 @@ RSpec.describe "Admin configurable staff roles", type: :request do
     end
 
     it "applies a mid-session role edit on the very next request, from live rows and the live token" do
-      marketer = staff_with_roles!("current-guam-marketing")
+      # A role with no sensitive permission (Current Guam marketing holds QR batches, sensitive since
+      # slice Q6), so the session starts without two-step sign-in.
+      events_role = custom_role!("Events and promotions", "current.events" => "manage", "current.promotions" => "manage")
+      marketer = staff_with_roles!(events_role)
       session = staff_headers(marketer, mfa: false)
       get "/api/v1/admin/me", headers: session
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["mfa_required"]).to be(false)
 
-      role = StaffRoleDefaults.role!("current-guam-marketing")
+      role = events_role
       patch "/api/v1/admin/staff_roles/#{role.id}",
             params: { permissions: role.permission_levels.merge("admin.audit_logs" => "view") }.to_json,
             headers: json_headers(owner_headers)
       expect(response).to have_http_status(:ok)
 
-      get "/api/v1/admin/reward_qr_batches", headers: session
+      get "/api/v1/admin/promotions", headers: session
       expect(response).to have_http_status(:forbidden)
       expect(response.parsed_body["code"]).to eq("staff_mfa_required")
       marketer.reload
