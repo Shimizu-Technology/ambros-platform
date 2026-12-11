@@ -5726,7 +5726,7 @@ CREATE TRIGGER reward_item_categories_guard BEFORE INSERT OR UPDATE ON public.re
 -- Name: reward_items reward_items_sync_also_in; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER reward_items_sync_also_in AFTER INSERT OR UPDATE OF also_in_categories, category_id ON public.reward_items FOR EACH ROW EXECUTE FUNCTION public.sync_reward_item_also_in();
+CREATE TRIGGER reward_items_sync_also_in AFTER INSERT OR UPDATE OF also_in_categories, category, category_id ON public.reward_items FOR EACH ROW EXECUTE FUNCTION public.sync_reward_item_also_in();
 
 
 --

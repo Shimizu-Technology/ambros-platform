@@ -182,6 +182,8 @@ export function RewardCategoriesPanel({
   }
 
   async function setShown(category: AdminRewardCategory, active: boolean) {
+    // One change at a time: a rename, a reorder or another row's change is still saving.
+    if (saving || busyId !== null || reordering) return;
     setBusyId(category.id);
     setRowNote(null);
     setNotice(null);
@@ -220,6 +222,7 @@ export function RewardCategoriesPanel({
   }
 
   async function remove(category: AdminRewardCategory) {
+    if (saving || busyId !== null || reordering) return;
     setBusyId(category.id);
     replies.begin("write");
     try {
@@ -432,7 +435,12 @@ export function RewardCategoriesPanel({
                       tone="error"
                       action={
                         manage && category.active && category.in_use && !category.system ? (
-                          <Button onClick={() => void setShown(category, false)}>Hide it</Button>
+                          <Button
+                            disabled={busyId !== null || reordering || saving}
+                            onClick={() => void setShown(category, false)}
+                          >
+                            Hide it
+                          </Button>
                         ) : undefined
                       }
                     >

@@ -134,7 +134,7 @@ class CreateRewardCategories < ActiveRecord::Migration[8.1]
     SQL
     execute "DROP TRIGGER IF EXISTS reward_items_sync_also_in ON reward_items"
     execute(<<~SQL.squish)
-      CREATE TRIGGER reward_items_sync_also_in AFTER INSERT OR UPDATE OF also_in_categories, category_id ON reward_items
+      CREATE TRIGGER reward_items_sync_also_in AFTER INSERT OR UPDATE OF also_in_categories, category, category_id ON reward_items
       FOR EACH ROW EXECUTE FUNCTION sync_reward_item_also_in()
     SQL
 
