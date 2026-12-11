@@ -194,6 +194,16 @@ class AuditLogPresenter
       "looked up a Rewards member by #{how.fetch(e.meta["method"].to_s, "an exact code")}" \
         "#{e.parenthetical(e.meta["found"] ? nil : "no member found")}"
     },
+    # Slice M2. The member is never named; the note isn't logged.
+    "member.points_adjusted" => lambda { |e|
+      points = e.meta["points"].to_i
+      reason = RewardLedgerEntry::ADJUSTMENT_REASONS.fetch(e.meta["reason"].to_s, "other")
+      "#{points.negative? ? "took #{-points}" : "added #{points}"} #{points.abs == 1 ? "point" : "points"} " \
+        "#{points.negative? ? "from" : "to"} a Rewards member (#{reason})"
+    },
+    "member.suspended" => ->(e) { "paused a Rewards member’s account#{e.closure_pickup_words}" },
+    "member.unsuspended" => ->(_e) { "unpaused a Rewards member’s account" },
+    "member.account_closed" => ->(e) { "closed a Rewards member’s account for them#{e.closure_pickup_words}" },
     "pickup_desk.member_lookup" => lambda { |e|
       how = e.meta["method"] == "reference" ? "member reference" : "phone number"
       "looked up a Rewards member by #{how} at #{e.the("pickup store", quoted: false)}" \

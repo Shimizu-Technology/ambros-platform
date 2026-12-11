@@ -15,11 +15,15 @@ class ConsumerOtpRequest
     pending = ConsumerAuthLock.for_phone(phone, now: now) do |account, at|
       ConsumerPhoneGuard.for_phone!(phone).register_otp_request!(now: at)
       next nil if account.nil?
+      # A paused account (slice M2) gets no code, and a plain refusal rather than being treated
+      # as a signup. Returned, not raised, so the request still counts against the number.
+      next :suspended if account.suspended?
 
       purpose = account.active? ? "sign_in" : "signup"
       ConsumerOtpIssuer.create_challenge!(account: account, phone_e164: phone, purpose: purpose,
                                           remote_ip: remote_ip, now: at)
     end
+    raise ConsumerAuthError.new(:account_suspended) if pending == :suspended
 
     ConsumerOtpIssuer.dispatch(pending)
   end

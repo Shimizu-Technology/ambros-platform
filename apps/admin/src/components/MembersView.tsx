@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ExternalLink, Search, UserSearch } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import {
@@ -10,8 +10,14 @@ import {
   signedPoints,
 } from "../lib/members";
 import { guamTime, statusChip } from "../lib/rewardPickups";
-import type { AdminMember, AdminMemberLedgerRow, AdminMemberRedemption } from "../types/admin";
+import type {
+  AdminMember,
+  AdminMemberDetail,
+  AdminMemberLedgerRow,
+  AdminMemberRedemption,
+} from "../types/admin";
 import { Badge, Button, EmptyState, Field, InlineStatus, TabRow, TextInput } from "../ui";
+import { MemberActions } from "./MemberActions";
 import { ScreenHeader } from "./ScreenHeader";
 
 /**
@@ -37,14 +43,24 @@ function message(err: unknown, fallback: string) {
 export function MembersView({
   api,
   onOpenPickup,
+  canAdjust = false,
+  canManageAccount = false,
+  isOwner = false,
 }: {
   api: AdminApiClient;
   /** Opens the Rewards shop's Pickups tab on this one pickup (only for staff who can see it). */
   onOpenPickup?: (code: string) => void;
+  /** Slice M2: current.member_points (change points). */
+  canAdjust?: boolean;
+  /** Slice M2: current.member_accounts (pause, unpause, close). */
+  canManageAccount?: boolean;
+  /** Owners aren't held to the 500-point limit. */
+  isOwner?: boolean;
 }) {
   const [text, setText] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -62,6 +78,7 @@ export function MembersView({
   async function lookup(event: FormEvent) {
     event.preventDefault();
     setNotice(null);
+    setSaved(null);
     setError(null);
     const input = classifyLookup(text);
     if (!input) {
@@ -94,6 +111,28 @@ export function MembersView({
     } finally {
       if (ticket === latest.current) setSearching(false);
     }
+  }
+
+  // After a change: the server's page as it is now (first page of each list again).
+  function applyChange(detail: AdminMemberDetail, text: string) {
+    latest.current++;
+    setLoaded({
+      member: detail.member,
+      ledger: detail.ledger,
+      ledgerNext: detail.ledger_next,
+      redemptions: detail.redemptions,
+      redemptionsNext: detail.redemptions_next,
+    });
+    setMoreError(null);
+    setSaved(text);
+  }
+
+  function applyClosed(text: string) {
+    latest.current++;
+    setLoaded(null);
+    setMoreError(null);
+    setSaved(null);
+    setNotice(text);
   }
 
   async function showMore(which: "ledger" | "redemptions") {
@@ -178,9 +217,25 @@ export function MembersView({
         </InlineStatus>
       )}
       {error && <InlineStatus tone="error">{error}</InlineStatus>}
+      {saved && loaded && (
+        <InlineStatus tone="success" data-testid="member-saved">
+          {saved}
+        </InlineStatus>
+      )}
 
       {loaded ? (
         <MemberDetail
+          actions={
+            <MemberActions
+              api={api}
+              member={loaded.member}
+              canAdjust={canAdjust}
+              canManageAccount={canManageAccount}
+              isOwner={isOwner}
+              onChanged={applyChange}
+              onClosed={applyClosed}
+            />
+          }
           loaded={loaded}
           tab={tab}
           onTab={setTab}
@@ -203,6 +258,7 @@ export function MembersView({
 }
 
 function MemberDetail({
+  actions,
   loaded,
   tab,
   onTab,
@@ -211,6 +267,7 @@ function MemberDetail({
   moreError,
   onOpenPickup,
 }: {
+  actions: ReactNode;
   loaded: Loaded;
   tab: Tab;
   onTab: (tab: Tab) => void;
@@ -235,13 +292,28 @@ function MemberDetail({
             .join(" · ")}
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <Badge tone={member.status === "active" ? "success" : "neutral"}>
+          <Badge
+            tone={
+              member.status === "active"
+                ? "success"
+                : member.status === "suspended"
+                  ? "warning"
+                  : "neutral"
+            }
+          >
             {member.status_label}
           </Badge>
           <span className="text-lg font-semibold text-neutral-900" data-testid="member-balance">
             {formatPoints(member.points_balance)} points
           </span>
         </div>
+        {member.suspension && (
+          <p className="mt-3 break-words text-[15px] text-neutral-800" data-testid="member-paused">
+            Paused {guamTime(member.suspension.suspended_at)}
+            {member.suspension.by ? ` by ${member.suspension.by}` : ""}: {member.suspension.reason}
+          </p>
+        )}
+        <div className="mt-4 empty:hidden">{actions}</div>
       </div>
 
       <TabRow
@@ -287,6 +359,9 @@ function PointsPanel({ member }: { member: AdminMember }) {
     ["Spent on prizes and drawings", signedPoints(-member.points_spent)],
     ["Given back (cancelled, missed or expired pickups)", signedPoints(member.points_returned)],
   ];
+  if (member.points_adjusted !== 0) {
+    lines.push(["Changed by Current Guam staff", signedPoints(member.points_adjusted)]);
+  }
   return (
     <dl
       className="divide-y divide-neutral-200 rounded-xl border border-hairline bg-white"
@@ -364,10 +439,14 @@ function HistoryPanel({
                   guamTime(row.created_at),
                   row.batch_label ? `Card batch: ${row.batch_label}` : null,
                   row.pickup_code,
+                  row.adjustment?.by ? `By ${row.adjustment.by}` : null,
                 ]
                   .filter(Boolean)
                   .join(" · ")}
               </p>
+              {row.adjustment?.note && (
+                <p className="break-words text-sm text-neutral-700">Note: {row.adjustment.note}</p>
+              )}
             </div>
           </li>
         ))}

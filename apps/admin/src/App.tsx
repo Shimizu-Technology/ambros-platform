@@ -525,6 +525,9 @@ export function AdminShell({
                   ? openPickup
                   : undefined
               }
+              canAdjust={canAny(me, "current.member_points", "manage")}
+              canManageAccount={canAny(me, "current.member_accounts", "manage")}
+              isOwner={me.is_owner}
             />
           ) : activeSection === "media" && me.permitted_sections.includes("media") ? (
             <MediaLibraryView
