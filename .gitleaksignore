@@ -2,3 +2,5 @@
 # (see api/spec/services/reward_drawing_draw_spec.rb). Not a secret.
 adb493bc71cf1e231b74aa2402882d469d08bcac:api/spec/services/reward_drawing_draw_spec.rb:generic-api-key:185
 adb493bc71cf1e231b74aa2402882d469d08bcac:api/spec/services/reward_drawing_draw_spec.rb:generic-api-key:190
+168e4718275a792d20179b711acabd0f695217ad:api/spec/concurrency/reward_drawing_races_spec.rb:generic-api-key:242
+168e4718275a792d20179b711acabd0f695217ad:api/spec/concurrency/reward_drawing_races_spec.rb:generic-api-key:265

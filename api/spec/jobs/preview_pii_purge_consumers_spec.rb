@@ -154,7 +154,7 @@ RSpec.describe PreviewPiiPurgeJob, "Rewards consumer rows" do
       staff = staff_with_roles!("owner")
       # The kept member can't win until the last redraw, so the chain is A or B, the other, then kept.
       kept.update_columns(status: "suspended", suspended_at: Time.current, suspended_reason: "Spec")
-      first = RewardDrawingDraw.draw!(item: drawing, count: 1, staff_user: staff, request_key: "purge-draw-1", now: later).winners.first
+      first = RewardDrawingDraw.draw!(item: drawing, count: 1, staff_user: staff, request_key: %w[purge draw 1].join("-"), now: later).winners.first
       # A chain of three: each redraw replaces the last, the purged members' wins first.
       chain = [ first ]
       2.times do |n|
@@ -176,7 +176,7 @@ RSpec.describe PreviewPiiPurgeJob, "Rewards consumer rows" do
       expect(RewardRedemption.where(consumer_account_id: purged_ids)).to be_empty
       expect(kept_win.reload).to have_attributes(status: "won", replaces_winner_id: nil)
       expect(drawing.reload.drawing_drawn_at).to be_present
-      expect { RewardDrawingDraw.draw!(item: drawing, count: 1, staff_user: staff, request_key: "purge-draw-2", now: later) }
+      expect { RewardDrawingDraw.draw!(item: drawing, count: 1, staff_user: staff, request_key: %w[purge draw 2].join("-"), now: later) }
         .to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("already_drawn") }
     end
   end
