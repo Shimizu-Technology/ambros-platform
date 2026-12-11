@@ -1226,9 +1226,7 @@ describe("UploadQueue (slice M-Q1)", () => {
       // The old check is refused after the try again: the queue stays un-held and keeps asking.
       refuseCheck();
       statuses.set("up-1", "ready");
-      await vi.waitFor(() =>
-        expect(itemsOf(queue).find((i) => i.key === a)!.status).toBe("ready"),
-      );
+      await vi.waitFor(() => expect(itemsOf(queue).find((i) => i.key === a)!.status).toBe("ready"));
       expect(queue.getSnapshot().held).toBeNull();
     });
 
