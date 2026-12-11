@@ -64,6 +64,9 @@ import type {
   AdminRewardQrBatchCreateResponse,
   AdminRewardQrBatchesResponse,
   AdminRewardQrBatchInput,
+  AdminRewardQrDownloadResponse,
+  AdminRewardQrProofInput,
+  AdminRewardQrProofResponse,
   AdminPromotion,
   AdminPromotionInput,
   AdminPromotionsResponse,
@@ -88,6 +91,7 @@ import type {
   AdminMemberDetail,
   AdminMemberLedgerRow,
   AdminMemberRedemption,
+  MemberAdjustmentInput,
   MemberLookupInput,
   AdminHomepageSettings,
   AdminHomepageUpdateInput,
@@ -494,6 +498,16 @@ export interface AdminApiClient {
     payload: AdminRewardQrBatchInput,
   ) => Promise<AdminRewardQrBatchCreateResponse>;
   voidRewardQrBatch: (id: number) => Promise<{ reward_qr_batch: AdminRewardQrBatch }>;
+  proofRewardQrCard: (payload: AdminRewardQrProofInput) => Promise<AdminRewardQrProofResponse>;
+  updateRewardQrBatchNote: (
+    id: number,
+    note: string,
+  ) => Promise<{ reward_qr_batch: AdminRewardQrBatch }>;
+  extendRewardQrBatch: (
+    id: number,
+    expiresOn: string,
+  ) => Promise<{ reward_qr_batch: AdminRewardQrBatch }>;
+  downloadRewardQrBatchFile: (id: number) => Promise<AdminRewardQrDownloadResponse>;
   listPromotions: () => Promise<AdminPromotionsResponse>;
   createPromotion: (payload: AdminPromotionInput) => Promise<{ promotion: AdminPromotion }>;
   updatePromotion: (
@@ -572,6 +586,15 @@ export interface AdminApiClient {
     id: string,
     before: string,
   ) => Promise<{ redemptions: AdminMemberRedemption[]; redemptions_next: string | null }>;
+  /** Slice M2 (current.member_points): answers the member's page as it is afterwards. */
+  adjustMemberPoints: (id: string, input: MemberAdjustmentInput) => Promise<AdminMemberDetail>;
+  /** Slice M2 (current.member_accounts). */
+  suspendMember: (
+    id: string,
+    input: { reason: string; cancel_pickups: boolean },
+  ) => Promise<AdminMemberDetail>;
+  unsuspendMember: (id: string) => Promise<AdminMemberDetail>;
+  closeMember: (id: string) => Promise<{ closed: true }>;
   /** The Rewards pickup desk (p2.07): stores, and that store's pending and done-today pickups. */
   getPickupDesk: (storeId?: number | null) => Promise<PickupDeskResponse>;
   /** By pickup code or member reference (`code`), or by phone number (`phone`, never echoed). */
@@ -1244,6 +1267,25 @@ export function createAdminApiClient(
         `/api/v1/admin/reward_qr_batches/${id}/void`,
         { method: "POST" },
       ),
+    proofRewardQrCard: (payload) =>
+      request<AdminRewardQrProofResponse>("/api/v1/admin/reward_qr_batches/proof", {
+        method: "POST",
+        body: JSON.stringify({ reward_qr_batch: payload }),
+      }),
+    updateRewardQrBatchNote: (id, note) =>
+      request<{ reward_qr_batch: AdminRewardQrBatch }>(`/api/v1/admin/reward_qr_batches/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ reward_qr_batch: { note } }),
+      }),
+    extendRewardQrBatch: (id, expiresOn) =>
+      request<{ reward_qr_batch: AdminRewardQrBatch }>(
+        `/api/v1/admin/reward_qr_batches/${id}/extend_last_day`,
+        { method: "POST", body: JSON.stringify({ expires_on: expiresOn }) },
+      ),
+    downloadRewardQrBatchFile: (id) =>
+      request<AdminRewardQrDownloadResponse>(`/api/v1/admin/reward_qr_batches/${id}/download`, {
+        method: "POST",
+      }),
     listPromotions: () => request<AdminPromotionsResponse>("/api/v1/admin/promotions"),
     createPromotion: (payload) =>
       request<{ promotion: AdminPromotion }>("/api/v1/admin/promotions", {
@@ -1365,6 +1407,24 @@ export function createAdminApiClient(
       request<{ redemptions: AdminMemberRedemption[]; redemptions_next: string | null }>(
         `/api/v1/admin/members/${encodeURIComponent(id)}/redemptions?before=${encodeURIComponent(before)}`,
       ),
+    adjustMemberPoints: (id, input) =>
+      request<AdminMemberDetail>(`/api/v1/admin/members/${encodeURIComponent(id)}/adjust_points`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    suspendMember: (id, input) =>
+      request<AdminMemberDetail>(`/api/v1/admin/members/${encodeURIComponent(id)}/suspend`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    unsuspendMember: (id) =>
+      request<AdminMemberDetail>(`/api/v1/admin/members/${encodeURIComponent(id)}/unsuspend`, {
+        method: "POST",
+      }),
+    closeMember: (id) =>
+      request<{ closed: true }>(`/api/v1/admin/members/${encodeURIComponent(id)}/close`, {
+        method: "POST",
+      }),
     getPickupDesk: (storeId) =>
       request<PickupDeskResponse>(
         `/api/v1/admin/pickup_desk${storeId ? `?store_id=${encodeURIComponent(String(storeId))}` : ""}`,

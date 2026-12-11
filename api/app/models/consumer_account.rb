@@ -5,7 +5,8 @@ require "securerandom"
 # No date of birth, birth year or age is stored. ConsumerSignup checks the submitted date in memory
 # (ConsumerAgePolicy) and records only age_verified_at and age_verification_method.
 class ConsumerAccount < ApplicationRecord
-  STATUSES = %w[pending_verification active closed].freeze
+  STATUSES = %w[pending_verification active suspended closed].freeze
+  SUSPENDED_REASON_MAX = 300
   AGE_VERIFICATION_METHODS = %w[self_attested_dob].freeze
   EMAIL_FORMAT = /\A[^@\s]+@[^@\s]+\.[^@\s]+\z/
 
@@ -17,6 +18,7 @@ class ConsumerAccount < ApplicationRecord
   # Kept on closure (the account row stays, anonymized); the FK restricts deleting the account.
   has_many :reward_ledger_entries, dependent: :restrict_with_exception
   has_many :reward_redemptions, dependent: :restrict_with_exception
+  belongs_to :suspended_by_staff_user, class_name: "StaffUser", optional: true
 
   before_validation :assign_public_reference, on: :create
 
@@ -42,6 +44,11 @@ class ConsumerAccount < ApplicationRecord
 
   def closed?
     status == "closed"
+  end
+
+  # Paused by staff (slice M2): keeps its phone and points, but can't sign in, claim or redeem.
+  def suspended?
+    status == "suspended"
   end
 
   def age_verified?
@@ -77,7 +84,10 @@ class ConsumerAccount < ApplicationRecord
       sms_marketing_opt_in: false,
       sms_consent_at: nil,
       closed_at: at,
-      anonymized_at: at
+      anonymized_at: at,
+      suspended_at: nil,
+      suspended_reason: nil,
+      suspended_by_staff_user_id: nil
     )
   end
 

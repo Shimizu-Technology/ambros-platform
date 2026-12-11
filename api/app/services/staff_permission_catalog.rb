@@ -50,12 +50,19 @@ class StaffPermissionCatalog
     [ "current.events", "current", "Current Guam events and HåfaPass picks", "global", BOTH, false, "Current Guam events" ],
     [ "current.promotions", "current", "Promotions and drops", "global", BOTH, false, "Current Guam promotions" ],
     [ "current.rewards_catalog", "current", "Rewards shop items and pickup stores", "global", BOTH, false, "the Rewards shop" ],
-    [ "current.qr_batches", "current", "Rewards QR batches", "global", BOTH, false, "Rewards QR batches" ],
+    # Sensitive since slice Q6: one batch can give out up to 5,000 cards (5 million points).
+    [ "current.qr_batches", "current", "Rewards QR batches", "global", BOTH, true, "Rewards QR batches" ],
     [ "current.redemptions", "current", "Redemption oversight (cancel, no-show)", "global", BOTH, false, "Rewards redemptions" ],
     # Members (slice M1): look up one member by phone, member code or pickup code, and see their
     # points and pickups. Lookup only, never a list. Sensitive: it reads one person's history.
     [ "current.members", "current", "Look up a Rewards member's points and pickups", "global", %w[view], true,
       "Rewards members' points and pickups" ],
+    # Slice M2: changes to one member, each its own permission and used together with
+    # current.members (staff reach the member through a lookup). Sensitive, given one at a time.
+    [ "current.member_points", "current", "Add or take away a Rewards member's points", "global", %w[manage], true,
+      "Rewards members' points" ],
+    [ "current.member_accounts", "current", "Pause, unpause or close a Rewards member's account", "global", %w[manage], true,
+      "Rewards member accounts" ],
     [ "careers.jobs", "careers", "Job postings", "branch", BOTH, false, "job postings" ],
     [ "careers.templates", "careers", "Application form templates", "branch", BOTH, false, "application templates" ],
     [ "careers.applications", "careers", "Applicants and résumé downloads", "branch", BOTH, true, "applicants and résumés" ],

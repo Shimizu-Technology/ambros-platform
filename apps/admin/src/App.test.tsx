@@ -1020,10 +1020,14 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     listRewardQrBatches: vi.fn().mockResolvedValue({
       reward_qr_batches: [],
       eligible_brands: [],
-      limits: { codes_count: { min: 3, max: 5 }, points_value: { min: 1, max: 1000 } },
+      limits: { codes_count: { min: 1, max: 5000 }, points_value: { min: 1, max: 1000 } },
     }),
     createRewardQrBatch: vi.fn(),
     voidRewardQrBatch: vi.fn(),
+    proofRewardQrCard: vi.fn(),
+    updateRewardQrBatchNote: vi.fn(),
+    extendRewardQrBatch: vi.fn(),
+    downloadRewardQrBatchFile: vi.fn(),
     listPromotions: vi.fn().mockResolvedValue({
       promotions: [],
       eligible_brands: [],
@@ -1080,6 +1084,10 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     getMember: vi.fn(),
     listMemberLedger: vi.fn(),
     listMemberRedemptions: vi.fn(),
+    adjustMemberPoints: vi.fn(),
+    suspendMember: vi.fn(),
+    unsuspendMember: vi.fn(),
+    closeMember: vi.fn(),
     ...overrides,
   };
 }

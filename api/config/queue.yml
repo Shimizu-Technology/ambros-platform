@@ -21,6 +21,12 @@ default: &default
     - queues: [ media ]
       threads: 1
       polling_interval: 1
+  #
+  # Rewards QR card files (RewardQrPrintJob, slice Q6) have their own one-thread worker, so a
+  # 5,000-card run never holds up photos and two runs never build at once.
+    - queues: [ qr_print ]
+      threads: 1
+      polling_interval: 1
 
 development:
   <<: *default

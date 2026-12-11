@@ -1609,18 +1609,40 @@ export interface AdminJobApplicationsResponse {
 
 export type AdminRewardQrBatchStatus = "active" | "expired" | "void";
 
+/** pdf: print it here. csv: a file of links and codes for a print shop. */
+export type AdminRewardQrPrintFormat = "pdf" | "csv";
+
+/**
+ * The batch's one-time card file. queued: still being made. ready: waiting for its one download.
+ * downloaded: done. deleted: 24 hours passed (or the batch was voided) before anyone downloaded it.
+ * failed: it couldn't be made; the batch has no codes.
+ */
+export type AdminRewardQrPrintStatus = "queued" | "ready" | "downloaded" | "deleted" | "failed";
+
 export interface AdminRewardQrBatch {
   id: number;
   public_reference: string;
   label: string;
+  /** Where the batch went. */
+  note: string | null;
   brand: { id: number; name: string; slug: string };
   points_value: number;
   codes_count: number;
   claimed_count: number;
+  points_issued: number;
+  claims_last_7_days: number;
+  last_claimed_at: string | null;
   status: AdminRewardQrBatchStatus;
+  print_format: AdminRewardQrPrintFormat;
+  print_status: AdminRewardQrPrintStatus;
+  print_file_expires_at: string | null;
+  print_downloaded_at: string | null;
+  print_downloaded_by: string | null;
   expires_at: string;
   expires_on: string;
-  pdf_generated_at: string;
+  /** The latest last day the batch can be moved to (two years after it was made). */
+  latest_expires_on: string;
+  pdf_generated_at: string | null;
   voided_at: string | null;
   created_at: string;
 }
@@ -1628,25 +1650,52 @@ export interface AdminRewardQrBatch {
 export interface AdminRewardQrBatchesResponse {
   reward_qr_batches: AdminRewardQrBatch[];
   eligible_brands: { id: number; name: string; slug: string }[];
+  /** False for view-only staff: no create, sample, note, last-day, download or void. */
+  can_manage?: boolean;
   limits: {
     codes_count: { min: number; max: number };
+    /** A printable PDF holds fewer cards than a print-shop CSV. */
+    pdf_codes_count?: { max: number };
     points_value: { min: number; max: number };
+    note?: { max: number };
+    file_hours?: number;
   };
 }
 
 export interface AdminRewardQrBatchInput {
   brand_id: number;
   label: string;
+  note?: string;
   points_value: number;
   codes_count: number;
+  print_format: AdminRewardQrPrintFormat;
   /** Guam date (YYYY-MM-DD); cards work through the end of that day in Pacific/Guam. */
   expires_on: string;
 }
 
-/** Returned once, at creation. The raw codes are never stored, so the PDF can't be fetched again. */
+/** The batch is queued; its card file is made in the background (print_status). */
 export interface AdminRewardQrBatchCreateResponse {
   reward_qr_batch: AdminRewardQrBatch;
+}
+
+export interface AdminRewardQrProofInput {
+  brand_id: number;
+  points_value: number;
+  expires_on: string;
+}
+
+/** One sample card that can't be claimed, to check the printer. */
+export interface AdminRewardQrProofResponse {
   pdf: { filename: string; content_type: "application/pdf"; base64: string };
+}
+
+/** The one signed link to the card file. It works for `expires_in` seconds. */
+export interface AdminRewardQrDownloadResponse {
+  download_url: string;
+  filename: string;
+  content_type: string;
+  expires_in: number;
+  reward_qr_batch: AdminRewardQrBatch;
 }
 
 /** Current Guam promotions (p2.03). */
@@ -2082,7 +2131,7 @@ export interface AdminMember {
   member_reference: string;
   /** Masked, for example "•••-•••-0123". */
   phone_masked: string | null;
-  status: "active" | "pending_verification" | "closed";
+  status: "active" | "suspended" | "pending_verification" | "closed";
   status_label: string;
   joined_at: string;
   points_balance: number;
@@ -2092,12 +2141,30 @@ export interface AdminMember {
   points_spent: number;
   /** Given back for cancelled, missed or expired pickups. */
   points_returned: number;
+  /** Slice M2: the sum of staff adjustments, either sign. */
+  points_adjusted: number;
+  /** Pickups still waiting to be collected. */
+  waiting_pickups: number;
+  /** Set while the account is paused. */
+  suspension: { suspended_at: string; reason: string; by: string | null } | null;
+}
+
+/** Slice M2: why staff changed a member's points (the server's fixed list). */
+export type MemberAdjustmentReason =
+  "lost_or_damaged_card" | "scan_failed" | "goodwill" | "correction" | "other";
+
+export interface MemberAdjustmentInput {
+  points: number;
+  reason: MemberAdjustmentReason;
+  note: string;
+  /** One per dialog, so a double tap saves once. */
+  request_key: string;
 }
 
 /** One line of a member's points history, newest first. */
 export interface AdminMemberLedgerRow {
   id: number;
-  kind: "qr_claim" | "redemption" | "redemption_refund";
+  kind: "qr_claim" | "redemption" | "redemption_refund" | "staff_adjustment";
   /** Positive for points in, negative for points spent. */
   points: number;
   /** Plain words: "Scanned a Synthetic Lager card", "Points returned: no-show". */
@@ -2106,6 +2173,8 @@ export interface AdminMemberLedgerRow {
   batch_label: string | null;
   pickup_code: string | null;
   redemption_id: number | null;
+  /** A staff adjustment's reason, staff note and who made it (slice M2). */
+  adjustment?: { reason: MemberAdjustmentReason; note: string; by: string | null } | null;
   created_at: string;
 }
 

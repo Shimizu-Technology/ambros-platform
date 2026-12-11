@@ -45,6 +45,14 @@ RSpec.describe "Solid Queue queues" do
     expect(workers_for("default").first).to include(threads: 6)
   end
 
+  it "builds QR card files on their own one-thread worker, apart from photos (slice Q6)" do
+    expect(RewardQrPrintJob.new.queue_name).to eq("qr_print")
+    workers = workers_for("qr_print")
+    expect(workers.size).to eq(1)
+    expect(workers.first).to include(threads: 1)
+    expect(Array(workers.first[:queues])).to eq([ "qr_print" ])
+  end
+
   it "runs staff alert emails and their delivery records on the general worker, never the photo one" do
     [ StaffAlertJob, RecordStaffAlertDeliveryJob ].each do |job|
       queue = job.new.queue_name

@@ -141,9 +141,13 @@ Rails.application.routes.draw do
         # Current Guam multi-brand promotions (current.promotions, p2.03).
         resources :promotions, only: %i[index create update destroy]
 
-        resources :reward_qr_batches, only: %i[index create] do
+        # Slice Q6: the batch's one-time card file (download), its note (update) and its last day.
+        resources :reward_qr_batches, only: %i[index create update] do
+          post :proof, on: :collection
           member do
             post :void
+            post :extend_last_day
+            post :download
           end
         end
 
@@ -174,6 +178,11 @@ Rails.application.routes.draw do
         get "members/:id/ledger", to: "members#ledger", as: :member_ledger, constraints: { id: %r{[^/]+} }, format: false
         get "members/:id/redemptions", to: "members#redemptions", as: :member_redemptions,
                                        constraints: { id: %r{[^/]+} }, format: false
+        # Slice M2: change points, pause, unpause or close (current.member_points / member_accounts).
+        %w[adjust_points suspend unsuspend close].each do |member_action|
+          post "members/:id/#{member_action}", to: "members##{member_action}", as: :"member_#{member_action}",
+                                               constraints: { id: %r{[^/]+} }, format: false
+        end
 
         # The Rewards pickup desk (p2.07, pickup.fulfill, store-scoped).
         get "pickup_desk", to: "pickup_desk#show"

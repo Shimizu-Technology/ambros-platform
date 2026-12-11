@@ -70,7 +70,8 @@ export const SECTIONS: Record<AdminSectionId, SectionInfo> = {
   rewards_qr: {
     id: "rewards_qr",
     label: "QR cards",
-    description: "Print sheets of rewards QR cards, or cancel a sheet.",
+    description:
+      "Make batches of Rewards QR cards, download their card file once, or void a batch.",
   },
   rewards_shop: {
     id: "rewards_shop",
