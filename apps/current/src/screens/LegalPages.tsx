@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { RichText } from "@ambros/rich-text";
+import { RichText } from "../components/RichText";
 import { IconBack } from "../components/Icons";
 import { Footer } from "../components/Shell";
 import { loadLegalPages, type LegalPageKey, type LegalPageText } from "../data/legal";

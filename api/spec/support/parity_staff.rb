@@ -2,8 +2,6 @@
 # recorded before p2.09 with legacy role strings; this version gives each persona the built-in
 # roles its legacy role migrated to (LegacyStaffRoles, the same map as the migration).
 module ParityStaff
-  MIGRATED = true
-
   # Sections for screens that did not exist before p2.09. Owner (ex super_admin) already had both
   # capabilities (staff management; the homepage fields on /site_settings). this_week (p2.02) is the
   # Current Guam curation queue; it reads current.events, which the legacy roles already covered

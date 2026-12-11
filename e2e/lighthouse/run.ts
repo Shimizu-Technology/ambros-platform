@@ -5,11 +5,16 @@ import { chromium } from "@playwright/test";
 import lighthouse from "lighthouse";
 import desktopConfig from "lighthouse/core/config/desktop-config.js";
 import puppeteer, { type Browser } from "puppeteer-core";
+import { MIN_SCORE, NOISE, REMOVE_AT, gapProblems, selfCheck, type Gaps } from "./gaps.ts";
 import { SYNTHETIC_DROP_SLUG, siteSettings, startMockApi } from "./mock-api.ts";
 
 // p3.02 Lighthouse gate: both public apps, preview builds, hermetic (synthetic API and media on
 // 127.0.0.1), mobile and desktop. Every category must score at least 95, except the mobile
-// performance runs listed in known-gaps.json: each of those may not fall below its floor.
+// performance runs listed in known-gaps.json, which only ratchet up (rules in gaps.ts).
+//
+// Every run is sampled SAMPLES times and the median of each category decides, pass or fail
+// alike, so one lucky or unlucky sample can't decide a gate. Scores are Lighthouse's rounded
+// 0-100 numbers, as its report shows them (94.5 counts as 95).
 //
 // Neither app has an age gate any more (Ambros spec v8 §4.0, Current Guam spec v9 §4.0b), so there
 // is no gate to show cold. Current Guam's 21+ check lives at Rewards Join, so each Current route
@@ -20,8 +25,8 @@ import { SYNTHETIC_DROP_SLUG, siteSettings, startMockApi } from "./mock-api.ts";
 // enforces it), so the `is-crawlable` audit is skipped; every other SEO audit counts.
 //
 // Env: LH_SKIP_BUILD=1 reuses existing dist/ folders; LH_ONLY=current|ambros runs one app and
-// LH_ROUTE=/brands one route;
-// LH_OUT sets the results folder (default lighthouse-results/).
+// LH_ROUTE=/brands one route (a filtered run doesn't flag unmeasured gap entries); LH_SAMPLES
+// sets the samples per run (default 3); LH_OUT sets the results folder (default lighthouse-results/).
 
 const ROOT = process.cwd();
 const MOCK_PORT = Number(process.env.LH_MOCK_PORT || 6402);
@@ -29,16 +34,12 @@ const PORTS = {
   ambros: Number(process.env.LH_AMBROS_PORT || 6410),
   current: Number(process.env.LH_CURRENT_PORT || 6411),
 };
-const MIN_SCORE = 95;
+const SAMPLES = Number(process.env.LH_SAMPLES || 3);
 const CATEGORIES = ["performance", "accessibility", "best-practices", "seo"] as const;
 const OUT_DIR = path.resolve(ROOT, process.env.LH_OUT || "lighthouse-results");
 const REFRESH_KEY = "cg_rewards_refresh_v1";
 
-interface KnownGap {
-  performance: number;
-  why: string;
-}
-const KNOWN_GAPS: Record<string, KnownGap> = JSON.parse(
+const KNOWN_GAPS: Gaps = JSON.parse(
   fs.readFileSync(path.join(ROOT, "e2e/lighthouse/known-gaps.json"), "utf8"),
 ).gaps;
 
@@ -128,6 +129,8 @@ interface Result extends Target {
   failing: string[];
   /** Lighthouse's CPU speed score for this machine; simulated phone timings scale with it. */
   benchmarkIndex: number;
+  /** Each sample's performance score (the median of these is `scores.performance`). */
+  samples?: number[];
 }
 
 async function audit(browser: Browser, target: Target, formFactor: FormFactor, mockHits: string[]) {
@@ -210,6 +213,8 @@ const median = (values: number[]) =>
   [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
 
 async function main() {
+  const selfErrors = selfCheck();
+  if (selfErrors.length) throw new Error(selfErrors.join("\n"));
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const mock = await startMockApi(MOCK_PORT);
   const apps = [...new Set(TARGETS.map((t) => t.app))];
@@ -224,24 +229,22 @@ async function main() {
     try {
       for (const target of TARGETS) {
         for (const formFactor of ["mobile", "desktop"] as const) {
-          let result = await audit(browser, target, formFactor, mock.hits);
-          // Performance on a shared runner is noisy: a run under its bar gets two more, and the
-          // median of the three decides.
-          if (misses(result).length) {
-            const runs = [
-              result,
-              await audit(browser, target, formFactor, mock.hits),
-              await audit(browser, target, formFactor, mock.hits),
-            ];
-            const scores = Object.fromEntries(
-              CATEGORIES.map((c) => [c, median(runs.map((r) => r.scores[c]))]),
-            ) as Scores;
-            result = { ...result, scores };
+          const runs: Result[] = [];
+          for (let i = 0; i < SAMPLES; i += 1) {
+            runs.push(await audit(browser, target, formFactor, mock.hits));
           }
+          const scores = Object.fromEntries(
+            CATEGORIES.map((c) => [c, median(runs.map((r) => r.scores[c]))]),
+          ) as Scores;
+          const result: Result = {
+            ...runs[0]!,
+            scores,
+            samples: runs.map((r) => r.scores.performance),
+          };
           results.push(result);
           const s = result.scores;
           console.log(
-            `${result.app.padEnd(7)} ${target.route.padEnd(40)} ${target.state.padEnd(6)} ${formFactor.padEnd(7)} perf ${s.performance} a11y ${s.accessibility} bp ${s["best-practices"]} seo ${s.seo}`,
+            `${result.app.padEnd(7)} ${target.route.padEnd(40)} ${target.state.padEnd(6)} ${formFactor.padEnd(7)} perf ${s.performance} (${result.samples!.join("/")}) a11y ${s.accessibility} bp ${s["best-practices"]} seo ${s.seo}`,
           );
         }
       }
@@ -259,7 +262,7 @@ async function main() {
       ...rows,
     ].join("\n");
     const bench = median(results.map((r) => r.benchmarkIndex));
-    const note = `\nMachine benchmark index (median): ${bench}. Mobile runs use Lighthouse's default 4x CPU slowdown.\n`;
+    const note = `\nMedian of ${SAMPLES} samples per run. Machine benchmark index (median): ${bench}. Mobile runs use Lighthouse's default 4x CPU slowdown. Gap floors sit within ${NOISE} of the median; an entry goes at ${REMOVE_AT}.\n`;
     fs.writeFileSync(path.join(OUT_DIR, "summary.md"), `${table}\n${note}`);
     fs.writeFileSync(path.join(OUT_DIR, "summary.json"), JSON.stringify(results, null, 2));
     if (process.env.GITHUB_STEP_SUMMARY) {
@@ -267,23 +270,23 @@ async function main() {
     }
 
     const problems: string[] = [];
+    const fullRun = !process.env.LH_ONLY && !process.env.LH_ROUTE;
+    problems.push(
+      ...gapProblems(
+        KNOWN_GAPS,
+        results.map((r) => ({ key: runKey(r), performance: r.scores.performance })),
+        fullRun,
+      ),
+    );
     if (mock.unknown.length) {
       problems.push(
         `The synthetic API had no answer for (add them to e2e/lighthouse/mock-api.ts):\n  ${[...new Set(mock.unknown)].join("\n  ")}`,
       );
     }
-    for (const [key, gap] of Object.entries(KNOWN_GAPS)) {
-      if (!gap.why?.trim()) problems.push(`known-gaps.json: "${key}" needs a why.`);
-    }
     for (const r of results.filter((r) => misses(r).length)) {
       problems.push(
         `${runKey(r)}: ${JSON.stringify(r.scores)} (needs ${JSON.stringify(required(r))})\n  ${r.failing.join("\n  ")}`,
       );
-    }
-    for (const r of results) {
-      if (KNOWN_GAPS[runKey(r)] && r.scores.performance >= MIN_SCORE) {
-        console.log(`Now at ${MIN_SCORE}+: remove "${runKey(r)}" from known-gaps.json.`);
-      }
     }
     if (problems.length) {
       console.error(`\nLighthouse gate failed:\n- ${problems.join("\n- ")}`);

@@ -8,11 +8,12 @@ import { fileURLToPath } from "node:url";
  * pending, xit, fixme, todo and only/focus markers.
  *
  * Two kinds pass:
- * 1. Playwright skips whose condition can't hold in CI: the live-site runs (IS_LIVE_ENV /
- *    E2E_BASE_URL) and the opt-in WebKit project (browserName === "webkit").
+ * 1. `test.skip(<condition>, reason)` in Playwright whose whole condition is one that can't hold
+ *    in CI: the live-site runs (IS_LIVE_ENV / E2E_BASE_URL) or the opt-in WebKit project.
  * 2. Lines listed in ALLOWED below, each with why it never skips in CI.
- * Anything else fails the hygiene job. CI also fails the API job on any pending example at run
- * time (.github/workflows/ci.yml), so a skip that slips past this text check still fails.
+ * Anything else fails the hygiene job. This is the early, readable signal; CI also fails at run
+ * time on any pending RSpec example and any skipped or todo Vitest or Playwright test
+ * (scripts/fail-on-skipped-tests.mjs), so a form this text check misses still fails.
  */
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -35,13 +36,20 @@ const RSPEC_PATTERNS = [
 ];
 
 const JS_PATTERNS = [
-  /\b(test|it|describe)(\.describe)?\.(skip|only|fixme|todo|fails|skipIf|runIf)\s*\(/,
+  // Any modifier anywhere in a test/it/describe/suite chain: it.skip.each, it.concurrent.skip,
+  // test.describe.parallel.only, describe.only.each, it.skipIf(...), test.fail(...).
+  /\b(test|it|describe|suite)(\.\w+)*\.(skip|only|fixme|todo|fail|fails|skipIf|runIf)\b/,
   /\b(xit|xtest|xdescribe|fit|fdescribe)\s*\(/,
+  // Skips from inside a test: Vitest's ctx.skip(), Playwright's testInfo.skip() / test.info().skip().
+  /\b\w+(\(\))?\.(skip|fixme)\s*\(/,
 ];
 
-/** Playwright skip conditions that are false in CI. */
-const CI_SAFE_CONDITION =
-  /^\s*(IS_LIVE_ENV\b|Boolean\(process\.env\.E2E_BASE_URL|browserName\s*===\s*["']webkit["'])/;
+/** Whole Playwright skip conditions (whitespace ignored) that are false in CI. */
+const CI_SAFE_CONDITIONS = new Set([
+  "IS_LIVE_ENV",
+  "Boolean(process.env.E2E_BASE_URL?.trim())",
+  'browserName==="webkit"',
+]);
 
 function walk(dir, keep) {
   const out = [];
@@ -55,12 +63,22 @@ function walk(dir, keep) {
   return out;
 }
 
-/** The text after `test.skip(` up to its first argument's end, across a few lines. */
+/** The first argument after `test.skip(` (across a few lines), or null when there is none. */
 function skipCondition(lines, index, column) {
-  return lines
+  const text = lines
     .slice(index, index + 4)
     .join(" ")
     .slice(column);
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "(" || ch === "[" || ch === "{") depth += 1;
+    else if (ch === ")" || ch === "]" || ch === "}") {
+      if (depth === 0) return text.slice(0, i).trim() || null;
+      depth -= 1;
+    } else if (ch === "," && depth === 0) return text.slice(0, i).trim();
+  }
+  return null;
 }
 
 export function scanFile(relPath, source, allowed = ALLOWED) {
@@ -71,12 +89,13 @@ export function scanFile(relPath, source, allowed = ALLOWED) {
   lines.forEach((line, index) => {
     if (isRuby && /^\s*#/.test(line)) return;
     if (!isRuby && /^\s*(\/\/|\*)/.test(line)) return;
-    if (!patterns.some((p) => p.test(line))) return;
+    const code = isRuby ? line : line.replace(/\/\*.*?\*\//g, "");
+    if (!patterns.some((p) => p.test(code))) return;
     if (allowed[relPath]?.[line.trim()]) return;
-    const pwSkip = line.match(/\btest\.skip\s*\(/);
+    const pwSkip = code.match(/(?<![.\w])test\.skip\s*\(/);
     if (!isRuby && pwSkip) {
       const condition = skipCondition(lines, index, line.indexOf(pwSkip[0]) + pwSkip[0].length);
-      if (CI_SAFE_CONDITION.test(condition)) return;
+      if (condition && CI_SAFE_CONDITIONS.has(condition.replace(/\s+/g, ""))) return;
     }
     findings.push(`${relPath}:${index + 1}: ${line.trim()}`);
   });
@@ -96,6 +115,24 @@ function selfCheck() {
     ["e2e/a.spec.ts", "  test.skip(process.env.CI === 'true', 'no');"],
     ["apps/x/src/a.test.tsx", 'it.todo("x");'],
     ["apps/x/src/a.test.tsx", 'describe.skip("x", () => {});'],
+    ["apps/x/src/a.test.tsx", 'it.skip.each([1])("x %i", () => {});'],
+    ["apps/x/src/a.test.tsx", 'it.concurrent.skip("x", async () => {});'],
+    ["apps/x/src/a.test.tsx", 'it("x", (ctx) => { ctx.skip(); });'],
+    ["apps/x/src/a.test.tsx", "  context.skip()"],
+    ["apps/x/src/a.test.tsx", 'describe.only.each([1])("x", () => {});'],
+    ["apps/x/src/a.test.tsx", 'it.skipIf(process.env.CI)("x", () => {});'],
+    ["apps/x/src/a.spec.tsx", 'it.only("x", () => {});'],
+    ["e2e/a.spec.ts", "  testInfo.skip(true);"],
+    ["e2e/a.spec.ts", "  test.info().skip();"],
+    ["e2e/a.spec.ts", "  testInfo.fixme();"],
+    ["e2e/a.spec.ts", 'test.describe.parallel.skip("x", () => {});'],
+    ["e2e/a.spec.ts", 'test.describe.parallel.only("x", () => {});'],
+    ["e2e/a.spec.ts", 'test.fail("x", async () => {});'],
+    ["e2e/a.spec.ts", '  test.skip(IS_LIVE_ENV || true, "x");'],
+    ["e2e/a.spec.ts", '  test.skip(!IS_LIVE_ENV, "x");'],
+    ["e2e/a.spec.ts", "  test.skip();"],
+    ["e2e/a.spec.ts", '  test.skip(browserName === "chromium", "x");'],
+    ["e2e/a.spec.ts", '  x(); /* note */ test.skip("x", async () => {});'],
   ];
   const good = [
     ["api/spec/a_spec.rb", "  pending = PendingUpload.first"],
@@ -105,6 +142,12 @@ function selfCheck() {
     ["e2e/a.spec.ts", '  test.skip(IS_LIVE_ENV, "Hermetic only.");'],
     ["e2e/a.spec.ts", '  test.skip(Boolean(process.env.E2E_BASE_URL?.trim()), "Stubbed.");'],
     ["e2e/a.spec.ts", '  test.skip(\n    browserName === "webkit",\n    "Tab order.",\n  );'],
+    ["e2e/a.spec.ts", "  /* test.skip(true) was here */ await page.goto(url);"],
+    ["apps/x/src/a.test.tsx", '  it("skips the gate and shows the page", () => {});'],
+    ["apps/x/src/a.test.tsx", '  expect(() => assert.fail("x")).toThrow();'],
+    ["apps/x/src/a.test.tsx", "  const rows = list.filter((r) => r.skipped);"],
+    ["apps/x/src/a.test.tsx", '  await page.keyboard.press("Tab");'],
+    ["apps/x/src/a.test.tsx", '  it.each([1, 2])("x %i", (n) => expect(n).toBeTruthy());'],
   ];
   const errors = [];
   for (const [file, src] of bad) {
@@ -122,8 +165,9 @@ function main() {
   const files = [
     ...walk(path.join(ROOT, "api/spec"), (n) => n.endsWith(".rb")),
     ...walk(path.join(ROOT, "e2e"), (n) => n.endsWith(".ts")),
-    ...walk(path.join(ROOT, "apps"), (n) => /\.test\.tsx?$/.test(n)),
-    ...walk(path.join(ROOT, "packages"), (n) => /\.test\.tsx?$/.test(n)),
+    // Vitest's default include: *.test.* and *.spec.*.
+    ...walk(path.join(ROOT, "apps"), (n) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(n)),
+    ...walk(path.join(ROOT, "packages"), (n) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(n)),
   ];
   const seen = new Set();
   for (const file of files) {

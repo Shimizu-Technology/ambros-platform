@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RichText } from "@ambros/rich-text";
+import { RichText } from "../components/RichText";
 import { IconBell, IconCheck, IconClock, IconShare, IconTicket } from "../components/Icons";
 import { Photo } from "../components/Media";
 import type { Promotion } from "../data/types";

@@ -1,49 +1,37 @@
 {
-  "about": "Mobile performance runs that don't reach 95 yet (p3.02). Each may not drop below its floor (the score measured locally and in CI when it was added, minus 2 for runner noise); every other run, and every category besides mobile performance, must reach 95. Remove an entry once its run reaches 95 (the runner says so). Each 'why' names what holds it back.",
+  "about": "Mobile performance runs that don't reach 95 yet (p3.02). Rules (e2e/lighthouse/gaps.ts, checked by the runner and, on pull requests, against the base branch): a floor sits within 3 of the run's median of 3 (the spread three full runs showed); a run whose median reaches 96 loses its entry (one point of hysteresis: routes at the line measure 94 and 95 on back-to-back runs); floors only go up and entries only go away. Every other run and category must reach 95. Each 'why' gives the measured LCP (three full median-of-3 runs on 2026-12-12, FCP 0.9 s on all); floors sit one under the lowest median seen and what holds it back.",
   "gaps": {
     "ambros / cold mobile": {
-      "performance": 89,
-      "why": "LCP is the hero heading React draws over the prerendered one, so it waits on the 210 KB app bundle and the Fraunces upright and italic fonts."
+      "performance": 88,
+      "why": "Medians 90/91/89 in three full runs, LCP 3.6 s: the hero heading React draws over the prerendered one (the prerender paints at 0.6 s but React's copy counts as a new, larger paint), so LCP waits for the 210 KB bundle. Needs the whole page prerendered and hydrated."
     },
     "ambros /brands cold mobile": {
       "performance": 89,
-      "why": "The directory is drawn by the app after the brands API answers: bundle, then API, then fonts."
+      "why": "Medians 90/91/90 in three full runs, LCP 3.6 s: drawn by the app after the bundle and the brands API; no prerendered shell for inner routes in preview."
     },
     "ambros /about cold mobile": {
-      "performance": 89,
-      "why": "Same as the homepage: app-drawn heading, both Fraunces cuts on the critical path."
+      "performance": 90,
+      "why": "Medians 91/91/91 in three full runs, LCP 3.6 s: the story paragraph, drawn by the app after the bundle, with both Fraunces cuts on the critical path."
     },
     "ambros /careers cold mobile": {
-      "performance": 91,
-      "why": "App-drawn after the jobs API answers; the markdown renderer for job text ships in the main bundle."
+      "performance": 92,
+      "why": "Medians 93/93/93 in three full runs, LCP 3.2 s: the page intro, drawn after the bundle (which carries the markdown renderer for job text)."
     },
     "ambros /events/synthetic-community-cleanup cold mobile": {
-      "performance": 92,
-      "why": "App-drawn after the event API answers."
-    },
-    "current / cold mobile": {
-      "performance": 90,
-      "why": "LCP is the Drop hero photo: 175 KB bundle, then the promotions API, then the photo. Needs the hero discovered earlier (DropScreen, motion pass) or the feed in the HTML."
+      "performance": 93,
+      "why": "Medians 94/94/94 in three full runs, LCP 3.1 s: the event heading, drawn after the bundle and the event API."
     },
     "current / member mobile": {
-      "performance": 90,
-      "why": "As cold, plus the session restore before the Drop settles."
-    },
-    "current /rewards cold mobile": {
-      "performance": 90,
-      "why": "App-drawn ladder heading after the bundle and both font families (latin-ext for names like Fōkai)."
-    },
-    "current /rewards member mobile": {
-      "performance": 90,
-      "why": "As cold, plus the session restore."
+      "performance": 93,
+      "why": "Medians 94/95/94 in three full runs, LCP 2.9 s: the Drop hero photo, found only after the bundle runs and the promotions API answers; the member run also restores the session first. Needs the hero discovered from the HTML (DropScreen, motion pass)."
     },
     "current /promos/synthetic-promo-1 cold mobile": {
-      "performance": 90,
-      "why": "Promo landing drawn after the bundle and the promotion API; markdown rules renderer is in the main bundle (PromoSheet, motion pass)."
+      "performance": 92,
+      "why": "Medians 94/93/93 in three full runs, LCP 3.2 s: the Drop hero photo behind the promo sheet, plus the rules renderer chunk (39 KB) the open sheet needs."
     },
     "current /promos/synthetic-promo-1 member mobile": {
-      "performance": 90,
-      "why": "As cold, plus the session restore."
+      "performance": 92,
+      "why": "Medians 93/95/92 in three full runs, LCP 3.2 s: as the cold promo run, plus the session restore."
     }
   }
 }
