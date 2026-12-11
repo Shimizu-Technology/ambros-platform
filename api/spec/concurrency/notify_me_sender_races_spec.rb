@@ -67,7 +67,9 @@ RSpec.describe "Notify me sending concurrency" do
       next unless mutex.synchronize { holder.nil? && (holder = Thread.current) }
 
       held = true
-      release.pop(timeout: 10)
+      # The other sweep must finish while this one holds its batch, or the race didn't happen.
+      released = release.pop(timeout: 10)
+      raise "the second sweep never finished while the first held its batch" if released.nil?
     end
     sweep = lambda do
       outcome = NotifyMeSender.send_for!("promotion", @promotion.id)

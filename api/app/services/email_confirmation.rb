@@ -26,7 +26,7 @@ module EmailConfirmation
   SUBJECT = "Confirm your email for Current Guam Rewards".freeze
   PATH = %r{\A/api/v1/public/email_confirmation/([^/]+)/?\z}
 
-  Target = Data.define(:account, :contact_hmac)
+  Target = Data.define(:account, :contact_hmac, :expires_at)
 
   module_function
 
@@ -61,7 +61,7 @@ module EmailConfirmation
 
     id = StaffAbility.strict_id(data["a"])
     account = id && ConsumerAccount.find_by(id: id)
-    account ? [ :ok, Target.new(account: account, contact_hmac: data["h"]) ] : [ :invalid, nil ]
+    account ? [ :ok, Target.new(account: account, contact_hmac: data["h"], expires_at: data["x"]) ] : [ :invalid, nil ]
   end
 
   # :confirmed, :already (confirmed before), :expired, :invalid, :inactive (paused or closed), or
@@ -72,6 +72,8 @@ module EmailConfirmation
 
     ConsumerAuthLock.for_account(target.account, now: now) do |locked, at|
       next :invalid if locked.nil?
+      # The lock can wait behind another change; the link must still be in date once it's held.
+      next :expired if at.to_i >= target.expires_at
       next :inactive unless locked.active?
       next :email_changed unless ConsentEvent.contact_hmac("email", locked.email) == target.contact_hmac
       next :already if locked.email_verified_at.present?
@@ -81,15 +83,22 @@ module EmailConfirmation
     end
   end
 
-  # The member's "Send the link again". :queued, :rate_limited, :no_email or :already_confirmed.
+  # The member's "Send the link again". :queued, :rate_limited, :no_email, :already_confirmed, or
+  # :queue_failed (the email couldn't be lined up; worth trying again).
   def request!(account, now: nil)
     ConsumerAuthLock.for_account(account, now: now) do |locked, at|
       next :no_email if locked.nil? || !locked.active? || locked.email.blank?
       next :already_confirmed if locked.email_verified_at.present?
       next :rate_limited if rate_limited?(locked, at)
 
-      NotificationDelivery.queue_for!("email_confirmation", locked) ? :queued : :rate_limited
+      queued?(NotificationDelivery.queue_for!("email_confirmation", locked)) ? :queued : :queue_failed
     end
+  end
+
+  # queue_for! returns nil when the row couldn't be written, and a failed row ("queue_failed") when
+  # the job couldn't be queued: neither sends a link.
+  def queued?(delivery)
+    delivery.present? && delivery.status == "queued"
   end
 
   # For an automatic send (a new address, emails turned on, signup): the caller already holds the
@@ -99,19 +108,25 @@ module EmailConfirmation
     return false if locked.nil? || !locked.active? || locked.email.blank? || locked.email_verified_at.present?
     return false if rate_limited?(locked, at, gap: !address_changed)
 
-    NotificationDelivery.queue_for!("email_confirmation", locked).present?
+    queued?(NotificationDelivery.queue_for!("email_confirmation", locked))
   end
 
   def rate_limited?(account, at, gap: true)
-    recent = NotificationDelivery.where(alert_kind: "email_confirmation", subject_id: account.id)
-                                 .where(created_at: (at - 1.day)..)
+    recent = sent_recently(account, at)
     (gap && recent.where(created_at: (at - RESEND_GAP)..).exists?) || recent.count >= DAILY_LIMIT
+  end
+
+  # The last day's confirm emails for the account. One that was never lined up (queue_failed) sent
+  # nothing, so it doesn't count against the limits.
+  def sent_recently(account, at)
+    NotificationDelivery.where(alert_kind: "email_confirmation", subject_id: account.id)
+                        .where(created_at: (at - 1.day)..)
+                        .where("notification_deliveries.error_code IS DISTINCT FROM 'queue_failed'")
   end
 
   # Seconds until request! would send again (0 when it would now).
   def retry_after(account, now: Time.current)
-    recent = NotificationDelivery.where(alert_kind: "email_confirmation", subject_id: account.id)
-                                 .where(created_at: (now - 1.day)..).order(:created_at).pluck(:created_at)
+    recent = sent_recently(account, now).order(:created_at).pluck(:created_at)
     waits = []
     waits << (recent.last + RESEND_GAP - now) if recent.any?
     waits << (recent[-DAILY_LIMIT] + 1.day - now) if recent.size >= DAILY_LIMIT

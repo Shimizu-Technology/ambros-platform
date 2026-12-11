@@ -132,6 +132,21 @@ RSpec.describe NotifyMeSender, type: :request do
     expect(rows.last.notified_at).to be_present
   end
 
+  it "claims only interests that existed when the batch saw the target ready" do
+    early = notify_interest!(create_active_member!(demo_phone(102)), item)
+    late = notify_interest!(create_active_member!(demo_phone(103)), item)
+    # Asked after the check (it sold out again, and they asked then): waits for the next restock.
+    late.update_columns(created_at: 1.minute.from_now)
+    item.update_columns(stock_qty: 1)
+
+    described_class.sweep!
+    expect(early.reload.notified_at).to be_present
+    expect(late.reload.active?).to be(true)
+
+    travel(2.minutes) { described_class.sweep! }
+    expect(late.reload.notified_at).to be_present
+  end
+
   it "stops a batch when the item sold out again before it was claimed" do
     member = create_active_member!(demo_phone(101))
     interest = notify_interest!(member, item)

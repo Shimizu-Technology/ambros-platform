@@ -94,12 +94,17 @@ module NotifyMeSender
   # One batch, in its own transaction: the rows are told (or cancelled) and their email deliveries
   # written together. nil when nothing is left to claim (another sweep may hold the rest) or the
   # target stopped being ready (sold out again, or turned off) since the sweep looked.
+  #
+  # Only interests that already existed when this batch saw the target ready are claimed: a member
+  # can only ask while it's sold out (or not started), so one created after that check asked after
+  # it went unready again, and waits for the next restock instead of being marked told now.
   def claim_batch!(type, id, now)
     NotifyInterest.transaction do
       next nil unless ready_scope(type, now).exists?(id: id)
 
-      rows = NotifyInterest.active.for_target(type, id).order(:id).limit(BATCH_SIZE)
-                           .lock("FOR UPDATE SKIP LOCKED").to_a
+      seen_ready_at = Time.current
+      rows = NotifyInterest.active.for_target(type, id).where(created_at: ..seen_ready_at).order(:id)
+                           .limit(BATCH_SIZE).lock("FOR UPDATE SKIP LOCKED").to_a
       next nil if rows.empty?
 
       # The race spec holds one sweep here, with its rows locked, while another runs.

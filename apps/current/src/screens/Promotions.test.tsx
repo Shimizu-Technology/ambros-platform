@@ -333,7 +333,9 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
     expect(button.textContent).toContain("Notify me when it starts");
 
     fireEvent.click(button);
-    expect(api.setNotifyInterest).toHaveBeenCalledWith({ type: "promotion", id: 42 }, true);
+    await waitFor(() =>
+      expect(api.setNotifyInterest).toHaveBeenCalledWith({ type: "promotion", id: 42 }, true),
+    );
     await waitFor(() =>
       expect(screen.getByTestId("promo-notify").textContent).toContain(
         "We’ll tell you when it starts",
@@ -341,7 +343,9 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
     );
 
     fireEvent.click(screen.getByTestId("promo-notify"));
-    expect(api.setNotifyInterest).toHaveBeenLastCalledWith({ type: "promotion", id: 42 }, false);
+    await waitFor(() =>
+      expect(api.setNotifyInterest).toHaveBeenLastCalledWith({ type: "promotion", id: 42 }, false),
+    );
     await waitFor(() =>
       expect(screen.getByTestId("promo-notify").textContent).toContain("Notify me when it starts"),
     );
@@ -380,6 +384,70 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(tokenStore.access).toBe("acc-next");
     expect(screen.queryByTestId("promo-notify-error")).toBeNull();
+  });
+
+  it("sends on and off in the order tapped, and shows the last tap", async () => {
+    let finishOn: () => void = () => {};
+    const calls: boolean[] = [];
+    const api = memberApi({
+      setNotifyInterest: vi.fn((_target, on: boolean) => {
+        calls.push(on);
+        return on ? new Promise<void>((resolve) => (finishOn = resolve)) : Promise.resolve();
+      }),
+    });
+    renderMember(api);
+    fireEvent.click(await screen.findByTestId("promo-notify"));
+    fireEvent.click(screen.getByTestId("promo-notify"));
+    // The off waits for the on, so the server can't end up holding it.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toEqual([true]);
+    finishOn();
+    await waitFor(() => expect(calls).toEqual([true, false]));
+    expect(screen.getByTestId("promo-notify").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("joins from Notify me, says so only once saved, and offers another try", async () => {
+    let fail = true;
+    const api = memberApi({
+      restore: vi.fn(async () => null),
+      requestCode: vi.fn(async () => ({
+        status: "otp_sent" as const,
+        message: "",
+        preview_mode: true,
+        expires_in_seconds: 600,
+      })),
+      verify: vi.fn(async () => MEMBER),
+      setNotifyInterest: vi.fn(async () => {
+        if (fail) throw new RewardsApiError("network", 0);
+      }),
+    });
+    render(
+      <MemoryRouter initialEntries={["/promos/synthetic-upcoming"]}>
+        <App clients={clients([upcoming()])} rewardsApi={api} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByTestId("promo-notify"));
+    fireEvent.click(await screen.findByRole("button", { name: "Already a member? Sign in" }));
+    const signin = await screen.findByTestId("join-signin");
+    fireEvent.change(within(signin).getByLabelText("Mobile number"), {
+      target: { value: "6710000000" },
+    });
+    fireEvent.click(within(signin).getByRole("button", { name: "Text me a code" }));
+    fireEvent.change(await screen.findByLabelText("6-digit code"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+
+    const note = await screen.findByTestId("join-done-note");
+    await waitFor(() => expect(note.textContent).toContain("couldn’t save your Notify me"));
+    expect(api.verify).toHaveBeenCalledTimes(1);
+
+    fail = false;
+    fireEvent.click(screen.getByTestId("join-notify-retry"));
+    await waitFor(() =>
+      expect(screen.getByTestId("join-done-note").textContent).toContain(
+        "We’ll tell you when Synthetic Upcoming starts",
+      ),
+    );
+    expect(api.verify).toHaveBeenCalledTimes(1);
   });
 
   it("shows what the server already has as saved", async () => {

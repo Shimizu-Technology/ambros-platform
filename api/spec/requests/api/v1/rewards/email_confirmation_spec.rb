@@ -172,6 +172,43 @@ RSpec.describe "Rewards email confirmation", type: :request do
       .to eq(EmailConfirmation::DAILY_LIMIT)
   end
 
+  it "refuses a link that expires while the member's lock is being waited for" do
+    sent = capture_member_emails!
+    patch_me(token_for_me, { email: "member@example.test" })
+    path = emailed_link_path(sent)
+    late = Time.current + EmailConfirmation::TOKEN_TTL + 1.second
+    # The lock is held only at `late` (another change kept it busy until then).
+    allow(ConsumerAuthLock).to receive(:for_account).and_wrap_original do |original, acct, **, &block|
+      original.call(acct, now: late, &block)
+    end
+    # The check before the lock still sees a live link; the one under it doesn't.
+    expect(EmailConfirmation.resolve(path.split("/").last).first).to eq(:ok)
+    status = EmailConfirmation.confirm!(path.split("/").last)
+    expect(status).to eq(:expired)
+    expect(account.reload.email_verified_at).to be_nil
+  end
+
+  it "says when a link couldn't be lined up, and doesn't count it against the limits" do
+    capture_member_emails!
+    token = token_for_me
+    allow(StaffAlertJob).to receive(:perform_later).and_raise(StandardError, "queue down")
+    patch_me(token, { email: "member@example.test" })
+    expect(response.parsed_body["email_confirmation_queued"]).to be(false)
+
+    post "/api/v1/rewards/me/email_confirmation", headers: json_headers(bearer(token))
+    expect(response).to have_http_status(:service_unavailable)
+    expect(response.parsed_body["code"]).to eq("confirmation_not_sent")
+
+    allow(NotificationDelivery).to receive(:queue_for!).and_return(nil)
+    post "/api/v1/rewards/me/email_confirmation", headers: json_headers(bearer(token))
+    expect(response).to have_http_status(:service_unavailable)
+
+    allow(NotificationDelivery).to receive(:queue_for!).and_call_original
+    allow(StaffAlertJob).to receive(:perform_later).and_call_original
+    post "/api/v1/rewards/me/email_confirmation", headers: json_headers(bearer(token))
+    expect(response).to have_http_status(:accepted)
+  end
+
   it "refuses to confirm for a paused or closed account" do
     sent = capture_member_emails!
     patch_me(token_for_me, { email: "member@example.test" })

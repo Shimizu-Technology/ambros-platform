@@ -272,8 +272,10 @@ function LivePreferences({
         {account.email && !account.email_verified && !emailDirty ? (
           <div className="prefs-confirm" data-testid="prefs-email-unverified">
             <p className="fine">
-              <b>Confirm your email:</b> tap the link we email to {account.email}. Emails from us
-              start once you do.
+              <b>Confirm your email:</b> tap the link we email to {account.email}.
+              {emailOn
+                ? " Marketing emails start once you do."
+                : " Confirming doesn’t turn marketing emails on; that’s the switch below."}
             </p>
             <button
               type="button"

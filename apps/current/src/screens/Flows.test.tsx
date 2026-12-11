@@ -729,9 +729,11 @@ describe("Rewards shop (p2.06)", () => {
     const button = within(detail).getByTestId("item-notify-restock");
     expect(button.textContent).toContain("Notify me when it’s back");
     fireEvent.click(button);
-    expect(rewardsApi.setNotifyInterest).toHaveBeenCalledWith(
-      { type: "reward_item", id: 34 },
-      true,
+    await waitFor(() =>
+      expect(rewardsApi.setNotifyInterest).toHaveBeenCalledWith(
+        { type: "reward_item", id: 34 },
+        true,
+      ),
     );
     await waitFor(() => expect(button.textContent).toContain("We’ll tell you when it’s back"));
   });

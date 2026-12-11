@@ -85,6 +85,9 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
   const { pathname } = useLocation();
   const sessionEnded = pending?.type === "scan" && pending.sessionEnded === true;
   const [step, setStep] = useState<Step>(sessionEnded ? "signin" : "form");
+  // Joined from Notify me (slice N3): the save after sign-in, so "We'll tell you" shows only once
+  // it's really saved. A failure keeps the member signed in and offers another try.
+  const [notifySave, setNotifySave] = useState<"saving" | "saved" | "failed" | null>(null);
   const [phone, setPhone] = useState("");
   const [dob, setDob] = useState<[string, string, string]>(["", "", ""]);
   const [attested, setAttested] = useState(false);
@@ -228,16 +231,21 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       // background, so its points count (maybe toward this item). The item and notify steps
       // carry on as usual.
       if (peekPendingScanCode()) void claimHeldCode();
-      if (pending?.type === "notify") {
-        // A refusal undoes the saved state; the button then says Notify me again.
-        requestNotify(pending.key, true).catch(() => undefined);
-      }
+      if (pending?.type === "notify") saveNotify(pending.key);
       setStep("done");
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  function saveNotify(key: string) {
+    setNotifySave("saving");
+    requestNotify(key, true).then(
+      () => setNotifySave("saved"),
+      () => setNotifySave("failed"),
+    );
   }
 
   function continueAfterJoin() {
@@ -269,9 +277,13 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
 
   if (step === "done") {
     const msg =
-      pending?.type === "notify"
-        ? pending.done
-        : "Scan a code from any Bud Family or Michelob Ultra 12-pack to start earning.";
+      pending?.type !== "notify"
+        ? "Scan a code from any Bud Family or Michelob Ultra 12-pack to start earning."
+        : notifySave === "saved"
+          ? pending.done
+          : notifySave === "failed"
+            ? "You’re signed in, but we couldn’t save your Notify me. Try again."
+            : "Saving your Notify me…";
     return (
       <div data-testid="join-done">
         <div className="done">
@@ -279,9 +291,21 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
             <IconCheck />
           </div>
           <h2>You’re in.</h2>
-          <p>{msg}</p>
+          <p role="status" data-testid="join-done-note">
+            {msg}
+          </p>
         </div>
         <div className="pfoot">
+          {pending?.type === "notify" && notifySave === "failed" ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-block"
+              onClick={() => saveNotify(pending.key)}
+              data-testid="join-notify-retry"
+            >
+              Try again
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-primary btn-block"

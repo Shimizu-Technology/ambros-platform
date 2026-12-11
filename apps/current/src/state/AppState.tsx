@@ -249,6 +249,9 @@ export function AppStateProvider({
   // This session's own Notify me taps (key → on), so a list load that left before a tap landed
   // can't undo it.
   const notifyEdits = useRef(new Map<string, boolean>());
+  // Each key's requests run one after another (on, then off, reach the server in that order), and
+  // only the newest may undo the button on failure.
+  const notifyChains = useRef(new Map<string, { tail: Promise<void>; seq: number }>());
   const [orders, setOrders] = useState<PickupOrder[]>([]);
   const [entries, setEntries] = useState<{ code: string; itemId: string; n: number }[]>([]);
   const [ordersStatus, setOrdersStatus] = useState<AppStateValue["ordersStatus"]>("idle");
@@ -389,6 +392,7 @@ export function AppStateProvider({
     liveMember.current = false;
     setNotifiedState(new Set());
     notifyEdits.current = new Map();
+    notifyChains.current = new Map();
     setOrders([]);
     setEntries([]);
     setServerRedemptions(null);
@@ -777,12 +781,18 @@ export function AppStateProvider({
         // right after Join (same render) already counts as the live member.
         if (!target || !liveMember.current) return;
         const generation = sessionGen.current;
+        const chains = notifyChains.current;
+        const previous = chains.get(key) ?? { tail: Promise.resolve(), seq: 0 };
+        const seq = previous.seq + 1;
+        const run = previous.tail.then(() => rewardsApi.setNotifyInterest(target, on));
+        chains.set(key, { tail: run.catch(() => undefined), seq });
         try {
-          await rewardsApi.setNotifyInterest(target, on);
+          await run;
         } catch (err) {
           // Signed out or in as someone else meanwhile: this answer belongs to the old session.
           if (sessionGen.current !== generation) return;
-          setNotified(key, !on);
+          // A later tap on this key already decided what the button shows.
+          if (chains.get(key)?.seq === seq) setNotified(key, !on);
           if (err instanceof RewardsApiError && err.status === 401) endSessionNow();
           throw err;
         }

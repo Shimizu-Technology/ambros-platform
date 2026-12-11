@@ -28,6 +28,11 @@ module Api
             render json: { status: "already_confirmed" }
           when :no_email
             raise ConsumerAuthError.new(:email_required)
+          when :queue_failed
+            render json: {
+              error: "service_unavailable", code: "confirmation_not_sent",
+              message: "We couldn’t send the link just now. Try again in a minute."
+            }, status: :service_unavailable
           else
             render json: {
               error: "rate_limited", code: "confirmation_rate_limited",

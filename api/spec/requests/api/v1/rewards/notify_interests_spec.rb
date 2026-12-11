@@ -104,6 +104,30 @@ RSpec.describe "Rewards Notify me", type: :request do
       quiet = shop_item!(slug: "spec-notify-nobody", stock: 0)
       expect { restock(quiet, 5) }.not_to have_enqueued_job(NotifyInterestSweepJob)
     end
+
+    it "doesn't queue it when the stock stays at 0, and a queue failure never fails the restock" do
+      notify_interest!(member, sold_out)
+      emptied = shop_item!(slug: "spec-notify-emptied", stock: 3)
+      notify_interest!(other, emptied)
+      expect { restock(emptied, -3) }.not_to have_enqueued_job(NotifyInterestSweepJob)
+      expect(emptied.reload.stock_qty).to eq(0)
+
+      allow(NotifyInterestSweepJob).to receive(:perform_later).and_raise(StandardError, "queue down")
+      restock(sold_out, 2)
+      expect(response).to have_http_status(:ok)
+      expect(sold_out.reload.stock_qty).to eq(2)
+    end
+
+    it "is queued by a stock edit on the item form too" do
+      notify_interest!(member, sold_out)
+      expect do
+        patch "/api/v1/admin/reward_items/#{sold_out.id}",
+              params: { reward_item: { stock_qty: 4,
+                                       expected_updated_at: sold_out.reload.updated_at.utc.iso8601(6) } }.to_json,
+              headers: staff_headers(marketer).merge("Content-Type" => "application/json")
+      end.to have_enqueued_job(NotifyInterestSweepJob)
+      expect(response).to have_http_status(:ok)
+    end
   end
 
   it "needs a signed-in active member" do

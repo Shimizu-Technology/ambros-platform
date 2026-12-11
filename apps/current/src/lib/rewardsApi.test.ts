@@ -418,6 +418,33 @@ describe("Notify me and email confirmation (slice N3)", () => {
     expect(del.method).toBe("DELETE");
   });
 
+  it("keeps the Notify me notice from /me, and drops a malformed one", async () => {
+    tokenStore.access = "acc-m";
+    const consumer = {
+      public_reference: "cg_n",
+      status: "active",
+      phone_masked: "•••-•••-0142",
+      age_verified: true,
+      sms_marketing_opt_in: false,
+      notify_notice: { at: "2026-12-11T00:00:00.123456Z", text: "“Spec Hat” is back in stock." },
+    };
+    const api = createRewardsApi(
+      BASE,
+      reply(200, { consumer, points_balance: 5 }) as unknown as typeof fetch,
+    );
+    expect((await api.me()).notify_notice).toEqual({
+      at: "2026-12-11T00:00:00.123456Z",
+      text: "“Spec Hat” is back in stock.",
+    });
+    const broken = createRewardsApi(
+      BASE,
+      reply(200, {
+        consumer: { ...consumer, notify_notice: { at: 5 } },
+      }) as unknown as typeof fetch,
+    );
+    expect((await broken.me()).notify_notice).toBeNull();
+  });
+
   it("reads only well-formed keys", () => {
     expect(parseNotifyKey("promotion:12")).toEqual({ type: "promotion", id: 12 });
     expect(parseNotifyKey("reward_item:34")).toEqual({ type: "reward_item", id: 34 });
