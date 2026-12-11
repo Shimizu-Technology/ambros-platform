@@ -42,7 +42,8 @@ RSpec.describe StaffAlertJob do
     StaffAlertEmail.custom_sender = ->(e) { calls << e[:idempotency_key]; { status: "delivered", id: "re_ok" } }
     delivery = queue!
     drain!
-    expect(calls).to eq([ "staff-alert-#{delivery.id}" ])
+    expect(calls.size).to eq(1)
+    expect(calls.first).to match(/\Astaff-alert-#{PlatformMode.current}-#{delivery.id}-\h{12}\z/)
 
     expect(delivery.reload).to have_attributes(status: "delivered", attempts: 1, recipient_count: 1,
                                                provider_message_id: "re_ok", error_code: nil)
@@ -114,13 +115,55 @@ RSpec.describe StaffAlertJob do
     end
   end
 
-  it "never sends again when recording a successful send fails" do
-    StaffAlertEmail.custom_sender = ->(_e) { calls << 1; { status: "delivered" } }
-    allow_any_instance_of(NotificationDelivery).to receive(:mark_delivered!).and_raise(ActiveRecord::StatementTimeout)
-    queue!
-    expect { drain! }.not_to raise_error
+  it "retries saving a sent alert in place, and never sends it again" do
+    StaffAlertEmail.custom_sender = ->(_e) { calls << 1; { status: "delivered", id: "re_once" } }
+    failures = 2
+    original = NotificationDelivery.instance_method(:mark_delivered!)
+    allow_any_instance_of(NotificationDelivery).to receive(:mark_delivered!) do |delivery, **kwargs|
+      if failures.positive?
+        failures -= 1
+        raise ActiveRecord::StatementTimeout
+      end
+      original.bind_call(delivery, **kwargs)
+    end
+    delivery = queue!
+    drain!
+
     expect(calls.size).to eq(1)
+    expect(delivery.reload).to have_attributes(status: "delivered", provider_message_id: "re_once")
     expect(enqueued_jobs).to be_empty
+  end
+
+  it "hands a sent alert it still can't save to RecordStaffAlertDeliveryJob, which records it without sending" do
+    StaffAlertEmail.custom_sender = ->(_e) { calls << 1; { status: "delivered", id: "re_once" } }
+    delivery = queue!
+    allow_any_instance_of(NotificationDelivery).to receive(:mark_delivered!).and_raise(ActiveRecord::StatementTimeout)
+    perform_enqueued_jobs(only: described_class)
+
+    expect(calls.size).to eq(1)
+    expect(delivery.reload.status).to eq("queued")
+    expect(enqueued_jobs.map { |j| j["job_class"] }).to eq([ "RecordStaffAlertDeliveryJob" ])
+
+    allow_any_instance_of(NotificationDelivery).to receive(:mark_delivered!).and_call_original
+    drain!
+    expect(calls.size).to eq(1)
+    expect(delivery.reload).to have_attributes(status: "delivered", recipient_count: 1, provider_message_id: "re_once")
+    expect(NotificationDelivery.needing_attention).not_to include(delivery)
+  end
+
+  it "logs the delivery, reference and message id when even the hand-off can't be queued" do
+    StaffAlertEmail.custom_sender = ->(_e) { calls << 1; { status: "delivered", id: "re_once" } }
+    delivery = queue!
+    allow_any_instance_of(NotificationDelivery).to receive(:mark_delivered!).and_raise(ActiveRecord::StatementTimeout)
+    allow(RecordStaffAlertDeliveryJob).to receive(:perform_later).and_raise(ActiveRecord::ConnectionNotEstablished)
+    allow(Rails.logger).to receive(:error)
+
+    expect { perform_enqueued_jobs(only: described_class) }.not_to raise_error
+    expect(calls.size).to eq(1)
+    expect(Rails.logger).to have_received(:error).with(
+      a_string_including("delivery=#{delivery.id}", "reference=#{delivery.reference}", "message_id=re_once",
+                         "ActiveRecord::ConnectionNotEstablished")
+    )
   end
 
   it "marks the row queue_failed when the job can't be queued, and keeps the customer's submission" do

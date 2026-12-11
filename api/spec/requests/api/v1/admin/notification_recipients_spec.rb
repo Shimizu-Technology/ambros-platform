@@ -225,8 +225,11 @@ RSpec.describe "Admin notification recipients", type: :request do
           post "#{path}/#{row.id}/send_test", headers: headers
           expect(response).to have_http_status(:ok)
         end
-        post "#{path}/#{row.id}/send_test", headers: headers
-        expect(response).to have_http_status(:too_many_requests)
+        # Any format suffix counts against the same limit.
+        [ "", ".json", ".xml/" ].each do |suffix|
+          post "#{path}/#{row.id}/send_test#{suffix}", headers: headers
+          expect(response).to have_http_status(:too_many_requests), "send_test#{suffix} answered #{response.status}"
+        end
         expect(sent.size).to eq(5)
       ensure
         Rack::Attack.cache.store = original

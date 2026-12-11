@@ -42,19 +42,44 @@ class StaffAlertJob < ApplicationJob
 
   private
 
-  # The email is already out. If saving that fails, log it and stop: raising here would send it
-  # again on a retry (Resend's idempotency key covers a day, but there is no reason to lean on it).
+  RECORD_RETRIES = 2
+
+  # The email is already out, so this must never raise (a retry of this job would send it again).
+  # Saving "delivered" is tried RECORD_RETRIES more times here; after that a database-only
+  # RecordStaffAlertDeliveryJob keeps trying, so a sent alert doesn't show up as "didn't go out".
   def record_delivered(delivery, result)
-    delivery.mark_delivered!(recipient_count: result.recipient_count, sandboxed: result.sandboxed,
-                             message_id: result.message_id)
+    details = { recipient_count: result.recipient_count, sandboxed: result.sandboxed, message_id: result.message_id }
+    tries = 0
+    begin
+      tries += 1
+      delivery.reload if tries > 1
+      delivery.mark_delivered!(**details)
+    rescue ActiveRecord::ActiveRecordError
+      retry if tries <= RECORD_RETRIES
+      hand_off_record(delivery, details)
+    end
   rescue StandardError => e
-    Rails.logger.error("[StaffAlertJob] #{delivery.reference} sent but not recorded: #{e.class}")
+    log_unrecorded(delivery, result.message_id, e)
+  end
+
+  def hand_off_record(delivery, details)
+    RecordStaffAlertDeliveryJob.perform_later(delivery.id, **details)
+  rescue StandardError => e
+    log_unrecorded(delivery, details[:message_id], e)
+  end
+
+  def log_unrecorded(delivery, message_id, error)
+    Rails.logger.error(
+      "[StaffAlertJob] Sent but not recorded: delivery=#{delivery.id} reference=#{delivery.reference} " \
+      "message_id=#{message_id} #{error.class}"
+    )
   end
 
   # A bug or an outage we didn't foresee: record the class name (never the message, which can echo
   # an address) and try again like any other passing failure.
   def send_alert(delivery, record)
-    StaffAlertEmail.deliver(delivery.alert_kind, record, idempotency_key: "staff-alert-#{delivery.id}")
+    StaffAlertEmail.deliver(delivery.alert_kind, record,
+                            idempotency_scope: "staff-alert-#{PlatformMode.current}-#{delivery.id}")
   rescue StandardError => e
     StaffAlertEmail::Result.new(status: "failed", error_code: "unexpected", detail: e.class.name, transient: true,
                                 recipient_count: 0, sandboxed: false, message_id: nil)

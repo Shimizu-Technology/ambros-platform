@@ -24,6 +24,8 @@ class NotificationDelivery < ApplicationRecord
     "provider_unavailable" => "The email service couldn't be reached, even after several tries.",
     "record_gone" => "The inquiry or application was deleted before the email went out.",
     "unexpected" => "Something went wrong while sending. Ask Shimizu Technology to check it.",
+    "idempotency_conflict" =>
+      "The email service refused this email because an earlier try didn't match it. Ask Shimizu Technology to check it.",
     "queue_failed" => "This email couldn't be lined up to send. Ask Shimizu Technology to check it.",
     "stuck" => "This email has been waiting to send for a while. Ask Shimizu Technology to check it."
   }.freeze

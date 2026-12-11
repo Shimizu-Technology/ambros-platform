@@ -13,8 +13,13 @@ class ResendEmailClient
     Net::HTTPBadResponse, OpenSSL::SSL::SSLError
   ].freeze
 
-  # status: "delivered", "rejected_http_<code>" or "network_error".
-  Response = Data.define(:delivered, :status, :message_id, :error_class)
+  # status: "delivered", "rejected_http_<code>" or "network_error". error_name: Resend's error
+  # `name` from a refused request's body (for example "concurrent_idempotent_requests"), or nil.
+  Response = Data.define(:delivered, :status, :message_id, :error_class, :error_name) do
+    def initialize(delivered:, status:, message_id:, error_class:, error_name: nil)
+      super
+    end
+  end
 
   # idempotency_key: Resend's Idempotency-Key header. A repeat POST with the same key within a day
   # returns the first result instead of sending again (staff alerts retry after network errors).
@@ -38,10 +43,20 @@ class ResendEmailClient
     if response.is_a?(Net::HTTPSuccess)
       Response.new(delivered: true, status: "delivered", message_id: parse_id(response.body), error_class: nil)
     else
-      Response.new(delivered: false, status: "rejected_http_#{response.code}", message_id: nil, error_class: nil)
+      Response.new(delivered: false, status: "rejected_http_#{response.code}", message_id: nil, error_class: nil,
+                   error_name: parse_error_name(response.body))
     end
   rescue *NETWORK_ERRORS => e
     Response.new(delivered: false, status: "network_error", message_id: nil, error_class: e.class.name)
+  end
+
+  def self.parse_error_name(body)
+    return nil if body.blank?
+
+    parsed = JSON.parse(body)
+    parsed.is_a?(Hash) ? parsed["name"]&.to_s.presence : nil
+  rescue JSON::ParserError
+    nil
   end
 
   def self.parse_id(body)

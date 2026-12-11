@@ -73,7 +73,7 @@ class Rack::Attack
   # so 5 per 10 minutes per connection is plenty and keeps the button from becoming a mail cannon.
   NOTIFICATION_TEST_THROTTLE_LIMIT = positive_int_env("NOTIFICATION_TEST_RATE_LIMIT", 5)
   throttle("admin/notification_test/ip", limit: proc { NOTIFICATION_TEST_THROTTLE_LIMIT }, period: 10.minutes) do |req|
-    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/admin/notification_recipients/[^/]+/send_test(?:\.json)?/?\z})
+    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/admin/notification_recipients/[^/]+/send_test(?:\.[^/]+)?/?\z})
   end
 
   # Careers private applicant document upload-token throttle

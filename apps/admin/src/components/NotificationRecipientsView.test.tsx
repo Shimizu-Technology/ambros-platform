@@ -26,8 +26,8 @@ function response(
   return {
     recipients: [SALES],
     branches: [
-      { id: 1, name: "Guam", has_contact_email: true },
-      { id: 2, name: "Saipan", has_contact_email: false },
+      { id: 1, name: "Guam" },
+      { id: 2, name: "Saipan" },
     ],
     teams: [
       { key: "sales_accounts", label: "Sales & New Accounts" },

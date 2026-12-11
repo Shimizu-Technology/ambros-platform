@@ -438,11 +438,10 @@ function readLegal(): AdminLegalSettings {
 // "Who gets emails" (slice N1a): synthetic addresses on example.test, one long one to test wrapping,
 // and two alert emails that didn't go out.
 const RECIPIENT_BRANCHES = [
-  { id: 1, name: "Guam", has_contact_email: true },
+  { id: 1, name: "Guam" },
   {
     id: 2,
     name: "Saipan (Commonwealth of the Northern Mariana Islands)",
-    has_contact_email: false,
   },
 ];
 const RECIPIENT_TEAMS = [
@@ -550,23 +549,24 @@ function createRecipientsMock(testSite: boolean): Partial<AdminApiClient> {
         new_application: RECIPIENT_BRANCHES.map((b) => ({
           branch_id: b.id,
           branch_name: b.name,
-          groups: b.has_contact_email
-            ? [
-                {
-                  teams: [],
-                  addresses: ["guam-contact@example.test"],
-                  source: "island_contact",
-                  reason: "The island's contact email (from the Islands screen)",
-                },
-              ]
-            : [
-                {
-                  teams: [],
-                  addresses: [],
-                  source: "nobody",
-                  reason: "Nobody, so this email won't be sent",
-                },
-              ],
+          groups:
+            b.id === 1
+              ? [
+                  {
+                    teams: [],
+                    addresses: ["guam-contact@example.test"],
+                    source: "island_contact",
+                    reason: "The island's contact email (from the Islands screen)",
+                  },
+                ]
+              : [
+                  {
+                    teams: [],
+                    addresses: [],
+                    source: "nobody",
+                    reason: "Nobody, so this email won't be sent",
+                  },
+                ],
         })),
       },
       problems,

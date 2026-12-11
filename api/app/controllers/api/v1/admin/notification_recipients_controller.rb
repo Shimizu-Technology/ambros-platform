@@ -36,7 +36,7 @@ module Api
           recipients = NotificationRecipient.includes(:branch).order(:alert_kind, :created_at).to_a
           render json: {
             recipients: recipients.map(&:admin_payload),
-            branches: branches.map { |b| { id: b.id, name: b.name, has_contact_email: b.contact_email.present? } },
+            branches: branches.map { |b| { id: b.id, name: b.name } },
             routes: routes(branches, recipients),
             teams: Inquiry::TEAM_LABELS.map { |key, label| { key: key, label: label } },
             problems: NotificationDelivery.needing_attention(now).includes(:branch).order(created_at: :desc)
@@ -147,8 +147,10 @@ module Api
           end
         end
 
+        # Teams share a row when they route the same way. Skipped personal addresses only change
+        # the words when nobody is left, so only then do they split a group.
         def route_key(route)
-          [ route.addresses.sort, route.source, route.skipped_personal ]
+          [ route.addresses.sort, route.source, route.source == :nobody && route.skipped_personal ]
         end
 
         def audit!(action, recipient, extra = {})

@@ -296,11 +296,10 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       expect(Inquiry.count).to eq(1)
       inquiry = Inquiry.last
       expect(inquiry.public_reference).to eq(response.parsed_body["public_reference"])
-      expect(attempts).to be >= 1
+      expect(attempts).to eq(StaffAlertJob::MAX_ATTEMPTS)
       delivery = NotificationDelivery.find_by!(subject_type: "Inquiry", subject_id: inquiry.id)
-      expect(delivery.attempts).to eq(attempts)
-      expect(delivery.error_code).to eq("provider_unavailable")
-      expect(delivery.status).to eq(attempts >= StaffAlertJob::MAX_ATTEMPTS ? "failed" : "queued")
+      expect(delivery).to have_attributes(status: "failed", attempts: StaffAlertJob::MAX_ATTEMPTS,
+                                          error_code: "provider_unavailable", last_error: "network_error")
     end
 
     it "still returns 201 when the alert can't even be queued" do

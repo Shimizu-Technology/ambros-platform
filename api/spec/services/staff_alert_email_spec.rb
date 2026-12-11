@@ -176,9 +176,50 @@ RSpec.describe StaffAlertEmail do
         ResendEmailClient::Response.new(delivered: true, status: "delivered", message_id: "re_live", error_class: nil)
       )
       expect(described_class.deliver("new_inquiry", inquiry, env: LIVE.merge("RESEND_API_KEY" => "re_synthetic"),
-                                                    idempotency_key: "staff-alert-7")).to be_delivered
+                                                    idempotency_scope: "staff-alert-production-7")).to be_delivered
       expect(ResendEmailClient).to have_received(:post)
-        .with(hash_including(api_key: "re_synthetic", idempotency_key: "staff-alert-7"))
+        .with(hash_including(api_key: "re_synthetic", idempotency_key: /\Astaff-alert-production-7-\h{12}\z/))
+    end
+
+    it "keeps the same Idempotency-Key for the same email, and a new one when what is sent changes" do
+      keys = []
+      described_class.custom_sender = ->(envelope) { keys << envelope[:idempotency_key]; { status: "rejected_http_503" } }
+      2.times { described_class.deliver("new_inquiry", inquiry, env: LIVE, idempotency_scope: "staff-alert-production-7") }
+      expect(keys.uniq.size).to eq(1)
+      expect(keys.first).to match(/\Astaff-alert-production-7-\h{12}\z/)
+
+      recipient!("new_inquiry", "second@ambros.example.test")
+      described_class.deliver("new_inquiry", inquiry, env: LIVE, idempotency_scope: "staff-alert-production-7")
+      expect(keys.last).not_to eq(keys.first)
+      described_class.deliver("new_inquiry", inquiry, env: LIVE, idempotency_scope: "staff-alert-preview-7")
+      expect(keys.last).to start_with("staff-alert-preview-7-")
+    end
+
+    it "retries a 409 concurrent_idempotent_requests and stops on a 409 invalid_idempotent_request" do
+      described_class.custom_sender = ->(_e) { { status: "rejected_http_409", error_name: "concurrent_idempotent_requests" } }
+      expect(described_class.deliver("new_inquiry", inquiry, env: LIVE))
+        .to have_attributes(status: "failed", error_code: "provider_unavailable", transient: true)
+
+      described_class.custom_sender = ->(_e) { { status: "rejected_http_409", error_name: "invalid_idempotent_request" } }
+      result = described_class.deliver("new_inquiry", inquiry, env: LIVE)
+      expect(result).to have_attributes(status: "failed", error_code: "idempotency_conflict", transient: false,
+                                        detail: "rejected_http_409 invalid_idempotent_request")
+      expect(NotificationDelivery::PROBLEM_WORDS).to have_key("idempotency_conflict")
+    end
+
+    it "reads Resend's error name from a refused request" do
+      http = instance_double(Net::HTTP)
+      allow(Net::HTTP).to receive(:new).and_return(http)
+      allow(http).to receive(:use_ssl=)
+      allow(http).to receive(:open_timeout=)
+      allow(http).to receive(:read_timeout=)
+      conflict = Net::HTTPConflict.new("1.1", "409", "Conflict")
+      allow(conflict).to receive(:body).and_return('{"statusCode":409,"name":"concurrent_idempotent_requests","message":"x"}')
+      allow(http).to receive(:request).and_return(conflict)
+      response = ResendEmailClient.post(envelope: { from: "a@example.test", to: [ "b@example.test" ], subject: "s", text: "t" },
+                                        api_key: "re_synthetic", idempotency_key: "k")
+      expect(response).to have_attributes(delivered: false, status: "rejected_http_409",
+                                          error_name: "concurrent_idempotent_requests")
     end
 
     it "sends the idempotency key as Resend's Idempotency-Key header" do

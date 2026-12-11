@@ -47,9 +47,11 @@ class StaffAlertEmail
     # { status: "delivered" | "rejected_http_<code>" | "network_error", id: } or raise.
     attr_accessor :custom_sender
 
-    # idempotency_key: sent to Resend so a retry after an ambiguous network error can't send the
-    # same alert twice (StaffAlertJob passes "staff-alert-<delivery id>").
-    def deliver(alert_kind, record, env: ENV, idempotency_key: nil)
+    # idempotency_scope: the start of Resend's Idempotency-Key (StaffAlertJob passes
+    # "staff-alert-<mode>-<delivery id>"). A digest of what is sent (to, subject, text) is added, so
+    # a retry of the same email reuses the key and can't send it twice, while changed content (or
+    # a delivery id reused after a database reset) gets a new key.
+    def deliver(alert_kind, record, env: ENV, idempotency_scope: nil)
       route = route_for(alert_kind, record)
       sandbox = InquiryNotificationService.preview_sandbox_mode?(env: env)
       if !sandbox && route.addresses.empty?
@@ -57,8 +59,9 @@ class StaffAlertEmail
       end
 
       content = content_for(alert_kind, record, env: env)
-      send_envelope(envelope(content, route.addresses, sandbox: sandbox, env: env, idempotency_key: idempotency_key),
-                    recipient_count: sandbox ? 1 : route.addresses.size, sandbox: sandbox, env: env)
+      mail = envelope(content, route.addresses, sandbox: sandbox, env: env)
+      mail[:idempotency_key] = idempotency_key(idempotency_scope, mail) if idempotency_scope
+      send_envelope(mail, recipient_count: sandbox ? 1 : route.addresses.size, sandbox: sandbox, env: env)
     rescue InquiryNotificationService::ConfigurationError => e
       failure("email_not_set_up", detail: e.message, sandboxed: true)
     end
@@ -119,6 +122,11 @@ class StaffAlertEmail
       Route.new(addresses: [], source: :nobody, skipped_personal: skipped)
     end
 
+    def idempotency_key(scope, mail)
+      digest = Digest::SHA256.hexdigest(JSON.generate(mail.slice(:to, :subject, :text)))
+      "#{scope}-#{digest[0, 12]}"
+    end
+
     private
 
     def content_for(alert_kind, record, env:)
@@ -129,7 +137,7 @@ class StaffAlertEmail
       end
     end
 
-    def envelope(content, addresses, sandbox:, env:, idempotency_key: nil)
+    def envelope(content, addresses, sandbox:, env:)
       lines = content[:lines]
       if sandbox
         intended = addresses.any? ? "On the live site this would go to: #{addresses.join(', ')}" :
@@ -140,13 +148,12 @@ class StaffAlertEmail
         from: env["RESEND_FROM_EMAIL"].to_s.strip.presence || DEFAULT_FROM_EMAIL,
         to: sandbox ? [ InquiryNotificationService.resolve_sandbox_email(env: env) ] : addresses,
         subject: sandbox ? "#{TEST_SITE_PREFIX}#{content[:subject]}" : content[:subject],
-        text: lines.join("\n"),
-        idempotency_key: idempotency_key
-      }.compact
+        text: lines.join("\n")
+      }
     end
 
     def send_envelope(envelope, recipient_count:, sandbox:, env:)
-      status, message_id =
+      status, message_id, error_name =
         if custom_sender.respond_to?(:call)
           call_custom_sender(envelope)
         else
@@ -155,29 +162,42 @@ class StaffAlertEmail
 
           response = ResendEmailClient.post(envelope: envelope, api_key: api_key,
                                             idempotency_key: envelope[:idempotency_key])
-          [ response.status, response.message_id ]
+          [ response.status, response.message_id, response.error_name ]
         end
-      classify(status, message_id: message_id, recipient_count: recipient_count, sandbox: sandbox)
+      classify(status, message_id: message_id, error_name: error_name, recipient_count: recipient_count,
+                       sandbox: sandbox)
     end
 
     def call_custom_sender(envelope)
       out = custom_sender.call(envelope)
-      out.is_a?(Hash) ? [ out[:status].to_s.presence || "delivered", out[:id] ] : [ "delivered", nil ]
+      return [ "delivered", nil, nil ] unless out.is_a?(Hash)
+
+      [ out[:status].to_s.presence || "delivered", out[:id], out[:error_name] ]
     rescue *ResendEmailClient::NETWORK_ERRORS
-      [ "network_error", nil ]
+      [ "network_error", nil, nil ]
     end
 
-    # 429 and 5xx are the email service being busy or down: try again later. Any other refusal
-    # (bad address, bad sender) will not fix itself.
-    def classify(status, message_id:, recipient_count:, sandbox:)
+    # 429 and 5xx are the email service being busy or down: try again later. A 409
+    # concurrent_idempotent_requests means the same email is still being sent by an earlier try:
+    # try again later too (the key makes that safe). A 409 invalid_idempotent_request means the key
+    # was used for different content: it won't fix itself. Any other refusal won't either.
+    def classify(status, message_id:, recipient_count:, sandbox:, error_name: nil)
       if status == "delivered"
         return Result.new(status: "delivered", error_code: nil, detail: nil, transient: false,
                           recipient_count: recipient_count, sandboxed: sandbox, message_id: message_id)
       end
 
       code = status.to_s[/\Arejected_http_(\d+)\z/, 1].to_i
+      detail = [ status, error_name ].compact.join(" ")
+      if code == 409 && error_name == "concurrent_idempotent_requests"
+        return failure("provider_unavailable", detail: detail, transient: true, sandboxed: sandbox)
+      end
+      if code == 409 && error_name == "invalid_idempotent_request"
+        return failure("idempotency_conflict", detail: detail, sandboxed: sandbox)
+      end
+
       transient = status == "network_error" || code == 429 || code >= 500
-      failure(transient ? "provider_unavailable" : "provider_rejected", detail: status, transient: transient,
+      failure(transient ? "provider_unavailable" : "provider_rejected", detail: detail, transient: transient,
                                                                            sandboxed: sandbox)
     end
 

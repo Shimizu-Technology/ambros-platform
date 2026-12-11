@@ -192,7 +192,7 @@ export interface NotificationIslandRoute {
 
 export interface NotificationRecipientsResponse {
   recipients: NotificationRecipient[];
-  branches: Array<{ id: number; name: string; has_contact_email: boolean }>;
+  branches: Array<{ id: number; name: string }>;
   /** "Where emails go now": the server's real routing, one row per active island. */
   routes: Record<NotificationAlertKind, NotificationIslandRoute[]>;
   teams: Array<{ key: string; label: string }>;
