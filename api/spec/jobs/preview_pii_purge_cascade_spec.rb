@@ -25,7 +25,7 @@ RSpec.describe PreviewPiiPurgeJob, "full consumer cascade" do
     connection = ActiveRecord::Base.connection
     by_name = connection.select_rows(<<~SQL).map { |table, column| "#{table}.#{column}" }
       SELECT table_name, column_name FROM information_schema.columns
-      WHERE table_schema = 'public' AND column_name ~ 'consumer(_account)?_id$'
+      WHERE table_schema = 'public' AND column_name ~ '(consumer(_account)?|member)_id$'
     SQL
     by_foreign_key = connection.tables.flat_map do |table|
       connection.foreign_keys(table).select { |fk| fk.to_table == "consumer_accounts" }.map { |fk| "#{table}.#{fk.column}" }

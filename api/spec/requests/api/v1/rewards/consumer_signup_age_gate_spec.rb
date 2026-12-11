@@ -197,6 +197,32 @@ RSpec.describe "Rewards signup 21+ check (Pacific/Guam)", type: :request do
       spellings = [ "1987-04-23", "04/23/1987", "4/23/1987", "19870423", "23/04/1987" ]
       expect(spellings.flat_map { |spelling| tables_containing.call(spelling).map { |table| "#{table} (#{spelling})" } }).to be_empty
       spellings.each { |spelling| expect(log).not_to include(spelling) }
+
+      # The raw scan can't read Active Record-encrypted columns (they hold ciphertext), so every
+      # encrypted attribute of every row is also read back decrypted. The member's own email proves
+      # the decryption ran; neither the date in any spelling nor its year may appear.
+      Rails.application.eager_load!
+      encrypted_models = ApplicationRecord.descendants.select { |model| model.encrypted_attributes.present? && model.table_exists? }
+      decrypted = encrypted_models.flat_map do |model|
+        model.find_each.flat_map do |row|
+          model.encrypted_attributes.map { |attribute| [ "#{model.name}##{attribute}", row.public_send(attribute).to_s ] }
+        end
+      end
+      expect(decrypted).to include([ "ConsumerAccount#email", "dob-scan@example.test" ])
+      leaks = decrypted.select { |_where, value| (spellings + [ "1987" ]).any? { |spelling| value.include?(spelling) } }
+      expect(leaks).to be_empty
+    end
+
+    it "has no column anywhere that could hold a date of birth, birth year or age" do
+      columns = ActiveRecord::Base.connection.select_rows(<<~SQL).map { |table, column| "#{table}.#{column}" }
+        SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'
+      SQL
+      # age_verified_at and age_verification_method (when and how, never the age) stay allowed.
+      dob_like = /birth|(\A|_)dob(_|\z)|bday|(\A|_)age(_years|_in_years)?\z|years_old/i
+      expect(columns.size).to be > 100
+      expect(columns.grep(dob_like)).to be_empty
+      expect("consumer_accounts.date_of_birth birth_year dob_month bday age age_years".split).to all(match(dob_like))
+      expect(%w[age_verified_at age_verification_method age_gate_copy_version message usage_scope]).to all(satisfy { |c| !c.match?(dob_like) })
     end
   end
 

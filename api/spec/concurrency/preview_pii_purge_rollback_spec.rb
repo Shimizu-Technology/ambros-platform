@@ -9,6 +9,7 @@ RSpec.describe "Preview PII purge rollback" do
 
   before do
     @preexisting_category_ids = BrandCategory.pluck(:id)
+    @preexisting_brand_ids = Brand.pluck(:id)
     # The job's preview check reads the marker; a committed preview marker could never be deleted
     # again, so that read is stubbed. The ledger and consent triggers accept this database's own
     # test marker (created here if the database has none).
@@ -22,8 +23,14 @@ RSpec.describe "Preview PII purge rollback" do
     @member = create_active_member!(demo_phone(41))
     ConsumerTokens.issue!(@member)
     grant_points!(@member, 100)
-    RewardRedemptionCreator.call(account: @member, item_ref: @item.slug, pickup_store_ref: @store.slug,
-                                 pickup_date: next_pickup_date(@store).iso8601, pickup_window: "am")
+    book = lambda do
+      RewardRedemptionCreator.call(account: @member, item_ref: @item.slug, pickup_store_ref: @store.slug,
+                                   pickup_date: next_pickup_date(@store).iso8601, pickup_window: "am").redemption
+    end
+    book.call
+    # A cancelled pickup: its refund entry and the redemption point at each other, the link the
+    # purge clears first.
+    RewardRedemptionRefund.cancel!(redemption: book.call, source: "consumer")
     ConsentEvent.create!(channel: "sms", action: "opt_out", source: "preferences", occurred_at: Time.current,
                          contact_hmac: ConsentEvent.contact_hmac("sms", @member.phone_e164), consumer_account_id: @member.id)
     @interest = NotifyInterest.create!(consumer_account: @member, target_type: "reward_item", target_id: @item.id)
@@ -46,7 +53,7 @@ RSpec.describe "Preview PII purge rollback" do
       RewardItem.where(id: @item.id).delete_all
       PickupStore.where(id: @store.id).delete_all
     end
-    Brand.where(slug: "spec-lager").delete_all
+    Brand.where.not(id: @preexisting_brand_ids).delete_all
     BrandCategory.where.not(id: @preexisting_category_ids).delete_all
     PlatformRuntimeMarker.where(id: @created_marker.id).delete_all if @created_marker
   end
@@ -55,9 +62,10 @@ RSpec.describe "Preview PII purge rollback" do
     {
       account: ConsumerAccount.exists?(@member.id),
       sessions: ConsumerSession.where(consumer_account_id: @member.id).count,
+      refresh_tokens: ConsumerRefreshToken.joins(:consumer_session).where(consumer_sessions: { consumer_account_id: @member.id }).count,
       ledger: RewardLedgerEntry.where(consumer_account_id: @member.id).count,
       cards: RewardQrCode.where(claimed_by_consumer_id: @member.id).where.not(claimed_at: nil).count,
-      redemptions: RewardRedemption.where(consumer_account_id: @member.id).pluck(:status),
+      redemptions: RewardRedemption.where(consumer_account_id: @member.id).order(:id).pluck(:status, :refunded_ledger_entry_id),
       stock: @item.reload.stock_qty,
       consent: ConsentEvent.where(consumer_account_id: @member.id).count,
       interests: NotifyInterest.where(consumer_account_id: @member.id).count
@@ -66,12 +74,14 @@ RSpec.describe "Preview PII purge rollback" do
 
   def expect_rolled_back(before)
     expect(snapshot).to eq(before)
-    expect(AuditLog).not_to have_received(:record!)
+    expect(AuditLog).not_to have_received(:record!).with(hash_including(action: "preview.pii_purged"))
   end
 
   it "keeps every row when the purge crashes right after the ledger delete" do
     before = snapshot
-    expect(before).to include(account: true, ledger: 2, cards: 1, redemptions: [ "pending_pickup" ], stock: 4, consent: 1, interests: 1)
+    expect(before).to include(account: true, refresh_tokens: 1, ledger: 4, cards: 1, stock: 4, consent: 1, interests: 1)
+    expect(before[:redemptions].map(&:first)).to eq(%w[pending_pickup cancelled])
+    expect(before[:redemptions].last.last).to be_present # the refund link
     subscriber = ActiveSupport::Notifications.subscribe(PreviewPiiPurgeJob::LEDGER_PURGED_EVENT) { raise SimulatedCrash }
 
     expect { PreviewPiiPurgeJob.perform_now(purge_all: true, env: { "PLATFORM_MODE" => "preview" }) }

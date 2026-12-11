@@ -1,6 +1,7 @@
 module PlatformMode
   class ConfigurationError < StandardError; end
-  # Raised by refuse_production! (p2.08): a preview-only data wipe was asked for on production.
+  # Raised by refuse_production! (p2.08): a preview-only data wipe was asked for outside preview,
+  # development or test.
   class ProductionRefusalError < StandardError; end
 
   ALLOWED_MODES = %w[preview production].freeze
@@ -41,17 +42,23 @@ module PlatformMode
     env["PLATFORM_MODE"].to_s.strip.presence || Rails.env.to_s
   end
 
+  # Where a preview-only wipe may run: the database purge triggers allow the same three markers.
+  WIPE_ALLOWED_ENVIRONMENTS = %w[preview development test].freeze
+
   # The hard stop for preview-only wipes (the preview PII purge and the purge windows of the
-  # append-only ledger and consent tables): refuses when the process says production OR the
-  # database's own marker does, so neither a wrong env var nor a pointed-at production database is
-  # enough on its own to let a wipe through.
+  # append-only ledger and consent tables). Fails closed: BOTH the process mode and the database's
+  # own marker must be exactly preview, development or test. Anything else refuses: production, a
+  # typo or other spelling ("PRODUCTION", "prod"), or a missing marker. An unset PLATFORM_MODE counts
+  # as the Rails environment (see current), so it passes only in development and test.
   def refuse_production!(operation, env: ENV)
     mode = current(env: env)
     marker = PlatformRuntimeMarker.current_environment
-    return unless mode == "production" || marker == "production"
+    return if WIPE_ALLOWED_ENVIRONMENTS.include?(mode) && WIPE_ALLOWED_ENVIRONMENTS.include?(marker)
 
     raise ProductionRefusalError,
-          "Refusing #{operation}: PLATFORM_MODE=#{mode.inspect}, platform_runtime_markers=#{marker.inspect}."
+          "Refusing #{operation}: needs PLATFORM_MODE and platform_runtime_markers each in " \
+          "#{WIPE_ALLOWED_ENVIRONMENTS.join('/')} (got PLATFORM_MODE=#{mode.inspect}, " \
+          "platform_runtime_markers=#{marker.inspect})."
   end
 
   def enforced?(env: ENV)
