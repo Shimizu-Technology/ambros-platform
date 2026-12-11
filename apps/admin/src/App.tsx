@@ -50,10 +50,10 @@ type BackendGateState =
   | { status: "idle" }
   | { status: "loading" }
   | { status: "authorized"; me: AdminMeResponse }
-  | { status: "access_denied"; code: string; message: string }
-  | { status: "mfa_required"; code: string; message: string }
-  | { status: "invalid_session"; code: string; message: string }
-  | { status: "unavailable"; code: string; message: string };
+  | { status: "access_denied"; code: string }
+  | { status: "mfa_required"; code: string }
+  | { status: "invalid_session"; code: string }
+  | { status: "unavailable"; code: string };
 
 const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId>([
   "dashboard",
@@ -296,11 +296,11 @@ export function AdminShell({
           err.code === "staff_deactivated" ||
           err.error === "access_denied"
         ) {
-          setGate({ status: "access_denied", code: err.code, message: err.message });
+          setGate({ status: "access_denied", code: err.code });
           return;
         }
         if (err.code === "staff_mfa_required" || err.error === "mfa_required") {
-          setGate({ status: "mfa_required", code: err.code, message: err.message });
+          setGate({ status: "mfa_required", code: err.code });
           return;
         }
         if (
@@ -309,18 +309,14 @@ export function AdminShell({
           err.code === "missing_staff_token" ||
           err.error === "unauthorized"
         ) {
-          setGate({ status: "invalid_session", code: err.code, message: err.message });
+          setGate({ status: "invalid_session", code: err.code });
           return;
         }
-        setGate({ status: "unavailable", code: err.code, message: err.message });
+        setGate({ status: "unavailable", code: err.code });
         return;
       }
 
-      setGate({
-        status: "unavailable",
-        code: "unexpected_error",
-        message: "Unable to verify your staff session right now.",
-      });
+      setGate({ status: "unavailable", code: "unexpected_error" });
     }
   }, [api]);
 
@@ -330,7 +326,7 @@ export function AdminShell({
   useEffect(() => {
     if (!api.subscribeMfaRequired) return undefined;
     return api.subscribeMfaRequired((error) => {
-      setGate({ status: "mfa_required", code: error.code, message: error.message });
+      setGate({ status: "mfa_required", code: error.code });
     });
   }, [api]);
 

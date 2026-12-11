@@ -245,6 +245,8 @@ export interface AdminApiClient {
   getMe: () => Promise<AdminMeResponse>;
   /** The Overview's task counts: only the ones this person may see (slice F0). */
   getOverview: () => Promise<AdminOverviewResponse>;
+  /** The person closed the Overview's welcome card (slice SI1). The server stamps the time. */
+  markWelcomeSeen?: () => Promise<unknown>;
   listStaffUsers: () => Promise<StaffUsersListResponse>;
   /** `expectedAssignments` are the roles the Owner confirmed; the API refuses if they changed. */
   reactivateStaffUser: (
@@ -774,6 +776,7 @@ export function createAdminApiClient(
       return me;
     },
     getOverview: () => request<AdminOverviewResponse>("/api/v1/admin/overview"),
+    markWelcomeSeen: () => request<unknown>("/api/v1/admin/me/welcome_seen", { method: "POST" }),
     listStaffUsers: () => request<StaffUsersListResponse>("/api/v1/admin/staff_users"),
     reactivateStaffUser: (id, expectedAssignments) =>
       request<{ staff_user: StaffUser }>(`/api/v1/admin/staff_users/${id}/reactivate`, {

@@ -46,6 +46,24 @@ for (const width of [390, 1280]) {
       await noSidewaysScroll(page);
     });
 
+    test("a very long email wraps inside the card and is shown once", async ({ page }) => {
+      const email =
+        "a.very.long.personal.address.that.keeps.going.and.going.for.testing@an-unusually-long-mail-domain.example.test";
+      await page.goto(`${HARNESS}?gate=denied&email=${encodeURIComponent(email)}`);
+      const message = page.getByTestId("auth-state-message");
+      await expect(message).toContainText(email);
+      await expect(page.getByTestId("auth-state-email")).toHaveCount(0);
+      expect((await page.locator("body").innerText()).split(email).length).toBe(2);
+      // The address stays inside the card instead of pushing it sideways.
+      const fits = await message.evaluate((el) => {
+        const card = el.closest("main > div")!.getBoundingClientRect();
+        const strong = el.querySelector("strong")!.getBoundingClientRect();
+        return strong.right <= card.right + 0.5;
+      });
+      expect(fits).toBe(true);
+      await noSidewaysScroll(page);
+    });
+
     test("two-step sign-in: plain steps and buttons", async ({ page }) => {
       await page.goto(`${HARNESS}?gate=mfa`);
       await expect(
@@ -80,6 +98,8 @@ for (const width of [390, 1280]) {
       await expect(card).toContainText("Questions? Ask Synthetic Second Owner.");
       await card.getByRole("button", { name: "Got it" }).click();
       await expect(card).toHaveCount(0);
+      // Closing the card is what tells the server it was seen.
+      expect(await page.evaluate(() => window.__ambrosHarness?.welcomeSeen)).toBe(1);
 
       if (width < 1024) await page.getByRole("button", { name: "Menu", exact: true }).click();
       const help = page.getByTestId("help-contact").filter({ visible: true });

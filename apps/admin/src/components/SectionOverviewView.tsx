@@ -34,15 +34,16 @@ interface CountBadge {
 }
 
 /**
- * One line in "Needs you now" (slice O1): a number from GET /admin/overview above 0, the screen
- * that deals with it, and the filter it opens with. Shown only to people who can act on it.
+ * One line in "Needs you now" (slice O1): a number from GET /admin/overview's `needs` above 0 (the
+ * API counts only work this person can act on, on the islands where they can make changes), the
+ * screen that deals with it, and the filter it opens with.
  */
 interface Need {
   key: OverviewCountKey;
   section: AdminSectionId;
   query?: Record<string, string>;
   words: (n: number) => string;
-  /** Permissions that let someone act on it (any one is enough); none: the API's gate is enough. */
+  /** Permissions that let someone act on it (any one is enough), checked here too. */
   manageKeys?: string[];
   /** Show only to people who hold every one of these (as for the matching tile). */
   requires?: Array<[string, "view" | "manage"]>;
@@ -63,6 +64,7 @@ const NEEDS: Need[] = [
     key: "assigned_to_me",
     section: "inquiries",
     query: { inq_tab: "mine" },
+    manageKeys: ["inquiries"],
     words: (n) => `${plural(n, "inquiry", "inquiries")} given to you`,
   },
   {
@@ -346,13 +348,18 @@ function tasksFor(me: AdminMeResponse, list: Task[]): Task[] {
 type Counts = Partial<Record<OverviewCountKey, number>>;
 type CountsStatus = "loading" | "ready" | "failed";
 
-/** The tiles' numbers, from one request that returns only the counts this person may see. */
+/**
+ * The tiles' numbers and the "Needs you now" numbers, from one request that returns only the
+ * counts this person may see (`counts`) and may act on (`needs`).
+ */
 function useCounts(api: AdminApiClient | undefined): {
   counts: Counts;
+  needs: Counts;
   status: CountsStatus;
   reload: () => void;
 } {
   const [counts, setCounts] = useState<Counts>({});
+  const [needs, setNeeds] = useState<Counts>({});
   const [status, setStatus] = useState<CountsStatus>("loading");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -364,6 +371,7 @@ function useCounts(api: AdminApiClient | undefined): {
       .then((res) => {
         if (!live) return;
         setCounts(res?.counts ?? {});
+        setNeeds(res?.needs ?? {});
         setStatus("ready");
       })
       // The tiles still work without numbers, but staff are told the numbers are missing, so
@@ -376,7 +384,7 @@ function useCounts(api: AdminApiClient | undefined): {
     };
   }, [api, attempt]);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  return { counts, status, reload };
+  return { counts, needs, status, reload };
 }
 
 function roleSummary(me: AdminMeResponse): string {
@@ -389,9 +397,9 @@ function canChange(me: AdminMeResponse, manageKeys: string[] | undefined): boole
 }
 
 /** The "Needs you now" lines this person can act on, most urgent first. */
-function needsFor(me: AdminMeResponse, counts: Counts): Need[] {
+function needsFor(me: AdminMeResponse, needs: Counts): Need[] {
   return NEEDS.filter((need) => {
-    const n = counts[need.key];
+    const n = needs[need.key];
     if (n === undefined || n <= 0) return false;
     if (!canOpen(me, need.section)) return false;
     if (need.requires && !need.requires.every(([key, level]) => canAny(me, key, level))) {
@@ -401,7 +409,8 @@ function needsFor(me: AdminMeResponse, counts: Counts): Need[] {
   });
 }
 
-// "Got it" on the welcome card holds for the rest of the visit, across screens.
+// "Got it" on the welcome card holds for the rest of the visit, across screens, even if telling the
+// server (which keeps it for good) didn't go through.
 const WELCOME_KEY = "ambros-admin-welcome-dismissed";
 
 function welcomeDismissed(staffId: number): boolean {
@@ -428,12 +437,12 @@ interface SectionOverviewViewProps {
 
 /** "What do you want to do?": one tile per task this person can do, each one click away. */
 export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewViewProps) {
-  const { counts, status, reload } = useCounts(api);
+  const { counts, needs: needCounts, status, reload } = useCounts(api);
   const tasks = tasksFor(me, TASKS);
   const settings = tasksFor(me, SETTINGS_TASKS);
   const roles = roleSummary(me);
   const failedAlerts = counts.failed_alerts ?? 0;
-  const needs = needsFor(me, counts);
+  const needs = needsFor(me, needCounts);
   // Only people with a count-bearing tile hear that nothing is waiting.
   const hasCounts = [...tasks, ...settings].some((task) => task.count);
   const [welcomeOpen, setWelcomeOpen] = useState(
@@ -524,6 +533,8 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
               onClick={() => {
                 dismissWelcome(me.staff_user.id);
                 setWelcomeOpen(false);
+                // The card comes back next visit if this doesn't reach the server; nothing to show.
+                void api?.markWelcomeSeen?.().catch(() => {});
               }}
             >
               Got it
@@ -567,7 +578,7 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
                   onClick={() => open(need.section, need.query)}
                   className="flex h-full min-h-14 w-full items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-left text-base font-semibold text-neutral-950 hover:border-amber-400 hover:bg-amber-100 transition-colors duration-150 motion-reduce:transition-none"
                 >
-                  <span className="min-w-0 flex-1">{need.words(counts[need.key] ?? 0)}</span>
+                  <span className="min-w-0 flex-1">{need.words(needCounts[need.key] ?? 0)}</span>
                   <ChevronRight className="h-5 w-5 shrink-0 text-neutral-500" aria-hidden="true" />
                 </button>
               </li>

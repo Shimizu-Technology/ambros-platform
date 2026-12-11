@@ -133,7 +133,7 @@ export interface AdminMeResponse {
   active_owner_count?: number;
   /** The API's PLATFORM_MODE ("preview" on the test site, "production" live). */
   platform_mode?: string;
-  /** True on this person's first visit only: the Overview shows its welcome card (slice SI1). */
+  /** True until this person closes the Overview's welcome card (slice SI1). */
   first_sign_in?: boolean;
   /** Who to ask for help: the Owner who invited them, or another Owner. Null for a lone Owner. */
   help_contact?: { name: string; email: string } | null;
@@ -221,6 +221,11 @@ export interface NotificationRecipientInput {
 
 export interface AdminOverviewResponse {
   counts: Partial<Record<OverviewCountKey, number>>;
+  /**
+   * "Needs you now" (slice O1): only work this person can act on, counted over the islands where
+   * they can make changes. Missing when they can't act on it.
+   */
+  needs?: Partial<Record<OverviewCountKey, number>>;
   ending_soon_days: number;
   low_stock_at: number;
 }

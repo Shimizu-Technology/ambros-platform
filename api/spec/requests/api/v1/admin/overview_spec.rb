@@ -153,6 +153,8 @@ RSpec.describe "Admin overview counts", type: :request do
         "photos_to_clear" => 2, "announcements_ending_soon" => 3, "low_stock_items" => 1, "sold_out_items" => 1,
         "events_to_review" => 2, "failed_alerts" => 0, "stale_invites" => 2
       )
+      # Everything is the Owner's to act on, except failed alerts (they have their own warning).
+      expect(body["needs"]).to eq(body["counts"].except("failed_alerts"))
       expect(body).to include("ending_soon_days" => 7, "low_stock_at" => 5)
       expect(response.headers["Cache-Control"]).to include("no-store")
     end
@@ -191,6 +193,34 @@ RSpec.describe "Admin overview counts", type: :request do
       # Moved to Saipan, outside the desk's island: not on their list, so not counted.
       Inquiry.where(assigned_to_staff_user: guam_desk, status: "assigned").update_all(branch_id: saipan.id)
       expect(overview_as(guam_desk)["counts"]).to include("assigned_to_me" => 0)
+    end
+
+    it "keeps work someone can only look at out of Needs you now, even an inquiry given to them" do
+      viewer = staff_with_roles!(custom_role!("Spec inquiries viewer", "inquiries" => "view"))
+      inquiry!(guam).update!(status: "assigned", assigned_to_staff_user: viewer)
+
+      body = overview_as(viewer)
+      expect(body["counts"]).to eq("new_inquiries" => 3, "assigned_to_me" => 1)
+      expect(body["needs"]).to eq({})
+    end
+
+    it "counts Needs you now only on the islands where someone can make changes" do
+      # Manages Guam, only looks at every other island (two roles).
+      everywhere = custom_role!("Spec ops viewer", "inquiries" => "view", "careers.applications" => "view",
+                                                   "ambros.announcements" => "view")
+      guam_editor = custom_role!("Spec Guam ops", "inquiries" => "manage", "careers.applications" => "manage",
+                                                  "ambros.announcements" => "manage")
+      mixed = staff_with_roles!(everywhere, [ guam_editor, { branch: guam } ])
+      inquiry!(saipan).update!(status: "assigned", assigned_to_staff_user: mixed)
+      inquiry!(guam).update!(status: "assigned", assigned_to_staff_user: mixed)
+
+      body = overview_as(mixed)
+      expect(body["counts"]).to eq(
+        "new_inquiries" => 3, "assigned_to_me" => 2, "new_applications" => 3, "announcements_ending_soon" => 3
+      )
+      expect(body["needs"]).to eq(
+        "new_inquiries" => 2, "assigned_to_me" => 1, "new_applications" => 1, "announcements_ending_soon" => 1
+      )
     end
 
     it "counts photos to clear only for people who can also open the media library" do

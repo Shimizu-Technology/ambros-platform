@@ -61,9 +61,10 @@ function wordsFor(
         title: "This email isn't on the staff list",
         body: userEmail ? (
           <>
-            You&apos;re signed in as <strong className="text-neutral-900">{userEmail}</strong>. Your
-            invite was sent to a different address. Sign out, then sign in with the email your
-            invite came to. If you haven&apos;t been invited yet, ask an Owner.
+            You&apos;re signed in as{" "}
+            <strong className="break-all text-neutral-900">{userEmail}</strong>. Your invite was
+            sent to a different address. Sign out, then sign in with the email your invite came to.
+            If you haven&apos;t been invited yet, ask an Owner.
           </>
         ) : (
           "Sign out, then sign in with the email your invite came to. If you haven't been invited yet, ask an Owner."
@@ -148,6 +149,8 @@ export function AuthStateScreen({
   const mfaSetup = kind === "mfa_required" && onOpenMfaSetup;
   // Signing out is the way back in after a sign-in ends, so it leads there.
   const signOutFirst = kind === "access_denied" || kind === "invalid_session";
+  // The wrong-email message already names the address, so it isn't printed twice.
+  const emailInMessage = kind === "access_denied" && code !== "staff_deactivated";
 
   return (
     <main
@@ -197,7 +200,7 @@ export function AuthStateScreen({
                   aria-hidden="true"
                 />
               )}
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <h1 className="text-xl font-bold tracking-tight">{title}</h1>
                 <p className="text-[15px] text-neutral-700" data-testid="auth-state-message">
                   {body}
@@ -234,9 +237,9 @@ export function AuthStateScreen({
           </div>
         )}
 
-        {userEmail && kind !== "signed_out" && kind !== "unconfigured" && (
+        {userEmail && kind !== "signed_out" && kind !== "unconfigured" && !emailInMessage && (
           <p className="text-sm text-neutral-600" data-testid="auth-state-email">
-            Signed in as <span className="font-medium text-neutral-800">{userEmail}</span>
+            Signed in as <span className="break-all font-medium text-neutral-800">{userEmail}</span>
           </p>
         )}
 

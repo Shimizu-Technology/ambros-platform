@@ -1272,6 +1272,92 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.getByRole("button", { name: /Sign Out/i })).toBeTruthy();
   });
 
+  it("tells turned-off staff an Owner turned their access off, with the email shown once", async () => {
+    const api = createMockApi({
+      getMe: vi.fn().mockRejectedValue(
+        new AdminApiError({
+          status: 403,
+          error: "access_denied",
+          code: "staff_deactivated",
+          message: "Your staff account has been deactivated.",
+        }),
+      ),
+    });
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="former@example.test"
+        api={api}
+        onSignOut={vi.fn()}
+      />,
+    );
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Your staff access is turned off" }),
+    ).toBeTruthy();
+    expect(screen.getByTestId("auth-state-message").textContent).toContain(
+      "An Owner turned off your access to the staff admin.",
+    );
+    expect(screen.getByTestId("auth-state-email").textContent).toBe(
+      "Signed in as former@example.test",
+    );
+  });
+
+  it("names the wrong email only once (in the message, not again below it)", async () => {
+    const api = createMockApi({
+      getMe: vi.fn().mockRejectedValue(
+        new AdminApiError({
+          status: 403,
+          error: "access_denied",
+          code: "staff_not_invited",
+          message: "Your account is not authorized for Ambros Staff Admin.",
+        }),
+      ),
+    });
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={true}
+        userEmail="stranger@example.test"
+        api={api}
+        onSignOut={vi.fn()}
+      />,
+    );
+    await screen.findByTestId("auth-state-message");
+    expect(screen.queryByTestId("auth-state-email")).toBeNull();
+    expect(document.body.textContent?.split("stranger@example.test").length).toBe(2);
+  });
+
+  it.each([
+    ["staff_auth_unavailable", 503, "We can't check sign-ins right now. Try again in a minute."],
+    [
+      "rate_limited",
+      429,
+      "Too many sign-in tries from this connection. Wait a few minutes, then try again.",
+    ],
+  ])("words %s plainly on the unavailable screen", async (code, status, words) => {
+    const api = createMockApi({
+      getMe: vi.fn().mockRejectedValue(
+        new AdminApiError({
+          status,
+          error: code === "rate_limited" ? "rate_limited" : "unavailable",
+          code,
+          message: "raw server words",
+        }),
+      ),
+    });
+    render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "We can't open the staff admin right now",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByTestId("auth-state-message").textContent).toBe(words);
+    expect(document.body.textContent).not.toContain("raw server words");
+    expect(screen.getByRole("button", { name: /Try again/i })).toBeTruthy();
+  });
+
   it("adds one history entry per section change, and none for re-picking the current one", async () => {
     const api = createMockApi();
     render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);

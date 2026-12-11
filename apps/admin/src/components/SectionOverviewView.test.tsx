@@ -57,25 +57,24 @@ function ownerMe(extra: Partial<AdminMeResponse> = {}): AdminMeResponse {
   };
 }
 
-function overviewApi(
-  counts: Partial<Record<OverviewCountKey, number>> | Error,
-): Pick<AdminApiClient, "getOverview"> {
+type OverviewCounts = Partial<Record<OverviewCountKey, number>>;
+type OverviewApi = Pick<AdminApiClient, "getOverview" | "markWelcomeSeen">;
+
+/** By default the person can act on every number they see (`needs` = `counts`). */
+function overviewApi(counts: OverviewCounts | Error, needs?: OverviewCounts): OverviewApi {
   const getOverview =
     counts instanceof Error
       ? vi.fn().mockRejectedValue(counts)
       : vi.fn().mockResolvedValue({
           counts,
+          needs: needs ?? counts,
           ending_soon_days: 7,
           low_stock_at: 5,
         } satisfies AdminOverviewResponse);
-  return { getOverview };
+  return { getOverview, markWelcomeSeen: vi.fn().mockResolvedValue(undefined) };
 }
 
-function renderOverview(
-  me: AdminMeResponse,
-  api: Pick<AdminApiClient, "getOverview">,
-  onNavigate = vi.fn(),
-) {
+function renderOverview(me: AdminMeResponse, api: OverviewApi, onNavigate = vi.fn()) {
   render(<SectionOverviewView me={me} api={api as AdminApiClient} onNavigate={onNavigate} />);
   return onNavigate;
 }
@@ -136,11 +135,37 @@ describe("Overview: Needs you now (slice O1)", () => {
     });
     renderOverview(
       viewer,
+      // Even if the numbers came back as actionable, the client checks too.
       overviewApi({ announcements_ending_soon: 2, low_stock_items: 3, sold_out_items: 1 }),
     );
     expect((await screen.findByTestId("announcements-count")).textContent).toBe(
       "2 ending within a week",
     );
+    expect(screen.queryByTestId("needs-you-now")).toBeNull();
+  });
+
+  it("lists only what the API says this person can act on (their islands), not every number", async () => {
+    // Manages Guam, views every island: 3 new inquiries on the tile, 1 of them theirs to act on.
+    renderOverview(
+      ownerMe(),
+      overviewApi({ new_inquiries: 3, assigned_to_me: 2 }, { new_inquiries: 1 }),
+    );
+    expect((await screen.findByTestId("inquiries-count")).textContent).toBe("3 new");
+    expect(
+      within(screen.getByTestId("needs-you-now"))
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["1 new inquiry nobody has picked up"]);
+  });
+
+  it("keeps an inquiry given to someone who can only look at inquiries out of the row", async () => {
+    const viewer = ownerMe({
+      is_owner: false,
+      permissions: { inquiries: { view: EVERYWHERE, manage: NONE } },
+      permitted_sections: ["dashboard", "inquiries"],
+    });
+    renderOverview(viewer, overviewApi({ assigned_to_me: 1 }));
+    expect((await screen.findByTestId("inquiries-count")).textContent).toBe("1 yours");
     expect(screen.queryByTestId("needs-you-now")).toBeNull();
   });
 
@@ -196,7 +221,8 @@ describe("Overview: first-visit welcome (slice SI1)", () => {
     });
 
   it("welcomes a new person by first name, names what they can do and who to ask, once", async () => {
-    renderOverview(desk(), overviewApi({}));
+    const api = overviewApi({});
+    renderOverview(desk(), api);
     const card = within(screen.getByTestId("welcome-card"));
     expect(card.getByRole("heading", { level: 2, name: "Welcome, Synthetic" })).toBeTruthy();
     expect(card.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
@@ -208,11 +234,32 @@ describe("Overview: first-visit welcome (slice SI1)", () => {
 
     fireEvent.click(card.getByRole("button", { name: "Got it" }));
     expect(screen.queryByTestId("welcome-card")).toBeNull();
+    // Closing it is what tells the server, so loading the page never uses it up.
+    expect(api.markWelcomeSeen).toHaveBeenCalledTimes(1);
 
     // Back on the Overview later in the same visit: it stays closed.
     cleanup();
     renderOverview(desk(), overviewApi({}));
     expect(screen.queryByTestId("welcome-card")).toBeNull();
+  });
+
+  it("shows the card on every load until it's closed (overlapping loads, a retry)", () => {
+    const api = overviewApi({});
+    renderOverview(desk(), api);
+    expect(screen.getByTestId("welcome-card")).toBeTruthy();
+    cleanup();
+    renderOverview(desk(), api);
+    expect(screen.getByTestId("welcome-card")).toBeTruthy();
+    expect(api.markWelcomeSeen).not.toHaveBeenCalled();
+  });
+
+  it("closes the card even when telling the server fails", async () => {
+    const api = overviewApi({});
+    vi.mocked(api.markWelcomeSeen!).mockRejectedValueOnce(new Error("offline"));
+    renderOverview(desk(), api);
+    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+    expect(screen.queryByTestId("welcome-card")).toBeNull();
+    await waitFor(() => expect(api.markWelcomeSeen).toHaveBeenCalledTimes(1));
   });
 
   it("doesn't show the card after the first visit", () => {

@@ -272,6 +272,8 @@ export interface HarnessHooks {
   holdStatus?: boolean;
   /** Every inquiry change, note and print (e2e/admin-inquiries.spec.ts). */
   inquiryRequests: InquiryRequest[];
+  /** POST me/welcome_seen calls (slice SI1). */
+  welcomeSeen?: number;
   /** Every job change and applicant search (e2e/admin-careers.spec.ts). */
   careerRequests: CareerRequest[];
 }
@@ -799,11 +801,15 @@ export function createHarnessApi(): AdminApiClient {
       if (gateError) throw gateError;
       return me;
     },
+    markWelcomeSeen: async () => {
+      hooks.welcomeSeen = (hooks.welcomeSeen ?? 0) + 1;
+    },
     // Pickup-only staff see only their store's pickups due today.
     ...(pickupOnly
       ? {
           getOverview: async () => ({
             counts: { pickups_today: 2 },
+            needs: { pickups_today: 2 },
             ending_soon_days: 7,
             low_stock_at: 5,
           }),
@@ -861,6 +867,7 @@ export function createHarnessApi(): AdminApiClient {
       ? {
           getOverview: async () => ({
             counts: { new_inquiries: 3, failed_alerts: 2 },
+            needs: { new_inquiries: 3 },
             ending_soon_days: 7,
             low_stock_at: 5,
           }),

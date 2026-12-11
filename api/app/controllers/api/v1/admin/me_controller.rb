@@ -14,8 +14,9 @@ module Api
             permissions: serialize_permissions(current_ability),
             # The admin shows a small "Test site" label when this is "preview".
             platform_mode: PlatformMode.current,
-            # Slice SI1: true on the person's first visit only, so the Overview shows its welcome card once.
-            first_sign_in: first_sign_in!,
+            # Slice SI1: true until the person closes the Overview's welcome card (POST me/welcome_seen).
+            # Reading it changes nothing, so overlapping or retried requests all agree.
+            first_sign_in: current_staff_user.welcomed_at.nil?,
             help_contact: help_contact
           }
           # Warning only (spec §3a): a one-Owner POC still works.
@@ -23,23 +24,22 @@ module Api
           render json: payload
         end
 
-        private
-
-        # Stamps welcomed_at in the same statement that checks it, so two tabs opening at once
-        # can't both get the card.
-        def first_sign_in!
-          return false if current_staff_user.welcomed_at.present?
-
-          StaffUser.where(id: current_staff_user.id, welcomed_at: nil).update_all(welcomed_at: Time.current) == 1
+        # POST /api/v1/admin/me/welcome_seen: the person closed the welcome card. Takes no input; the
+        # server stamps its own time, once, and later calls change nothing. Not audited: it records
+        # only that this person saw a greeting, like mfa_verified_at.
+        def welcome_seen
+          StaffUser.where(id: current_staff_user.id, welcomed_at: nil).update_all(welcomed_at: Time.current)
+          head :no_content
         end
 
-        # "Need help? Ask …" in the sidebar: the Owner who invited this person, or else another
-        # active Owner. Nobody for an Owner who is the only one.
+        private
+
+        # "Need help? Ask …" in the sidebar: the Owner who invited this person while they're still an
+        # active Owner, or else another active Owner. Nobody for an Owner who is the only one.
         def help_contact
-          contact = current_staff_user.invited_by
-          unless contact&.active? && contact.clerk_user_id.present? && contact.id != current_staff_user.id
-            contact = StaffUser.active_owners.where.not(id: current_staff_user.id).order(:id).first
-          end
+          owners = StaffUser.active_owners.where.not(id: current_staff_user.id)
+          contact = (current_staff_user.invited_by_staff_user_id && owners.find_by(id: current_staff_user.invited_by_staff_user_id)) ||
+                    owners.order(:id).first
           return nil unless contact
 
           { name: contact.full_name, email: contact.email }

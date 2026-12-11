@@ -555,20 +555,23 @@ export function screenReaders(): Partial<AdminApiClient> {
       active: true,
     },
   ];
+  // The Overview's numbers (GET /admin/overview), as the Owner sees them. The Owner can act on
+  // all of them, so "Needs you now" gets the same numbers.
+  const ownerCounts = {
+    new_inquiries: 1,
+    assigned_to_me: 1,
+    new_applications: 1,
+    pickups_today: 2,
+    photos_to_clear: 3,
+    announcements_ending_soon: 1,
+    low_stock_items: 4,
+    events_to_review: 2,
+    stale_invites: 1,
+  };
   return {
-    // The Overview's numbers (GET /admin/overview), as the Owner sees them.
     getOverview: async () => ({
-      counts: {
-        new_inquiries: 1,
-        assigned_to_me: 1,
-        new_applications: 1,
-        pickups_today: 2,
-        photos_to_clear: 3,
-        announcements_ending_soon: 1,
-        low_stock_items: 4,
-        events_to_review: 2,
-        stale_invites: 1,
-      },
+      counts: ownerCounts,
+      needs: ownerCounts,
       ending_soon_days: 7,
       low_stock_at: 5,
     }),
