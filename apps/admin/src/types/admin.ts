@@ -133,18 +133,26 @@ export interface AdminMeResponse {
   active_owner_count?: number;
   /** The API's PLATFORM_MODE ("preview" on the test site, "production" live). */
   platform_mode?: string;
+  /** True until this person closes the Overview's welcome card (slice SI1). */
+  first_sign_in?: boolean;
+  /** Who to ask for help: the Owner who invited them, or another Owner. Null for a lone Owner. */
+  help_contact?: { name: string; email: string } | null;
 }
 
 /** A role as the staff screens pick it (built-in or custom). */
 /** GET /admin/overview: a count is missing when this person can't see that list. */
 export type OverviewCountKey =
   | "new_inquiries"
+  | "assigned_to_me"
   | "new_applications"
   | "pickups_today"
   | "photos_to_clear"
   | "announcements_ending_soon"
   | "low_stock_items"
-  | "failed_alerts";
+  | "sold_out_items"
+  | "events_to_review"
+  | "failed_alerts"
+  | "stale_invites";
 
 /** The staff alert emails an Owner chooses recipients for (slice N1a). */
 export type NotificationAlertKind = "new_inquiry" | "new_application";
@@ -213,6 +221,11 @@ export interface NotificationRecipientInput {
 
 export interface AdminOverviewResponse {
   counts: Partial<Record<OverviewCountKey, number>>;
+  /**
+   * "Needs you now" (slice O1): only work this person can act on, counted over the islands where
+   * they can make changes. Missing when they can't act on it.
+   */
+  needs?: Partial<Record<OverviewCountKey, number>>;
   ending_soon_days: number;
   low_stock_at: number;
 }

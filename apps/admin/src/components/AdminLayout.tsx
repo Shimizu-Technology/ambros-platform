@@ -326,6 +326,18 @@ export function AdminLayout({
           ))}
         </div>
       </div>
+      {/* Slice SI1: older staff know who to ask (the Owner who invited them, or another Owner). */}
+      {me.help_contact && (
+        <p className="text-sm text-neutral-700" data-testid="help-contact">
+          Need help? Ask{" "}
+          <a
+            href={`mailto:${me.help_contact.email}`}
+            className="inline-flex min-h-11 items-center font-semibold text-neutral-950 underline underline-offset-2"
+          >
+            {me.help_contact.name}
+          </a>
+        </p>
+      )}
       <button
         type="button"
         onClick={signOut}

@@ -288,6 +288,8 @@ export interface HarnessHooks {
   holdStatus?: boolean;
   /** Every inquiry change, note and print (e2e/admin-inquiries.spec.ts). */
   inquiryRequests: InquiryRequest[];
+  /** POST me/welcome_seen calls (slice SI1). */
+  welcomeSeen?: number;
   /** Every job change and applicant search (e2e/admin-careers.spec.ts). */
   careerRequests: CareerRequest[];
 }
@@ -771,6 +773,35 @@ export function createHarnessApi(): AdminApiClient {
             active_owner_count: 1,
             platform_mode: platformMode,
           };
+  // `?welcome=1`: a first visit (slice SI1), with an Owner to ask for help.
+  if (params.get("welcome") === "1") {
+    Object.assign(me, {
+      first_sign_in: true,
+      help_contact: { name: "Synthetic Second Owner", email: "second-owner@example.test" },
+    });
+  }
+  // `?gate=denied|mfa|ended`: the sign-in screens, as /admin/me answers them.
+  const gateErrors: Record<string, AdminApiError> = {
+    denied: new AdminApiError({
+      status: 403,
+      error: "access_denied",
+      code: "staff_not_invited",
+      message: "Your account is not authorized for Ambros Staff Admin.",
+    }),
+    mfa: new AdminApiError({
+      status: 403,
+      error: "mfa_required",
+      code: "staff_mfa_required",
+      message: "Two-step sign-in is required for your staff access.",
+    }),
+    ended: new AdminApiError({
+      status: 401,
+      error: "unauthorized",
+      code: "invalid_staff_token",
+      message: "Your sign-in has ended. Sign in again.",
+    }),
+  };
+  const gateError = gateErrors[params.get("gate") ?? ""];
   const desk = createPickupDeskMock({
     staffName: me.staff_user.full_name,
     storeIds: pickupOnly ? [1] : "all",
@@ -799,12 +830,19 @@ export function createHarnessApi(): AdminApiClient {
     ...screenReaders(),
     ...createInquiriesMock(hooks.inquiryRequests),
     ...createCareersMock(hooks.careerRequests),
-    getMe: async () => me,
+    getMe: async () => {
+      if (gateError) throw gateError;
+      return me;
+    },
+    markWelcomeSeen: async () => {
+      hooks.welcomeSeen = (hooks.welcomeSeen ?? 0) + 1;
+    },
     // Pickup-only staff see only their store's pickups due today.
     ...(pickupOnly
       ? {
           getOverview: async () => ({
             counts: { pickups_today: 2 },
+            needs: { pickups_today: 2 },
             ending_soon_days: 7,
             low_stock_at: 5,
           }),
@@ -862,9 +900,23 @@ export function createHarnessApi(): AdminApiClient {
       ? {
           getOverview: async () => ({
             counts: { new_inquiries: 3, failed_alerts: 2 },
+            needs: { new_inquiries: 3 },
             ending_soon_days: 7,
             low_stock_at: 5,
           }),
+        }
+      : {}),
+    // `?overview=failed`: the Overview's numbers don't load (slice O1).
+    ...(params.get("overview") === "failed"
+      ? {
+          getOverview: async () => {
+            throw new AdminApiError({
+              status: 0,
+              error: "unavailable",
+              code: "api_unreachable",
+              message: "offline",
+            });
+          },
         }
       : {}),
     listStaffUsers: async () => staffList(),
