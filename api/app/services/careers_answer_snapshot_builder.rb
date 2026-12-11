@@ -73,6 +73,10 @@ class CareersAnswerSnapshotBuilder
       end
       [ value, nil ]
     when "checkbox"
+      # Checked even when answering isn't required (a scanned paper form): "garbage" isn't "No".
+      unless checkbox_value?(raw_value)
+        return [ nil, "#{label} must be checked or left unchecked" ]
+      end
       checked = coerce_boolean(raw_value)
       if required && checked != true
         return [ nil, "#{label} must be checked" ]
@@ -154,6 +158,13 @@ class CareersAnswerSnapshotBuilder
     else
       nil
     end
+  end
+
+  def checkbox_value?(raw_value)
+    return true if [ true, false, nil ].include?(raw_value)
+    return false unless raw_value.is_a?(String)
+
+    %w[true 1 yes on false 0 no off].include?(raw_value.strip.downcase) || raw_value.strip.empty?
   end
 
   def coerce_boolean(raw_value)

@@ -1584,6 +1584,51 @@ describe("Slices C4 and C5: printing blank applications and paper applications",
     expect(screen.queryByLabelText("First job question")).toBeNull();
   });
 
+  it("still asks before switching tabs while a paper application is saving", async () => {
+    const jobs = [
+      {
+        id: 11,
+        title: "Synthetic First Job",
+        status: "open",
+        branch_id: 1,
+        branch_name: "Guam Headquarters",
+      },
+    ];
+    const api = buildMockApi({
+      listJobApplications: vi.fn().mockResolvedValue({
+        job_applications: [],
+        jobs,
+        meta: { page: 1, per_page: 25, total_count: 0, total_pages: 1, search: null },
+      }),
+      getPaperApplicationForm: vi.fn().mockResolvedValue({
+        job: {
+          id: 11,
+          title: "Synthetic First Job",
+          branch_id: 1,
+          branch_name: "Guam Headquarters",
+        },
+        fields: [],
+        privacy_notice_version: "2026-12-v2",
+      }),
+      createPaperApplication: vi.fn().mockReturnValue(new Promise(() => undefined)),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+
+    fireEvent.click(await screen.findByTestId("add-paper-application"));
+    fireEvent.change(await screen.findByLabelText("Full name"), {
+      target: { value: "Synthetic Walk In" },
+    });
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "+1 671 000 0500" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "walkin@example.test" } });
+    fireEvent.click(screen.getByTestId("paper-notice-signed"));
+    fireEvent.click(screen.getByTestId("paper-application-submit"));
+    await waitFor(() => expect(api.createPaperApplication).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("tab", { name: "Jobs" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Leave without saving?");
+  });
+
   it("doesn't offer paper applications to someone who can only look at applications", async () => {
     const me = buildMe("hr_manager");
     const viewOnly: AdminMeResponse = {

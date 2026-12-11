@@ -154,7 +154,9 @@ export function PaperApplicationForm({ api, jobs, onAdded, onCancel }: Props) {
     address !== "" ||
     scans.length > 0 ||
     Object.keys(answers).length > 0;
-  useUnsavedChangesWarning(dirty && !saving);
+  // Still registered while the scan uploads and the application saves: leaving then would drop
+  // the draft without showing whether it saved. Once it saves, the form closes and lets go.
+  useUnsavedChangesWarning(dirty);
 
   useEffect(() => {
     // A new job: the old job's questions and answers go at once, so nothing can be sent under it.

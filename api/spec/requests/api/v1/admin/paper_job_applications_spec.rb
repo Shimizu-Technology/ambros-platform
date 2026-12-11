@@ -70,6 +70,8 @@ RSpec.describe "Admin paper job applications", type: :request do
            applicant_email: "walkin@example.test",
            applicant_phone: "+1 (671) 000-0402",
            notice_signed: true,
+           # What the screen fills in: the current version.
+           privacy_notice_version: SiteSetting.current.applicant_notice_version,
            answers: { licence: "yes", shift: "Night" }
          }.merge(overrides),
          headers: headers, as: :json
@@ -152,6 +154,13 @@ RSpec.describe "Admin paper job applications", type: :request do
       expect { walk_in(privacy_notice_version: "version one") }.not_to change(JobApplication, :count)
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body.dig("details", "privacy_notice_version")).to be_present
+
+      # Cleared, it isn't quietly replaced by today's version: the printed one must be typed.
+      [ "", "   ", nil ].each do |blank|
+        expect { walk_in(privacy_notice_version: blank) }.not_to change(JobApplication, :count)
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["code"]).to eq("notice_version_missing")
+      end
     end
 
     it "needs the signed-notice box ticked, and the required answers when there's no scan" do
@@ -203,6 +212,20 @@ RSpec.describe "Admin paper job applications", type: :request do
       fake = upload_scan(bytes: "not really a pdf".b)
       expect { walk_in(scan_upload_tokens: [ fake ]) }.not_to change(JobApplication, :count)
       expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "still checks what HR typed when a scan makes the answers optional" do
+      guam_job.update!(custom_fields_json: guam_job.custom_fields_json + [
+        { "key" => "lift", "label" => "I can lift 50 lb", "field_type" => "checkbox", "required" => true }
+      ])
+      expect { walk_in(answers: { lift: "garbage" }, scan_upload_tokens: [ upload_scan ]) }.not_to change(JobApplication, :count)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["details"]).to have_key("answers.lift")
+
+      walk_in(answers: {}, scan_upload_tokens: [ upload_scan ])
+      expect(response).to have_http_status(:created)
+      lift = JobApplication.find(response.parsed_body.dig("job_application", "id")).answers_json.find { |a| a["key"] == "lift" }
+      expect(lift["answer"]).to be_nil
     end
 
     it "refuses a Word file uploaded through the public apply page, even for the same job" do

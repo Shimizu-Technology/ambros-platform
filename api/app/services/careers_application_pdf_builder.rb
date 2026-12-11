@@ -18,6 +18,8 @@ class CareersApplicationPdfBuilder
   FIRST_PAGE_TOP = 626
   NEXT_PAGE_TOP = 734
   CONTENT_BOTTOM = 58
+  # The room on a page after the first, for a block and whatever must stay with it.
+  PAGE_CAPACITY = NEXT_PAGE_TOP - CONTENT_BOTTOM
   QR_SIZE = 88
   BOX_HEIGHT = 22
   CHECKBOX = 10
@@ -91,7 +93,7 @@ class CareersApplicationPdfBuilder
           blocks << subsection_heading(section)
           current_section = section
         end
-        blocks << question_block(field, index + 1)
+        blocks.concat(question_blocks(field, index + 1))
       end
     end
 
@@ -120,14 +122,14 @@ class CareersApplicationPdfBuilder
     end.reject(&:empty?)
   end
 
-  def question_block(field, number)
+  # A question is one block, except a pick-from-a-list one: its label and help, then a block per
+  # row of choices, so a long list runs on over a page instead of stranding its heading.
+  def question_blocks(field, number)
     label = "#{number}. #{field['label']}#{field['required'] == true ? ' *' : ''}"
     label_lines = wrap(label, 10, CONTENT_WIDTH, bold: true)
     help_lines = field["help_text"].present? ? wrap(field["help_text"], 8.5, CONTENT_WIDTH - 12) : []
-    answer_height, answer = answer_space(field)
-    height = (label_lines.size * 13) + (help_lines.size * 11) + 4 + answer_height + 12
-
-    draw = lambda do |top|
+    head_height = (label_lines.size * 13) + (help_lines.size * 11) + 4
+    draw_head = lambda do |top|
       y = top
       out = []
       label_lines.each do |line|
@@ -138,10 +140,37 @@ class CareersApplicationPdfBuilder
         y -= 11
         out << text(MARGIN_X + 12, y + 2, line, size: 8.5, color: INK_SOFT)
       end
-      out.concat(answer.call(y - 4))
       out
     end
-    Block.new(height: height, draw: draw, keep_with_next: false)
+
+    if field["field_type"].to_s == "select"
+      rows = option_rows(Array(field["options"]).map(&:to_s), CONTENT_WIDTH - 12)
+      head = Block.new(height: head_height, draw: draw_head, keep_with_next: rows.any?)
+      return [ head ] if rows.empty?
+
+      return [ head, *rows.each_with_index.map { |row, index| option_row_block(row, last: index == rows.size - 1) } ]
+    end
+
+    answer_height, answer = answer_space(field)
+    draw = ->(top) { draw_head.call(top) + answer.call(top - head_height) }
+    [ Block.new(height: head_height + answer_height + 12, draw: draw, keep_with_next: false) ]
+  end
+
+  # One row of choices: each a box and its words, the words wrapped when they are long.
+  def option_row_block(row, last:)
+    x = MARGIN_X + 12
+    lines = row.map { |item| item[:lines].size }.max
+    row_height = (lines * 12) + 4
+    draw = lambda do |top|
+      row.flat_map do |item|
+        item_x = x + item[:offset]
+        [
+          box(item_x, top - CHECKBOX - 1, CHECKBOX, CHECKBOX),
+          *item[:lines].each_with_index.map { |line, index| text(item_x + CHECKBOX + 6, top - 9.5 - (index * 12), line, size: 9.5) }
+        ]
+      end
+    end
+    Block.new(height: row_height + (last ? 12 : 0), draw: draw, keep_with_next: false)
   end
 
   # [height, ->(top) { commands }] for the kind of answer the question wants.
@@ -153,13 +182,6 @@ class CareersApplicationPdfBuilder
       [ 14, ->(top) { checkbox_with_label(x, top, "Yes") + checkbox_with_label(x + 70, top, "No") } ]
     when "checkbox"
       [ 14, ->(top) { checkbox_with_label(x, top, "Yes") } ]
-    when "select"
-      rows = option_rows(Array(field["options"]).map(&:to_s), width)
-      [ rows.size * 16, lambda do |top|
-        rows.each_with_index.flat_map do |row, row_index|
-          row.flat_map { |option, offset| checkbox_with_label(x + offset, top - (row_index * 16), option) }
-        end
-      end ]
     when "textarea"
       [ 66, ->(top) { [ box(x, top - 66, width, 66), *[ 22, 44 ].map { |down| rule(x + 6, top - down, width - 12) } ] } ]
     when "date_month_year"
@@ -178,41 +200,58 @@ class CareersApplicationPdfBuilder
     end
   end
 
-  # Choices flow left to right, a box and its words each, onto as many rows as they need.
+  # Choices flow left to right, a box and its words each, onto as many rows as they need. A choice
+  # too long to share a row gets one to itself and wraps, never cut short: two long choices that
+  # differ only at the end still print differently.
   def option_rows(options, width)
+    text_room = width - CHECKBOX - 6
     rows = [ [] ]
     cursor = 0
     options.each do |option|
-      words = truncate(option, 9.5, width - CHECKBOX - 6)
-      item_width = CHECKBOX + 6 + text_width(words, 9.5) + 18
+      single = plain(option)
+      if text_width(single, 9.5) > text_room / 2.0
+        rows << [] if rows.last.any?
+        rows.last << { lines: wrap(option, 9.5, text_room), offset: 0 }
+        rows << []
+        cursor = 0
+        next
+      end
+      item_width = CHECKBOX + 6 + text_width(single, 9.5) + 18
       if cursor.positive? && cursor + item_width > width
         rows << []
         cursor = 0
       end
-      rows.last << [ words, cursor ]
+      rows.last << { lines: [ single ], offset: cursor }
       cursor += item_width
     end
-    rows
+    rows.reject(&:empty?)
   end
 
   def section_heading(title, note: nil)
+    note_room = note ? text_width(note, 8) + 16 : 0
+    lines = wrap(title.upcase, 10.5, CONTENT_WIDTH - 20 - note_room, bold: true)
+    band = 22 + ((lines.size - 1) * 13)
     draw = lambda do |top|
-      band_bottom = top - 22
-      out = [ fill(PAPER, MARGIN_X, band_bottom, CONTENT_WIDTH, 22), fill(CRIMSON, MARGIN_X, band_bottom, 4, 22) ]
-      out << text(MARGIN_X + 12, band_bottom + 7, title.upcase, size: 10.5, bold: true)
+      band_bottom = top - band
+      out = [ fill(PAPER, MARGIN_X, band_bottom, CONTENT_WIDTH, band), fill(CRIMSON, MARGIN_X, band_bottom, 4, band) ]
+      lines.each_with_index { |line, index| out << text(MARGIN_X + 12, top - 15 - (index * 13), line, size: 10.5, bold: true) }
       if note
-        out << text(MARGIN_X + CONTENT_WIDTH - 8 - text_width(note, 8), band_bottom + 7.5, note, size: 8, color: INK_SOFT)
+        out << text(MARGIN_X + CONTENT_WIDTH - 8 - text_width(note, 8), top - 14.5, note, size: 8, color: INK_SOFT)
       end
       out
     end
-    Block.new(height: 34, draw: draw, keep_with_next: true)
+    Block.new(height: band + 12, draw: draw, keep_with_next: true)
   end
 
+  # A section name from the form builder (up to 80 characters), wrapped to the page.
   def subsection_heading(title)
+    lines = wrap(title, 10.5, CONTENT_WIDTH, bold: true)
+    rule_y = 16 + ((lines.size - 1) * 13)
     draw = lambda do |top|
-      [ text(MARGIN_X, top - 12, title, size: 10.5, bold: true, color: CRIMSON_DARK), stroke_line(KRAFT, MARGIN_X, top - 16, CONTENT_WIDTH, 0.6) ]
+      lines.each_with_index.map { |line, index| text(MARGIN_X, top - 12 - (index * 13), line, size: 10.5, bold: true, color: CRIMSON_DARK) } +
+        [ stroke_line(KRAFT, MARGIN_X, top - rule_y, CONTENT_WIDTH, 0.6) ]
     end
-    Block.new(height: 24, draw: draw, keep_with_next: true)
+    Block.new(height: rule_y + 8, draw: draw, keep_with_next: true)
   end
 
   # One labelled box, or several side by side (widths as fractions of the row).
@@ -279,7 +318,9 @@ class CareersApplicationPdfBuilder
 
   # ---- Pages -------------------------------------------------------------------------------
 
-  # Each page's drawing commands. A heading that would end a page goes over with what follows it.
+  # Each page's drawing commands. A heading that would end a page goes over with what follows it,
+  # unless that group is taller than a whole page: then the heading stays put rather than move on
+  # to a page of its own.
   def paginate(blocks)
     pages = [ [] ]
     top = FIRST_PAGE_TOP
@@ -290,6 +331,7 @@ class CareersApplicationPdfBuilder
         last += 1
         needed += blocks[last].height
       end
+      needed = block.height if needed > PAGE_CAPACITY
       if top - needed < CONTENT_BOTTOM && pages.last.any?
         pages << []
         top = NEXT_PAGE_TOP
@@ -426,15 +468,15 @@ class CareersApplicationPdfBuilder
     RewardQrCardPdfBuilder.text_width(plain(words), size) * (bold ? BOLD_WIDTH_FACTOR : 1)
   end
 
-  # Lines of `text` that each fit `width` points at `size` (a word longer than a line is cut).
+  # Lines of `text` that each fit `width` points at `size` (a word longer than a line is split).
   def wrap(words_text, size, width, bold: false)
     words = plain(words_text).split(/\s+/).reject(&:empty?)
     return [ "" ] if words.empty?
 
     lines = []
     current = +""
+    words = words.flat_map { |word| split_word(word, size, width, bold: bold) }
     words.each do |word|
-      word = truncate(word, size, width, bold: bold) if text_width(word, size, bold: bold) > width
       candidate = current.empty? ? word : "#{current} #{word}"
       if current.empty? || text_width(candidate, size, bold: bold) <= width
         current = candidate
@@ -445,6 +487,18 @@ class CareersApplicationPdfBuilder
     end
     lines << current unless current.empty?
     lines
+  end
+
+  # A word longer than a line, in pieces that each fit (nothing is cut off).
+  def split_word(word, size, width, bold:)
+    return [ word ] if text_width(word, size, bold: bold) <= width
+
+    pieces = [ +"" ]
+    word.each_char do |char|
+      pieces << +"" if pieces.last.present? && text_width(pieces.last + char, size, bold: bold) > width
+      pieces.last << char
+    end
+    pieces
   end
 
   def truncate(words, size, width, bold: false)

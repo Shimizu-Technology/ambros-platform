@@ -14,6 +14,7 @@ module Api
 
         SCAN_CONTENT_TYPES = %w[application/pdf image/jpeg image/png image/heic image/heif].freeze
         SCAN_TYPE_MESSAGE = "Attach the scan as a PDF or a photo (JPG, PNG or HEIC).".freeze
+        NOTICE_VERSION_MESSAGE = "Type the notice version printed under the privacy notice on the form.".freeze
         NOTICE_MESSAGE = "Tick the box once you've checked the applicant signed the privacy notice on the paper form.".freeze
 
         before_action :require_manage_somewhere!
@@ -82,6 +83,12 @@ module Api
             return render_validation("notice_not_signed", NOTICE_MESSAGE, notice_signed: [ NOTICE_MESSAGE ])
           end
 
+          # The version printed on the form is part of the consent record: never guessed.
+          notice_version = attrs[:privacy_notice_version].to_s.strip
+          if notice_version.empty?
+            return render_validation("notice_version_missing", NOTICE_VERSION_MESSAGE, privacy_notice_version: [ NOTICE_VERSION_MESSAGE ])
+          end
+
           raw_tokens = ApplicantDocumentAttacher.normalize_tokens(single_token: nil, token_list: attrs[:scan_upload_tokens])
           snapshot = CareersAnswerSnapshotBuilder.build(
             fields: @job.effective_fields,
@@ -100,8 +107,8 @@ module Api
             answers_json: snapshot.snapshot,
             consent_attested: true,
             consent_attested_at: Time.current,
-            # The version printed on the paper form; the current one when HR leaves it as it is.
-            privacy_notice_version: attrs[:privacy_notice_version].to_s.strip.presence || SiteSetting.current.applicant_notice_version,
+            # The version printed on the paper form (the screen fills in the current one).
+            privacy_notice_version: notice_version,
             retain_until: JobApplication::DEFAULT_RETENTION_PERIOD.from_now
           )
           if !application.valid? || !snapshot.valid?

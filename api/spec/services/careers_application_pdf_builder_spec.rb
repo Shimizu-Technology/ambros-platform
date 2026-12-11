@@ -108,6 +108,58 @@ RSpec.describe CareersApplicationPdfBuilder do
     end
   end
 
+  # A job that isn't saved, so a test can use field shapes at the validator's limits.
+  def unsaved_job(fields)
+    JobPosting.new(branch: branch, slug: "pdf-limits", title: "Limits Role", employment_type: "full_time", custom_fields_json: fields)
+  end
+
+  it "prints two long choices that differ only at the end in full, never cut to the same words" do
+    # The longest a choice may be (100 characters), and as wide as letters get.
+    long_a = "#{'M' * 99}A"
+    long_b = "#{'M' * 99}B"
+    job = unsaved_job([ { "key" => "shift", "label" => "Shift", "field_type" => "select", "options" => [ long_a, long_b, "Nights" ] } ])
+    text = drawn_text(build_pdf(job: job)).join(" ")
+
+    expect(text.delete(" ")).to include(long_a, long_b)
+    expect(text).to include("Nights")
+    expect(text).not_to include("...")
+  end
+
+  it "wraps a long section name inside the page" do
+    section = "WAREHOUSE WORK WEEKENDS WHOLESALE MOWING WAREHOUSE WORK WEEKENDS WHOLESALE MOWING"[0, 80]
+    job = unsaved_job([ { "key" => "q", "label" => "Question", "field_type" => "text", "section" => section } ])
+    stream = page_streams(build_pdf(job: job)).first
+    runs = stream.scan(/1 0 0 1 ([\d.]+) [\d.]+ Tm \((.*?)\) Tj/)
+    section_runs = runs.select { |_x, words| section.include?(words) && words.length > 5 }
+    expect(section_runs.size).to be >= 2
+    expect(section_runs.map(&:last).join(" ")).to eq(section)
+    section_runs.each do |x, words|
+      width = RewardQrCardPdfBuilder.text_width(words, 10.5) * described_class::BOLD_WIDTH_FACTOR
+      expect(x.to_f + width).to be <= described_class::PAGE_WIDTH - described_class::MARGIN_X
+    end
+  end
+
+  it "never leaves a page with only a heading when a question is taller than a page" do
+    options = (1..90).map { |n| "Choice number #{n} with a fairly long description #{n}" }
+    job = unsaved_job([
+      { "key" => "a", "label" => "First", "field_type" => "textarea", "section" => "Opening" },
+      { "key" => "b", "label" => "Pick every one that applies", "field_type" => "select", "options" => options, "section" => "Big list" }
+    ])
+    pdf = build_pdf(job: job)
+    streams = page_streams(pdf)
+    expect(streams.size).to be >= 3
+    streams.each do |stream|
+      words = stream.scan(/\((.*?)\) Tj/).flatten
+      body = words.reject { |w| w.match?(/\APage \d+ of \d+\z|\AAMBROS\z|Employment application/) }
+      expect(body.size).to be > 1
+    end
+    expect(drawn_text(pdf)).to include("Choice number 90 with a fairly long description 90")
+    streams.each do |stream|
+      ys = stream.scan(/1 0 0 1 [\d.]+ ([\d.]+) Tm/).flatten.map(&:to_f)
+      expect(ys.min).to be >= 30
+    end
+  end
+
   # Rebuilds the drawn QR from its rectangles (module units) and compares it with the QR the apply
   # link encodes, so the printed square opens exactly that page.
   it "draws a QR on the first page that encodes the job's apply link" do
