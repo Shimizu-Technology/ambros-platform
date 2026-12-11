@@ -23,7 +23,6 @@ import { useDrop } from "../state/useDrop";
 import { JoinFlow } from "./JoinFlow";
 
 type Step = "detail" | "store" | "day" | "window" | "review" | "done" | "raffle-done";
-const SIZES = ["S", "M", "L", "XL", "2XL"];
 const EMAIL_FORMAT = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** Shop refusals worth naming; anything else gets the generic retry line. */
 const SHOP_ERRORS = new Set([
@@ -149,7 +148,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   const store = app.data.stores.find((s) => s.id === storeId) ?? null;
   const pickup = app.pickupClient;
   const windows = pickup.windows();
-  const sizes = item.sizes?.length ? item.sizes : SIZES;
+  // Only the sizes the item really has (no made-up standard run).
+  const sizes = item.sizes ?? [];
   const soldOut = item.soldOut === true;
   const liveBooking = pickup.source === "live";
   const noStores = !raffle && app.data.stores.length === 0;

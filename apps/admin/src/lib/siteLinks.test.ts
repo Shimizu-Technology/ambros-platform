@@ -88,6 +88,17 @@ describe("record pages (the API says whether the public sees the record)", () =>
     expect(recordPages.brand({ slug: "island-water" })).toBeNull();
   });
 
+  it("links a Rewards item to its category's row, or to All when that row is hidden (C1-Shop)", () => {
+    const item = { category: "beach-gear", publicly_visible: true };
+    expect(href(recordPages.rewardItem(item))).toBe(
+      "https://current.example.test/rewards/shop/beach-gear",
+    );
+    expect(href(recordPages.rewardItem({ ...item, category_active: false }))).toBe(
+      "https://current.example.test/rewards/shop/all",
+    );
+    expect(recordPages.rewardItem({ ...item, publicly_visible: false })).toBeNull();
+  });
+
   it("links an event to Ambros's page when Ambros shows it, else to Current's Events list", () => {
     const slug = "harvest-fest";
     expect(href(recordPages.event({ slug, public_on: { ambros: true, current: true } }))).toBe(

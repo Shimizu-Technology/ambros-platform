@@ -187,7 +187,8 @@ export function catalogBody(items: CatalogItemRow[] = catalogItems()) {
       { id: "shirts", label: "Shirts" },
       { id: "outdoor", label: "Outdoor" },
       { id: "holiday", label: "Holiday" },
-      { id: "raffle", label: "Raffles" },
+      { id: "raffle", label: "Prize drawings" },
+      { id: "all", label: "All" },
     ],
     stores: CATALOG_STORES,
     pickup_windows: [

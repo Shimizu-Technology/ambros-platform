@@ -673,6 +673,10 @@ unless PlatformMode.current == "production"
   end
 end
 
+# Slice C1-Shop: the five starting shop categories (20261211170000 inserts them on a migrated
+# database; a database loaded from structure.sql needs them here). Missing ones only, in every mode.
+RewardCategory.ensure_defaults!
+
 # p2.06 Rewards shop: the 18-item merch and raffle catalog, as sample preview data (is_sample, so
 # production never shows it). Item names follow the Current Guam demo; photos live in the media
 # bucket under the Current Guam prefix, never in this repo. Raffle draw dates are demo dates.

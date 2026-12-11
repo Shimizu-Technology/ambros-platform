@@ -16,17 +16,6 @@ class RewardItem < ApplicationRecord
   include MediaSlotAttachment
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
   KINDS = %w[merch raffle].freeze
-  CATEGORIES = %w[hats shirts outdoor holiday raffle].freeze
-  MERCH_CATEGORIES = %w[hats shirts outdoor holiday].freeze
-  # "Shop all" rows, in order. "new" is the is_new flag, not a stored category.
-  SHOP_CATEGORIES = [
-    { id: "new", label: "New this week" },
-    { id: "hats", label: "Hats" },
-    { id: "shirts", label: "Shirts" },
-    { id: "outdoor", label: "Outdoor" },
-    { id: "holiday", label: "Holiday" },
-    { id: "raffle", label: "Prize drawings" }
-  ].freeze
   KIND_LOCKED_MESSAGE = "can't change once the item is made. Make a new item of the other type instead.".freeze
   RAFFLE_DEMO_NOTICE = Promotion::RAFFLE_DEMO_NOTICE
   ELIGIBILITY_NOTE = Promotion::ELIGIBILITY_NOTE
@@ -49,7 +38,15 @@ class RewardItem < ApplicationRecord
   belongs_to :media, class_name: "MediaAsset", optional: true
   belongs_to :created_by_staff_user, class_name: "StaffUser", optional: true
   belongs_to :updated_by_staff_user, class_name: "StaffUser", optional: true
+  # Slice C1-Shop: the shop category (reward_categories, staff-managed). The old `category` string
+  # stays one release as a read-only fallback: the reward_items_sync_category trigger (and
+  # apply_category_inputs here) always rewrite it from category_id. Assigning the old string still
+  # works as a lookup by slug, for seeds and older callers. Checked with a plain message below.
+  belongs_to :reward_category, foreign_key: :category_id, inverse_of: :reward_items, optional: true
   has_many :reward_redemptions, dependent: :restrict_with_error
+  # "Also show it under": join rows (the database removes them with the item).
+  has_many :reward_item_categories, inverse_of: :reward_item
+  has_many :also_in_reward_categories, through: :reward_item_categories, source: :reward_category
 
   # A refused restock: :below_zero (more taken away than is left), :too_high (over the ceiling) or
   # :request_key_reused (a key already used for a different change or by someone else).
@@ -98,7 +95,7 @@ class RewardItem < ApplicationRecord
   validate :validate_description_plain_text
   validate :prize_attestation, if: :staff_edit
   validates :kind, inclusion: { in: KINDS }
-  validates :category, inclusion: { in: CATEGORIES }
+  validate :validate_category_present
   validates :points_cost, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 100_000 }
   validates :stock_qty, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
   validates :per_member_limit, numericality: { only_integer: true, greater_than_or_equal_to: 1 }, allow_nil: true
@@ -118,6 +115,8 @@ class RewardItem < ApplicationRecord
   validate :brand_is_not_tobacco
   validate :validate_media
   validate :refuse_sample_in_production
+  before_save :mark_also_in_written
+  after_save :write_also_in_links
 
   scope :active, -> { where(active: true) }
   scope :ordered, -> { order(:points_cost, :position, :id) }
@@ -204,6 +203,7 @@ class RewardItem < ApplicationRecord
 
       item.staff_edit = true
       item.updated_by_staff_user = staff_user if staff_user
+      item.apply_category_inputs
       changed = item.changed.sort - %w[updated_by_staff_user_id]
       item.save!
       yield item, changed if block_given?
@@ -226,6 +226,46 @@ class RewardItem < ApplicationRecord
 
   def merch?
     kind == "merch"
+  end
+
+  # The extra categories' ids ("Also show it under"): the ones just assigned, else the saved rows.
+  def also_in_ids
+    return @also_in_ids unless @also_in_ids.nil?
+
+    reward_item_categories.map(&:reward_category_id)
+  end
+
+  def also_in_ids=(ids)
+    @also_in_ids = Array(ids).filter_map { |id| ActiveModel::Type::Integer.new.cast(id) }.uniq
+  end
+
+  # Resolves what was assigned into category_id, the old category string and the extra categories.
+  # Runs before validation, and staff_save! calls it first so the audit sees every changed field.
+  # Safe to call twice.
+  def apply_category_inputs
+    # The old string written on its own (seeds, older callers): look the slug up.
+    if will_save_change_to_category? && !will_save_change_to_category_id?
+      slug = category.to_s.strip.downcase
+      self.reward_category = slug.present? ? RewardCategory.find_by(slug: slug) : nil
+    end
+    self.reward_category = RewardCategory.system_category if category_id.nil? && raffle?
+    self.category = reward_category.slug if reward_category
+
+    # A new main category is never also an extra one: load the saved extras so it's taken out.
+    @also_in_ids = also_in_ids if @also_in_ids.nil? && persisted? && will_save_change_to_category_id?
+    if @also_in_ids.nil? && will_save_change_to_also_in_categories?
+      slugs = Array(also_in_categories).map { |c| c.to_s.strip.downcase }.reject(&:empty?).uniq
+      found = RewardCategory.where(slug: slugs).pluck(:slug, :id).to_h
+      @unknown_also_in = (slugs - found.keys).any?
+      @also_in_ids = slugs.filter_map { |slug| found[slug] }
+    end
+    return if @also_in_ids.nil?
+
+    @also_in_ids -= [ category_id ]
+    extra = RewardCategory.where(id: @also_in_ids).index_by(&:id)
+    @unknown_also_in ||= extra.size < @also_in_ids.size
+    @also_in_system = extra.values.any?(&:system?)
+    self.also_in_categories = @also_in_ids.filter_map { |id| extra[id]&.slug }
   end
 
   def sizes
@@ -290,14 +330,18 @@ class RewardItem < ApplicationRecord
     self.image_alt = image_alt.to_s.strip.presence
     self.official_rules_url = official_rules_url.to_s.strip.presence
     self.sase_amoe_instructions = sase_amoe_instructions.to_s.strip.presence
-    self.also_in_categories = Array(also_in_categories).map { |c| c.to_s.strip }.reject(&:empty?).uniq
     self.sizes_json = Array(sizes_json).map { |s| s.to_s.strip }.reject(&:empty?).uniq if sizes_json.is_a?(Array)
-    self.category = "raffle" if kind == "raffle" && category.blank?
+    apply_category_inputs
   end
 
+  def validate_category_present
+    errors.add(:category_id, "must be picked: choose a category") if reward_category.nil?
+  end
+
+  # Only prize drawings use the system category ("Prize drawings"), and they always do.
   def validate_kind_category
-    return unless KINDS.include?(kind) && CATEGORIES.include?(category)
-    return if (kind == "raffle") == (category == "raffle")
+    return unless KINDS.include?(kind) && reward_category
+    return if raffle? == reward_category.system?
 
     errors.add(:category, kind == "raffle" ? "must be Prize drawings for a prize drawing" : "can't be Prize drawings for merch")
   end
@@ -319,8 +363,37 @@ class RewardItem < ApplicationRecord
   end
 
   def validate_also_in
-    extra = also_in_categories - MERCH_CATEGORIES
-    errors.add(:also_in_categories, "can only list Hats, Shirts, Outdoor or Holiday") if extra.any?
+    return if @also_in_ids.nil?
+
+    errors.add(:also_in_categories, "lists a category that doesn't exist any more") if @unknown_also_in
+    errors.add(:also_in_categories, "can't include Prize drawings") if @also_in_system
+    errors.add(:also_in_categories, "can't be set on a prize drawing") if raffle? && @also_in_ids.any?
+  end
+
+  # This save writes the join rows itself (write_also_in_links), so the reward_items_sync_also_in
+  # trigger, which copies the previous release's array writes, skips it. Transaction-local, and
+  # switched off again once the rows are written.
+  def mark_also_in_written
+    return if @also_in_ids.nil?
+
+    self.class.connection.execute("SELECT set_config('ambros.also_in_written', 'on', true)")
+  end
+
+  # Replaces the item's "Also show it under" rows with what was assigned (only when something was).
+  # A category deleted meanwhile makes the insert fail on its foreign key, rolling the save back.
+  def write_also_in_links
+    return if @also_in_ids.nil?
+
+    wanted = @also_in_ids
+    existing = RewardItemCategory.where(reward_item_id: id).pluck(:reward_category_id)
+    RewardItemCategory.where(reward_item_id: id, reward_category_id: existing - wanted).delete_all if (existing - wanted).any?
+    added = wanted - existing
+    RewardItemCategory.insert_all!(added.map { |cid| { reward_item_id: id, reward_category_id: cid } }) if added.any?
+    self.class.connection.execute("SELECT set_config('ambros.also_in_written', 'off', true)")
+    @also_in_ids = nil
+    @unknown_also_in = @also_in_system = nil
+    reward_item_categories.reset
+    association(:also_in_reward_categories).reset
   end
 
   def validate_sizes

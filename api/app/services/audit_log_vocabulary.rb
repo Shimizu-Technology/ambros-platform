@@ -68,7 +68,7 @@ module AuditLogVocabulary
     "village" => "village", "sizes_json" => "sizes", "kind" => "type",
     "on_ladder" => "points ladder", "is_new" => "\"New\" badge", "image_framed" => "photo frame",
     "also_in_categories" => "extra shop categories", "pickup_weekdays" => "pickup days",
-    "prize_content_attested" => "prize check",
+    "prize_content_attested" => "prize check", "category_id" => "shop category", "category" => "shop category",
     # Careers
     "department" => "department", "employment_type" => "job type", "location_label" => "location",
     "responsibilities" => "responsibilities", "qualifications" => "qualifications",

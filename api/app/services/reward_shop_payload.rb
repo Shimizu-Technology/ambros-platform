@@ -18,8 +18,10 @@ module RewardShopPayload
       short_name: item.short_name,
       description: item.description,
       kind: item.kind,
-      category: item.category,
-      also_in: item.also_in_categories,
+      # The category's slug (stable across renames). The old string is only a fallback for a
+      # record built without its category loaded.
+      category: item.reward_category&.slug || item.category,
+      also_in: item.also_in_reward_categories.sort_by { |c| [ c.sort_order, c.id ] }.map(&:slug),
       points_cost: item.points_cost,
       sizes: item.sizes,
       stock_qty: item.merch? ? item.stock_qty : nil,

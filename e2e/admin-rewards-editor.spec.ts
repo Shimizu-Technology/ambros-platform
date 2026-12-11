@@ -94,7 +94,7 @@ for (const width of [390, 1280]) {
       await expect(page.getByTestId("reward-item-row")).toHaveCount(1);
       await expect(page.getByTestId("reward-item-count")).toHaveText("Showing 1 of 4 items");
       await page.getByLabel("Search").fill("");
-      await page.getByLabel("Category to show").selectOption("holiday");
+      await page.getByLabel("Category to show").selectOption({ label: "Holiday" });
       await expect(page.getByTestId("reward-item-row")).toHaveCount(1);
       await expect(page.getByTestId("reward-item-row")).toContainText("Synthetic holiday tee");
       await page.getByLabel("Category to show").selectOption("all");
