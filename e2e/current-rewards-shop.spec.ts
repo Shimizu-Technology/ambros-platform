@@ -288,6 +288,55 @@ for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
     });
 
+    test("Shop all shows the API's rows in its order, a staff-made category, and All (C1-Shop)", async ({
+      page,
+    }) => {
+      // Staff added "Beach Gear", moved it up, put the umbrella in it, and hid Holiday.
+      const items = catalogItems().map((item) =>
+        item.id === "fokai-umbrella" ? { ...item, category: "beach-gear", also_in: [] } : item,
+      );
+      const body = catalogBody(items);
+      body.categories = [
+        { id: "new", label: "New this week" },
+        { id: "beach-gear", label: "Beach Gear" },
+        { id: "hats", label: "Hats" },
+        { id: "shirts", label: "Shirts" },
+        { id: "outdoor", label: "Outdoor" },
+        { id: "raffle", label: "Prize drawings" },
+        { id: "all", label: "All" },
+      ];
+      await stubCatalog(page, () => body);
+      await signedIn(page, 0);
+      await page.goto("/rewards");
+      await expect(page.getByTestId("shop-categories").locator("a b")).toHaveText([
+        "New this week",
+        "Beach Gear",
+        "Hats",
+        "Shirts",
+        "Outdoor",
+        "Prize drawings",
+        "All",
+      ]);
+      await expectNoSidewaysScroll(page);
+
+      await page
+        .getByTestId("shop-categories")
+        .getByRole("link", { name: /Beach Gear/ })
+        .click();
+      await expect(page).toHaveURL(/\/rewards\/shop\/beach-gear$/);
+      const grid = page.getByTestId("shop-grid");
+      await expect(grid.getByTestId("tile-fokai-umbrella")).toBeVisible();
+      await expect(grid.locator("[data-testid^='tile-']")).toHaveCount(1);
+      await expectNoSidewaysScroll(page);
+
+      // Holiday is hidden: its stein isn't moved to another row, it's under All.
+      await page.goto("/rewards/shop/all");
+      await expect(page.getByTestId("shop-grid").getByTestId("tile-bud-stein")).toBeVisible();
+      await expect(page.getByTestId("shop-grid").getByTestId("tile-fokai-umbrella")).toBeVisible();
+      await page.goto("/rewards/shop/hats");
+      await expect(page.getByTestId("shop-grid").getByTestId("tile-bud-stein")).toHaveCount(0);
+    });
+
     test("a zero-balance member sees how to start, and redeem stays off", async ({ page }) => {
       await stubCatalog(page);
       await signedIn(page, 0);
