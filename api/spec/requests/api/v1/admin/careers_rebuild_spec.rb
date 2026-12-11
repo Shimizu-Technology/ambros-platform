@@ -443,6 +443,27 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
       expect(response.parsed_body["code"]).to eq("slug_taken")
     end
 
+    it "gives up with slug_taken (not a validation error) when every made-up address is taken" do
+      job!(guam, title: "Synthetic Always Taken")
+      allow(JobPosting).to receive(:unique_slug_for).and_return("synthetic-always-taken")
+      post "/api/v1/admin/job_postings", as: :json, headers: staff_headers(guam_hr), params: {
+        job_posting: { branch_id: guam.id, title: "Other", employment_type: "full_time", summary: "S.", status: "draft" }
+      }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("slug_taken")
+      expect(JobPosting).to have_received(:unique_slug_for).exactly(5).times
+    end
+
+    it "turns a web-address clash on a form update into slug_taken" do
+      form = ApplicationFormTemplate.create!(name: "Synthetic Clash Update", branch: guam, fields_json: [])
+      allow_any_instance_of(ApplicationFormTemplate).to receive(:save!)
+        .and_raise(ActiveRecord::RecordNotUnique, "duplicate key value violates unique constraint \"index_application_form_templates_on_slug\"")
+      patch "/api/v1/admin/application_form_templates/#{form.id}", as: :json, headers: staff_headers(guam_hr),
+            params: { application_form_template: { name: "Renamed" } }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("slug_taken")
+    end
+
     it "says plainly when a web address the caller chose is taken" do
       job!(guam, title: "Synthetic Chosen", slug: "synthetic-chosen")
       post "/api/v1/admin/job_postings", as: :json, headers: staff_headers(guam_hr), params: {

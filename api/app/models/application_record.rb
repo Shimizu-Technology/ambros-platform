@@ -41,7 +41,8 @@ class ApplicationRecord < ActiveRecord::Base
       raise unless e.record.errors.of_kind?(:slug, :taken)
       raise SlugTaken unless auto_slug
       # Other problems (no title, say) are reported as they are, not retried.
-      raise unless e.record.errors.attribute_names == [ :slug ] && attempts < FRESH_SLUG_ATTEMPTS
+      raise unless e.record.errors.attribute_names == [ :slug ]
+      raise SlugTaken unless attempts < FRESH_SLUG_ATTEMPTS
 
       self.slug = nil
       retry

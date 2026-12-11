@@ -49,11 +49,7 @@ module Api
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ApplicationRecord::SlugTaken
-          render json: {
-            error: "validation_failed",
-            code: "slug_taken",
-            message: "Another form already uses that web address. Pick a different one."
-          }, status: :unprocessable_content
+          render_slug_taken
         end
 
         def update
@@ -104,6 +100,10 @@ module Api
           render json: { application_form_template: serialize_template(template.reload) }
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
+        rescue ActiveRecord::RecordNotUnique => e
+          raise unless e.message.include?("slug")
+
+          render_slug_taken
         end
 
         def destroy
@@ -158,6 +158,14 @@ module Api
         end
 
         private
+
+        def render_slug_taken
+          render json: {
+            error: "validation_failed",
+            code: "slug_taken",
+            message: "Another form already uses that web address. Pick a different one."
+          }, status: :unprocessable_content
+        end
 
         def require_templates_access!
           return if current_ability.can_any?("careers.templates", required_level)

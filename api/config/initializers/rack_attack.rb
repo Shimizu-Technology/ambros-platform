@@ -121,7 +121,7 @@ class Rack::Attack
   throttle("admin/application_search/ip", limit: proc { APPLICATION_SEARCH_THROTTLE_LIMIT }, period: 1.minute) do |req|
     query = req.params["q"].to_s.strip
     req.ip if (req.get? || req.head?) && path_of(req).match?(%r{\A/api/v1/admin/job_applications(?:\.[^/]+)?/?\z}) &&
-              query.present? && !query.match?(/\Aapp-\d{8}-[a-z0-9]+\z/i)
+              query.present? && !JobApplication::REFERENCE_FORMAT.match?(query)
   end
 
   # Careers private applicant document upload-token throttle

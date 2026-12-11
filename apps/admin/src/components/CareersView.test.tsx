@@ -909,6 +909,51 @@ describe("Review fixes (Neon on 787b788)", () => {
     expect(screen.queryByTestId("application-detail-502")).toBeNull();
   });
 
+  it("closes the open application when staff leave its unsaved changes for another filter", async () => {
+    const api = buildMockApi();
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+    await openApplication();
+    fireEvent.change(screen.getByLabelText(/^Notes for HR/), {
+      target: { value: "Dropped on purpose" },
+    });
+    // The same application is still in the list after the filter changes.
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "new" } });
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Leave without saving" }));
+    await waitFor(() =>
+      expect(api.listJobApplications).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: "new" }),
+      ),
+    );
+    expect(screen.queryByTestId("application-detail-501")).toBeNull();
+    await openApplication();
+    expect((screen.getByLabelText(/^Notes for HR/) as HTMLTextAreaElement).value).toBe("");
+    // Nothing unsaved now: another filter doesn't ask.
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "closed" } });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("doesn't load again when the server moves a page past the end to the last one", async () => {
+    // The screen thinks there are 2 pages; by the time it asks for page 2, only 1 is left.
+    const list = vi.fn().mockResolvedValueOnce({
+      job_applications: [SAMPLE_APPLICATION],
+      jobs: [],
+      meta: { page: 1, per_page: 25, total_count: 26, total_pages: 2 },
+    });
+    list.mockResolvedValue({
+      job_applications: [SAMPLE_APPLICATION],
+      jobs: [],
+      meta: { page: 1, per_page: 25, total_count: 1, total_pages: 1 },
+    });
+    const api = buildMockApi({ listJobApplications: list });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+    await screen.findByText(/Page 1 of 2/);
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }));
+    await screen.findByText(/Page 1 of 1/);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(list.mock.calls.map((call) => (call[0] as { page: number }).page)).toEqual([1, 2]);
+  });
+
   it("names a pick-from-a-list question with no choices, or the same choice twice, before saving", async () => {
     const api = jobsApi([posting(71)]);
     render(<CareersView api={api} me={buildMe("hr_manager")} />);

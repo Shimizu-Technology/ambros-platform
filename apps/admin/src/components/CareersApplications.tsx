@@ -410,6 +410,8 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
   // Only the newest request's answer is used: a slow answer for an older search can't replace
   // the list the person is now looking at.
   const requestId = useRef(0);
+  // The filters a load already answered (the server moved a page past the end to the last one).
+  const skipLoadFor = useRef<string | null>(null);
 
   // An open application with unsaved changes: opening another one, or changing the search,
   // filters or page (which can take it off the list), asks first.
@@ -418,8 +420,16 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
     detailDirty.current = dirty;
   }, []);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
-  const guard = (action: () => void) => {
-    if (detailDirty.current) setPendingAction(() => action);
+  // `rowSwitch` actions open or close a row themselves; every other one (filters, search, page)
+  // closes the open row once staff choose to leave, so its unsaved changes really are dropped.
+  const guard = (action: () => void, rowSwitch = false) => {
+    const run = rowSwitch
+      ? action
+      : () => {
+          setExpandedId(null);
+          action();
+        };
+    if (detailDirty.current) setPendingAction(() => run);
     else action();
   };
 
@@ -462,9 +472,11 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
         },
       );
       // A page past the end (the last page emptied since) shows the last one.
+      // The list is already that page's, so the page change doesn't load it again.
       if (res.meta && res.meta.page !== filters.page) {
-        const page = res.meta.page;
-        setFilters((prev) => ({ ...prev, page }));
+        const next = { ...filters, page: res.meta.page };
+        skipLoadFor.current = JSON.stringify(next);
+        setFilters(next);
       }
       // An alert email's link opens that one application.
       if (openRef.current) {
@@ -482,7 +494,13 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
   }, [api, filters]);
 
   useEffect(() => {
+    if (skipLoadFor.current === JSON.stringify(filters)) {
+      skipLoadFor.current = null;
+      return;
+    }
     void load();
+    // `load` changes exactly when `filters` does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
   function submitSearch(event: FormEvent) {
@@ -652,7 +670,7 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
                       </p>
                     </div>
                     <Button
-                      onClick={() => guard(() => setExpandedId(expanded ? null : app.id))}
+                      onClick={() => guard(() => setExpandedId(expanded ? null : app.id), true)}
                       aria-expanded={expanded}
                       aria-controls={expanded ? `application-detail-${app.id}` : undefined}
                       aria-label={`${expanded ? "Close" : "Open"} the application from ${app.applicant_full_name}`}

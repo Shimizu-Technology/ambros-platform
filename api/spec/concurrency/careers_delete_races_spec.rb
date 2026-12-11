@@ -18,6 +18,7 @@ RSpec.describe "Careers delete races" do
 
   after do
     JobApplication.where(branch_id: @branch.id).delete_all
+    PendingUpload.where(job_posting_id: JobPosting.where(branch_id: @branch.id).select(:id)).delete_all
     JobPosting.where(branch_id: @branch.id).delete_all
     ApplicationFormTemplate.where(branch_id: @branch.id).delete_all
     StaffRoleAssignment.where(staff_user_id: @hr.id).delete_all
@@ -87,6 +88,44 @@ RSpec.describe "Careers delete races" do
     expect(body["code"]).to eq("template_in_use")
     expect(ApplicationFormTemplate.exists?(form.id)).to be(true)
     expect(posting.reload).to have_attributes(status: "open", application_form_template_id: form.id)
+  end
+
+  # Neon round 2: a delete locks the job, then deletes its pending uploads; an application with an
+  # attachment used to lock its pending upload first, then wait on the job for its INSERT, and the
+  # two deadlocked. The submit now takes the job's FOR KEY SHARE lock first (parent before child).
+  it "a job deleted while someone submits with an attachment never deadlocks, and the submit is told the job closed" do
+    posting = job!("open")
+    pending = PendingUpload.create!(
+      job_posting: posting, token_digest: PendingUpload.digest_token(PendingUpload.generate_raw_token),
+      incoming_object_key: "incoming/#{SecureRandom.uuid}.pdf", original_filename: "synthetic.pdf",
+      declared_content_type: "application/pdf", declared_byte_size: 1000, status: "pending",
+      expires_at: 1.hour.from_now
+    )
+    verified = ApplicantDocumentAttacher::VerifiedUpload.new(pending_upload: pending, verification: nil, etag: "x")
+    allow(ApplicantDocumentAttacher).to receive(:verify_all_pending_uploads!).and_return([ verified ])
+    allow(PrivateDocumentStorage).to receive(:delete_object)
+    application = JobApplication.new(
+      job_posting: posting, branch: @branch, applicant_full_name: "Synthetic Attacher",
+      applicant_email: "attacher@example.test", applicant_phone: "+1 (671) 000-0103",
+      answers_json: [], consent_attested: true, consent_attested_at: Time.current,
+      privacy_notice_version: "2026-12-v1", retain_until: 12.months.from_now
+    )
+
+    submit = lambda do
+      ApplicantDocumentAttacher.save_with_documents!(application: application, job: posting, raw_tokens: [ "token" ])
+      :saved
+    rescue ApplicantDocumentAttacher::AttachmentError => e
+      e.code
+    end
+    # The gate is the delete: the job's row lock (held), then its pending uploads, then the job.
+    result = race(posting, submit, lambda { |gate|
+      gate.execute("DELETE FROM pending_uploads WHERE job_posting_id = #{Integer(posting.id)}")
+      gate.execute("DELETE FROM job_postings WHERE id = #{Integer(posting.id)}")
+    })
+
+    expect(result).to eq("job_not_open")
+    expect(JobPosting.exists?(posting.id)).to be(false)
+    expect(JobApplication.where(branch_id: @branch.id).count).to eq(0)
   end
 
   it "a job deleted while someone applies is refused, and the application stays" do

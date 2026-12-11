@@ -16,7 +16,6 @@ module Api
         SEARCH_SCAN_LIMIT = 2000
         SEARCH_BATCH = 200
         MAX_QUERY_LENGTH = 100
-        REFERENCE_QUERY = /\Aapp-\d{8}-[a-z0-9]+\z/i
 
         def index
           applications = scoped_applications
@@ -167,12 +166,15 @@ module Api
 
         # [matching ids, whether older applications were left out of the decrypted scan]
         def search_ids(scope, query)
+          # A whole reference (APP-20261209-AB12CD, from an alert email) is matched exactly, in SQL
+          # alone: no names are decrypted for it.
+          if JobApplication::REFERENCE_FORMAT.match?(query)
+            return [ scope.where("LOWER(job_applications.public_reference) = ?", query.downcase).pluck(:id), false ]
+          end
+
           words = query.downcase.split(/\s+/).reject(&:empty?)
           reference_ids = scope.where("job_applications.public_reference ILIKE ?",
                                       "%#{JobApplication.sanitize_sql_like(query)}%").pluck(:id)
-          # A whole reference (APP-20261209-AB12CD, from an alert email) is found in SQL alone: no
-          # names are decrypted for it.
-          return [ reference_ids, false ] if REFERENCE_QUERY.match?(query)
 
           # One more than the limit tells whether older applications were left out, without a COUNT.
           newest_ids = scope.reorder(created_at: :desc, id: :desc).limit(SEARCH_SCAN_LIMIT + 1).pluck(:id)
