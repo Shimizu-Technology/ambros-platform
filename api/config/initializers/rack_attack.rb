@@ -55,14 +55,26 @@ class Rack::Attack
     path_of(req).match?(ADMIN_PATH)
   end
 
-  # Slice N4: Resend's delivery webhook. One campaign to a few thousand members brings several
-  # events each (delivered, opened, clicked) from Resend's shared senders, so it has its own wide
-  # budget instead of the 300 baseline. Every message must still carry a valid signature.
-  RESEND_WEBHOOK_PATH = "/api/v1/webhooks/resend".freeze
-  RESEND_WEBHOOK_THROTTLE_LIMIT = positive_int_env("RESEND_WEBHOOK_RATE_LIMIT_MAX", 20_000)
+  # Slice N4: Resend's delivery webhook. A campaign brings several events per member (delivered,
+  # opened, clicked) from Resend's shared senders, so signed messages get their own budget instead
+  # of the 300 baseline. Messages that fail the signature check are counted per IP
+  # (resend_webhook_failure!, called by the controller); past RESEND_WEBHOOK_FAILURE_LIMIT in the
+  # period only failing messages are answered 429, so a forger is cut off quickly and Resend's own
+  # signed messages never are.
+  RESEND_WEBHOOK_PATH = %r{\A/api/v1/webhooks/resend(?:\.[^/]+)?/?\z}
+  RESEND_WEBHOOK_THROTTLE_LIMIT = positive_int_env("RESEND_WEBHOOK_RATE_LIMIT_MAX", 3000)
+  RESEND_WEBHOOK_FAILURE_LIMIT = positive_int_env("RESEND_WEBHOOK_FAILURE_LIMIT", 20)
+  RESEND_WEBHOOK_FAILURE_PERIOD = 10.minutes
+
+  # Counts one unsigned or forged webhook message from this IP and returns the count.
+  def self.resend_webhook_failure!(ip)
+    return 0 if ip.blank?
+
+    cache.count("resend_webhook_failures:#{ip}", RESEND_WEBHOOK_FAILURE_PERIOD.to_i).to_i
+  end
 
   def self.resend_webhook?(req)
-    req.post? && path_of(req) == RESEND_WEBHOOK_PATH
+    req.post? && path_of(req).match?(RESEND_WEBHOOK_PATH)
   end
 
   # Counts one failed admin sign-in from this IP in the current period and returns the count.

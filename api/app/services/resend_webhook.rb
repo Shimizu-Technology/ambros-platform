@@ -3,7 +3,8 @@ require "openssl"
 
 # Slice N4: Resend's delivery webhook (sent through Svix), for campaign tracking and suppression.
 #
-# Verification follows Svix: RESEND_WEBHOOK_SECRET is "whsec_<base64 key>"; the signed content is
+# Verification follows Svix: RESEND_WEBHOOK_SECRET is "whsec_<base64 key>" (strict base64, at least
+# 16 bytes, or nothing is accepted); the signed content is
 # "<svix-id>.<svix-timestamp>.<raw body>", HMAC-SHA256 under the decoded key, base64; svix-signature
 # holds one or more "v1,<signature>" separated by spaces. A message is refused when the secret is
 # unset, no signature matches (compared in constant time), or the timestamp is more than
@@ -28,15 +29,28 @@ module ResendWebhook
 
   # :ok, :not_configured or :invalid.
   def verify(id:, timestamp:, signatures:, body:, env: ENV, now: Time.current)
-    secret = env["RESEND_WEBHOOK_SECRET"].to_s.strip
-    return :not_configured if secret.empty?
+    key = signing_key(env)
+    return :not_configured if key.nil?
     return :invalid if id.to_s.empty? || !timestamp.to_s.match?(/\A\d{1,12}\z/)
     return :invalid if (now.to_i - timestamp.to_i).abs > TOLERANCE.to_i
 
-    key = Base64.decode64(secret.delete_prefix("whsec_"))
     expected = Base64.strict_encode64(OpenSSL::HMAC.digest("SHA256", key, "#{id}.#{timestamp}.#{body}"))
     given = signatures.to_s.split(" ").filter_map { |part| part.split(",", 2).then { |v, sig| sig if v == "v1" } }
     given.any? { |sig| ActiveSupport::SecurityUtils.secure_compare(sig, expected) } ? :ok : :invalid
+  end
+
+  # The decoded key, or nil when RESEND_WEBHOOK_SECRET is unset, isn't strict base64 after
+  # "whsec_", or decodes to fewer than MIN_KEY_BYTES (an empty key would accept anyone's HMAC).
+  MIN_KEY_BYTES = 16
+
+  def signing_key(env)
+    secret = env["RESEND_WEBHOOK_SECRET"].to_s.strip.delete_prefix("whsec_")
+    return nil if secret.empty?
+
+    key = Base64.strict_decode64(secret)
+    key.bytesize >= MIN_KEY_BYTES ? key : nil
+  rescue ArgumentError
+    nil
   end
 
   # Applies one verified message, with its svix-id, in one transaction: if applying fails, the id
@@ -77,7 +91,12 @@ module ResendWebhook
     when "email.opened" then first!(row, :opened_at, at)
     when "email.clicked" then first!(row, :clicked_at, at)
     when "email.bounced"
-      row.update!(bounced_at: row.bounced_at || at, bounce_type: bounce_type(data)) if row.bounced_at.nil?
+      # The first bounce's time is kept; a hard bounce always wins the type over a soft one.
+      if row.bounced_at.nil?
+        row.update!(bounced_at: at, bounce_type: bounce_type(data))
+      elsif hard_bounce?(data) && row.bounce_type != "Permanent"
+        row.update!(bounce_type: "Permanent")
+      end
       suppress_recipient!(row, "bounce", now) if hard_bounce?(data)
     when "email.complained"
       first!(row, :complained_at, at)

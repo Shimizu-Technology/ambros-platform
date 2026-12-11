@@ -104,6 +104,8 @@ describe("MessagesView", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Preview" }));
     await waitFor(() => expect(preview).toHaveBeenCalled());
     expect(await screen.findByTestId("campaign-preview")).toBeTruthy();
+  });
+
   it("shows a sent email's report: delivered, opened, clicked, bounces, spam and why some were skipped", async () => {
     render(<MessagesView api={client()} />);
     fireEvent.click(within((await screen.findAllByTestId("campaign-row"))[1]!).getByRole("button"));

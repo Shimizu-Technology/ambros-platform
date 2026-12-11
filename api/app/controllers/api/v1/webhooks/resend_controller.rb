@@ -3,7 +3,8 @@ module Api
     module Webhooks
       # Resend's delivery webhook (slice N4; ResendWebhook has the rules). No sign-in: the Svix
       # signature over the raw body is the only way in. A forged, unsigned or old message is refused
-      # with 401 and changes nothing; a replayed one is acknowledged and changes nothing. Nothing
+      # with 401 (429 once an IP has sent too many) and changes nothing; a replayed one is
+      # acknowledged and changes nothing. A missing or malformed secret refuses everything (503). Nothing
       # from the body (addresses, subjects) is logged.
       #
       #   POST /api/v1/webhooks/resend
@@ -17,6 +18,10 @@ module Api
             Rails.logger.error("[ResendWebhook] RESEND_WEBHOOK_SECRET is not set; message refused")
             return head :service_unavailable
           when :invalid
+            if Rack::Attack.resend_webhook_failure!(request.ip) > Rack::Attack::RESEND_WEBHOOK_FAILURE_LIMIT
+              response.set_header("Retry-After", Rack::Attack::RESEND_WEBHOOK_FAILURE_PERIOD.to_i.to_s)
+              return head :too_many_requests
+            end
             return head :unauthorized
           end
 

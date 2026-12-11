@@ -87,6 +87,46 @@ RSpec.describe "Resend webhook and campaign tracking", type: :request do
     expect(response).to have_http_status(:service_unavailable)
   end
 
+  it "refuses everything when the secret is empty, not strict base64, or too short" do
+    [ "whsec_", "whsec_!!!", "whsec_#{Base64.strict_encode64('short')}", "   " ].each do |bad|
+      stub_env("RESEND_WEBHOOK_SECRET" => bad)
+      id = "msg_badsecret"
+      ts = Time.current.to_i
+      body = { type: "email.delivered", data: { email_id: "re_x" } }.to_json
+      # Signed with the empty key a lenient decode would produce.
+      post "/api/v1/webhooks/resend", params: body,
+                                      headers: { "Content-Type" => "application/json", "svix-id" => id,
+                                                 "svix-timestamp" => ts.to_s, "svix-signature" => sign(id, ts, body, key: "") }
+      expect(response).to have_http_status(:service_unavailable), bad
+    end
+  end
+
+  it "answers 429 to an IP that keeps sending unsigned messages, while signed ones still go through" do
+    stub_const("Rack::Attack::RESEND_WEBHOOK_FAILURE_LIMIT", 2)
+    original_store = Rack::Attack.cache.store
+    Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+    begin
+      3.times { deliver!("email.delivered", "re_x", signature: "v1,forged") }
+      expect(response).to have_http_status(:too_many_requests)
+      deliver!("email.delivered", "re_not_ours")
+      expect(response).to have_http_status(:ok)
+    ensure
+      Rack::Attack.cache.store = original_store
+    end
+  end
+
+  it "keeps a hard bounce's type when it follows a soft one" do
+    member = email_member!(demo_phone(711), email: "fan711@example.test")
+    _, row = sent_campaign!(member)
+    deliver!("email.bounced", row.provider_message_id, data: { bounce: { type: "Transient" } })
+    first = row.reload.bounced_at
+    deliver!("email.bounced", row.provider_message_id, data: { bounce: { type: "Permanent" } })
+    expect(row.reload).to have_attributes(bounce_type: "Permanent", bounced_at: first)
+    expect(MarketingEligibility.allowed?(member.reload, "email")).to be(false)
+    deliver!("email.bounced", row.provider_message_id, data: { bounce: { type: "Transient" } })
+    expect(row.reload.bounce_type).to eq("Permanent")
+  end
+
   it "applies a replayed message once" do
     member = email_member!(demo_phone(703), email: "fan703@example.test")
     _, row = sent_campaign!(member)
@@ -180,8 +220,11 @@ RSpec.describe "Resend webhook and campaign tracking", type: :request do
   it "logs nothing from the message" do
     member = email_member!(demo_phone(709), email: "secret709@example.test")
     _, row = sent_campaign!(member)
-    log = capture_rails_log { deliver!("email.complained", row.provider_message_id, data: { to: [ "secret709@example.test" ] }) }
+    data = { to: [ "secret709@example.test" ], cc: [ "cc709@example.test" ], bcc: [ "bcc709@example.test" ],
+             reply_to: [ "reply709@example.test" ], open: { ipAddress: "203.0.113.9", userAgent: "UA709" },
+             failed: { reason: "secret709@example.test rejected" }, tags: [ { name: "who", value: "tag709" } ] }
+    log = capture_rails_log { deliver!("email.complained", row.provider_message_id, data: data) }
     expect(response).to have_http_status(:ok)
-    expect(log).not_to include("secret709", "671555")
+    expect(log).not_to include("secret709", "671555", "cc709", "bcc709", "reply709", "203.0.113.9", "UA709", "tag709")
   end
 end

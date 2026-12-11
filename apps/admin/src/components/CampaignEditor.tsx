@@ -427,7 +427,7 @@ export function CampaignEditor({
         </Section>
       )}
 
-      {campaign && campaign.counts.total > 0 && (
+      {campaign && (reportable || campaign.counts.total > 0) && (
         <Section
           title="What happened"
           description="Opens and clicks are a rough count: some email apps hide them, others open every email."
