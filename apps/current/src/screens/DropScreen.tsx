@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { EventRow } from "../components/EventRow";
 import { Burst } from "../components/Burst";
@@ -74,16 +74,17 @@ function CountdownBlock({ target, now }: { target: number; now: number }) {
  * is already live when the tab opens shows at rest, so the first paint stays fast.
  */
 function useGoLive(dropId: string | null, phase: string | null): number {
-  const [reveals, setReveals] = useState(0);
-  const prev = useRef<{ dropId: string | null; phase: string | null }>({ dropId, phase });
-  // Before paint, so the hero never flashes its end state before the reveal starts.
-  useLayoutEffect(() => {
-    const was = prev.current;
-    prev.current = { dropId, phase };
-    if (dropId && was.dropId === dropId && was.phase === "before" && phase === "live")
-      setReveals((n) => n + 1);
-  }, [dropId, phase]);
-  return reveals;
+  // Adjusted during render (React's "storing information from previous renders" pattern), so the
+  // hero commits once, already keyed for the reveal, and never flashes its end state first.
+  const [seen, setSeen] = useState({ dropId, phase, reveals: 0 });
+  if (seen.dropId !== dropId || seen.phase !== phase) {
+    const wentLive =
+      dropId !== null && seen.dropId === dropId && seen.phase === "before" && phase === "live";
+    const reveals = seen.reveals + (wentLive ? 1 : 0);
+    setSeen({ dropId, phase, reveals });
+    return reveals;
+  }
+  return seen.reveals;
 }
 
 function DemoPhaseSwitch({ phase }: { phase: DropPhase }) {

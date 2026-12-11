@@ -35,21 +35,32 @@ function ViewMarker() {
 }
 
 /**
- * Fades each screen in when the route changes (not on the first load, so the Drop hero paints at
- * once). Opacity only: a transform here would become the containing block for the Scan stage and
- * the sheets, which are `position: fixed`. Scan has its own full-screen stage, so it skips this.
+ * The screen a path shows, for the fade: a promo link is the Drop screen, and every Shop category
+ * is one Shop screen (switching categories is not a screen change).
+ */
+function screenKey(pathname: string): string {
+  if (pathname.startsWith("/promos/")) return "/";
+  if (pathname.startsWith("/rewards/shop")) return "/rewards/shop";
+  return pathname;
+}
+
+/**
+ * Fades each screen in, and lets its lists rise in, when the screen changes. Never on the first
+ * load, so the Drop hero and the Rewards ladder paint at once. Opacity only: a transform here would
+ * become the containing block for the Scan stage and the sheets, which are `position: fixed`. Scan
+ * has its own full-screen stage, so it skips this.
  */
 function ScreenFade({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  const [initial] = useState(pathname);
+  const screen = screenKey(pathname);
+  const [initial] = useState(screen);
   const [moved, setMoved] = useState(false);
   useEffect(() => {
-    if (pathname !== initial) setMoved(true);
-  }, [pathname, initial]);
-  const screen = pathname.startsWith("/promos/") ? "/" : pathname;
-  const fade = (moved || pathname !== initial) && tabFor(pathname) !== "/scan";
+    if (screen !== initial) setMoved(true);
+  }, [screen, initial]);
+  const fade = (moved || screen !== initial) && tabFor(pathname) !== "/scan";
   return (
-    <div key={screen} className={fade ? "screen-in" : undefined}>
+    <div key={screen} className={fade ? "screen-in" : undefined} data-testid="screen">
       {children}
     </div>
   );

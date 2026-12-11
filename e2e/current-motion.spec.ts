@@ -117,17 +117,24 @@ test.describe("with motion", () => {
     await expect(page.getByRole("button", { name: /^Redeem · \d+ pts$/ })).toBeVisible();
   });
 
-  test("a scan bursts and settles in about a second", async ({ page }) => {
+  test("a scan bursts, then the copy reacts at 1 s and the balance settles", async ({ page }) => {
+    // The page's clock is paused, so the timeline is read off the app's own timers.
+    await page.clock.install();
     await offline(page);
     await page.goto("/scan?as=member");
+    await page.clock.pauseAt(Date.now() + 60_000);
     await page.getByTestId("scan-shutter").click();
     await expect(page.getByTestId("scan-result")).toBeVisible();
-    const started = Date.now();
     const { names, props } = await cssAnimations(page);
     expect(names).toEqual(expect.arrayContaining(["cg-ring", "cg-spark"]));
     for (const p of props) expect(p).toMatch(COMPOSITE_ONLY);
-    await expect(page.getByTestId("scan-say")).toHaveClass(/\bin\b/);
-    expect(Date.now() - started).toBeLessThan(1600);
+    const say = page.getByTestId("scan-say");
+    await expect(say).not.toHaveClass(/\bin\b/);
+    await page.clock.runFor(990);
+    await expect(say).not.toHaveClass(/\bin\b/);
+    await page.clock.runFor(20);
+    await expect(say).toHaveClass(/\bin\b/);
+    await page.clock.runFor(200);
     await expect(page.getByTestId("scan-balance")).toHaveText("95");
   });
 
@@ -152,15 +159,58 @@ test.describe("with motion", () => {
     ).toBeLessThanOrEqual(0);
   });
 
-  test("tabs fade in and their lists rise in on transform and opacity only", async ({ page }) => {
+  test("a cold load paints its lists at rest", async ({ page }) => {
+    await offline(page);
+    await page.goto("/rewards");
+    await expect(page.getByTestId("ladder")).toBeVisible();
+    const { names } = await cssAnimations(page);
+    expect(names).not.toContain("cg-rise");
+    expect(names).not.toContain("cg-fade");
+  });
+
+  test("a tab change fades the screen in and its lists rise in, composite only", async ({
+    page,
+  }) => {
     await offline(page);
     await page.goto("/");
     await expect(page.getByTestId("drop-hero")).toBeVisible();
     await page.getByTestId("tab-rewards").click();
     await expect(page.getByTestId("ladder")).toBeVisible();
     const { names, props } = await cssAnimations(page);
-    expect(names).toEqual(expect.arrayContaining(["cg-fade"]));
+    expect(names).toEqual(expect.arrayContaining(["cg-fade", "cg-rise"]));
     for (const p of props) expect(p).toMatch(COMPOSITE_ONLY);
+    const ladderRises = await page
+      .getByTestId("ladder")
+      .evaluate((ol) =>
+        [...ol.children].some((li) =>
+          li.getAnimations().some((a) => (a as CSSAnimation).animationName === "cg-rise"),
+        ),
+      );
+    expect(ladderRises).toBe(true);
+  });
+
+  test("a sheet follows the finger with no easing while dragged", async ({ page }) => {
+    await offline(page);
+    await page.goto("/rewards");
+    await page.getByRole("button", { name: "Join", exact: true }).click();
+    const sheet = page.getByTestId("sheet");
+    await expect(sheet).toHaveClass(/open/);
+    await expect
+      .poll(() => sheet.evaluate((el) => getComputedStyle(el).transform))
+      .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
+    const grab = (await page.getByTestId("sheet-grab").boundingBox())!;
+    await page.mouse.move(grab.x + grab.width / 2, grab.y + grab.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grab.x + grab.width / 2, grab.y + grab.height / 2 + 40);
+    await expect(sheet).toHaveClass(/dragging/);
+    const during = await sheet.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { duration: cs.transitionDuration, transform: cs.transform };
+    });
+    expect(during.duration.split(",").every((d) => parseFloat(d) === 0)).toBe(true);
+    // Already where the finger is, not easing toward it.
+    expect(during.transform).toBe("matrix(1, 0, 0, 1, 0, 40)");
+    await page.mouse.up();
   });
 });
 

@@ -2692,57 +2692,63 @@ button.promo:active > .promo-m {
   animation: cg-fade 200ms var(--ease-out) both;
 }
 
-/* Lists rise in, one after another, when a screen first shows them (capped at 8 steps). */
-.evs > li,
-.lad-a > li,
-.promo-rows > li,
-.cat-rows > li,
-.draws > li {
+/* Lists rise in, one after another, when a screen shows after a route change (never on the first
+   load, so the first paint shows content at rest). Capped at 8 steps. */
+.screen-in .evs > li,
+.screen-in .lad-a > li,
+.screen-in .promo-rows > li,
+.screen-in .cat-rows > li,
+.screen-in .draws > li {
   animation: cg-rise 320ms var(--ease-out) backwards;
   animation-delay: calc(min(var(--i, 7), 7) * 35ms);
 }
-.evs > li:nth-child(1),
-.lad-a > li:nth-child(1),
-.promo-rows > li:nth-child(1),
-.cat-rows > li:nth-child(1),
-.draws > li:nth-child(1) {
+.screen-in .evs > li:nth-child(1),
+.screen-in .lad-a > li:nth-child(1),
+.screen-in .promo-rows > li:nth-child(1),
+.screen-in .cat-rows > li:nth-child(1),
+.screen-in .draws > li:nth-child(1) {
   --i: 0;
 }
-.evs > li:nth-child(2),
-.lad-a > li:nth-child(2),
-.promo-rows > li:nth-child(2),
-.cat-rows > li:nth-child(2),
-.draws > li:nth-child(2) {
+.screen-in .evs > li:nth-child(2),
+.screen-in .lad-a > li:nth-child(2),
+.screen-in .promo-rows > li:nth-child(2),
+.screen-in .cat-rows > li:nth-child(2),
+.screen-in .draws > li:nth-child(2) {
   --i: 1;
 }
-.evs > li:nth-child(3),
-.lad-a > li:nth-child(3),
-.cat-rows > li:nth-child(3),
-.draws > li:nth-child(3) {
+.screen-in .evs > li:nth-child(3),
+.screen-in .lad-a > li:nth-child(3),
+.screen-in .promo-rows > li:nth-child(3),
+.screen-in .cat-rows > li:nth-child(3),
+.screen-in .draws > li:nth-child(3) {
   --i: 2;
 }
-.evs > li:nth-child(4),
-.lad-a > li:nth-child(4),
-.cat-rows > li:nth-child(4),
-.draws > li:nth-child(4) {
+.screen-in .evs > li:nth-child(4),
+.screen-in .lad-a > li:nth-child(4),
+.screen-in .promo-rows > li:nth-child(4),
+.screen-in .cat-rows > li:nth-child(4),
+.screen-in .draws > li:nth-child(4) {
   --i: 3;
 }
-.evs > li:nth-child(5),
-.lad-a > li:nth-child(5),
-.cat-rows > li:nth-child(5),
-.draws > li:nth-child(5) {
+.screen-in .evs > li:nth-child(5),
+.screen-in .lad-a > li:nth-child(5),
+.screen-in .promo-rows > li:nth-child(5),
+.screen-in .cat-rows > li:nth-child(5),
+.screen-in .draws > li:nth-child(5) {
   --i: 4;
 }
-.evs > li:nth-child(6),
-.lad-a > li:nth-child(6),
-.cat-rows > li:nth-child(6),
-.draws > li:nth-child(6) {
+.screen-in .evs > li:nth-child(6),
+.screen-in .lad-a > li:nth-child(6),
+.screen-in .promo-rows > li:nth-child(6),
+.screen-in .cat-rows > li:nth-child(6),
+.screen-in .draws > li:nth-child(6) {
   --i: 5;
 }
-.evs > li:nth-child(7),
-.lad-a > li:nth-child(7),
-.cat-rows > li:nth-child(7),
-.draws > li:nth-child(7) {
+.screen-in .evs > li:nth-child(7),
+.screen-in .lad-a > li:nth-child(7),
+.screen-in .promo-rows > li:nth-child(7),
+.screen-in .cat-rows > li:nth-child(7),
+.screen-in .draws > li:nth-child(7) {
   --i: 6;
 }
 
@@ -2760,6 +2766,10 @@ button.promo:active > .promo-m {
   .panel.open {
     transition: transform 460ms var(--spring);
   }
+}
+/* A finger on the grab bar moves the sheet directly: no easing may trail it. */
+.panel.open.dragging {
+  transition: none;
 }
 
 /* Countdown: a digit that changes drops into place. */
@@ -2932,7 +2942,7 @@ button.promo:active > .promo-m {
   --burst-2: var(--ink);
 }
 .win-rv-after > :not(.prize-head) {
-  animation: cg-rise 360ms var(--ease-out) 460ms backwards;
+  animation: cg-rise 360ms var(--ease-out) 300ms backwards;
 }
 
 @keyframes cg-fade {

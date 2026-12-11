@@ -230,4 +230,18 @@ describe("screen change fade", () => {
     const events = await screen.findByRole("heading", { level: 1 });
     expect(events.closest(".screen-in")).toBeTruthy();
   });
+
+  it("keeps the Shop screen, with no fade, when only the category changes", async () => {
+    setReducedMotion(false);
+    renderApp("/rewards/shop/hats");
+    const shop = await screen.findByTestId("screen");
+    expect(shop.className).not.toContain("screen-in");
+    const chips = shop.querySelectorAll<HTMLAnchorElement>('a[href^="/rewards/shop/"]');
+    const other = [...chips].find((a) => !a.getAttribute("href")!.endsWith("/hats"))!;
+    await act(async () => {
+      fireEvent.click(other);
+    });
+    expect(screen.getByTestId("screen")).toBe(shop);
+    expect(shop.className).not.toContain("screen-in");
+  });
 });
