@@ -39,6 +39,22 @@ module Api
             return
           end
 
+          # The applicant privacy notice changed after this page loaded: the applicant must read the
+          # new words and consent again. The version stored is always the server's, never the
+          # page's. (A page from before the version was sent sends none, and is accepted.)
+          site_setting = SiteSetting.current
+          shown_notice = attrs[:privacy_notice_version]
+          if shown_notice.present? && shown_notice != site_setting.applicant_notice_version
+            render json: {
+              error: "conflict",
+              code: "notice_changed",
+              message: "Our applicant privacy notice changed. Please read it and confirm again.",
+              privacy_notice_version: site_setting.applicant_notice_version,
+              applicant_privacy_notice: site_setting.applicant_privacy_notice
+            }, status: :conflict
+            return
+          end
+
           turnstile_result = TurnstileVerifier.verify(
             token: attrs[:turnstile_token],
             remote_ip: request.remote_ip
@@ -70,7 +86,7 @@ module Api
             consent_attested: consent_accepted,
             consent_attested_at: consent_accepted ? Time.current : nil,
             # The wording shown now, by the version the server keeps (bumped on every edit).
-            privacy_notice_version: SiteSetting.current.applicant_notice_version,
+            privacy_notice_version: site_setting.applicant_notice_version,
             retain_until: JobApplication::DEFAULT_RETENTION_PERIOD.from_now,
             submitted_ip_hash: JobApplication.hash_ip(request.remote_ip)
           )
@@ -163,7 +179,8 @@ module Api
             :consent_attested,
             :turnstile_token,
             :upload_token,
-            :form_version
+            :form_version,
+            :privacy_notice_version
           )
         end
 

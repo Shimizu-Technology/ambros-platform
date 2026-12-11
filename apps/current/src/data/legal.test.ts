@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { fetchLegalPages } from "./legal";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchLegalPages, loadLegalPages, resetLegalPagesCache, type LegalPages } from "./legal";
 
 const API = "https://api.current-e2e.invalid";
 
@@ -43,5 +43,38 @@ describe("fetchLegalPages (slice L1)", () => {
         respond({ legal_pages: { terms: ROW("x"), privacy: ROW("  "), official_rules: ROW("y") } }),
       ),
     ).toBeNull();
+  });
+});
+
+describe("loadLegalPages", () => {
+  afterEach(() => resetLegalPagesCache());
+
+  const PAGES: LegalPages = {
+    terms: { markdown: "# Terms", updatedAt: null },
+    privacy: { markdown: "# Privacy", updatedAt: null },
+    official_rules: { markdown: "# Rules", updatedAt: null },
+  };
+
+  it("loads once per visit and shares the result between pages", async () => {
+    const load = vi.fn().mockResolvedValue(PAGES);
+    expect(await loadLegalPages(load)).toBe(PAGES);
+    expect(await loadLegalPages(load)).toBe(PAGES);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets a failed load, so the next page or Try again asks the API again", async () => {
+    const load = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(PAGES);
+    expect(await loadLegalPages(load)).toBeNull();
+    expect(await loadLegalPages(load)).toBe(PAGES);
+    expect(await loadLegalPages(load)).toBe(PAGES);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts over after a reset", async () => {
+    const load = vi.fn().mockResolvedValue(PAGES);
+    await loadLegalPages(load);
+    resetLegalPagesCache();
+    await loadLegalPages(load);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });

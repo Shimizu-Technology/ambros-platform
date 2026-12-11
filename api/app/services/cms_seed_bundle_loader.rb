@@ -726,6 +726,9 @@ class CmsSeedBundleLoader
     raise InvalidBundleError, "site_settings must be a JSON object." unless attrs.is_a?(Hash)
 
     record = SiteSetting.ensure_defaults!
+    # Same row lock as the admin save, so an import can't interleave with a staff edit (and the
+    # applicant notice version bump reads the row it writes).
+    record.lock!
     assignable = {}
 
     %w[

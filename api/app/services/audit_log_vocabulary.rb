@@ -98,6 +98,8 @@ module AuditLogVocabulary
     # Legal pages
     "terms_markdown" => "Terms of Use", "privacy_markdown" => "Privacy Policy",
     "applicant_privacy_notice" => "applicant privacy notice",
+    "current_terms_markdown" => "Current Guam Terms", "current_privacy_markdown" => "Current Guam Privacy",
+    "current_official_rules_markdown" => "Current Guam Official Rules",
     "responsible_drinking_notice" => "responsible drinking notice", "age_gate_copy_version" => "age check"
   }.freeze
 

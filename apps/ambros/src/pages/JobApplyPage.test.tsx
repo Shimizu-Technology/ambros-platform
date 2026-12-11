@@ -207,6 +207,115 @@ describe("JobApplyPage when HR changed the questions (form_version)", () => {
   });
 });
 
+describe("JobApplyPage when the applicant privacy notice changed (slice L1)", () => {
+  it("sends the version it showed; on 409 shows the new notice, keeps answers and asks for consent again", async () => {
+    const posted: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/applications")) {
+        posted.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        if (posted.length === 1) {
+          return {
+            ok: false,
+            status: 409,
+            json: async () => ({
+              error: "conflict",
+              code: "notice_changed",
+              message: "Our applicant privacy notice changed. Please read it and confirm again.",
+              privacy_notice_version: "2027-01-v2",
+              applicant_privacy_notice: "Synthetic **newer** applicant notice.",
+            }),
+          } as Response;
+        }
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            application: {
+              public_reference: "APP-20270101-ABC123",
+              job_slug: SAMPLE_JOB.slug,
+              job_title: SAMPLE_JOB.title,
+              branch_name: "Guam Headquarters",
+              submitted_at: "2027-01-01T00:00:00Z",
+              retain_until: "2028-01-01T00:00:00Z",
+              preview_mode: true,
+              confirmation_notice: "Synthetic receipt.",
+              documents_count: 0,
+              documents: [],
+            },
+          }),
+        } as Response;
+      }
+      if (url.endsWith(`/jobs/${SAMPLE_JOB.slug}`)) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            job: SAMPLE_JOB,
+            applicant_privacy_notice: "Synthetic older applicant notice.",
+            privacy_notice_version: "2026-12-v1",
+            platform_mode: "preview",
+          }),
+        } as Response;
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/careers/${SAMPLE_JOB.slug}`]}>
+        <Routes>
+          <Route
+            path="/careers/:slug"
+            element={
+              <JobApplyPage siteSettings={SAMPLE_SETTINGS} apiBaseUrl="https://api.example.test" />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Synthetic older applicant notice.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Full name/i), {
+      target: { value: "Synthetic Candidate" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
+      target: { value: "candidate@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/Phone number/i), {
+      target: { value: "+1 (671) 000-0123" },
+    });
+    fireEvent.click(screen.getByLabelText(/^Yes$/i));
+    const consent = () =>
+      screen.getByRole("checkbox", { name: /Applicant privacy notice/i }) as HTMLInputElement;
+    fireEvent.click(consent());
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("application-submit-error").textContent).toContain(
+        "Our applicant privacy notice changed.",
+      ),
+    );
+    expect(posted[0]).toMatchObject({ privacy_notice_version: "2026-12-v1" });
+    expect(screen.getByText("newer").tagName).toBe("STRONG");
+    expect(screen.queryByText("Synthetic older applicant notice.")).toBeNull();
+    expect(consent().checked).toBe(false);
+    expect(screen.getByText("Read the updated notice above, then tick this box.")).toBeTruthy();
+    expect((screen.getByLabelText(/Full name/i) as HTMLInputElement).value).toBe(
+      "Synthetic Candidate",
+    );
+
+    fireEvent.click(consent());
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(posted[1]).toMatchObject({
+      privacy_notice_version: "2027-01-v2",
+      consent_attested: true,
+      applicant_full_name: "Synthetic Candidate",
+    });
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("JobApplyPage private applicant document upload", () => {
   it("uploads a valid PDF via presigned POST, attaches upload_token on submit, and never persists upload tokens in sessionStorage", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

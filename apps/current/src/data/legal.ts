@@ -65,9 +65,11 @@ export async function fetchLegalPages(
 let cached: Promise<LegalPages | null> | null = null;
 
 /** One load per visit; a failed one is forgotten so the next call tries again. */
-export function loadLegalPages(): Promise<LegalPages | null> {
+export function loadLegalPages(
+  load: () => Promise<LegalPages | null> = () => fetchLegalPages(),
+): Promise<LegalPages | null> {
   if (!cached) {
-    cached = fetchLegalPages().then((pages) => {
+    cached = load().then((pages) => {
       if (!pages) cached = null;
       return pages;
     });

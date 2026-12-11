@@ -151,6 +151,8 @@ type LoadState =
       status: "ready";
       job: PublicJobDetail;
       applicantPrivacyNotice: string;
+      /** The notice version the page shows; unknown for a prerendered job (then not sent). */
+      privacyNoticeVersion?: string;
       platformMode: string;
     }
   | { status: "not_found" }
@@ -298,6 +300,7 @@ export function JobApplyPage({
           status: "ready",
           job: result.job,
           applicantPrivacyNotice: result.applicantPrivacyNotice,
+          privacyNoticeVersion: result.privacyNoticeVersion,
           platformMode: result.platformMode,
         });
       } else if (result.status === "not_found") {
@@ -487,6 +490,7 @@ export function JobApplyPage({
       status: "ready",
       job: result.job,
       applicantPrivacyNotice: result.applicantPrivacyNotice,
+      privacyNoticeVersion: result.privacyNoticeVersion,
       platformMode: result.platformMode,
     });
     setSubmitError(message);
@@ -528,9 +532,27 @@ export function JobApplyPage({
         upload_token: attachedDocument?.uploadToken,
         answers,
         form_version: state.job.form_version,
+        privacy_notice_version: state.privacyNoticeVersion,
       },
       apiBaseUrl,
     );
+
+    if (result.status === "notice_changed") {
+      resetTurnstileWidget(turnstileWidgetIdRef.current);
+      setTurnstileToken("");
+      // Show the new notice and ask for consent again; every answer stays as typed.
+      setState({
+        ...state,
+        applicantPrivacyNotice: result.applicantPrivacyNotice ?? state.applicantPrivacyNotice,
+        privacyNoticeVersion: result.privacyNoticeVersion ?? undefined,
+      });
+      setConsentAttested(false);
+      setFieldErrors({ consent_attested: ["Read the updated notice above, then tick this box."] });
+      setSubmitError(result.message);
+      setSubmitting(false);
+      document.getElementById("applicant-consent")?.focus();
+      return;
+    }
 
     if (result.status === "form_changed") {
       resetTurnstileWidget(turnstileWidgetIdRef.current);

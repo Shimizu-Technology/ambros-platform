@@ -14,7 +14,11 @@ module Api
         def show
           setting = SiteSetting.current
 
-          response.headers["Cache-Control"] = "public, max-age=60"
+          # Revalidated on every visit (ETag from the row's last save), so a staff edit is live as
+          # soon as it saves: "They're on the website now" stays true.
+          response.cache_control[:no_cache] = true
+          return unless stale?(setting, public: true)
+
           render json: {
             legal_pages: PAGES.to_h do |page, field|
               stamp = SiteSetting::LEGAL_TEXT_STAMPS.fetch(field)

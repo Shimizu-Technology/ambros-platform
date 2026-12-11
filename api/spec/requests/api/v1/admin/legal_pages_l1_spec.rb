@@ -52,7 +52,12 @@ RSpec.describe "Legal pages for both sites (L1)", type: :request do
       expect(Time.zone.parse(body["current_terms_updated_at"])).to be_within(1.minute).of(Time.current)
       expect(Time.zone.parse(body["terms_updated_at"])).to be_within(1.second).of(before_terms)
       expect(body["applicant_notice_version"]).to eq(version)
-      expect(AuditLog.order(:id).last.metadata_json["updated_fields"]).to eq([ "current_terms_markdown" ])
+      audit = AuditLog.order(:id).last
+      expect(audit.metadata_json["updated_fields"]).to eq([ "current_terms_markdown" ])
+      expect(audit.metadata_json).not_to have_key("new_applicant_notice_version")
+      expect(AuditLogVocabulary::FIELD_LABELS.values_at("current_terms_markdown", "current_privacy_markdown",
+                                                        "current_official_rules_markdown"))
+        .to eq([ "Current Guam Terms", "Current Guam Privacy", "Current Guam Official Rules" ])
     end
 
     it "keeps the Last updated date when the words are sent back unchanged" do
@@ -80,6 +85,9 @@ RSpec.describe "Legal pages for both sites (L1)", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body.dig("site_settings", "applicant_notice_version")).to eq("2027-03-v2")
       expect(SiteSetting.current.reload.applicant_privacy_notice_updated_at).to eq(Time.utc(2027, 3, 1, 2, 0, 0))
+      expect(AuditLog.order(:id).last.metadata_json).to include(
+        "previous_applicant_notice_version" => "2026-12-v1", "new_applicant_notice_version" => "2027-03-v2"
+      )
     end
 
     it "never takes a version, or a Last updated date, from the request" do
@@ -128,6 +136,22 @@ RSpec.describe "Legal pages for both sites (L1)", type: :request do
       expect(pages["official_rules"]["markdown"]).to eq(setting.current_official_rules_markdown)
     end
 
+    it "makes browsers check back every visit, and answers 304 until staff save again" do
+      get "/api/v1/public/current_legal_pages"
+      expect(response.headers["Cache-Control"]).to include("no-cache", "public")
+      expect(response.headers["Cache-Control"]).not_to include("max-age=60")
+      etag = response.headers["ETag"]
+      expect(etag).to be_present
+
+      get "/api/v1/public/current_legal_pages", headers: { "If-None-Match" => etag }
+      expect(response).to have_http_status(:not_modified)
+
+      SiteSetting.current.update!(current_terms_markdown: "# Synthetic\n\nNew terms.")
+      get "/api/v1/public/current_legal_pages", headers: { "If-None-Match" => etag }
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("legal_pages", "terms", "markdown")).to eq("# Synthetic\n\nNew terms.")
+    end
+
     it "gives the Ambros Terms and Privacy pages their Last updated dates" do
       get "/api/v1/public/site_settings"
 
@@ -151,23 +175,32 @@ RSpec.describe "Legal pages for both sites (L1)", type: :request do
                          responsibilities: "Synthetic.", qualifications: "Synthetic.", status: "open", sort_order: 1)
     end
 
-    def apply!
+    before do
+      allow(PlatformMode).to receive(:current).and_return("preview")
+      StaffAlertEmail.custom_sender = ->(_payload) { }
+      SiteSetting.current.update_columns(applicant_notice_version: "2026-12-v1")
+    end
+
+    after { StaffAlertEmail.custom_sender = nil }
+
+    def post_application(**extra)
       post "/api/v1/public/jobs/#{job.slug}/applications",
            params: { applicant_full_name: "Synthetic Applicant", applicant_email: "applicant-l1@example.test",
-                     applicant_phone: "+1 (671) 000-0311", consent_attested: true, answers: {} },
+                     applicant_phone: "+1 (671) 000-0311", consent_attested: true, answers: {}, **extra },
            as: :json
+    end
+
+    def apply!(**extra)
+      post_application(**extra)
       expect(response).to have_http_status(:created)
       JobApplication.find_by!(public_reference: response.parsed_body.dig("application", "public_reference"))
     end
 
     it "stores the version the server holds when the application comes in, before and after an edit" do
-      StaffAlertEmail.custom_sender = ->(_payload) { }
-      allow(PlatformMode).to receive(:current).and_return("preview")
-      SiteSetting.current.update_columns(applicant_notice_version: "2026-12-v1")
-
       get "/api/v1/public/jobs/#{job.slug}"
       expect(response.parsed_body["privacy_notice_version"]).to eq("2026-12-v1")
-      expect(apply!.privacy_notice_version).to eq("2026-12-v1")
+      first = apply!(privacy_notice_version: "2026-12-v1")
+      expect(first.privacy_notice_version).to eq("2026-12-v1")
 
       patch "/api/v1/admin/site_settings", params: { applicant_privacy_notice: "Synthetic edited notice." },
                                            as: :json, headers: headers
@@ -176,9 +209,29 @@ RSpec.describe "Legal pages for both sites (L1)", type: :request do
 
       get "/api/v1/public/jobs/#{job.slug}"
       expect(response.parsed_body["privacy_notice_version"]).to eq(new_version)
-      expect(apply!.privacy_notice_version).to eq(new_version)
-    ensure
-      StaffAlertEmail.custom_sender = nil
+      expect(apply!(privacy_notice_version: new_version).privacy_notice_version).to eq(new_version)
+      # The edit never rewrites what an earlier applicant agreed to.
+      expect(first.reload.privacy_notice_version).to eq("2026-12-v1")
+    end
+
+    it "refuses a page that showed an older notice with 409 notice_changed, and saves nothing" do
+      SiteSetting.current.update!(applicant_privacy_notice: "Synthetic newer notice.")
+      current = SiteSetting.current.reload.applicant_notice_version
+
+      expect { post_application(privacy_notice_version: "2026-12-v1") }.not_to change(JobApplication, :count)
+
+      expect(response).to have_http_status(:conflict)
+      body = response.parsed_body
+      expect(body).to include("code" => "notice_changed", "privacy_notice_version" => current,
+                              "applicant_privacy_notice" => "Synthetic newer notice.")
+    end
+
+    it "never stores a version the page sends, even a newer-looking one" do
+      expect { post_application(privacy_notice_version: "2099-01-v99") }.not_to change(JobApplication, :count)
+      expect(response).to have_http_status(:conflict)
+
+      # A page from before the version was sent: accepted, with the server's version.
+      expect(apply!.privacy_notice_version).to eq("2026-12-v1")
     end
   end
 

@@ -14,12 +14,18 @@ module Api
         def audit_action = "site_settings.updated"
 
         def audit_metadata(changed_fields, previous_copy_version, setting)
-          {
+          metadata = {
             updated_fields: changed_fields,
             age_gate_copy_version_changed: previous_copy_version != setting.age_gate_copy_version,
             previous_age_gate_copy_version: previous_copy_version,
             new_age_gate_copy_version: setting.age_gate_copy_version
           }
+          # The applicant notice got a new version on this save (SiteSetting bumps it).
+          if setting.applicant_notice_version_previously_changed?
+            previous, current = setting.applicant_notice_version_previous_change
+            metadata.merge!(previous_applicant_notice_version: previous, new_applicant_notice_version: current)
+          end
+          metadata
         end
 
         def serialize(setting)
