@@ -52,6 +52,9 @@ class RewardRedemptionError < StandardError
     prize_booked: [ :conflict, "prize_booked",
                     "They've booked a pickup for this prize. Wait for it, or redraw because they can't win." ],
     prize_collected: [ :conflict, "prize_collected", "This prize was already picked up." ],
+    drawing_busy: [ :conflict, "drawing_busy", "A member in this drawing is busy for a moment. Try again." ],
+    redraw_note_required: [ :unprocessable_content, "redraw_note_required",
+                            "Say in a few words why they can't win (up to 300 characters)." ],
     nobody_left: [ :unprocessable_content, "nobody_left", "Nobody else can win: every other member was drawn already, or is paused or closed." ],
     claim_closed: [ :unprocessable_content, "claim_closed", "The time to claim this prize has ended." ],
     prize_already_booked: [ :conflict, "prize_already_booked", "Your prize pickup is already booked." ]

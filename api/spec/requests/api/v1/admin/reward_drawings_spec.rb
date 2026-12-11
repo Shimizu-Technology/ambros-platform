@@ -37,6 +37,17 @@ RSpec.describe "Admin prize drawings and member wins", type: :request do
       expect(response.parsed_body["can_manage"]).to be(false)
     end
 
+    it "pages past the first #{Api::V1::Admin::RewardDrawingsController::LIMIT} drawings" do
+      stub_const("Api::V1::Admin::RewardDrawingsController::LIMIT", 1)
+      shop_item!(slug: "spec-draw-req-older", kind: "raffle", points: 5, stock: 1, draw_at: 1.year.ago)
+      get "/api/v1/admin/reward_drawings", headers: h(viewer)
+      expect(response.parsed_body["drawings"].size).to eq(1)
+      expect(response.parsed_body["next_page"]).to eq(2)
+      get "/api/v1/admin/reward_drawings?page=2", headers: h(viewer)
+      expect(response.parsed_body["drawings"].size).to eq(1)
+      expect(response.parsed_body["drawings"].first["id"]).not_to eq(drawing.id)
+    end
+
     it "is refused without the permission" do
       get "/api/v1/admin/reward_drawings", headers: h(hr)
       expect(response).to have_http_status(:forbidden)
@@ -70,10 +81,22 @@ RSpec.describe "Admin prize drawings and member wins", type: :request do
       post "/api/v1/admin/reward_drawing_winners/#{winner.id}/redraw", params: { reason: "because" }.to_json, headers: h(owner)
       expect(response).to have_http_status(:unprocessable_content)
       post "/api/v1/admin/reward_drawing_winners/#{winner.id}/redraw", params: { reason: "not_eligible" }.to_json, headers: h(owner)
+      expect(response.parsed_body["code"]).to eq("redraw_note_required")
+      post "/api/v1/admin/reward_drawing_winners/#{winner.id}/redraw", params: { reason: "not_eligible", note: "Paused for a spec" }.to_json, headers: h(owner)
       expect(response).to have_http_status(:ok)
       statuses = response.parsed_body.dig("drawing", "winners").map { |w| w["status"] }
       expect(statuses).to contain_exactly("redrawn", "won")
       expect(AuditLog.where(action: "reward_drawing.redrawn", target_id: drawing.id).count).to eq(1)
+    end
+
+    it "refunds the first batch in the request, queues the rest, and shows what is left" do
+      stub_const("RewardDrawingCallOff::REQUEST_BATCH", 1)
+      allow(RewardDrawingCallOffJob).to receive(:perform_later)
+      post "/api/v1/admin/reward_drawings/#{drawing.id}/call_off", headers: h(owner)
+      body = response.parsed_body
+      expect(body).to include("refunded_entries" => 3, "remaining_entries" => 1, "finishing_in_background" => true)
+      expect(body["drawing"]).to include("refunded_entries_count" => 3, "entries_left_to_refund" => 1)
+      expect(RewardDrawingCallOffJob).to have_received(:perform_later).with(drawing.id, owner.id)
     end
 
     it "calls a drawing off and refunds every entry, and a second call is harmless" do

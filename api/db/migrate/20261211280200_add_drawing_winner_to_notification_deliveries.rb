@@ -17,10 +17,14 @@ class AddDrawingWinnerToNotificationDeliveries < ActiveRecord::Migration[8.1]
 
   private
 
-  # Each step commits on its own, so a retry after a failure is safe.
+  # The swap runs in one short transaction (so the table is never without the CHECK), with a lock
+  # timeout so it can't queue behind a long transaction; the validation scan runs after it.
   def replace_check(expression)
-    remove_check_constraint :notification_deliveries, name: NAME, if_exists: true
-    add_check_constraint :notification_deliveries, expression, name: NAME, validate: false
+    transaction do
+      execute "SET LOCAL lock_timeout = '5s'"
+      remove_check_constraint :notification_deliveries, name: NAME, if_exists: true
+      add_check_constraint :notification_deliveries, expression, name: NAME, validate: false
+    end
     validate_check_constraint :notification_deliveries, name: NAME
   end
 end

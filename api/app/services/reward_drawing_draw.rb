@@ -20,10 +20,17 @@ require "securerandom"
 #   redraw! the old winner's member lock (ConsumerAuthLock) and their row FOR UPDATE, the same
 #           order a prize booking takes, then the item FOR UPDATE (member before item, as the
 #           creator does), so two redraws in one drawing can't pick the same member.
-# A member's status is read without their lock: a pause that lands just after the pick is what
-# "redraw because they can't win" is for.
+#
+# Each picked member's consumer_accounts row is then taken FOR KEY SHARE NOWAIT and their status
+# checked again under it (a member paused at that moment is dropped from the pool and the pick is
+# made again). Never waiting for that row matters: an entry, refund or pause holds it FOR UPDATE
+# while it waits for the item row we hold, so waiting would deadlock (the winner insert would take
+# the same lock for its foreign key). When it is busy, the whole draw is rolled back and tried
+# again a moment later (BUSY_TRIES), then refused with drawing_busy. Once the row is ours, a pause
+# waits for the draw to commit; pausing a winner after that is what "can't win" redraws are for.
 class RewardDrawingDraw
   Result = Data.define(:winners, :replayed)
+  BUSY_TRIES = 5
 
   # Fired once the item row is locked (the race specs use it).
   LOCKED_EVENT = "locked.reward_drawing_draw".freeze
@@ -34,8 +41,10 @@ class RewardDrawingDraw
     count = Integer(count.to_s, 10, exception: false)
     raise RewardRedemptionError.new(:invalid_winner_count) unless count&.between?(1, RewardDrawingWinner::MAX_WINNERS)
 
-    winners = nil
-    replayed = false
+    retry_when_busy { draw_locked!(item, count, staff_user, key, request_id, now, random) }
+  end
+
+  def self.draw_locked!(item, count, staff_user, key, request_id, now, random)
     RewardItem.transaction do
       locked = RewardItem.lock.find_by(id: item.id)
       raise RewardRedemptionError.new(:drawing_not_found) unless locked&.raffle?
@@ -43,13 +52,12 @@ class RewardDrawingDraw
       ActiveSupport::Notifications.instrument(LOCKED_EVENT, reward_item_id: locked.id)
       at = now || Time.current
       prior = locked.reward_drawing_winners.order(:position, :id).to_a
+      raise RewardRedemptionError.new(:already_drawn) if prior.empty? && locked.drawing_drawn_at
       if prior.any?
         raise RewardRedemptionError.new(:already_drawn) unless prior.first.request_key == key &&
                                                                prior.first.drawn_by_staff_user_id == staff_user&.id
 
-        winners = prior
-        replayed = true
-        next
+        next Result.new(winners: prior, replayed: true)
       end
       raise RewardRedemptionError.new(:drawing_called_off) if locked.drawing_called_off?
       unless locked.draw_due?(at)
@@ -61,10 +69,13 @@ class RewardDrawingDraw
       raise RewardRedemptionError.new(:not_enough_entries, message: not_enough_words(pool, count)) if members_in(pool) < count
 
       winners = (1..count).map do |position|
-        pick = pick!(pool, random)
-        pool = pool.reject { |_entry_id, account_id, _entries| account_id == pick[:account_id] }
+        pick = locked_pick!(pool, random)
+        raise RewardRedemptionError.new(:not_enough_entries, message: not_enough_words(pool, count)) if pick.nil?
+
+        pool = pick[:pool].reject { |_entry_id, account_id, _entries| account_id == pick[:account_id] }
         create_winner!(locked, pick, position: position, staff_user: staff_user, key: key, at: at)
       end
+      RewardItem.where(id: locked.id).update_all(drawing_drawn_at: at, updated_at: at)
       AuditLog.record!(
         actor: staff_user,
         action: "reward_drawing.drawn",
@@ -74,19 +85,28 @@ class RewardDrawingDraw
                     winner_ids: winners.map(&:id) },
         request_id: request_id
       )
+      Result.new(winners: winners, replayed: false)
     end
-    Result.new(winners: winners, replayed: replayed)
   end
 
   # reason: did_not_claim (only once the claim date has passed and nothing is booked) or
-  # not_eligible (any time before the prize is picked up; a waiting prize pickup is cancelled).
-  def self.redraw!(winner:, reason:, staff_user:, request_id: nil, now: nil, random: SecureRandom)
+  # not_eligible (any time before the prize is picked up; a waiting prize pickup is cancelled), which
+  # needs a short note (1 to 300 characters) saying why.
+  def self.redraw!(winner:, reason:, staff_user:, note: nil, request_id: nil, now: nil, random: SecureRandom)
     reason = reason.to_s
     raise RewardRedemptionError.new(:invalid_redraw_reason) unless RewardDrawingWinner::REDRAW_REASONS.key?(reason)
+
+    note = note.to_s.strip.presence
+    note = nil if reason == "did_not_claim"
+    raise RewardRedemptionError.new(:redraw_note_required) if reason == "not_eligible" && (note.nil? || note.length > 300)
 
     account = ConsumerAccount.find_by(id: winner.consumer_account_id)
     raise RewardRedemptionError.new(:winner_not_found) if account.nil?
 
+    retry_when_busy { redraw_locked!(winner, account, reason, note, staff_user, request_id, now, random) }
+  end
+
+  def self.redraw_locked!(winner, account, reason, note, staff_user, request_id, now, random)
     ConsumerAuthLock.for_account(account, now: now) do |_locked_account, at|
       old = RewardDrawingWinner.lock.find_by(id: winner.id)
       raise RewardRedemptionError.new(:winner_not_found) if old.nil?
@@ -118,8 +138,11 @@ class RewardDrawingDraw
         RewardRedemptionRefund.cancel!(redemption: live, source: "staff", staff_user: staff_user, request_id: request_id, now: at)
         cancelled_pickup = live.confirmation_code
       end
-      old.update!(status: "redrawn", redrawn_at: at, redrawn_by_staff_user_id: staff_user&.id, redraw_reason: reason)
-      pick = pick!(pool, random)
+      pick = locked_pick!(pool, random)
+      raise RewardRedemptionError.new(:nobody_left) if pick.nil?
+
+      old.update!(status: "redrawn", redrawn_at: at, redrawn_by_staff_user_id: staff_user&.id, redraw_reason: reason,
+                  redraw_note: note)
       fresh = create_winner!(item, pick, position: old.position, staff_user: staff_user, key: old.request_key,
                                          at: at, replaces: old)
       AuditLog.record!(
@@ -143,6 +166,35 @@ class RewardDrawingDraw
                             .where(consumer_accounts: { status: "active" })
     scope = scope.where.not(consumer_account_id: excluded_accounts) if excluded_accounts.any?
     scope.order(:id).pluck(:id, :consumer_account_id, :entries)
+  end
+
+  # A pick whose member is ours (FOR KEY SHARE NOWAIT) and still active; a member found paused or
+  # closed under the lock leaves the pool and the pick is made again. nil when nobody is left.
+  def self.locked_pick!(pool, random)
+    loop do
+      return nil if pool.empty?
+
+      pick = pick!(pool, random)
+      status = ConsumerAccount.where(id: pick[:account_id]).lock("FOR KEY SHARE NOWAIT").pick(:status)
+      return pick if status == "active"
+
+      pool = pool.reject { |_entry_id, account_id, _entries| account_id == pick[:account_id] }
+    end
+  end
+
+  # A member row we couldn't take at once: roll the whole draw back (releasing the item row the
+  # other side waits for) and try again, a little later each time.
+  def self.retry_when_busy
+    tries = 0
+    begin
+      tries += 1
+      yield
+    rescue ActiveRecord::LockWaitTimeout
+      raise RewardRedemptionError.new(:drawing_busy) if tries >= BUSY_TRIES
+
+      sleep(0.05 * tries)
+      retry
+    end
   end
 
   def self.pick!(pool, random)
@@ -185,5 +237,6 @@ class RewardDrawingDraw
     key
   end
 
-  private_class_method :eligible_pool, :pick!, :create_winner!, :members_in, :not_enough_words, :checked_key
+  private_class_method :eligible_pool, :pick!, :create_winner!, :members_in, :not_enough_words, :checked_key,
+                       :locked_pick!, :retry_when_busy, :redraw_locked!, :draw_locked!
 end

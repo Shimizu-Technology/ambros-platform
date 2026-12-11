@@ -38,9 +38,12 @@ class RewardRedemptionCreator
 
   # Slice D1: a drawing winner books the pickup for their prize, like merch but free: no points,
   # no stock, no member limit. Lock order: the member's ConsumerAuthLock, then the win's row FOR
-  # UPDATE (as a redraw and a call-off take them), then the store (FOR KEY SHARE). Only the member's
-  # own current win, before claim_by, and one live (waiting or collected) prize pickup per win; a
-  # retry with the same request_key returns that pickup.
+  # UPDATE (as a redraw and a call-off take them), then the drawing's reward_items row FOR SHARE,
+  # held to the end (a call-off marks itself under that row FOR UPDATE, so it either waits for this
+  # booking and then cancels it, or commits first and this refuses), then the store (FOR KEY SHARE).
+  # Only the member's own current win, before claim_by (checked again after the store lock), and
+  # one live (waiting or collected) prize pickup per win; a retry with the same request_key returns
+  # that pickup.
   def self.book_prize(account:, winner_id:, pickup_store_ref: nil, pickup_date: nil, pickup_window: nil,
                       request_key: nil, now: nil)
     new(account: account, item_ref: nil, size: nil, pickup_store_ref: pickup_store_ref, pickup_date: pickup_date,
@@ -81,7 +84,8 @@ class RewardRedemptionCreator
       at = @now || Time.current
       # Under the member lock, so two retries of one intent can't both book.
       if @request_key && (prior = RewardRedemption.find_by(consumer_account_id: locked_account.id, request_key: @request_key))
-        raise RewardRedemptionError.new(:request_key_reused) unless prior.reward_item_id == locked_item.id
+        # A prize pickup shares its drawing's item id; its key never replays here as an entry.
+        raise RewardRedemptionError.new(:request_key_reused) if prior.prize? || prior.reward_item_id != locked_item.id
 
         next Result.new(redemption: prior, balance: RewardLedgerEntry.balance_for(locked_account.id), replayed: true)
       end
@@ -114,11 +118,16 @@ class RewardRedemptionCreator
       end
       raise RewardRedemptionError.new(:winner_changed) unless winner.won?
       raise RewardRedemptionError.new(:prize_already_booked) if winner.live_prize_pickup
-      raise RewardRedemptionError.new(:raffle_called_off) if winner.reward_item.drawing_called_off?
+
+      drawing = RewardItem.lock("FOR SHARE").find_by(id: winner.reward_item_id)
+      raise RewardRedemptionError.new(:raffle_called_off) if drawing.nil? || drawing.drawing_called_off?
       raise RewardRedemptionError.new(:claim_closed) unless winner.claim_open?(at)
 
       store = lock_store
+      # The locks can wait: the claim date and the pickup day are both checked at the time after.
       at = @now || Time.current
+      raise RewardRedemptionError.new(:claim_closed) unless winner.claim_open?(at)
+
       date, window = resolve_day_and_window(store, at)
       window_ends_at = RewardRedemption.window_ends_at(date, window)
       redemption = create_redemption!(
@@ -201,7 +210,7 @@ class RewardRedemptionCreator
     raise RewardRedemptionError.new(:raffle_called_off) if item.drawing_called_off?
     raise RewardRedemptionError.new(:raffle_closed) if item.draw_at && at >= item.draw_at
     # Drawn already (and the draw date since moved later): an entry now could never win.
-    raise RewardRedemptionError.new(:raffle_closed) if item.reward_drawing_winners.exists?
+    raise RewardRedemptionError.new(:raffle_closed) if item.drawn?
     raise RewardRedemptionError.new(:raffle_rules_required) unless item.raffle_entries_open?(at: at)
 
     entries = Integer(@entries.to_s.presence || "1", 10, exception: false)

@@ -103,14 +103,13 @@ class PreviewPiiPurgeJob < ApplicationJob
       redemption_scope = RewardRedemption.where(consumer_account_id: claimed_account_ids)
       redemption_scope.order(:id).lock("FOR UPDATE").pluck(:id)
       # Slice D1: their drawing wins. A prize pickup (free: no ledger rows, no stock) and the win
-      # point at each other, so the prize pickups go first, then any later win that replaced one of
-      # these drops that link, then the wins.
-      winner_scope = RewardDrawingWinner.where(consumer_account_id: claimed_account_ids)
-      redemption_scope.where.not(reward_drawing_winner_id: nil).delete_all
-      RewardDrawingWinner.where(replaces_winner_id: winner_scope.select(:id)).where.not(consumer_account_id: claimed_account_ids)
-                         .update_all(replaces_winner_id: nil)
-      winner_scope.where.not(replaces_winner_id: nil).delete_all
-      winner_scope.delete_all
+      # point at each other, so the prize pickups go first. Then every link into these wins (from a
+      # kept member's redraw, or from one of these wins to another, however long the chain) is
+      # cleared, then the wins go. The drawing stays drawn (reward_items.drawing_drawn_at).
+      winner_ids = RewardDrawingWinner.where(consumer_account_id: claimed_account_ids).pluck(:id)
+      RewardRedemption.where(reward_drawing_winner_id: winner_ids).delete_all
+      RewardDrawingWinner.where(replaces_winner_id: winner_ids).update_all(replaces_winner_id: nil)
+      RewardDrawingWinner.where(id: winner_ids).delete_all
       redemption_scope.pending_pickup.group(:reward_item_id).count.sort.each do |item_id, pending|
         RewardItem.where(id: item_id).update_all([ "stock_qty = stock_qty + ?", pending ])
       end

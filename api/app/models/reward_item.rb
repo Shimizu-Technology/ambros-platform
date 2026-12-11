@@ -300,6 +300,7 @@ class RewardItem < ApplicationRecord
   def raffle_entries_open?(mode: PlatformMode.current, at: Time.current)
     return false unless raffle?
     return false if drawing_called_off?
+    return false if drawn?
     return false if draw_at && at >= draw_at
     return false if draw_at.nil? && mode.to_s == "production"
 
@@ -309,7 +310,8 @@ class RewardItem < ApplicationRecord
   def raffle_entries_closed_reason(mode: PlatformMode.current, at: Time.current)
     return nil unless raffle?
     return "called_off" if drawing_called_off?
-    return "draw_passed" if draw_at && at >= draw_at
+    # Drawn already, even if the draw date was since moved later.
+    return "draw_passed" if drawn? || (draw_at && at >= draw_at)
     return "rules_required" unless raffle_entries_open?(mode: mode, at: at)
 
     nil
@@ -318,6 +320,11 @@ class RewardItem < ApplicationRecord
   # Slice D1: called off by staff (RewardDrawingCallOff). Closed for good: no entries, no draw.
   def drawing_called_off?
     drawing_called_off_at.present?
+  end
+
+  # Winners were drawn (kept on the item, so it stays drawn if a winner's record is purged).
+  def drawn?
+    drawing_drawn_at.present?
   end
 
   # The draw is due: the draw date has come (Guam's clock is the server's; draw_at is a moment).

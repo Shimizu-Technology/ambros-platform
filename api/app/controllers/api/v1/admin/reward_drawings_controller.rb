@@ -6,10 +6,11 @@ module Api
       # checked here and written to the activity log by its service. Members show as a masked
       # reference only, never a phone, email or name. Answers are never cached.
       #
-      #   GET  /api/v1/admin/reward_drawings                      every prize drawing, newest draw first
+      #   GET  /api/v1/admin/reward_drawings?page=               prize drawings, newest draw first, LIMIT a page
       #   POST /api/v1/admin/reward_drawings/:id/draw             { count, request_key }
-      #   POST /api/v1/admin/reward_drawings/:id/call_off         refunds every entry (idempotent)
-      #   POST /api/v1/admin/reward_drawing_winners/:id/redraw    { reason: did_not_claim | not_eligible }
+      #   POST /api/v1/admin/reward_drawings/:id/call_off         refunds the entries (idempotent; a big
+      #                                                           drawing finishes in RewardDrawingCallOffJob)
+      #   POST /api/v1/admin/reward_drawing_winners/:id/redraw    { reason: did_not_claim | not_eligible, note }
       class RewardDrawingsController < BaseController
         PERMISSION = "current.redemptions".freeze
         LIMIT = 100
@@ -22,9 +23,13 @@ module Api
         end
 
         def index
-          items = RewardItem.where(kind: "raffle").order(Arel.sql("draw_at DESC NULLS LAST"), id: :desc).limit(LIMIT).to_a
+          page = [ StaffAbility.strict_id(params[:page].to_s) || 1, 10_000 ].min
+          items = RewardItem.where(kind: "raffle").order(Arel.sql("draw_at DESC NULLS LAST"), id: :desc)
+                            .offset((page - 1) * LIMIT).limit(LIMIT + 1).to_a
+          more = items.size > LIMIT
           render json: {
-            drawings: drawings_json(items),
+            drawings: drawings_json(items.first(LIMIT)),
+            next_page: more ? page + 1 : nil,
             can_manage: current_ability.can?(PERMISSION, :manage),
             claim_days: RewardDrawingWinner::CLAIM_DAYS,
             max_winners: RewardDrawingWinner::MAX_WINNERS
@@ -43,19 +48,23 @@ module Api
           winner = RewardDrawingWinner.find_by(id: StaffAbility.strict_id(params[:id].to_s))
           raise RewardRedemptionError.new(:winner_not_found) if winner.nil?
 
-          fresh = RewardDrawingDraw.redraw!(winner: winner, reason: params[:reason], staff_user: current_staff_user,
-                                            request_id: request.request_id)
+          fresh = RewardDrawingDraw.redraw!(winner: winner, reason: params[:reason], note: params[:note],
+                                            staff_user: current_staff_user, request_id: request.request_id)
           RewardDrawingNotice.queue_emails([ fresh ])
           render json: { drawing: drawings_json([ fresh.reward_item ]).first }
         end
 
         def call_off
           item = find_drawing!
-          result = RewardDrawingCallOff.call!(item: item, staff_user: current_staff_user, request_id: request.request_id)
+          result = RewardDrawingCallOff.call!(item: item, staff_user: current_staff_user, request_id: request.request_id,
+                                              limit: RewardDrawingCallOff::REQUEST_BATCH)
+          finishing = result.remaining_entries.positive? && queue_finish(item)
           render json: {
             drawing: drawings_json([ result.item ]).first,
             refunded_entries: result.refunded_entries,
-            refunded_points: result.refunded_points
+            refunded_points: result.refunded_points,
+            remaining_entries: result.remaining_entries,
+            finishing_in_background: finishing
           }
         end
 
@@ -77,6 +86,16 @@ module Api
           item
         end
 
+        # The rest of a big drawing's refunds. A queue hiccup isn't an error: the tab shows what is
+        # left and "Finish refunding".
+        def queue_finish(item)
+          RewardDrawingCallOffJob.perform_later(item.id, current_staff_user.id)
+          true
+        rescue StandardError => e
+          Rails.logger.warn("[RewardDrawingsController] Call-off finish not queued item=#{item.id}: #{e.class}")
+          false
+        end
+
         def no_store
           response.cache_control.replace(no_store: true)
         end
@@ -90,8 +109,10 @@ module Api
           members = entered.distinct.count(:consumer_account_id)
           eligible = entered.joins(:consumer_account).where(consumer_accounts: { status: "active" })
                             .distinct.count(:consumer_account_id)
-          refunded = entries.where(status: "cancelled").group(:reward_item_id).count
-          winners = RewardDrawingWinner.where(reward_item_id: ids)
+          refunded = entries.where(status: "cancelled").group(:reward_item_id).sum(:entries)
+          # Everything but the pool (a long JSON list per winner that only an audit needs).
+          winners = RewardDrawingWinner.select(RewardDrawingWinner.column_names - [ "pool" ])
+                                       .where(reward_item_id: ids)
                                        .includes(:consumer_account, :drawn_by_staff_user, :redrawn_by_staff_user,
                                                  prize_pickups: :pickup_store)
                                        .order(:position, :id).group_by(&:reward_item_id)
@@ -112,8 +133,10 @@ module Api
               members_count: members.fetch(item.id, 0),
               eligible_members_count: eligible.fetch(item.id, 0),
               refunded_entries_count: refunded.fetch(item.id, 0),
+              # A called-off drawing whose refunds haven't all gone through yet ("Finish refunding").
+              entries_left_to_refund: item.drawing_called_off? ? totals.fetch(item.id, 0) : 0,
               points_cost: item.points_cost,
-              drawn: rows.any?,
+              drawn: item.drawn? || rows.any?,
               winners: rows.map { |w| winner_json(w, member_entries, emails, now) }
             }
           end
@@ -142,6 +165,7 @@ module Api
             redrawn_at: winner.redrawn_at&.iso8601,
             redrawn_by: RewardShopPayload.staff_name(winner.redrawn_by_staff_user),
             redraw_reason: winner.redraw_reason,
+            redraw_note: winner.redraw_note,
             replaces_winner_id: winner.replaces_winner_id
           }
         end

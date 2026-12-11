@@ -13,11 +13,18 @@
 #   * a hand-over after a cancel, no-show or expiry: 422 not_collectable;
 #   * a no-show after a cancel or expiry: 409 not_pending.
 #
+# A drawing winner's prize (slice D1) also takes the drawing's reward_items row FOR SHARE after the
+# pickup row (member, pickup, item: the refund path's order) and is refused once the drawing is
+# called off or the win was redrawn. RewardDrawingCallOff marks the call-off under that row FOR
+# UPDATE and refuses once a prize was handed over, so a hand-over and a call-off never both win.
+#
 # Idempotency: each action carries the device's key (weak store Wi-Fi retries). The key is stored on
 # the pickup with the action it made, so a retry with the same key returns the first answer (200,
 # replayed) instead of acting or failing; the same key on the other action is refused (409).
 class RewardPickupDesk
   Result = Data.define(:redemption, :replayed)
+  # Fired once a prize's drawing row is held FOR SHARE and checked (the race specs use it).
+  PRIZE_CHECKED_EVENT = "prize_checked.reward_pickup_desk".freeze
   GUAM = RewardRedemption::GUAM_TIMEZONE
 
   def self.fulfill!(redemption:, staff_user:, action_key:, id_checked:, request_id: nil, now: nil)
@@ -32,6 +39,7 @@ class RewardPickupDesk
       raise RewardRedemptionError.new(:already_collected, message: collected_sentence(locked)) if locked.status == "fulfilled"
       raise RewardRedemptionError.new(:not_collectable, message: closed_sentence(locked)) unless locked.pending_pickup?
 
+      check_prize_still_won!(locked) if locked.prize?
       moved = RewardRedemption.where(id: locked.id, status: "pending_pickup").update_all(
         status: "fulfilled", id_checked_at: at, id_checked_by_staff_user_id: staff_user.id,
         staff_action_key: key, updated_at: at
@@ -79,6 +87,22 @@ class RewardPickupDesk
       Result.new(redemption: locked.reload, replayed: false)
     end
   end
+
+  # Under the member and pickup locks already held: the drawing's row FOR SHARE (it waits for a
+  # call-off in progress), then the win (its status only changes under the member lock we hold).
+  def self.check_prize_still_won!(locked)
+    item = RewardItem.lock("FOR SHARE").find_by(id: locked.reward_item_id)
+    if item.nil? || item.drawing_called_off?
+      raise RewardRedemptionError.new(:not_collectable, message: "This drawing was called off, so this prize can't be handed over.")
+    end
+    if RewardDrawingWinner.where(id: locked.reward_drawing_winner_id, status: "won").exists?
+      ActiveSupport::Notifications.instrument(PRIZE_CHECKED_EVENT, reward_redemption_id: locked.id)
+      return
+    end
+
+    raise RewardRedemptionError.new(:not_collectable, message: "This prize went to someone else, so it can't be handed over.")
+  end
+  private_class_method :check_prize_still_won!
 
   def self.checked_key(raw)
     key = raw.to_s.strip

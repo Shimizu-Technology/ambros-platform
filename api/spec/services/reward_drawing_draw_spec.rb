@@ -74,13 +74,15 @@ RSpec.describe "Prize drawings (slice D1)" do
       expect(log.metadata_json).to include("winner_count" => 3, "entries_total" => 13)
     end
 
-    it "leaves out paused and closed members, and entries no longer in" do
+    it "leaves out paused, closed and unverified members, and entries no longer in" do
       active = member!(1)
       paused = member!(2)
       closed = member!(3)
-      [ active, paused, closed ].each { |m| enter!(m, 5) }
+      unverified = member!(4)
+      [ active, paused, closed, unverified ].each { |m| enter!(m, 5) }
       paused.update_columns(status: "suspended", suspended_at: Time.current, suspended_reason: "Spec pause")
       closed.anonymize!
+      unverified.update_columns(status: "pending_verification")
 
       winner = draw!(count: 1).winners.first
       expect(winner.consumer_account_id).to eq(active.id)
@@ -103,7 +105,17 @@ RSpec.describe "Prize drawings (slice D1)" do
       enter!(member!(1), 1)
       draw!
       drawing.update_columns(draw_at: 10.days.from_now)
+      expect(drawing.reload).to have_attributes(drawn?: true, raffle_entries_closed_reason: "draw_passed")
+      expect(drawing.raffle_entries_open?).to be(false)
       expect { enter!(member!(2), 1) }.to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("raffle_closed") }
+    end
+
+    it "stays drawn when its winner records are gone (the preview purge)" do
+      enter!(member!(1), 1)
+      enter!(member!(2), 1)
+      draw!
+      RewardDrawingWinner.where(reward_item_id: drawing.id).delete_all
+      expect { draw! }.to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("already_drawn") }
     end
 
     it "gives the same answer back for a retry by the same person with the same key" do
@@ -130,16 +142,16 @@ RSpec.describe "Prize drawings (slice D1)" do
 
     it "draws someone new for the same place, never the same member twice, and logs why" do
       winner = draw!.winners.first
-      fresh = RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", staff_user: staff, now: after_draw)
+      fresh = RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", note: "Spec: account paused", staff_user: staff, now: after_draw)
       expect(winner.reload).to have_attributes(status: "redrawn", redraw_reason: "not_eligible", redrawn_by_staff_user_id: staff.id)
       expect(fresh).to have_attributes(position: 1, status: "won", replaces_winner_id: winner.id)
       expect(fresh.consumer_account_id).not_to eq(winner.consumer_account_id)
       expect(fresh.replay_pick).to eq(fresh.reward_redemption_id)
       expect(AuditLog.find_by(action: "reward_drawing.redrawn", target_id: drawing.id).metadata_json).to include("reason" => "not_eligible", "position" => 1)
 
-      expect { RewardDrawingDraw.redraw!(winner: fresh, reason: "not_eligible", staff_user: staff, now: after_draw) }
+      expect { RewardDrawingDraw.redraw!(winner: fresh, reason: "not_eligible", note: "Spec: account paused", staff_user: staff, now: after_draw) }
         .to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("nobody_left") }
-      expect { RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", staff_user: staff, now: after_draw) }
+      expect { RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", note: "Spec: account paused", staff_user: staff, now: after_draw) }
         .to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("winner_changed") }
     end
 
@@ -157,7 +169,7 @@ RSpec.describe "Prize drawings (slice D1)" do
         .to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("prize_booked") }
 
       RewardPickupDesk.fulfill!(redemption: pickup, staff_user: staff, action_key: "desk-key-1234", id_checked: true, now: after_draw)
-      expect { RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", staff_user: staff, now: late) }
+      expect { RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", note: "Spec: account paused", staff_user: staff, now: late) }
         .to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("prize_collected") }
     end
 
@@ -167,9 +179,23 @@ RSpec.describe "Prize drawings (slice D1)" do
       pickup = RewardRedemptionCreator.book_prize(account: account, winner_id: winner.id, pickup_store_ref: store.slug,
                                                   pickup_date: next_pickup_date(store, from: after_draw).iso8601,
                                                   pickup_window: "am", now: after_draw).redemption
-      RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", staff_user: staff, now: after_draw)
+      RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", note: "Spec: account paused", staff_user: staff, now: after_draw)
       expect(pickup.reload).to have_attributes(status: "cancelled", cancel_source: "staff", refunded_ledger_entry_id: nil)
       expect(RewardLedgerEntry.where(reward_redemption_id: pickup.id)).to be_empty
+    end
+  end
+
+  describe "redraw notes" do
+    it "needs a short note to redraw because they can't win, and keeps it on the old win" do
+      enter!(member!(1), 1)
+      enter!(member!(2), 1)
+      winner = draw!.winners.first
+      [ nil, "  ", "x" * 301 ].each do |note|
+        expect { RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", note: note, staff_user: staff, now: after_draw) }
+          .to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("redraw_note_required") }
+      end
+      RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", note: " Lives off island ", staff_user: staff, now: after_draw)
+      expect(winner.reload.redraw_note).to eq("Lives off island")
     end
   end
 
@@ -217,6 +243,28 @@ RSpec.describe "Prize drawings (slice D1)" do
         .to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("claim_closed") }
     end
 
+    it "keeps a prize pickup's key out of the entry replay" do
+      book(winner_account, winner, key: "prize-replay-key-1")
+      expect do
+        RewardRedemptionCreator.call(account: winner_account, item_ref: drawing.slug, entries: 1, request_key: "prize-replay-key-1")
+      end.to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("request_key_reused") }
+    end
+
+    it "is refused at the desk once the drawing is called off or the win redrawn" do
+      pickup = book(winner_account, winner).redemption
+      drawing.update_columns(drawing_called_off_at: Time.current)
+      expect { RewardPickupDesk.fulfill!(redemption: pickup, staff_user: staff, action_key: "desk-key-off1", id_checked: true, now: after_draw) }
+        .to raise_error(RewardRedemptionError) { |e|
+          expect(e.code).to eq("not_collectable")
+          expect(e.message).to include("called off")
+        }
+      drawing.update_columns(drawing_called_off_at: nil)
+      winner.update_columns(status: "redrawn", redrawn_at: after_draw, redraw_reason: "not_eligible", redraw_note: "Spec")
+      expect { RewardPickupDesk.fulfill!(redemption: pickup, staff_user: staff, action_key: "desk-key-off2", id_checked: true, now: after_draw) }
+        .to raise_error(RewardRedemptionError) { |e| expect(e.message).to include("someone else") }
+      expect(pickup.reload.status).to eq("pending_pickup")
+    end
+
     it "expires like any pickup, with nothing to refund" do
       pickup = book(winner_account, winner).redemption
       RewardRedemptionRefund.expire!(redemption: pickup, now: pickup.expires_at + 1.minute)
@@ -235,13 +283,14 @@ RSpec.describe "Prize drawings (slice D1)" do
       balance_a = balance_of(a)
 
       result = RewardDrawingCallOff.call!(item: drawing, staff_user: staff)
-      expect(result).to have_attributes(refunded_entries: 3, refunded_points: (3 + 2 + 1) * 20, already_called_off: false)
+      expect(result).to have_attributes(refunded_entries: 3 + 2 + 1, refunded_points: (3 + 2 + 1) * 20, already_called_off: false,
+                                        remaining_entries: 0)
       expect(balance_of(a)).to eq(balance_a + 80)
       expect(entry_a.reload).to have_attributes(status: "cancelled", cancel_source: "staff", cancelled_by_staff_user_id: staff.id)
       expect(entry_b.reload.refunded_ledger_entry.delta_points).to eq(40)
       expect(drawing.reload).to have_attributes(active: false, drawing_called_off_by_staff_user_id: staff.id)
       expect(drawing.raffle_entries_closed_reason).to eq("called_off")
-      expect(AuditLog.where(action: "reward_drawing.called_off", target_id: drawing.id).sole.metadata_json).to include("refunded_entries" => 3, "refunded_points" => 120)
+      expect(AuditLog.where(action: "reward_drawing.called_off", target_id: drawing.id).sole.metadata_json).to include("refunded_entries" => 6, "refunded_points" => 120)
 
       again = RewardDrawingCallOff.call!(item: drawing, staff_user: staff)
       expect(again).to have_attributes(refunded_entries: 0, refunded_points: 0, already_called_off: true)
@@ -251,6 +300,20 @@ RSpec.describe "Prize drawings (slice D1)" do
       drawing.update_columns(active: true)
       expect { enter!(b, 1) }.to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("raffle_called_off") }
       expect { draw! }.to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("already_drawn").or eq("drawing_called_off") }
+    end
+
+    it "can stop part way and pick up where it left off, by hand or in the background job" do
+      members = (1..3).map { |n| member!(n) }
+      members.each { |m| enter!(m, 2) }
+      first = RewardDrawingCallOff.call!(item: drawing, staff_user: staff, limit: 1)
+      expect(first).to have_attributes(refunded_entries: 2, remaining_entries: 4)
+      expect(drawing.reload.drawing_called_off?).to be(true)
+
+      second = RewardDrawingCallOff.call!(item: drawing, staff_user: staff, limit: 1)
+      expect(second).to have_attributes(refunded_entries: 2, remaining_entries: 2, already_called_off: true)
+      RewardDrawingCallOffJob.perform_now(drawing.id, staff.id)
+      expect(RewardRedemption.where(reward_item_id: drawing.id, status: "entered")).to be_empty
+      expect(AuditLog.where(action: "reward_drawing.called_off", target_id: drawing.id).count).to eq(1)
     end
 
     it "voids the winners and cancels a waiting prize pickup, but not once a prize is collected" do
@@ -334,6 +397,18 @@ RSpec.describe "Prize drawings (slice D1)" do
       expect(NotificationDelivery.needing_attention.where(alert_kind: "drawing_winner")).to be_empty
     end
 
+    it "skips the email when the winner's account isn't active any more" do
+      a = member!(1)
+      a.update!(email: "paused@example.test")
+      enter!(a, 1)
+      winner = draw!.winners.first
+      RewardDrawingNotice.queue_emails([ winner.reload ])
+      a.update_columns(status: "suspended", suspended_at: Time.current, suspended_reason: "Spec pause")
+      delivery = NotificationDelivery.find_by(alert_kind: "drawing_winner", subject_id: winner.id)
+      StaffAlertJob.perform_now(delivery.id)
+      expect(delivery.reload).to have_attributes(status: "skipped", error_code: "member_inactive")
+    end
+
     it "skips the email once the win was redrawn" do
       a = member!(1)
       a.update!(email: "first@example.test")
@@ -342,7 +417,7 @@ RSpec.describe "Prize drawings (slice D1)" do
       winner = draw!.winners.first
       ConsumerAccount.find(winner.consumer_account_id).update!(email: "first@example.test")
       RewardDrawingNotice.queue_emails([ winner.reload ])
-      RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", staff_user: staff, now: after_draw)
+      RewardDrawingDraw.redraw!(winner: winner, reason: "not_eligible", note: "Spec: account paused", staff_user: staff, now: after_draw)
       delivery = NotificationDelivery.find_by(alert_kind: "drawing_winner", subject_id: winner.id)
       StaffAlertJob.perform_now(delivery.id)
       expect(delivery.reload).to have_attributes(status: "skipped", error_code: "superseded")

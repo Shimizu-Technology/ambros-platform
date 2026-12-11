@@ -2166,13 +2166,14 @@ CREATE TABLE public.reward_drawing_winners (
     voided_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    redraw_note text,
     CONSTRAINT reward_drawing_winners_pool_array CHECK ((jsonb_typeof(pool) = 'array'::text)),
     CONSTRAINT reward_drawing_winners_position_range CHECK ((("position" >= 1) AND ("position" <= 50))),
     CONSTRAINT reward_drawing_winners_random_in_pool CHECK (((pool_total >= 1) AND (random_value >= 0) AND (random_value < pool_total))),
     CONSTRAINT reward_drawing_winners_redraw_shape CHECK (
 CASE
-    WHEN ((status)::text = 'redrawn'::text) THEN ((redrawn_at IS NOT NULL) AND (redraw_reason IS NOT NULL) AND ((redraw_reason)::text = ANY ((ARRAY['did_not_claim'::character varying, 'not_eligible'::character varying])::text[])))
-    ELSE ((redrawn_at IS NULL) AND (redraw_reason IS NULL) AND (redrawn_by_staff_user_id IS NULL))
+    WHEN ((status)::text = 'redrawn'::text) THEN ((redrawn_at IS NOT NULL) AND (redraw_reason IS NOT NULL) AND ((redraw_reason)::text = ANY ((ARRAY['did_not_claim'::character varying, 'not_eligible'::character varying])::text[])) AND (((redraw_reason)::text <> 'not_eligible'::text) OR ((redraw_note IS NOT NULL) AND ((char_length(btrim(redraw_note)) >= 1) AND (char_length(btrim(redraw_note)) <= 300)))))
+    ELSE ((redrawn_at IS NULL) AND (redraw_reason IS NULL) AND (redrawn_by_staff_user_id IS NULL) AND (redraw_note IS NULL))
 END),
     CONSTRAINT reward_drawing_winners_request_key_format CHECK (((request_key)::text ~ '^[A-Za-z0-9_-]{8,64}$'::text)),
     CONSTRAINT reward_drawing_winners_valid_status CHECK (((status)::text = ANY ((ARRAY['won'::character varying, 'redrawn'::character varying, 'void'::character varying])::text[]))),
@@ -2268,6 +2269,7 @@ CREATE TABLE public.reward_items (
     category_id bigint NOT NULL,
     drawing_called_off_at timestamp(6) without time zone,
     drawing_called_off_by_staff_user_id bigint,
+    drawing_drawn_at timestamp(6) without time zone,
     CONSTRAINT reward_items_draw_only_for_raffles CHECK (((draw_at IS NULL) OR ((kind)::text = 'raffle'::text))),
     CONSTRAINT reward_items_image_path_format CHECK (((image_path IS NULL) OR (((image_path)::text ~ '^[a-z0-9][a-z0-9/._-]{0,200}$'::text) AND ((image_path)::text !~ '(^|/)[.]{1,2}(/|$)'::text) AND ((image_path)::text !~ '//'::text)))),
     CONSTRAINT reward_items_official_rules_url_https CHECK (((official_rules_url IS NULL) OR ((official_rules_url)::text ~ '^https://[^/?#[:space:]]+([/?#][^[:space:]]*)?$'::text))),
@@ -6842,6 +6844,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211280300'),
 ('20261211280200'),
 ('20261211280100'),
 ('20261211280000'),

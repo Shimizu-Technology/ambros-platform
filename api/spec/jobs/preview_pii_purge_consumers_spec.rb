@@ -141,33 +141,43 @@ RSpec.describe PreviewPiiPurgeJob, "Rewards consumer rows" do
       expect(ConsumerAccount.exists?(member.id)).to be(false)
     end
 
-    it "removes drawing wins and prize pickups, even one a kept member's redraw replaced (slice D1)" do
+    it "removes drawing wins and prize pickups along a redraw chain, and the drawing stays drawn (slice D1)" do
       PlatformRuntimeMarker.delete_all
       PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")
       store = shop_store!(slug: "spec-purge-draw-store")
       drawing = shop_item!(slug: "spec-purge-drawing", kind: "raffle", points: 10, stock: 1, draw_at: 1.day.from_now)
-      old_member = create_active_member!(demo_phone(6)).tap { |m| grant_points!(m, 50) }
+      old_a = create_active_member!(demo_phone(6)).tap { |m| grant_points!(m, 50) }
+      old_b = create_active_member!(demo_phone(8)).tap { |m| grant_points!(m, 50) }
       kept = create_active_member!(demo_phone(7)).tap { |m| grant_points!(m, 50) }
-      RewardRedemptionCreator.call(account: old_member, item_ref: drawing.slug, entries: 1)
+      [ old_a, old_b, kept ].each { |m| RewardRedemptionCreator.call(account: m, item_ref: drawing.slug, entries: 1) }
       later = 2.days.from_now
       staff = staff_with_roles!("owner")
-      winner = RewardDrawingDraw.draw!(item: drawing, count: 1, staff_user: staff, request_key: "purge-draw-1", now: later).winners.first
-      RewardRedemptionCreator.book_prize(account: old_member, winner_id: winner.id, pickup_store_ref: store.slug,
-                                         pickup_date: next_pickup_date(store, from: later).iso8601, pickup_window: "am", now: later)
-      kept_entry = RewardRedemption.create!(consumer_account: kept, reward_item: drawing, kind: "raffle_entry", status: "entered",
-                                            entries: 1, points_spent: 10, confirmation_code: "CG-PURGE2")
-      RewardDrawingWinner.where(id: winner.id).update_all(status: "redrawn", redrawn_at: later, redraw_reason: "not_eligible")
-      fresh = RewardDrawingWinner.create!(reward_item: drawing, reward_redemption: kept_entry, consumer_account: kept, position: 1,
-                                          drawn_at: later, request_key: "purge-draw-1", pool: [ [ kept_entry.id, kept.id, 1 ] ],
-                                          pool_total: 1, random_value: 0, claim_by: later + 14.days, replaces_winner_id: winner.id)
-      ConsumerAccount.where(id: old_member.id).update_all(created_at: 30.days.ago)
+      # The kept member can't win until the last redraw, so the chain is A or B, the other, then kept.
+      kept.update_columns(status: "suspended", suspended_at: Time.current, suspended_reason: "Spec")
+      first = RewardDrawingDraw.draw!(item: drawing, count: 1, staff_user: staff, request_key: "purge-draw-1", now: later).winners.first
+      # A chain of three: each redraw replaces the last, the purged members' wins first.
+      chain = [ first ]
+      2.times do |n|
+        kept.update_columns(status: "active", suspended_at: nil, suspended_reason: nil) if n == 1
+        holder = ConsumerAccount.find(chain.last.consumer_account_id)
+        RewardRedemptionCreator.book_prize(account: holder, winner_id: chain.last.id, pickup_store_ref: store.slug,
+                                           pickup_date: next_pickup_date(store, from: later).iso8601, pickup_window: "am", now: later)
+        chain << RewardDrawingDraw.redraw!(winner: chain.last, reason: "not_eligible", note: "Spec", staff_user: staff, now: later)
+      end
+      purged_ids = [ old_a.id, old_b.id ]
+      kept_win = chain.last
+      expect(kept_win.consumer_account_id).to eq(kept.id)
+      expect(chain.first(2).map(&:consumer_account_id)).to match_array(purged_ids)
+      ConsumerAccount.where(id: purged_ids).update_all(created_at: 30.days.ago)
 
       described_class.perform_now(cutoff: 14.days.ago, env: { "PLATFORM_MODE" => "preview" })
 
-      expect(RewardDrawingWinner.exists?(winner.id)).to be(false)
-      expect(fresh.reload.replaces_winner_id).to be_nil
-      expect(RewardRedemption.where(consumer_account_id: old_member.id)).to be_empty
-      expect(drawing.reload.stock_qty).to eq(1)
+      expect(RewardDrawingWinner.where(consumer_account_id: purged_ids)).to be_empty
+      expect(RewardRedemption.where(consumer_account_id: purged_ids)).to be_empty
+      expect(kept_win.reload).to have_attributes(status: "won", replaces_winner_id: nil)
+      expect(drawing.reload.drawing_drawn_at).to be_present
+      expect { RewardDrawingDraw.draw!(item: drawing, count: 1, staff_user: staff, request_key: "purge-draw-2", now: later) }
+        .to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("already_drawn") }
     end
   end
 end
