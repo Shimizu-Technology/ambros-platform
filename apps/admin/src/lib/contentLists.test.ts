@@ -8,6 +8,7 @@ import {
   openTab,
   plainWhen,
   promotionTab,
+  sortEventsForTab,
   tabsWithCounts,
   thumbSrc,
   wordsFromSlug,
@@ -36,6 +37,22 @@ describe("content list helpers (W1)", () => {
     expect(eventTab({ ...base, ends_at: "2026-12-12T00:00:00Z" }, now)).toBe("upcoming");
     expect(eventTab({ ...base, starts_at: "2027-01-01T00:00:00Z" }, now)).toBe("upcoming");
     expect(eventTab({ ...base, active: false }, now)).toBe("hidden");
+  });
+
+  it("sorts a tab by start time: Past newest first, Upcoming and Hidden soonest first", () => {
+    const rows = [
+      { id: 1, starts_at: "2027-03-01T00:00:00Z" },
+      { id: 2, starts_at: "not a date" },
+      { id: 3, starts_at: "2027-01-01T00:00:00Z" },
+      { id: 4, starts_at: "2027-01-01T00:00:00Z" },
+    ];
+    const ids = (tab: "upcoming" | "past" | "hidden") =>
+      sortEventsForTab(rows, tab).map((r) => r.id);
+    expect(ids("upcoming")).toEqual([3, 4, 1, 2]);
+    expect(ids("hidden")).toEqual([3, 4, 1, 2]);
+    expect(ids("past")).toEqual([1, 3, 4, 2]);
+    // A copy: the list it was given keeps its order.
+    expect(rows.map((r) => r.id)).toEqual([1, 2, 3, 4]);
   });
 
   it("keeps an event that ends exactly now under Upcoming, and moves it a millisecond later", () => {

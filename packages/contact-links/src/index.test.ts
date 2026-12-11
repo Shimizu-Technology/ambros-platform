@@ -26,6 +26,26 @@ describe("@ambros/contact-links", () => {
     expect(telHref(null)).toBeNull();
   });
 
+  it("refuses a value far longer than any phone or address before matching it", () => {
+    const spaces = " ".repeat(65_536);
+    const hostile = [spaces, `1${spaces}x1`, `${spaces}ext. 12`, `+1${"0".repeat(65_536)}`];
+    const started = performance.now();
+    for (const value of hostile) {
+      expect(telHref(value)).toBeNull();
+      expect(whatsappHref(value)).toBeNull();
+      expect(mailtoHref(value)).toBeNull();
+    }
+    expect(mailtoHref(`${"a".repeat(65_536)}@example.test`)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(50);
+    // The longest stored numbers, extensions included, still link.
+    const longest = "+1 (671) 000-0202 ext. 123456";
+    expect(telHref(longest)).toBe("tel:+16710000202;ext=123456");
+    expect(telHref(`${longest}${" ".repeat(64 - longest.length)}`)).toBe(
+      "tel:+16710000202;ext=123456",
+    );
+    expect(telHref(`${longest}${" ".repeat(65 - longest.length)}`)).toBeNull();
+  });
+
   it("builds mailto: links that can't carry a fragment or query", () => {
     expect(mailtoHref("desk@example.test")).toBe("mailto:desk@example.test");
     expect(mailtoHref("sales#orders@example.test")).toBe("mailto:sales%23orders@example.test");

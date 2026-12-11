@@ -348,270 +348,273 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
             <KeyRound className="h-4 w-4" aria-hidden="true" />
           ),
         }))}
-      />
+      >
+        {selected && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <Card className={locked ? "space-y-6" : "space-y-6 pb-0 sm:pb-0"}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge>{selected.built_in ? "Built-in" : "Custom"}</Badge>
+                {locked && (
+                  <span className="text-sm text-neutral-600">
+                    Owner can do everything and is fixed. It can&apos;t be edited or deleted.
+                  </span>
+                )}
+              </div>
 
-      {selected && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <Card className={locked ? "space-y-6" : "space-y-6 pb-0 sm:pb-0"}>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge>{selected.built_in ? "Built-in" : "Custom"}</Badge>
-              {locked && (
-                <span className="text-sm text-neutral-600">
-                  Owner can do everything and is fixed. It can&apos;t be edited or deleted.
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-start gap-2" data-testid="role-actions">
-              <Button
-                icon={<Copy className="h-4 w-4" aria-hidden="true" />}
-                disabled={busy}
-                onClick={() =>
-                  leaveDraft(
-                    () =>
-                      void act(
-                        () => api.createStaffRole({ copy_from_role_id: selected.id }),
-                        `Copied ${selected.name}. The copy is a custom role you can edit.`,
-                      ),
-                  )
-                }
-              >
-                Copy
-              </Button>
-              {selected.built_in && !locked && (
+              <div className="flex flex-wrap items-start gap-2" data-testid="role-actions">
                 <Button
-                  icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
+                  icon={<Copy className="h-4 w-4" aria-hidden="true" />}
                   disabled={busy}
                   onClick={() =>
                     leaveDraft(
                       () =>
                         void act(
-                          () => api.resetStaffRole(selected.id),
-                          `${selected.name} reset to default.`,
+                          () => api.createStaffRole({ copy_from_role_id: selected.id }),
+                          `Copied ${selected.name}. The copy is a custom role you can edit.`,
                         ),
                     )
                   }
                 >
-                  Reset to default
+                  Copy
                 </Button>
-              )}
-              {!selected.built_in && (
-                <Button
-                  icon={<Trash2 className="h-4 w-4 text-red-700" aria-hidden="true" />}
-                  disabled={busy || selected.holders.length > 0}
-                  disabledReason={
-                    selected.holders.length > 0
-                      ? "To delete this role, remove it from everyone who has it first."
-                      : undefined
-                  }
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  Delete
-                </Button>
-              )}
-            </div>
-
-            <div className="grid gap-4">
-              <Field label="Role name" id="role-name">
-                <TextInput
-                  value={draftName}
-                  disabled={locked}
-                  onChange={(e) => setDraftName(e.target.value)}
-                />
-              </Field>
-              <Field label="Description" id="role-description">
-                <TextArea
-                  rows={2}
-                  value={draftDescription}
-                  disabled={locked}
-                  onChange={(e) => setDraftDescription(e.target.value)}
-                />
-              </Field>
-            </div>
-
-            {!locked && (
-              <div className="space-y-6" data-testid="role-checklist">
-                {hasSensitive && (
-                  <p className="text-sm text-neutral-600" data-testid="sensitive-explainer">
-                    &ldquo;Sensitive&rdquo; means it lets them see private details, such as
-                    applicants&apos; résumés.
-                  </p>
-                )}
-                {permissionsByArea.map(({ area, permissions }) => (
-                  <fieldset key={area.slug} className="space-y-2">
-                    <legend className="mb-2 text-base font-bold text-neutral-950">
-                      {area.label}
-                    </legend>
-                    <ul className="divide-y divide-hairline rounded-xl border border-hairline">
-                      {permissions.map((permission) => {
-                        const current: LevelChoice = draftLevels[permission.key] ?? "none";
-                        const choices: LevelChoice[] = ["none", ...permission.levels];
-                        return (
-                          <li
-                            key={permission.key}
-                            className="@container"
-                            data-testid="permission-row"
-                          >
-                            <div className="flex flex-col gap-3 px-4 py-3 @lg:flex-row @lg:items-center @lg:justify-between">
-                              <div className="min-w-0 flex-1 space-y-1">
-                                <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-neutral-900">
-                                  <span>{permission.label}</span>
-                                  {permission.sensitive &&
-                                    (mfaOn ? (
-                                      <Badge tone="warning">Needs two-step sign-in</Badge>
-                                    ) : (
-                                      <Badge>Sensitive</Badge>
-                                    ))}
-                                </p>
-                                {SCOPE_TYPE_NOTE[permission.scope] && (
-                                  <p className="text-sm text-neutral-600">
-                                    {SCOPE_TYPE_NOTE[permission.scope]}
-                                  </p>
-                                )}
-                              </div>
-                              <SegmentedControl
-                                className="shrink-0"
-                                name={`level-${permission.key}`}
-                                label={permission.label}
-                                value={current}
-                                onChange={(choice) => setLevel(permission.key, choice)}
-                                options={choices.map((choice) => ({
-                                  value: choice,
-                                  label: LEVEL_LABEL[choice],
-                                  ariaLabel: `${permission.label}: ${LEVEL_SPOKEN[choice]}`,
-                                }))}
-                              />
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </fieldset>
-                ))}
-              </div>
-            )}
-
-            <StatusSlot>{error && <InlineStatus tone="error">{error}</InlineStatus>}</StatusSlot>
-
-            {/* Save stays in view while scrolling a long checklist. */}
-            {!locked && (
-              <div className="sticky bottom-0 -mx-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-hairline bg-white px-5 py-4 sm:-mx-6 sm:px-6">
-                <Button
-                  variant="primary"
-                  icon={<Save className="h-4 w-4" aria-hidden="true" />}
-                  loading={busy}
-                  loadingLabel="Saving…"
-                  onClick={() =>
-                    void act(
-                      () =>
-                        api.updateStaffRole(selected.id, {
-                          name: draftName.trim(),
-                          description: draftDescription.trim() || null,
-                          permissions: draftLevels,
-                        }),
-                      "Role saved. People with this role get the change right away.",
-                    )
-                  }
-                >
-                  Save role
-                </Button>
-                {dirty && (
-                  <p className="text-sm font-semibold text-amber-800" data-testid="unsaved-note">
-                    You have unsaved changes.
-                  </p>
-                )}
-              </div>
-            )}
-          </Card>
-
-          <aside className="space-y-6">
-            <Card className="space-y-3">
-              <h2 className="text-base font-bold text-neutral-950">
-                Who has it ({selected.holders.length})
-              </h2>
-              {selected.holders.length === 0 ? (
-                <p className="text-[15px] text-neutral-600">Nobody yet.</p>
-              ) : (
-                <ul className="space-y-1.5 text-[15px] text-neutral-800" data-testid="role-holders">
-                  {selected.holders.map((holder) => (
-                    <li key={holder.assignment_id}>
-                      {holder.full_name}
-                      <span className="text-neutral-600">
-                        {" · "}
-                        {holder.branch_name ?? holder.pickup_store_name ?? "Everywhere"}
-                        {holder.active ? "" : " · deactivated"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-
-            <Card className="space-y-4">
-              <div className="space-y-1">
-                <h2 className="text-base font-bold text-neutral-950">Preview as role</h2>
-                <p className="text-sm text-neutral-600">
-                  See what someone with this role would see, without signing in as them. Uses the
-                  saved role.
-                </p>
-              </div>
-              <div className="space-y-2">
-                <p className="text-sm font-semibold text-neutral-800">Where they work</p>
-                <SegmentedControl
-                  name="preview-scope"
-                  label="Preview where they work"
-                  options={previewOptions}
-                  value={previewScope}
-                  onChange={(value) => {
-                    setPreviewScope(value);
-                    setPreviewTargetId(
-                      value === "branch"
-                        ? (branches[0]?.id ?? null)
-                        : value === "store"
-                          ? (stores[0]?.id ?? null)
-                          : null,
-                    );
-                  }}
-                />
-                {locked && (
-                  <p className="text-sm text-neutral-600">Owner always works everywhere.</p>
-                )}
-              </div>
-              {previewScope !== "all" && (
-                <Field
-                  label={previewScope === "branch" ? "Island" : "Pickup store"}
-                  id="preview-target"
-                >
-                  <Select
-                    value={previewTargetId ?? ""}
-                    onChange={(e) => setPreviewTargetId(Number(e.target.value))}
+                {selected.built_in && !locked && (
+                  <Button
+                    icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
+                    disabled={busy}
+                    onClick={() =>
+                      leaveDraft(
+                        () =>
+                          void act(
+                            () => api.resetStaffRole(selected.id),
+                            `${selected.name} reset to default.`,
+                          ),
+                      )
+                    }
                   >
-                    <OptionList
-                      items={previewScope === "branch" ? branches : stores}
-                      getId={(option) => option.id}
-                      getText={(option) => option.name}
-                    />
-                  </Select>
+                    Reset to default
+                  </Button>
+                )}
+                {!selected.built_in && (
+                  <Button
+                    icon={<Trash2 className="h-4 w-4 text-red-700" aria-hidden="true" />}
+                    disabled={busy || selected.holders.length > 0}
+                    disabledReason={
+                      selected.holders.length > 0
+                        ? "To delete this role, remove it from everyone who has it first."
+                        : undefined
+                    }
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    Delete
+                  </Button>
+                )}
+              </div>
+
+              <div className="grid gap-4">
+                <Field label="Role name" id="role-name">
+                  <TextInput
+                    value={draftName}
+                    disabled={locked}
+                    onChange={(e) => setDraftName(e.target.value)}
+                  />
                 </Field>
+                <Field label="Description" id="role-description">
+                  <TextArea
+                    rows={2}
+                    value={draftDescription}
+                    disabled={locked}
+                    onChange={(e) => setDraftDescription(e.target.value)}
+                  />
+                </Field>
+              </div>
+
+              {!locked && (
+                <div className="space-y-6" data-testid="role-checklist">
+                  {hasSensitive && (
+                    <p className="text-sm text-neutral-600" data-testid="sensitive-explainer">
+                      &ldquo;Sensitive&rdquo; means it lets them see private details, such as
+                      applicants&apos; résumés.
+                    </p>
+                  )}
+                  {permissionsByArea.map(({ area, permissions }) => (
+                    <fieldset key={area.slug} className="space-y-2">
+                      <legend className="mb-2 text-base font-bold text-neutral-950">
+                        {area.label}
+                      </legend>
+                      <ul className="divide-y divide-hairline rounded-xl border border-hairline">
+                        {permissions.map((permission) => {
+                          const current: LevelChoice = draftLevels[permission.key] ?? "none";
+                          const choices: LevelChoice[] = ["none", ...permission.levels];
+                          return (
+                            <li
+                              key={permission.key}
+                              className="@container"
+                              data-testid="permission-row"
+                            >
+                              <div className="flex flex-col gap-3 px-4 py-3 @lg:flex-row @lg:items-center @lg:justify-between">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-neutral-900">
+                                    <span>{permission.label}</span>
+                                    {permission.sensitive &&
+                                      (mfaOn ? (
+                                        <Badge tone="warning">Needs two-step sign-in</Badge>
+                                      ) : (
+                                        <Badge>Sensitive</Badge>
+                                      ))}
+                                  </p>
+                                  {SCOPE_TYPE_NOTE[permission.scope] && (
+                                    <p className="text-sm text-neutral-600">
+                                      {SCOPE_TYPE_NOTE[permission.scope]}
+                                    </p>
+                                  )}
+                                </div>
+                                <SegmentedControl
+                                  className="shrink-0"
+                                  name={`level-${permission.key}`}
+                                  label={permission.label}
+                                  value={current}
+                                  onChange={(choice) => setLevel(permission.key, choice)}
+                                  options={choices.map((choice) => ({
+                                    value: choice,
+                                    label: LEVEL_LABEL[choice],
+                                    ariaLabel: `${permission.label}: ${LEVEL_SPOKEN[choice]}`,
+                                  }))}
+                                />
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </fieldset>
+                  ))}
+                </div>
               )}
-              {droppedForPreview.length > 0 && (
-                <InlineStatus tone="warning">
-                  Limited to one {SCOPE_NOUN[previewScope]}, this role can&apos;t do:{" "}
-                  {droppedForPreview.map((p) => p.label).join(", ")}.
-                </InlineStatus>
+
+              <StatusSlot>{error && <InlineStatus tone="error">{error}</InlineStatus>}</StatusSlot>
+
+              {/* Save stays in view while scrolling a long checklist. */}
+              {!locked && (
+                <div className="sticky bottom-0 -mx-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-hairline bg-white px-5 py-4 sm:-mx-6 sm:px-6">
+                  <Button
+                    variant="primary"
+                    icon={<Save className="h-4 w-4" aria-hidden="true" />}
+                    loading={busy}
+                    loadingLabel="Saving…"
+                    onClick={() =>
+                      void act(
+                        () =>
+                          api.updateStaffRole(selected.id, {
+                            name: draftName.trim(),
+                            description: draftDescription.trim() || null,
+                            permissions: draftLevels,
+                          }),
+                        "Role saved. People with this role get the change right away.",
+                      )
+                    }
+                  >
+                    Save role
+                  </Button>
+                  {dirty && (
+                    <p className="text-sm font-semibold text-amber-800" data-testid="unsaved-note">
+                      You have unsaved changes.
+                    </p>
+                  )}
+                </div>
               )}
-              <Button
-                ref={previewButtonRef}
-                icon={<Eye className="h-4 w-4" aria-hidden="true" />}
-                disabled={busy}
-                onClick={() => void runPreview()}
-              >
-                Preview
-              </Button>
             </Card>
-          </aside>
-        </div>
-      )}
+
+            <aside className="space-y-6">
+              <Card className="space-y-3">
+                <h2 className="text-base font-bold text-neutral-950">
+                  Who has it ({selected.holders.length})
+                </h2>
+                {selected.holders.length === 0 ? (
+                  <p className="text-[15px] text-neutral-600">Nobody yet.</p>
+                ) : (
+                  <ul
+                    className="space-y-1.5 text-[15px] text-neutral-800"
+                    data-testid="role-holders"
+                  >
+                    {selected.holders.map((holder) => (
+                      <li key={holder.assignment_id}>
+                        {holder.full_name}
+                        <span className="text-neutral-600">
+                          {" · "}
+                          {holder.branch_name ?? holder.pickup_store_name ?? "Everywhere"}
+                          {holder.active ? "" : " · deactivated"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+
+              <Card className="space-y-4">
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold text-neutral-950">Preview as role</h2>
+                  <p className="text-sm text-neutral-600">
+                    See what someone with this role would see, without signing in as them. Uses the
+                    saved role.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-neutral-800">Where they work</p>
+                  <SegmentedControl
+                    name="preview-scope"
+                    label="Preview where they work"
+                    options={previewOptions}
+                    value={previewScope}
+                    onChange={(value) => {
+                      setPreviewScope(value);
+                      setPreviewTargetId(
+                        value === "branch"
+                          ? (branches[0]?.id ?? null)
+                          : value === "store"
+                            ? (stores[0]?.id ?? null)
+                            : null,
+                      );
+                    }}
+                  />
+                  {locked && (
+                    <p className="text-sm text-neutral-600">Owner always works everywhere.</p>
+                  )}
+                </div>
+                {previewScope !== "all" && (
+                  <Field
+                    label={previewScope === "branch" ? "Island" : "Pickup store"}
+                    id="preview-target"
+                  >
+                    <Select
+                      value={previewTargetId ?? ""}
+                      onChange={(e) => setPreviewTargetId(Number(e.target.value))}
+                    >
+                      <OptionList
+                        items={previewScope === "branch" ? branches : stores}
+                        getId={(option) => option.id}
+                        getText={(option) => option.name}
+                      />
+                    </Select>
+                  </Field>
+                )}
+                {droppedForPreview.length > 0 && (
+                  <InlineStatus tone="warning">
+                    Limited to one {SCOPE_NOUN[previewScope]}, this role can&apos;t do:{" "}
+                    {droppedForPreview.map((p) => p.label).join(", ")}.
+                  </InlineStatus>
+                )}
+                <Button
+                  ref={previewButtonRef}
+                  icon={<Eye className="h-4 w-4" aria-hidden="true" />}
+                  disabled={busy}
+                  onClick={() => void runPreview()}
+                >
+                  Preview
+                </Button>
+              </Card>
+            </aside>
+          </div>
+        )}
+      </TabRow>
 
       <Toast message={toast} onDismiss={() => setToast(null)} />
 

@@ -571,19 +571,17 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
         ) : !data || data.promotions.length === 0 ? (
           <p className="p-8 text-center text-sm text-neutral-600">No promotions yet.</p>
         ) : (
-          <>
-            <div className="border-b border-neutral-200 px-4 py-3 sm:px-5">
-              <TabRow
-                label="Which promotions"
-                items={promotionTabs.map((tab) => ({
-                  value: tab.value,
-                  label: tab.label,
-                  meta: `(${tab.count})`,
-                }))}
-                value={shownTab}
-                onSelect={selectTab}
-              />
-            </div>
+          <TabRow
+            label="Which promotions"
+            items={promotionTabs.map((tab) => ({
+              value: tab.value,
+              label: tab.label,
+              meta: `(${tab.count})`,
+            }))}
+            value={shownTab}
+            onSelect={selectTab}
+            listClassName="border-b border-neutral-200 px-4 py-3 sm:px-5"
+          >
             {shownPromotions.length === 0 ? (
               <p
                 className="p-8 text-center text-sm text-neutral-600"
@@ -670,7 +668,7 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                 </li>
               ))}
             </ul>
-          </>
+          </TabRow>
         )}
       </div>
     </section>

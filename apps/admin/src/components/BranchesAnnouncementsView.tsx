@@ -1066,101 +1066,103 @@ function BranchesAnnouncementsViewBody({
                   }))}
                   value={shownAnnouncementTab}
                   onSelect={selectAnnouncementTab}
-                />
-                {shownAnnouncements.length === 0 ? (
-                  <div
-                    className="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-600"
-                    data-testid="announcements-tab-empty"
-                  >
-                    {ANNOUNCEMENT_TAB_EMPTY[shownAnnouncementTab]}
-                  </div>
-                ) : null}
-                {shownAnnouncements.map((item) => (
-                  <div
-                    key={item.id}
-                    data-testid={`announcement-row-${item.id}`}
-                    className="flex flex-col justify-between gap-3 rounded-lg border border-neutral-200 p-4 sm:flex-row sm:items-start"
-                  >
-                    {/* The text takes the room that's left, so a long notice never squeezes the buttons. */}
+                  panelClassName="space-y-3"
+                >
+                  {shownAnnouncements.length === 0 ? (
                     <div
-                      className="min-w-0 space-y-1.5 sm:min-w-[260px] sm:flex-1"
-                      data-list-content
+                      className="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-600"
+                      data-testid="announcements-tab-empty"
                     >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${statusBadgeClasses(
-                            item.status === "live" && item.publicly_visible === false
-                              ? "inactive"
-                              : item.status,
-                          )}`}
-                          data-testid={`announcement-status-${item.id}`}
-                        >
-                          {announcementStatusLabel(item)}
-                        </span>
-                        <span className="inline-flex items-center rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-800">
-                          {item.branch_name ?? "All islands"}
-                        </span>
-                      </div>
-                      <p className="text-sm font-bold text-neutral-950 [overflow-wrap:anywhere]">
-                        {item.title}
-                      </p>
-                      <p className="text-sm text-neutral-700 [overflow-wrap:anywhere]">
-                        {item.body}
-                      </p>
-                      <p className="text-sm text-neutral-600 tabular-nums">
-                        Starts {plainWhen(item.starts_at, item.timezone)}
-                        {item.ends_at
-                          ? ` · Ends ${plainWhen(item.ends_at, item.timezone)}`
-                          : " · Stays up until someone ends it"}
-                      </p>
+                      {ANNOUNCEMENT_TAB_EMPTY[shownAnnouncementTab]}
                     </div>
-
-                    {/* min-w-0, not shrink-0: narrow screens wrap the buttons instead of cutting them off. */}
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <OpenOnSite page={recordPages.announcement(item)} name={item.title} />
-                      {(item.branch_id === null
-                        ? canManageGlobal
-                        : canForBranch(me, "ambros.announcements", "manage", item.branch_id)) && (
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          <Button onClick={() => handleEditAnnouncement(item)}>Edit</Button>
-
-                          {confirmDeleteId === item.id ? (
-                            <div
-                              role="group"
-                              aria-label={`Confirm delete ${item.title}`}
-                              className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5"
-                            >
-                              <span className="text-sm font-medium text-red-900">
-                                Delete this announcement?
-                              </span>
-                              <Button
-                                variant="danger"
-                                disabled={deletingAnnouncementId === item.id}
-                                onClick={() => void handleConfirmDeleteAnnouncement(item.id)}
-                              >
-                                {deletingAnnouncementId === item.id ? "Deleting…" : "Confirm"}
-                              </Button>
-                              <Button
-                                disabled={deletingAnnouncementId === item.id}
-                                onClick={() => setConfirmDeleteId(null)}
-                              >
-                                Cancel
-                              </Button>
-                            </div>
-                          ) : (
-                            <Button
-                              onClick={() => setConfirmDeleteId(item.id)}
-                              className="text-red-800"
-                              icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
-                            >
-                              Delete
-                            </Button>
-                          )}
+                  ) : null}
+                  {shownAnnouncements.map((item) => (
+                    <div
+                      key={item.id}
+                      data-testid={`announcement-row-${item.id}`}
+                      className="flex flex-col justify-between gap-3 rounded-lg border border-neutral-200 p-4 sm:flex-row sm:items-start"
+                    >
+                      {/* The text takes the room that's left, so a long notice never squeezes the buttons. */}
+                      <div
+                        className="min-w-0 space-y-1.5 sm:min-w-[260px] sm:flex-1"
+                        data-list-content
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${statusBadgeClasses(
+                              item.status === "live" && item.publicly_visible === false
+                                ? "inactive"
+                                : item.status,
+                            )}`}
+                            data-testid={`announcement-status-${item.id}`}
+                          >
+                            {announcementStatusLabel(item)}
+                          </span>
+                          <span className="inline-flex items-center rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-800">
+                            {item.branch_name ?? "All islands"}
+                          </span>
                         </div>
-                      )}
+                        <p className="text-sm font-bold text-neutral-950 [overflow-wrap:anywhere]">
+                          {item.title}
+                        </p>
+                        <p className="text-sm text-neutral-700 [overflow-wrap:anywhere]">
+                          {item.body}
+                        </p>
+                        <p className="text-sm text-neutral-600 tabular-nums">
+                          Starts {plainWhen(item.starts_at, item.timezone)}
+                          {item.ends_at
+                            ? ` · Ends ${plainWhen(item.ends_at, item.timezone)}`
+                            : " · Stays up until someone ends it"}
+                        </p>
+                      </div>
+
+                      {/* min-w-0, not shrink-0: narrow screens wrap the buttons instead of cutting them off. */}
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <OpenOnSite page={recordPages.announcement(item)} name={item.title} />
+                        {(item.branch_id === null
+                          ? canManageGlobal
+                          : canForBranch(me, "ambros.announcements", "manage", item.branch_id)) && (
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <Button onClick={() => handleEditAnnouncement(item)}>Edit</Button>
+
+                            {confirmDeleteId === item.id ? (
+                              <div
+                                role="group"
+                                aria-label={`Confirm delete ${item.title}`}
+                                className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5"
+                              >
+                                <span className="text-sm font-medium text-red-900">
+                                  Delete this announcement?
+                                </span>
+                                <Button
+                                  variant="danger"
+                                  disabled={deletingAnnouncementId === item.id}
+                                  onClick={() => void handleConfirmDeleteAnnouncement(item.id)}
+                                >
+                                  {deletingAnnouncementId === item.id ? "Deleting…" : "Confirm"}
+                                </Button>
+                                <Button
+                                  disabled={deletingAnnouncementId === item.id}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                onClick={() => setConfirmDeleteId(item.id)}
+                                className="text-red-800"
+                                icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                              >
+                                Delete
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </TabRow>
               </>
             )}
           </div>

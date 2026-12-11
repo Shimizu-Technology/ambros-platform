@@ -4,6 +4,11 @@
 const EMAIL_PATTERN = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[a-z]{2,}$/i;
 const EXTENSION = /^(.*?)\s*(?:ext\.?|x)\s*(\d{1,6})$/i;
 
+// Stored phone numbers are at most about 40 characters and an email address at most 254: anything
+// far longer is not a contact value, and is refused before any pattern runs over it.
+const MAX_PHONE_LENGTH = 64;
+const MAX_EMAIL_LENGTH = 320;
+
 /**
  * `+1 (671) 477-1826` → `tel:+16714771826`. Ten digits, or eleven starting with 1, are North
  * American numbers (+1: all four island companies share the plan except Palau). An international
@@ -12,6 +17,7 @@ const EXTENSION = /^(.*?)\s*(?:ext\.?|x)\s*(\d{1,6})$/i;
  * a guessed link.
  */
 export function telHref(raw: string | null | undefined): string | null {
+  if ((raw ?? "").length > MAX_PHONE_LENGTH) return null;
   let value = (raw ?? "").trim();
   let ext = "";
   const extension = EXTENSION.exec(value);
@@ -32,6 +38,7 @@ export function telHref(raw: string | null | undefined): string | null {
 
 /** `+16714771826` → `https://wa.me/16714771826`. */
 export function whatsappHref(raw: string | null | undefined): string | null {
+  if ((raw ?? "").length > MAX_PHONE_LENGTH) return null;
   const value = (raw ?? "").trim();
   if (!/^\+[1-9]\d{6,14}$/.test(value)) return null;
   return `https://wa.me/${value.slice(1)}`;
@@ -39,6 +46,7 @@ export function whatsappHref(raw: string | null | undefined): string | null {
 
 /** Percent-encodes each side of the last @ so `#` or `?` can never become a fragment or query. */
 export function mailtoHref(raw: string | null | undefined): string | null {
+  if ((raw ?? "").length > MAX_EMAIL_LENGTH) return null;
   const value = (raw ?? "").trim();
   if (!EMAIL_PATTERN.test(value)) return null;
   const at = value.lastIndexOf("@");

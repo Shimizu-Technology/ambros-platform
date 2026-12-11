@@ -980,8 +980,13 @@ export function BrandsView({ api }: BrandsViewProps) {
                     <ListThumb
                       src={thumbSrc(brand.logo_media)}
                       fit="contain"
-                      // The row's own badge ("No logo yet" or "Text only") already says it.
-                      emptyLabel={null}
+                      // No label when the row's own badge ("No logo yet", "Text only") already
+                      // says it; a chosen logo whose file won't load says so itself.
+                      emptyLabel={
+                        needsLogo(brand) || brand.is_tobacco_corporate_only
+                          ? null
+                          : "Logo unavailable"
+                      }
                       data-testid={`brand-thumb-${brand.id}`}
                     />
                     <div className="min-w-0 flex-1 space-y-1.5" data-list-content>

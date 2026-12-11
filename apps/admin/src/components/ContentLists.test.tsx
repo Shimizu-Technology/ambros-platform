@@ -137,6 +137,19 @@ describe("Brands list", () => {
     expect(row.textContent).not.toContain("/synthetic-brand-1");
   });
 
+  it("says the logo is unavailable when a chosen logo's file won't load", async () => {
+    render(<BrandsView api={api()} />);
+    await screen.findByTestId("admin-brand-row-synthetic-brand-1");
+    fireEvent.error(thumbImg("brand-thumb-1")!);
+    const thumb = screen.getByTestId("brand-thumb-1");
+    expect(thumb.getAttribute("data-empty")).toBe("true");
+    // No "No logo yet" badge on this row (it has a logo), so the placeholder names itself.
+    expect(thumb.textContent).toBe("Logo unavailable");
+    expect(
+      within(screen.getByTestId("admin-brand-row-synthetic-brand-1")).queryByText("No logo yet"),
+    ).toBeNull();
+  });
+
   it("filters to brands missing a logo, never counting text-only tobacco listings", async () => {
     render(<BrandsView api={api()} />);
     await screen.findByTestId("admin-brand-row-synthetic-brand-1");
@@ -587,6 +600,52 @@ describe("Events and community programs lists", () => {
       expect(window.location.search).toContain("event_list=hidden");
     });
 
+    it("keeps each tab in date order after a new event and a new date, whatever the API order", async () => {
+      const created = event(7, { title: "Synthetic event 7", starts_at: "2099-07-01T08:00:00Z" });
+      const createCuratedEvent = vi.fn(async () => ({ curated_event: created }));
+      const updateCuratedEvent = vi.fn(async () => ({
+        curated_event: { ...upcoming, starts_at: "2099-12-01T08:00:00Z" },
+      }));
+      window.history.replaceState(null, "", "/?section=events&tab=events");
+      render(
+        <CommunityEventsView
+          api={
+            {
+              ...api(),
+              // Out of date order on purpose: event 5 (Sep) before event 1 (Aug).
+              listCuratedEvents: vi.fn().mockResolvedValue({
+                curated_events: [second, upcoming],
+                branches: BRANCHES,
+              }),
+              createCuratedEvent,
+              updateCuratedEvent,
+              getPhotoPicker: fakeGetPhotoPicker([]),
+            } as unknown as AdminApiClient
+          }
+        />,
+      );
+      const order = () =>
+        screen.getAllByTestId(/^event-row-\d+$/).map((node) => node.dataset.testid);
+      await screen.findByTestId("event-row-1");
+      expect(order()).toEqual(["event-row-1", "event-row-5"]);
+
+      // A new event in July lands first, not at the end where the list adds it.
+      fireEvent.click(screen.getByRole("button", { name: /New Event/ }));
+      fireEvent.submit(screen.getByTestId("event-create-form"));
+      await waitFor(() => expect(createCuratedEvent).toHaveBeenCalled());
+      await waitFor(() => expect(order()).toEqual(["event-row-7", "event-row-1", "event-row-5"]));
+
+      // Event 1 moves to December: it goes last.
+      fireEvent.click(
+        within(screen.getByTestId("event-row-1")).getByRole("button", {
+          name: /Edit Synthetic event 1/,
+        }),
+      );
+      fireEvent.submit(screen.getByTestId("event-edit-form-1"));
+      await waitFor(() => expect(updateCuratedEvent).toHaveBeenCalled());
+      await waitFor(() => expect(order()).toEqual(["event-row-7", "event-row-5", "event-row-1"]));
+    });
+
     it("a delete that finishes after another event was opened leaves that editor open", async () => {
       let finish: (value: { deleted: true; id: number }) => void = () => {};
       const deleteCuratedEvent = vi.fn(
@@ -917,9 +976,74 @@ describe("TabRow", () => {
         ]}
         value={value}
         onSelect={setValue}
-      />
+      >
+        {value === "c" ? <p>Nothing in Gamma yet.</p> : <p>Rows for {value}</p>}
+      </TabRow>
     );
   }
+
+  it("shows the selected tab's content in a tab panel that every tab controls", () => {
+    render(<Tabs />);
+    const tabs = screen.getAllByRole("tab");
+    const panel = screen.getByRole("tabpanel");
+    expect(panel.id).not.toBe("");
+    for (const tab of tabs) expect(tab.getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.getAttribute("aria-labelledby")).toBe(tabs[0]!.id);
+    expect(screen.getByRole("tabpanel", { name: "Alpha" }).textContent).toBe("Rows for a");
+
+    // The empty state is the panel's content too, named by its tab.
+    fireEvent.click(tabs[2]!);
+    expect(panel.getAttribute("aria-labelledby")).toBe(tabs[2]!.id);
+    expect(screen.getByRole("tabpanel", { name: "Gamma" }).textContent).toBe(
+      "Nothing in Gamma yet.",
+    );
+  });
+
+  it("each list screen's empty state sits inside its tab panel", async () => {
+    window.history.replaceState(null, "", "/?tab=events");
+    render(
+      <CommunityEventsView
+        api={
+          {
+            listCommunityInitiatives: vi.fn().mockResolvedValue({ community_initiatives: [] }),
+            listCuratedEvents: vi.fn().mockResolvedValue({
+              curated_events: [
+                {
+                  id: 9,
+                  slug: "synthetic-past",
+                  title: "Synthetic past",
+                  site_scope: "ambros",
+                  timezone: "Pacific/Guam",
+                  starts_at: "2020-01-01T08:00:00Z",
+                  ends_at: null,
+                  venue: null,
+                  summary: "Synthetic.",
+                  rules_pdf_url: null,
+                  partner_link_url: null,
+                  source_kind: "curated",
+                  age_gate_21: false,
+                  branch_id: null,
+                  media_id: null,
+                  is_sample: true,
+                  active: true,
+                  created_at: T,
+                  updated_at: T,
+                },
+              ],
+              branches: BRANCHES,
+            }),
+          } as unknown as AdminApiClient
+        }
+      />,
+    );
+    await screen.findByTestId("event-row-9");
+    fireEvent.click(screen.getByRole("tab", { name: /Upcoming/ }));
+    const panel = screen.getByRole("tabpanel");
+    expect(within(panel).getByTestId("events-tab-empty")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Upcoming/ }).getAttribute("aria-controls")).toBe(
+      panel.id,
+    );
+  });
 
   it("moves focus with the arrow keys, Home and End, wrapping at the ends", () => {
     render(<Tabs />);

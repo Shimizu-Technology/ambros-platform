@@ -18,6 +18,7 @@ import {
   eventWhen,
   openTab,
   readListParam,
+  sortEventsForTab,
   SITE_LABEL,
   tabsWithCounts,
   thumbSrc,
@@ -290,9 +291,12 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [now, setNow] = useState(() => Date.now());
   const eventTabs = tabsWithCounts(events, (event) => eventTab(event, now), EVENT_TABS);
   const shownEventTab = openTab(eventTabs, chosenEventTab);
-  const inShownTab = events.filter((event) => eventTab(event, now) === shownEventTab);
-  // Past events read newest first; the others soonest first (the API's order).
-  const shownEvents = shownEventTab === "past" ? [...inShownTab].reverse() : inShownTab;
+  // Sorted here by start time, not left in the API's order (a local create or a new date would
+  // land out of place): Past reads newest first; Upcoming and Hidden read soonest first.
+  const shownEvents = sortEventsForTab(
+    events.filter((event) => eventTab(event, now) === shownEventTab),
+    shownEventTab,
+  );
   // Each row's date and time line, worked out once per render.
   const whenLine = new Map(
     shownEvents.map((event) => {
@@ -1345,116 +1349,120 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                 }))}
                 value={shownEventTab}
                 onSelect={selectEventTab}
-              />
-              {shownEvents.length === 0 ? (
-                <div
-                  className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600"
-                  data-testid="events-tab-empty"
-                >
-                  {EVENT_TAB_EMPTY[shownEventTab]}
-                </div>
-              ) : null}
-              {shownEvents.map((item) => (
-                <div key={item.id} data-testid={`event-row-${item.id}`} className="space-y-3">
+                panelClassName="space-y-3"
+              >
+                {shownEvents.length === 0 ? (
                   <div
-                    className="flex flex-col gap-3 rounded-xl xl:flex-row xl:items-start xl:justify-between border bg-white p-4 sm:p-5"
-                    style={{ borderColor: "var(--ambros-hairline)" }}
+                    className="rounded-xl border bg-white p-8 text-center text-sm text-neutral-600"
+                    data-testid="events-tab-empty"
                   >
-                    <div className="flex min-w-0 flex-1 items-start gap-3 xl:min-w-[320px]">
-                      <ListThumb
-                        src={thumbSrc(item.media)}
-                        data-testid={`event-thumb-${item.id}`}
-                      />
-                      <div className="min-w-0 flex-1 space-y-1" data-list-content>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-base font-bold text-neutral-950 [overflow-wrap:anywhere]">
-                            {item.title}
-                          </h2>
-                          {item.age_gate_21 ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-neutral-950 px-2 py-0.5 text-xs font-semibold text-white">
-                              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                              <span>21+</span>
-                            </span>
-                          ) : null}
-                          {item.active ? null : <Badge>Hidden</Badge>}
-                          {item.active && eventTab(item, now) === "past" ? (
-                            <Badge>Past</Badge>
-                          ) : null}
+                    {EVENT_TAB_EMPTY[shownEventTab]}
+                  </div>
+                ) : null}
+                {shownEvents.map((item) => (
+                  <div key={item.id} data-testid={`event-row-${item.id}`} className="space-y-3">
+                    <div
+                      className="flex flex-col gap-3 rounded-xl xl:flex-row xl:items-start xl:justify-between border bg-white p-4 sm:p-5"
+                      style={{ borderColor: "var(--ambros-hairline)" }}
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-3 xl:min-w-[320px]">
+                        <ListThumb
+                          src={thumbSrc(item.media)}
+                          data-testid={`event-thumb-${item.id}`}
+                        />
+                        <div className="min-w-0 flex-1 space-y-1" data-list-content>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-base font-bold text-neutral-950 [overflow-wrap:anywhere]">
+                              {item.title}
+                            </h2>
+                            {item.age_gate_21 ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-neutral-950 px-2 py-0.5 text-xs font-semibold text-white">
+                                <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                                <span>21+</span>
+                              </span>
+                            ) : null}
+                            {item.active ? null : <Badge>Hidden</Badge>}
+                            {item.active && eventTab(item, now) === "past" ? (
+                              <Badge>Past</Badge>
+                            ) : null}
+                          </div>
+                          <p
+                            className="text-sm font-semibold text-neutral-900 tabular-nums"
+                            data-testid={`event-when-${item.id}`}
+                          >
+                            {whenLine.get(item.id)}
+                          </p>
+                          <p className="text-sm text-neutral-600 [overflow-wrap:anywhere]">
+                            {[
+                              item.branch_name ?? "All islands",
+                              item.venue,
+                              `Shows on the ${SITE_LABEL[item.site_scope] ?? "website"}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
                         </div>
-                        <p
-                          className="text-sm font-semibold text-neutral-900 tabular-nums"
-                          data-testid={`event-when-${item.id}`}
-                        >
-                          {whenLine.get(item.id)}
-                        </p>
-                        <p className="text-sm text-neutral-600 [overflow-wrap:anywhere]">
-                          {[
-                            item.branch_name ?? "All islands",
-                            item.venue,
-                            `Shows on the ${SITE_LABEL[item.site_scope] ?? "website"}`,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
+                      </div>
+
+                      {/* min-w-0, not shrink-0: at phone width the buttons wrap instead of overflowing. */}
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <OpenOnSite page={recordPages.event(item)} name={item.title} />
+                        {confirmDeleteEventId === item.id ? (
+                          <div
+                            role="group"
+                            aria-label={`Confirm deletion of ${item.title}`}
+                            className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm"
+                          >
+                            <span className="font-semibold text-red-900">Delete this item?</span>
+                            <Button variant="danger" onClick={() => void handleDeleteEvent(item)}>
+                              Confirm delete
+                            </Button>
+                            <Button onClick={() => setConfirmDeleteEventId(null)}>Cancel</Button>
+                          </div>
+                        ) : access.scopes.includes(item.site_scope) ? (
+                          <>
+                            <Button
+                              onClick={() => void handleToggleEventField(item, "age_gate_21")}
+                            >
+                              {item.age_gate_21 ? "Mark all ages" : "Mark adults 21+"}
+                            </Button>
+                            <Button onClick={() => void handleToggleEventField(item, "active")}>
+                              {item.active ? "Hide" : "Activate"}
+                            </Button>
+                            <Button
+                              onClick={() =>
+                                requestLeaveEditor({ kind: "edit_event", eventId: item.id })
+                              }
+                              aria-label={`Edit ${item.title}`}
+                              icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              onClick={() => setConfirmDeleteEventId(item.id)}
+                              aria-label={`Delete ${item.title}`}
+                              className="text-red-800"
+                              icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                            >
+                              Delete
+                            </Button>
+                          </>
+                        ) : (
+                          <span
+                            data-testid={`event-view-only-${item.id}`}
+                            className="text-xs font-medium text-neutral-500"
+                          >
+                            View only
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    {/* min-w-0, not shrink-0: at phone width the buttons wrap instead of overflowing. */}
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <OpenOnSite page={recordPages.event(item)} name={item.title} />
-                      {confirmDeleteEventId === item.id ? (
-                        <div
-                          role="group"
-                          aria-label={`Confirm deletion of ${item.title}`}
-                          className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm"
-                        >
-                          <span className="font-semibold text-red-900">Delete this item?</span>
-                          <Button variant="danger" onClick={() => void handleDeleteEvent(item)}>
-                            Confirm delete
-                          </Button>
-                          <Button onClick={() => setConfirmDeleteEventId(null)}>Cancel</Button>
-                        </div>
-                      ) : access.scopes.includes(item.site_scope) ? (
-                        <>
-                          <Button onClick={() => void handleToggleEventField(item, "age_gate_21")}>
-                            {item.age_gate_21 ? "Mark all ages" : "Mark adults 21+"}
-                          </Button>
-                          <Button onClick={() => void handleToggleEventField(item, "active")}>
-                            {item.active ? "Hide" : "Activate"}
-                          </Button>
-                          <Button
-                            onClick={() =>
-                              requestLeaveEditor({ kind: "edit_event", eventId: item.id })
-                            }
-                            aria-label={`Edit ${item.title}`}
-                            icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            onClick={() => setConfirmDeleteEventId(item.id)}
-                            aria-label={`Delete ${item.title}`}
-                            className="text-red-800"
-                            icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
-                          >
-                            Delete
-                          </Button>
-                        </>
-                      ) : (
-                        <span
-                          data-testid={`event-view-only-${item.id}`}
-                          className="text-xs font-medium text-neutral-500"
-                        >
-                          View only
-                        </span>
-                      )}
-                    </div>
+                    {/* UI-07: Edit form opens inline directly below the row being edited */}
+                    {editingEventId === item.id ? renderEventForm(true) : null}
                   </div>
-
-                  {/* UI-07: Edit form opens inline directly below the row being edited */}
-                  {editingEventId === item.id ? renderEventForm(true) : null}
-                </div>
-              ))}
+                ))}
+              </TabRow>
             </div>
           )}
         </div>
