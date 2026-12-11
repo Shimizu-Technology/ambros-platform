@@ -99,7 +99,8 @@ describe("HistoryMilestonesView map place and big number (W3)", () => {
     );
     expect(leave()).toBe(false);
 
-    // Taking a stop off the map sends null; an empty big number goes back to the year.
+    // Taking a stop off the map sends null; an empty big number goes back to the year and
+    // clears its caption too.
     const rowTwo = screen.getByTestId("milestone-row-2");
     fireEvent.click(within(rowTwo).getByRole("button", { name: "Edit Synthetic stop 2" }));
     const formTwo = within(rowTwo).getByTestId("inline-edit-milestone-form");
@@ -108,7 +109,7 @@ describe("HistoryMilestonesView map place and big number (W3)", () => {
     await waitFor(() =>
       expect(api.updateHistoryMilestone).toHaveBeenLastCalledWith(
         2,
-        expect.objectContaining({ map_stop: null, big_number: null, big_number_caption: "cases" }),
+        expect.objectContaining({ map_stop: null, big_number: null, big_number_caption: null }),
       ),
     );
   });

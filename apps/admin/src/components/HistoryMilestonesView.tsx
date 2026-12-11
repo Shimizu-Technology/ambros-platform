@@ -522,7 +522,8 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
       facts,
       map_stop: form.map_stop || null,
       big_number: form.big_number.trim() || null,
-      big_number_caption: form.big_number_caption.trim() || null,
+      // A caption only travels with a big number, so clearing the number clears it too.
+      big_number_caption: (form.big_number.trim() && form.big_number_caption.trim()) || null,
       active: form.active,
     };
 
@@ -849,10 +850,14 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                       type="button"
                       disabled={isBusy}
                       onClick={() => {
-                        setConfirmDeleteId(isConfirmingDelete ? null : milestone.id);
                         if (editingId === milestone.id) {
-                          closeForm();
+                          whenFormClean(() => {
+                            closeForm();
+                            setConfirmDeleteId(milestone.id);
+                          });
+                          return;
                         }
+                        setConfirmDeleteId(isConfirmingDelete ? null : milestone.id);
                       }}
                       aria-label={`Delete ${milestone.title}`}
                       className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"

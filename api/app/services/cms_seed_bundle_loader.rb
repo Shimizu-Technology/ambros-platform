@@ -43,7 +43,7 @@ class CmsSeedBundleLoader
   # Fields an older bundle (made before slices W2/W3) doesn't carry. Loading one still works, but
   # these stay as they are or empty, so the loader says the bundle needs a fresh export.
   REEXPORT_WARNING = "This seed bundle was exported before the homepage and History editors (W2/W3): " \
-                     "%s. Re-export it with cms:export_seed_bundle so they travel too.".freeze
+                     "%s. Re-export it (MODE=export rails cms:promote_content) so they travel too.".freeze
 
   def self.load!(
     bundle_data: nil,

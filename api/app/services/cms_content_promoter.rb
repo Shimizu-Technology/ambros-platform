@@ -485,7 +485,8 @@ class CmsContentPromoter
     {
       source: source_label,
       counts: result[:counts].slice(*EVERGREEN_TABLES),
-      flagged_unpromoted_media_count: flagged_count
+      flagged_unpromoted_media_count: flagged_count,
+      warnings: Array(result[:warnings])
     }
   end
 

@@ -36,6 +36,7 @@ RSpec.describe "Seed bundle: homepage and History fields (W2/W3)" do
 
     result = CmsContentPromoter.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
     expect(result[:counts]["site_settings"]).to eq(1)
+    expect(result[:warnings]).to eq([])
     setting = SiteSetting.current.reload
     expect(setting).to have_attributes(then_now_heading: "Synthetic heading", now_caption_text: "Synthetic caption",
                                        founder_media_id: portrait.id, founder_family_media_id: family.id)
