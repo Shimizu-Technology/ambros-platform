@@ -66,11 +66,16 @@ RSpec.describe "Homepage and History from data (W2/W3)", type: :request do
       patch "/api/v1/admin/homepage", params: { homepage: { company_cards: cards_with("X" * 61) } }, as: :json,
                                       headers: staff_headers(homepage_editor)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["message"]).to include("company name must be 60 characters or fewer")
+      expect(response.parsed_body["message"]).to include("Island company cards need a company name of 60 characters or fewer")
 
       patch "/api/v1/admin/homepage", params: { homepage: { company_cards: "not a list" } }, as: :json,
                                       headers: staff_headers(homepage_editor)
       expect(response).to have_http_status(:unprocessable_content)
+
+      patch "/api/v1/admin/homepage", params: { homepage: { company_cards: nil } }, as: :json,
+                                      headers: staff_headers(homepage_editor)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include("Island company cards must list the four island companies")
       expect(SiteSetting.current.ordered_company_cards.first["name"]).to eq("Ambros Inc.")
     end
 
@@ -120,6 +125,14 @@ RSpec.describe "Homepage and History from data (W2/W3)", type: :request do
       expect(settings["headquarters"]).to include("address" => "Sample address, Harmon\nTamuning, Guam", "phone" => "(671) 000-0100")
       expect(settings).not_to have_key("current_guam_bridge_copy")
 
+      # Staff edit the address on the Islands screen; its lines are kept as typed.
+      island_editor = staff_with_roles!(custom_role!("Island editor", { "ambros.branches" => "manage" }))
+      patch "/api/v1/admin/branches/#{guam.id}", params: { address: "  Line one\nLine two\nTamuning, Guam  " },
+                                                 as: :json, headers: staff_headers(island_editor)
+      expect(response).to have_http_status(:ok)
+      get "/api/v1/public/site_settings"
+      expect(response.parsed_body.dig("site_settings", "headquarters", "address")).to eq("Line one\nLine two\nTamuning, Guam")
+
       guam.update!(active: false)
       get "/api/v1/public/site_settings"
       expect(response.parsed_body.dig("site_settings", "headquarters")).to be_nil
@@ -157,7 +170,8 @@ RSpec.describe "Homepage and History from data (W2/W3)", type: :request do
       post "/api/v1/admin/history_milestones", params: new_stop, as: :json, headers: staff_headers(history_editor)
       expect(response.parsed_body.dig("history_milestone", "era_slug")).to eq("2027-new-dededo-warehouse-2")
 
-      patch "/api/v1/admin/history_milestones/#{created['id']}", params: { map_stop: nil, title: "Renamed stop" },
+      patch "/api/v1/admin/history_milestones/#{created['id']}", params: { map_stop: nil, title: "Renamed stop",
+                                                                           era_slug: "staff-typed-slug" },
                                                                 as: :json, headers: staff_headers(history_editor)
       expect(response.parsed_body["history_milestone"]).to include("map_stop" => nil, "era_slug" => "2027-new-dededo-warehouse")
 

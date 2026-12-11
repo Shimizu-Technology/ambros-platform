@@ -6,14 +6,10 @@ import type {
   AdminHomepageSettings,
   AdminHomepageUpdateInput,
 } from "../types/admin";
-import {
-  HeroMosaicEditor,
-  isValidFocalPoint,
-  savedFallback,
-  type MosaicTileDraft,
-} from "./HeroMosaicEditor";
+import { HeroMosaicEditor, isValidFocalPoint, type MosaicTileDraft } from "./HeroMosaicEditor";
 import { PhotoPicker } from "./PhotoPicker";
 import { useUnsavedChangesWarning } from "../ui/useUnsavedChanges";
+import { savedFallback } from "../lib/mediaFallback";
 import { WEBSITE_UPDATE_NOTE } from "../lib/siteLinks";
 import { ScreenHeader } from "./ScreenHeader";
 import { usePhotoSaveHold } from "../lib/photoSaveHold";
@@ -568,7 +564,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
                 label="Founder portrait"
                 noneText="No portrait (a plain card shows)"
                 value={form.founder_media_id}
-                fallback={savedFallback(savedRecord?.founder_media)}
+                fallback={savedFallback(savedRecord?.founder_media, "open_corporate")}
                 onChange={(id) => updateField("founder_media_id", id)}
                 disabled={!canEdit}
                 onCheckingChange={photoHold.track("founder")}
@@ -582,7 +578,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
                 help="Shown beside the story, with the caption about 1986."
                 noneText="No family photo"
                 value={form.founder_family_media_id}
-                fallback={savedFallback(savedRecord?.founder_family_media)}
+                fallback={savedFallback(savedRecord?.founder_family_media, "open_corporate")}
                 onChange={(id) => updateField("founder_family_media_id", id)}
                 disabled={!canEdit}
                 onCheckingChange={photoHold.track("founder_family")}

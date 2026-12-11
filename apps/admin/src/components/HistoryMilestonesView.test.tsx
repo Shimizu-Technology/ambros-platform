@@ -112,4 +112,53 @@ describe("HistoryMilestonesView map place and big number (W3)", () => {
       ),
     );
   });
+
+  it("keeps the words under the big number off until there's a big number", async () => {
+    render(<HistoryMilestonesView api={mockApi([stop(1)])} />);
+    const row = await screen.findByTestId("milestone-row-1");
+    fireEvent.click(within(row).getByRole("button", { name: "Edit Synthetic stop 1" }));
+    const form = within(row).getByTestId("inline-edit-milestone-form");
+    const caption = within(form).getByLabelText(/Words under the big number/) as HTMLInputElement;
+    expect(caption.disabled).toBe(true);
+    expect(within(form).getByText(/Add a big number first/)).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText(/Big number/), { target: { value: "500" } });
+    expect(caption.disabled).toBe(false);
+  });
+
+  it("asks before Edit on another stop, Add or Cancel drops unsaved changes", async () => {
+    render(<HistoryMilestonesView api={mockApi([stop(1), stop(2)])} />);
+    const rowOne = await screen.findByTestId("milestone-row-1");
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Edit Synthetic stop 1" }));
+    const form = within(rowOne).getByTestId("inline-edit-milestone-form");
+    fireEvent.change(within(form).getByLabelText("Place"), { target: { value: "Unsaved place" } });
+
+    const dialog = () => screen.queryByRole("alertdialog", { name: "Leave without saving?" });
+    // Edit on another stop: Keep editing leaves the form as it was.
+    fireEvent.click(
+      within(screen.getByTestId("milestone-row-2")).getByRole("button", {
+        name: "Edit Synthetic stop 2",
+      }),
+    );
+    expect(dialog()).toBeTruthy();
+    fireEvent.click(within(dialog()!).getByRole("button", { name: "Keep editing" }));
+    expect((within(form).getByLabelText("Place") as HTMLInputElement).value).toBe("Unsaved place");
+
+    // Add and Cancel ask too; leaving opens what was asked for.
+    fireEvent.click(screen.getByRole("button", { name: /Add Milestone/ }));
+    expect(dialog()).toBeTruthy();
+    fireEvent.click(within(dialog()!).getByRole("button", { name: "Keep editing" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(dialog()!).getByRole("button", { name: "Leave without saving" }));
+    await waitFor(() => expect(screen.queryByTestId("inline-edit-milestone-form")).toBeNull());
+
+    // A form with no changes closes without asking.
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Edit Synthetic stop 1" }));
+    fireEvent.click(
+      within(screen.getByTestId("inline-edit-milestone-form")).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+    expect(dialog()).toBeNull();
+    expect(screen.queryByTestId("inline-edit-milestone-form")).toBeNull();
+  });
 });

@@ -69,13 +69,16 @@ class BackfillHistoryMilestoneMapStops < ActiveRecord::Migration[8.1]
     end
   end
 
+  # Each value is cleared only while it is still the one this migration filled in, so a big
+  # number or caption staff changed since stays.
   def down
     transaction do
-      rows.each do |id, era_slug, year_label, stop_location, media_key, map_stop, big_number|
+      rows.each do |id, era_slug, year_label, stop_location, media_key, map_stop, big_number, big_number_caption|
         sets = []
         sets << "map_stop = NULL" if map_stop && map_stop == self.class.guess_map_stop(era_slug, year_label, stop_location)
         big, caption = self.class.guess_plate(era_slug, media_key)
-        sets << "big_number = NULL, big_number_caption = NULL" if big_number && big_number == big && caption
+        sets << "big_number = NULL" if big && big_number == big
+        sets << "big_number_caption = NULL" if caption && big_number_caption == caption
         execute "UPDATE history_milestones SET #{sets.join(', ')} WHERE id = #{Integer(id)}" if sets.any?
       end
     end
@@ -85,7 +88,8 @@ class BackfillHistoryMilestoneMapStops < ActiveRecord::Migration[8.1]
 
   def rows
     select_rows(<<~SQL.squish)
-      SELECT m.id, m.era_slug, m.year_label, m.stop_location, a.object_key, m.map_stop, m.big_number
+      SELECT m.id, m.era_slug, m.year_label, m.stop_location, a.object_key, m.map_stop, m.big_number,
+             m.big_number_caption
       FROM history_milestones m
       LEFT JOIN media_assets a ON a.id = m.media_id
       ORDER BY m.id

@@ -308,6 +308,55 @@ describe("Island photos (slice M3)", () => {
   });
 });
 
+// Slice W2: the Guam address is also the website's, and it has several lines.
+describe("Island address (W2)", () => {
+  it("keeps the lines of a multi-line address and says where the Guam address shows", async () => {
+    const updateBranch = vi.fn(async () => ({ branch: GUAM_BRANCH }));
+    const api = buildMockApi({ updateBranch } as Partial<AdminApiClient>);
+    render(
+      <BranchesAnnouncementsView
+        api={api}
+        me={buildMe(permissionMap({ "ambros.branches": branchScope(1) }))}
+      />,
+    );
+    const address = (await screen.findByLabelText("Street Address")) as HTMLTextAreaElement;
+    expect(address.tagName).toBe("TEXTAREA");
+    expect(
+      screen.getByText(/also show on the homepage and at the bottom of every page/),
+    ).toBeTruthy();
+
+    fireEvent.change(address, {
+      target: { value: "Harmon Industrial Park\nSample Drive\nTamuning, Guam 96913" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save Branch Profile/ }));
+    await waitFor(() =>
+      expect(updateBranch).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({
+          address: "Harmon Industrial Park\nSample Drive\nTamuning, Guam 96913",
+        }),
+      ),
+    );
+  });
+
+  it("has no website note on another island", async () => {
+    const api = buildMockApi({
+      listBranches: vi.fn().mockResolvedValue({
+        branches: [{ ...GUAM_BRANCH, slug: "saipan-marpac", name: "Saipan Branch" }],
+        can_manage_all_branches: false,
+      }),
+    } as Partial<AdminApiClient>);
+    render(
+      <BranchesAnnouncementsView
+        api={api}
+        me={buildMe(permissionMap({ "ambros.branches": branchScope(1) }))}
+      />,
+    );
+    await screen.findByLabelText("Street Address");
+    expect(screen.queryByText(/also show on the homepage/)).toBeNull();
+  });
+});
+
 describe("Island photos: review fixes (#80)", () => {
   const SAIPAN: AdminBranch = {
     ...GUAM_BRANCH,

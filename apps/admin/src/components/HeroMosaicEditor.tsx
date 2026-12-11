@@ -5,6 +5,7 @@ import { Button, IconButton, ReorderableList } from "../ui";
 import type { AdminMosaicMediaRef, PhotoPickerOption } from "../types/admin";
 import { PhotoPicker, PhotoPickerDialog } from "./PhotoPicker";
 import { FocalPointArea } from "./FocalPointArea";
+import { savedFallback, savedPhotoBlockers } from "../lib/mediaFallback";
 
 export interface MosaicTileDraft {
   media_asset_id: number;
@@ -65,33 +66,12 @@ function isPickerPhoto(
 function mosaicBlockers(media: AdminMosaicMediaRef | PhotoPickerOption | null): string[] {
   if (!media) return ["Photo not found"];
   if (isPickerPhoto(media)) return media.eligible ? [] : media.reasons;
-  const reasons: string[] = [];
-  if (media.usage_scope !== "open_corporate" && media.usage_scope !== "archival_corporate") {
-    reasons.push("Not an open corporate photo");
-  }
-  if (media.depicts_alcohol_or_tobacco) reasons.push("Shows alcohol or tobacco");
-  if (media.needs_supplier_clearance) reasons.push("Needs supplier clearance");
-  if (media.shows_minors) reasons.push("Shows minors");
-  if (!media.serveable_in_current_mode) reasons.push("License not cleared for this site");
-  return reasons;
+  return savedPhotoBlockers(media, "open_page");
 }
 
 function labelFor(media: AdminMosaicMediaRef | PhotoPickerOption | null, fallbackId: number) {
   if (!media) return `Photo #${fallbackId}`;
   return media.alt_text || ("object_key" in media ? media.object_key : `Photo #${fallbackId}`);
-}
-
-/** A saved photo for the field to show without the picker, with the server's verdict kept. */
-export function savedFallback(saved: AdminMosaicMediaRef | null | undefined) {
-  if (!saved) return null;
-  const reasons = mosaicBlockers(saved).map((reason) => `${reason}.`);
-  return {
-    id: saved.id,
-    alt_text: saved.alt_text,
-    url: saved.url,
-    eligible: saved.open_page_safe === false ? false : reasons.length === 0,
-    reasons,
-  };
 }
 
 function tileImage(media: AdminMosaicMediaRef | PhotoPickerOption | null) {

@@ -7,7 +7,11 @@ import { HomePage } from "./HomePage";
 import { AnnouncementBanner } from "../components/AnnouncementBanner";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
 import { ThenNowSplit } from "../components/ThenNowSplit";
-import { DEFAULT_SITE_SETTINGS, type PublicMediaAsset } from "../lib/siteSettings";
+import {
+  DEFAULT_SITE_SETTINGS,
+  normalizeCompanyCards,
+  type PublicMediaAsset,
+} from "../lib/siteSettings";
 
 function media(key: string): PublicMediaAsset {
   return {
@@ -320,6 +324,22 @@ describe("HomePage from data (W2)", () => {
     expect(palau.textContent).toContain("Synthetic detail");
     expect(palau.textContent).toContain("Since 2000");
     expect(within(palau).getByRole("link").getAttribute("href")).toBe("/oceania/palau-shimbros");
+  });
+
+  it("keeps only cards for the four known islands, once each, in their fixed order", () => {
+    const [guam, saipan, palau] = DEFAULT_SITE_SETTINGS.company_cards;
+    const cards = normalizeCompanyCards([
+      palau,
+      { branch_slug: "../../admin", name: "Synthetic stray", detail: "", label: "" },
+      saipan,
+      { ...saipan, name: "Synthetic duplicate" },
+      guam,
+    ]);
+    expect(cards.map((c) => c.branch_slug)).toEqual(["guam-hq", "saipan-marpac", "palau-shimbros"]);
+    expect(cards[1]!.name).toBe("MarPac");
+    expect(
+      normalizeCompanyCards([{ branch_slug: "elsewhere", name: "X", detail: "", label: "" }]),
+    ).toEqual(DEFAULT_SITE_SETTINGS.company_cards);
   });
 
   it("counts the brands live, keeps the seven divisions, and never shows a stale number", () => {

@@ -135,7 +135,11 @@ function findMilestoneIndexForOceania(
   milestones: PublicHistoryMilestone[],
   pillKey: OceaniaPillKey,
 ): number {
-  return milestones.findIndex((m) => resolveMilestoneMapTarget(m).oceaniaPills.includes(pillKey));
+  // A stop marked on that island alone wins over one marked "all four islands", wherever it
+  // sits on the road; the first all-islands stop is the fallback.
+  const pills = milestones.map((m) => resolveMilestoneMapTarget(m).oceaniaPills);
+  const single = pills.findIndex((p) => p.length === 1 && p[0] === pillKey);
+  return single >= 0 ? single : pills.findIndex((p) => p.includes(pillKey));
 }
 
 interface GuamVillageRouteMapProps {

@@ -296,10 +296,21 @@ function nonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/** Only well-formed cards; anything else keeps the default cards. */
+/** The four island companies, in order (SiteSetting::COMPANY_CARD_SLUGS on the API). */
+const COMPANY_CARD_SLUGS = [
+  "guam-hq",
+  "saipan-marpac",
+  "palau-shimbros",
+  "american-samoa-sopac",
+] as const;
+
+/**
+ * Only well-formed cards for the four known islands, once each and in their fixed order (each
+ * links to /oceania/<slug>); anything else keeps the default cards.
+ */
 export function normalizeCompanyCards(value: unknown): PublicCompanyCard[] {
   if (!Array.isArray(value)) return DEFAULT_SITE_SETTINGS.company_cards;
-  const cards = value.filter(
+  const valid = value.filter(
     (card): card is PublicCompanyCard =>
       Boolean(card) &&
       typeof card === "object" &&
@@ -308,6 +319,10 @@ export function normalizeCompanyCards(value: unknown): PublicCompanyCard[] {
       typeof (card as PublicCompanyCard).detail === "string" &&
       typeof (card as PublicCompanyCard).label === "string",
   );
+  const cards = COMPANY_CARD_SLUGS.flatMap((slug) => {
+    const card = valid.find((c) => c.branch_slug === slug);
+    return card ? [card] : [];
+  });
   return cards.length > 0 ? cards : DEFAULT_SITE_SETTINGS.company_cards;
 }
 

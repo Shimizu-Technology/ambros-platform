@@ -215,7 +215,7 @@ class SiteSetting < ApplicationRecord
 
   def validate_company_cards
     unless company_cards.is_a?(Array) && company_cards.all?(Hash)
-      errors.add(:company_cards, "must be a list of the four island company cards")
+      errors.add(:company_cards, "must list the four island companies")
       return
     end
 
@@ -226,13 +226,13 @@ class SiteSetting < ApplicationRecord
     end
 
     company_cards.each do |card|
-      errors.add(:company_cards, "can only hold a name, a detail and a since line") if (card.keys - [ "branch_slug", *COMPANY_CARD_LIMITS.keys ]).any?
+      errors.add(:company_cards, "can only hold a company name, a detail line and a since line") if (card.keys - [ "branch_slug", *COMPANY_CARD_LIMITS.keys ]).any?
       COMPANY_CARD_LIMITS.each do |key, limit|
         value = card[key]
         if !value.is_a?(String) || value.empty?
           errors.add(:company_cards, "need a #{COMPANY_CARD_WORDS.fetch(key)} on every card")
         elsif value.length > limit
-          errors.add(:company_cards, "#{COMPANY_CARD_WORDS.fetch(key)} must be #{limit} characters or fewer")
+          errors.add(:company_cards, "need a #{COMPANY_CARD_WORDS.fetch(key)} of #{limit} characters or fewer")
         end
       end
     end

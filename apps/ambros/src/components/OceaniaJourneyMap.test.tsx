@@ -248,6 +248,25 @@ describe("Heritage road Oceania journey", () => {
     ).toBe("-1");
   });
 
+  it("jumps an island pill to the stop marked on that island, not an earlier all-islands stop", () => {
+    render(
+      <HeritageRoadTimeline
+        initialMilestones={[
+          stop(1, "1949-guam-founding", "1949", "East Hagåtña, Guam", { map_stop: "east_hagatna" }),
+          stop(2, "synthetic-all-four", "2000", "All four", { map_stop: "all_islands" }),
+          stop(3, "synthetic-palau", "2010", "Koror, Palau", { map_stop: "palau" }),
+        ]}
+        reducedMotionOverride
+      />,
+    );
+    const pills = within(screen.getByTestId("oceania-pills"));
+    fireEvent.click(pills.getByRole("button", { name: /Palau/ }));
+    expect(screen.getByTestId("heritage-active-card").textContent).toContain("Synthetic 2010 stop");
+    // Saipan has only the all-islands stop, so that's where its pill goes.
+    fireEvent.click(pills.getByRole("button", { name: /Saipan/ }));
+    expect(screen.getByTestId("heritage-active-card").textContent).toContain("Synthetic 2000 stop");
+  });
+
   it("never renders a non-https milestone photo", () => {
     render(
       <HeritageRoadTimeline

@@ -24,6 +24,7 @@ namespace :cms do
   task load_seed_bundle: :environment do
     result = CmsSeedBundleLoader.load!
     summary = result[:counts].map { |table, count| "#{table}=#{count}" }.join(" ")
+    Array(result[:warnings]).each { |warning| warn "WARNING: #{warning}" }
     puts "CMS seed bundle loaded (#{result[:source]}): #{summary}"
     rebuild_prerendered_site.call("cms:load_seed_bundle")
   end
@@ -65,6 +66,7 @@ namespace :cms do
     when "import"
       result = CmsContentPromoter.import!(bundle_path: path, s3_key: s3_key)
       summary = result[:counts].map { |table, count| "#{table}=#{count}" }.join(" ")
+    Array(result[:warnings]).each { |warning| warn "WARNING: #{warning}" }
       puts "CMS evergreen import complete (#{result[:source]}): #{summary} " \
            "flagged_unpromoted_media=#{result[:flagged_unpromoted_media_count]}"
       rebuild_prerendered_site.call("cms:promote_content import")

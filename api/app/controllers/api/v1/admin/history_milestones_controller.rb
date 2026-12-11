@@ -52,7 +52,9 @@ module Api
 
         def update
           ActiveRecord::Base.transaction do
-            @milestone.assign_attributes(milestone_params)
+            # A stop keeps its era slug for good (links and the seed bundle find it by it), so an
+            # update never changes it.
+            @milestone.assign_attributes(milestone_params.except(:era_slug))
             changed_fields = @milestone.changed.sort
             @milestone.save!
 

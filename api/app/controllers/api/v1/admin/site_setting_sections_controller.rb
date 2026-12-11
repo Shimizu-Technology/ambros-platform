@@ -131,11 +131,13 @@ module Api
           scalar = own_fields - %w[hero_mosaic_tiles] - NESTED_FIELDS.keys
           nested = NESTED_FIELDS.slice(*own_fields).transform_keys(&:to_sym)
           permitted = source_params.permit(*scalar, **nested)
-          # A nested list sent as something other than a list of objects is kept as sent, so the
-          # model refuses it (422) instead of the field being silently dropped.
+          # A nested list sent as something other than a list of objects (null included) is kept
+          # as sent, so the model refuses it (422) instead of the field being silently dropped.
           nested.each_key do |field|
+            next unless source_params.key?(field)
+
             raw = source_params[field]
-            next if raw.nil? || raw.is_a?(Array)
+            next if raw.is_a?(Array)
 
             permitted[field] = raw.is_a?(ActionController::Parameters) ? raw.to_unsafe_h : raw
           end

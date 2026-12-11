@@ -324,6 +324,23 @@ describe("SiteSettingsView homepage words (W2)", () => {
     );
   });
 
+  it("shows a saved supplier photo in the founder slot without a false warning (open-corporate rule)", async () => {
+    const supplier = media(8, {
+      alt_text: "Synthetic supplier portrait",
+      needs_supplier_clearance: true,
+      mosaic_safe: false,
+      open_page_safe: false,
+    });
+    const api = mockApi();
+    (api.getHomepage as ReturnType<typeof vi.fn>).mockResolvedValue({
+      homepage: { ...SETTINGS, founder_media_id: 8, founder_media: supplier },
+    });
+    render(<SiteSettingsView api={api} canEdit={false} />);
+    const founder = await screen.findByTestId("homepage-founder");
+    expect(within(founder).getByText("Synthetic supplier portrait")).toBeTruthy();
+    expect(within(founder).queryByText(/supplier clearance|can't be used|hidden/i)).toBeNull();
+  });
+
   it("asks before leaving with unsaved changes, and stops asking once they're saved", async () => {
     const api = mockApi();
     render(<SiteSettingsView api={api} />);

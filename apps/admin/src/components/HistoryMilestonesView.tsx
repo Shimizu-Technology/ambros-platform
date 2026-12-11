@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canAny } from "../lib/permissions";
-import { applyOrder, ReorderableList, useReplyOrder } from "../ui";
+import { applyOrder, ConfirmDialog, ReorderableList, useReplyOrder } from "../ui";
 import type {
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
@@ -265,9 +265,15 @@ function MilestoneEditorForm({
             maxLength={120}
             value={form.big_number_caption}
             onChange={(e) => setForm((prev) => ({ ...prev, big_number_caption: e.target.value }))}
+            disabled={!form.big_number.trim()}
             placeholder="e.g. cases in the first shipment, sold out in two days"
-            className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+            className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-50 disabled:text-neutral-500"
           />
+          {!form.big_number.trim() ? (
+            <span className="block text-xs font-normal text-neutral-600">
+              Add a big number first. Without one, the card shows the year and title.
+            </span>
+          ) : null}
         </label>
 
         <label className="space-y-1.5 text-sm sm:col-span-2 lg:col-span-3">
@@ -414,6 +420,12 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
       : null;
   const dirty = formBaseline !== null && JSON.stringify(form) !== JSON.stringify(formBaseline);
   useUnsavedChangesWarning(dirty);
+  // Add, Edit on another stop and Cancel ask first when the open form has changes.
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const whenFormClean = (action: () => void) => {
+    if (dirty) setPendingLeave(() => action);
+    else action();
+  };
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -661,7 +673,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
             </button>
             <button
               type="button"
-              onClick={openCreateForm}
+              onClick={() => whenFormClean(openCreateForm)}
               className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
               style={{ backgroundColor: "var(--ambros-crimson)" }}
             >
@@ -700,7 +712,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
           waiting={reordering}
           formError={formError}
           onSubmit={(e) => void handleSubmit(e)}
-          onCancel={closeForm}
+          onCancel={() => whenFormClean(closeForm)}
         />
       )}
 
@@ -826,7 +838,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => openEditForm(milestone)}
+                      onClick={() => whenFormClean(() => openEditForm(milestone))}
                       aria-label={`Edit ${milestone.title}`}
                       className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
                     >
@@ -906,7 +918,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                       waiting={reordering}
                       formError={formError}
                       onSubmit={(e) => void handleSubmit(e)}
-                      onCancel={closeForm}
+                      onCancel={() => whenFormClean(closeForm)}
                     />
                   )}
                 </div>
@@ -915,6 +927,19 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
           />
         </div>
       )}
+      <ConfirmDialog
+        open={pendingLeave !== null}
+        title="Leave without saving?"
+        message="Your changes to this history stop haven't been saved. If you leave now, they're lost."
+        confirmLabel="Leave without saving"
+        cancelLabel="Keep editing"
+        onCancel={() => setPendingLeave(null)}
+        onConfirm={() => {
+          const next = pendingLeave;
+          setPendingLeave(null);
+          next?.();
+        }}
+      />
     </section>
   );
 }

@@ -261,6 +261,8 @@ function BranchesAnnouncementsViewBody({
   }, [loadData]);
 
   const selectedBranch = branches.find((b) => b.id === selectedBranchId) ?? null;
+  // The Guam headquarters' address and phone are also the website's (homepage and footer).
+  const isHeadquarters = selectedBranch?.slug === "guam-hq";
   const isBranchManagerOnly = !canManageGlobal;
 
   function handleSelectBranch(branch: AdminBranch) {
@@ -616,15 +618,26 @@ function BranchesAnnouncementsViewBody({
                     )}
                   </div>
 
-                  <label className="block space-y-1.5 text-sm">
-                    <span className="font-medium text-neutral-800">Street Address</span>
-                    <input
-                      type="text"
+                  <div className="space-y-1.5 text-sm">
+                    <label htmlFor="branch-address" className="block">
+                      <span className="font-medium text-neutral-800">Street Address</span>
+                    </label>
+                    {/* Several lines are kept as typed (the website shows them line by line). */}
+                    <textarea
+                      id="branch-address"
+                      rows={3}
                       value={branchAddress}
                       onChange={(e) => setBranchAddress(e.target.value)}
+                      aria-describedby={isHeadquarters ? "branch-address-help" : undefined}
                       className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-950"
                     />
-                  </label>
+                    {isHeadquarters ? (
+                      <p id="branch-address-help" className="m-0 text-xs text-neutral-600">
+                        This address and the phone below also show on the homepage and at the bottom
+                        of every page of the website.
+                      </p>
+                    ) : null}
+                  </div>
 
                   <label className="block space-y-1.5 text-sm">
                     <span className="font-medium text-neutral-800">Map Link (HTTPS)</span>

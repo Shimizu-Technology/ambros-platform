@@ -87,6 +87,18 @@ RSpec.describe "Homepage and History data migrations (W2/W3)" do
       expect([ harmon, samoa, chosen ].map { |m| m.reload.map_stop }).to eq([ nil, nil, "palau" ])
       expect(chosen.big_number).to eq("7")
     end
+
+    it "undoes a backfilled caption only while it's still the backfilled one" do
+      founding = road_stop!("1949-guam-founding", "1949", "East Hagåtña", 1)
+      mawar = road_stop!("2023-mawar", "2023", "Guam", 2)
+      migrate(BackfillHistoryMilestoneMapStops, :up)
+      expect(founding.reload.big_number_caption).to eq("cases in the first shipment, sold out in two days")
+      founding.update_columns(big_number_caption: "Synthetic caption staff wrote")
+
+      migrate(BackfillHistoryMilestoneMapStops, :down)
+      expect(founding.reload).to have_attributes(big_number: nil, big_number_caption: "Synthetic caption staff wrote")
+      expect(mawar.reload).to have_attributes(big_number: nil, big_number_caption: nil)
+    end
   end
 
   it "keeps the model's defaults the same as the words the migration fills in" do

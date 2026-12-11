@@ -277,24 +277,27 @@ export function AmbrosLayout({
                 </p>
               </div>
             </div>
-            {/* The address and phone come from the Guam island record (admin: Islands). */}
-            <div data-testid="footer-headquarters">
-              <h2>Headquarters</h2>
-              {headquarters?.address ? (
-                <p className="whitespace-pre-line">{headquarters.address}</p>
-              ) : null}
-              {headquarters?.phone ? (
-                <p className="mt-2.5">
-                  {hqTel ? (
-                    <a href={hqTel} className="foot-tel">
-                      {headquarters.phone}
-                    </a>
-                  ) : (
-                    headquarters.phone
-                  )}
-                </p>
-              ) : null}
-            </div>
+            {/* The address and phone come from the Guam island record (admin: Islands); with
+                neither, the column isn't shown at all. */}
+            {headquarters ? (
+              <div data-testid="footer-headquarters">
+                <h2>Headquarters</h2>
+                {headquarters.address ? (
+                  <p className="whitespace-pre-line">{headquarters.address}</p>
+                ) : null}
+                {headquarters.phone ? (
+                  <p className={headquarters.address ? "mt-2.5" : undefined}>
+                    {hqTel ? (
+                      <a href={hqTel} className="foot-tel">
+                        {headquarters.phone}
+                      </a>
+                    ) : (
+                      headquarters.phone
+                    )}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             <div>
               <h2>Island companies</h2>
               <ul>

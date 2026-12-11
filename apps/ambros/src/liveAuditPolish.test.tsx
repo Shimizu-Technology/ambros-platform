@@ -138,7 +138,7 @@ describe("Plain-language labels", () => {
     cleanup();
 
     renderAtRoute("/about");
-    expect(screen.getByTestId("footer-headquarters").textContent).toBe("Headquarters");
+    expect(screen.queryByTestId("footer-headquarters")).toBeNull();
   });
 });
 
