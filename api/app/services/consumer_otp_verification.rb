@@ -35,6 +35,8 @@ class ConsumerOtpVerification
         account.activate!(at: at)
         # Slice N2: the Join form's marketing boxes count once the number is proven the member's.
         ConsentRecorder.record_signup!(account: account, at: at)
+        # Slice N3: an email given at signup gets its "Confirm your email" link now.
+        EmailConfirmation.queue_automatic(account, at)
       end
       Verified.new(consumer_account: account, tokens: ConsumerTokens.issue!(account, now: at))
     end

@@ -35,6 +35,14 @@ services:
       # GET /s/{code} (printed Rewards QR) redirects to {CURRENT_GUAM_APP_URL}/scan#code=...
       - key: CURRENT_GUAM_APP_URL
         value: https://current.shimizu-technology.com
+      # Slice N3: the API's own address, for the links in member emails (confirm, unsubscribe).
+      - key: API_PUBLIC_URL
+        value: https://ambros-api.shimizu-technology.com
+      # Slice N3: the sender on every email to a Rewards member (confirm link, Notify me, drawing
+      # win). Unset: "Current Guam <noreply@shimizu-technology.com>". Production gets the real
+      # Current Guam address at switch-over.
+      - key: MEMBER_EMAIL_FROM
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: SECRET_KEY_BASE

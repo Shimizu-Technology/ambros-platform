@@ -9,8 +9,8 @@
 #     address it unsubscribed doesn't count against the new one);
 #   - that phone or email isn't suppressed: the newest event for its HMAC, on any account (closed
 #     ones included), is an opt-in by this account; and
-#   - for email, the address is confirmed (email_verified_at). Verification ships with N3; until
-#     then no marketing email goes out.
+#   - for email, the address is confirmed (email_verified_at, set by the link EmailConfirmation
+#     sends; slice N3).
 #
 # Quiet hours and the monthly text cap belong to the sender (N5), not here.
 module MarketingEligibility

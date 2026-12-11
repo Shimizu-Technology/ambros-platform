@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { RichText } from "@ambros/rich-text";
-import { IconClock, IconShare, IconTicket } from "../components/Icons";
+import { IconBell, IconCheck, IconClock, IconShare, IconTicket } from "../components/Icons";
 import { Photo } from "../components/Media";
 import type { Promotion } from "../data/types";
 import { useSheet } from "../components/Sheet";
@@ -13,6 +13,9 @@ import {
 } from "../lib/promoShare";
 import { applyNoindex } from "../lib/noindex";
 import { dropWhenLong, weekdayMonthDay } from "../lib/time";
+import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
+import { useAppState } from "../state/AppState";
+import { JoinFlow } from "./JoinFlow";
 
 const ELIGIBILITY = "Rewards are for Guam residents 21 and older.";
 
@@ -138,19 +141,54 @@ export function PromoSheet({ promo }: { promo: Promotion }) {
 
 /**
  * A shared link to a promotion that isn't running (slice W4): it says so and when, instead of
- * dropping the member on the Drop tab with no word.
+ * dropping the member on the Drop tab with no word. One that hasn't started offers Notify me
+ * (slice N3), saved on the server for a member; a visitor joins first.
  */
 export function PromoNotRunningSheet({
   title,
   state,
   at,
+  promoId,
 }: {
   title: string;
   state: "ended" | "scheduled";
   at: string;
+  /** The promotion's app id ("promo-12"), when known. */
+  promoId?: string;
 }) {
-  const { close, isOpen } = useSheet();
+  const { close, isOpen, replace } = useSheet();
+  const app = useAppState();
+  const [notifyError, setNotifyError] = useState("");
   const when = weekdayMonthDay(Date.parse(at));
+  const numericId = /^promo-(\d+)$/.exec(promoId ?? "")?.[1];
+  const notifyKey = state === "scheduled" && numericId ? `promotion:${numericId}` : null;
+  const waiting = notifyKey !== null && app.isMember && app.notified.has(notifyKey);
+  const notify = () => {
+    if (!notifyKey) return;
+    if (!app.isMember) {
+      const whenLong = dropWhenLong(Date.parse(at));
+      replace(
+        <JoinFlow
+          pending={{
+            type: "notify",
+            key: notifyKey,
+            lead: `Join and we’ll tell you when ${title} starts, ${whenLong}.`,
+            done: `We’ll tell you when ${title} starts, ${whenLong}.`,
+          }}
+        />,
+        "Join Rewards",
+      );
+      return;
+    }
+    setNotifyError("");
+    app.requestNotify(notifyKey, !waiting).catch((err: unknown) => {
+      setNotifyError(
+        err instanceof RewardsApiError && err.code !== "unknown"
+          ? ERROR_COPY[err.code]
+          : "We couldn’t save that. Try again.",
+      );
+    });
+  };
   // An ended promotion's link shouldn't be indexed while it says so.
   useEffect(() => {
     if (typeof document === "undefined" || !isOpen || state !== "ended") return undefined;
@@ -168,7 +206,30 @@ export function PromoNotRunningSheet({
         </p>
       </div>
       <div className="pfoot">
-        <button type="button" className="btn btn-primary btn-block" onClick={close}>
+        {notifyKey ? (
+          <>
+            <button
+              type="button"
+              className={waiting ? "btn btn-ghost btn-block" : "btn btn-primary btn-block"}
+              onClick={notify}
+              aria-pressed={waiting}
+              data-testid="promo-notify"
+            >
+              {waiting ? <IconCheck /> : <IconBell />}{" "}
+              {waiting ? "We’ll tell you when it starts" : "Notify me when it starts"}
+            </button>
+            {notifyError ? (
+              <p className="msg" role="alert" data-testid="promo-notify-error">
+                {notifyError}
+              </p>
+            ) : null}
+          </>
+        ) : null}
+        <button
+          type="button"
+          className={notifyKey ? "btn btn-ghost btn-block" : "btn btn-primary btn-block"}
+          onClick={close}
+        >
           See what’s on now
         </button>
       </div>

@@ -63,6 +63,30 @@ RSpec.describe PreviewPiiPurgeJob, "Rewards consumer rows" do
     expect(ConsentEvent.count).to eq(0)
   end
 
+  it "purges the accounts' Notify me rows and member emails, which would otherwise block the delete (slice N3)" do
+    PlatformRuntimeMarker.delete_all
+    PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")
+    item = shop_item!(slug: "spec-purge-notify-hat", stock: 0)
+    [ old_account, recent_account ].each do |account|
+      account.update_columns(status: "active", phone_verified_at: Time.current)
+      interest = NotifyInterest.create!(consumer_account: account, target_type: "reward_item", target_id: item.id)
+      NotificationDelivery.create!(alert_kind: "notify_me", subject_type: "NotifyInterest", subject_id: interest.id)
+      NotificationDelivery.create!(alert_kind: "email_confirmation", subject_type: "ConsumerAccount", subject_id: account.id)
+    end
+
+    result = described_class.perform_now(cutoff: 14.days.ago, env: { "PLATFORM_MODE" => "preview" })
+    expect(result).to include(purged_consumer_accounts_count: 1)
+    expect(ConsumerAccount.exists?(old_account.id)).to be(false)
+    expect(NotifyInterest.where(consumer_account_id: old_account.id)).to be_empty
+    expect(NotificationDelivery.where(alert_kind: "email_confirmation", subject_id: old_account.id)).to be_empty
+    expect(NotifyInterest.where(consumer_account_id: recent_account.id).count).to eq(1)
+    expect(NotificationDelivery.where(alert_kind: %w[notify_me email_confirmation]).count).to eq(2)
+
+    described_class.perform_now(purge_all: true, env: { "PLATFORM_MODE" => "preview" })
+    expect(NotifyInterest.count).to eq(0)
+    expect(ConsumerAccount.count).to eq(0)
+  end
+
   it "refuses and deletes nothing when PLATFORM_MODE=production" do
     PlatformRuntimeMarker.delete_all
     PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")

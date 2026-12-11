@@ -16,8 +16,6 @@ import type { DataSource, MediaRef, Promotion, PromotionsPayload } from "./types
 export interface PromotionsClient {
   readonly source: DataSource;
   getPromotions(): Promise<PromotionsPayload>;
-  /** Records Notify me interest for a member. The POC sends nothing. */
-  requestDropNotify(dropId: string, wanted: boolean): Promise<{ status: "recorded" | "removed" }>;
   /**
    * What a shared `/promos/:slug` link points at when the feed doesn't list it running (slice W4):
    * ended, not started yet, or gone. Without it, the screen reads the feed it already has.
@@ -28,7 +26,8 @@ export interface PromotionsClient {
 /** A shared promo link's answer: still running, ended (with when), not started, or not found. */
 export type PromotionLookup =
   | { status: "running"; promotion: Promotion }
-  | { status: "scheduled"; title: string; startsAt: string }
+  /** `id`: the promotion's app id ("promo-12"), for Notify me (slice N3). */
+  | { status: "scheduled"; title: string; startsAt: string; id?: string }
   | { status: "ended"; title: string; endsAt: string }
   | { status: "missing" };
 
@@ -71,7 +70,12 @@ export function promotionLookupFrom(
   const ends = Date.parse(promotion.endsAt);
   if (now >= ends) return { status: "ended", title: promotion.title, endsAt: promotion.endsAt };
   if (now < starts)
-    return { status: "scheduled", title: promotion.title, startsAt: promotion.startsAt };
+    return {
+      status: "scheduled",
+      title: promotion.title,
+      startsAt: promotion.startsAt,
+      id: promotion.id,
+    };
   return { status: "running", promotion };
 }
 
@@ -233,13 +237,10 @@ export function createPromotionsClient(
   baseUrl: string = getApiBaseUrl(),
   fetchImpl?: typeof fetch,
 ): PromotionsClient {
-  const notify: PromotionsClient["requestDropNotify"] = (_dropId, wanted) =>
-    Promise.resolve({ status: wanted ? ("recorded" as const) : ("removed" as const) });
   if (!baseUrl) {
     return {
       source: "demo",
       getPromotions: () => Promise.resolve(structuredClone(fixtures)),
-      requestDropNotify: notify,
       lookupPromotion: async (slug) => {
         const promo = fixtures.promotions.find((p) => p.slug === slug);
         return promo ? promotionLookupFrom(structuredClone(promo)) : { status: "missing" };
@@ -257,7 +258,6 @@ export function createPromotionsClient(
         promotions,
       };
     },
-    requestDropNotify: notify,
     lookupPromotion: (slug) => fetchPromotionLookup(baseUrl, slug, fetchImpl),
   };
 }

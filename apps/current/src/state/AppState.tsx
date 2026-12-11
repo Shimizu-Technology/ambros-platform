@@ -28,6 +28,8 @@ import type {
 import type { DropPhase } from "../lib/dropState";
 import {
   createRewardsApi,
+  notifyKey,
+  parseNotifyKey,
   RewardsApiError,
   tokenStore,
   type ApiHistoryRow,
@@ -169,8 +171,16 @@ interface AppStateValue {
   signOut: () => Promise<void>;
   /** The server ended the session (refresh refused): back to visitor, nothing sent. */
   endSession: () => void;
+  /**
+   * What the member asked to be told about: "promotion:12" or "reward_item:34" (slice N3, saved
+   * on the server and loaded at sign-in), or a demo drop's id (kept on this device only).
+   */
   notified: Set<string>;
-  setNotified: (dropId: string, on: boolean) => void;
+  /**
+   * Saves or takes back a Notify me. Shows the change at once and undoes it if the server
+   * refuses (the promise then rejects with the RewardsApiError).
+   */
+  requestNotify: (key: string, on: boolean) => Promise<void>;
   orders: PickupOrder[];
   addOrder: (order: PickupOrder) => void;
   entries: Record<string, number>;
@@ -236,6 +246,12 @@ export function AppStateProvider({
     initialSession?.status === "member" && initialSession.kind === "demo" ? DEMO_MEMBER_POINTS : 0,
   );
   const [notified, setNotifiedState] = useState<Set<string>>(() => new Set());
+  // This session's own Notify me taps (key → on), so a list load that left before a tap landed
+  // can't undo it.
+  const notifyEdits = useRef(new Map<string, boolean>());
+  // Each key's requests run one after another (on, then off, reach the server in that order), and
+  // only the newest may undo the button on failure.
+  const notifyChains = useRef(new Map<string, { tail: Promise<void>; seq: number }>());
   const [orders, setOrders] = useState<PickupOrder[]>([]);
   const [entries, setEntries] = useState<{ code: string; itemId: string; n: number }[]>([]);
   const [ordersStatus, setOrdersStatus] = useState<AppStateValue["ordersStatus"]>("idle");
@@ -375,6 +391,8 @@ export function AppStateProvider({
     // Not a live member any more (until setLiveMember), so no reconcile runs for this session.
     liveMember.current = false;
     setNotifiedState(new Set());
+    notifyEdits.current = new Map();
+    notifyChains.current = new Map();
     setOrders([]);
     setEntries([]);
     setServerRedemptions(null);
@@ -430,6 +448,12 @@ export function AppStateProvider({
     session.status === "member" && session.kind === "live"
       ? (session.account.won_at ?? null)
       : null;
+  const notifyNotice =
+    session.status === "member" && session.kind === "live"
+      ? (session.account.notify_notice ?? null)
+      : null;
+  const notifyAt = notifyNotice?.at ?? null;
+  const notifyText = notifyNotice?.text ?? null;
   useEffect(() => {
     if (!liveAccountRef) return;
     let cancelled = false;
@@ -437,10 +461,11 @@ export function AppStateProvider({
     const current = () => !cancelled && sessionGen.current === generation;
     const show = (rows: ApiHistoryRow[], loaded: boolean) => {
       if (!current()) return;
-      const pending = previewNotice(liveAccountRef, rows, reopenedAt, Date.now(), wonAt);
+      const told = notifyAt && notifyText ? { at: notifyAt, text: notifyText } : null;
+      const pending = previewNotice(liveAccountRef, rows, reopenedAt, Date.now(), wonAt, told);
       if (pending) setNotice(pending);
       // Nothing to show: the visit still counts, so later changes aren't a "first look".
-      else if (loaded) recordVisit(liveAccountRef, rows, reopenedAt, Date.now(), wonAt);
+      else if (loaded) recordVisit(liveAccountRef, rows, reopenedAt, Date.now(), wonAt, notifyAt);
     };
     const listHistory = clients.pickup.listHistory;
     if (clients.pickup.source !== "live" || !listHistory) {
@@ -472,7 +497,48 @@ export function AppStateProvider({
     return () => {
       cancelled = true;
     };
-  }, [liveAccountRef, reopenedAt, wonAt, clients]);
+  }, [liveAccountRef, reopenedAt, wonAt, notifyAt, notifyText, clients]);
+
+  // Slice N3: a live member's Notify me list comes from the server, so it shows saved on any
+  // device. Demo drop ids stay as they were.
+  useEffect(() => {
+    if (!liveAccountRef) return;
+    let cancelled = false;
+    const generation = sessionGen.current;
+    rewardsApi.notifyInterests().then(
+      (targets) => {
+        if (cancelled || sessionGen.current !== generation) return;
+        setNotifiedState((prev) => {
+          const next = new Set([
+            ...[...prev].filter((key) => parseNotifyKey(key) === null),
+            ...targets.map(notifyKey),
+          ]);
+          // Taps made while the list was loading win over what it says.
+          for (const [key, on] of notifyEdits.current) {
+            if (on) next.add(key);
+            else next.delete(key);
+          }
+          return next;
+        });
+      },
+      () => {
+        // Not loaded: the buttons show "Notify me", and tapping one saves it again (no harm).
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [liveAccountRef, rewardsApi]);
+
+  const setNotified = useCallback((key: string, on: boolean) => {
+    notifyEdits.current.set(key, on);
+    setNotifiedState((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
 
   // Stock changes with every booking and cancel: re-read the catalog quietly (no loading state).
   const refreshCatalogNow = useCallback(() => {
@@ -708,13 +774,29 @@ export function AppStateProvider({
       // again still claims it.
       endSession: endSessionNow,
       notified,
-      setNotified: (dropId, on) =>
-        setNotifiedState((prev) => {
-          const next = new Set(prev);
-          if (on) next.add(dropId);
-          else next.delete(dropId);
-          return next;
-        }),
+      requestNotify: async (key, on) => {
+        setNotified(key, on);
+        const target = parseNotifyKey(key);
+        // A demo drop, or the demo member: this device only. The ref, not `session`, so a call
+        // right after Join (same render) already counts as the live member.
+        if (!target || !liveMember.current) return;
+        const generation = sessionGen.current;
+        const chains = notifyChains.current;
+        const previous = chains.get(key) ?? { tail: Promise.resolve(), seq: 0 };
+        const seq = previous.seq + 1;
+        const run = previous.tail.then(() => rewardsApi.setNotifyInterest(target, on));
+        chains.set(key, { tail: run.catch(() => undefined), seq });
+        try {
+          await run;
+        } catch (err) {
+          // Signed out or in as someone else meanwhile: this answer belongs to the old session.
+          if (sessionGen.current !== generation) return;
+          // A later tap on this key already decided what the button shows.
+          if (chains.get(key)?.seq === seq) setNotified(key, !on);
+          if (err instanceof RewardsApiError && err.status === 401) endSessionNow();
+          throw err;
+        }
+      },
       orders: mergeOrders(orders, serverRedemptions, data.catalog.items),
       addOrder: (order) => setOrders((prev) => [order, ...prev]),
       entries: mergeEntries(entries, serverRedemptions),
@@ -748,6 +830,7 @@ export function AppStateProvider({
     session,
     points,
     notified,
+    setNotified,
     orders,
     entries,
     serverRedemptions,

@@ -147,6 +147,7 @@ export interface PickupClient {
 /** `GET /api/v1/public/rewards_catalog`. */
 export interface ApiCatalogItem {
   id: string;
+  numeric_id?: number;
   title: string;
   short_name: string;
   description: string | null;
@@ -220,6 +221,7 @@ export function itemFromApi(
   const sizes = Array.isArray(row.sizes) ? row.sizes.filter((s) => typeof s === "string") : [];
   return {
     id: row.id,
+    ...(typeof row.numeric_id === "number" ? { numericId: row.numeric_id } : {}),
     name: row.title,
     shortName: row.short_name || row.title,
     points: row.points_cost,

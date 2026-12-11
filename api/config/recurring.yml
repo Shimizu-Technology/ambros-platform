@@ -8,6 +8,8 @@
 #   downloaded, 24 hours old, or in a voided batch. Production-safe and idempotent.
 # - reward_redemption_expiry: hourly; a Rewards pickup still pending 7 days after its window ended
 #   expires, refunding its points and restoring stock_qty (+1). Production-safe and idempotent.
+# - notify_interest_sweep: every 5 minutes; tells members who tapped "Notify me" once a promotion has
+#   started or an item is back in stock (slice N3). Each interest is told once; safe to overlap.
 production:
   careers_retention_purge:
     class: CareersRetentionPurgeJob
@@ -50,3 +52,9 @@ production:
     class: RewardQrPrintPurgeJob
     queue: default
     schedule: every hour at minute 40
+  # Slice N3: Notify me. In-app notice plus email (when allowed); every mode (the test site's
+  # emails go to the sandbox inbox).
+  notify_interest_sweep:
+    class: NotifyInterestSweepJob
+    queue: default
+    schedule: every 5 minutes

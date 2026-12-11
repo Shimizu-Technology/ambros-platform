@@ -62,6 +62,20 @@ describe("member notices (slice M5)", () => {
     expect(previewNotice("CGR-W", [], null, NOW, later)?.text).toBe(WON_NOTICE);
   });
 
+  it("says a Notify me notice once per stamp, for that member only (slice N3)", () => {
+    const told = { at: new Date(NOW - DAY).toISOString(), text: "“Spec Hat” is back in stock." };
+    const first = previewNotice("CGR-N", [], null, NOW, null, told);
+    expect(first?.text).toBe(told.text);
+    expect(previewNotice("CGR-OTHER", [], null, NOW, null, null)).toBeNull();
+    commitNotice(first!);
+    expect(previewNotice("CGR-N", [], null, NOW, null, told)).toBeNull();
+    const next = { at: new Date(NOW).toISOString(), text: "“Spec Party” has started." };
+    expect(previewNotice("CGR-N", [], null, NOW, null, next)?.text).toBe(next.text);
+    // An old stamp on a device that never saw this member is past the first-look window.
+    const old = { at: new Date(NOW - 30 * DAY).toISOString(), text: "old" };
+    expect(previewNotice("CGR-NEW", [], null, NOW, null, old)).toBeNull();
+  });
+
   it("says the account reopened once per server stamp, for that member only", () => {
     const stamp = new Date(NOW - DAY).toISOString();
     const pending = previewNotice("CGR-A", [], stamp, NOW);

@@ -88,13 +88,18 @@ function LivePreferences({
   const emailOn = account.email_marketing_opt_in === true;
   const smsOn = account.sms_marketing_opt_in;
 
-  async function save(key: string, run: () => Promise<ConsumerSummary>, done: string) {
+  async function save(
+    key: string,
+    run: () => Promise<ConsumerSummary>,
+    done: string | ((saved: ConsumerSummary) => string),
+  ) {
     if (busy) return;
     setBusy(key);
     setNote(null);
     try {
-      app.updateLiveAccount(await run());
-      setNote({ key, text: done, error: false });
+      const saved = await run();
+      app.updateLiveAccount(saved);
+      setNote({ key, text: typeof done === "string" ? done : done(saved), error: false });
       setAsking(null);
     } catch (err) {
       if (err instanceof RewardsApiError && err.status === 401) app.endSession();
@@ -120,8 +125,39 @@ function LivePreferences({
           // Emails stay on for a new address only with the words shown below it.
           ...(emailOn && next ? { emailConsentVersion: EMAIL_WORDING.version } : {}),
         }),
-      next ? "Email saved." : "Email removed.",
+      // Only say a link went out when the server queued one (it limits how many a day).
+      (saved) =>
+        !next
+          ? "Email removed."
+          : saved.email_confirmation_queued
+            ? "Email saved. We sent a link to confirm it."
+            : "Email saved. Tap Send the link again to get a confirm link.",
     );
+  }
+
+  // Slice N3: "Send the link again" for an unconfirmed address (the server limits how often).
+  async function resendLink() {
+    if (busy) return;
+    setBusy("confirm");
+    setNote(null);
+    try {
+      const status = await app.rewardsApi.resendEmailConfirmation();
+      if (status === "already_confirmed") app.updateLiveAccount(await app.rewardsApi.me());
+      setNote({
+        key: "confirm",
+        text:
+          status === "sent"
+            ? "We sent a new link. It works for 48 hours."
+            : "Your email is confirmed.",
+        error: false,
+      });
+    } catch (err) {
+      if (err instanceof RewardsApiError && err.status === 401) app.endSession();
+      const text = err instanceof RewardsApiError ? ERROR_COPY[err.code] : ERROR_COPY.unknown;
+      setNote({ key: "confirm", text, error: true });
+    } finally {
+      setBusy(null);
+    }
   }
 
   // The address form and the emails switch each show their own answer.
@@ -147,7 +183,14 @@ function LivePreferences({
             ? { smsOptIn: true, smsConsentVersion: SMS_APP_WORDING.version }
             : { emailOptIn: true, emailConsentVersion: EMAIL_WORDING.version },
         ),
-      channel === "sms" ? "Marketing texts are on." : "Marketing emails are on.",
+      (saved) =>
+        channel === "sms"
+          ? "Marketing texts are on."
+          : saved.email_verified
+            ? "Marketing emails are on."
+            : saved.email_confirmation_queued
+              ? "Marketing emails are on. We sent a link to confirm your email."
+              : "Marketing emails are on. They start once you confirm your email.",
     );
   }
 
@@ -226,10 +269,25 @@ function LivePreferences({
             {busy === "email" ? "Saving…" : "Save email"}
           </button>
         </form>
-        {account.email && !account.email_verified ? (
-          <p className="fine" data-testid="prefs-email-unverified">
-            Not verified yet. We’ll ask you to confirm it before long.
-          </p>
+        {account.email && !account.email_verified && !emailDirty ? (
+          <div className="prefs-confirm" data-testid="prefs-email-unverified">
+            <p className="fine">
+              <b>Confirm your email:</b> tap the link we email to {account.email}.
+              {emailOn
+                ? " Marketing emails start once you do."
+                : " Confirming doesn’t turn marketing emails on; that’s the switch below."}
+            </p>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void resendLink()}
+              disabled={busy !== null}
+              data-testid="prefs-email-resend"
+            >
+              {busy === "confirm" ? "Sending…" : "Send the link again"}
+            </button>
+            {noteFor("confirm")}
+          </div>
         ) : null}
         {noteFor("email")}
         {emailDirty && emailOn && email.trim() ? (

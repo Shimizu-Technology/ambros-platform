@@ -113,6 +113,24 @@ class Rack::Attack
     req.ip if unsubscribe_genuine?(req) == true
   end
 
+  # Slice N3: the "Confirm your email" link. Bad tokens (forged, edited, guessed) are throttled
+  # tightly per connection; genuine ones stay on the baseline.
+  EMAIL_CONFIRMATION_INVALID_LIMIT = positive_int_env("EMAIL_CONFIRMATION_INVALID_RATE_LIMIT_MAX", 20)
+
+  def self.email_confirmation_genuine?(req)
+    match = EmailConfirmation::PATH.match(path_of(req))
+    return nil unless match
+
+    req.env.fetch("ambros.email_confirmation_genuine") do
+      req.env["ambros.email_confirmation_genuine"] = EmailConfirmation.genuine?(Rack::Utils.unescape_path(match[1]))
+    end
+  end
+
+  throttle("public_email_confirmation/invalid/ip", limit: proc { EMAIL_CONFIRMATION_INVALID_LIMIT },
+                                                   period: 10.minutes) do |req|
+    req.ip if email_confirmation_genuine?(req) == false
+  end
+
   # Public 5-door inquiry submission throttle
   throttle("public_inquiries/ip", limit: INQUIRY_THROTTLE_LIMIT, period: INQUIRY_THROTTLE_PERIOD) do |req|
     req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/inquiries(?:\.json)?/?\z})

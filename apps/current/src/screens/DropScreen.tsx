@@ -101,16 +101,20 @@ export function DropScreen() {
     const notify = () => {
       if (!app.isMember) {
         sheet.open(
-          <JoinFlow pending={{ type: "notify", dropId: drop.id, whenLong }} />,
+          <JoinFlow
+            pending={{
+              type: "notify",
+              key: drop.id,
+              lead: `Join and we’ll save your interest in the drop. It goes live ${whenLong}.`,
+              done: `We saved your interest in the drop. It goes live ${whenLong}.`,
+            }}
+          />,
           "Join Rewards",
         );
         return;
       }
-      const dropId = drop.id;
-      app.setNotified(dropId, !notified);
-      app.clients.promotions
-        .requestDropNotify(dropId, !notified)
-        .catch(() => app.setNotified(dropId, notified));
+      // Demo drops live on this device only (no drop exists on the server yet).
+      app.requestNotify(drop.id, !notified).catch(() => undefined);
     };
     top = (
       <div className="b-top" data-testid="drop-hero" data-phase={phase}>
@@ -422,7 +426,12 @@ export function PromoLanding() {
         );
       else if (found.status === "scheduled")
         sheet.open(
-          <PromoNotRunningSheet title={found.title} state="scheduled" at={found.startsAt} />,
+          <PromoNotRunningSheet
+            title={found.title}
+            state="scheduled"
+            at={found.startsAt}
+            promoId={found.id}
+          />,
           "Promotion",
         );
       else navigate("/", { replace: true });

@@ -295,27 +295,38 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     }
   }
 
+  // Notify me: a demo drop's start, or a sold-out live item coming back (slice N3).
+  const restockKey =
+    soldOut && typeof item.numericId === "number" ? `reward_item:${item.numericId}` : null;
+  const notifyWords = () => {
+    if (isLead && drop) {
+      const when = dropWhenLong(Date.parse(drop.startsAt));
+      return {
+        key: drop.id,
+        lead: `Join and we’ll save your interest in the drop. It goes live ${when}.`,
+        done: `We saved your interest in the drop. It goes live ${when}.`,
+      };
+    }
+    return {
+      key: restockKey ?? "",
+      lead: `Join and we’ll tell you when the ${item.shortName} is back in stock.`,
+      done: `We’ll tell you when the ${item.shortName} is back in stock.`,
+    };
+  };
   const toggleNotify = () => {
-    if (!drop) return;
+    const words = notifyWords();
+    if (!words.key) return;
     if (!app.isMember) {
-      sheet.replace(
-        <JoinFlow
-          pending={{
-            type: "notify",
-            dropId: drop.id,
-            whenLong: dropWhenLong(Date.parse(drop.startsAt)),
-          }}
-        />,
-        "Join Rewards",
-      );
+      sheet.replace(<JoinFlow pending={{ type: "notify", ...words }} />, "Join Rewards");
       return;
     }
-    const on = !app.notified.has(drop.id);
-    const dropId = drop.id;
-    app.setNotified(dropId, on);
-    app.clients.promotions.requestDropNotify(dropId, on).catch(() => {
-      app.setNotified(dropId, !on);
-      setError("We couldn’t save that. Try again.");
+    setError("");
+    app.requestNotify(words.key, !app.notified.has(words.key)).catch((err: unknown) => {
+      setError(
+        err instanceof RewardsApiError && err.code !== "unknown"
+          ? ERROR_COPY[err.code]
+          : "We couldn’t save that. Try again.",
+      );
     });
   };
 
@@ -333,6 +344,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             className="btn btn-ghost btn-block"
             onClick={toggleNotify}
             aria-pressed={on}
+            data-testid="item-notify"
           >
             {on ? <IconCheck /> : <IconBell />} {on ? "Interest saved" : "Notify me"}
           </button>
@@ -413,7 +425,25 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           >
             Out of stock
           </button>
-          <p className="hint">This one’s all gone for now. Check back after the next restock.</p>
+          {restockKey ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-block"
+              onClick={toggleNotify}
+              aria-pressed={app.isMember && app.notified.has(restockKey)}
+              data-testid="item-notify-restock"
+            >
+              {app.isMember && app.notified.has(restockKey) ? <IconCheck /> : <IconBell />}{" "}
+              {app.isMember && app.notified.has(restockKey)
+                ? "We’ll tell you when it’s back"
+                : "Notify me when it’s back"}
+            </button>
+          ) : null}
+          <p className="hint">
+            {restockKey && app.isMember && app.notified.has(restockKey)
+              ? "Tap again to stop waiting."
+              : "This one’s all gone for now. Check back after the next restock."}
+          </p>
         </>
       );
     } else if (!app.isMember) {

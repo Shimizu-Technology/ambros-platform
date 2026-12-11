@@ -22,7 +22,8 @@ export type JoinPending =
   /** `sessionEnded`: the member's session ended mid-claim, so start on Sign in. */
   | { type: "scan"; code: string; sessionEnded?: boolean }
   | { type: "item"; itemId: string }
-  | { type: "notify"; dropId: string; whenLong: string }
+  /** Notify me (slice N3): `key` as AppState.requestNotify takes it; the words before and after. */
+  | { type: "notify"; key: string; lead: string; done: string }
   | null;
 
 type Step = "form" | "signin" | "otp" | "under" | "done";
@@ -78,12 +79,15 @@ function useTurnstile(key: "form" | "signin" | null) {
 }
 
 export function JoinFlow({ pending }: { pending: JoinPending }) {
-  const { rewardsApi, setLiveMember, setNotified, clients, claimHeldCode } = useAppState();
+  const { rewardsApi, setLiveMember, requestNotify, claimHeldCode } = useAppState();
   const sheet = useSheet();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const sessionEnded = pending?.type === "scan" && pending.sessionEnded === true;
   const [step, setStep] = useState<Step>(sessionEnded ? "signin" : "form");
+  // Joined from Notify me (slice N3): the save after sign-in, so "We'll tell you" shows only once
+  // it's really saved. A failure keeps the member signed in and offers another try.
+  const [notifySave, setNotifySave] = useState<"saving" | "saved" | "failed" | null>(null);
   const [phone, setPhone] = useState("");
   const [dob, setDob] = useState<[string, string, string]>(["", "", ""]);
   const [attested, setAttested] = useState(false);
@@ -106,7 +110,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       : pending?.type === "item"
         ? "Join to redeem. Your item will be waiting when you’re done."
         : pending?.type === "notify"
-          ? `Join and we’ll save your interest in the drop. It goes live ${pending.whenLong}.`
+          ? pending.lead
           : "Scan codes from your 12-packs and trade points for merch and drops.";
 
   const formReady =
@@ -227,17 +231,21 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       // background, so its points count (maybe toward this item). The item and notify steps
       // carry on as usual.
       if (peekPendingScanCode()) void claimHeldCode();
-      if (pending?.type === "notify") {
-        const dropId = pending.dropId;
-        setNotified(dropId, true);
-        clients.promotions.requestDropNotify(dropId, true).catch(() => setNotified(dropId, false));
-      }
+      if (pending?.type === "notify") saveNotify(pending.key);
       setStep("done");
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  function saveNotify(key: string) {
+    setNotifySave("saving");
+    requestNotify(key, true).then(
+      () => setNotifySave("saved"),
+      () => setNotifySave("failed"),
+    );
   }
 
   function continueAfterJoin() {
@@ -269,9 +277,13 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
 
   if (step === "done") {
     const msg =
-      pending?.type === "notify"
-        ? `We saved your interest in the drop. It goes live ${pending.whenLong}.`
-        : "Scan a code from any Bud Family or Michelob Ultra 12-pack to start earning.";
+      pending?.type !== "notify"
+        ? "Scan a code from any Bud Family or Michelob Ultra 12-pack to start earning."
+        : notifySave === "saved"
+          ? pending.done
+          : notifySave === "failed"
+            ? "You’re signed in, but we couldn’t save your Notify me. Try again."
+            : "Saving your Notify me…";
     return (
       <div data-testid="join-done">
         <div className="done">
@@ -279,9 +291,21 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
             <IconCheck />
           </div>
           <h2>You’re in.</h2>
-          <p>{msg}</p>
+          <p role="status" data-testid="join-done-note">
+            {msg}
+          </p>
         </div>
         <div className="pfoot">
+          {pending?.type === "notify" && notifySave === "failed" ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-block"
+              onClick={() => saveNotify(pending.key)}
+              data-testid="join-notify-retry"
+            >
+              Try again
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-primary btn-block"

@@ -184,6 +184,43 @@ test.describe("shared promo links", () => {
     await expect(page.getByTestId("drop-hero")).toBeVisible();
   });
 
+  test("a link to a promo that hasn't started offers Notify me; a visitor joins first (slice N3)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const later = promotionRow(
+      12,
+      {
+        title: "Synthetic Night Market",
+        slug: "synthetic-later",
+        starts_at: new Date(NOW + 2 * 86_400_000).toISOString(),
+        ends_at: new Date(NOW + 9 * 86_400_000).toISOString(),
+      },
+      NOW,
+    );
+    const lookup = (p: Page) =>
+      p.route("**/api/v1/public/promotions/synthetic-later", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ promotion: later }),
+        }),
+      );
+    await open(page, "/promos/synthetic-later", [...FEED, later], lookup);
+    await sheetSettled(page);
+    const notice = page.getByTestId("promo-not-running");
+    await expect(notice).toHaveAttribute("data-state", "scheduled");
+    const notify = notice.getByTestId("promo-notify");
+    await expect(notify).toContainText("Notify me when it starts");
+    expect((await notify.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await noSidewaysScroll(page, "scheduled promo");
+    await notify.click();
+    await expect(page.getByTestId("join-form")).toContainText(
+      "we’ll tell you when Synthetic Night Market starts",
+    );
+    await noSidewaysScroll(page, "join from Notify me");
+  });
+
   test("a promotions outage leaves the Drop tab working, with no promo rows", async ({ page }) => {
     await open(page, "/", null);
     await expect(page.getByTestId("drop-hero")).toBeVisible();

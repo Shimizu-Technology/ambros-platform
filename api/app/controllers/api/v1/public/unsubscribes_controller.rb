@@ -49,9 +49,10 @@ module Api
             "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         end
 
-        def render_page(status, title, message, form: false)
+        # Slice N3: EmailConfirmationsController reuses this page with its own button.
+        def render_page(status, title, message, form: false, button: "Unsubscribe")
           h = ERB::Util.method(:html_escape)
-          button = form ? %(<form method="post" action="#{h.call(request.path)}"><button type="submit">Unsubscribe</button></form>) : ""
+          button = form ? %(<form method="post" action="#{h.call(request.path)}"><button type="submit">#{h.call(button)}</button></form>) : ""
           render status: status, content_type: "text/html", body: <<~HTML
             <!doctype html>
             <html lang="en">

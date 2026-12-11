@@ -37,6 +37,8 @@ class ResendEmailClient
     # html is sent only when a sender built one (StaffInviteEmail); text-only senders are unchanged.
     payload = envelope.slice(:from, :to, :subject, :text)
     payload[:html] = envelope[:html] if envelope[:html].present?
+    # Extra mail headers (slice N3: List-Unsubscribe and List-Unsubscribe-Post on marketing email).
+    payload[:headers] = envelope[:headers] if envelope[:headers].present?
     request.body = JSON.generate(payload)
 
     response = http.request(request)

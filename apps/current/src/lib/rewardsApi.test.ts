@@ -4,6 +4,7 @@ import {
   createRewardsApi,
   ERROR_COPY,
   errorCodeFor,
+  parseNotifyKey,
   RewardsApiError,
   tokenStore,
 } from "./rewardsApi";
@@ -382,6 +383,90 @@ describe("preferences and closure (slice N2)", () => {
     expect(init.method).toBe("DELETE");
     expect(tokenStore.access).toBeNull();
     expect(tokenStore.readRefresh()).toBeNull();
+  });
+});
+
+describe("Notify me and email confirmation (slice N3)", () => {
+  it("lists, saves and takes back Notify me, and reads the notice on /me", async () => {
+    tokenStore.access = "acc-n";
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/notify_interests") && init?.method === "GET") {
+        return new Response(
+          JSON.stringify({
+            interests: [
+              { target_type: "promotion", target_id: 12, created_at: "2026-12-11T00:00:00Z" },
+              { target_type: "event", target_id: 3 },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ status: "recorded" }), { status: 201 });
+    });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    expect(await api.notifyInterests()).toEqual([{ type: "promotion", id: 12 }]);
+
+    await api.setNotifyInterest({ type: "reward_item", id: 34 }, true);
+    const [postUrl, post] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(postUrl).toBe(`${BASE}/api/v1/rewards/notify_interests`);
+    expect(post.method).toBe("POST");
+    expect(JSON.parse(String(post.body))).toEqual({ target_type: "reward_item", target_id: 34 });
+
+    await api.setNotifyInterest({ type: "reward_item", id: 34 }, false);
+    const [deleteUrl, del] = fetchImpl.mock.calls[2] as unknown as [string, RequestInit];
+    expect(deleteUrl).toBe(`${BASE}/api/v1/rewards/notify_interests/reward_item/34`);
+    expect(del.method).toBe("DELETE");
+  });
+
+  it("keeps the Notify me notice from /me, and drops a malformed one", async () => {
+    tokenStore.access = "acc-m";
+    const consumer = {
+      public_reference: "cg_n",
+      status: "active",
+      phone_masked: "•••-•••-0142",
+      age_verified: true,
+      sms_marketing_opt_in: false,
+      notify_notice: { at: "2026-12-11T00:00:00.123456Z", text: "“Spec Hat” is back in stock." },
+    };
+    const api = createRewardsApi(
+      BASE,
+      reply(200, { consumer, points_balance: 5 }) as unknown as typeof fetch,
+    );
+    expect((await api.me()).notify_notice).toEqual({
+      at: "2026-12-11T00:00:00.123456Z",
+      text: "“Spec Hat” is back in stock.",
+    });
+    const broken = createRewardsApi(
+      BASE,
+      reply(200, {
+        consumer: { ...consumer, notify_notice: { at: 5 } },
+      }) as unknown as typeof fetch,
+    );
+    expect((await broken.me()).notify_notice).toBeNull();
+  });
+
+  it("reads only well-formed keys", () => {
+    expect(parseNotifyKey("promotion:12")).toEqual({ type: "promotion", id: 12 });
+    expect(parseNotifyKey("reward_item:34")).toEqual({ type: "reward_item", id: 34 });
+    for (const key of ["drop-07", "promotion:0", "promotion:1x", "event:3", "promotion:-2"]) {
+      expect(parseNotifyKey(key)).toBeNull();
+    }
+  });
+
+  it("asks for a new confirm link, and names the limit when it's too soon", async () => {
+    tokenStore.access = "acc-e";
+    const sent = reply(202, { status: "sent" });
+    expect(
+      await createRewardsApi(BASE, sent as unknown as typeof fetch).resendEmailConfirmation(),
+    ).toBe("sent");
+    const [url, init] = sent.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${BASE}/api/v1/rewards/me/email_confirmation`);
+    expect(init.method).toBe("POST");
+
+    const limited = reply(429, { code: "confirmation_rate_limited", retry_after_seconds: 40 });
+    await expect(
+      createRewardsApi(BASE, limited as unknown as typeof fetch).resendEmailConfirmation(),
+    ).rejects.toMatchObject({ code: "confirmation_rate_limited" });
   });
 });
 

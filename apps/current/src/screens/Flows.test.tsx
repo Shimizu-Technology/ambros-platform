@@ -48,6 +48,9 @@ function api(overrides: Partial<RewardsApi> = {}): RewardsApi {
     me: vi.fn(),
     refresh: vi.fn(async () => "ended" as const),
     signOut: vi.fn(async () => undefined),
+    notifyInterests: vi.fn(async () => []),
+    setNotifyInterest: vi.fn(async () => undefined),
+    resendEmailConfirmation: vi.fn(async () => "sent" as const),
     ...overrides,
   } as RewardsApi;
 }
@@ -149,12 +152,12 @@ describe("async failures are shown inline", () => {
     expect(first.expectedPoints).toBe(20);
   });
 
-  it("a failed Notify me rolls back to Notify me", async () => {
-    const clients = createFixtureClients();
-    clients.promotions.requestDropNotify = vi.fn(async () => Promise.reject(new Error("down")));
-    renderApp("/", { session: DEMO, clients });
+  it("a demo drop's Notify me stays on this device and never calls the API", async () => {
+    const rewardsApi = api();
+    renderApp("/", { session: DEMO, rewardsApi });
     fireEvent.click(await screen.findByTestId("notify-me"));
-    await waitFor(() => expect(screen.getByTestId("notify-me")).toBeTruthy());
+    expect(await screen.findByRole("button", { name: /Interest saved/ })).toBeTruthy();
+    expect(rewardsApi.setNotifyInterest).not.toHaveBeenCalled();
   });
 });
 
@@ -375,8 +378,6 @@ describe("Scan with live claims", () => {
 
   it("a held code is claimed when the visitor joins from Notify me, and interest is saved", async () => {
     const clients = liveClients(async () => ({ ok: false, reason: "network" }));
-    const notify = vi.fn(async () => ({ status: "recorded" as const }));
-    clients.promotions.requestDropNotify = notify;
     const rewardsApi = api({ verify: vi.fn(async () => account) });
     setPendingScanCode(CODE);
     renderApp("/", { clients, rewardsApi });
@@ -384,7 +385,9 @@ describe("Scan with live claims", () => {
     await signInThroughSheet();
     expect(await screen.findByTestId("join-done")).toBeTruthy();
     await waitFor(() => expect(clients.scan.claim).toHaveBeenCalledWith(CODE));
-    expect(notify).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("join-done").textContent).toContain(
+      "We saved your interest in the drop",
+    );
     // A network failure keeps the code for the Scan tab.
     await waitFor(() => expect(peekPendingScanCode()).toBe(CODE));
   });
@@ -696,6 +699,43 @@ describe("Rewards shop (p2.06)", () => {
     const detail = await screen.findByTestId("item-detail");
     expect((within(detail).getByTestId("item-sold-out") as HTMLButtonElement).disabled).toBe(true);
     expect(within(detail).queryByRole("button", { name: /Redeem/ })).toBeNull();
+  });
+
+  it("a live member asks to be told when a sold-out item is back (slice N3)", async () => {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: base.items.map((i) =>
+        i.id === "bl-trucker" ? { ...i, soldOut: true, stockLeft: 0, numericId: 34 } : i,
+      ),
+    });
+    const rewardsApi = api();
+    const session: Session = {
+      status: "member",
+      kind: "live",
+      account: {
+        public_reference: "CGR-SYNTHETIC3",
+        status: "active",
+        phone_masked: "•••-•••-0000",
+        age_verified: true,
+        sms_marketing_opt_in: false,
+        points_balance: 500,
+      },
+    };
+    renderApp("/rewards", { session, clients, rewardsApi });
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    const detail = await screen.findByTestId("item-detail");
+    const button = within(detail).getByTestId("item-notify-restock");
+    expect(button.textContent).toContain("Notify me when it’s back");
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(rewardsApi.setNotifyInterest).toHaveBeenCalledWith(
+        { type: "reward_item", id: 34 },
+        true,
+      ),
+    );
+    await waitFor(() => expect(button.textContent).toContain("We’ll tell you when it’s back"));
   });
 
   it("tells a member with zero points how to get started", async () => {

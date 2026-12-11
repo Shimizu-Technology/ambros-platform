@@ -198,6 +198,9 @@ RSpec.describe AuditLogPresenter do
                                  "Sam Example removed the Rewards shop item “Beach Towel”" ],
       "reward_item.restocked" => [ "RewardItem", 999_017, { slug: "beach-towel", change: 5, stock_before: 20, stock_after: 25 }, :staff,
                                    "Sam Example added 5 to the stock of the Rewards shop item “Beach Towel” (now 25)" ],
+      "notify_me.sent" => [ "RewardItem", 999_017, { slug: "beach-towel", notified: 12, mailed: 5, skipped: 1 }, :system,
+                            "Told 12 members that the Rewards shop item “Beach Towel” is back in stock (5 by email); " \
+                            "1 paused or closed account skipped" ],
       "reward_category.created" => [ "RewardCategory", 999_019, { slug: "beach-gear", category_name: "Beach Gear" }, :staff,
                                      "Sam Example added the Rewards shop category “Beach Gear”" ],
       "reward_category.updated" => [ "RewardCategory", 999_019, { slug: "beach-gear", updated_fields: %w[name active] }, :staff,

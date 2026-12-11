@@ -134,6 +134,13 @@ class PreviewPiiPurgeJob < ApplicationJob
       ConsentEvent.allow_purge_in_current_transaction!
       consent_scope = purge_all_flag ? ConsentEvent.all : ConsentEvent.where(consumer_account_id: claimed_account_ids)
       purged_consent_events_count = consent_scope.delete_all
+      # Slice N3: the accounts' Notify me rows (their foreign key would block the delete) and the
+      # member emails filed under them or the accounts (ids only, but no use without the account).
+      interest_ids = NotifyInterest.where(consumer_account_id: claimed_account_ids).pluck(:id)
+      NotificationDelivery.where(alert_kind: "notify_me", subject_id: interest_ids)
+                          .or(NotificationDelivery.where(alert_kind: "email_confirmation", subject_id: claimed_account_ids))
+                          .delete_all
+      NotifyInterest.where(id: interest_ids).delete_all
       purged_consumer_accounts_count = ConsumerAccount.where(id: claimed_account_ids).delete_all
     end
 

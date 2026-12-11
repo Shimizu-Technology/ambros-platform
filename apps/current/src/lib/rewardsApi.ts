@@ -39,6 +39,27 @@ export interface ConsumerSummary {
   reopened_at?: string | null;
   /** The newest prize drawing this member holds a win in (slice D1), or null. Said once. */
   won_at?: string | null;
+  /** The newest "Notify me" this member was told about (slice N3), or null. Said once. */
+  notify_notice?: { at: string; text: string } | null;
+  /** On a saved change (PATCH /me): whether a "Confirm your email" link was just sent (slice N3). */
+  email_confirmation_queued?: boolean;
+}
+
+/**
+ * Something a member can ask to be told about (slice N3): a promotion before it starts, or a
+ * sold-out shop item. The app keys each as "promotion:12" or "reward_item:34".
+ */
+export interface NotifyTarget {
+  type: "promotion" | "reward_item";
+  id: number;
+}
+
+export const notifyKey = (target: NotifyTarget) => `${target.type}:${target.id}`;
+
+/** The target a key names, or null for a demo drop's local id. */
+export function parseNotifyKey(key: string): NotifyTarget | null {
+  const match = /^(promotion|reward_item):([1-9]\d{0,17})$/.exec(key);
+  return match ? { type: match[1] as NotifyTarget["type"], id: Number(match[2]) } : null;
 }
 
 export interface OtpSent {
@@ -121,6 +142,10 @@ export type RewardsErrorCode =
   | "claim_closed"
   | "prize_already_booked"
   | "winner_changed"
+  | "confirmation_rate_limited"
+  | "already_started"
+  | "in_stock"
+  | "too_many"
   | "network"
   | "service_unavailable"
   | "unavailable"
@@ -173,6 +198,11 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   prize_already_booked: "Your prize pickup is already booked. Check “Your pickups”.",
   winner_changed:
     "This prize isn’t yours to book any more. Contact Current Guam if you think that’s wrong.",
+  confirmation_rate_limited:
+    "We just sent a link. Check your email, or try again in a few minutes.",
+  already_started: "This has already started.",
+  in_stock: "This is in stock now.",
+  too_many: "You’re waiting on a lot already. Take one off first.",
   network: "We couldn’t reach Rewards. Check your connection and try again.",
   unavailable: "Rewards sign-up isn’t available in this preview right now.",
   unknown: "Something went wrong. Try again.",
@@ -285,6 +315,12 @@ export interface RewardsApi {
   closeAccount(): Promise<void>;
   /** A drawing winner books the free pickup for their prize (slice D1). */
   bookPrize(winId: number, input: PrizeBookingInput): Promise<ApiRedemptionCreated>;
+  /** What the member is waiting on with Notify me (slice N3). */
+  notifyInterests(): Promise<NotifyTarget[]>;
+  /** Saves (on) or takes back (off) a Notify me. */
+  setNotifyInterest(target: NotifyTarget, on: boolean): Promise<void>;
+  /** "Send the link again" for an unconfirmed email (slice N3). */
+  resendEmailConfirmation(): Promise<"sent" | "already_confirmed">;
 }
 
 /** One of the member's own drawing wins (`RewardShopPayload.member_win`). */
@@ -447,6 +483,12 @@ export function createRewardsApi(
     points_balance: typeof balance === "number" ? balance : null,
     reopened_at: typeof c.reopened_at === "string" ? c.reopened_at : null,
     won_at: typeof c.won_at === "string" ? c.won_at : null,
+    notify_notice:
+      c.notify_notice &&
+      typeof c.notify_notice.at === "string" &&
+      typeof c.notify_notice.text === "string"
+        ? { at: c.notify_notice.at, text: c.notify_notice.text }
+        : null,
   });
 
   /** The member and balance. Session-bound: an expired access token is refreshed and retried. */
@@ -575,20 +617,45 @@ export function createRewardsApi(
         before ? `/history?before=${encodeURIComponent(before)}` : "/history",
       ),
     async updatePreferences(input) {
-      const res = await authed<{ consumer: ConsumerSummary; points_balance?: unknown }>(
-        "PATCH",
-        "/me",
-        {
-          ...(input.email !== undefined ? { email: input.email ?? "" } : {}),
-          ...(input.emailOptIn !== undefined ? { email_marketing_opt_in: input.emailOptIn } : {}),
-          ...(input.emailConsentVersion
-            ? { email_consent_text_version: input.emailConsentVersion }
-            : {}),
-          ...(input.smsOptIn !== undefined ? { sms_marketing_opt_in: input.smsOptIn } : {}),
-          ...(input.smsConsentVersion ? { sms_consent_text_version: input.smsConsentVersion } : {}),
-        },
-      );
-      return toSummary(res.consumer, res.points_balance);
+      const res = await authed<{
+        consumer: ConsumerSummary;
+        points_balance?: unknown;
+        email_confirmation_queued?: unknown;
+      }>("PATCH", "/me", {
+        ...(input.email !== undefined ? { email: input.email ?? "" } : {}),
+        ...(input.emailOptIn !== undefined ? { email_marketing_opt_in: input.emailOptIn } : {}),
+        ...(input.emailConsentVersion
+          ? { email_consent_text_version: input.emailConsentVersion }
+          : {}),
+        ...(input.smsOptIn !== undefined ? { sms_marketing_opt_in: input.smsOptIn } : {}),
+        ...(input.smsConsentVersion ? { sms_consent_text_version: input.smsConsentVersion } : {}),
+      });
+      return {
+        ...toSummary(res.consumer, res.points_balance),
+        email_confirmation_queued: res.email_confirmation_queued === true,
+      };
+    },
+    async notifyInterests() {
+      const res = await authed<{ interests?: unknown }>("GET", "/notify_interests");
+      const rows = Array.isArray(res?.interests) ? res.interests : [];
+      return rows.flatMap((row: { target_type?: unknown; target_id?: unknown }) => {
+        const target = parseNotifyKey(`${String(row?.target_type)}:${String(row?.target_id)}`);
+        return target ? [target] : [];
+      });
+    },
+    async setNotifyInterest(target, on) {
+      if (on) {
+        await authed<unknown>("POST", "/notify_interests", {
+          target_type: target.type,
+          target_id: target.id,
+        });
+      } else {
+        await authed<unknown>("DELETE", `/notify_interests/${target.type}/${target.id}`);
+      }
+    },
+    async resendEmailConfirmation() {
+      const res = await authed<{ status?: unknown }>("POST", "/me/email_confirmation");
+      return res?.status === "already_confirmed" ? "already_confirmed" : "sent";
     },
     async closeAccount() {
       await authed<unknown>("DELETE", "/me");

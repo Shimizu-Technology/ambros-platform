@@ -60,6 +60,16 @@ function catalog(items: ApiCatalogItem[]): ApiCatalog {
 }
 
 describe("catalogFromApi", () => {
+  it("keeps the live item's database id for Notify me, and leaves it off when absent (slice N3)", () => {
+    const out = catalogFromApi(
+      catalog([row({ id: "hat", numeric_id: 34 }), row({ id: "cap" })]),
+      MEDIA,
+    );
+    const [hat, cap] = out.catalog.items;
+    expect(hat?.numericId).toBe(34);
+    expect(cap).not.toHaveProperty("numericId");
+  });
+
   it("maps items, the ladder, raffles, stores and windows", () => {
     const out = catalogFromApi(
       catalog([
