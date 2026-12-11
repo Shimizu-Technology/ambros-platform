@@ -96,6 +96,8 @@ const NEEDS: Need[] = [
   {
     key: "events_to_review",
     section: "this_week",
+    // The waiting queue, even if This week was last left on Ignored or Added.
+    query: { queue: "candidate" },
     words: (n) => `${plural(n, "HåfaPass event", "HåfaPass events")} to review`,
   },
   {
@@ -218,6 +220,8 @@ const TASKS: Task[] = [
     hint: "Choose which HåfaPass events Current Guam shows.",
     manageKeys: ["current.events"],
     count: { key: "events_to_review", words: (n) => `${n} to review` },
+    // Opens on the waiting queue, the events the count is about.
+    query: { queue: "candidate" },
   },
   {
     section: "events",

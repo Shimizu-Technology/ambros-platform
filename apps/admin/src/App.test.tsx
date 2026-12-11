@@ -2599,6 +2599,34 @@ describe("admin shell: grouped sidebar, one name per screen, Overview tasks (sli
     expect(window.location.search).toContain("section=announcements");
   });
 
+  it.each([
+    ["the Needs you now line", "2 HåfaPass events to review"],
+    ["the This week tile", /^Pick this week's events/],
+  ])(
+    "opens the waiting HåfaPass queue from %s, even after This week was left on Ignored",
+    async (_from, name) => {
+      // Staff looked at Ignored on This week, then came back to the Overview: the address still
+      // carries queue=ignored.
+      window.history.replaceState(null, "", "/?section=dashboard&queue=ignored");
+      const counts = { events_to_review: 2 };
+      const api = createMockApi({
+        getMe: vi.fn().mockResolvedValue(ownerMe()),
+        getOverview: vi
+          .fn()
+          .mockResolvedValue({ counts, needs: counts, ending_soon_days: 7, low_stock_at: 5 }),
+      });
+      render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
+      await screen.findByTestId("needs-you-now");
+
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(await screen.findByRole("heading", { level: 1, name: "This Week" })).toBeTruthy();
+      await waitFor(() => expect(api.listEventCandidates).toHaveBeenCalled());
+      expect(api.listEventCandidates).toHaveBeenLastCalledWith("candidate");
+      expect(api.listEventCandidates).not.toHaveBeenCalledWith("ignored");
+      expect(window.location.search).not.toContain("queue=ignored");
+    },
+  );
+
   it("gives the people who clear photos a 'Clear photos' tile that opens Photos on Not cleared", async () => {
     window.history.replaceState(null, "", "/");
     const access = {

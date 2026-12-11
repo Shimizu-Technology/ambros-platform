@@ -97,6 +97,27 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       expect(response.parsed_body["message"]).to eq("Your sign-in has ended. Sign in again.")
     end
 
+    it "logs the verifier's reason on one escaped line, so a crafted token can't forge log lines" do
+      forged = "kid not found: evil\nI, [2026-12-11] INFO -- : [admin auth] staff signed in"
+      log = StringIO.new
+      original_logger = Rails.logger
+      Rails.logger = ActiveSupport::Logger.new(log)
+      begin
+        [ ClerkStaffJwtVerifier::VerificationError, ClerkStaffJwtVerifier::TokenExpiredError ].each do |error|
+          allow(ClerkStaffJwtVerifier).to receive(:verify).and_raise(error, forged)
+          get "/api/v1/admin/me", headers: auth_headers("crafted.jwt.token")
+          expect(response.parsed_body["message"]).to eq("Your sign-in has ended. Sign in again.")
+        end
+      ensure
+        Rails.logger = original_logger
+      end
+
+      lines = log.string.lines.grep(/invalid_staff_token/)
+      expect(lines.size).to eq(2)
+      expect(lines).to all(include('evil\\nI, [2026-12-11]'))
+      expect(log.string.lines.grep(/staff signed in/)).to all(include("invalid_staff_token"))
+    end
+
     it "returns 401 for cross-lane consumer tokens" do
       consumer_token = build_staff_jwt(sub: super_admin.clerk_user_id, mfa: true, lane: "consumer")
       get "/api/v1/admin/me", headers: auth_headers(consumer_token)
