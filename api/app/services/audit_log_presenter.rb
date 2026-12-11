@@ -151,6 +151,16 @@ class AuditLogPresenter
         "#{e.parenthetical(e.batch_reference)}"
     },
     "reward_qr_batch.voided" => ->(e) { "cancelled the unclaimed cards in #{e.batch_reference || "a Rewards card batch"}" },
+    "reward_qr_batch.file_downloaded" => lambda { |e|
+      "downloaded the card file (#{e.meta["print_format"].to_s == "csv" ? "print shop CSV" : "PDF"}) " \
+        "for #{e.batch_reference || "a Rewards card batch"}"
+    },
+    "reward_qr_batch.note_updated" => lambda { |e|
+      "#{e.meta["cleared"] ? "cleared" : "edited"} the note on #{e.batch_reference || "a Rewards card batch"}"
+    },
+    "reward_qr_batch.extended" => lambda { |e|
+      "moved the last day to claim #{e.batch_reference || "a Rewards card batch"} to #{e.guam_day(e.meta["to"])}"
+    },
     "consumer.account_closed" => ->(e) { "closed their account#{e.closure_pickup_words}" },
     "pickup_store.created" => ->(e) { "added #{e.the("pickup store", quoted: false)}" },
     "pickup_store.updated" => ->(e) { "edited #{e.the("pickup store", quoted: false)}#{e.fields_parenthetical}" },
@@ -641,6 +651,13 @@ class AuditLogPresenter
     def batch_reference
       ref = meta["public_reference"].presence || target_record&.public_reference
       ref ? "batch #{ref}" : nil
+    end
+
+    # "Mar 1, 2027" in Guam time, from a stored ISO time; "a later day" if it can't be read.
+    def guam_day(iso)
+      Time.iso8601(iso.to_s).in_time_zone("Pacific/Guam").strftime("%b %-d, %Y")
+    rescue ArgumentError
+      "a later day"
     end
 
     # " for “Beach Towel”" while the shop item exists; nothing once it's gone.

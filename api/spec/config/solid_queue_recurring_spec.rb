@@ -68,7 +68,8 @@ RSpec.describe "Solid Queue recurring schedule" do
 
       expect(errors).to be_empty
       expect(valid).to be(true)
-      expect(processes.map(&:kind)).to contain_exactly(:dispatcher, :worker, :worker, :scheduler)
+      # General, photos (media) and QR card files (qr_print, slice Q6).
+      expect(processes.map(&:kind)).to contain_exactly(:dispatcher, :worker, :worker, :worker, :scheduler)
     end
   end
 

@@ -1,4 +1,4 @@
-import type { AdminApiClient } from "../lib/api";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type {
   AdminAnnouncement,
   AdminBranch,
@@ -9,6 +9,7 @@ import type {
   AdminEventCandidate,
   AdminPromotion,
   AdminRewardItem,
+  AdminRewardQrBatch,
   AdminHistoryMilestone,
   AdminMediaAsset,
   AdminSiteSettings,
@@ -535,6 +536,59 @@ const HIDDEN_EVENT: AdminCuratedEvent = {
 };
 
 export function screenReaders(): Partial<AdminApiClient> {
+  const qrBatches: AdminRewardQrBatch[] = [
+    {
+      id: 1,
+      public_reference: "QRB-20261209-SYNTH1",
+      label: "Synthetic holiday twelve-pack cards for every island store",
+      note: "Synthetic warehouse, pallet 3, going out to every island store before the holidays",
+      brand: { id: 1, name: BRAND.name, slug: BRAND.slug },
+      points_value: 25,
+      codes_count: 5000,
+      claimed_count: 1250,
+      points_issued: 31250,
+      claims_last_7_days: 340,
+      last_claimed_at: T,
+      status: "active",
+      print_format: "pdf",
+      print_status: "ready",
+      print_file_expires_at: "2026-12-10T00:00:00Z",
+      print_downloaded_at: null,
+      print_downloaded_by: null,
+      expires_at: "2027-03-01T00:00:00Z",
+      expires_on: "2027-03-01",
+      latest_expires_on: "2028-12-09",
+      pdf_generated_at: T,
+      voided_at: null,
+      created_at: T,
+    },
+    {
+      id: 2,
+      public_reference: "QRB-20261208-SYNTH2",
+      label: "Synthetic print shop run",
+      note: null,
+      brand: { id: 1, name: BRAND.name, slug: BRAND.slug },
+      points_value: 10,
+      codes_count: 3000,
+      claimed_count: 0,
+      points_issued: 0,
+      claims_last_7_days: 0,
+      last_claimed_at: null,
+      status: "active",
+      print_format: "csv",
+      print_status: "downloaded",
+      print_file_expires_at: "2026-12-09T00:00:00Z",
+      print_downloaded_at: T,
+      print_downloaded_by: "Synthetic Marketing Lead With A Long Name",
+      expires_at: "2027-03-01T00:00:00Z",
+      expires_on: "2027-03-01",
+      latest_expires_on: "2028-12-08",
+      pdf_generated_at: T,
+      voided_at: null,
+      created_at: T,
+    },
+  ];
+  const qrBatch = (id: number) => qrBatches.find((b) => b.id === id)!;
   const brandCategories: AdminBrandCategory[] = [
     {
       id: 1,
@@ -683,27 +737,50 @@ export function screenReaders(): Partial<AdminApiClient> {
       },
       can_manage: true,
     }),
+    // Slice Q6: a small stateful QR batch list, so the e2e check can download a card file once.
     listRewardQrBatches: async () => ({
-      reward_qr_batches: [
-        {
-          id: 1,
-          public_reference: "QRB-20261209-SYNTH1",
-          label: "Synthetic holiday twelve-pack cards for every island store",
-          brand: { id: 1, name: BRAND.name, slug: BRAND.slug },
-          points_value: 25,
-          codes_count: 5,
-          claimed_count: 1,
-          status: "active",
-          expires_at: "2027-03-01T00:00:00Z",
-          expires_on: "2027-03-01",
-          pdf_generated_at: T,
-          voided_at: null,
-          created_at: T,
-        },
-      ],
+      reward_qr_batches: qrBatches.map((b) => ({ ...b })),
       eligible_brands: [{ id: 1, name: BRAND.name, slug: BRAND.slug }],
-      limits: { codes_count: { min: 3, max: 5 }, points_value: { min: 1, max: 1000 } },
+      can_manage: true,
+      limits: {
+        codes_count: { min: 1, max: 5000 },
+        pdf_codes_count: { max: 1000 },
+        points_value: { min: 1, max: 1000 },
+        note: { max: 500 },
+        file_hours: 24,
+      },
     }),
+    downloadRewardQrBatchFile: async (id) => {
+      const batch = qrBatch(id);
+      if (batch.print_status !== "ready") {
+        throw new AdminApiError({
+          status: 409,
+          error: "conflict",
+          code: "reward_qr_file_already_downloaded",
+          message: "The card file was already downloaded once.",
+        });
+      }
+      Object.assign(batch, { print_status: "downloaded", print_downloaded_at: T });
+      return {
+        download_url: `data:application/pdf;base64,${btoa("%PDF-1.4 synthetic")}`,
+        filename: `current-guam-qr-cards-${batch.public_reference.toLowerCase()}.pdf`,
+        content_type: "application/pdf",
+        expires_in: 120,
+        reward_qr_batch: { ...batch },
+      };
+    },
+    updateRewardQrBatchNote: async (id, note) => {
+      const batch = Object.assign(qrBatch(id), { note: note || null });
+      return { reward_qr_batch: { ...batch } };
+    },
+    extendRewardQrBatch: async (id, expiresOn) => {
+      const batch = Object.assign(qrBatch(id), { expires_on: expiresOn });
+      return { reward_qr_batch: { ...batch } };
+    },
+    voidRewardQrBatch: async (id) => {
+      const batch = Object.assign(qrBatch(id), { status: "void" as const, voided_at: T });
+      return { reward_qr_batch: { ...batch } };
+    },
     listRewardItems: async () => ({
       reward_items: [REWARD_ITEM],
       eligible_brands: [{ id: 1, name: PROMO_BRAND.name, slug: PROMO_BRAND.slug }],

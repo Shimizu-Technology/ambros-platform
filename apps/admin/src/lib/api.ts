@@ -65,6 +65,9 @@ import type {
   AdminRewardQrBatchCreateResponse,
   AdminRewardQrBatchesResponse,
   AdminRewardQrBatchInput,
+  AdminRewardQrDownloadResponse,
+  AdminRewardQrProofInput,
+  AdminRewardQrProofResponse,
   AdminPromotion,
   AdminPromotionInput,
   AdminPromotionsResponse,
@@ -498,6 +501,16 @@ export interface AdminApiClient {
     payload: AdminRewardQrBatchInput,
   ) => Promise<AdminRewardQrBatchCreateResponse>;
   voidRewardQrBatch: (id: number) => Promise<{ reward_qr_batch: AdminRewardQrBatch }>;
+  proofRewardQrCard: (payload: AdminRewardQrProofInput) => Promise<AdminRewardQrProofResponse>;
+  updateRewardQrBatchNote: (
+    id: number,
+    note: string,
+  ) => Promise<{ reward_qr_batch: AdminRewardQrBatch }>;
+  extendRewardQrBatch: (
+    id: number,
+    expiresOn: string,
+  ) => Promise<{ reward_qr_batch: AdminRewardQrBatch }>;
+  downloadRewardQrBatchFile: (id: number) => Promise<AdminRewardQrDownloadResponse>;
   listPromotions: () => Promise<AdminPromotionsResponse>;
   createPromotion: (payload: AdminPromotionInput) => Promise<{ promotion: AdminPromotion }>;
   updatePromotion: (
@@ -1259,6 +1272,25 @@ export function createAdminApiClient(
         `/api/v1/admin/reward_qr_batches/${id}/void`,
         { method: "POST" },
       ),
+    proofRewardQrCard: (payload) =>
+      request<AdminRewardQrProofResponse>("/api/v1/admin/reward_qr_batches/proof", {
+        method: "POST",
+        body: JSON.stringify({ reward_qr_batch: payload }),
+      }),
+    updateRewardQrBatchNote: (id, note) =>
+      request<{ reward_qr_batch: AdminRewardQrBatch }>(`/api/v1/admin/reward_qr_batches/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ reward_qr_batch: { note } }),
+      }),
+    extendRewardQrBatch: (id, expiresOn) =>
+      request<{ reward_qr_batch: AdminRewardQrBatch }>(
+        `/api/v1/admin/reward_qr_batches/${id}/extend_last_day`,
+        { method: "POST", body: JSON.stringify({ expires_on: expiresOn }) },
+      ),
+    downloadRewardQrBatchFile: (id) =>
+      request<AdminRewardQrDownloadResponse>(`/api/v1/admin/reward_qr_batches/${id}/download`, {
+        method: "POST",
+      }),
     listPromotions: () => request<AdminPromotionsResponse>("/api/v1/admin/promotions"),
     createPromotion: (payload) =>
       request<{ promotion: AdminPromotion }>("/api/v1/admin/promotions", {

@@ -14,11 +14,12 @@ module RewardQrHelper
     end
   end
 
-  # A batch and its raw tokens, without the PDF (RewardQrBatchCreator is covered on its own).
+  # A batch and its raw tokens, without the card file (RewardQrPrintJob is covered on its own), as
+  # if its file had already been downloaded.
   def create_qr_batch!(brand: reward_brand, points: 25, count: 3, expires_at: 30.days.from_now, label: "Spec batch")
     batch = RewardQrBatch.create!(
       brand: brand, label: label, points_value: points, codes_count: count,
-      expires_at: expires_at, pdf_generated_at: Time.current
+      expires_at: expires_at, pdf_generated_at: Time.current, print_status: "downloaded"
     )
     tokens = Array.new(count) do |index|
       token = RewardQrToken.generate
