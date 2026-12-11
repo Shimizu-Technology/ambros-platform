@@ -14,6 +14,7 @@ import type {
   MediaPhotoDetail,
 } from "../types/admin";
 import { MediaLibraryView } from "./MediaLibraryView";
+import { MediaUploadDialog } from "./MediaUploadDialog";
 
 afterEach(() => {
   cleanup();
@@ -178,6 +179,7 @@ function makeApi(
       media_asset: photo(50, { status: "processing" }),
     }),
     getMediaUpload: vi.fn(),
+    checkMediaUpload: vi.fn().mockResolvedValue({ slot: "", conflicts: [] }),
     ...overrides,
   } as unknown as Omit<AdminApiClient, keyof MediaMocks> & MediaMocks;
 }
@@ -205,6 +207,7 @@ function answerAll(scope: HTMLElement, owner = "Not sure") {
   answer("Is this an old photo for the history pages?", "No", scope);
   answer("Does this photo show alcohol?", "No", scope);
   answer("Does it show tobacco or vaping?", "No", scope);
+  answer("Are there people in the photo?", "Yes", scope);
   answer("Could anyone in it be under 21?", "No", scope);
   answer("Who owns this photo?", owner, scope);
 }
@@ -338,15 +341,19 @@ describe("MediaLibraryView", () => {
       expect.any(Function),
       expect.any(AbortSignal),
     );
-    expect(api.finalizeMediaUpload).toHaveBeenCalledWith("up-1", {
-      alt_text: "Synthetic crew at the dock",
-      credit: null,
-      license_status: "ambros_official",
-      usage_scope: "open_corporate",
-      depicts_alcohol_or_tobacco: false,
-      needs_supplier_clearance: false,
-      shows_minors: false,
-    });
+    expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
+      "up-1",
+      {
+        alt_text: "Synthetic crew at the dock",
+        credit: null,
+        license_status: "ambros_official",
+        usage_scope: "open_corporate",
+        depicts_alcohol_or_tobacco: false,
+        needs_supplier_clearance: false,
+        shows_minors: false,
+      },
+      expect.objectContaining({ keepInPhotos: false }),
+    );
     expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
     expect(api.getMediaUpload).toHaveBeenCalledTimes(2);
     expect(api.listLibraryPhotos.mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -427,6 +434,7 @@ describe("MediaLibraryView", () => {
     expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
       "up-1",
       expect.objectContaining({ license_status: "needs_rights", needs_supplier_clearance: true }),
+      expect.anything(),
     );
     expect(within(dialog).getByText(/until the Owner or a marketing lead checks/)).toBeTruthy();
   });
@@ -633,7 +641,7 @@ describe("MediaLibraryView", () => {
       expect.any(AbortSignal),
     );
     // Answers nobody changed aren't sent again.
-    expect(api.finalizeMediaUpload).toHaveBeenCalledWith("up-1", {});
+    expect(api.finalizeMediaUpload).toHaveBeenCalledWith("up-1", {}, expect.anything());
   });
 
   it("sets the focus point with a click", async () => {
@@ -1228,6 +1236,52 @@ describe("MediaUploadDialog session state (re-review fixes)", () => {
     expect(screen.getByTestId("media-upload-dialog")).toBe(dialog);
     finalize.resolve(PROCESSING as MediaUploadPollResponse);
     expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
+  });
+
+  it("uploads again after it was closed while the answers were still with the server", async () => {
+    const finalize = deferred<MediaUploadPollResponse>();
+    const second = deferred<MediaUploadPollResponse>();
+    const api = makeApi(OWNER_ACCESS, [], {
+      finalizeMediaUpload: vi
+        .fn()
+        .mockImplementationOnce(() => finalize.promise)
+        .mockImplementationOnce(() => second.promise),
+    });
+    api.getMediaUpload.mockResolvedValue(READY);
+    const dialog = (open: boolean) => (
+      <MediaUploadDialog
+        api={api}
+        open={open}
+        onClose={() => undefined}
+        access={OWNER_ACCESS}
+        onFinished={() => undefined}
+        pollMs={5}
+      />
+    );
+    const { rerender } = render(dialog(true));
+    let shown = screen.getByTestId("media-upload-dialog");
+    chooseFile();
+    answerAll(shown);
+    fireEvent.click(within(shown).getByRole("button", { name: "Upload photo" }));
+    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(1));
+    // The screen closes it (the person left) while finalize hasn't answered, then opens it again.
+    rerender(dialog(false));
+    rerender(dialog(true));
+    shown = await screen.findByTestId("media-upload-dialog");
+    chooseFile("pier.jpg");
+    answerAll(shown);
+    fireEvent.click(within(shown).getByRole("button", { name: "Upload photo" }));
+    await waitFor(() => expect(api.startMediaUpload).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2));
+    // The first finalize answers late, while the second is still out: the new upload keeps its
+    // own state ("Sending answers…"), then finishes on its own answer.
+    finalize.resolve(PROCESSING as MediaUploadPollResponse);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(within(shown).getByRole("button", { name: /Sending answers/ })).toBeTruthy();
+    expect(within(shown).queryByText("Getting your photo ready…")).toBeNull();
+    second.resolve(PROCESSING as MediaUploadPollResponse);
+    expect(await within(shown).findByText("Your photo is ready.")).toBeTruthy();
+    expect(api.getMediaUpload).toHaveBeenCalledWith("up-1");
   });
 
   it("keeps a request from an earlier opening out of the next one", async () => {

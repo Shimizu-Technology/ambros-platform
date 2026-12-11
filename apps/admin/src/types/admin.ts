@@ -20,7 +20,8 @@ export type AdminSectionId =
   | "rewards_qr"
   | "rewards_shop"
   | "rewards_pickup"
-  | "media";
+  | "media"
+  | "notifications";
 
 /** A permission key from the API's code catalog, e.g. "ambros.brands" or "inquiries". */
 export type PermissionKey = string;
@@ -141,7 +142,72 @@ export type OverviewCountKey =
   | "pickups_today"
   | "photos_to_clear"
   | "announcements_ending_soon"
-  | "low_stock_items";
+  | "low_stock_items"
+  | "failed_alerts";
+
+/** The staff alert emails an Owner chooses recipients for (slice N1a). */
+export type NotificationAlertKind = "new_inquiry" | "new_application";
+
+/** One address on the "Who gets emails" screen. Null team or island means "every". */
+export interface NotificationRecipient {
+  id: number;
+  alert_kind: NotificationAlertKind;
+  team: string | null;
+  team_label: string | null;
+  branch_id: number | null;
+  branch_name: string | null;
+  email: string;
+  created_at: string;
+}
+
+/** An alert email that failed (or never left the queue) in the last week. */
+export interface NotificationProblem {
+  id: number;
+  alert_kind: NotificationAlertKind;
+  subject_id: number;
+  reference: string | null;
+  branch_name: string | null;
+  problem_code: string;
+  /** Plain words from the API: what happened and what to do. */
+  problem: string;
+  attempts: number;
+  created_at: string;
+}
+
+/** Who one island's next email goes to, and why. Inquiries group the teams that share a route. */
+export interface NotificationRouteGroup {
+  /** Team names this group covers; empty means every team (or, for applications, no teams). */
+  teams: string[];
+  addresses: string[];
+  source: string;
+  /** Plain words: "Set for every island", "The island's contact email…", "Nobody, so…". */
+  reason: string;
+}
+
+export interface NotificationIslandRoute {
+  branch_id: number;
+  branch_name: string;
+  groups: NotificationRouteGroup[];
+}
+
+export interface NotificationRecipientsResponse {
+  recipients: NotificationRecipient[];
+  branches: Array<{ id: number; name: string }>;
+  /** "Where emails go now": the server's real routing, one row per active island. */
+  routes: Record<NotificationAlertKind, NotificationIslandRoute[]>;
+  teams: Array<{ key: string; label: string }>;
+  problems: NotificationProblem[];
+  last_delivered_at: Partial<Record<NotificationAlertKind, string>>;
+  /** The test site sends every email to the test inbox instead. */
+  test_site: boolean;
+}
+
+export interface NotificationRecipientInput {
+  alert_kind: NotificationAlertKind;
+  team: string | null;
+  branch_id: number | null;
+  email: string;
+}
 
 export interface AdminOverviewResponse {
   counts: Partial<Record<OverviewCountKey, number>>;
@@ -692,7 +758,37 @@ export interface MediaUploadStartInput {
   slot?: string;
   branchId?: number;
   brandId?: number;
+  /** The kind staff are giving the brand (new, or changing), pinned for the upload check. */
+  brandCategoryId?: number;
   mediaAssetId?: number;
+}
+
+/** The upload question a slot conflict is filed under (slice M-Q0); null when no answer fixes it. */
+export type MediaQuestionKey = "minors" | "alcohol" | "tobacco" | "site" | "owner";
+
+/** One reason the answers don't fit the spot, from POST /admin/media_uploads/check. */
+export interface MediaSlotConflict {
+  question: MediaQuestionKey | null;
+  message: string;
+  reasons: string[];
+}
+
+export interface MediaUploadCheckInput {
+  slot: string;
+  branchId?: number | null;
+  brandId?: number | null;
+  brandCategoryId?: number | null;
+  answers: MediaAnswersInput;
+}
+
+export interface MediaUploadCheckResponse {
+  slot: string;
+  conflicts: MediaSlotConflict[];
+}
+
+/** Extra finalize choices: keep a photo that can't go in its spot in Photos only (slice M-Q0). */
+export interface MediaUploadFinalizeOptions {
+  keepInPhotos?: boolean;
 }
 
 /** The presigned POST: the form fields go first, the file last. */

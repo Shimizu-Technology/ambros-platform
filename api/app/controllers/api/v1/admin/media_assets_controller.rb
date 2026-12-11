@@ -264,19 +264,8 @@ module Api
           ActiveModel::Type::Boolean.new.cast(params[key]) == true
         end
 
-        # The brand whose rule applies (slice M3): a saved brand, or, while staff create a brand or
-        # change its kind, an unsaved one of the chosen category (the rule only reads the category
-        # and the tobacco flag).
         def picker_brand
-          brand = Brand.includes(:brand_category).find_by(id: params[:brand_id]) if params[:brand_id].present?
-          return brand if params[:brand_category_id].blank?
-
-          category = BrandCategory.find_by(id: params[:brand_category_id])
-          return brand if category.nil?
-
-          # The kind decides the tobacco flag, as Brand#validate_tobacco_compliance does: a brand moved
-          # out of tobacco is no longer a corporate-only listing.
-          Brand.new(brand_category: category, is_tobacco_corporate_only: category.tobacco?)
+          slot_brand(params[:brand_id], params[:brand_category_id])
         end
 
         # The photo a form already shows (`include_id`, slice M3), so the picker can show its

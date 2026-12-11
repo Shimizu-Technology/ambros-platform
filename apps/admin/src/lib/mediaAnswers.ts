@@ -2,6 +2,8 @@ import type {
   LibraryPhoto,
   MediaAnswersInput,
   MediaLicenseStatus,
+  MediaQuestionKey,
+  MediaSlotConflict,
   MediaUsageScope,
 } from "../types/admin";
 
@@ -21,6 +23,8 @@ export interface PhotoAnswers {
   oldPhoto: YesNo;
   alcohol: YesNo;
   tobacco: YesNo;
+  /** Are there people in the photo? "No" answers the under-21 question too (slice M-Q0). */
+  people: YesNo;
   minors: MinorsAnswer;
   owner: OwnerAnswer;
 }
@@ -32,6 +36,7 @@ export const EMPTY_ANSWERS: PhotoAnswers = {
   oldPhoto: "",
   alcohol: "",
   tobacco: "",
+  people: "",
   minors: "",
   owner: "",
 };
@@ -65,6 +70,8 @@ export function answersFromPhoto(photo: LibraryPhoto): PhotoAnswers {
     alcohol:
       photo.depicts_alcohol_or_tobacco || photo.usage_scope === "gated_alcohol" ? "yes" : "no",
     tobacco: "no",
+    // Whether a saved photo has people in it isn't stored: "Yes", with its under-21 answer.
+    people: "yes",
     minors: photo.shows_minors ? "yes" : "no",
     owner,
   };
@@ -101,9 +108,91 @@ export function attributesFromAnswers(
     usage_scope: usageScopeFor(answers),
     depicts_alcohol_or_tobacco: answers.alcohol === "yes" || answers.tobacco === "yes",
     needs_supplier_clearance: answers.owner === "supplier",
-    // "Not sure" counts as yes: the photo stays off every open page.
-    shows_minors: answers.minors !== "no",
+    // No people: nobody under 21. "Not sure" counts as yes, so the photo can't go on any page.
+    shows_minors: showsMinors(answers) ?? true,
   };
+}
+
+function showsMinors(answers: PhotoAnswers): boolean | null {
+  if (answers.people === "no") return false;
+  if (answers.people === "yes" && answers.minors) return answers.minors !== "no";
+  return null;
+}
+
+/**
+ * The answers given so far, as the fields the spot check reads (slice M-Q0). A field not decided
+ * yet is left out, and the API reports a problem only if every answer still to come would have
+ * it. Where the photo may be used is decided by the website, and on Ambros by the alcohol answer
+ * too (the "old photo" answer never changes which spots fit).
+ */
+export function checkAttributesFromAnswers(
+  answers: PhotoAnswers,
+  canClearRights: boolean,
+): MediaAnswersInput {
+  const out: MediaAnswersInput = {};
+  if (answers.site === "current" || (answers.site === "ambros" && answers.alcohol)) {
+    out.usage_scope = usageScopeFor(answers);
+  }
+  if (answers.alcohol || answers.tobacco) {
+    out.depicts_alcohol_or_tobacco = answers.alcohol === "yes" || answers.tobacco === "yes";
+  }
+  const minors = showsMinors(answers);
+  if (minors !== null) out.shows_minors = minors;
+  if (answers.owner) {
+    out.license_status = licenseFor(answers.owner, canClearRights);
+    out.needs_supplier_clearance = answers.owner === "supplier";
+  }
+  return out;
+}
+
+/** Where each spot warning shows: under its question, or above the questions ("photo"). */
+export type ConflictWarnings = Partial<Record<MediaQuestionKey | "photo", string>>;
+
+/**
+ * The warnings by question. The API can't always tell alcohol from tobacco (a Current Guam photo
+ * "shows alcohol or tobacco" either way), so when staff said No to alcohol and Yes to tobacco, an
+ * alcohol warning goes under the tobacco question, where the answer that causes it is.
+ */
+export function conflictWarnings(
+  conflicts: MediaSlotConflict[],
+  answers?: Pick<PhotoAnswers, "alcohol" | "tobacco">,
+): ConflictWarnings {
+  const tobaccoOnly = answers?.alcohol !== "yes" && answers?.tobacco === "yes";
+  const out: ConflictWarnings = {};
+  for (const conflict of conflicts) {
+    let key: MediaQuestionKey | "photo" = conflict.question ?? "photo";
+    if (key === "alcohol" && tobaccoOnly) key = "tobacco";
+    out[key] = out[key] ? `${out[key]} ${conflict.message}` : conflict.message;
+  }
+  return out;
+}
+
+const CONFLICT_QUESTIONS: ReadonlySet<string> = new Set([
+  "minors",
+  "alcohol",
+  "tobacco",
+  "site",
+  "owner",
+]);
+
+/** A `slot_conflict` refusal's details ({ minors: [sentence] }) back as conflicts. */
+export function conflictsFromDetails(
+  details: Record<string, string[]> | undefined,
+): MediaSlotConflict[] {
+  return Object.entries(details ?? {}).flatMap(([key, messages]) =>
+    messages.map((message) => ({
+      question: CONFLICT_QUESTIONS.has(key) ? (key as MediaQuestionKey) : null,
+      message,
+      reasons: [],
+    })),
+  );
+}
+
+/** A record's name as the description to start from ("Synthetic Lager logo"), or "" without one. */
+export function nameHint(name: string | null | undefined, template = "{name}"): string {
+  const trimmed = (name ?? "").trim();
+  // A function, so "$&" or "$1" in a name is kept as typed.
+  return trimmed ? template.replace("{name}", () => trimmed) : "";
 }
 
 /**
@@ -156,7 +245,8 @@ export function answerErrors(answers: PhotoAnswers): AnswerErrors {
   if (!answers.alcohol) errors.alcohol = "Answer this question.";
   if (!answers.tobacco) errors.tobacco = "Answer this question.";
   else if (answers.tobacco === "yes") errors.tobacco = TOBACCO_REFUSAL;
-  if (!answers.minors) errors.minors = "Answer this question.";
+  if (!answers.people) errors.people = "Answer this question.";
+  else if (answers.people === "yes" && !answers.minors) errors.minors = "Answer this question.";
   if (!answers.owner) errors.owner = "Choose who owns the photo.";
   return errors;
 }

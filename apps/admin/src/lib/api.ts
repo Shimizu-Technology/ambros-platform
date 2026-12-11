@@ -49,6 +49,9 @@ import type {
   MediaLibraryResponse,
   MediaPhotoDetail,
   MediaStorageTarget,
+  MediaUploadCheckInput,
+  MediaUploadCheckResponse,
+  MediaUploadFinalizeOptions,
   MediaUploadPollResponse,
   MediaUploadStartInput,
   MediaUploadStartResponse,
@@ -87,6 +90,9 @@ import type {
   StaffRolePreview,
   StaffRolesResponse,
   StaffSecuritySettings,
+  NotificationRecipient,
+  NotificationRecipientInput,
+  NotificationRecipientsResponse,
   StaffUser,
   StaffUsersListResponse,
 } from "../types/admin";
@@ -225,6 +231,14 @@ export interface AdminApiClient {
   updateStaffSecuritySettings: (payload: {
     require_staff_mfa: boolean;
   }) => Promise<{ staff_security_settings: StaffSecuritySettings }>;
+  /** Owner-only "Who gets emails" (slice N1a). */
+  listNotificationRecipients: () => Promise<NotificationRecipientsResponse>;
+  createNotificationRecipient: (
+    payload: NotificationRecipientInput,
+  ) => Promise<{ recipient: NotificationRecipient }>;
+  deleteNotificationRecipient: (id: number) => Promise<unknown>;
+  /** Sends one test email now; `test_site` means it went to the test inbox. */
+  sendNotificationTest: (id: number) => Promise<{ sent: boolean; test_site: boolean }>;
   createStaffRole: (payload: StaffRoleInput) => Promise<{ staff_role: AdminStaffRole }>;
   updateStaffRole: (id: number, payload: StaffRoleInput) => Promise<{ staff_role: AdminStaffRole }>;
   resetStaffRole: (id: number) => Promise<{ staff_role: AdminStaffRole }>;
@@ -328,10 +342,20 @@ export interface AdminApiClient {
     onProgress: (fraction: number) => void,
     signal?: AbortSignal,
   ) => Promise<void>;
+  /**
+   * Sends the answers. A spot's upload whose answers don't fit is refused (`slot_conflict`) unless
+   * `keepInPhotos` says staff chose to save it to Photos only.
+   */
   finalizeMediaUpload: (
     uploadId: string,
     answers: MediaAnswersInput,
+    options?: MediaUploadFinalizeOptions,
   ) => Promise<MediaUploadPollResponse>;
+  /** Would these answers fit this spot? Asked while staff answer, before anything uploads. */
+  checkMediaUpload: (
+    input: MediaUploadCheckInput,
+    signal?: AbortSignal,
+  ) => Promise<MediaUploadCheckResponse>;
   getMediaUpload: (uploadId: string) => Promise<MediaUploadPollResponse>;
   createHistoryMilestone: (
     payload: AdminHistoryMilestoneInput,
@@ -681,6 +705,20 @@ export function createAdminApiClient(
         "/api/v1/admin/staff_security_settings",
         { method: "PATCH", body: JSON.stringify(payload) },
       ),
+    listNotificationRecipients: () =>
+      request<NotificationRecipientsResponse>("/api/v1/admin/notification_recipients"),
+    createNotificationRecipient: (payload) =>
+      request<{ recipient: NotificationRecipient }>("/api/v1/admin/notification_recipients", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    deleteNotificationRecipient: (id) =>
+      request<unknown>(`/api/v1/admin/notification_recipients/${id}`, { method: "DELETE" }),
+    sendNotificationTest: (id) =>
+      request<{ sent: boolean; test_site: boolean }>(
+        `/api/v1/admin/notification_recipients/${id}/send_test`,
+        { method: "POST" },
+      ),
     createStaffRole: (payload) =>
       request<{ staff_role: AdminStaffRole }>("/api/v1/admin/staff_roles", {
         method: "POST",
@@ -872,16 +910,35 @@ export function createAdminApiClient(
           slot: input.slot,
           branch_id: input.branchId,
           brand_id: input.brandId,
+          brand_category_id: input.brandCategoryId,
           media_asset_id: input.mediaAssetId,
         }),
       }),
     sendFileToStorage: (target, file, onProgress, signal) =>
       sendToStorage(target, file, onProgress, signal),
-    finalizeMediaUpload: (uploadId, answers) =>
+    finalizeMediaUpload: (uploadId, answers, options = {}) =>
       request<MediaUploadPollResponse>(
         `/api/v1/admin/media_uploads/${encodeURIComponent(uploadId)}/finalize`,
-        { method: "POST", body: JSON.stringify({ media_asset: answers }) },
+        {
+          method: "POST",
+          body: JSON.stringify({
+            media_asset: answers,
+            ...(options.keepInPhotos ? { keep_in_photos: true } : {}),
+          }),
+        },
       ),
+    checkMediaUpload: (input, signal) =>
+      request<MediaUploadCheckResponse>("/api/v1/admin/media_uploads/check", {
+        method: "POST",
+        signal,
+        body: JSON.stringify({
+          slot: input.slot,
+          branch_id: input.branchId ?? undefined,
+          brand_id: input.brandId ?? undefined,
+          brand_category_id: input.brandCategoryId ?? undefined,
+          media_asset: input.answers,
+        }),
+      }),
     getMediaUpload: (uploadId) =>
       request<MediaUploadPollResponse>(
         `/api/v1/admin/media_uploads/${encodeURIComponent(uploadId)}`,

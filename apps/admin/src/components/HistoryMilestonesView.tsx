@@ -20,6 +20,7 @@ import type {
   AdminMeResponse,
   AdminOpenPagePhoto,
 } from "../types/admin";
+import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
 
@@ -202,6 +203,7 @@ function MilestoneEditorForm({
             value={form.media_id}
             onChange={(id) => setForm((prev) => ({ ...prev, media_id: id }))}
             testId="history-main-photo"
+            altHint={nameHint(form.title)}
           />
         </div>
 
@@ -216,6 +218,7 @@ function MilestoneEditorForm({
             value={form.photo_media_id}
             onChange={(id) => setForm((prev) => ({ ...prev, photo_media_id: id }))}
             testId="history-small-photo"
+            altHint={nameHint(form.title)}
           />
           {attachedPhoto && !attachedPhoto.open_page_safe ? (
             <p className="text-xs text-amber-800" data-testid="milestone-photo-warning">

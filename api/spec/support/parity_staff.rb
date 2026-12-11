@@ -10,8 +10,9 @@ module ParityStaff
   # through curated events, so it changes no allow/deny answer. rewards_shop (p2.06) is the
   # Rewards catalog, pickup stores and redemption oversight (current.rewards_catalog,
   # current.redemptions); its endpoints are new, so no legacy row covered them. media (slice M2) is
-  # the Photos screen: the media library, or a slot uploader's own uploads.
-  NEW_SECTIONS = %w[roles homepage this_week rewards_shop media].freeze
+  # the Photos screen: the media library, or a slot uploader's own uploads. notifications (slice
+  # N1a) is the Owner-only "Who gets emails" screen.
+  NEW_SECTIONS = %w[roles homepage this_week rewards_shop media notifications].freeze
 
   # The one intended difference (spec §3a): migrated marketing, through Ambros site editor, gains
   # ambros.homepage on the new /admin/homepage. Legal copy stays Owner-only. Slice M2 adds one more:
@@ -74,7 +75,7 @@ module ParityStaff
     RETIRED_ROLE_PREDICATES.each { |name| expected[name] = "retired" }
     if expected["permitted_sections"].is_a?(Array)
       sections = expected["permitted_sections"]
-      sections += %w[roles homepage] if %w[super_admin].include?(persona)
+      sections += %w[roles homepage notifications] if %w[super_admin].include?(persona)
       sections += %w[homepage] if persona == "marketing"
       sections += %w[this_week] if %w[super_admin marketing].include?(persona)
       sections += %w[rewards_shop] if %w[super_admin marketing].include?(persona)

@@ -36,6 +36,7 @@ import type {
 } from "../types/admin";
 import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
+import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
 
@@ -761,6 +762,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           recordKey={initiativeForm.id ?? "new"}
           onChange={(id) => setInitiativeForm((prev) => ({ ...prev, media_id: id }))}
           testId="initiative-photo"
+          altHint={nameHint(initiativeForm.title)}
         />
 
         <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
@@ -1028,6 +1030,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           onCheckingChange={setEventPhotoChecking}
           onChange={(id) => setEventForm((prev) => ({ ...prev, media_id: id }))}
           testId="event-photo"
+          altHint={nameHint(eventForm.title)}
         />
 
         <div className="flex flex-wrap gap-6">

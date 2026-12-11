@@ -75,6 +75,7 @@ Rails.application.routes.draw do
         end
         resources :media_uploads, only: %i[create show] do
           post :finalize, on: :member
+          post :check, on: :collection
         end
         resources :community_initiatives, only: %i[index create update destroy] do
           patch :reorder, on: :collection
@@ -120,6 +121,11 @@ Rails.application.routes.draw do
 
         # Owner-only staff security switches ("Require two-step sign-in", off by default).
         resource :staff_security_settings, only: %i[show update]
+
+        # Owner-only "Who gets emails" (slice N1a): alert recipients per kind, team and island.
+        resources :notification_recipients, only: %i[index create destroy] do
+          post :send_test, on: :member
+        end
 
         resources :audit_logs, only: %i[index]
 

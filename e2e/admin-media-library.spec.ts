@@ -34,6 +34,7 @@ async function answerAll(dialog: Locator, owner = "Ambros") {
   await answer(dialog, "Is this an old photo for the history pages?", "No");
   await answer(dialog, "Does this photo show alcohol?", "No");
   await answer(dialog, "Does it show tobacco or vaping?", "No");
+  await answer(dialog, "Are there people in the photo?", "Yes");
   await answer(dialog, "Could anyone in it be under 21?", "No");
   await answer(dialog, "Who owns this photo?", owner);
 }

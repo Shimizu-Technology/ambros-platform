@@ -435,6 +435,18 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     updateStaffSecuritySettings: vi
       .fn()
       .mockResolvedValue({ staff_security_settings: defaultStaffList.staff_security }),
+    listNotificationRecipients: vi.fn().mockResolvedValue({
+      recipients: [],
+      branches: [],
+      teams: [],
+      routes: { new_inquiry: [], new_application: [] },
+      problems: [],
+      last_delivered_at: {},
+      test_site: false,
+    }),
+    createNotificationRecipient: vi.fn(),
+    deleteNotificationRecipient: vi.fn().mockResolvedValue({}),
+    sendNotificationTest: vi.fn().mockResolvedValue({ sent: true, test_site: false }),
     listStaffRoles: vi.fn().mockResolvedValue({
       staff_roles: [],
       catalog: { areas: [], permissions: [] },
@@ -568,6 +580,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     startMediaUpload: vi.fn(),
     sendFileToStorage: vi.fn(),
     finalizeMediaUpload: vi.fn(),
+    checkMediaUpload: vi.fn(),
     getMediaUpload: vi.fn(),
     createHistoryMilestone: vi.fn().mockImplementation(async (payload) => {
       const matchedMedia =
