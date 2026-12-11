@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Eye, RefreshCw, Save } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import type { AdminHomepageSettings, AdminHomepageUpdateInput } from "../types/admin";
+import type {
+  AdminCompanyCard,
+  AdminHomepageSettings,
+  AdminHomepageUpdateInput,
+} from "../types/admin";
 import { HeroMosaicEditor, isValidFocalPoint, type MosaicTileDraft } from "./HeroMosaicEditor";
+import { PhotoPicker } from "./PhotoPicker";
+import { useUnsavedChangesWarning } from "../ui/useUnsavedChanges";
+import { savedFallback } from "../lib/mediaFallback";
 import { WEBSITE_UPDATE_NOTE } from "../lib/siteLinks";
 import { ScreenHeader } from "./ScreenHeader";
 import { usePhotoSaveHold } from "../lib/photoSaveHold";
@@ -27,8 +34,16 @@ interface FormState {
   hero_subheadline: string;
   hero_then_label: string;
   hero_now_label: string;
-  current_guam_bridge_copy: string;
   footer_greeting: string;
+  then_now_heading: string;
+  then_now_lede: string;
+  then_caption_title: string;
+  then_caption_text: string;
+  now_caption_title: string;
+  now_caption_text: string;
+  company_cards: AdminCompanyCard[];
+  founder_media_id: number | null;
+  founder_family_media_id: number | null;
   hero_then_media_id: number | null;
   hero_now_media_id: number | null;
   hero_mosaic_target_media_id: number | null;
@@ -38,6 +53,44 @@ interface FormState {
   hero_mosaic_caption: string;
   team_media_caption: string;
 }
+
+type ThenNowKey =
+  | "then_now_heading"
+  | "then_now_lede"
+  | "then_caption_title"
+  | "then_caption_text"
+  | "now_caption_title"
+  | "now_caption_text";
+
+// The limits match SiteSetting::THEN_NOW_COPY_LIMITS on the API.
+const THEN_NOW_FIELDS: {
+  key: ThenNowKey;
+  label: string;
+  max: number;
+  rows?: number;
+  wide?: boolean;
+}[] = [
+  { key: "then_now_heading", label: "Heading", max: 80, wide: true },
+  { key: "then_now_lede", label: "Line under the heading", max: 300, rows: 3, wide: true },
+  { key: "then_caption_title", label: "Older photo: caption heading", max: 80 },
+  { key: "then_caption_text", label: "Older photo: caption", max: 160 },
+  { key: "now_caption_title", label: "Newer photo: caption heading", max: 80 },
+  { key: "now_caption_text", label: "Newer photo: caption", max: 160 },
+];
+
+// The limits match SiteSetting::COMPANY_CARD_LIMITS on the API.
+const COMPANY_CARD_FIELDS: { key: "name" | "detail" | "label"; label: string; max: number }[] = [
+  { key: "name", label: "Company name", max: 60 },
+  { key: "detail", label: "Second line", max: 120 },
+  { key: "label", label: "Place and year (small print)", max: 80 },
+];
+
+const ISLAND_NAMES: Record<string, string> = {
+  "guam-hq": "Guam",
+  "saipan-marpac": "Saipan",
+  "palau-shimbros": "Palau",
+  "american-samoa-sopac": "American Samoa",
+};
 
 const COPY = {
   title: "Homepage",
@@ -51,6 +104,11 @@ function tilesSignature(tiles: MosaicTileDraft[]): string {
   return JSON.stringify(tiles.map((t) => [t.media_asset_id, t.focal_point.trim()]));
 }
 
+/** The whole form as one comparable string, for "are there unsaved changes?". */
+function formSignature(form: FormState): string {
+  return JSON.stringify({ ...form, hero_mosaic_tiles: tilesSignature(form.hero_mosaic_tiles) });
+}
+
 function toFormState(settings: AnySettings): FormState {
   return {
     hero_eyebrow: settings.hero_eyebrow ?? "",
@@ -58,8 +116,16 @@ function toFormState(settings: AnySettings): FormState {
     hero_subheadline: settings.hero_subheadline ?? "",
     hero_then_label: settings.hero_then_label ?? "",
     hero_now_label: settings.hero_now_label ?? "",
-    current_guam_bridge_copy: settings.current_guam_bridge_copy ?? "",
     footer_greeting: settings.footer_greeting ?? "",
+    then_now_heading: settings.then_now_heading ?? "",
+    then_now_lede: settings.then_now_lede ?? "",
+    then_caption_title: settings.then_caption_title ?? "",
+    then_caption_text: settings.then_caption_text ?? "",
+    now_caption_title: settings.now_caption_title ?? "",
+    now_caption_text: settings.now_caption_text ?? "",
+    company_cards: (settings.company_cards ?? []).map((card) => ({ ...card })),
+    founder_media_id: settings.founder_media_id ?? null,
+    founder_family_media_id: settings.founder_family_media_id ?? null,
     hero_then_media_id: settings.hero_then_media_id ?? null,
     hero_now_media_id: settings.hero_now_media_id ?? null,
     hero_mosaic_target_media_id: settings.hero_mosaic_target_media_id ?? null,
@@ -115,6 +181,14 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
     void loadSettings();
   }, [loadSettings]);
 
+  // Leaving the screen (or closing the tab) with unsaved changes asks first.
+  const dirty =
+    canEdit &&
+    form !== null &&
+    savedRecord !== null &&
+    formSignature(form) !== formSignature(toFormState(savedRecord));
+  useUnsavedChangesWarning(dirty);
+
   const updateField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
     if (feedback.kind !== "idle") {
@@ -138,8 +212,13 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
       hero_subheadline: current.hero_subheadline.trim(),
       hero_then_label: current.hero_then_label.trim(),
       hero_now_label: current.hero_now_label.trim(),
-      current_guam_bridge_copy: current.current_guam_bridge_copy.trim(),
       footer_greeting: current.footer_greeting.trim(),
+      then_now_heading: current.then_now_heading.trim(),
+      then_now_lede: current.then_now_lede.trim(),
+      then_caption_title: current.then_caption_title.trim(),
+      then_caption_text: current.then_caption_text.trim(),
+      now_caption_title: current.now_caption_title.trim(),
+      now_caption_text: current.now_caption_text.trim(),
       hero_mosaic_target_media_id: current.hero_mosaic_target_media_id,
       brands_door_media_id: current.brands_door_media_id,
       team_media_id: current.team_media_id,
@@ -153,6 +232,24 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
     }
     if (current.hero_now_media_id !== (saved?.hero_now_media_id ?? null)) {
       payload.hero_now_media_id = current.hero_now_media_id;
+    }
+    if (current.founder_media_id !== (saved?.founder_media_id ?? null)) {
+      payload.founder_media_id = current.founder_media_id;
+    }
+    if (current.founder_family_media_id !== (saved?.founder_family_media_id ?? null)) {
+      payload.founder_family_media_id = current.founder_family_media_id;
+    }
+    // The company cards go only when one changed (and only when the API sent them).
+    if (
+      current.company_cards.length > 0 &&
+      JSON.stringify(current.company_cards) !== JSON.stringify(saved?.company_cards ?? [])
+    ) {
+      payload.company_cards = current.company_cards.map((card) => ({
+        branch_slug: card.branch_slug,
+        name: card.name.trim(),
+        detail: card.detail.trim(),
+        label: card.label.trim(),
+      }));
     }
     // Only resend the mosaic when it changed, so editing other fields never fails because a
     // saved photo was flagged later (the public site already hides it at read time).
@@ -246,18 +343,18 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
           <section className="rounded-xl border p-6 space-y-5" style={SECTION_STYLE}>
             <div className="space-y-1">
               <h2 className="text-lg font-bold tracking-tight text-neutral-950">
-                Ambros Flagship Hero &amp; Footer Copy
+                Top of the homepage and footer
               </h2>
               <p className="text-sm text-neutral-600">
-                Updates hydrate live on the Ambros Inc. public corporate site. Every change is
-                recorded in the append-only audit log.
+                The words at the top of the homepage and the greeting at the bottom of every page.
+                Changes show on the website a couple of minutes after you save.
               </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">
                 <label htmlFor="ss-hero-eyebrow" className={LABEL_CLASS}>
-                  Hero Eyebrow
+                  Small line above the headline
                 </label>
                 <input
                   id="ss-hero-eyebrow"
@@ -270,7 +367,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
 
               <div className="space-y-1.5 sm:col-span-2">
                 <label htmlFor="ss-hero-headline" className={LABEL_CLASS}>
-                  Hero Headline
+                  Headline
                 </label>
                 <input
                   id="ss-hero-headline"
@@ -283,7 +380,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
 
               <div className="space-y-1.5 sm:col-span-2">
                 <label htmlFor="ss-hero-subheadline" className={LABEL_CLASS}>
-                  Hero Subheadline
+                  Line under the headline
                 </label>
                 <textarea
                   id="ss-hero-subheadline"
@@ -296,7 +393,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
 
               <div className="space-y-1.5">
                 <label htmlFor="ss-then-label" className={LABEL_CLASS}>
-                  Then / Now Left Label
+                  Label on the older photo
                 </label>
                 <input
                   id="ss-then-label"
@@ -309,7 +406,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
 
               <div className="space-y-1.5">
                 <label htmlFor="ss-now-label" className={LABEL_CLASS}>
-                  Then / Now Right Label
+                  Label on the newer photo
                 </label>
                 <input
                   id="ss-now-label"
@@ -322,7 +419,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
 
               <div className="space-y-1.5">
                 <label htmlFor="ss-footer-greeting" className={LABEL_CLASS}>
-                  Footer Greeting
+                  Greeting at the bottom of every page
                 </label>
                 <input
                   id="ss-footer-greeting"
@@ -332,19 +429,162 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
                   className={INPUT_CLASS}
                 />
               </div>
+            </div>
+          </section>
 
-              <div className="space-y-1.5 sm:col-span-2">
-                <label htmlFor="ss-bridge-copy" className={LABEL_CLASS}>
-                  Current Guam Bridge Copy
-                </label>
-                <textarea
-                  id="ss-bridge-copy"
-                  rows={3}
-                  value={form.current_guam_bridge_copy}
-                  onChange={(e) => updateField("current_guam_bridge_copy", e.target.value)}
-                  className={TEXTAREA_CLASS}
-                />
+          <section
+            className="rounded-xl border p-6 space-y-5"
+            style={SECTION_STYLE}
+            aria-labelledby="ss-then-now-heading"
+          >
+            <div className="space-y-1">
+              <h2
+                id="ss-then-now-heading"
+                className="text-lg font-bold tracking-tight text-neutral-950"
+              >
+                Then and now
+              </h2>
+              <p className="text-sm text-neutral-600">
+                The section where visitors drag across the old and new photos. If you change a photo
+                below, change its caption here too.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {THEN_NOW_FIELDS.map((field) => (
+                <div key={field.key} className={`space-y-1.5${field.wide ? " sm:col-span-2" : ""}`}>
+                  <label htmlFor={`ss-${field.key}`} className={LABEL_CLASS}>
+                    {field.label}
+                  </label>
+                  {field.rows ? (
+                    <textarea
+                      id={`ss-${field.key}`}
+                      rows={field.rows}
+                      maxLength={field.max}
+                      value={form[field.key]}
+                      onChange={(e) => updateField(field.key, e.target.value)}
+                      className={TEXTAREA_CLASS}
+                    />
+                  ) : (
+                    <input
+                      id={`ss-${field.key}`}
+                      type="text"
+                      maxLength={field.max}
+                      value={form[field.key]}
+                      onChange={(e) => updateField(field.key, e.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {form.company_cards.length > 0 ? (
+            <section
+              className="rounded-xl border p-6 space-y-5"
+              style={SECTION_STYLE}
+              aria-labelledby="ss-companies-heading"
+            >
+              <div className="space-y-1">
+                <h2
+                  id="ss-companies-heading"
+                  className="text-lg font-bold tracking-tight text-neutral-950"
+                >
+                  Island company cards
+                </h2>
+                <p className="text-sm text-neutral-600">
+                  The four cards under “Four companies, one family.” Each card links to its island’s
+                  page. The address and phone on the homepage come from the Guam island on the
+                  Islands screen.
+                </p>
               </div>
+              <div className="grid gap-5 lg:grid-cols-2">
+                {form.company_cards.map((card, index) => (
+                  <fieldset
+                    key={card.branch_slug}
+                    className="min-w-0 space-y-3 rounded-lg border border-neutral-200 p-4"
+                    data-testid={`company-card-${card.branch_slug}`}
+                  >
+                    <legend className="px-1 text-sm font-bold text-neutral-900">
+                      {ISLAND_NAMES[card.branch_slug] ?? card.branch_slug}
+                    </legend>
+                    {COMPANY_CARD_FIELDS.map((field) => (
+                      <div key={field.key} className="space-y-1.5">
+                        <label
+                          htmlFor={`ss-card-${card.branch_slug}-${field.key}`}
+                          className={LABEL_CLASS}
+                        >
+                          {field.label}
+                        </label>
+                        <input
+                          id={`ss-card-${card.branch_slug}-${field.key}`}
+                          type="text"
+                          maxLength={field.max}
+                          value={card[field.key]}
+                          onChange={(e) =>
+                            updateField(
+                              "company_cards",
+                              form.company_cards.map((c, i) =>
+                                i === index ? { ...c, [field.key]: e.target.value } : c,
+                              ),
+                            )
+                          }
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+                    ))}
+                  </fieldset>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          <section
+            className="rounded-xl border p-6 space-y-5"
+            style={SECTION_STYLE}
+            aria-labelledby="ss-founder-heading"
+          >
+            <div className="space-y-1">
+              <h2
+                id="ss-founder-heading"
+                className="text-lg font-bold tracking-tight text-neutral-950"
+              >
+                Founder story photos
+              </h2>
+              <p className="text-sm text-neutral-600">
+                The portrait and family photo in “It started with Ambrosio,” on the homepage and the
+                Our story page. Old family prints are fine. Without a portrait, a plain “Ambrosio”
+                card shows instead.
+              </p>
+            </div>
+            <div className="grid gap-6 sm:grid-cols-2">
+              <PhotoPicker
+                api={api}
+                slot="founder"
+                label="Founder portrait"
+                noneText="No portrait (a plain card shows)"
+                value={form.founder_media_id}
+                fallback={savedFallback(savedRecord?.founder_media, "open_corporate")}
+                onChange={(id) => updateField("founder_media_id", id)}
+                disabled={!canEdit}
+                onCheckingChange={photoHold.track("founder")}
+                testId="homepage-founder"
+                altHint="Ambrosio Torres Shimizu, founder of Ambros"
+              />
+              <PhotoPicker
+                api={api}
+                slot="founder"
+                label="Family photo"
+                help="Shown beside the story, with the caption about 1986."
+                noneText="No family photo"
+                value={form.founder_family_media_id}
+                fallback={savedFallback(savedRecord?.founder_family_media, "open_corporate")}
+                onChange={(id) => updateField("founder_family_media_id", id)}
+                disabled={!canEdit}
+                onCheckingChange={photoHold.track("founder_family")}
+                testId="homepage-founder-family"
+                altHint="Joe, Paul and Frank Shimizu with their father, Ambrosio, 1986"
+              />
             </div>
           </section>
 
@@ -430,7 +670,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
               }}
               className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-sm font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-60 transition-transform duration-150 active:scale-[0.97]"
             >
-              Reset Changes
+              Undo my changes
             </button>
           </div>
 

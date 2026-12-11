@@ -1,10 +1,9 @@
-import { useCallback, useState } from "react";
 import { RichText } from "@ambros/rich-text";
 import { AwardPlaque } from "../components/ArchivalMediaFrame";
 import { FounderStorySection } from "../components/FounderStorySection";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
-import type { PublicMediaAsset, PublicSiteSettings } from "../lib/siteSettings";
+import type { PublicSiteSettings } from "../lib/siteSettings";
 import { usePageTitle } from "../lib/pageTitle";
 
 interface SubpageShellProps {
@@ -79,33 +78,20 @@ function SubpageShell({ eyebrow, title, summary, children }: SubpageShellProps) 
 }
 
 export function AboutStubPage({
+  siteSettings,
   apiBaseUrl,
   skipRemoteFetch,
   initialMilestones,
   reducedMotionOverride,
 }: {
+  siteSettings?: PublicSiteSettings;
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
   initialMilestones?: PublicHistoryMilestone[];
   reducedMotionOverride?: boolean;
 } = {}) {
-  const [founderMedia, setFounderMedia] = useState<PublicMediaAsset | null>(() => {
-    const founderMilestone = initialMilestones?.find(
-      (m) =>
-        m.era_slug.toLowerCase().includes("1949") ||
-        (m.media?.object_key ?? "").toLowerCase().includes("ambrosio"),
-    );
-    return founderMilestone?.media ?? null;
-  });
-
-  const handleMilestonesLoaded = useCallback((loaded: PublicHistoryMilestone[]) => {
-    const founderMilestone = loaded.find(
-      (m) =>
-        m.era_slug.toLowerCase().includes("1949") ||
-        (m.media?.object_key ?? "").toLowerCase().includes("ambrosio"),
-    );
-    setFounderMedia(founderMilestone?.media ?? null);
-  }, []);
+  // The founder portrait is picked by staff on the Homepage screen (the same photo as the homepage).
+  const founderMedia = siteSettings?.founder_media ?? null;
 
   usePageTitle("Our story");
 
@@ -162,7 +148,6 @@ export function AboutStubPage({
             apiBaseUrl={apiBaseUrl}
             skipRemoteFetch={skipRemoteFetch}
             initialMilestones={initialMilestones}
-            onMilestonesLoaded={handleMilestonesLoaded}
             reducedMotionOverride={reducedMotionOverride}
             headingLevel="h2"
           />

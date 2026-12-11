@@ -2,7 +2,7 @@
 # - the section permission(s) that may pick and upload for it (option (a): managing a section that
 #   has a photo slot is enough; browsing and editing the whole library stays under media.assets);
 # - its safety rule, worded as plain reasons;
-# - the foreign keys that attach a photo to it (USAGES, all 17 keys into media_assets).
+# - the foreign keys that attach a photo to it (USAGES, all 19 keys into media_assets).
 #
 # The pickers, the upload slot check, "Where it's used", archive and the attachment guard in
 # MediaAsset all read this table, so a slot can't be added in one place and missed in another.
@@ -20,6 +20,10 @@ class MediaSlots
 
   SLOTS = [
     Slot.new(key: "homepage", label: "Homepage", phrase: "the homepage", permissions: %w[ambros.homepage], target: nil, rule: :open_page),
+    # The founder story's portrait and family photo (homepage and /about): archival prints, so the
+    # open-corporate rule, like the history stops they used to be guessed from (slice W2).
+    Slot.new(key: "founder", label: "Founder story photo", phrase: "the founder story", permissions: %w[ambros.homepage], target: nil,
+             rule: :open_corporate),
     Slot.new(key: "leadership", label: "Leadership portrait", phrase: "leadership portraits", permissions: %w[ambros.leadership], target: nil, rule: :open_page),
     Slot.new(key: "history", label: "History main photo", phrase: "history main photos", permissions: %w[ambros.history], target: nil, rule: :open_corporate),
     Slot.new(key: "history_photo", label: "History small photo", phrase: "history small photos", permissions: %w[ambros.history], target: nil, rule: :open_page),
@@ -33,9 +37,12 @@ class MediaSlots
     Slot.new(key: "reward_item", label: "Rewards item", phrase: "Rewards items", permissions: %w[current.rewards_catalog], target: nil, rule: :adult_promo)
   ].index_by(&:key).freeze
 
-  # The 17 foreign keys into media_assets (structure.sql). A curated event's slot depends on its
+  # The 19 foreign keys into media_assets (structure.sql). A curated event's slot depends on its
   # 21+ setting, so its `slot` is a lambda.
   ATTACHMENTS = [
+    Attachment.new(model: "SiteSetting", column: :founder_media_id, slot: "founder", field_label: "founder portrait", section: "homepage", record_label: nil),
+    Attachment.new(model: "SiteSetting", column: :founder_family_media_id, slot: "founder", field_label: "founder family photo", section: "homepage",
+                   record_label: nil),
     Attachment.new(model: "SiteSetting", column: :hero_then_media_id, slot: "homepage", field_label: "then photo", section: "homepage", record_label: nil),
     Attachment.new(model: "SiteSetting", column: :hero_now_media_id, slot: "homepage", field_label: "now photo", section: "homepage", record_label: nil),
     Attachment.new(model: "SiteSetting", column: :hero_mosaic_target_media_id, slot: "homepage", field_label: "hero photo", section: "homepage", record_label: nil),

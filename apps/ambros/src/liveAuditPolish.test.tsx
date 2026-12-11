@@ -7,6 +7,7 @@ import { isPlaceholderBrandSummary, type PublicBrandCategory } from "./lib/brand
 import { formatEventSchedule } from "./lib/communityEvents";
 import { formatBranchLocalClock, friendlyTimeZoneName } from "./lib/oceania";
 import { formatPageTitle, SITE_TITLE } from "./lib/pageTitle";
+import { DEFAULT_SITE_SETTINGS } from "./lib/siteSettings";
 
 // p1.15: fixes from the Phase 1 live audit (issue #42).
 
@@ -114,9 +115,30 @@ describe("Plain-language labels", () => {
     expect(document.querySelector(".foot-base")?.textContent).toContain(
       "Generations serving Micronesia.",
     );
-    expect(document.querySelector(".foot")?.textContent).toContain(
-      "Harmon Industrial Park124 Chalan Achote DriveTamuning, Guam 96913",
+  });
+
+  // Slice W2: the footer's headquarters address and phone come from the Guam island record.
+  it("shows the headquarters address and phone from the Guam island data, and nothing made up without it", () => {
+    renderAtRoute("/about", {
+      initialSettings: {
+        ...DEFAULT_SITE_SETTINGS,
+        headquarters: {
+          name: "Synthetic Guam HQ",
+          address: "Sample address, Harmon\nTamuning, Guam 96913",
+          phone: "(671) 000-0100",
+          map_url: null,
+        },
+      },
+    });
+    const hq = screen.getByTestId("footer-headquarters");
+    expect(hq.textContent).toContain("Sample address, Harmon\nTamuning, Guam 96913");
+    expect(within(hq).getByRole("link", { name: "(671) 000-0100" }).getAttribute("href")).toBe(
+      "tel:+16710000100",
     );
+    cleanup();
+
+    renderAtRoute("/about");
+    expect(screen.queryByTestId("footer-headquarters")).toBeNull();
   });
 });
 

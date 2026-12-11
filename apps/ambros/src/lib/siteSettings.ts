@@ -21,6 +21,22 @@ export interface PublicHeroMosaic {
   tiles: PublicMosaicTile[];
 }
 
+/** One of the four island company cards on the homepage (fixed companies, words from staff). */
+export interface PublicCompanyCard {
+  branch_slug: string;
+  name: string;
+  detail: string;
+  label: string;
+}
+
+/** The headquarters contact, from the Guam island record (Islands screen in the admin). */
+export interface PublicHeadquarters {
+  name: string;
+  address: string | null;
+  phone: string | null;
+  map_url: string | null;
+}
+
 export interface PublicSiteSettings {
   age_gate_copy_version: number;
   hero_eyebrow: string;
@@ -38,8 +54,23 @@ export interface PublicSiteSettings {
   /** Short visible captions (the full alt text stays on each <img>). */
   hero_mosaic_caption?: string | null;
   team_media_caption?: string | null;
+  /** The "Then and now" heading, the line under it and the two photo captions. */
+  then_now_heading: string;
+  then_now_lede: string;
+  then_caption_title: string;
+  then_caption_text: string;
+  now_caption_title: string;
+  now_caption_text: string;
+  /** The four island company cards, in order. */
+  company_cards: PublicCompanyCard[];
+  /** Founder story photos (open-corporate rule on the server); null when unset or filtered out. */
+  founder_media?: PublicMediaAsset | null;
+  founder_family_media?: PublicMediaAsset | null;
+  /** The Guam island's address and phone; null when unknown or the island is hidden. */
+  headquarters?: PublicHeadquarters | null;
+  /** How many brands the directory lists right now; null while unknown. */
+  brand_count?: number | null;
   responsible_drinking_notice: string;
-  current_guam_bridge_copy: string;
   terms_markdown: string;
   privacy_markdown: string;
   applicant_privacy_notice: string;
@@ -57,9 +88,42 @@ export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   hero_now_label: "Harmon · Today",
   hero_then_media: null,
   hero_now_media: null,
+  then_now_heading: "Same family. New address.",
+  then_now_lede:
+    "Drag across the photo. On the left, the Ypao Road warehouse the team rebuilt after Typhoon Karen. On the right, the Harmon headquarters, opened in 2014.",
+  then_caption_title: "Then · Ypao Road, Tamuning",
+  then_caption_text: "The warehouse rebuilt after Super Typhoon Karen in 1962.",
+  now_caption_title: "Now · Harmon Industrial Park",
+  now_caption_text: "The 60,000 sq ft headquarters, opened in 2014.",
+  company_cards: [
+    {
+      branch_slug: "guam-hq",
+      name: "Ambros Inc.",
+      detail: "Headquarters, Harmon Industrial Park",
+      label: "Guam · since 1949",
+    },
+    {
+      branch_slug: "saipan-marpac",
+      name: "MarPac",
+      detail: "Marianas Pacific Distributors",
+      label: "Saipan, Tinian & Rota · since 1974",
+    },
+    {
+      branch_slug: "palau-shimbros",
+      name: "Shimbros",
+      detail: "Shimbros International",
+      label: "Koror, Palau · since 1990",
+    },
+    {
+      branch_slug: "american-samoa-sopac",
+      name: "SoPac",
+      detail: "South Pacific Distributors",
+      label: "Pago Pago, American Samoa · since 2014",
+    },
+  ],
+  headquarters: null,
+  brand_count: null,
   responsible_drinking_notice: "21+ · Please enjoy responsibly.",
-  current_guam_bridge_copy:
-    "Current Guam is Guam's dedicated 21+ guide to island events, promotions, and 12-pack rewards.",
   terms_markdown: [
     "# Terms of Use",
     "",
@@ -203,6 +267,11 @@ export async function fetchPublicSiteSettings(
       hero_mosaic: normalizeHeroMosaic(payload.site_settings.hero_mosaic),
       brands_door_media: normalizeOpenPageMedia(payload.site_settings.brands_door_media),
       team_media: normalizeOpenPageMedia(payload.site_settings.team_media),
+      founder_media: normalizeOpenPageMedia(payload.site_settings.founder_media),
+      founder_family_media: normalizeOpenPageMedia(payload.site_settings.founder_family_media),
+      company_cards: normalizeCompanyCards(payload.site_settings.company_cards),
+      headquarters: normalizeHeadquarters(payload.site_settings.headquarters),
+      brand_count: normalizeBrandCount(payload.site_settings.brand_count),
     };
   } catch {
     return UNAVAILABLE_SITE_SETTINGS;
@@ -221,6 +290,54 @@ export function normalizeOpenPageMedia(value: unknown): PublicMediaAsset | null 
   if (!value || typeof value !== "object") return null;
   const media = value as PublicMediaAsset;
   return isHttpsUrl(media.url) ? media : null;
+}
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/** The four island companies, in order (SiteSetting::COMPANY_CARD_SLUGS on the API). */
+const COMPANY_CARD_SLUGS = [
+  "guam-hq",
+  "saipan-marpac",
+  "palau-shimbros",
+  "american-samoa-sopac",
+] as const;
+
+/**
+ * Only well-formed cards for the four known islands, once each and in their fixed order (each
+ * links to /oceania/<slug>); anything else keeps the default cards.
+ */
+export function normalizeCompanyCards(value: unknown): PublicCompanyCard[] {
+  if (!Array.isArray(value)) return DEFAULT_SITE_SETTINGS.company_cards;
+  const valid = value.filter(
+    (card): card is PublicCompanyCard =>
+      Boolean(card) &&
+      typeof card === "object" &&
+      nonEmptyString((card as PublicCompanyCard).branch_slug) &&
+      nonEmptyString((card as PublicCompanyCard).name) &&
+      typeof (card as PublicCompanyCard).detail === "string" &&
+      typeof (card as PublicCompanyCard).label === "string",
+  );
+  const cards = COMPANY_CARD_SLUGS.flatMap((slug) => {
+    const card = valid.find((c) => c.branch_slug === slug);
+    return card ? [card] : [];
+  });
+  return cards.length > 0 ? cards : DEFAULT_SITE_SETTINGS.company_cards;
+}
+
+export function normalizeHeadquarters(value: unknown): PublicHeadquarters | null {
+  if (!value || typeof value !== "object") return null;
+  const hq = value as Partial<PublicHeadquarters>;
+  const text = (v: unknown) => (nonEmptyString(v) ? v.trim() : null);
+  const address = text(hq.address);
+  const phone = text(hq.phone);
+  if (!address && !phone) return null;
+  return { name: text(hq.name) ?? "", address, phone, map_url: text(hq.map_url) };
+}
+
+export function normalizeBrandCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
 }
 
 export function normalizeHeroMosaic(value: unknown): PublicHeroMosaic | null {

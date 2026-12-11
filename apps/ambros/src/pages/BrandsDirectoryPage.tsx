@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Search, Sparkles, X } from "lucide-react";
 import {
+  brandsDirectoryLede,
   fetchPublicBrandCategories,
   fetchPublicBrands,
   isBrandDivisionSlug,
@@ -372,7 +373,7 @@ export function BrandsDirectoryPage({
         </h1>
         <p className="lede">
           {fixedCategoryMeta?.description ||
-            "97 brands across seven divisions: the household names Ambros carries for Guam and the islands."}
+            brandsDirectoryLede(categories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0))}
         </p>
       </div>
 

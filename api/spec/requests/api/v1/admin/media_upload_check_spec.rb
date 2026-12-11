@@ -41,7 +41,7 @@ RSpec.describe "Admin media upload check", type: :request do
   # Each slot's rule, read from the model checks the attach validations use (not from MediaSlots),
   # so the endpoint is held to the same answers as the guard spec's combinations.
   def open_page_slots = %w[homepage leadership history_photo island_crest].freeze
-  def open_corporate_slots = %w[history community event island_hero].freeze
+  def open_corporate_slots = %w[history founder community event island_hero].freeze
   def adult_promo_slots = %w[promotion_hero reward_item event_21].freeze
 
   def model_allows?(slot, photo, brand)
@@ -169,6 +169,7 @@ RSpec.describe "Admin media upload check", type: :request do
     def attachers
       {
         "homepage" => [ ->(a) { SiteSetting.current.tap { |s| s.hero_then_media = a } }, :hero_then_media ],
+        "founder" => [ ->(a) { SiteSetting.current.tap { |s| s.founder_media = a } }, :founder_media ],
         "leadership" => [ ->(a) { LeadershipProfile.new(slug: "spec-check", name: "Synthetic", title: "Title", photo_media: a) }, :photo_media ],
         "history" => [ ->(a) { HistoryMilestone.new(era_slug: "spec-check", year_label: "1950", stop_location: "X", title: "X", body: "X", media: a) }, :media ],
         "history_photo" => [ lambda { |a|

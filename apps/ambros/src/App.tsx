@@ -233,6 +233,7 @@ export function AmbrosAppRoutes({
           path="/about"
           element={
             <AboutStubPage
+              siteSettings={siteSettings}
               apiBaseUrl={apiBaseUrl}
               skipRemoteFetch={skipRemoteFetch}
               reducedMotionOverride={reducedMotionOverride}

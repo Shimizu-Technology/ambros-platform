@@ -254,6 +254,9 @@ class CmsContentPromoter
           field: "photo_media_id"
         ),
         "facts" => milestone.facts,
+        "map_stop" => milestone.map_stop,
+        "big_number" => milestone.big_number,
+        "big_number_caption" => milestone.big_number_caption,
         "sort_order" => milestone.sort_order,
         "active" => milestone.active?
       }
@@ -344,6 +347,20 @@ class CmsContentPromoter
           "footer_greeting" => site_setting.footer_greeting,
           "hero_mosaic_caption" => site_setting.hero_mosaic_caption,
           "team_media_caption" => site_setting.team_media_caption,
+          **SiteSetting::THEN_NOW_COPY_LIMITS.keys.to_h { |field| [ field.to_s, site_setting.public_send(field) ] },
+          "company_cards" => site_setting.ordered_company_cards,
+          # The founder story photos follow the open-corporate rule, like the history stops.
+          **SiteSetting::FOUNDER_MEDIA_SLOTS.keys.to_h do |slot|
+            [
+              "#{slot}_object_key",
+              resolve_open_corporate_media_key.call(
+                site_setting.public_send(slot),
+                table: "site_settings",
+                record_key: "singleton",
+                field: "#{slot}_id"
+              )
+            ]
+          end,
           # Homepage-owned open-page slots and mosaic tiles: only photos that pass the
           # production open-page rule travel; anything else is exported as null / dropped and
           # recorded in flagged_unpromoted_media, never silently promoted.
@@ -468,7 +485,8 @@ class CmsContentPromoter
     {
       source: source_label,
       counts: result[:counts].slice(*EVERGREEN_TABLES),
-      flagged_unpromoted_media_count: flagged_count
+      flagged_unpromoted_media_count: flagged_count,
+      warnings: Array(result[:warnings])
     }
   end
 

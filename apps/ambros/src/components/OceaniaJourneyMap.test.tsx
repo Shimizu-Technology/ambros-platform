@@ -34,15 +34,23 @@ const PHOTO = {
 };
 
 const ROAD: PublicHistoryMilestone[] = [
-  stop(1, "1949-guam-founding", "1949", "East Hagåtña, Guam", { photo: PHOTO }),
+  stop(1, "1949-guam-founding", "1949", "East Hagåtña, Guam", {
+    photo: PHOTO,
+    map_stop: "east_hagatna",
+  }),
   stop(2, "1974-marpac-saipan", "1974", "Saipan, CNMI", {
+    map_stop: "saipan",
     facts: ["Synthetic fact one.", "Synthetic fact two.", "Synthetic fact three."],
   }),
-  stop(3, "1982-one-million-cases", "1977–1983", "Guam & Chuuk (FSM)"),
-  stop(4, "1984-export-wholesaler-of-the-year", "1984", "Anigua, Guam"),
-  stop(5, "1990-shimbros-palau", "1990", "Malakal, Koror, Palau"),
-  stop(6, "2014-harmon-hq-and-sopac", "2014", "Harmon, Guam & Pago Pago, AS"),
-  stop(7, "2023-2024-mawar-and-75th", "2023–2024", "All Four Island Hubs"),
+  stop(3, "1982-one-million-cases", "1977–1983", "Guam & Chuuk (FSM)", { map_stop: "micronesia" }),
+  stop(4, "1984-export-wholesaler-of-the-year", "1984", "Anigua, Guam", { map_stop: "anigua" }),
+  stop(5, "1990-shimbros-palau", "1990", "Malakal, Koror, Palau", { map_stop: "palau" }),
+  stop(6, "2014-harmon-hq-and-sopac", "2014", "Harmon, Guam & Pago Pago, AS", {
+    map_stop: "harmon_american_samoa",
+  }),
+  stop(7, "2023-2024-mawar-and-75th", "2023–2024", "All Four Island Hubs", {
+    map_stop: "all_islands",
+  }),
 ];
 
 const EXPECTED: [string, string, string][] = [
@@ -193,6 +201,70 @@ describe("Heritage road Oceania journey", () => {
     expect(facts.getAttribute("aria-label")).toBe("About MarPac");
     expect(within(facts).getAllByRole("listitem")).toHaveLength(3);
     expect(screen.queryByTestId("heritage-stop-photo")).toBeNull();
+  });
+
+  // Slice W3: the map reads the place staff chose, never words in the slug. A new stop (here a
+  // 2027 Dededo warehouse, which no old guess knew) appears on the map as soon as it has a place.
+  it("shows a new stop on the map once staff mark where it is, and leaves it off otherwise", () => {
+    const newStop = stop(8, "2027-new-dededo-warehouse", "2027", "Dededo, Guam", {
+      map_stop: "palau",
+      big_number: "2027",
+      big_number_caption: "Synthetic new warehouse",
+    });
+    const { unmount } = render(
+      <HeritageRoadTimeline initialMilestones={[newStop]} reducedMotionOverride />,
+    );
+    expect(mapState()).toEqual(["palau", "palau", "oceania"]);
+    const pills = within(screen.getByTestId("oceania-pills"));
+    expect(pills.getByRole("button", { name: /Palau/ })).toHaveProperty("disabled", false);
+    expect(pills.getByRole("button", { name: /Palau/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(pills.getByRole("button", { name: /Saipan/ })).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("heritage-active-card").textContent).toContain(
+      "Synthetic new warehouse",
+    );
+    unmount();
+
+    // No place chosen: nothing lights up, even when the slug and place name say "Palau" (the old
+    // guess would have lit it), and the Guam route isn't advanced.
+    render(
+      <HeritageRoadTimeline
+        initialMilestones={[
+          {
+            ...newStop,
+            era_slug: "1990-shimbros-palau",
+            stop_location: "Malakal, Koror, Palau",
+            map_stop: null,
+          },
+        ]}
+        reducedMotionOverride
+      />,
+    );
+    expect(mapState()).toEqual(["guam", "guam", "guam"]);
+    expect(
+      within(screen.getByTestId("oceania-pills")).getByRole("button", { name: /Palau/ }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByTestId("guam-village-route-map").getAttribute("data-guam-progress-index"),
+    ).toBe("-1");
+  });
+
+  it("jumps an island pill to the stop marked on that island, not an earlier all-islands stop", () => {
+    render(
+      <HeritageRoadTimeline
+        initialMilestones={[
+          stop(1, "1949-guam-founding", "1949", "East Hagåtña, Guam", { map_stop: "east_hagatna" }),
+          stop(2, "synthetic-all-four", "2000", "All four", { map_stop: "all_islands" }),
+          stop(3, "synthetic-palau", "2010", "Koror, Palau", { map_stop: "palau" }),
+        ]}
+        reducedMotionOverride
+      />,
+    );
+    const pills = within(screen.getByTestId("oceania-pills"));
+    fireEvent.click(pills.getByRole("button", { name: /Palau/ }));
+    expect(screen.getByTestId("heritage-active-card").textContent).toContain("Synthetic 2010 stop");
+    // Saipan has only the all-islands stop, so that's where its pill goes.
+    fireEvent.click(pills.getByRole("button", { name: /Saipan/ }));
+    expect(screen.getByTestId("heritage-active-card").textContent).toContain("Synthetic 2000 stop");
   });
 
   it("never renders a non-https milestone photo", () => {

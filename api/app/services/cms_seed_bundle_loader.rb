@@ -36,7 +36,14 @@ class CmsSeedBundleLoader
     hero_media_object_key
     logo_media_object_key
     photo_media_object_key
+    founder_media_object_key
+    founder_family_media_object_key
   ].freeze
+
+  # Fields an older bundle (made before slices W2/W3) doesn't carry. Loading one still works, but
+  # these stay as they are or empty, so the loader says the bundle needs a fresh export.
+  REEXPORT_WARNING = "This seed bundle was exported before the homepage and History editors (W2/W3): " \
+                     "%s. Re-export it (MODE=export rails cms:promote_content) so they travel too.".freeze
 
   def self.load!(
     bundle_data: nil,
@@ -83,6 +90,8 @@ class CmsSeedBundleLoader
     enforce_production_safety!(data) if production_environment?
 
     counts = {}
+    warnings = reexport_warnings(data)
+    warnings.each { |warning| Rails.logger.warn("[CmsSeedBundleLoader] #{warning}") }
 
     ActiveRecord::Base.transaction do
       media_by_key = upsert_media_assets!(Array(data["media_assets"]), counts)
@@ -125,11 +134,27 @@ class CmsSeedBundleLoader
 
     {
       source: source_label,
-      counts: counts
+      counts: counts,
+      warnings: warnings
     }
   end
 
   private
+
+  # Plain warnings for an older bundle: stops without a map place, or homepage settings without
+  # the founder photo keys.
+  def reexport_warnings(data)
+    missing = []
+    milestones = Array(data["history_milestones"]).select { |row| row.is_a?(Hash) }
+    without_place = milestones.count { |row| !row.key?("map_stop") }
+    missing << "#{without_place} history #{without_place == 1 ? 'stop has' : 'stops have'} no map place" if without_place.positive?
+
+    settings = data["site_settings"]
+    if settings.is_a?(Hash) && SiteSetting::FOUNDER_MEDIA_SLOTS.keys.none? { |slot| settings.key?("#{slot}_object_key") }
+      missing << "the homepage settings have no founder photos"
+    end
+    missing.empty? ? [] : [ format(REEXPORT_WARNING, missing.join(" and ")) ]
+  end
 
   def production_environment?
     PlatformMode.current(env: @env) == "production" ||
@@ -306,9 +331,11 @@ class CmsSeedBundleLoader
         name: attrs["name"],
         territory_code: attrs["territory_code"],
         timezone: attrs["timezone"],
-        address: attrs["address"],
+        # The address and phone show on the homepage and footer (slice W2): an older bundle with
+        # no value never blanks one staff already filled in.
+        address: attrs["address"].presence || record.address,
         map_url: attrs["map_url"],
-        phone: attrs["phone"],
+        phone: attrs["phone"].presence || record.phone,
         contact_email: attrs["contact_email"],
         hours_json: attrs.key?("hours_json") ? attrs["hours_json"] : (record.hours_json || {}),
         external_consumer_url: attrs["external_consumer_url"],
@@ -465,6 +492,9 @@ class CmsSeedBundleLoader
         assignable["photo_media"] = resolve_media(attrs["photo_media_object_key"], media_by_key)
       end
       assignable["facts"] = Array(attrs["facts"]) if attrs.key?("facts")
+      %w[map_stop big_number big_number_caption].each do |field|
+        assignable[field] = attrs[field] if attrs.key?(field)
+      end
       if full || attrs.key?("sort_order")
         assignable["sort_order"] = attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0)
       end
@@ -702,6 +732,13 @@ class CmsSeedBundleLoader
       footer_greeting
       hero_mosaic_caption
       team_media_caption
+      then_now_heading
+      then_now_lede
+      then_caption_title
+      then_caption_text
+      now_caption_title
+      now_caption_text
+      company_cards
     ].each do |field|
       assignable[field] = attrs[field] if attrs.key?(field)
     end
@@ -712,7 +749,7 @@ class CmsSeedBundleLoader
     if attrs.key?("hero_now_media_object_key")
       assignable["hero_now_media"] = resolve_media(attrs["hero_now_media_object_key"], media_by_key)
     end
-    SiteSetting::OPEN_PAGE_MEDIA_SLOTS.each_key do |slot|
+    [ *SiteSetting::OPEN_PAGE_MEDIA_SLOTS.keys, *SiteSetting::FOUNDER_MEDIA_SLOTS.keys ].each do |slot|
       key = "#{slot}_object_key"
       assignable[slot.to_s] = resolve_media(attrs[key], media_by_key) if attrs.key?(key)
     end

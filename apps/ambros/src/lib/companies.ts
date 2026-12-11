@@ -1,4 +1,4 @@
-import type { PublicHistoryMilestone } from "./historyMilestones";
+import type { MapStopKey, PublicHistoryMilestone } from "./historyMilestones";
 import type { PublicBranch } from "./oceania";
 import type { PublicMediaAsset } from "./siteSettings";
 
@@ -99,15 +99,18 @@ export function crestMapFromBranches(branches: PublicBranch[]): CompanyCrestMap 
 }
 
 /**
- * Which island company a road stop belongs to: MarPac at Saipan (1974), Shimbros at Palau
- * (1990), SoPac at American Samoa (2014), and Ambros for the Guam stops and "today".
+ * Which island company a road stop belongs to, from the map place staff chose for it: MarPac at
+ * Saipan, Shimbros at Palau, SoPac at American Samoa (with or without Harmon), and Ambros for
+ * the Guam stops, "all four islands" and stops that aren't on the map.
  */
+const COMPANY_FOR_MAP_STOP: Partial<Record<MapStopKey, CompanyKey>> = {
+  saipan: "marpac",
+  palau: "shimbros",
+  american_samoa: "sopac",
+  harmon_american_samoa: "sopac",
+};
+
 export function companyForMilestone(milestone: PublicHistoryMilestone | null): CompanyKey {
-  if (!milestone) return "ambros";
-  const text = `${milestone.era_slug} ${milestone.stop_location} ${milestone.title}`.toLowerCase();
-  if (/all four|four island|four hubs|four companies/.test(text)) return "ambros";
-  if (/sopac|samoa|pago/.test(text)) return "sopac";
-  if (/marpac|saipan|cnmi|tinian|rota/.test(text)) return "marpac";
-  if (/shimbros|palau|koror|malakal/.test(text)) return "shimbros";
-  return "ambros";
+  const key = milestone?.map_stop;
+  return (key && COMPANY_FOR_MAP_STOP[key]) || "ambros";
 }
