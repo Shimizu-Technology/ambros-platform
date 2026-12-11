@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { Burst } from "../components/Burst";
 import { IconBack, IconCheck } from "../components/Icons";
 import { useSheet } from "../components/Sheet";
 import { randomCode, type MemberWin } from "../data/rewards";
+import { tapHaptic, useReducedMotion } from "../lib/motion";
 import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
 import { pickupDays, storeDaysLabel } from "../lib/pickup";
 import { monthDay } from "../lib/time";
@@ -65,6 +67,19 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
     intentKey.current = null;
   }, [storeId, day, windowId]);
   const keyFor = () => (intentKey.current ??= `cgw${randomCode(21)}`);
+  // The "You won" reveal plays once, when the sheet first opens on the store step. The store list
+  // is there from the start (it fades in under the reveal), so a tap never waits on it.
+  const reduceMotion = useReducedMotion();
+  const [intro, setIntro] = useState(true);
+  useEffect(() => {
+    if (step !== "store") setIntro(false);
+  }, [step]);
+  useEffect(() => {
+    if (!intro || reduceMotion) return;
+    const id = window.setTimeout(tapHaptic, 320);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const store = app.data.stores.find((s) => s.id === storeId) ?? null;
   const windows = app.pickupClient.windows();
@@ -139,8 +154,18 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
     }
   }
 
+  const reveal = intro && step === "store";
   const head = (
-    <div className="prize-head">
+    <div
+      className={`prize-head${reveal ? " win-rv" : ""}`}
+      data-testid={reveal ? "win-reveal" : undefined}
+    >
+      {reveal ? (
+        <span className="win-rv-mark" aria-hidden="true">
+          {reduceMotion ? null : <Burst delay={300} />}
+          <IconCheck />
+        </span>
+      ) : null}
       <p className="lbl">You won</p>
       <h2 className="p-title">{win.itemTitle}</h2>
       {Number.isNaN(claimBy) ? null : (
@@ -153,7 +178,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
 
   if (step === "store") {
     return (
-      <div data-testid="prize-store">
+      <div data-testid="prize-store" className={reveal ? "win-rv-after" : undefined}>
         {head}
         {notice ? (
           <p className="msg pad" role="status" data-testid="prize-notice">
