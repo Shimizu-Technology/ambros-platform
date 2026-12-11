@@ -198,7 +198,8 @@ module Api
             shows_minors: asset.shows_minors,
             serveable_in_current_mode: asset.serveable_in_current_mode?,
             mosaic_safe: asset.open_page_safe?,
-            open_page_safe: asset.open_page_safe?
+            open_page_safe: asset.open_page_safe?,
+            waiting_for_approval: asset.waiting_for_approval?
           }
         end
 

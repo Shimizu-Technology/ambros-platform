@@ -264,6 +264,22 @@ describe("RewardQrBatchesView", () => {
     await waitFor(() => expect(api.extendRewardQrBatch).toHaveBeenCalledWith(7, "2027-06-01"));
   });
 
+  it.each(["failed", "deleted"] as const)(
+    "offers no more time on a batch whose card file was %s (nobody has its cards)",
+    async (printStatus) => {
+      const api = makeApi({
+        listRewardQrBatches: vi.fn().mockResolvedValue({
+          ...listResponse,
+          reward_qr_batches: [{ ...batch, print_status: printStatus }],
+        }),
+      });
+      render(<RewardQrBatchesView api={api} />);
+      await screen.findByTestId("qr-batch-pace");
+      expect(screen.getByRole("button", { name: "Void" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "More time" })).toBeNull();
+    },
+  );
+
   it("checks again while a card file is being made", async () => {
     vi.useFakeTimers();
     try {

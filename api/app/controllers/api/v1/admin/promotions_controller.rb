@@ -18,6 +18,7 @@ module Api
                                 .limit(200)
           promotions = promotions.to_a
           @public_promotion_ids = PublicVisibility.promotion_ids(promotions.map(&:id))
+          @notify_counts = NotifyInterest.counts_for("promotion", promotions.map(&:id))
           render json: {
             promotions: promotions.map { |promotion| serialize(promotion) },
             eligible_brands: eligible_brands.map { |brand| serialize_brand(brand) },
@@ -218,6 +219,8 @@ module Api
             is_sample: promotion.is_sample,
             brand_ids: brands.map(&:id),
             brands: brands.map { |brand| serialize_brand(brand) },
+            # Slice N3: members waiting on "Notify me", and those told once it started.
+            notify_me: (@notify_counts || NotifyInterest.counts_for("promotion", [ promotion.id ]))[promotion.id],
             created_at: promotion.created_at.iso8601,
             updated_at: promotion.updated_at.iso8601
           }

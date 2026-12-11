@@ -149,12 +149,16 @@ class RewardQrPrintFile
   end
 
   # Batch ids of RewardQrPrintJobs that are ready, scheduled (a retry), blocked or claimed (running).
+  # One query with one snapshot: Solid Queue moves a job between these tables in a transaction (ready
+  # to claimed, scheduled or blocked to ready), so reading each table on its own could see the job in
+  # none of them mid-move and fail a live batch.
   def self.live_print_job_batch_ids
-    job_ids = [ SolidQueue::ReadyExecution, SolidQueue::ScheduledExecution, SolidQueue::ClaimedExecution,
-                SolidQueue::BlockedExecution ].flat_map { |execution| execution.pluck(:job_id) }
-    return [] if job_ids.empty?
-
-    SolidQueue::Job.where(id: job_ids, class_name: RewardQrPrintJob.name, finished_at: nil).pluck(:arguments).filter_map do |raw|
+    job_id = SolidQueue::Job.arel_table[:id]
+    live = [ SolidQueue::ReadyExecution, SolidQueue::ScheduledExecution, SolidQueue::ClaimedExecution,
+             SolidQueue::BlockedExecution ].map do |execution|
+      execution.where(execution.arel_table[:job_id].eq(job_id)).arel.exists
+    end
+    SolidQueue::Job.where(class_name: RewardQrPrintJob.name, finished_at: nil).where(live.reduce(:or)).pluck(:arguments).filter_map do |raw|
       payload = raw.is_a?(String) ? JSON.parse(raw) : raw
       Array(payload["arguments"]).first
     end

@@ -4,6 +4,7 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/eventDateTime";
 import { fillComplianceTemplate, naAlcoholConflicts } from "../lib/promotions";
 import { slugify } from "../lib/slug";
+import { notifyMeWords } from "../lib/notifyMe";
 import { Button, ListThumb, RichTextEditor, TabRow } from "../ui";
 import {
   openTab,
@@ -636,6 +637,14 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                           ? "Shares with the standard 21+ card"
                           : "Shares with its own photo"}
                       </p>
+                      {notifyMeWords(promotion.notify_me) ? (
+                        <p
+                          className="text-sm font-medium text-neutral-800 tabular-nums"
+                          data-testid={`promotion-notify-me-${promotion.id}`}
+                        >
+                          {notifyMeWords(promotion.notify_me)}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">

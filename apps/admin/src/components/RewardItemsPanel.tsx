@@ -23,6 +23,7 @@ import {
 } from "../lib/rewardItemForm";
 import { currentMediaUrl, recordPages } from "../lib/siteLinks";
 import { activityWords } from "../lib/rewardPickups";
+import { notifyMeWords } from "../lib/notifyMe";
 import type { AdminRewardItem, AdminRewardItemsResponse } from "../types/admin";
 import {
   Badge,
@@ -784,6 +785,14 @@ export function RewardItemsPanel({
                           data-testid="reward-item-activity"
                         >
                           {activityWords(item)}
+                        </p>
+                      ) : null}
+                      {notifyMeWords(item.notify_me) ? (
+                        <p
+                          className="text-sm font-medium text-neutral-800 tabular-nums"
+                          data-testid="reward-item-notify-me"
+                        >
+                          {notifyMeWords(item.notify_me)}
                         </p>
                       ) : null}
                       <div className="flex flex-wrap gap-1.5">

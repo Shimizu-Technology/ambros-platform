@@ -100,9 +100,10 @@ module NotifyMeSender
   # it went unready again, and waits for the next restock instead of being marked told now.
   def claim_batch!(type, id, now)
     NotifyInterest.transaction do
+      # Taken before the check: an interest made while the check runs is never counted as seen.
+      seen_ready_at = Time.current
       next nil unless ready_scope(type, now).exists?(id: id)
 
-      seen_ready_at = Time.current
       rows = NotifyInterest.active.for_target(type, id).where(created_at: ..seen_ready_at).order(:id)
                            .limit(BATCH_SIZE).lock("FOR UPDATE SKIP LOCKED").to_a
       next nil if rows.empty?

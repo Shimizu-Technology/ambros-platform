@@ -483,6 +483,9 @@ function BatchRow({ api, batch, canManage, noteMax, onChanged, onReload }: Batch
   const [downloadedNow, setDownloadedNow] = useState(false);
   const badge = STATUS_BADGE[batch.status];
   const isVoid = batch.status === "void";
+  // Nobody has the cards of a batch whose file failed or was deleted unused, so more time can't
+  // help (the API refuses it too).
+  const noCards = batch.print_status === "failed" || batch.print_status === "deleted";
 
   function startEditing(what: Editing) {
     setError(null);
@@ -658,7 +661,7 @@ function BatchRow({ api, batch, canManage, noteMax, onChanged, onReload }: Batch
           <Button onClick={() => startEditing("note")}>
             {batch.note ? "Edit note" : "Add note"}
           </Button>
-          {!isVoid && (
+          {!isVoid && !noCards && (
             <Button
               icon={<CalendarPlus className="h-4 w-4" aria-hidden="true" />}
               onClick={() => startEditing("last_day")}

@@ -277,6 +277,34 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
       end
     end
 
+    it "never fails a batch whose job moves from scheduled to ready while the reaper looks" do
+      with_solid_queue_adapter do
+        create_batch(marketing)
+        batch = RewardQrBatch.last
+        job = SolidQueue::Job.all.find { |row| row.arguments["arguments"].first == batch.id }
+        # A retry waiting its turn.
+        SolidQueue::ReadyExecution.where(job_id: job.id).delete_all
+        SolidQueue::ScheduledExecution.create!(job_id: job.id, queue_name: job.queue_name, priority: job.priority,
+                                               scheduled_at: 1.minute.from_now)
+
+        # The dispatcher moves it to ready right after the reaper's first look at an execution table.
+        moved = false
+        move = lambda do |*, payload|
+          next if moved || !payload[:sql].to_s.include?("solid_queue_ready_executions")
+
+          moved = true
+          SolidQueue::ScheduledExecution.where(job_id: job.id).delete_all
+          SolidQueue::ReadyExecution.create!(job_id: job.id, queue_name: job.queue_name, priority: job.priority)
+        end
+        ActiveSupport::Notifications.subscribed(move, "sql.active_record") do
+          expect(RewardQrPrintFile.reap_stale!(now: 31.minutes.from_now)).to eq(0)
+        end
+
+        expect(moved).to be(true)
+        expect(batch.reload.print_status).to eq("queued")
+      end
+    end
+
     it "marks the batch failed, with no codes and no file, if the file can't be built (and logs no code)" do
       allow(RewardQrCardPdfBuilder).to receive(:write).and_raise(StandardError, "boom ABCD-EFGH")
       create_batch(marketing)

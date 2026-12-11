@@ -502,6 +502,7 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
       expect(response.parsed_body["receipt_queued"]).to be(true)
       expect(sent.size).to eq(1)
       expect(sent.first[:to]).to eq([ "member@example.test" ])
+      expect(sent.first[:from]).to eq("Current Guam <noreply@shimizu-technology.com>")
       code = response.parsed_body.dig("redemption", "confirmation_code")
       expect(sent.first[:text]).to include(code, "21+ · Enjoy responsibly · Do not forward to anyone under 21", "photo ID")
       expect(member.reload.email).to be_nil
@@ -518,6 +519,17 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
       expect(sent.first[:to]).to eq([ "admin@shimizu-technology.com" ])
       expect(sent.first[:subject]).to start_with("[PREVIEW SANDBOX]")
       expect(sent.first.to_s).not_to include("member@example.test")
+    end
+
+    it "sends from MEMBER_EMAIL_FROM, like every member email, never the staff sender" do
+      sent = []
+      RewardReceiptService.custom_sender = ->(envelope) { sent << envelope; { status: "delivered" } }
+      stub_env("PLATFORM_MODE" => "production", "EMAIL_DELIVERY_MODE" => "live",
+               "MEMBER_EMAIL_FROM" => "Current Guam <rewards@example.test>",
+               "RESEND_FROM_EMAIL" => "Ambros Staff Admin <staff@example.test>")
+
+      redeem(pickup_params(hat, store, receipt_email: "member@example.test"))
+      expect(sent.sole[:from]).to eq("Current Guam <rewards@example.test>")
     end
 
     it "queues the receipt with the address sealed, never in plaintext job arguments" do
