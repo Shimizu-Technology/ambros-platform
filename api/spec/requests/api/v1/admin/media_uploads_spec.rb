@@ -101,7 +101,7 @@ RSpec.describe "Admin media uploads", type: :request do
                                       { "Content-Type" => "image/jpeg" }, { "x-amz-server-side-encryption" => "AES256" },
                                       [ "content-length-range", 1, photo_bytes.bytesize ])
         expect(fields["key"]).to start_with("incoming/media-")
-        expect(Time.iso8601(policy["expiration"])).to eq(Time.current.change(usec: 0) + MediaUpload::TTL)
+        expect(Time.iso8601(policy["expiration"])).to eq(Time.current.change(usec: 0) + MediaUpload::SIGNATURE_TTL)
       end
     end
 
@@ -258,7 +258,7 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(response.parsed_body["message"]).to eq("This upload was already finished.")
 
       late_id = upload!(owner)
-      travel 16.minutes do
+      travel MediaUpload::FINALIZE_TTL + 1.minute do
         finalize(owner, late_id)
       end
       expect(response.parsed_body["message"]).to eq("This upload took too long and expired. Upload the photo again.")

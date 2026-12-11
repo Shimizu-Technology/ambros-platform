@@ -1,0 +1,829 @@
+import { AdminApiError, UPLOAD_ABORTED_CODE, type AdminApiClient } from "./api";
+import { prepareUpload, type PrepareUpload } from "./downscale";
+import { checkPhotoFile, conflictsFromDetails, nextPollDelay } from "./mediaAnswers";
+import type { LibraryPhoto, MediaAnswersInput, MediaUploadPollResponse } from "../types/admin";
+
+/**
+ * The admin's background photo uploads (slice M-Q1). It lives in the admin shell, above the
+ * screens, so photos keep uploading while staff move to another section. Each photo:
+ *
+ *   waiting → shrinking → waiting → sending → sent (in storage, waiting for its answers)
+ *     → finishing (answers on their way) → processing (the server gets it ready) → ready
+ *
+ * or ends as `conflict` (its answers mean it can't go in its spot), `failed` (with a plain reason,
+ * and Retry when trying again can help) or `stopped`. A photo starts sending as soon as it's
+ * chosen, while staff answer the questions; the answers are sent once both are done.
+ *
+ * Photos are shrunk one at a time (to keep a phone's memory in check) and up to SEND_AT_ONCE are
+ * sent at once. One status request a tick covers every photo the server is getting ready.
+ *
+ * Plain TypeScript with a subscribe/snapshot pair, so React reads it with useSyncExternalStore and
+ * tests drive it directly.
+ */
+export const SEND_AT_ONCE = 3;
+/** The most uploads one status request asks about (the API's limit). */
+export const STATUS_BATCH = 50;
+
+export type UploadItemStatus =
+  | "waiting"
+  | "shrinking"
+  | "sending"
+  | "sent"
+  | "finishing"
+  | "processing"
+  | "ready"
+  | "conflict"
+  | "failed"
+  | "stopped";
+
+/** Where a batch's photos go: the same for every photo in it. */
+export interface UploadTarget {
+  purpose: "create" | "replace";
+  slot?: string;
+  branchId?: number | null;
+  brandId?: number | null;
+  brandCategoryId?: number | null;
+  mediaAssetId?: number;
+}
+
+/** One photo's answers, as the API's fields, and whether staff chose "Save to Photos only". */
+export interface UploadAnswers {
+  attributes: MediaAnswersInput;
+  keepInPhotos: boolean;
+}
+
+/** One photo, as the tray and the dialog show it. */
+export interface UploadItem {
+  key: string;
+  batchId: string;
+  name: string;
+  size: number;
+  /** The photo as chosen, for its thumbnail (null when the browser can't make one). */
+  previewUrl: string | null;
+  status: UploadItemStatus;
+  /** 0 to 1 while sending. */
+  progress: number;
+  /** Why it failed, was stopped or can't go in its spot, in plain words. */
+  message: string | null;
+  /** Retry can help (a connection problem), unlike a file the server refused. */
+  retryable: boolean;
+  /** Its answers are in (from the dialog). */
+  answered: boolean;
+  keepInPhotos: boolean;
+  /** The photo once the server has it. */
+  photo: LibraryPhoto | null;
+  /** The form that started it took the finished photo (so no "ready" note is needed). */
+  claimed: boolean;
+}
+
+export interface UploadBatch {
+  id: string;
+  /** What the photos are for ("Photos", "Rewards item photo"), for the tray's notes. */
+  label: string;
+  /** Null until staff choose where the photos go (people outside the library). */
+  target: UploadTarget | null;
+  answered: boolean;
+}
+
+/** A finished batch whose photos no form took: the tray says so, with "Open in Photos". */
+export interface UploadNotice {
+  id: string;
+  batchId: string;
+  text: string;
+  /** The one photo to open, or null to open the Photos screen. */
+  photoId: number | null;
+}
+
+export interface UploadQueueSnapshot {
+  items: UploadItem[];
+  batches: Record<string, UploadBatch>;
+  notices: UploadNotice[];
+}
+
+/**
+ * Called when a batch's photo is ready. Return true when the form that started it took the
+ * photo; otherwise the tray offers it in Photos.
+ */
+export type UploadWatcher = (item: UploadItem, photo: LibraryPhoto) => boolean;
+
+interface ItemRecord extends UploadItem {
+  file: File;
+  contentType: string;
+  /** The file to send once shrunk (or the original), and its type. */
+  sendFile: File | null;
+  sendType: string;
+  uploadId: string | null;
+  /** Epoch ms after which the API no longer takes the answers. */
+  expiresAt: number | null;
+  /** The batch target version it was sent for: a new spot sends it again. */
+  sentFor: number;
+  answers: UploadAnswers | null;
+  controller: AbortController | null;
+  /** Times the API said the stored file was gone and it was sent again. */
+  resends: number;
+}
+
+interface BatchRecord extends UploadBatch {
+  version: number;
+  noticed: boolean;
+}
+
+/** The API no longer has (or will never take) this stored file: it's sent again. */
+const STALE_UPLOAD_CODES: ReadonlySet<string> = new Set([
+  "upload_not_pending",
+  "upload_missing",
+  "upload_too_large",
+  "media_upload_not_found",
+]);
+/** Asking again can't help: the person's sign-in or access changed. */
+const FINAL_POLL_STATUSES: ReadonlySet<number> = new Set([401, 403]);
+
+/** The least time an answer window is taken to have, whatever the browser's clock says. */
+const MIN_ANSWER_WINDOW_MS = 5 * 60_000;
+/** Times a photo is sent again on its own (the stored file expired or went missing). */
+const MAX_RESENDS = 2;
+
+export const STOPPED_MESSAGE = "Stopped. Nothing was saved.";
+export const SEND_FAILED_MESSAGE =
+  "The photo didn't finish uploading. Check your connection and try again.";
+export const LOST_MESSAGE = "We couldn't check on this photo. Look for it in Photos in a minute.";
+
+const ACTIVE: ReadonlySet<UploadItemStatus> = new Set([
+  "waiting",
+  "shrinking",
+  "sending",
+  "sent",
+  "finishing",
+]);
+const FINISHED: ReadonlySet<UploadItemStatus> = new Set(["ready", "conflict", "failed", "stopped"]);
+
+export function isFinished(status: UploadItemStatus): boolean {
+  return FINISHED.has(status);
+}
+
+/** Leaving the page now would lose this photo (it hasn't reached the server with its answers). */
+export function isUnsent(status: UploadItemStatus): boolean {
+  return ACTIVE.has(status);
+}
+
+/** Stop is offered until the answers are on their way. */
+export function canStop(status: UploadItemStatus): boolean {
+  return (
+    status === "waiting" || status === "shrinking" || status === "sending" || status === "sent"
+  );
+}
+
+function plainMessage(error: unknown, fallback: string): string {
+  return error instanceof AdminApiError && error.message ? error.message : fallback;
+}
+
+export interface UploadQueueOptions {
+  sendAtOnce?: number;
+  pollMs?: number;
+  maxPollMs?: number;
+  prepare?: PrepareUpload;
+  now?: () => number;
+}
+
+export class UploadQueue {
+  private api: AdminApiClient;
+  private readonly sendAtOnce: number;
+  private readonly pollMs: number;
+  private readonly maxPollMs: number;
+  private readonly prepare: PrepareUpload;
+  private readonly now: () => number;
+
+  private items: ItemRecord[] = [];
+  private batches = new Map<string, BatchRecord>();
+  private notices: UploadNotice[] = [];
+  private watchers = new Map<string, Set<UploadWatcher>>();
+  private listeners = new Set<() => void>();
+  private snapshot: UploadQueueSnapshot = { items: [], batches: {}, notices: [] };
+  private shrinking = false;
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private polling = false;
+  private paused = false;
+  private pollDelay: number;
+  private counter = 0;
+
+  constructor(api: AdminApiClient, options: UploadQueueOptions = {}) {
+    this.api = api;
+    this.sendAtOnce = options.sendAtOnce ?? SEND_AT_ONCE;
+    this.pollMs = options.pollMs ?? 1500;
+    this.maxPollMs = options.maxPollMs ?? 10_000;
+    this.prepare = options.prepare ?? prepareUpload;
+    this.now = options.now ?? Date.now;
+    this.pollDelay = this.pollMs;
+  }
+
+  /** The signed-in session's client (it's replaced when the session changes). */
+  setApi(api: AdminApiClient) {
+    this.api = api;
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getSnapshot = (): UploadQueueSnapshot => this.snapshot;
+
+  private emit() {
+    const batches: Record<string, UploadBatch> = {};
+    for (const batch of this.batches.values()) {
+      batches[batch.id] = {
+        id: batch.id,
+        label: batch.label,
+        target: batch.target,
+        answered: batch.answered,
+      };
+    }
+    this.snapshot = {
+      items: this.items.map((item) => ({
+        key: item.key,
+        batchId: item.batchId,
+        name: item.name,
+        size: item.size,
+        previewUrl: item.previewUrl,
+        status: item.status,
+        progress: item.progress,
+        message: item.message,
+        retryable: item.retryable,
+        answered: item.answered,
+        keepInPhotos: item.keepInPhotos,
+        photo: item.photo,
+        claimed: item.claimed,
+      })),
+      batches,
+      notices: [...this.notices],
+    };
+    this.listeners.forEach((listener) => listener());
+  }
+
+  private update(item: ItemRecord, changes: Partial<ItemRecord>) {
+    Object.assign(item, changes);
+    this.emit();
+  }
+
+  private batchOf(item: ItemRecord): BatchRecord | undefined {
+    return this.batches.get(item.batchId);
+  }
+
+  private live(item: ItemRecord): boolean {
+    return this.items.includes(item);
+  }
+
+  // ---- Batches ---------------------------------------------------------------------------------
+
+  createBatch({ label, target }: { label: string; target: UploadTarget | null }): string {
+    const id = `batch-${++this.counter}`;
+    this.batches.set(id, { id, label, target, answered: false, version: 0, noticed: false });
+    this.emit();
+    return id;
+  }
+
+  /** Forgets a batch with no photos left (a dialog closed before any photo was chosen). */
+  dropBatchIfEmpty(batchId: string) {
+    if (this.items.some((item) => item.batchId === batchId)) return;
+    if (!this.batches.delete(batchId)) return;
+    this.watchers.delete(batchId);
+    this.emit();
+  }
+
+  /**
+   * Where the photos go changed (staff outside the library chose a spot or an island). A photo
+   * already sent for the old spot is sent again for the new one, since the spot is fixed when
+   * the upload starts.
+   */
+  setBatchTarget(batchId: string, target: UploadTarget | null) {
+    const batch = this.batches.get(batchId);
+    if (!batch) return;
+    if (JSON.stringify(batch.target) === JSON.stringify(target)) return;
+    batch.target = target;
+    batch.version += 1;
+    for (const item of this.items) {
+      if (item.batchId !== batchId) continue;
+      if (item.status === "sending") {
+        item.controller?.abort();
+        item.controller = null;
+        Object.assign(item, { status: "waiting", progress: 0, uploadId: null });
+      } else if (item.status === "sent") {
+        Object.assign(item, { status: "waiting", progress: 0, uploadId: null });
+      }
+    }
+    this.emit();
+    this.pump();
+  }
+
+  watch(batchId: string, watcher: UploadWatcher): () => void {
+    const set = this.watchers.get(batchId) ?? new Set<UploadWatcher>();
+    set.add(watcher);
+    this.watchers.set(batchId, set);
+    return () => {
+      set.delete(watcher);
+    };
+  }
+
+  // ---- Photos ----------------------------------------------------------------------------------
+
+  /** Adds photos to a batch; each file that can't be used comes back with the plain reason. */
+  addFiles(batchId: string, files: File[]): { added: string[]; errors: string[] } {
+    const added: string[] = [];
+    const errors: string[] = [];
+    if (!this.batches.has(batchId)) return { added, errors };
+    for (const file of files) {
+      const checked = checkPhotoFile(file);
+      if ("error" in checked) {
+        errors.push(files.length > 1 ? `${file.name}: ${checked.error}` : checked.error);
+        continue;
+      }
+      const key = `upload-${++this.counter}`;
+      let previewUrl: string | null = null;
+      try {
+        previewUrl = typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null;
+      } catch {
+        previewUrl = null;
+      }
+      this.items.push({
+        key,
+        batchId,
+        name: file.name,
+        size: file.size,
+        previewUrl,
+        status: "waiting",
+        progress: 0,
+        message: null,
+        retryable: true,
+        answered: false,
+        keepInPhotos: false,
+        photo: null,
+        claimed: false,
+        file,
+        contentType: checked.contentType,
+        sendFile: null,
+        sendType: checked.contentType,
+        uploadId: null,
+        expiresAt: null,
+        sentFor: -1,
+        answers: null,
+        controller: null,
+        resends: 0,
+      });
+      added.push(key);
+    }
+    if (added.length > 0) {
+      const batch = this.batches.get(batchId)!;
+      // New photos in a batch that had finished: it isn't finished any more.
+      batch.noticed = false;
+      this.emit();
+      this.pump();
+    }
+    return { added, errors };
+  }
+
+  /** Stops a photo that hasn't reached the server with its answers yet. */
+  stop(key: string) {
+    const item = this.items.find((i) => i.key === key);
+    if (!item || !canStop(item.status)) return;
+    item.controller?.abort();
+    item.controller = null;
+    this.update(item, {
+      status: "stopped",
+      progress: 0,
+      message: STOPPED_MESSAGE,
+      retryable: true,
+    });
+    this.settle(item);
+    this.pump();
+  }
+
+  /** Takes a photo off the list (stopping it first if it was still going). */
+  remove(key: string) {
+    const item = this.items.find((i) => i.key === key);
+    if (!item || item.status === "finishing" || item.status === "processing") return;
+    item.controller?.abort();
+    item.controller = null;
+    this.items = this.items.filter((i) => i !== item);
+    if (item.previewUrl && typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(item.previewUrl);
+    }
+    this.emit();
+    this.pump();
+    const batch = this.batches.get(item.batchId);
+    if (batch && batch.answered) this.checkBatchDone(batch);
+  }
+
+  /** Tries a failed or stopped photo again: its answers again, or the whole send. */
+  retry(key: string) {
+    const item = this.items.find((i) => i.key === key);
+    if (!item || !((item.status === "failed" && item.retryable) || item.status === "stopped")) {
+      return;
+    }
+    const batch = this.batchOf(item);
+    if (batch) batch.noticed = false;
+    item.resends = 0;
+    if (item.uploadId && this.storedStillTaken(item)) {
+      this.update(item, { status: "sent", message: null, progress: 1 });
+      void this.finalize(item);
+      return;
+    }
+    this.update(item, { status: "waiting", message: null, progress: 0, uploadId: null });
+    this.pump();
+  }
+
+  /** Sends a photo that can't go in its spot to Photos only (staff chose it in the tray). */
+  keepInPhotos(key: string) {
+    const item = this.items.find((i) => i.key === key);
+    if (!item || item.status !== "conflict" || !item.answers) return;
+    item.answers = { ...item.answers, keepInPhotos: true };
+    this.update(item, { keepInPhotos: true, message: null });
+    if (item.uploadId && this.storedStillTaken(item)) {
+      this.update(item, { status: "sent" });
+      void this.finalize(item);
+    } else {
+      this.update(item, { status: "waiting", uploadId: null, progress: 0 });
+      this.pump();
+    }
+  }
+
+  /** The answers for some of a batch's photos (keyed by photo); each is sent once it's stored. */
+  answer(batchId: string, answers: Record<string, UploadAnswers>) {
+    const batch = this.batches.get(batchId);
+    if (!batch) return;
+    batch.answered = true;
+    for (const item of this.items) {
+      if (item.batchId !== batchId) continue;
+      const given = answers[item.key];
+      if (!given) continue;
+      item.answers = given;
+      item.answered = true;
+      item.keepInPhotos = given.keepInPhotos;
+    }
+    this.emit();
+    for (const item of this.items) {
+      if (item.batchId === batchId && item.status === "sent") void this.finalize(item);
+    }
+    this.pump();
+    this.checkBatchDone(batch);
+  }
+
+  /** Takes every finished photo off the list, and the notes with them. */
+  clearFinished() {
+    const finished = this.items.filter((item) => FINISHED.has(item.status));
+    for (const item of finished) {
+      if (item.previewUrl && typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+    }
+    this.items = this.items.filter((item) => !FINISHED.has(item.status));
+    this.notices = [];
+    for (const batch of [...this.batches.values()]) {
+      if (!this.items.some((item) => item.batchId === batch.id) && batch.answered) {
+        this.batches.delete(batch.id);
+        this.watchers.delete(batch.id);
+      }
+    }
+    this.emit();
+  }
+
+  dismissNotice(id: string) {
+    this.notices = this.notices.filter((notice) => notice.id !== id);
+    this.emit();
+  }
+
+  /** Photos that would be lost if the page closed now. */
+  hasUnsent(): boolean {
+    return this.items.some((item) => ACTIVE.has(item.status));
+  }
+
+  // ---- The work ------------------------------------------------------------------------------
+
+  private storedStillTaken(item: ItemRecord): boolean {
+    const batch = this.batchOf(item);
+    if (!batch || item.sentFor !== batch.version) return false;
+    return item.expiresAt === null || item.expiresAt > this.now();
+  }
+
+  private pump() {
+    // One photo is shrunk at a time: opening a 12 MP photo takes real memory on a phone.
+    if (!this.shrinking) {
+      const next = this.items.find((item) => item.status === "waiting" && !item.sendFile);
+      if (next) void this.shrink(next);
+    }
+    let sending = this.items.filter((item) => item.status === "sending").length;
+    for (const item of this.items) {
+      if (sending >= this.sendAtOnce) break;
+      if (item.status !== "waiting" || !item.sendFile) continue;
+      if (!this.batchOf(item)?.target) continue;
+      sending += 1;
+      void this.send(item);
+    }
+  }
+
+  private async shrink(item: ItemRecord) {
+    this.shrinking = true;
+    this.update(item, { status: "shrinking" });
+    let prepared: { file: File; contentType: string };
+    try {
+      prepared = await this.prepare(item.file, item.contentType);
+    } catch {
+      prepared = { file: item.file, contentType: item.contentType };
+    }
+    this.shrinking = false;
+    if (this.live(item)) {
+      item.sendFile = prepared.file;
+      item.sendType = prepared.contentType;
+      // Stopped meanwhile: it stays stopped, ready to send if staff try again.
+      if (item.status === "shrinking") this.update(item, { status: "waiting" });
+    }
+    this.pump();
+  }
+
+  private async send(item: ItemRecord) {
+    const batch = this.batchOf(item);
+    const target = batch?.target;
+    const file = item.sendFile;
+    if (!batch || !target || !file) return;
+    const version = batch.version;
+    const controller = new AbortController();
+    item.controller = controller;
+    this.update(item, { status: "sending", progress: 0, message: null });
+    // Still this photo's send: not stopped, removed or moved to another spot since.
+    const current = () => this.live(item) && item.controller === controller;
+    try {
+      const started = await this.api.startMediaUpload(
+        {
+          purpose: target.purpose,
+          filename: file.name,
+          contentType: item.sendType,
+          byteSize: file.size,
+          slot: target.slot,
+          branchId: target.branchId ?? undefined,
+          brandId: target.brandId ?? undefined,
+          brandCategoryId: target.brandCategoryId ?? undefined,
+          mediaAssetId: target.mediaAssetId,
+        },
+        controller.signal,
+      );
+      if (!current()) return;
+      let shown = 0;
+      await this.api.sendFileToStorage(
+        started.upload,
+        file,
+        (fraction) => {
+          if (!current()) return;
+          // Whole percents only: the tray doesn't need a new picture for every packet.
+          const percent = Math.floor(fraction * 100);
+          if (percent === shown) return;
+          shown = percent;
+          this.update(item, { progress: fraction });
+        },
+        controller.signal,
+      );
+      if (!current()) return;
+      // How long the API takes the answers, on this browser's clock (which may be set wrong):
+      // the time left when it answered, never less than a few minutes.
+      const expires = Date.parse(started.media_upload.expires_at ?? "");
+      const left = Number.isNaN(expires)
+        ? null
+        : Math.max(expires - Date.now(), MIN_ANSWER_WINDOW_MS);
+      item.controller = null;
+      Object.assign(item, {
+        uploadId: started.media_upload.id,
+        expiresAt: left === null ? null : this.now() + left,
+        sentFor: version,
+      });
+      this.update(item, { status: "sent", progress: 1 });
+      if (item.answers) void this.finalize(item);
+    } catch (error) {
+      if (!current()) return;
+      item.controller = null;
+      if (
+        controller.signal.aborted ||
+        (error instanceof AdminApiError && error.code === UPLOAD_ABORTED_CODE)
+      ) {
+        return;
+      }
+      this.update(item, {
+        status: "failed",
+        progress: 0,
+        message: plainMessage(error, SEND_FAILED_MESSAGE),
+        retryable: true,
+      });
+      this.settle(item);
+    } finally {
+      this.pump();
+    }
+  }
+
+  private async finalize(item: ItemRecord) {
+    if (item.status !== "sent" || !item.answers || !item.uploadId) return;
+    if (!this.storedStillTaken(item)) {
+      // The stored file's time is up, or it was sent for another spot: send it again (a few
+      // times at most, so nothing can loop).
+      if (item.resends >= MAX_RESENDS) {
+        this.update(item, {
+          status: "failed",
+          uploadId: null,
+          message: "The upload took too long and expired. Try again.",
+          retryable: true,
+        });
+        this.settle(item);
+        return;
+      }
+      item.resends += 1;
+      this.update(item, { status: "waiting", uploadId: null, progress: 0 });
+      this.pump();
+      return;
+    }
+    const answers = item.answers;
+    this.update(item, { status: "finishing", message: null });
+    try {
+      const answer = await this.api.finalizeMediaUpload(item.uploadId, answers.attributes, {
+        keepInPhotos: answers.keepInPhotos,
+      });
+      if (!this.live(item)) return;
+      this.update(item, { status: "processing", photo: answer.media_asset });
+      this.startPolling(true);
+    } catch (error) {
+      if (!this.live(item)) return;
+      if (error instanceof AdminApiError && error.code === "slot_conflict") {
+        const sentences = conflictsFromDetails(error.details).map((c) => c.message);
+        this.update(item, {
+          status: "conflict",
+          message: sentences.length > 0 ? sentences.join(" ") : error.message,
+          retryable: false,
+        });
+        this.settle(item);
+        return;
+      }
+      if (error instanceof AdminApiError && STALE_UPLOAD_CODES.has(error.code)) {
+        if (item.resends < MAX_RESENDS) {
+          item.resends += 1;
+          this.update(item, { status: "waiting", uploadId: null, progress: 0 });
+          this.pump();
+          return;
+        }
+      }
+      this.update(item, {
+        status: "failed",
+        message: plainMessage(error, "The photo's answers didn't send. Try again."),
+        retryable: !(error instanceof AdminApiError && STALE_UPLOAD_CODES.has(error.code)),
+      });
+      this.settle(item);
+    }
+  }
+
+  // ---- Status --------------------------------------------------------------------------------
+
+  /** Stops asking the server (the tray left the page); `resume` picks up where it left off. */
+  pause() {
+    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
+    this.pollTimer = null;
+    this.paused = true;
+  }
+
+  resume() {
+    this.paused = false;
+    if (this.items.some((item) => item.status === "processing")) this.startPolling(true);
+  }
+
+  private startPolling(fresh: boolean) {
+    if (fresh) this.pollDelay = this.pollMs;
+    if (this.paused || this.pollTimer !== null || this.polling) return;
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = null;
+      void this.poll();
+    }, this.pollDelay);
+  }
+
+  private async poll() {
+    const waiting = this.items.filter((item) => item.status === "processing" && item.uploadId);
+    if (waiting.length === 0) return;
+    this.polling = true;
+    try {
+      for (let start = 0; start < waiting.length; start += STATUS_BATCH) {
+        const chunk = waiting.slice(start, start + STATUS_BATCH);
+        let rows: MediaUploadPollResponse[];
+        try {
+          rows = (await this.api.getMediaUploads(chunk.map((item) => item.uploadId!)))
+            .media_uploads;
+        } catch (error) {
+          if (error instanceof AdminApiError && FINAL_POLL_STATUSES.has(error.status)) {
+            for (const item of chunk) this.lose(item, plainMessage(error, LOST_MESSAGE));
+          }
+          // Connection trouble: ask again next time, a little later.
+          continue;
+        }
+        const byId = new Map(
+          (Array.isArray(rows) ? rows : [])
+            .filter((row) => row?.media_upload?.id)
+            .map((row) => [row.media_upload.id, row]),
+        );
+        for (const item of chunk) {
+          if (!this.live(item) || item.status !== "processing") continue;
+          const row = byId.get(item.uploadId!);
+          if (!row) {
+            this.lose(item, LOST_MESSAGE);
+            continue;
+          }
+          this.apply(item, row);
+        }
+      }
+    } finally {
+      this.polling = false;
+    }
+    this.pollDelay = nextPollDelay(this.pollDelay, this.maxPollMs);
+    if (this.items.some((item) => item.status === "processing")) this.startPolling(false);
+  }
+
+  private lose(item: ItemRecord, message: string) {
+    if (!this.live(item) || item.status !== "processing") return;
+    this.update(item, { status: "failed", message, retryable: false });
+    this.settle(item);
+  }
+
+  private apply(item: ItemRecord, row: MediaUploadPollResponse) {
+    const status = row.media_upload.status;
+    if (status === "ready") {
+      const photo = row.media_asset;
+      this.update(item, { status: "ready", photo, message: null });
+      if (photo) {
+        const watchers = [...(this.watchers.get(item.batchId) ?? [])];
+        let claimed = false;
+        for (const watcher of watchers) {
+          try {
+            if (
+              watcher(
+                this.snapshot.items.find((i) => i.key === item.key)!,
+                photo,
+              )
+            ) {
+              claimed = true;
+            }
+          } catch {
+            // A form's handler failing never stops the queue.
+          }
+        }
+        if (claimed) this.update(item, { claimed: true });
+      }
+      this.settle(item);
+      return;
+    }
+    if (status === "refused" || status === "expired") {
+      this.update(item, {
+        status: "failed",
+        photo: row.media_asset,
+        message:
+          row.media_upload.refusal_reason ??
+          (status === "expired"
+            ? "The upload took too long and expired. Upload the photo again."
+            : "We couldn't use this photo. Try a different one."),
+        retryable: false,
+      });
+      this.settle(item);
+      return;
+    }
+    if (row.media_asset) this.update(item, { photo: row.media_asset });
+  }
+
+  /** A photo finished one way or another: the batch may be done. */
+  private settle(item: ItemRecord) {
+    const batch = this.batchOf(item);
+    if (batch) this.checkBatchDone(batch);
+  }
+
+  private checkBatchDone(batch: BatchRecord) {
+    if (batch.noticed || !batch.answered) return;
+    const items = this.items.filter((item) => item.batchId === batch.id);
+    if (items.length === 0 || !items.every((item) => FINISHED.has(item.status))) return;
+    batch.noticed = true;
+    const ready = items.filter((item) => item.status === "ready" && !item.claimed && item.photo);
+    if (ready.length === 0) return;
+    const problems = items.filter(
+      (item) => item.status === "failed" || item.status === "conflict",
+    ).length;
+    const text = [
+      ready.length === 1 ? "Your photo is ready." : `${ready.length} photos are ready.`,
+      problems === 0
+        ? ""
+        : problems === 1
+          ? "1 couldn't be used."
+          : `${problems} couldn't be used.`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    this.notices = [
+      ...this.notices.filter((notice) => notice.batchId !== batch.id),
+      {
+        id: `notice-${++this.counter}`,
+        batchId: batch.id,
+        text,
+        photoId: ready.length === 1 ? ready[0]!.photo!.id : null,
+      },
+    ];
+    this.emit();
+  }
+}

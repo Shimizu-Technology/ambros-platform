@@ -4,13 +4,19 @@ require "securerandom"
 # Finalize consumes it once: `create` turns it into a new media_assets row, `replace` swaps the
 # file behind an existing one. MediaProcessingJob then reads the object, processes it and deletes
 # it; the bucket's 24-hour incoming/ lifecycle rule removes anything never finalized.
+#
+# Two clocks (slice M-Q1): the presigned POST is good for SIGNATURE_TTL, so the file must start
+# sending soon after it's signed; the answers can come up to FINALIZE_TTL later (`expires_at`),
+# because the admin starts sending a photo as soon as it's chosen and staff may still be answering
+# the questions, or come back to them from the upload tray. Both stay under the 24-hour rule.
 class MediaUpload < ApplicationRecord
   PURPOSES = %w[create replace].freeze
   STATUSES = %w[pending processing ready refused expired].freeze
   ALLOWED_CONTENT_TYPES = %w[image/jpeg image/png image/webp image/heic image/heif].freeze
   MIN_BYTE_SIZE = 1
   MAX_BYTE_SIZE = 26_214_400 # 25 MB, enough for a full-size phone photo
-  TTL = 15.minutes
+  SIGNATURE_TTL = 15.minutes
+  FINALIZE_TTL = 6.hours
 
   belongs_to :staff_user
   belongs_to :media_asset, optional: true
@@ -34,7 +40,7 @@ class MediaUpload < ApplicationRecord
       declared_content_type: declared_content_type.to_s.strip.downcase,
       declared_byte_size: declared_byte_size,
       incoming_object_key: "incoming/media-#{SecureRandom.uuid}",
-      expires_at: TTL.from_now,
+      expires_at: FINALIZE_TTL.from_now,
       **attrs
     )
   end

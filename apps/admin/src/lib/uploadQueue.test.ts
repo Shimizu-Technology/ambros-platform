@@ -1,0 +1,436 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AdminApiError, UPLOAD_ABORTED_CODE, type AdminApiClient } from "./api";
+import { canStop, isUnsent, UploadQueue, type UploadAnswers } from "./uploadQueue";
+import type { LibraryPhoto, MediaUploadPollResponse } from "../types/admin";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function photo(id: number): LibraryPhoto {
+  return { id, alt_text: `Synthetic photo ${id}`, thumb_url: null } as unknown as LibraryPhoto;
+}
+
+const ANSWERS: UploadAnswers = {
+  attributes: { alt_text: "Synthetic crates", usage_scope: "open_corporate" },
+  keepInPhotos: false,
+};
+
+const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A synthetic API: each start gets the next upload id, storage sends are held until the test lets
+ * them go (or answer at once), and the status of each upload is whatever `statuses` says.
+ */
+function makeApi({ holdStorage = false } = {}) {
+  let next = 0;
+  const statuses = new Map<string, MediaUploadPollResponse["media_upload"]["status"]>();
+  const held: { resolve: () => void; signal?: AbortSignal; progress: (n: number) => void }[] = [];
+  const api = {
+    startMediaUpload: vi.fn(async () => {
+      next += 1;
+      const id = `up-${next}`;
+      statuses.set(id, "pending");
+      return {
+        media_upload: {
+          id,
+          purpose: "create" as const,
+          status: "pending" as const,
+          refusal_reason: null,
+          media_asset_id: null,
+          expires_at: new Date(Date.now() + 6 * 3_600_000).toISOString(),
+        },
+        upload: { url: "https://storage.example.test/", fields: { key: `incoming/${id}` } },
+      };
+    }),
+    sendFileToStorage: vi.fn(
+      (_target: unknown, _file: File, onProgress: (n: number) => void, signal?: AbortSignal) => {
+        if (!holdStorage) {
+          onProgress(1);
+          return Promise.resolve();
+        }
+        return new Promise<void>((resolve, reject) => {
+          held.push({ resolve, signal, progress: onProgress });
+          signal?.addEventListener("abort", () =>
+            reject(
+              new AdminApiError({
+                status: 0,
+                error: "upload_failed",
+                code: UPLOAD_ABORTED_CODE,
+                message: "The upload was stopped. Nothing was saved.",
+              }),
+            ),
+          );
+        });
+      },
+    ),
+    finalizeMediaUpload: vi.fn(async (id: string) => {
+      statuses.set(id, "processing");
+      return {
+        media_upload: {
+          id,
+          purpose: "create" as const,
+          status: "processing" as const,
+          refusal_reason: null,
+          media_asset_id: Number(id.slice(3)) + 100,
+        },
+        media_asset: photo(Number(id.slice(3)) + 100),
+      };
+    }),
+    getMediaUploads: vi.fn(async (ids: string[]) => ({
+      media_uploads: ids.map((id) => ({
+        media_upload: {
+          id,
+          purpose: "create" as const,
+          status: statuses.get(id) ?? "processing",
+          refusal_reason:
+            statuses.get(id) === "refused" ? "This file isn't a photo we can use." : null,
+          media_asset_id: Number(id.slice(3)) + 100,
+        },
+        media_asset: photo(Number(id.slice(3)) + 100),
+      })),
+    })),
+  };
+  return { api: api as unknown as AdminApiClient & typeof api, statuses, held };
+}
+
+const sendAsChosen = async (file: File, contentType: string) => ({
+  file,
+  contentType,
+  shrunk: false,
+});
+
+function file(name = "dock.jpg") {
+  return new File(["synthetic"], name, { type: "image/jpeg" });
+}
+
+function makeQueue(api: AdminApiClient, options = {}) {
+  return new UploadQueue(api, { pollMs: 1, maxPollMs: 1, prepare: sendAsChosen, ...options });
+}
+
+function itemsOf(queue: UploadQueue) {
+  return queue.getSnapshot().items;
+}
+
+describe("UploadQueue (slice M-Q1)", () => {
+  it("sends each photo as soon as it's chosen and finishes it once its answers are in", async () => {
+    const { api, statuses } = makeApi();
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file()]);
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("sent"));
+    expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
+    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
+    expect(queue.hasUnsent()).toBe(true);
+
+    queue.answer(batch, { [added[0]!]: ANSWERS });
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+    expect(api.finalizeMediaUpload).toHaveBeenCalledWith("up-1", ANSWERS.attributes, {
+      keepInPhotos: false,
+    });
+    expect(queue.hasUnsent()).toBe(false);
+    statuses.set("up-1", "ready");
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("ready"));
+    expect(itemsOf(queue)[0]!.photo?.id).toBe(101);
+  });
+
+  it("sends at most three photos at once and shrinks one at a time", async () => {
+    const { api, held } = makeApi({ holdStorage: true });
+    let shrinking = 0;
+    let most = 0;
+    const prepare = vi.fn(async (f: File, contentType: string) => {
+      shrinking += 1;
+      most = Math.max(most, shrinking);
+      await tick(1);
+      shrinking -= 1;
+      return { file: f, contentType, shrunk: false };
+    });
+    const queue = makeQueue(api, { prepare });
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    queue.addFiles(batch, [
+      file("1.jpg"),
+      file("2.jpg"),
+      file("3.jpg"),
+      file("4.jpg"),
+      file("5.jpg"),
+    ]);
+    await vi.waitFor(() => expect(held).toHaveLength(3));
+    await tick(20);
+    expect(held).toHaveLength(3);
+    expect(most).toBe(1);
+    expect(itemsOf(queue).filter((item) => item.status === "sending")).toHaveLength(3);
+    held[0]!.resolve();
+    await vi.waitFor(() => expect(held).toHaveLength(4));
+  });
+
+  it("asks about every photo being made ready in one status request a tick", async () => {
+    const { api, statuses } = makeApi();
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file("1.jpg"), file("2.jpg"), file("3.jpg")]);
+    queue.answer(batch, Object.fromEntries(added.map((key) => [key, ANSWERS])));
+    await vi.waitFor(() =>
+      expect(itemsOf(queue).every((item) => item.status === "processing")).toBe(true),
+    );
+    await vi.waitFor(() =>
+      expect(api.getMediaUploads).toHaveBeenCalledWith(["up-1", "up-2", "up-3"]),
+    );
+    ["up-1", "up-2", "up-3"].forEach((id) => statuses.set(id, "ready"));
+    await vi.waitFor(() =>
+      expect(itemsOf(queue).every((item) => item.status === "ready")).toBe(true),
+    );
+    // Never one request per photo.
+    for (const call of api.getMediaUploads.mock.calls) expect(call[0].length).toBeGreaterThan(0);
+  });
+
+  it("stops a photo mid-send, and Retry sends it again", async () => {
+    const { api, held } = makeApi({ holdStorage: true });
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file()]);
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    expect(canStop(itemsOf(queue)[0]!.status)).toBe(true);
+    queue.stop(added[0]!);
+    expect(held[0]!.signal?.aborted).toBe(true);
+    await tick();
+    expect(itemsOf(queue)[0]).toMatchObject({
+      status: "stopped",
+      message: "Stopped. Nothing was saved.",
+    });
+    expect(isUnsent("stopped")).toBe(false);
+    queue.retry(added[0]!);
+    await vi.waitFor(() => expect(held).toHaveLength(2));
+    expect(api.startMediaUpload).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a send that failed in plain words, and Retry tries again", async () => {
+    const { api } = makeApi();
+    api.sendFileToStorage.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 0,
+        error: "upload_failed",
+        code: "storage_upload_failed",
+        message: "The photo didn't finish uploading. Check your connection and try again.",
+      }),
+    );
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file()]);
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("failed"));
+    expect(itemsOf(queue)[0]).toMatchObject({
+      retryable: true,
+      message: "The photo didn't finish uploading. Check your connection and try again.",
+    });
+    queue.retry(added[0]!);
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("sent"));
+  });
+
+  it("sends the photo again when the API no longer has the stored file", async () => {
+    const { api } = makeApi();
+    api.finalizeMediaUpload.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 422,
+        error: "validation_failed",
+        code: "upload_missing",
+        message: "We didn't receive the file. Try uploading it again.",
+      }),
+    );
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file()]);
+    queue.answer(batch, { [added[0]!]: ANSWERS });
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+    expect(api.startMediaUpload).toHaveBeenCalledTimes(2);
+    expect(api.finalizeMediaUpload).toHaveBeenLastCalledWith("up-2", expect.anything(), {
+      keepInPhotos: false,
+    });
+  });
+
+  it("sends the photo again once the stored file's time is up before the answers come", async () => {
+    const { api } = makeApi();
+    let now = Date.now();
+    const queue = makeQueue(api, { now: () => now });
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file()]);
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("sent"));
+    now += 7 * 3_600_000;
+    queue.answer(batch, { [added[0]!]: ANSWERS });
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+    expect(api.startMediaUpload).toHaveBeenCalledTimes(2);
+    expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(1);
+    expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
+      "up-2",
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("waits for the spot to be chosen, and sends again for a new spot", async () => {
+    const { api } = makeApi();
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: null });
+    const { added } = queue.addFiles(batch, [file()]);
+    await tick(10);
+    expect(api.startMediaUpload).not.toHaveBeenCalled();
+    queue.setBatchTarget(batch, { purpose: "create", slot: "island_hero", branchId: 1 });
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("sent"));
+    queue.setBatchTarget(batch, { purpose: "create", slot: "island_hero", branchId: 2 });
+    await vi.waitFor(() => expect(api.startMediaUpload).toHaveBeenCalledTimes(2));
+    expect(api.startMediaUpload).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slot: "island_hero", branchId: 2 }),
+      expect.any(AbortSignal),
+    );
+    queue.answer(batch, { [added[0]!]: ANSWERS });
+    await vi.waitFor(() =>
+      expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
+        "up-2",
+        expect.anything(),
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("shows why a photo can't go in its spot, and can still save it to Photos only", async () => {
+    const { api } = makeApi();
+    api.finalizeMediaUpload.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 422,
+        error: "validation_failed",
+        code: "slot_conflict",
+        message: "This photo can't be used here.",
+        details: { minors: ["Photos for Rewards items can't show anyone who might be under 21."] },
+      }),
+    );
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({
+      label: "Photos",
+      target: { purpose: "create", slot: "reward_item" },
+    });
+    const { added } = queue.addFiles(batch, [file()]);
+    queue.answer(batch, { [added[0]!]: ANSWERS });
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("conflict"));
+    expect(itemsOf(queue)[0]!.message).toBe(
+      "Photos for Rewards items can't show anyone who might be under 21.",
+    );
+    queue.keepInPhotos(added[0]!);
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+    expect(api.finalizeMediaUpload).toHaveBeenLastCalledWith("up-1", ANSWERS.attributes, {
+      keepInPhotos: true,
+    });
+    expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a refused file without Retry, and a lost sign-in without asking forever", async () => {
+    const { api, statuses } = makeApi();
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file("not-a-photo.jpg"), file("b.jpg")]);
+    queue.answer(batch, Object.fromEntries(added.map((key) => [key, ANSWERS])));
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+    statuses.set("up-1", "refused");
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("failed"));
+    expect(itemsOf(queue)[0]).toMatchObject({
+      retryable: false,
+      message: "This file isn't a photo we can use.",
+    });
+
+    api.getMediaUploads.mockRejectedValue(
+      new AdminApiError({
+        status: 401,
+        error: "unauthorized",
+        code: "invalid_staff_token",
+        message: "",
+      }),
+    );
+    await vi.waitFor(() => expect(itemsOf(queue)[1]!.status).toBe("failed"));
+    expect(itemsOf(queue)[1]!.message).toBe(
+      "We couldn't check on this photo. Look for it in Photos in a minute.",
+    );
+    const calls = api.getMediaUploads.mock.calls.length;
+    await tick(20);
+    expect(api.getMediaUploads.mock.calls.length).toBe(calls);
+  });
+
+  it("keeps asking through connection trouble while the server is getting a photo ready", async () => {
+    const { api, statuses } = makeApi();
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file()]);
+    queue.answer(batch, { [added[0]!]: ANSWERS });
+    api.getMediaUploads.mockRejectedValueOnce(new Error("offline"));
+    api.getMediaUploads.mockRejectedValueOnce(new Error("offline"));
+    await vi.waitFor(() => expect(api.getMediaUploads.mock.calls.length).toBeGreaterThanOrEqual(3));
+    expect(itemsOf(queue)[0]!.status).toBe("processing");
+    statuses.set("up-1", "ready");
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("ready"));
+  });
+
+  it("lets the form that started a batch take its photo, and offers the rest in Photos", async () => {
+    const { api, statuses } = makeApi();
+    const queue = makeQueue(api);
+    const mine = queue.createBatch({ label: "Rewards item photo", target: { purpose: "create" } });
+    const other = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const watcher = vi.fn(() => true);
+    queue.watch(mine, watcher);
+    const a = queue.addFiles(mine, [file("a.jpg")]).added[0]!;
+    const b = queue.addFiles(other, [file("b.jpg")]).added[0]!;
+    queue.answer(mine, { [a]: ANSWERS });
+    queue.answer(other, { [b]: ANSWERS });
+    await vi.waitFor(() =>
+      expect(itemsOf(queue).every((i) => i.status === "processing")).toBe(true),
+    );
+    statuses.set("up-1", "ready");
+    statuses.set("up-2", "ready");
+    await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "ready")).toBe(true));
+    expect(watcher).toHaveBeenCalledWith(expect.objectContaining({ key: a }), photo(101));
+    expect(itemsOf(queue).find((i) => i.key === a)!.claimed).toBe(true);
+    const notices = queue.getSnapshot().notices;
+    expect(notices).toEqual([
+      expect.objectContaining({ batchId: other, text: "Your photo is ready.", photoId: 102 }),
+    ]);
+    queue.dismissNotice(notices[0]!.id);
+    expect(queue.getSnapshot().notices).toEqual([]);
+  });
+
+  it("says how many of a batch are ready and how many couldn't be used", async () => {
+    const { api, statuses } = makeApi();
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file("1.jpg"), file("2.jpg"), file("3.jpg")]);
+    queue.answer(batch, Object.fromEntries(added.map((key) => [key, ANSWERS])));
+    await vi.waitFor(() =>
+      expect(itemsOf(queue).every((i) => i.status === "processing")).toBe(true),
+    );
+    statuses.set("up-1", "ready");
+    statuses.set("up-2", "ready");
+    statuses.set("up-3", "refused");
+    await vi.waitFor(() => expect(queue.getSnapshot().notices).toHaveLength(1));
+    expect(queue.getSnapshot().notices[0]).toMatchObject({
+      text: "2 photos are ready. 1 couldn't be used.",
+      photoId: null,
+    });
+    queue.clearFinished();
+    expect(itemsOf(queue)).toEqual([]);
+    expect(queue.getSnapshot().batches).toEqual({});
+  });
+
+  it("refuses files it can't send, in plain words, and keeps the rest", () => {
+    const { api } = makeApi();
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const result = queue.addFiles(batch, [
+      file("ok.jpg"),
+      new File(["x"], "notes.pdf", { type: "application/pdf" }),
+    ]);
+    expect(result.added).toHaveLength(1);
+    expect(result.errors).toEqual(["notes.pdf: Upload a JPG, PNG, WebP or HEIC photo."]);
+  });
+
+  it("forgets a batch closed before any photo was chosen", () => {
+    const { api } = makeApi();
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    queue.dropBatchIfEmpty(batch);
+    expect(queue.getSnapshot().batches).toEqual({});
+  });
+});

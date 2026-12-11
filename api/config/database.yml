@@ -1,11 +1,12 @@
 # Connection pool: Puma request threads plus Solid Queue, which runs inside the Puma process
 # (config/puma.rb) and shares this pool. SOLID_QUEUE_DB_CONNECTIONS covers the job worker threads
-# (config/queue.yml), the worker's polling thread, and the dispatcher, scheduler and supervisor
-# heartbeats; it defaults to JOB_THREADS + 5. Connections open lazily, so an idle pool costs nothing.
+# (config/queue.yml: JOB_THREADS on the general worker plus the photo worker's one), each worker's
+# polling thread, and the dispatcher, scheduler and supervisor heartbeats; it defaults to
+# JOB_THREADS + 7. Connections open lazily, so an idle pool costs nothing.
 default: &default
   adapter: postgresql
   encoding: unicode
-  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS", 5).to_i + ENV.fetch("SOLID_QUEUE_DB_CONNECTIONS") { ENV.fetch("JOB_THREADS", 2).to_i + 5 }.to_i %>
+  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS", 5).to_i + ENV.fetch("SOLID_QUEUE_DB_CONNECTIONS") { ENV.fetch("JOB_THREADS", 2).to_i + 7 }.to_i %>
   host: <%= ENV.fetch("PGHOST", "localhost") %>
   port: <%= ENV.fetch("PGPORT", 5432) %>
   <% if !ENV["PGUSER"].to_s.empty? %>

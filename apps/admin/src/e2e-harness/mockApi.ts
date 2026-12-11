@@ -249,6 +249,8 @@ export interface HarnessHooks {
   pickupRequests: PickupDeskRequest[];
   /** Every Photos screen call (e2e/admin-media-library.spec.ts). */
   mediaRequests: MediaRequest[];
+  /** The pixel size of the last photo sent to storage (e2e/admin-upload-queue.spec.ts). */
+  lastStoredImageSize?: { width: number; height: number };
 }
 
 declare global {

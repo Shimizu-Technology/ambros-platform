@@ -36,10 +36,53 @@ class Rack::Attack
     (req.get? || req.head?) && path_of(req).match?(PUBLIC_READ_PATH)
   end
 
+  # Staff admin calls (slice M-Q1). One staff member adding 20 photos makes about 60 calls (start,
+  # finalize and a few checks per photo, plus one batch status poll a tick), and several staff
+  # share one office IP, so the admin API isn't counted per IP on the baseline. Each signed-in
+  # staff session gets its own budget instead, keyed by a hash of the session the bearer token
+  # names (a Clerk token is re-issued every minute, but its session id stays the same), and a much
+  # wider per-IP ceiling still caps whatever one connection sends, including made-up tokens. The
+  # key is read before the token is verified: a forged one only picks its own bucket, which the
+  # per-IP ceiling bounds, and the controller still refuses it. Admin calls without a bearer token
+  # stay on the baseline.
+  ADMIN_PATH = %r{\A/api/v1/admin(?:[/.]|\z)}
+  ADMIN_SESSION_THROTTLE_LIMIT = positive_int_env("ADMIN_SESSION_RATE_LIMIT_MAX", 600)
+  ADMIN_IP_THROTTLE_LIMIT = positive_int_env("ADMIN_IP_RATE_LIMIT_MAX", 3000)
+
+  def self.admin_bearer_token(req)
+    return nil unless path_of(req).match?(ADMIN_PATH)
+
+    scheme, token = req.get_header("HTTP_AUTHORIZATION").to_s.split(" ", 2)
+    token = token.to_s.strip
+    scheme&.casecmp?("Bearer") && !token.empty? ? token : nil
+  end
+
+  # A stable, non-reversible key for the staff session behind a bearer token: the hashed Clerk
+  # session id (`sid`) when the token is a JWT that names one, otherwise the hashed token itself.
+  def self.admin_session_key(token)
+    payload = token.split(".", 3)[1].to_s
+    sid = begin
+      claims = JSON.parse(Base64.urlsafe_decode64(payload + ("=" * ((4 - (payload.length % 4)) % 4))))
+      claims["sid"] if claims.is_a?(Hash) && claims["sid"].is_a?(String) && !claims["sid"].empty?
+    rescue ArgumentError, JSON::ParserError
+      nil
+    end
+    Digest::SHA256.hexdigest(sid ? "sid:#{sid}" : "token:#{token}")
+  end
+
   # Baseline IP throttle for writes and non-public reads; endpoint-specific OTP and form
-  # throttles are layered below.
+  # throttles are layered below. Signed-in admin calls have their own budgets (above).
   throttle("req/ip", limit: proc { BASELINE_THROTTLE_LIMIT }, period: 5.minutes) do |req|
-    req.ip unless UNTHROTTLED_PATHS.include?(path_of(req)) || public_read?(req)
+    req.ip unless UNTHROTTLED_PATHS.include?(path_of(req)) || public_read?(req) || admin_bearer_token(req)
+  end
+
+  throttle("admin/session", limit: proc { ADMIN_SESSION_THROTTLE_LIMIT }, period: 5.minutes) do |req|
+    token = admin_bearer_token(req)
+    admin_session_key(token) if token
+  end
+
+  throttle("admin/ip", limit: proc { ADMIN_IP_THROTTLE_LIMIT }, period: 5.minutes) do |req|
+    req.ip if admin_bearer_token(req)
   end
 
   # Public read-only content (brands, branches, events, settings): a wider per-IP budget.

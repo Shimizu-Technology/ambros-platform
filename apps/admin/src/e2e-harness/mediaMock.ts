@@ -19,7 +19,7 @@ import type {
 
 /** Every media call the screen made, for the Playwright checks. */
 export interface MediaRequest {
-  kind: "start" | "storage" | "finalize" | "update" | "archive" | "check";
+  kind: "start" | "storage" | "finalize" | "update" | "archive" | "check" | "status";
   body?: unknown;
 }
 
@@ -370,7 +370,7 @@ export function createMediaMock({
 
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  return {
+  const api: Partial<AdminApiClient> = {
     // The PhotoPicker (slice M3): one slot's photos, eligible first, then the rest with reasons,
     // plus the photo a form already shows.
     getPhotoPicker: async (query) => {
@@ -511,6 +511,19 @@ export function createMediaMock({
         kind: "storage",
         body: { url: target.url, name: file.name, size: file.size },
       });
+      // What arrived, as a picture: the shrinking check reads its size.
+      try {
+        const bitmap = await createImageBitmap(file);
+        if (window.__ambrosHarness) {
+          window.__ambrosHarness.lastStoredImageSize = {
+            width: bitmap.width,
+            height: bitmap.height,
+          };
+        }
+        bitmap.close();
+      } catch {
+        // Not a picture the browser can open (the harness's refused file): nothing to measure.
+      }
       for (const step of [0.25, 0.6, 1]) {
         await wait(120);
         onProgress(step);
@@ -593,45 +606,56 @@ export function createMediaMock({
         media_asset: created,
       };
     },
-    getMediaUpload: async (uploadId) => {
-      const upload = uploads.get(uploadId)!;
-      upload.polls += 1;
-      const refused = /not-a-photo/i.test(upload.filename);
-      const reason = refused ? "This file isn't a photo we can use. Try a JPG or PNG." : null;
-      if (upload.status === "processing" && upload.polls > PROCESSING_POLLS) {
-        upload.status = refused ? "refused" : "ready";
-        const url = picture("#27ccc0");
-        photos = photos.map((p) => {
-          if (p.id !== upload.photoId) return p;
-          if (upload.replaceId !== null) {
-            return refused
-              ? p
-              : { ...p, url, thumb_url: url, variants: { thumb: url, medium: url, large: url } };
-          }
-          return refused
-            ? { ...p, status: "refused", refusal_reason: reason }
-            : {
-                ...p,
-                status: "ready",
-                url,
-                thumb_url: url,
-                variants: { thumb: url, medium: url, large: url },
-              };
-        });
-      }
-      const current = photos.find((p) => p.id === upload.photoId) ?? null;
+    getMediaUpload: async (uploadId) => poll(uploadId),
+    // The upload tray's one request for every photo it waits on (the person's own uploads).
+    getMediaUploads: async (uploadIds) => {
+      requests.push({ kind: "status", body: uploadIds });
       return {
-        media_upload: {
-          id: uploadId,
-          purpose: upload.replaceId !== null ? "replace" : "create",
-          status: upload.status,
-          refusal_reason: upload.status === "refused" ? reason : null,
-          media_asset_id: upload.photoId,
-        },
-        media_asset: current,
+        media_uploads: uploadIds.filter((id) => uploads.has(id)).map((id) => poll(id)),
       };
     },
   };
+
+  function poll(uploadId: string): MediaUploadPollResponse {
+    const upload = uploads.get(uploadId)!;
+    upload.polls += 1;
+    const refused = /not-a-photo/i.test(upload.filename);
+    const reason = refused ? "This file isn't a photo we can use. Try a JPG or PNG." : null;
+    if (upload.status === "processing" && upload.polls > PROCESSING_POLLS) {
+      upload.status = refused ? "refused" : "ready";
+      const url = picture("#27ccc0");
+      photos = photos.map((p) => {
+        if (p.id !== upload.photoId) return p;
+        if (upload.replaceId !== null) {
+          return refused
+            ? p
+            : { ...p, url, thumb_url: url, variants: { thumb: url, medium: url, large: url } };
+        }
+        return refused
+          ? { ...p, status: "refused", refusal_reason: reason }
+          : {
+              ...p,
+              status: "ready",
+              url,
+              thumb_url: url,
+              variants: { thumb: url, medium: url, large: url },
+            };
+      });
+    }
+    const current = photos.find((p) => p.id === upload.photoId) ?? null;
+    return {
+      media_upload: {
+        id: uploadId,
+        purpose: upload.replaceId !== null ? "replace" : "create",
+        status: upload.status,
+        refusal_reason: upload.status === "refused" ? reason : null,
+        media_asset_id: upload.photoId,
+      },
+      media_asset: current,
+    };
+  }
+
+  return api;
 }
 
 /** What the screen may offer, per harness sign-in. */
