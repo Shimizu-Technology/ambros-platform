@@ -110,6 +110,45 @@ RSpec.describe "Public unsubscribe links", type: :request do
     expect(MarketingEligibility.allowed?(member, "email")).to be(true)
   end
 
+  [ :opted_out, :closed ].each do |how|
+    it "suppresses a shared address again from an old link after another account opted it back in (#{how})" do
+      first = create_active_member!(demo_phone(55))
+      first.update!(email: "shared@example.test", email_verified_at: Time.current)
+      ActiveRecord::Base.transaction do
+        ConsentRecorder.opt_in!(account: first, channel: "email", source: "signup", version: "v1", text: "words",
+                                at: 3.minutes.ago)
+      end
+      old_link = MarketingUnsubscribe.token_for(first, "email")
+      if how == :closed
+        ConsumerAccountClosure.call(account: first, staff_user: staff_with_roles!("owner"), now: 2.minutes.ago)
+      else
+        ActiveRecord::Base.transaction do
+          ConsentRecorder.opt_out!(account: first, channel: "email", source: "preferences", at: 2.minutes.ago)
+        end
+      end
+      second = create_active_member!(demo_phone(56))
+      second.update!(email: "shared@example.test", email_verified_at: Time.current)
+      ActiveRecord::Base.transaction do
+        ConsentRecorder.opt_in!(account: second, channel: "email", source: "preferences", version: "v1",
+                                text: "words", at: 1.minute.ago)
+      end
+      expect(MarketingEligibility.allowed?(second, "email")).to be(true)
+
+      post path(old_link)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("You’re unsubscribed")
+
+      hmac = ConsentEvent.contact_hmac("email", "shared@example.test")
+      expect(ConsentEvent.latest_for_contact("email", hmac))
+        .to have_attributes(action: "opt_out", source: "unsubscribe_link", consumer_account_id: first.id)
+      expect(ConsentEvent.suppressed?("email", hmac)).to be(true)
+      expect(MarketingEligibility.check(second.reload, "email").reason).to eq(:suppressed)
+
+      # A second click changes nothing.
+      expect { post path(old_link) }.not_to(change { ConsentEvent.count })
+    end
+  end
+
   it "keeps working when SECRET_KEY_BASE changes, and stops when MARKETING_CONSENT_KEY does" do
     token = MarketingUnsubscribe.token_for(member, "email")
     allow(Rails.application).to receive(:key_generator)
@@ -141,6 +180,16 @@ RSpec.describe "Public unsubscribe links", type: :request do
       end
     end
 
+    it "counts a forged token with a trailing slash as a bad token" do
+      stub_const("Rack::Attack::UNSUBSCRIBE_INVALID_LIMIT", 2)
+      2.times do
+        post "#{path('forged-token')}/", headers: mail_provider
+        expect(response).to have_http_status(:not_found)
+      end
+      post "#{path('forged-token')}/", headers: mail_provider
+      expect(response).to have_http_status(:too_many_requests)
+    end
+
     it "limits bad tokens tightly per connection" do
       stub_const("Rack::Attack::UNSUBSCRIBE_INVALID_LIMIT", 3)
       3.times do
@@ -148,6 +197,9 @@ RSpec.describe "Public unsubscribe links", type: :request do
         expect(response).to have_http_status(:not_found)
       end
       post path("forged-token"), headers: mail_provider
+      expect(response).to have_http_status(:too_many_requests)
+      # A trailing slash is the same path: still a bad token, still counted.
+      post "#{path('another-forged-token')}/", headers: mail_provider
       expect(response).to have_http_status(:too_many_requests)
       # A genuine link from the same IP still works.
       post path(MarketingUnsubscribe.token_for(member, "email")), headers: mail_provider

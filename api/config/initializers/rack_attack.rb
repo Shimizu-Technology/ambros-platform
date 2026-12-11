@@ -90,7 +90,8 @@ class Rack::Attack
   # database read) skips the baseline and public-read budgets and has only a very high ceiling, so
   # Gmail's or Yahoo's shared egress IPs posting one-click unsubscribes never get a 429. A bad token
   # is counted tightly per connection, so guessing tokens is slow.
-  UNSUBSCRIBE_PATH = %r{\A/api/v1/public/unsubscribe/([^/]+)\z}
+  # A trailing slash is matched too, so "/unsubscribe/<token>/" can't dodge the bad-token count.
+  UNSUBSCRIBE_PATH = %r{\A/api/v1/public/unsubscribe/([^/]+)/?\z}
   UNSUBSCRIBE_INVALID_LIMIT = positive_int_env("UNSUBSCRIBE_INVALID_RATE_LIMIT_MAX", 20)
   UNSUBSCRIBE_GENUINE_LIMIT = positive_int_env("UNSUBSCRIBE_GENUINE_RATE_LIMIT_MAX", 5000)
 

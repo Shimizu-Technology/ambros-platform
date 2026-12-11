@@ -15,6 +15,8 @@ RSpec.describe ConsentRecorder do
       described_class.opt_in!(account: account, channel: "sms", source: "preferences", version: "v1", text: "words",
                               at: Time.current)
     end.to raise_error(ArgumentError, /transaction/)
+    expect { described_class.record_signup!(account: account, at: Time.current) }
+      .to raise_error(ArgumentError, /transaction/)
   end
 
   it "writes each account's own opt-out for a shared email, even when another account already opted it out" do

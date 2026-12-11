@@ -35,18 +35,23 @@ module ConsentRecorder
   # Records an opt-out for the account's current phone or email, or for `contact_hmac` (an unsubscribe
   # link names the exact address it was sent to, which the account may since have changed). Clears
   # the account's flag only when the opted-out contact is the one it holds now. Writes a row unless
-  # this account's own newest row for that contact is already an opt-out (another account's opt-out
-  # of a shared address doesn't count: each account's record stays complete). Returns true when a
-  # row was written.
+  # this account's own newest row for that contact is an opt-out and the contact is still
+  # suppressed (another account's opt-out of a shared address doesn't count: each account's record
+  # stays complete; another account's later opt-in is overridden). Returns true when a row was
+  # written.
   def opt_out!(account:, channel:, source:, at:, contact_hmac: nil, inbound_keyword: nil)
     require_transaction!
     channel = channel.to_s
     current = ConsentEvent.contact_hmac(channel, account_contact(account, channel))
     hmac = contact_hmac || current || raise(ArgumentError, "account has no #{channel} contact")
     cols = COLUMNS.fetch(channel)
-    latest = ConsentEvent.where(channel: channel, contact_hmac: hmac, consumer_account_id: account.id).newest_first.first
+    own = ConsentEvent.where(channel: channel, contact_hmac: hmac, consumer_account_id: account.id).newest_first.first
+    # A no-op only when nothing would change: this account already opted the contact out AND the
+    # contact is suppressed. If another account has since opted the same address back in, this
+    # opt-out (an old unsubscribe link, say) is written so the address is suppressed again.
+    already = own&.action == "opt_out" && ConsentEvent.latest_for_contact(channel, hmac)&.action == "opt_out"
     written = false
-    unless latest&.action == "opt_out"
+    unless already
       ConsentEvent.create!(channel: channel, action: "opt_out", source: source, contact_hmac: hmac,
                            consumer_account_id: account.id, inbound_keyword: inbound_keyword, occurred_at: at)
       written = true
@@ -62,6 +67,7 @@ module ConsentRecorder
   # verification (`at`). The words are the version the form showed (kept on the account until
   # now); a version that's no longer current can't be proven, so that box is turned off instead.
   def record_signup!(account:, at:)
+    require_transaction!
     { "sms" => "sms_signup", "email" => "email" }.each do |channel, key|
       cols = COLUMNS.fetch(channel)
       next unless account[cols[:flag]]

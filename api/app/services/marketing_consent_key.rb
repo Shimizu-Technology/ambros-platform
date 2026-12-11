@@ -29,8 +29,9 @@ module MarketingConsentKey
     DEV_TEST_KEY
   end
 
-  # A 32-byte subkey for `purpose` (HKDF-style: HMAC-SHA256 of the purpose under the secret).
+  # A 32-byte subkey for `purpose`: HKDF-SHA256 (RFC 5869) over the secret, with the purpose as `info`.
   def subkey(purpose, env: ENV)
-    OpenSSL::HMAC.digest("SHA256", key(env: env), PURPOSES.fetch(purpose))
+    OpenSSL::KDF.hkdf(key(env: env), salt: "ambros-platform/marketing-consent", info: PURPOSES.fetch(purpose),
+                                     length: 32, hash: "SHA256")
   end
 end
