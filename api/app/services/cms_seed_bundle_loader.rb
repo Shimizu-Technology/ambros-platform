@@ -122,6 +122,8 @@ class CmsSeedBundleLoader
       upsert_job_postings!(Array(data["job_postings"]), branches_by_slug, templates_by_slug, counts)
       upsert_announcements!(Array(data["announcements"]), branches_by_slug, counts)
       upsert_site_settings!(data["site_settings"], media_by_key, counts)
+      # Issue #52: the photos' attachment guard, now that the bundle's records point where they should.
+      check_deferred_media_slots!
 
       if @record_audit_log
         AuditLog.record!(
@@ -300,8 +302,12 @@ class CmsSeedBundleLoader
     end
   end
 
+  # Photos are saved before the records that use them, so the attachment guard waits for the end of
+  # the import (check_deferred_media_slots!): a bundle may flag a photo and take it off a record, or
+  # make it safe and put it on one, in the same promotion.
   def upsert_media_assets!(rows, counts)
     media_by_key = {}
+    @deferred_slot_checks = {}
     counts["media_assets"] = 0
 
     rows.each do |attrs|
@@ -326,12 +332,26 @@ class CmsSeedBundleLoader
       # Slice M-Rights: a recorded supplier approval (when and how), carried by CmsContentPromoter.
       record.supplier_approved_at = attrs["supplier_approved_at"] if attrs.key?("supplier_approved_at")
       record.supplier_approval_note = attrs["supplier_approval_note"] if attrs.key?("supplier_approval_note")
+      record.defer_attached_slot_guard = true
+      originals = record.persisted? ? record.changed_attributes.to_h : {}
       record.save!
+      # A photo listed twice keeps its values from before the first save.
+      earlier = @deferred_slot_checks[record.id]&.last || {}
+      @deferred_slot_checks[record.id] = [ record, originals.merge(earlier) ]
       media_by_key[record.object_key] = record
       counts["media_assets"] += 1
     end
 
     media_by_key
+  end
+
+  # Rolls the whole import back when a record still using a photo (one the bundle didn't move, or
+  # one outside the bundle) would be left with a photo it can't use there.
+  def check_deferred_media_slots!
+    @deferred_slot_checks.each_value do |record, originals|
+      record.defer_attached_slot_guard = false
+      record.check_attached_slots!(originals)
+    end
   end
 
   def upsert_branches!(rows, media_by_key, counts)

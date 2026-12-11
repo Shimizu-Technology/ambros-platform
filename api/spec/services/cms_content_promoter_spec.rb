@@ -639,11 +639,11 @@ RSpec.describe CmsContentPromoter do
       }.merge(attrs))
     end
 
-    # `before_import` simulates a clean target: the refused attachments only exist here in
-    # the source database, not in the production database the bundle is imported into.
-    def export_and_import(key, before_import: nil)
+    # `target_state` turns this database into the production target before the import: it still has
+    # the photos attached, as an earlier promotion left them, and clean (issue #52).
+    def export_and_import(key, target_state: nil)
       bundle = described_class.export(s3_key: "promotions/#{key}.json", storage_adapter: memory_storage)
-      before_import&.call
+      target_state&.call
       result = described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
       [ bundle, result ]
     end
@@ -661,6 +661,8 @@ RSpec.describe CmsContentPromoter do
       expect(lager.reload.logo_media_asset.object_key).to eq(shot.object_key)
     end
 
+    # Preview flagged the photos, so the export leaves them off the brand; production still has them
+    # attached and clean, and the import flags them and takes them off in one go.
     it "nulls and flags an unsafe brand asset with its brand-page reasons, and the bundle still imports" do
       shot = split_media("minors-shot", usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true)
       archival = split_media("flagged-archival", usage_scope: "archival_corporate")
@@ -672,7 +674,10 @@ RSpec.describe CmsContentPromoter do
 
       bundle, result = export_and_import(
         "test-split-unsafe",
-        before_import: -> { lager.update_columns(logo_media_asset_id: nil, hero_media_asset_id: nil) }
+        target_state: lambda {
+          shot.update_columns(shows_minors: false)
+          archival.update_columns(depicts_alcohol_or_tobacco: false)
+        }
       )
       row = bundle["data"]["brands"].find { |b| b["slug"] == lager.slug }
       expect(row["logo_media_object_key"]).to be_nil
@@ -683,6 +688,28 @@ RSpec.describe CmsContentPromoter do
       expect(result[:counts]["brands"]).to be >= 1
       expect(lager.reload.logo_media_asset_id).to be_nil
       expect(lager.hero_media_asset_id).to be_nil
+      expect(shot.reload.shows_minors).to be(true)
+      expect(archival.reload.depicts_alcohol_or_tobacco).to be(true)
+    end
+
+    it "rolls the whole import back when a record outside the bundle would keep the flagged photo" do
+      shot = split_media("outside-shot", usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true)
+      lager = Brand.create!(brand_category: beer_cat, slug: "promote-outside-lager", name: "Synthetic Outside Lager",
+                            logo_media_asset: shot)
+      shot.update_columns(shows_minors: true)
+      bundle = described_class.export(s3_key: "promotions/test-split-outside.json", storage_adapter: memory_storage)
+
+      shot.update_columns(shows_minors: false)
+      # Only in production: the bundle doesn't carry it, so the import can't move it.
+      stout = Brand.create!(brand_category: beer_cat, slug: "promote-outside-stout", name: "Synthetic Outside Stout",
+                            logo_media_asset: shot)
+
+      expect do
+        described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+      end.to raise_error(ActiveRecord::RecordInvalid, /Synthetic Outside Stout/)
+      expect(shot.reload.shows_minors).to be(false)
+      expect(lager.reload.logo_media_asset_id).to eq(shot.id)
+      expect(stout.reload.logo_media_asset_id).to eq(shot.id)
     end
 
     it "applies each open-corporate slot's own rule on export (branch hero, milestone, community, then/now)" do
@@ -697,16 +724,13 @@ RSpec.describe CmsContentPromoter do
       initiative = CommunityInitiative.create!(slug: "promote-split-initiative", title: "Synthetic",
                                                metric_highlight: "1", body: "Synthetic.", media: community)
       SiteSetting.ensure_defaults!.update!(hero_then_media: then_photo)
-      [ hero, stop_photo, community, then_photo ].each { |asset| asset.update_columns(depicts_alcohol_or_tobacco: true) }
+      photos = [ hero, stop_photo, community, then_photo ]
+      photos.each { |asset| asset.update_columns(depicts_alcohol_or_tobacco: true) }
 
+      # Production still has each photo attached, and clean.
       bundle, result = export_and_import(
         "test-split-open",
-        before_import: lambda {
-          guam.update_columns(hero_media_id: nil)
-          stop.update_columns(media_id: nil)
-          initiative.update_columns(media_id: nil)
-          SiteSetting.current.update_columns(hero_then_media_id: nil)
-        }
+        target_state: -> { photos.each { |asset| asset.update_columns(depicts_alcohol_or_tobacco: false) } }
       )
       data = bundle["data"]
       expect(data["branches"].find { |b| b["slug"] == guam.slug }["hero_media_object_key"]).to be_nil
@@ -717,6 +741,11 @@ RSpec.describe CmsContentPromoter do
       expect(reasons.size).to be >= 4
       expect(reasons).to all(include("cannot depict alcohol or tobacco"))
       expect(result[:counts]["site_settings"]).to eq(1)
+      expect(guam.reload.hero_media_id).to be_nil
+      expect(stop.reload.media_id).to be_nil
+      expect(initiative.reload.media_id).to be_nil
+      expect(SiteSetting.current.hero_then_media_id).to be_nil
+      expect(photos.map { |asset| asset.reload.depicts_alcohol_or_tobacco }).to all(be(true))
     end
   end
 
