@@ -91,6 +91,7 @@ import type {
   AdminMemberDetail,
   AdminMemberLedgerRow,
   AdminMemberRedemption,
+  MemberAdjustmentInput,
   MemberLookupInput,
   AdminHomepageSettings,
   AdminHomepageUpdateInput,
@@ -468,9 +469,14 @@ export interface AdminApiClient {
     payload: AdminJobPostingInput,
   ) => Promise<{ job_posting: AdminJobPosting }>;
   deleteJobPosting: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  /** "Make a copy": the same job as a new draft. */
+  duplicateJobPosting: (id: number) => Promise<{ job_posting: AdminJobPosting }>;
   listJobApplications: (options?: {
     status?: string;
     ref?: string;
+    /** A name or reference, searched on the server across every application the person can see. */
+    q?: string;
+    jobPostingId?: number;
     page?: number;
     perPage?: number;
   }) => Promise<AdminJobApplicationsResponse>;
@@ -580,6 +586,15 @@ export interface AdminApiClient {
     id: string,
     before: string,
   ) => Promise<{ redemptions: AdminMemberRedemption[]; redemptions_next: string | null }>;
+  /** Slice M2 (current.member_points): answers the member's page as it is afterwards. */
+  adjustMemberPoints: (id: string, input: MemberAdjustmentInput) => Promise<AdminMemberDetail>;
+  /** Slice M2 (current.member_accounts). */
+  suspendMember: (
+    id: string,
+    input: { reason: string; cancel_pickups: boolean },
+  ) => Promise<AdminMemberDetail>;
+  unsuspendMember: (id: string) => Promise<AdminMemberDetail>;
+  closeMember: (id: string) => Promise<{ closed: true }>;
   /** The Rewards pickup desk (p2.07): stores, and that store's pending and done-today pickups. */
   getPickupDesk: (storeId?: number | null) => Promise<PickupDeskResponse>;
   /** By pickup code or member reference (`code`), or by phone number (`phone`, never echoed). */
@@ -1205,10 +1220,16 @@ export function createAdminApiClient(
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/job_postings/${id}`, {
         method: "DELETE",
       }),
+    duplicateJobPosting: (id) =>
+      request<{ job_posting: AdminJobPosting }>(`/api/v1/admin/job_postings/${id}/duplicate`, {
+        method: "POST",
+      }),
     listJobApplications: (options) => {
       const params = new URLSearchParams();
       if (options?.status) params.set("status", options.status);
       if (options?.ref) params.set("ref", options.ref);
+      if (options?.q?.trim()) params.set("q", options.q.trim());
+      if (options?.jobPostingId) params.set("job_posting_id", String(options.jobPostingId));
       if (options?.page && options.page > 0) params.set("page", String(options.page));
       if (options?.perPage && options.perPage > 0) params.set("per_page", String(options.perPage));
       const qs = params.toString();
@@ -1386,6 +1407,24 @@ export function createAdminApiClient(
       request<{ redemptions: AdminMemberRedemption[]; redemptions_next: string | null }>(
         `/api/v1/admin/members/${encodeURIComponent(id)}/redemptions?before=${encodeURIComponent(before)}`,
       ),
+    adjustMemberPoints: (id, input) =>
+      request<AdminMemberDetail>(`/api/v1/admin/members/${encodeURIComponent(id)}/adjust_points`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    suspendMember: (id, input) =>
+      request<AdminMemberDetail>(`/api/v1/admin/members/${encodeURIComponent(id)}/suspend`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    unsuspendMember: (id) =>
+      request<AdminMemberDetail>(`/api/v1/admin/members/${encodeURIComponent(id)}/unsuspend`, {
+        method: "POST",
+      }),
+    closeMember: (id) =>
+      request<{ closed: true }>(`/api/v1/admin/members/${encodeURIComponent(id)}/close`, {
+        method: "POST",
+      }),
     getPickupDesk: (storeId) =>
       request<PickupDeskResponse>(
         `/api/v1/admin/pickup_desk${storeId ? `?store_id=${encodeURIComponent(String(storeId))}` : ""}`,

@@ -1394,6 +1394,10 @@ export interface CareerFieldDefinition {
 }
 
 export interface AdminApplicationFormTemplate {
+  /** Jobs using this form ("Used by 2 jobs"). */
+  jobs_count?: number;
+  /** Open or draft jobs using it: while above 0 the form can't be deleted. */
+  active_jobs_count?: number;
   id: number;
   branch_id: number | null;
   branch_slug: string | null;
@@ -1437,6 +1441,9 @@ export interface AdminJobTemplateRef {
 export interface AdminJobPosting {
   /** The public website shows it right now (API PublicVisibility); drives "See it on the website". */
   publicly_visible?: boolean;
+  /** Everyone who applied, and how many of them are still New. */
+  applications_count?: number;
+  new_applications_count?: number;
   id: number;
   branch_id: number;
   branch_slug: string;
@@ -1562,10 +1569,22 @@ export interface AdminJobApplicationsMeta {
   per_page: number;
   total_count: number;
   total_pages: number;
+  /** Set when a name search ran: `limited` means only the newest `scan_limit` were searched. */
+  search?: { query: string; scan_limit: number; limited: boolean } | null;
+}
+
+/** A job to filter applications by: every job on the islands the person reviews. */
+export interface AdminJobApplicationJobRef {
+  id: number;
+  title: string;
+  status: JobPostingStatus;
+  branch_id: number;
+  branch_name: string;
 }
 
 export interface AdminJobApplicationsResponse {
   job_applications: AdminJobApplication[];
+  jobs?: AdminJobApplicationJobRef[];
   meta?: AdminJobApplicationsMeta;
 }
 
@@ -2091,7 +2110,7 @@ export interface AdminMember {
   member_reference: string;
   /** Masked, for example "•••-•••-0123". */
   phone_masked: string | null;
-  status: "active" | "pending_verification" | "closed";
+  status: "active" | "suspended" | "pending_verification" | "closed";
   status_label: string;
   joined_at: string;
   points_balance: number;
@@ -2101,12 +2120,30 @@ export interface AdminMember {
   points_spent: number;
   /** Given back for cancelled, missed or expired pickups. */
   points_returned: number;
+  /** Slice M2: the sum of staff adjustments, either sign. */
+  points_adjusted: number;
+  /** Pickups still waiting to be collected. */
+  waiting_pickups: number;
+  /** Set while the account is paused. */
+  suspension: { suspended_at: string; reason: string; by: string | null } | null;
+}
+
+/** Slice M2: why staff changed a member's points (the server's fixed list). */
+export type MemberAdjustmentReason =
+  "lost_or_damaged_card" | "scan_failed" | "goodwill" | "correction" | "other";
+
+export interface MemberAdjustmentInput {
+  points: number;
+  reason: MemberAdjustmentReason;
+  note: string;
+  /** One per dialog, so a double tap saves once. */
+  request_key: string;
 }
 
 /** One line of a member's points history, newest first. */
 export interface AdminMemberLedgerRow {
   id: number;
-  kind: "qr_claim" | "redemption" | "redemption_refund";
+  kind: "qr_claim" | "redemption" | "redemption_refund" | "staff_adjustment";
   /** Positive for points in, negative for points spent. */
   points: number;
   /** Plain words: "Scanned a Synthetic Lager card", "Points returned: no-show". */
@@ -2115,6 +2152,8 @@ export interface AdminMemberLedgerRow {
   batch_label: string | null;
   pickup_code: string | null;
   redemption_id: number | null;
+  /** A staff adjustment's reason, staff note and who made it (slice M2). */
+  adjustment?: { reason: MemberAdjustmentReason; note: string; by: string | null } | null;
   created_at: string;
 }
 

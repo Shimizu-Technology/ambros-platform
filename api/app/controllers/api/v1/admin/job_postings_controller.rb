@@ -4,6 +4,14 @@ module Api
       class JobPostingsController < BaseController
         before_action :require_jobs_access!
 
+        # What "Make a copy" carries over. The copy is a draft with a new web address, no closing
+        # date and no publish date.
+        DUPLICATED_ATTRIBUTES = %w[
+          branch_id application_form_template_id department employment_type location_label summary
+          responsibilities qualifications compensation_note custom_fields_json printable_pdf_url
+          sort_order is_sample
+        ].freeze
+
         def index
           postings = scoped_postings.includes(:branch, :application_form_template)
                                     .order(sort_order: :asc, updated_at: :desc, id: :desc)
@@ -12,6 +20,7 @@ module Api
 
           postings = postings.to_a
           @public_posting_ids = PublicVisibility.job_posting_ids(postings.map(&:id))
+          @application_counts = application_counts_for(postings.map(&:id))
 
           render json: {
             job_postings: postings.map { |posting| serialize_posting(posting) },
@@ -33,9 +42,7 @@ module Api
 
           posting = JobPosting.new(attrs.merge(branch_id: target_branch_id))
 
-          ActiveRecord::Base.transaction do
-            posting.save!
-
+          posting.save_new_with_fresh_slug!(auto_slug: attrs[:slug].blank?) do
             AuditLog.record!(
               actor: current_staff_user,
               action: "careers.job_posting.created",
@@ -53,6 +60,10 @@ module Api
           render json: { job_posting: serialize_posting(posting.reload) }, status: :created
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
+        rescue ApplicationRecord::SlugTaken
+          render_slug_taken
+        rescue ActiveRecord::InvalidForeignKey
+          render_form_gone
         end
 
         def update
@@ -72,31 +83,69 @@ module Api
             attrs[:branch_id] = next_branch_id
           end
 
-          ActiveRecord::Base.transaction do
-            posting.assign_attributes(attrs)
-            changed_fields = posting.changed.sort
-            posting.save!
-
-            if changed_fields.any?
-              AuditLog.record!(
-                actor: current_staff_user,
-                action: "careers.job_posting.updated",
-                target_type: "JobPosting",
-                target_id: posting.id,
-                metadata: {
-                  slug: posting.slug,
-                  branch_id: posting.branch_id,
-                  status: posting.status,
-                  updated_fields: changed_fields
-                },
-                request_id: request.request_id
-              )
+          attempts = 0
+          begin
+            attempts += 1
+            ActiveRecord::Base.transaction do
+              lock_forms_then_job!(posting, attrs)
+              save_job_update!(posting, attrs)
             end
+          rescue FormMoved
+            retry if attempts < 3
+            return render json: {
+              error: "conflict", code: "job_changed",
+              message: "Someone else changed this job at the same time. Refresh and try again."
+            }, status: :conflict
+          rescue BranchMoved
+            return render_job_forbidden
+          rescue ActiveRecord::RecordNotFound
+            return render_job_not_found
           end
 
           render json: { job_posting: serialize_posting(posting.reload) }
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
+        rescue ActiveRecord::RecordNotUnique => e
+          raise unless e.message.include?("slug")
+
+          render_slug_taken
+        rescue ActiveRecord::InvalidForeignKey
+          render_form_gone
+        end
+
+        # "Make a copy" (slice C1-HR): the same job as a new draft, with its own web address and no
+        # closing date, so last year's posting can be reused without retyping it.
+        def duplicate
+          source = JobPosting.includes(:branch, :application_form_template).find_by(id: params[:id])
+          return render_job_not_found if source.nil?
+          return render_job_forbidden unless current_ability.manage_jobs?(branch_id: source.branch_id)
+
+          copy = JobPosting.new(source.attributes.slice(*DUPLICATED_ATTRIBUTES))
+          copy.assign_attributes(title: "#{source.title.first(153)} (copy)", status: "draft")
+
+          copy.save_new_with_fresh_slug!(auto_slug: true) do
+            AuditLog.record!(
+              actor: current_staff_user,
+              action: "careers.job_posting.created",
+              target_type: "JobPosting",
+              target_id: copy.id,
+              metadata: {
+                slug: copy.slug,
+                branch_id: copy.branch_id,
+                status: copy.status,
+                duplicated_from_id: source.id
+              },
+              request_id: request.request_id
+            )
+          end
+
+          render json: { job_posting: serialize_posting(copy.reload) }, status: :created
+        rescue ActiveRecord::RecordInvalid => e
+          render_validation_error(e.record)
+        rescue ApplicationRecord::SlugTaken
+          render_slug_taken
+        rescue ActiveRecord::InvalidForeignKey
+          render_form_gone
         end
 
         def destroy
@@ -105,6 +154,20 @@ module Api
           return render_job_forbidden unless current_ability.manage_jobs?(branch_id: posting.branch_id)
 
           ActiveRecord::Base.transaction do
+            # Applications are kept for the retention period, so a job people applied to is
+            # closed, never deleted. Checked under the job's row lock; one that lands anyway is
+            # stopped by the foreign key (rescued below).
+            posting.lock!
+            # The row may have moved to another branch while this request waited on the lock.
+            unless current_ability.manage_jobs?(branch_id: posting.branch_id)
+              render_job_forbidden
+              raise ActiveRecord::Rollback
+            end
+            if posting.job_applications.exists?
+              render_job_has_applications
+              raise ActiveRecord::Rollback
+            end
+
             posting_id = posting.id
             branch_id = posting.branch_id
             slug = posting.slug
@@ -123,16 +186,91 @@ module Api
             )
           end
 
-          render json: { deleted: true, id: posting.id }
-        rescue ActiveRecord::DeleteRestrictionError
-          render json: {
-            error: "validation_failed",
-            code: "job_has_applications",
-            message: "Cannot delete a job posting that already has submitted applications. Close the posting instead."
-          }, status: :unprocessable_content
+          render json: { deleted: true, id: posting.id } unless performed?
+        rescue ActiveRecord::DeleteRestrictionError, ActiveRecord::InvalidForeignKey
+          render_job_has_applications
+        rescue ActiveRecord::RecordNotFound
+          render_job_not_found
         end
 
         private
+
+        # Raised when the job moved to another form between reading its form and locking its row.
+        class FormMoved < StandardError; end
+        # Raised when the job moved to a branch this staff member can't manage while waiting on its lock.
+        class BranchMoved < StandardError; end
+
+        # Locks run form before job, as a form edit takes them (its form, then its jobs): the job's
+        # current form and the one it is moving to, FOR SHARE, then the job's row (lock! reloads
+        # it). If the job moved to another form in between, the transaction starts over.
+        def lock_forms_then_job!(posting, attrs)
+          current_form_id = JobPosting.where(id: posting.id).pick(:application_form_template_id)
+          form_ids = [ current_form_id, attrs[:application_form_template_id].presence ].compact.map(&:to_i).uniq.sort
+          ApplicationFormTemplate.where(id: form_ids).order(:id).lock("FOR SHARE").pluck(:id) if form_ids.any?
+          posting.lock!
+          # The row may have moved to another branch while this request waited on the lock.
+          raise BranchMoved unless current_ability.manage_jobs?(branch_id: posting.branch_id)
+          raise FormMoved unless posting.application_form_template_id == current_form_id
+        end
+
+        def save_job_update!(posting, attrs)
+          posting.assign_attributes(attrs)
+          changed_fields = posting.changed.sort
+          posting.save!
+          return unless changed_fields.any?
+
+          AuditLog.record!(
+            actor: current_staff_user,
+            action: "careers.job_posting.updated",
+            target_type: "JobPosting",
+            target_id: posting.id,
+            metadata: {
+              slug: posting.slug,
+              branch_id: posting.branch_id,
+              status: posting.status,
+              updated_fields: changed_fields
+            },
+            request_id: request.request_id
+          )
+        end
+
+
+        def render_slug_taken
+          render json: {
+            error: "validation_failed",
+            code: "slug_taken",
+            message: "Another job already has that web address. Change the title a little and save again."
+          }, status: :unprocessable_content
+        end
+
+        # The application form was deleted while this job was being saved (its foreign key).
+        def render_form_gone
+          render json: {
+            error: "validation_failed",
+            code: "template_missing",
+            message: "That application form was just deleted. Pick another form and save again."
+          }, status: :unprocessable_content
+        end
+
+        def render_job_has_applications
+          render json: {
+            error: "validation_failed",
+            code: "job_has_applications",
+            message: "People have applied to this job, so it can't be deleted. Close it instead: " \
+                     "it comes off the website and the applications are kept."
+          }, status: :unprocessable_content
+        end
+
+        # { job_posting_id => { total:, new: } } in one grouped query for the whole list.
+        def application_counts_for(posting_ids)
+          return {} if posting_ids.empty?
+
+          JobApplication.where(job_posting_id: posting_ids).group(:job_posting_id, :status).count
+                        .each_with_object(Hash.new { |h, k| h[k] = { total: 0, new: 0 } }) do |((id, status), n), out|
+            out[id][:total] += n
+            out[id][:new] += n if status == "new"
+          end
+        end
 
         def require_jobs_access!
           return if current_ability.can_any?("careers.jobs", required_level)
@@ -209,7 +347,7 @@ module Api
           render json: {
             error: "validation_failed",
             code: "validation_failed",
-            message: record.errors.full_messages.to_sentence,
+            message: CareersFieldValidator.error_sentence(record.errors),
             details: record.errors.messages
           }, status: :unprocessable_content
         end
@@ -276,7 +414,10 @@ module Api
         end
 
         def serialize_posting(posting)
+          counts = (@application_counts || application_counts_for([ posting.id ])).fetch(posting.id, { total: 0, new: 0 })
           {
+            applications_count: counts[:total],
+            new_applications_count: counts[:new],
             id: posting.id,
             publicly_visible: publicly_visible_posting?(posting),
             branch_id: posting.branch_id,

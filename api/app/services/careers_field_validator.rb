@@ -218,23 +218,44 @@ class CareersFieldValidator
     ]
   }.freeze
 
+  # Plain words for HR staff (slice C1-HR): "We never ask applicants ...".
   PROHIBITED_MESSAGES = {
-    "ssn_or_tin" => "prohibited sensitive identifier (SSN/TIN)",
-    "date_of_birth_or_age" => "prohibited date-of-birth or age question",
-    "government_id_or_immigration_number" => "prohibited government ID, license number, passport, or immigration document number",
-    "financial_or_banking" => "prohibited banking or payment card detail",
-    "protected_class" => "prohibited protected-class or medical/citizenship question"
+    "ssn_or_tin" => "for a Social Security or tax number",
+    "date_of_birth_or_age" => "for their birth date or age",
+    "government_id_or_immigration_number" => "for an ID, license, passport or immigration document number",
+    "financial_or_banking" => "for bank or card details",
+    "protected_class" => "about race, sex, religion, health, family, citizenship or other protected traits"
   }.freeze
 
-  def self.normalize_fields(raw_fields)
+  # A question with no key gets one made from its words (slice C1-HR): staff never type keys.
+  # Keys already on the form, and reserved_keys (a job's template questions, or a form's attached
+  # jobs' own questions), are never reused, so an existing question keeps its key and the answers
+  # stored under it. `prefix` marks a job's own questions ("job_...") so they can't take a key a
+  # form question will want later.
+  #
+  # retired_keys are the keys the questions had before this save. One no longer on the form (its
+  # question was removed, or changed to another kind of answer and so sent without a key) isn't
+  # handed to a new question in the same save. Across saves, a page opened before a change is
+  # refused at submit by JobPosting#form_version.
+  def self.normalize_fields(raw_fields, reserved_keys: [], prefix: nil, retired_keys: [])
     return raw_fields unless raw_fields.is_a?(Array)
+    # Far too many questions is refused by validate_fields; making keys for them first is wasted
+    # (and grows with the square of the count).
+    return raw_fields if raw_fields.length > MAX_FIELDS
+
+    taken = (reserved_keys + retired_keys).map(&:to_s).to_set
+    raw_fields.each do |entry|
+      taken << entry.transform_keys(&:to_s)["key"].to_s.strip.downcase if entry.is_a?(Hash)
+    end
 
     raw_fields.map do |entry|
       next entry unless entry.is_a?(Hash)
 
       stringified = entry.transform_keys(&:to_s)
+      key = stringified["key"].to_s.strip.downcase
+      key = generate_key(stringified["label"], taken, prefix: prefix) if key.empty?
       normalized = {
-        "key" => stringified["key"].to_s.strip.downcase,
+        "key" => key,
         "label" => stringified["label"].to_s.strip,
         "field_type" => stringified["field_type"].to_s.strip.downcase,
         "required" => ActiveModel::Type::Boolean.new.cast(stringified["required"]) == true
@@ -257,69 +278,93 @@ class CareersFieldValidator
     end
   end
 
+  # "Do you have a valid driver's license?" -> "do_you_have_a_valid_driver_s_license": always a
+  # valid KEY_FORMAT key, unique among `taken` (which it joins).
+  # A one-letter or number-first label ("A", "123 Shift?") gets "question_" in front, and a job's
+  # own questions get "job_".
+  def self.generate_key(label, taken, prefix: nil)
+    base = I18n.transliterate(label.to_s).downcase.gsub(/[^a-z0-9]+/, "_").gsub(/\A_+|_+\z/, "")
+    base = base.presence || "question"
+    base = "question_#{base}" unless base.match?(/\A[a-z][a-z0-9_]/)
+    base = "#{prefix}#{base}" if prefix
+    base = base.first(56).sub(/_+\z/, "")
+    key = base
+    suffix = 1
+    while taken.include?(key)
+      suffix += 1
+      key = "#{base}_#{suffix}"
+    end
+    taken << key
+    key
+  end
+
+  # Every message names the question by its words (or, with none yet, its number) so HR staff
+  # can find it; the admin shows these sentences as they are (slice C1-HR).
   def self.validate_fields(fields, errors:, attribute:, reserved_keys: [], max_total: MAX_FIELDS)
     unless fields.is_a?(Array)
-      errors.add(attribute, "must be an array of field definitions")
+      errors.add(attribute, "The questions aren't set up right. Reload the page and try again.")
       return
     end
 
     if fields.length + reserved_keys.length > max_total
-      errors.add(attribute, "cannot exceed #{max_total} total application fields")
+      errors.add(attribute, "An application can have at most #{max_total} questions, counting the form's own.")
       return
     end
 
     seen_keys = reserved_keys.map(&:to_s).to_set
 
     fields.each_with_index do |field, index|
-      prefix = "field ##{index + 1}"
-
       unless field.is_a?(Hash)
-        errors.add(attribute, "#{prefix} must be a JSON object")
+        errors.add(attribute, "Question #{index + 1} isn't set up right. Remove it and add it again.")
         next
       end
 
       stringified = field.transform_keys(&:to_s)
-      unknown = stringified.keys - ALLOWED_FIELD_KEYS
-      if unknown.any?
-        errors.add(attribute, "#{prefix} contains unsupported properties: #{unknown.join(', ')}")
-        next
-      end
-
       key = stringified["key"].to_s.strip
       label = stringified["label"].to_s.strip
       field_type = stringified["field_type"].to_s.strip
       help_text = stringified["help_text"].to_s.strip
       section = stringified["section"].to_s.strip
       options = stringified["options"]
+      subject = question_subject(label, index)
+
+      unknown = stringified.keys - ALLOWED_FIELD_KEYS
+      if unknown.any?
+        errors.add(attribute, "#{subject} has settings we don't recognize. Remove it and add it again.")
+        next
+      end
 
       unless KEY_FORMAT.match?(key)
-        errors.add(attribute, "#{prefix} key '#{key}' must start with a letter and use lowercase letters, digits, or underscores (2-64 chars)")
+        errors.add(attribute, "#{subject} isn't set up right. Remove it and add it again.")
       end
 
       if key.present? && !seen_keys.add?(key)
-        errors.add(attribute, "#{prefix} key '#{key}' must be unique across the application form")
+        errors.add(attribute, "#{subject} clashes with another question on this application. " \
+                              "Change its words, or remove one of them.")
       end
 
-      if label.blank? || label.length > MAX_LABEL_LENGTH
-        errors.add(attribute, "#{prefix} label must be between 1 and #{MAX_LABEL_LENGTH} characters")
+      if label.blank?
+        errors.add(attribute, "#{subject} needs words.")
+      elsif label.length > MAX_LABEL_LENGTH
+        errors.add(attribute, "#{subject} is too long. Keep it under #{MAX_LABEL_LENGTH} characters.")
       end
 
       unless ALLOWED_FIELD_TYPES.include?(field_type)
-        errors.add(attribute, "#{prefix} field_type '#{field_type}' is not supported (allowed: #{ALLOWED_FIELD_TYPES.join(', ')})")
+        errors.add(attribute, "#{subject} has a kind of answer we don't support. Pick another kind.")
       end
 
       if help_text.length > MAX_HELP_TEXT_LENGTH
-        errors.add(attribute, "#{prefix} help_text cannot exceed #{MAX_HELP_TEXT_LENGTH} characters")
+        errors.add(attribute, "The help under #{subject.downcase_first} is too long. Keep it under #{MAX_HELP_TEXT_LENGTH} characters.")
       end
 
       if section.length > MAX_SECTION_LENGTH
-        errors.add(attribute, "#{prefix} section cannot exceed #{MAX_SECTION_LENGTH} characters")
+        errors.add(attribute, "The section name for #{subject.downcase_first} is too long. Keep it under #{MAX_SECTION_LENGTH} characters.")
       end
 
       if field_type == "select"
-        validate_select_options(options, prefix: prefix, attribute: attribute, errors: errors)
+        validate_select_options(options, subject: subject, attribute: attribute, errors: errors)
       elsif options.present?
-        errors.add(attribute, "#{prefix} options are only allowed for select fields")
+        errors.add(attribute, "#{subject} has choices, but only \"Pick one from a list\" questions can.")
       end
 
       prohibited_category = detect_prohibited_category(
@@ -333,30 +378,52 @@ class CareersFieldValidator
       if prohibited_category
         errors.add(
           attribute,
-          "#{prefix} ('#{label.presence || key}') is not allowed: #{PROHIBITED_MESSAGES.fetch(prohibited_category)}"
+          "#{subject} can't be asked: we never ask applicants " \
+          "#{PROHIBITED_MESSAGES.fetch(prohibited_category)}. Change or remove it."
         )
       end
     end
   end
 
-  def self.validate_select_options(options, prefix:, attribute:, errors:)
+  QUESTION_ATTRIBUTES = %i[fields_json custom_fields_json].freeze
+
+  # The keys of a stored question list (nil or anything else: none).
+  def self.keys_of(fields)
+    return [] unless fields.is_a?(Array)
+
+    fields.filter_map { |f| f.is_a?(Hash) ? (f["key"] || f[:key]).to_s.presence : nil }
+  end
+
+  # A record's errors as one message: question problems are already whole sentences ("The
+  # question "Can you drive?" needs ..."), so they aren't prefixed with "Fields json".
+  def self.error_sentence(errors)
+    errors.map { |e| QUESTION_ATTRIBUTES.include?(e.attribute) ? e.message : e.full_message }
+          .uniq.map { |m| m.end_with?(".") ? m : "#{m}." }.join(" ")
+  end
+
+  # "The question "Can you drive?"" or, before it has words, "Question 3".
+  def self.question_subject(label, index)
+    label.present? ? "The question \"#{label.first(80)}\"" : "Question #{index + 1}"
+  end
+
+  def self.validate_select_options(options, subject:, attribute:, errors:)
     unless options.is_a?(Array) && options.any?
-      errors.add(attribute, "#{prefix} select fields require at least one option")
+      errors.add(attribute, "#{subject} needs at least one choice.")
       return
     end
 
     if options.length > MAX_OPTIONS
-      errors.add(attribute, "#{prefix} cannot exceed #{MAX_OPTIONS} select options")
+      errors.add(attribute, "#{subject} can have at most #{MAX_OPTIONS} choices.")
       return
     end
 
     normalized = options.map { |o| o.to_s.strip }
     if normalized.any?(&:empty?) || normalized.any? { |o| o.length > MAX_OPTION_LENGTH }
-      errors.add(attribute, "#{prefix} select options must be non-empty strings up to #{MAX_OPTION_LENGTH} characters")
+      errors.add(attribute, "Every choice for #{subject.downcase_first} needs words, up to #{MAX_OPTION_LENGTH} characters.")
     end
 
     if normalized.map(&:downcase).uniq.length != normalized.length
-      errors.add(attribute, "#{prefix} select options must be unique")
+      errors.add(attribute, "#{subject} lists the same choice twice.")
     end
   end
 

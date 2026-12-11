@@ -5,6 +5,7 @@ import { createMediaMock, harnessMediaAccess, type MediaRequest } from "./mediaM
 import { createRewardItemsMock } from "./rewardItemsMock";
 import { createMembersMock } from "./membersMock";
 import { createInquiriesMock, type InquiryRequest } from "./inquiriesMock";
+import { createCareersMock, type CareerRequest } from "./careersMock";
 import { OWNER_PERMISSIONS, permissionMap } from "../test/roleFixtures";
 import { screenReaders } from "./screenFixtures";
 import type {
@@ -90,6 +91,22 @@ const CATALOG: PermissionCatalog = {
         "Look up a Rewards member's points and pickups",
         "global",
         ["view"],
+        true,
+      ],
+      [
+        "current.member_points",
+        "current",
+        "Add or take away a Rewards member's points",
+        "global",
+        ["manage"],
+        true,
+      ],
+      [
+        "current.member_accounts",
+        "current",
+        "Pause, unpause or close a Rewards member's account",
+        "global",
+        ["manage"],
         true,
       ],
       ["careers.jobs", "careers", "Job postings", "branch", BOTH, false],
@@ -271,6 +288,8 @@ export interface HarnessHooks {
   holdStatus?: boolean;
   /** Every inquiry change, note and print (e2e/admin-inquiries.spec.ts). */
   inquiryRequests: InquiryRequest[];
+  /** Every job change and applicant search (e2e/admin-careers.spec.ts). */
+  careerRequests: CareerRequest[];
 }
 
 declare global {
@@ -644,6 +663,7 @@ export function createHarnessApi(): AdminApiClient {
     pickupRequests: [],
     mediaRequests: [],
     inquiryRequests: [],
+    careerRequests: [],
   };
   if (typeof window !== "undefined") window.__ambrosHarness = hooks;
 
@@ -761,6 +781,7 @@ export function createHarnessApi(): AdminApiClient {
   const api: Partial<AdminApiClient> = {
     ...screenReaders(),
     ...createInquiriesMock(hooks.inquiryRequests),
+    ...createCareersMock(hooks.careerRequests),
     getMe: async () => me,
     // Pickup-only staff see only their store's pickups due today.
     ...(pickupOnly

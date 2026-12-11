@@ -6,6 +6,9 @@ class JobApplication < ApplicationRecord
   DEFAULT_RETENTION_PERIOD = 12.months
   PRIVACY_NOTICE_VERSION = "2026-12-v1".freeze
   SHA256_HEX_REGEX = /\A[0-9a-f]{64}\z/
+  # A whole reference as generate_public_reference makes it: APP-20261209-AB12CD (6 letters or
+  # digits), or the rare 8-character hex fallback. Any case, so a pasted lowercase one matches.
+  REFERENCE_FORMAT = /\Aapp-\d{8}-[a-z0-9]{6,8}\z/i
 
   serialize :answers_json, coder: JSON
 

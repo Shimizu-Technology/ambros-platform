@@ -27,6 +27,18 @@ module Api
           end
 
           attrs = application_params
+          # The questions changed after this page loaded: answers could land under a key that now
+          # asks something else. (A page from before form_version existed sends none.)
+          if attrs[:form_version].present? && attrs[:form_version] != job.form_version
+            render json: {
+              error: "conflict",
+              code: "form_changed",
+              message: "This form was updated. Please check your answers.",
+              form_version: job.form_version
+            }, status: :conflict
+            return
+          end
+
           turnstile_result = TurnstileVerifier.verify(
             token: attrs[:turnstile_token],
             remote_ip: request.remote_ip
@@ -117,12 +129,10 @@ module Api
             }
           }, status: :created
         rescue ApplicantDocumentAttacher::AttachmentError => e
-          render json: {
-            error: "validation_failed",
-            code: e.code,
-            message: e.message,
-            details: { upload_token: [ e.message ] }
-          }, status: :unprocessable_content
+          body = { error: "validation_failed", code: e.code, message: e.message }
+          # A job that closed mid-submit is about the job, not the attachment: no field to point at.
+          body[:details] = { upload_token: [ e.message ] } unless e.code == "job_not_open"
+          render json: body, status: :unprocessable_content
         rescue PrivateDocumentStorage::ConfigurationError
           render json: {
             error: "storage_unavailable",
@@ -151,7 +161,8 @@ module Api
             :applicant_address,
             :consent_attested,
             :turnstile_token,
-            :upload_token
+            :upload_token,
+            :form_version
           )
         end
 
