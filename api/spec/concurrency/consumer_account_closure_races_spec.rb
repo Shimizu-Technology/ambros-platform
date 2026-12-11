@@ -243,8 +243,12 @@ RSpec.describe "Rewards account closure concurrency" do
         expect(observed[:blocked_waiter_seen]).to be(true), "#{first} first: the other racer never waited"
         expect(closure_result).to eq(:closed)
         if first == :closure
-          expect(other_result).to be_a(RewardRedemptionError)
-          expect(other_result.code).to eq("not_pending")
+          # The member's own cancel now meets a closed account under the lock (slice M2) and is
+          # refused as signed out; staff paths still see the pickup is no longer pending.
+          expected_error = name == "the member's own cancel" ? ConsumerAuthError : RewardRedemptionError
+          expected_code = name == "the member's own cancel" ? "invalid_consumer_token" : "not_pending"
+          expect(other_result).to be_a(expected_error)
+          expect(other_result.code).to eq(expected_code)
           expect(redemption.reload.status).to eq("cancelled")
         else
           expect(other_result).not_to be_a(StandardError)

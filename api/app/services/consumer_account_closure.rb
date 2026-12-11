@@ -17,6 +17,9 @@ class ConsumerAccountClosure
       next :already_closed if locked.nil? || locked.closed?
       # Staff close an account they can see: a member who finished signing up.
       next :not_found if staff_user && !(locked.active? || locked.suspended?)
+      # The member's own closure only while active: a request that passed sign-in just before
+      # staff paused the account must not close it (that would free the number to sign up again).
+      raise ConsumerAuthError.new(:invalid_consumer_token) if staff_user.nil? && !locked.active?
 
       cancelled = cancel_waiting_pickups!(locked, at, request_id, staff_user: staff_user)
       locked.consumer_sessions.where(revoked_at: nil)

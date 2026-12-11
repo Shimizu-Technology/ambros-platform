@@ -148,6 +148,11 @@ RSpec.describe "Admin member actions", type: :request do
 
       act(points_staff, "adjust_points", token: token, points: 30, reason: "goodwill", note: "Sorry", request_key: key)
       expect(response).to have_http_status(:conflict)
+      # An edited note is a different change too; the saved row keeps its note.
+      act(points_staff, "adjust_points", token: token, points: 25, reason: "goodwill", note: "Edited note", request_key: key)
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["code"]).to eq("request_key_reused")
+      expect(adjustments.sole.adjustment_note).to eq("Sorry for the wait")
       expect(balance_of(member)).to eq(125)
     end
 
@@ -156,6 +161,7 @@ RSpec.describe "Admin member actions", type: :request do
                adjusted_by_staff_user_id: owner.id, adjustment_reason: "goodwill", adjustment_note: "ok" }
       [
         base.merge(adjustment_note: nil), base.merge(adjustment_note: "  "), base.merge(adjustment_reason: "bribe"),
+        base.merge(adjustment_reason: nil),
         base.merge(adjusted_by_staff_user_id: nil), base.merge(delta_points: 200_000),
         base.merge(entry_kind: "qr_claim", reward_qr_code_id: nil)
       ].each do |attrs|
@@ -243,6 +249,24 @@ RSpec.describe "Admin member actions", type: :request do
       expect(item.reload.stock_qty).to eq(10)
       log = AuditLog.where(action: "member.suspended", target_id: member.id.to_s).sole
       expect(log.metadata_json).to eq("cancelled_pickups" => 1)
+    end
+
+    # The member's own request passed sign-in just before staff paused the account: the service,
+    # under the lock, still refuses it, so the paused account isn't closed and nothing is refunded.
+    it "refuses the member's own closure and pickup cancel once the account is paused" do
+      pickup = book!(member)
+      stale = ConsumerAccount.find(member.id)
+      act(accounts_staff, "suspend", reason: "Card farming")
+      expect(response).to have_http_status(:ok)
+
+      expect { ConsumerAccountClosure.call(account: stale) }
+        .to raise_error(ConsumerAuthError) { |e| expect(e.code).to eq("invalid_consumer_token") }
+      expect(member.reload).to have_attributes(status: "suspended", phone_e164: demo_phone(81))
+
+      expect { RewardRedemptionRefund.cancel!(redemption: pickup, source: "consumer") }
+        .to raise_error(ConsumerAuthError) { |e| expect(e.code).to eq("invalid_consumer_token") }
+      expect(pickup.reload.status).to eq("pending_pickup")
+      expect(balance_of(member)).to eq(70)
     end
 
     it "still lets staff adjust a paused member's points" do

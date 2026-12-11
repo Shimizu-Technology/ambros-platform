@@ -39,7 +39,8 @@ class RewardLedgerEntry < ApplicationRecord
     "redemption:#{reward_redemption_id}"
   end
 
-  # Per member, so one staff request key can never land on two members.
+  # Scoped to the member: the same request key on two members makes two different keys, so neither
+  # replays (or blocks) the other.
   def self.staff_adjustment_key(consumer_account_id, request_key)
     "staff_adjustment:#{consumer_account_id}:#{request_key}"
   end

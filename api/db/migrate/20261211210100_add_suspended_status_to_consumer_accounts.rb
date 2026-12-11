@@ -1,8 +1,12 @@
 # Slice M2: staff can pause ("suspend") a Rewards member and unpause them. A paused account keeps
 # its phone (so the number can't sign up again) and its points; it can't sign in, claim or redeem.
-# The suspension columns are set exactly while the account is suspended.
+# The suspension columns are set exactly while the account is suspended. Each step is guarded, so a
+# retry after a partial run (no DDL transaction) picks up where it stopped.
 class AddSuspendedStatusToConsumerAccounts < ActiveRecord::Migration[8.1]
   disable_ddl_transaction!
+
+  OLD_STATUSES = "status IN ('pending_verification', 'active', 'closed')".freeze
+  NEW_STATUSES = "status IN ('pending_verification', 'active', 'suspended', 'closed')".freeze
 
   def up
     add_column :consumer_accounts, :suspended_at, :datetime, if_not_exists: true
@@ -18,11 +22,11 @@ class AddSuspendedStatusToConsumerAccounts < ActiveRecord::Migration[8.1]
 
     transaction do
       remove_check_constraint :consumer_accounts, name: "consumer_accounts_valid_status"
-      add_check_constraint :consumer_accounts,
-                           "status IN ('pending_verification', 'active', 'suspended', 'closed')",
-                           name: "consumer_accounts_valid_status", validate: false
+      add_check_constraint :consumer_accounts, NEW_STATUSES, name: "consumer_accounts_valid_status", validate: false
       # suspended_by_staff_user_id may go NULL (the FK's SET NULL), so while suspended only the time
-      # and the reason are required. Otherwise all three are empty.
+      # and the reason are required. Otherwise all three are empty. Every nullable column is tested
+      # with IS NULL / IS NOT NULL first, so no branch can come out NULL (which would pass).
+      remove_check_constraint :consumer_accounts, name: "consumer_accounts_suspension_shape", if_exists: true
       add_check_constraint :consumer_accounts, <<~SQL.squish, name: "consumer_accounts_suspension_shape", validate: false
         CASE WHEN status = 'suspended' THEN
           suspended_at IS NOT NULL AND phone_verified_at IS NOT NULL
@@ -41,14 +45,16 @@ class AddSuspendedStatusToConsumerAccounts < ActiveRecord::Migration[8.1]
       raise ActiveRecord::IrreversibleMigration, "suspended consumer accounts exist; unsuspend them first"
     end
 
-    remove_check_constraint :consumer_accounts, name: "consumer_accounts_suspension_shape", if_exists: true
-    remove_check_constraint :consumer_accounts, name: "consumer_accounts_valid_status"
-    add_check_constraint :consumer_accounts, "status IN ('pending_verification', 'active', 'closed')",
-                         name: "consumer_accounts_valid_status"
-    remove_index :consumer_accounts, :suspended_by_staff_user_id, if_exists: true
+    transaction do
+      remove_check_constraint :consumer_accounts, name: "consumer_accounts_suspension_shape", if_exists: true
+      remove_check_constraint :consumer_accounts, name: "consumer_accounts_valid_status"
+      add_check_constraint :consumer_accounts, OLD_STATUSES, name: "consumer_accounts_valid_status", validate: false
+    end
+    validate_check_constraint :consumer_accounts, name: "consumer_accounts_valid_status"
+    remove_index :consumer_accounts, :suspended_by_staff_user_id, algorithm: :concurrently, if_exists: true
     remove_foreign_key :consumer_accounts, column: :suspended_by_staff_user_id, if_exists: true
-    remove_column :consumer_accounts, :suspended_by_staff_user_id
-    remove_column :consumer_accounts, :suspended_reason
-    remove_column :consumer_accounts, :suspended_at
+    remove_column :consumer_accounts, :suspended_by_staff_user_id, if_exists: true
+    remove_column :consumer_accounts, :suspended_reason, if_exists: true
+    remove_column :consumer_accounts, :suspended_at, if_exists: true
   end
 end

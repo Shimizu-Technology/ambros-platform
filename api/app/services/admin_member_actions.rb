@@ -74,7 +74,7 @@ class AdminMemberActions
         key = RewardLedgerEntry.staff_adjustment_key(locked.id, request_key)
         if (prior = RewardLedgerEntry.find_by(idempotency_key: key))
           same = prior.delta_points == points && prior.adjustment_reason == reason &&
-                 prior.adjusted_by_staff_user_id == staff_user.id
+                 prior.adjustment_note == note && prior.adjusted_by_staff_user_id == staff_user.id
           refuse!(:request_key_reused) unless same
           next Adjusted.new(entry: prior, balance: RewardLedgerEntry.balance_for(locked.id), replayed: true)
         end
