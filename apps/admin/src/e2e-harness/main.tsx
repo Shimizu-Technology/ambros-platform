@@ -11,7 +11,8 @@ createRoot(document.getElementById("root")!).render(
     <AdminShell
       isLoaded={true}
       isSignedIn={true}
-      userEmail="owner@example.test"
+      // `?email=`: who Clerk says is signed in (the sign-in screens show it).
+      userEmail={new URLSearchParams(window.location.search).get("email") ?? "owner@example.test"}
       api={createHarnessApi()}
       onSignOut={() => {}}
     />

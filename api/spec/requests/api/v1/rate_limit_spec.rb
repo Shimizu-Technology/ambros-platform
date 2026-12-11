@@ -134,7 +134,7 @@ RSpec.describe "Rack::Attack per-IP scoping", type: :request do
       5.times do
         admin_get(auth_headers(expired))
         expect(response).to have_http_status(:unauthorized)
-        expect(response.parsed_body["message"]).to eq("Staff session token has expired")
+        expect(response.parsed_body["message"]).to eq("Your sign-in has ended. Sign in again.")
       end
       admin_get(auth_headers("made-up-token"))
       expect(response).to have_http_status(:unauthorized)

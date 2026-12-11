@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import { canAny } from "../lib/permissions";
@@ -24,11 +24,106 @@ interface Task {
   manageKeys?: string[];
   /** Show the tile only to people who can at least view one of these (beyond opening the screen). */
   viewKeys?: string[];
-  /** The number from GET /admin/overview shown on the tile, and its words ("3 new"). */
-  count?: { key: OverviewCountKey; words: (n: number) => string };
+  /** The numbers from GET /admin/overview shown on the tile, and their words ("3 new"). */
+  count?: CountBadge | CountBadge[];
+}
+
+interface CountBadge {
+  key: OverviewCountKey;
+  words: (n: number) => string;
+}
+
+/**
+ * One line in "Needs you now" (slice O1): a number from GET /admin/overview's `needs` above 0 (the
+ * API counts only work this person can act on, on the islands where they can make changes), the
+ * screen that deals with it, and the filter it opens with.
+ */
+interface Need {
+  key: OverviewCountKey;
+  section: AdminSectionId;
+  query?: Record<string, string>;
+  words: (n: number) => string;
+  /** Permissions that let someone act on it (any one is enough), checked here too. */
+  manageKeys?: string[];
+  /** Show only to people who hold every one of these (as for the matching tile). */
+  requires?: Array<[string, "view" | "manage"]>;
 }
 
 const NEW = (n: number) => `${n} new`;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// Most urgent first: a member at the counter, then people waiting on a reply, then the site.
+// Failed alert emails have their own warning above, so they aren't repeated here.
+const NEEDS: Need[] = [
+  {
+    key: "pickups_today",
+    section: "rewards_pickup",
+    words: (n) => `${plural(n, "pickup", "pickups")} due today`,
+  },
+  {
+    key: "assigned_to_me",
+    section: "inquiries",
+    query: { inq_tab: "mine" },
+    manageKeys: ["inquiries"],
+    words: (n) => `${plural(n, "inquiry", "inquiries")} given to you`,
+  },
+  {
+    key: "new_inquiries",
+    section: "inquiries",
+    query: { inq_status: "new" },
+    manageKeys: ["inquiries"],
+    words: (n) => `${plural(n, "new inquiry", "new inquiries")} nobody has picked up`,
+  },
+  {
+    key: "new_applications",
+    section: "applications",
+    query: { status: "new" },
+    manageKeys: ["careers.applications"],
+    words: (n) => plural(n, "new job application", "new job applications"),
+  },
+  {
+    key: "photos_to_clear",
+    section: "media",
+    query: { status: "not_cleared" },
+    requires: [
+      ["media.rights", "manage"],
+      ["media.assets", "view"],
+    ],
+    words: (n) => `${plural(n, "photo", "photos")} to clear for the live site`,
+  },
+  // Slice M-Rights adds "photos waiting for approval" here: its count key (API and
+  // OverviewCountKey), the Photos screen filter it opens with, and the media.rights requirement.
+  {
+    key: "events_to_review",
+    section: "this_week",
+    // The waiting queue, even if This week was last left on Ignored or Added.
+    query: { queue: "candidate" },
+    words: (n) => `${plural(n, "HåfaPass event", "HåfaPass events")} to review`,
+  },
+  {
+    key: "sold_out_items",
+    section: "rewards_shop",
+    manageKeys: ["current.rewards_catalog"],
+    words: (n) => `${plural(n, "prize", "prizes")} sold out`,
+  },
+  {
+    key: "low_stock_items",
+    section: "rewards_shop",
+    manageKeys: ["current.rewards_catalog"],
+    words: (n) => `${plural(n, "prize", "prizes")} running low`,
+  },
+  {
+    key: "announcements_ending_soon",
+    section: "announcements",
+    manageKeys: ["ambros.announcements"],
+    words: (n) => `${plural(n, "announcement", "announcements")} ending within a week`,
+  },
+  {
+    key: "stale_invites",
+    section: "staff",
+    words: (n) => `${plural(n, "invited person hasn't", "invited people haven't")} signed in yet`,
+  },
+];
 
 // Most-used first. Settings tasks sit in their own smaller list below.
 const TASKS: Task[] = [
@@ -45,7 +140,10 @@ const TASKS: Task[] = [
     title: "Check new inquiries",
     viewTitle: "Check new inquiries",
     hint: "Messages customers sent from the website.",
-    count: { key: "new_inquiries", words: NEW },
+    count: [
+      { key: "new_inquiries", words: NEW },
+      { key: "assigned_to_me", words: (n) => `${n} yours` },
+    ],
     // Opens the list on New, the inquiries the count is about.
     query: { inq_status: "new" },
   },
@@ -121,6 +219,9 @@ const TASKS: Task[] = [
     viewTitle: "See this week's events",
     hint: "Choose which HåfaPass events Current Guam shows.",
     manageKeys: ["current.events"],
+    count: { key: "events_to_review", words: (n) => `${n} to review` },
+    // Opens on the waiting queue, the events the count is about.
+    query: { queue: "candidate" },
   },
   {
     section: "events",
@@ -172,7 +273,10 @@ const TASKS: Task[] = [
     viewTitle: "See the rewards shop",
     hint: "Prizes, pickup stores and pickups waiting.",
     manageKeys: ["current.rewards_catalog", "current.redemptions"],
-    count: { key: "low_stock_items", words: (n) => `${n} running low` },
+    count: [
+      { key: "sold_out_items", words: (n) => `${n} sold out` },
+      { key: "low_stock_items", words: (n) => `${n} running low` },
+    ],
   },
   {
     section: "contact_desks",
@@ -203,6 +307,7 @@ const SETTINGS_TASKS: Task[] = [
     title: "Invite someone",
     viewTitle: "Invite someone",
     hint: "Add a staff member and choose what they can do.",
+    count: { key: "stale_invites", words: (n) => `${n} not signed in yet` },
   },
   {
     section: "roles",
@@ -245,30 +350,87 @@ function tasksFor(me: AdminMeResponse, list: Task[]): Task[] {
 }
 
 type Counts = Partial<Record<OverviewCountKey, number>>;
+type CountsStatus = "loading" | "ready" | "failed";
 
-/** The tiles' numbers, from one request that returns only the counts this person may see. */
-function useCounts(api: AdminApiClient | undefined): Counts {
+/**
+ * The tiles' numbers and the "Needs you now" numbers, from one request that returns only the
+ * counts this person may see (`counts`) and may act on (`needs`).
+ */
+function useCounts(api: AdminApiClient | undefined): {
+  counts: Counts;
+  needs: Counts;
+  status: CountsStatus;
+  reload: () => void;
+} {
   const [counts, setCounts] = useState<Counts>({});
+  const [needs, setNeeds] = useState<Counts>({});
+  const [status, setStatus] = useState<CountsStatus>("loading");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!api?.getOverview) return undefined;
     let live = true;
+    setStatus("loading");
     api
       .getOverview()
       .then((res) => {
-        if (live && res?.counts) setCounts(res.counts);
+        if (!live) return;
+        setCounts(res?.counts ?? {});
+        setNeeds(res?.needs ?? {});
+        setStatus("ready");
       })
-      // The tiles still work without numbers.
-      .catch(() => {});
+      // The tiles still work without numbers, but staff are told the numbers are missing, so
+      // no number never reads as "nothing new".
+      .catch(() => {
+        if (live) setStatus("failed");
+      });
     return () => {
       live = false;
     };
-  }, [api]);
-  return counts;
+  }, [api, attempt]);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  return { counts, needs, status, reload };
 }
 
 function roleSummary(me: AdminMeResponse): string {
   const names = Array.from(new Set(me.staff_user.roles.map((r) => r.role_name).filter(Boolean)));
   return names.join(", ");
+}
+
+function canChange(me: AdminMeResponse, manageKeys: string[] | undefined): boolean {
+  return !manageKeys || manageKeys.some((key) => canAny(me, key, "manage"));
+}
+
+/** The "Needs you now" lines this person can act on, most urgent first. */
+function needsFor(me: AdminMeResponse, needs: Counts): Need[] {
+  return NEEDS.filter((need) => {
+    const n = needs[need.key];
+    if (n === undefined || n <= 0) return false;
+    if (!canOpen(me, need.section)) return false;
+    if (need.requires && !need.requires.every(([key, level]) => canAny(me, key, level))) {
+      return false;
+    }
+    return canChange(me, need.manageKeys);
+  });
+}
+
+// "Got it" on the welcome card holds for the rest of the visit, across screens, even if telling the
+// server (which keeps it for good) didn't go through.
+const WELCOME_KEY = "ambros-admin-welcome-dismissed";
+
+function welcomeDismissed(staffId: number): boolean {
+  try {
+    return window.sessionStorage.getItem(WELCOME_KEY) === String(staffId);
+  } catch {
+    return false;
+  }
+}
+
+function dismissWelcome(staffId: number) {
+  try {
+    window.sessionStorage.setItem(WELCOME_KEY, String(staffId));
+  } catch {
+    // Private browsing: the card just closes for now.
+  }
 }
 
 interface SectionOverviewViewProps {
@@ -279,46 +441,58 @@ interface SectionOverviewViewProps {
 
 /** "What do you want to do?": one tile per task this person can do, each one click away. */
 export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewViewProps) {
-  const counts = useCounts(api);
+  const { counts, needs: needCounts, status, reload } = useCounts(api);
   const tasks = tasksFor(me, TASKS);
   const settings = tasksFor(me, SETTINGS_TASKS);
   const roles = roleSummary(me);
   const failedAlerts = counts.failed_alerts ?? 0;
+  const needs = needsFor(me, needCounts);
+  // Only people with a count-bearing tile hear that nothing is waiting.
+  const hasCounts = [...tasks, ...settings].some((task) => task.count);
+  const [welcomeOpen, setWelcomeOpen] = useState(
+    () => me.first_sign_in === true && !welcomeDismissed(me.staff_user.id),
+  );
+
+  function open(section: AdminSectionId, query?: Record<string, string>) {
+    onNavigate(targetFor(me, section));
+    // The new screen's own history entry carries its starting filter.
+    if (query && typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      Object.entries(query).forEach(([key, value]) => url.searchParams.set(key, value));
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }
+
+  function titleOf(task: Task): string {
+    return canChange(me, task.manageKeys) ? task.title : task.viewTitle;
+  }
 
   function tile(task: Task) {
-    const canChange = !task.manageKeys || task.manageKeys.some((key) => canAny(me, key, "manage"));
-    const title = canChange ? task.title : task.viewTitle;
-    const count = task.count ? counts[task.count.key] : undefined;
+    const badges = (task.count ? (Array.isArray(task.count) ? task.count : [task.count]) : [])
+      .map((badge) => ({ ...badge, n: counts[badge.key] ?? 0 }))
+      .filter((badge) => badge.n > 0);
     const id = task.id ?? task.section;
     return (
       <li key={id}>
         <button
           type="button"
           data-task={id}
-          onClick={() => {
-            onNavigate(targetFor(me, task.section));
-            // The new screen's own history entry carries its starting filter.
-            if (task.query && typeof window !== "undefined") {
-              const url = new URL(window.location.href);
-              Object.entries(task.query).forEach(([key, value]) =>
-                url.searchParams.set(key, value),
-              );
-              window.history.replaceState(window.history.state, "", url);
-            }
-          }}
+          onClick={() => open(task.section, task.query)}
           className="group flex h-full min-h-16 w-full items-center gap-3 rounded-xl border border-hairline bg-white px-4 py-3 text-left hover:border-neutral-400 hover:bg-neutral-50 transition-colors duration-150 motion-reduce:transition-none"
         >
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-2">
-              <span className="text-base font-semibold text-neutral-950">{title}</span>
-              {task.count && count !== undefined && count > 0 && (
+              <span className="text-base font-semibold text-neutral-950">{titleOf(task)}</span>
+              {badges.map((badge, idx) => (
                 <span
-                  data-testid={`${id}-count`}
+                  key={badge.key}
+                  // The first badge shown keeps the tile's own test id.
+                  data-testid={idx === 0 ? `${id}-count` : `${id}-${badge.key}-count`}
                   className="inline-flex items-center rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-white"
                 >
-                  {task.count.words(count)}
+                  {badge.words(badge.n)}
                 </span>
-              )}
+              ))}
             </span>
             <span className="mt-0.5 block text-sm text-neutral-600">{task.hint}</span>
           </span>
@@ -328,6 +502,9 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
     );
   }
 
+  const firstName = me.staff_user.full_name.trim().split(/\s+/)[0] || me.staff_user.full_name;
+  const firstTasks = [...tasks, ...settings].slice(0, 3);
+
   return (
     <section className="space-y-6">
       <ScreenHeader section="dashboard" />
@@ -335,6 +512,51 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
         You&apos;re signed in as {me.staff_user.full_name}
         {roles ? ` (${roles})` : ""}.
       </p>
+
+      {welcomeOpen && (
+        <Card data-testid="welcome-card">
+          <div className="space-y-3">
+            <h2 className="text-lg font-bold text-neutral-950">Welcome, {firstName}</h2>
+            <p className="text-[15px] text-neutral-700">
+              This is the Ambros staff admin. You only see the screens your role needs.
+              {firstTasks.length > 0 ? " Here's what you can do:" : ""}
+            </p>
+            {firstTasks.length > 0 && (
+              <ul className="list-disc space-y-1 pl-5 text-[15px] text-neutral-800">
+                {firstTasks.map((task) => (
+                  <li key={task.id ?? task.section}>{titleOf(task)}</li>
+                ))}
+              </ul>
+            )}
+            <p className="text-[15px] text-neutral-700">
+              Tap a tile below to start. The menu has the same screens.
+              {me.help_contact ? ` Questions? Ask ${me.help_contact.name}.` : ""}
+            </p>
+            <Button
+              variant="primary"
+              onClick={() => {
+                dismissWelcome(me.staff_user.id);
+                setWelcomeOpen(false);
+                // The card comes back next visit if this doesn't reach the server; nothing to show.
+                void api?.markWelcomeSeen?.().catch(() => {});
+              }}
+            >
+              Got it
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {status === "failed" && (
+        <InlineStatus
+          tone="warning"
+          data-testid="counts-failed"
+          action={<Button onClick={reload}>Try again</Button>}
+        >
+          We couldn&apos;t load today&apos;s numbers, so the tiles below show none. Try again, or
+          refresh the page.
+        </InlineStatus>
+      )}
 
       {failedAlerts > 0 && canOpen(me, "notifications") && (
         <InlineStatus
@@ -348,12 +570,39 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
         </InlineStatus>
       )}
 
+      {needs.length > 0 ? (
+        <div className="space-y-3" data-testid="needs-you-now">
+          <h2 className="text-lg font-bold text-neutral-950">Needs you now</h2>
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {needs.map((need) => (
+              <li key={need.key}>
+                <button
+                  type="button"
+                  data-need={need.key}
+                  onClick={() => open(need.section, need.query)}
+                  className="flex h-full min-h-14 w-full items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-left text-base font-semibold text-neutral-950 hover:border-amber-400 hover:bg-amber-100 transition-colors duration-150 motion-reduce:transition-none"
+                >
+                  <span className="min-w-0 flex-1">{need.words(needCounts[need.key] ?? 0)}</span>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-neutral-500" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        status === "ready" &&
+        hasCounts && (
+          <p className="text-[15px] text-neutral-700" data-testid="nothing-waiting">
+            Nothing is waiting on you right now.
+          </p>
+        )
+      )}
+
       {tasks.length === 0 && settings.length === 0 ? (
         <Card>
           <EmptyState>
             <strong className="block text-base text-neutral-950">Nothing to do here yet.</strong>
-            The screen for your work isn&apos;t ready yet. If you think you should see something
-            here, ask an Owner.
+            Your role doesn&apos;t include any screens yet. Ask an Owner.
           </EmptyState>
         </Card>
       ) : (
