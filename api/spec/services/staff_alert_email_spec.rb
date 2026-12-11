@@ -195,6 +195,23 @@ RSpec.describe StaffAlertEmail do
       expect(keys.last).to start_with("staff-alert-preview-7-")
     end
 
+    it "lists the same recipients in the same order however the rows come back, so a retry keeps its key" do
+      recipient!("new_inquiry", "zed@ambros.example.test")
+      recipient!("new_inquiry", "amy@ambros.example.test")
+      rows = NotificationRecipient.for_kind("new_inquiry").to_a
+      forward = described_class.route("new_inquiry", branch: inquiry.branch, team: inquiry.assigned_team, rows: rows)
+      backward = described_class.route("new_inquiry", branch: inquiry.branch, team: inquiry.assigned_team, rows: rows.reverse)
+      expect(forward.addresses).to eq(backward.addresses)
+      expect(forward.addresses).to eq(forward.addresses.sort)
+    end
+
+    it "reads only a text error name from Resend" do
+      expect(ResendEmailClient.parse_error_name('{"name":"invalid_idempotent_request"}')).to eq("invalid_idempotent_request")
+      expect(ResendEmailClient.parse_error_name('{"name":{"x":1}}')).to be_nil
+      expect(ResendEmailClient.parse_error_name("[1,2]")).to be_nil
+      expect(ResendEmailClient.parse_error_name("<html>oops</html>")).to be_nil
+    end
+
     it "retries a 409 concurrent_idempotent_requests and stops on a 409 invalid_idempotent_request" do
       described_class.custom_sender = ->(_e) { { status: "rejected_http_409", error_name: "concurrent_idempotent_requests" } }
       expect(described_class.deliver("new_inquiry", inquiry, env: LIVE))

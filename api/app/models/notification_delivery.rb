@@ -87,12 +87,17 @@ class NotificationDelivery < ApplicationRecord
             sandboxed: sandboxed, provider_message_id: message_id, error_code: nil, last_error: nil)
   end
 
+  # A row already recorded as delivered never goes back to failed (a duplicate job run can't undo it).
   def mark_failed!(error_code, detail = nil)
+    return if status == "delivered"
+
     update!(status: "failed", error_code: error_code, last_error: detail.to_s.first(200).presence)
   end
 
   # Between retries: still queued, but the screen can show the last error.
   def note_retry!(error_code, detail = nil)
+    return if status == "delivered"
+
     update!(error_code: error_code, last_error: detail.to_s.first(200).presence)
   end
 

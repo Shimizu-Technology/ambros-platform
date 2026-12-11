@@ -54,7 +54,8 @@ class ResendEmailClient
     return nil if body.blank?
 
     parsed = JSON.parse(body)
-    parsed.is_a?(Hash) ? parsed["name"]&.to_s.presence : nil
+    name = parsed["name"] if parsed.is_a?(Hash)
+    name.is_a?(String) ? name.strip.presence : nil
   rescue JSON::ParserError
     nil
   end

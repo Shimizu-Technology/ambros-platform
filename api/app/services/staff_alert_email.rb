@@ -117,13 +117,14 @@ class StaffAlertEmail
         addresses = addresses.uniq.select { |a| PlatformMode::SIMPLE_EMAIL_REGEX.match?(a) }
         personal, work = addresses.partition { |a| NotificationRecipient.personal_domain?(a) }
         skipped ||= personal.any?
-        return Route.new(addresses: work, source: source, skipped_personal: skipped) if work.any?
+        # Sorted so a retry builds the same recipient list, and so the same idempotency key.
+        return Route.new(addresses: work.sort, source: source, skipped_personal: skipped) if work.any?
       end
       Route.new(addresses: [], source: :nobody, skipped_personal: skipped)
     end
 
     def idempotency_key(scope, mail)
-      digest = Digest::SHA256.hexdigest(JSON.generate(mail.slice(:to, :subject, :text)))
+      digest = Digest::SHA256.hexdigest(JSON.generate(mail.slice(:from, :to, :subject, :text)))
       "#{scope}-#{digest[0, 12]}"
     end
 

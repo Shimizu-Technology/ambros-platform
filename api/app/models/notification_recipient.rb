@@ -24,7 +24,7 @@ class NotificationRecipient < ApplicationRecord
   validate :work_email
   validates :email, uniqueness: { scope: %i[alert_kind team branch_id], message: "already gets this email" }
 
-  scope :for_kind, ->(kind) { where(alert_kind: kind) }
+  scope :for_kind, ->(kind) { where(alert_kind: kind).order(:id) }
 
   # Which rows win for which alert, and where the island's contact email fits, is
   # StaffAlertEmail::TIERS.

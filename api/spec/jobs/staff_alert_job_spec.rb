@@ -103,6 +103,13 @@ RSpec.describe StaffAlertJob do
     expect(calls).to be_empty
   end
 
+  it "never turns a delivered row back into a failed one, even if a duplicate job run fails" do
+    delivered = NotificationDelivery.create!(alert_kind: "new_inquiry", subject_type: "Inquiry", subject_id: 0, status: "delivered")
+    delivered.mark_failed!("provider_unavailable", "late duplicate")
+    delivered.note_retry!("provider_unavailable", "late duplicate")
+    expect(delivered.reload).to have_attributes(status: "delivered", error_code: nil, last_error: nil)
+  end
+
   it "counts a row still queued after #{NotificationDelivery::STUCK_AFTER.inspect} as needing attention" do
     delivery = queue!
     expect(NotificationDelivery.needing_attention).not_to include(delivery)
