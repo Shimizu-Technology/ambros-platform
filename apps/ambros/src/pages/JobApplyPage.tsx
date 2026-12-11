@@ -467,13 +467,19 @@ export function JobApplyPage({
       return;
     }
     const oldTypes = new Map(loaded.effective_fields.map((f) => [f.key, f.field_type]));
-    const kept: Record<string, string | boolean> = {};
-    for (const field of result.job.effective_fields) {
-      if (oldTypes.get(field.key) === field.field_type && field.key in answers) {
-        kept[field.key] = answers[field.key]!;
+    setAnswers((current) => {
+      const kept: Record<string, string | boolean> = {};
+      for (const field of result.job.effective_fields) {
+        if (oldTypes.get(field.key) !== field.field_type || !(field.key in current)) continue;
+        const value = current[field.key]!;
+        // A choice that was removed or renamed is dropped, so the dropdown asks again.
+        if (field.field_type === "select" && !(typeof value === "string" && (field.options ?? []).includes(value))) {
+          continue;
+        }
+        kept[field.key] = value;
       }
-    }
-    setAnswers(kept);
+      return kept;
+    });
     setState({
       status: "ready",
       job: result.job,
@@ -522,14 +528,19 @@ export function JobApplyPage({
       },
       apiBaseUrl,
     );
-    setSubmitting(false);
 
     if (result.status === "form_changed") {
       resetTurnstileWidget(turnstileWidgetIdRef.current);
       setTurnstileToken("");
-      await reloadChangedForm(state.job, result.message);
+      // Submit stays off until the new questions are in, so a second tap can't resend the old form.
+      try {
+        await reloadChangedForm(state.job, result.message);
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
+    setSubmitting(false);
 
     if (result.status === "created") {
       clearDraft(normalizedSlug || state.job.slug);

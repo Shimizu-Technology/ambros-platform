@@ -96,6 +96,10 @@ module Api
               error: "conflict", code: "job_changed",
               message: "Someone else changed this job at the same time. Refresh and try again."
             }, status: :conflict
+          rescue BranchMoved
+            return render_job_forbidden
+          rescue ActiveRecord::RecordNotFound
+            return render_job_not_found
           end
 
           render json: { job_posting: serialize_posting(posting.reload) }
@@ -154,6 +158,11 @@ module Api
             # closed, never deleted. Checked under the job's row lock; one that lands anyway is
             # stopped by the foreign key (rescued below).
             posting.lock!
+            # The row may have moved to another branch while this request waited on the lock.
+            unless current_ability.manage_jobs?(branch_id: posting.branch_id)
+              render_job_forbidden
+              raise ActiveRecord::Rollback
+            end
             if posting.job_applications.exists?
               render_job_has_applications
               raise ActiveRecord::Rollback
@@ -180,12 +189,16 @@ module Api
           render json: { deleted: true, id: posting.id } unless performed?
         rescue ActiveRecord::DeleteRestrictionError, ActiveRecord::InvalidForeignKey
           render_job_has_applications
+        rescue ActiveRecord::RecordNotFound
+          render_job_not_found
         end
 
         private
 
         # Raised when the job moved to another form between reading its form and locking its row.
         class FormMoved < StandardError; end
+        # Raised when the job moved to a branch this staff member can't manage while waiting on its lock.
+        class BranchMoved < StandardError; end
 
         # Locks run form before job, as a form edit takes them (its form, then its jobs): the job's
         # current form and the one it is moving to, FOR SHARE, then the job's row (lock! reloads
@@ -195,6 +208,8 @@ module Api
           form_ids = [ current_form_id, attrs[:application_form_template_id].presence ].compact.map(&:to_i).uniq.sort
           ApplicationFormTemplate.where(id: form_ids).order(:id).lock("FOR SHARE").pluck(:id) if form_ids.any?
           posting.lock!
+          # The row may have moved to another branch while this request waited on the lock.
+          raise BranchMoved unless current_ability.manage_jobs?(branch_id: posting.branch_id)
           raise FormMoved unless posting.application_form_template_id == current_form_id
         end
 

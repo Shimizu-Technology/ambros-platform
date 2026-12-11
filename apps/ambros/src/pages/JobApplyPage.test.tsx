@@ -112,6 +112,7 @@ describe("JobApplyPage when HR changed the questions (form_version)", () => {
           required: true,
         },
         { key: "job_notes", label: "Anything else?", field_type: "text", required: false },
+        { key: "job_shift", label: "Which shift?", field_type: "select", options: ["Day", "Night"], required: false },
       ],
     };
     const current: PublicJobDetail = {
@@ -126,6 +127,8 @@ describe("JobApplyPage when HR changed the questions (form_version)", () => {
           required: false,
         },
         { key: "job_notes", label: "Anything else?", field_type: "text", required: false },
+        // "Night" was renamed: the old choice must not stay picked behind an empty dropdown.
+        { key: "job_shift", label: "Which shift?", field_type: "select", options: ["Day", "Evening"], required: false },
       ],
     };
     const posted: Array<Record<string, unknown>> = [];
@@ -168,6 +171,7 @@ describe("JobApplyPage when HR changed the questions (form_version)", () => {
     fireEvent.change(screen.getByLabelText(/Anything else/i), {
       target: { value: "Night shifts are fine" },
     });
+    fireEvent.change(screen.getByLabelText(/Which shift/i), { target: { value: "Night" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /Applicant privacy notice/i }));
     fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
 
@@ -182,6 +186,9 @@ describe("JobApplyPage when HR changed the questions (form_version)", () => {
     expect((screen.getByLabelText(/Anything else/i) as HTMLInputElement).value).toBe(
       "Night shifts are fine",
     );
+    expect(posted[0]).toMatchObject({ answers: expect.objectContaining({ job_shift: "Night" }) });
+    expect((screen.getByLabelText(/Which shift/i) as HTMLSelectElement).value).toBe("");
+    expect((screen.getByRole("button", { name: /Submit Application/i }) as HTMLButtonElement).disabled).toBe(false);
     vi.unstubAllGlobals();
   });
 });

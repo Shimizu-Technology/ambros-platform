@@ -127,6 +127,33 @@ RSpec.describe "Careers delete races" do
     expect(body["job_posting"]["custom_fields_json"].map { |f| f["key"] }).to eq([ "job_shift_2" ])
   end
 
+  # Neon round 5: the branch check ran only before the job's row lock.
+  it "a job moved to another island while its island's HR saves or deletes it is refused" do
+    other = Branch.create!(slug: "c1hr-race-other-#{SecureRandom.hex(3)}", name: "C1HR Other", territory_code: "GU",
+                           timezone: "Pacific/Guam")
+    begin
+      posting = job!("open")
+      move = ->(gate) { gate.execute("UPDATE job_postings SET branch_id = #{Integer(other.id)} WHERE id = #{Integer(posting.id)}") }
+
+      status, body = race(posting,
+                          lambda {
+                            delete_request("/api/v1/admin/job_postings/#{posting.id}", method: "PATCH",
+                                           payload: { job_posting: { title: "Synthetic Renamed" } })
+                          },
+                          move)
+      expect(status).to eq(403)
+      expect(posting.reload).to have_attributes(title: "Synthetic Race Job", branch_id: other.id)
+
+      posting.update_columns(branch_id: @branch.id)
+      status, = race(posting, -> { delete_request("/api/v1/admin/job_postings/#{posting.id}") }, move)
+      expect(status).to eq(403)
+      expect(JobPosting.exists?(posting.id)).to be(true)
+    ensure
+      JobPosting.where(branch_id: other.id).delete_all
+      other.delete
+    end
+  end
+
   it "a form deleted while its closed job is reopened is refused, never leaving an open job without its form" do
     form = ApplicationFormTemplate.create!(name: "Synthetic Race Form", branch: @branch, fields_json: [])
     posting = job!("closed", template: form)
