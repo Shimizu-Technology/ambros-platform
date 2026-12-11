@@ -11,6 +11,9 @@
 #   inquiry_assigned the staff member the inquiry was given to (slice I1; see .assignee_route)
 #   drawing_winner   the winner's own Rewards account email (slice D1; see .member_route). A member
 #                    may use any mail domain. On the test site the copy never names the address.
+#   email_confirmation, notify_me
+#                    the member's own email too (slice N3): the "Confirm your email" link, and the
+#                    Notify me email with its List-Unsubscribe headers.
 #
 # The "Where emails go now" table on the Owner's screen is built from .route, so it is this
 # routing, not a description of it.
@@ -54,7 +57,8 @@ class StaffAlertEmail
     # "staff-alert-<mode>-<delivery id>"). A digest of what is sent (to, subject, text) is added, so
     # a retry of the same email reuses the key and can't send it twice, while changed content (or
     # a delivery id reused after a database reset) gets a new key.
-    def deliver(alert_kind, record, env: ENV, idempotency_scope: nil)
+    # issued_at: when the delivery was queued (the confirm link's 48 hours count from it).
+    def deliver(alert_kind, record, env: ENV, idempotency_scope: nil, issued_at: nil)
       route = route_for(alert_kind, record)
       sandbox = InquiryNotificationService.preview_sandbox_mode?(env: env)
       return failure("assignee_gone", sandboxed: sandbox) if route.source == :assignee_gone
@@ -67,9 +71,11 @@ class StaffAlertEmail
         return failure(code, sandboxed: false)
       end
 
-      content = content_for(alert_kind, record, env: env)
-      mail = envelope(content, route.addresses, sandbox: sandbox, env: env, private_to: alert_kind == "drawing_winner")
+      content = content_for(alert_kind, record, env: env, issued_at: issued_at || Time.current)
+      mail = envelope(content, route.addresses, sandbox: sandbox, env: env,
+                                                private_to: NotificationDelivery::MEMBER_KINDS.include?(alert_kind))
       mail[:idempotency_key] = idempotency_key(idempotency_scope, mail) if idempotency_scope
+      mail.delete(:idempotency_text)
       send_envelope(mail, recipient_count: sandbox ? 1 : route.addresses.size, sandbox: sandbox, env: env)
     rescue InquiryNotificationService::ConfigurationError => e
       failure("email_not_set_up", detail: e.message, sandboxed: true)
@@ -108,7 +114,7 @@ class StaffAlertEmail
 
     def route_for(alert_kind, record)
       return assignee_route(record) if alert_kind == "inquiry_assigned"
-      return member_route(record) if alert_kind == "drawing_winner"
+      return member_route(record) if NotificationDelivery::MEMBER_KINDS.include?(alert_kind)
 
       route(alert_kind, branch: record.branch, team: alert_kind == "new_inquiry" ? record.assigned_team : nil)
     end
@@ -129,8 +135,10 @@ class StaffAlertEmail
       Route.new(addresses: [ address ], source: :assignee, skipped_personal: false)
     end
 
-    def member_route(winner)
-      address = winner.consumer_account&.email.to_s.strip.downcase
+    # record: the drawing win or notify interest (their consumer_account), or the account itself.
+    def member_route(record)
+      account = record.is_a?(ConsumerAccount) ? record : record.consumer_account
+      address = account&.email.to_s.strip.downcase
       addresses = PlatformMode::SIMPLE_EMAIL_REGEX.match?(address) ? [ address ] : []
       Route.new(addresses: addresses, source: :member, skipped_personal: false)
     end
@@ -157,19 +165,24 @@ class StaffAlertEmail
       Route.new(addresses: [], source: :nobody, skipped_personal: skipped)
     end
 
+    # idempotency_text: the body without anything that changes on each build (the Notify me
+    # email's unsubscribe link), when the content gives one.
     def idempotency_key(scope, mail)
-      digest = Digest::SHA256.hexdigest(JSON.generate(mail.slice(:from, :to, :subject, :text)))
+      basis = mail.slice(:from, :to, :subject).merge(text: mail[:idempotency_text] || mail[:text])
+      digest = Digest::SHA256.hexdigest(JSON.generate(basis))
       "#{scope}-#{digest[0, 12]}"
     end
 
     private
 
-    def content_for(alert_kind, record, env:)
+    def content_for(alert_kind, record, env:, issued_at:)
       case alert_kind
       when "new_inquiry" then InquiryNotificationService.content(record, env: env)
       when "new_application" then CareersNotificationService.content(record, env: env)
       when "inquiry_assigned" then InquiryNotificationService.assigned_content(record, env: env)
       when "drawing_winner" then RewardDrawingNotice.email_content(record)
+      when "email_confirmation" then EmailConfirmation.email_content(record, issued_at: issued_at, env: env)
+      when "notify_me" then NotifyMeSender.email_content(record, env: env)
       else raise ArgumentError, "unknown alert kind #{alert_kind}"
       end
     end
@@ -189,8 +202,11 @@ class StaffAlertEmail
         from: env["RESEND_FROM_EMAIL"].to_s.strip.presence || DEFAULT_FROM_EMAIL,
         to: sandbox ? [ InquiryNotificationService.resolve_sandbox_email(env: env) ] : addresses,
         subject: sandbox ? "#{TEST_SITE_PREFIX}#{content[:subject]}" : content[:subject],
-        text: lines.join("\n")
-      }
+        text: lines.join("\n"),
+        # Slice N3: List-Unsubscribe on a marketing email; the stable body for its idempotency key.
+        headers: content[:headers],
+        idempotency_text: content[:idempotency_text]
+      }.compact
     end
 
     def send_envelope(envelope, recipient_count:, sandbox:, env:)

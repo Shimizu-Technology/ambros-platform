@@ -170,6 +170,8 @@ class AuditLogPresenter
     "reward_item.updated" => ->(e) { "edited #{e.the("Rewards shop item", "title")}#{e.fields_parenthetical}" },
     "reward_item.deleted" => ->(e) { "removed #{e.the("Rewards shop item", "title", deleted: true)}" },
     "reward_item.restocked" => ->(e) { e.restock_words },
+    # Slice N3: the Notify me send. Automatic, and never names a member.
+    "notify_me.sent" => ->(e) { Whole.new(e.notify_sent_words) },
     "reward_category.created" => ->(e) { "added #{e.the("Rewards shop category")}" },
     "reward_category.updated" => ->(e) { "edited #{e.the("Rewards shop category")}#{e.fields_parenthetical}" },
     # The name it had when deleted (kept in the entry), not its first name from the slug.
@@ -673,6 +675,18 @@ class AuditLogPresenter
       Time.iso8601(iso.to_s).in_time_zone("Pacific/Guam").strftime("%b %-d, %Y")
     rescue ArgumentError
       "a later day"
+    end
+
+    # Slice N3: "Told 12 members that the promotion “Summer Sips” started (5 by email); 1 paused or
+    # closed account skipped".
+    def notify_sent_words
+      promotion = log.target_type == "Promotion"
+      told = meta["notified"].to_i
+      emailed = meta["mailed"].to_i
+      skipped = meta["skipped"].to_i
+      what = promotion ? "#{the("promotion", "title")} started" : "#{the("Rewards shop item", "title")} is back in stock"
+      words = "Told #{count_words(told, "member", "members")} that #{what}#{" (#{emailed} by email)" if emailed.positive?}"
+      skipped.positive? ? "#{words}; #{count_words(skipped, "paused or closed account", "paused or closed accounts")} skipped" : words
     end
 
     # " for “Beach Towel”" while the shop item exists; nothing once it's gone.

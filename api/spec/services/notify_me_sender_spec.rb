@@ -1,0 +1,145 @@
+require "rails_helper"
+
+# Slice N3: telling members who tapped Notify me (NotifyMeSender, LC-27, §4.4).
+RSpec.describe NotifyMeSender, type: :request do
+  let(:promotion) { create_promotion!(brands: [ promo_brand("spec-sender-lager") ], starts_at: 1.hour.from_now) }
+  let(:item) { shop_item!(slug: "spec-sender-hat", stock: 0) }
+  let(:live) { promotion.starts_at + 1.minute }
+
+  before do
+    stub_env("EMAIL_DELIVERY_MODE" => nil, "RESEND_API_KEY" => "re_spec_key", "PLATFORM_MODE" => nil)
+    hq = Branch.find_or_initialize_by(slug: MemberEmail::HQ_SLUG)
+    if hq.persisted?
+      hq.update_columns(address: "Sample address, Harmon Industrial Park\nTamuning, Guam 96913")
+    else
+      skip "needs the seeded guam-hq island"
+    end
+  end
+
+  def deliveries = NotificationDelivery.where(alert_kind: "notify_me")
+
+  it "tells an opted-in, confirmed member in the app and by email, with unsubscribe headers and the address" do
+    sent = capture_member_emails!
+    member = email_member!(demo_phone(81), email: "fan@example.test")
+    interest = notify_interest!(member, promotion)
+
+    outcome = travel_to(live) { described_class.sweep! }
+    expect(outcome.fetch([ "promotion", promotion.id ])).to have_attributes(notified: 1, emailed: 1, skipped: 0)
+    expect(interest.reload).to have_attributes(notified_at: be_present, channels: %w[in_app email])
+
+    run_member_email_jobs!("notify_me")
+    mail = sent.sole
+    expect(mail[:subject]).to eq("[Test site] Spec Watch Party has started")
+    expect(mail[:text]).to include("“Spec Watch Party” has started.", "Open Drop to see it.",
+                                   "Ambros Inc. · Sample address, Harmon Industrial Park, Tamuning, Guam 96913",
+                                   "Stop these emails: http://localhost:3000/api/v1/public/unsubscribe/",
+                                   "Do not forward to anyone under 21")
+    expect(mail[:headers]).to include("List-Unsubscribe-Post" => "List-Unsubscribe=One-Click")
+    expect(mail[:headers]["List-Unsubscribe"]).to match(%r{\A<http://localhost:3000/api/v1/public/unsubscribe/[^>]+>\z})
+    expect(mail).not_to have_key(:idempotency_text)
+    expect(StaffAlertEmail.route_for("notify_me", interest).addresses).to eq([ "fan@example.test" ])
+    expect(deliveries.sole.status).to eq("delivered")
+
+    log = AuditLog.where(action: "notify_me.sent").sole
+    expect(log).to have_attributes(actor_role: "system", target_type: "Promotion", target_id: promotion.id.to_s)
+    expect(log.metadata_json).to include("notified" => 1, "mailed" => 1, "skipped" => 0)
+  end
+
+  it "sends the one-click unsubscribe that the email carries" do
+    sent = capture_member_emails!
+    member = email_member!(demo_phone(82), email: "fan@example.test")
+    notify_interest!(member, promotion)
+    travel_to(live) { described_class.sweep! }
+    run_member_email_jobs!("notify_me")
+
+    url = sent.sole[:headers]["List-Unsubscribe"][1..-2]
+    post URI.parse(url).path, params: "List-Unsubscribe=One-Click",
+                              headers: { "Content-Type" => "application/x-www-form-urlencoded" }
+    expect(response).to have_http_status(:ok)
+    expect(member.reload.email_marketing_opt_in).to be(false)
+    expect(MarketingEligibility.check(member, "email").reason).to eq(:not_opted_in)
+  end
+
+  it "keeps the email's idempotency key the same on a retry, though the unsubscribe link is new each time" do
+    member = email_member!(demo_phone(83), email: "fan@example.test")
+    interest = notify_interest!(member, promotion)
+    travel_to(live) { described_class.sweep! }
+    keys = []
+    StaffAlertEmail.custom_sender = ->(mail) { keys << mail[:idempotency_key]; { status: "network_error" } }
+    2.times { StaffAlertEmail.deliver("notify_me", interest.reload, idempotency_scope: "spec-scope") }
+    expect(keys.uniq.size).to eq(1)
+  end
+
+  it "gives an unconfirmed or suppressed address the in-app notice only" do
+    unconfirmed = email_member!(demo_phone(84), email: "new@example.test", confirmed: false)
+    suppressed = email_member!(demo_phone(85), email: "shared@example.test")
+    # Someone else on the same address unsubscribed it since.
+    other = email_member!(demo_phone(86), email: "shared@example.test")
+    ActiveRecord::Base.transaction do
+      ConsentRecorder.opt_out!(account: other, channel: "email", source: "unsubscribe_link", at: Time.current)
+    end
+    no_email = create_active_member!(demo_phone(87))
+    rows = [ unconfirmed, suppressed, no_email ].map { |account| notify_interest!(account, item) }
+
+    item.update_columns(stock_qty: 4)
+    outcome = described_class.sweep!.fetch([ "reward_item", item.id ])
+    expect(outcome).to have_attributes(notified: 3, emailed: 0)
+    expect(rows.map { |row| row.reload.channels }).to all(eq(%w[in_app]))
+    expect(deliveries).to be_empty
+    expect(described_class.notice_for(unconfirmed)[:text]).to eq("“Spec Sender Hat” is back in stock. Open Shop to get yours.")
+  end
+
+  it "skips a paused or closed member, and never tells anyone twice" do
+    told = create_active_member!(demo_phone(88))
+    paused = create_active_member!(demo_phone(89))
+    closed = create_active_member!(demo_phone(90))
+    rows = [ told, paused, closed ].map { |account| notify_interest!(account, promotion) }
+    paused.update!(status: "suspended", suspended_at: Time.current, suspended_reason: "Spec pause")
+    # A closure cancels its own interests; this one closed without going through it.
+    closed.anonymize!
+
+    first = travel_to(live) { described_class.sweep! }
+    expect(first.fetch([ "promotion", promotion.id ])).to have_attributes(notified: 1, skipped: 2)
+    expect(rows.map(&:reload).map { |row| [ row.notified_at.present?, row.cancel_reason ] })
+      .to eq([ [ true, nil ], [ false, "member_inactive" ], [ false, "account_closed" ] ])
+    expect(described_class.notice_for(paused)).to be_nil
+
+    again = travel_to(live + 10.minutes) { described_class.sweep! }
+    expect(again).to eq({})
+    expect(NotifyInterest.notified.count).to eq(1)
+    expect(AuditLog.where(action: "notify_me.sent").count).to eq(1)
+  end
+
+  it "waits until the promotion starts or the item is back, and drops interests on a deleted target" do
+    notify_interest!(create_active_member!(demo_phone(91)), promotion)
+    gone = notify_interest!(create_active_member!(demo_phone(92)), item)
+    expect(described_class.sweep!).to eq({})
+    expect(NotifyInterest.active.count).to eq(2)
+
+    item.reward_item_categories.delete_all
+    RewardItem.where(id: item.id).delete_all
+    described_class.sweep!
+    expect(gone.reload.cancel_reason).to eq("target_gone")
+    expect(NotifyInterest.active.count).to eq(1)
+  end
+
+  it "skips the email at send time when the member turned emails off after the batch" do
+    sent = capture_member_emails!
+    member = email_member!(demo_phone(93), email: "fan@example.test")
+    notify_interest!(member, promotion)
+    travel_to(live) { described_class.sweep! }
+    ActiveRecord::Base.transaction do
+      ConsentRecorder.opt_out!(account: member, channel: "email", source: "preferences", at: Time.current)
+    end
+    run_member_email_jobs!("notify_me")
+    expect(sent).to be_empty
+    expect(deliveries.sole).to have_attributes(status: "skipped", error_code: "not_allowed")
+  end
+
+  it "cancels a closed member's waiting interests" do
+    member = create_active_member!(demo_phone(94))
+    interest = notify_interest!(member, promotion)
+    ConsumerAccountClosure.call(account: member)
+    expect(interest.reload).to have_attributes(cancel_reason: "account_closed", notified_at: nil)
+  end
+end

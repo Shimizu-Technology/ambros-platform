@@ -37,6 +37,14 @@ class StaffAlertJob < ApplicationJob
       return delivery.mark_skipped!("member_inactive") unless record.consumer_account&.active?
       return delivery.mark_skipped!("no_member_email") if record.consumer_account&.email.blank?
     end
+    # Slice N3: a confirm link that no longer applies, or a Notify me email the member may no
+    # longer get (emails off, address unconfirmed or suppressed, paused or closed since).
+    if delivery.alert_kind == "email_confirmation" && (reason = EmailConfirmation.skip_reason(record))
+      return delivery.mark_skipped!(reason)
+    end
+    if delivery.alert_kind == "notify_me" && (reason = NotifyMeSender.skip_reason(record))
+      return delivery.mark_skipped!(reason)
+    end
 
     delivery.mark_attempt!
     result = send_alert(delivery, record)
@@ -121,8 +129,8 @@ class StaffAlertJob < ApplicationJob
   # A bug or an outage we didn't foresee: record the class name (never the message, which can echo
   # an address) and try again like any other passing failure.
   def send_alert(delivery, record)
-    StaffAlertEmail.deliver(delivery.alert_kind, record,
-                            idempotency_scope: "staff-alert-#{PlatformMode.current}-#{delivery.id}")
+    StaffAlertEmail.deliver(delivery.alert_kind, record, issued_at: delivery.created_at,
+                                                         idempotency_scope: "staff-alert-#{PlatformMode.current}-#{delivery.id}")
   rescue StandardError => e
     StaffAlertEmail::Result.new(status: "failed", error_code: "unexpected", detail: e.class.name, transient: true,
                                 recipient_count: 0, sandboxed: false, message_id: nil)

@@ -13,11 +13,14 @@ class NotificationDelivery < ApplicationRecord
   # drawing_winner (slice D1): the optional "You won" email to a prize drawing winner, at the
   # email on their Rewards account. It isn't a staff alert, so it stays off the Owner's problem
   # list; the Drawings tab shows whether it went out.
+  # email_confirmation and notify_me (slice N3): the "Confirm your email" link and the Notify me
+  # email, both to the member's own address.
   SUBJECT_TYPES = {
     "new_inquiry" => "Inquiry", "new_application" => "JobApplication", "inquiry_assigned" => "Inquiry",
-    "drawing_winner" => "RewardDrawingWinner"
+    "drawing_winner" => "RewardDrawingWinner", "email_confirmation" => "ConsumerAccount",
+    "notify_me" => "NotifyInterest"
   }.freeze
-  MEMBER_KINDS = %w[drawing_winner].freeze
+  MEMBER_KINDS = %w[drawing_winner email_confirmation notify_me].freeze
   # How far back the Overview and the "Who gets emails" screen look for problems.
   PROBLEM_WINDOW = 7.days
   # A queued alert this old was never picked up (the job runner is down): count it as a problem.
@@ -77,7 +80,7 @@ class NotificationDelivery < ApplicationRecord
         subject_type: SUBJECT_TYPES.fetch(alert_kind),
         subject_id: record.id,
         reference: record.public_reference,
-        branch_id: record.branch_id,
+        branch_id: record.try(:branch_id),
         target_staff_user_id: target_staff_user_id
       )
     rescue StandardError => e

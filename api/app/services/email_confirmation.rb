@@ -1,0 +1,139 @@
+# Slice N3: proving a member's email address is theirs, so MarketingEligibility can let marketing
+# email go to it (it refuses an unconfirmed address with :email_unverified).
+#
+# The member gets an email with a link that holds an HMAC-SHA256 token (ActiveSupport
+# MessageVerifier) under its own subkey of MARKETING_CONSENT_KEY. The token names the account and
+# the HMAC of the exact address it went to, and expires TOKEN_TTL after the email was queued. It
+# can't be forged or edited, can't be used after it expires, and can't confirm a different address:
+# change the email and the old link stops working (ConsumerPreferences also clears
+# email_verified_at). The token is the same on every retry of one email, so the send's idempotency
+# key holds.
+#
+# Sent when a member adds or changes their email, when they turn emails on with an unconfirmed
+# address, after signup with an email, and when they tap "Send the link again" (request!). At most
+# one per RESEND_GAP and DAILY_LIMIT a day per member; automatic sends past the limit are skipped
+# quietly.
+#
+#   GET  /api/v1/public/email_confirmation/:token  a page with one "Confirm" button (a mail scanner
+#                                                  opening the link changes nothing)
+#   POST /api/v1/public/email_confirmation/:token  sets email_verified_at
+module EmailConfirmation
+  PURPOSE = "email_confirmation".freeze
+  TOKEN_TTL = 48.hours
+  RESEND_GAP = 1.minute
+  DAILY_LIMIT = 5
+  SUBJECT = "Confirm your email for Current Guam Rewards".freeze
+
+  Target = Data.define(:account, :contact_hmac)
+
+  module_function
+
+  # The token for an email queued at `issued_at`, to the account's current address.
+  def token_for(account, issued_at:)
+    hmac = ConsentEvent.contact_hmac("email", account.email)
+    raise ArgumentError, "account has no email" if hmac.nil?
+
+    verifier.generate({ "a" => account.id, "h" => hmac, "x" => (issued_at + TOKEN_TTL).to_i }, purpose: PURPOSE)
+  end
+
+  def url_for(account, issued_at:, base_url:)
+    "#{base_url.to_s.chomp('/')}/api/v1/public/email_confirmation/#{token_for(account, issued_at: issued_at)}"
+  end
+
+  # [:ok, Target], [:expired, nil] or [:invalid, nil].
+  def resolve(token, now: Time.current)
+    data = verifier.verified(token.to_s, purpose: PURPOSE)
+    return [ :invalid, nil ] unless data.is_a?(Hash) && data["h"].to_s.match?(/\A\h{64}\z/) && data["x"].is_a?(Integer)
+    return [ :expired, nil ] if now.to_i >= data["x"]
+
+    id = StaffAbility.strict_id(data["a"])
+    account = id && ConsumerAccount.find_by(id: id)
+    account ? [ :ok, Target.new(account: account, contact_hmac: data["h"]) ] : [ :invalid, nil ]
+  rescue ArgumentError
+    [ :invalid, nil ]
+  end
+
+  # :confirmed, :already (confirmed before), :expired, :invalid, or :email_changed (the link was
+  # for an address the account no longer has).
+  def confirm!(token, now: nil)
+    status, target = resolve(token, now: now || Time.current)
+    return status unless status == :ok
+
+    ConsumerAuthLock.for_account(target.account, now: now) do |locked, at|
+      next :invalid if locked.nil? || locked.closed?
+      next :email_changed unless ConsentEvent.contact_hmac("email", locked.email) == target.contact_hmac
+      next :already if locked.email_verified_at.present?
+
+      locked.update!(email_verified_at: at)
+      :confirmed
+    end
+  end
+
+  # The member's "Send the link again". :queued, :rate_limited, :no_email or :already_confirmed.
+  def request!(account, now: nil)
+    ConsumerAuthLock.for_account(account, now: now) do |locked, at|
+      next :no_email if locked.nil? || !locked.active? || locked.email.blank?
+      next :already_confirmed if locked.email_verified_at.present?
+      next :rate_limited if rate_limited?(locked, at)
+
+      NotificationDelivery.queue_for!("email_confirmation", locked) ? :queued : :rate_limited
+    end
+  end
+
+  # For an automatic send (a new address, emails turned on, signup): the caller already holds the
+  # member's lock. Skipped quietly when confirmed already or past the limit.
+  def queue_automatic(locked, at)
+    return false if locked.nil? || !locked.active? || locked.email.blank? || locked.email_verified_at.present?
+    return false if rate_limited?(locked, at)
+
+    NotificationDelivery.queue_for!("email_confirmation", locked).present?
+  end
+
+  def rate_limited?(account, at)
+    recent = NotificationDelivery.where(alert_kind: "email_confirmation", subject_id: account.id)
+                                 .where(created_at: (at - 1.day)..)
+    recent.where(created_at: (at - RESEND_GAP)..).exists? || recent.count >= DAILY_LIMIT
+  end
+
+  # Seconds until request! would send again (0 when it would now).
+  def retry_after(account, now: Time.current)
+    recent = NotificationDelivery.where(alert_kind: "email_confirmation", subject_id: account.id)
+                                 .where(created_at: (now - 1.day)..).order(:created_at).pluck(:created_at)
+    waits = []
+    waits << (recent.last + RESEND_GAP - now) if recent.any?
+    waits << (recent[-DAILY_LIMIT] + 1.day - now) if recent.size >= DAILY_LIMIT
+    [ waits.max.to_f.ceil, 0 ].max
+  end
+
+  # For StaffAlertJob: nil when the email no longer applies (confirmed already, address removed,
+  # account closed or paused).
+  def skip_reason(account)
+    return "member_inactive" unless account&.active?
+    return "no_member_email" if account.email.blank?
+
+    "already_confirmed" if account.email_verified_at.present?
+  end
+
+  def email_content(account, issued_at:, env: ENV)
+    base = MemberEmail.api_url(env: env)
+    raise InquiryNotificationService::ConfigurationError, "API_PUBLIC_URL unset" if base.nil?
+
+    {
+      subject: SUBJECT,
+      lines: [
+        "Confirm this is your email for Current Guam Rewards:",
+        url_for(account, issued_at: issued_at, base_url: base),
+        "",
+        "The link works for 48 hours. If you didn't ask for this, you can ignore this email.",
+        "",
+        RewardReceiptService::RESPONSIBILITY_LINE
+      ]
+    }
+  end
+
+  # Not memoized: the key comes from MARKETING_CONSENT_KEY each time (specs can change it).
+  def verifier
+    ActiveSupport::MessageVerifier.new(MarketingConsentKey.subkey(:email_confirmation), digest: "SHA256",
+                                                                                         serializer: JSON, url_safe: true)
+  end
+end

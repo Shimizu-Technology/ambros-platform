@@ -28,6 +28,9 @@ class ConsumerAccountClosure
       locked.consumer_otp_challenges.delete_all
       # Slice N2: the phone and email stay suppressed after the row forgets them.
       ConsentRecorder.record_closure!(account: locked, source: staff_user ? "staff" : "preferences", at: at)
+      # Slice N3: nothing waiting to be told about.
+      NotifyInterest.active.where(consumer_account_id: locked.id)
+                    .update_all(cancelled_at: at, cancel_reason: "account_closed", updated_at: at)
       locked.anonymize!(at: at)
       AuditLog.record!(
         actor: staff_user,

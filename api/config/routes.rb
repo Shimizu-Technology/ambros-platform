@@ -24,6 +24,11 @@ Rails.application.routes.draw do
         # Signed one-click unsubscribe (slice N2): a confirm page, and the RFC 8058 one-click POST.
         get "unsubscribe/:token", to: "unsubscribes#show", as: :unsubscribe, format: false, constraints: { token: %r{[^/]+} }
         post "unsubscribe/:token", to: "unsubscribes#create", format: false, constraints: { token: %r{[^/]+} }
+        # The "Confirm your email" link (slice N3): a confirm page, and its button's POST.
+        get "email_confirmation/:token", to: "email_confirmations#show", as: :email_confirmation, format: false,
+                                         constraints: { token: %r{[^/]+} }
+        post "email_confirmation/:token", to: "email_confirmations#create", format: false,
+                                          constraints: { token: %r{[^/]+} }
         resources :branches, only: %i[index show], param: :slug
         resources :announcements, only: %i[index]
         resources :brand_categories, only: %i[index]
@@ -50,6 +55,11 @@ Rails.application.routes.draw do
         get :me, to: "me#show"
         patch :me, to: "me#update"
         delete :me, to: "me#destroy"
+        # Slice N3: "Send the link again", and the member's own Notify me list.
+        post "me/email_confirmation", to: "me#email_confirmation", as: :me_email_confirmation
+        get :notify_interests, to: "notify_interests#index"
+        post :notify_interests, to: "notify_interests#create"
+        delete "notify_interests/:target_type/:target_id", to: "notify_interests#destroy", as: :notify_interest
         post :claims, to: "claims#create"
         get :history, to: "history#index"
         get :redemptions, to: "redemptions#index"

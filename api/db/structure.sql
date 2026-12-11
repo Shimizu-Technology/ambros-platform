@@ -1832,7 +1832,7 @@ CREATE TABLE public.notification_deliveries (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     target_staff_user_id bigint,
-    CONSTRAINT notification_deliveries_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying, 'inquiry_assigned'::character varying, 'drawing_winner'::character varying])::text[]))),
+    CONSTRAINT notification_deliveries_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying, 'inquiry_assigned'::character varying, 'drawing_winner'::character varying, 'email_confirmation'::character varying, 'notify_me'::character varying])::text[]))),
     CONSTRAINT notification_deliveries_status_check CHECK (((status)::text = ANY ((ARRAY['queued'::character varying, 'delivered'::character varying, 'failed'::character varying, 'skipped'::character varying])::text[])))
 );
 
@@ -1853,6 +1853,47 @@ CREATE TABLE public.notification_recipients (
     CONSTRAINT notification_recipients_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying])::text[]))),
     CONSTRAINT notification_recipients_team_check CHECK (((team IS NULL) OR (((alert_kind)::text = 'new_inquiry'::text) AND ((team)::text = ANY ((ARRAY['sales_accounts'::character varying, 'events_orders'::character varying, 'marketing_community'::character varying, 'brand_partnerships'::character varying, 'island_desk'::character varying])::text[])))))
 );
+
+
+--
+-- Name: notify_interests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notify_interests (
+    id bigint NOT NULL,
+    consumer_account_id bigint NOT NULL,
+    target_type character varying NOT NULL,
+    target_id bigint NOT NULL,
+    notified_at timestamp(6) without time zone,
+    cancelled_at timestamp(6) without time zone,
+    cancel_reason character varying,
+    channels character varying[] DEFAULT '{}'::character varying[] NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT notify_interests_cancel_reason CHECK ((((cancelled_at IS NULL) AND (cancel_reason IS NULL)) OR ((cancelled_at IS NOT NULL) AND ((cancel_reason)::text = ANY ((ARRAY['member'::character varying, 'account_closed'::character varying, 'member_inactive'::character varying, 'target_gone'::character varying])::text[]))))),
+    CONSTRAINT notify_interests_told_or_cancelled CHECK (((notified_at IS NULL) OR (cancelled_at IS NULL))),
+    CONSTRAINT notify_interests_valid_channels CHECK ((channels <@ ARRAY['in_app'::character varying, 'email'::character varying, 'sms'::character varying])),
+    CONSTRAINT notify_interests_valid_target_type CHECK (((target_type)::text = ANY ((ARRAY['promotion'::character varying, 'reward_item'::character varying])::text[])))
+);
+
+
+--
+-- Name: notify_interests_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.notify_interests_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: notify_interests_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.notify_interests_id_seq OWNED BY public.notify_interests.id;
 
 
 --
@@ -3545,6 +3586,13 @@ ALTER TABLE ONLY public.notification_recipients ALTER COLUMN id SET DEFAULT next
 
 
 --
+-- Name: notify_interests id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notify_interests ALTER COLUMN id SET DEFAULT nextval('public.notify_interests_id_seq'::regclass);
+
+
+--
 -- Name: outbound_clicks id; Type: DEFAULT; Schema: public; Owner: -
 --
 -- Name: media_uploads id; Type: DEFAULT; Schema: public; Owner: -
@@ -4019,6 +4067,14 @@ ALTER TABLE ONLY public.notification_deliveries
 
 ALTER TABLE ONLY public.notification_recipients
     ADD CONSTRAINT notification_recipients_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: notify_interests notify_interests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notify_interests
+    ADD CONSTRAINT notify_interests_pkey PRIMARY KEY (id);
 
 
 --
@@ -5004,6 +5060,13 @@ CREATE INDEX index_media_assets_on_usage_scope ON public.media_assets USING btre
 
 
 --
+-- Name: index_notification_deliveries_member_emails; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_notification_deliveries_member_emails ON public.notification_deliveries USING btree (alert_kind, subject_id, created_at) WHERE ((alert_kind)::text = ANY ((ARRAY['email_confirmation'::character varying, 'notify_me'::character varying])::text[]));
+
+
+--
 -- Name: index_notification_deliveries_on_branch_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5050,6 +5113,34 @@ CREATE INDEX index_notification_recipients_on_created_by_staff_user_id ON public
 --
 
 CREATE UNIQUE INDEX index_notification_recipients_unique_route ON public.notification_recipients USING btree (alert_kind, team, branch_id, email) NULLS NOT DISTINCT;
+
+
+--
+-- Name: index_notify_interests_on_account; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_notify_interests_on_account ON public.notify_interests USING btree (consumer_account_id, notified_at);
+
+
+--
+-- Name: index_notify_interests_one_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_notify_interests_one_active ON public.notify_interests USING btree (consumer_account_id, target_type, target_id) WHERE ((notified_at IS NULL) AND (cancelled_at IS NULL));
+
+
+--
+-- Name: index_notify_interests_told; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_notify_interests_told ON public.notify_interests USING btree (target_type, target_id, notified_at) WHERE (notified_at IS NOT NULL);
+
+
+--
+-- Name: index_notify_interests_waiting; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_notify_interests_waiting ON public.notify_interests USING btree (target_type, target_id) WHERE ((notified_at IS NULL) AND (cancelled_at IS NULL));
 
 
 --
@@ -6866,6 +6957,14 @@ ALTER TABLE ONLY public.reward_qr_batches
 
 
 --
+-- Name: notify_interests fk_rails_eb03b11308; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notify_interests
+    ADD CONSTRAINT fk_rails_eb03b11308 FOREIGN KEY (consumer_account_id) REFERENCES public.consumer_accounts(id);
+
+
+--
 -- Name: site_settings fk_rails_ec86547cd7; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6968,6 +7067,8 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211300100'),
+('20261211300000'),
 ('20261211290100'),
 ('20261211290000'),
 ('20261211280300'),

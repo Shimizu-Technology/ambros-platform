@@ -16,7 +16,9 @@ module MarketingConsentKey
   # One subkey per use, so a token key can never stand in for a contact digest or the other way.
   PURPOSES = {
     contact_hmac: "ambros-platform/marketing-consent/contact-hmac/v1",
-    unsubscribe_token: "ambros-platform/marketing-consent/unsubscribe-token/v1"
+    unsubscribe_token: "ambros-platform/marketing-consent/unsubscribe-token/v1",
+    # Slice N3: the "Confirm your email" link (EmailConfirmation).
+    email_confirmation: "ambros-platform/marketing-consent/email-confirmation/v1"
   }.freeze
 
   module_function

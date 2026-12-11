@@ -109,6 +109,7 @@ module Api
               details: { expected_updated_at: [ "is required to change the stock" ] }
             }, status: :unprocessable_content
           else
+            queue_notify_sweep(result.item)
             render json: { reward_item: serialize(result.item.reload) }
           end
         rescue ActiveRecord::RecordNotFound
@@ -166,6 +167,7 @@ module Api
             # back): ask again, and the lookup answers it as a replay or a reused key.
             apply.call
           end
+          queue_notify_sweep(result.item)
           render json: { reward_item: serialize(result.item.reload), change: change, stock_before: result.before,
                          replayed: result.replayed }
         rescue RewardItem::StockChangeRefused => e
@@ -284,6 +286,17 @@ module Api
             [ id, { redeemed: redeemed, waiting: waiting, picked_up: picked_up, entries: entries.to_i, entrants: entrants } ]
           end
           Hash.new(empty).merge(counts)
+        end
+
+        # Slice N3: back in stock with members waiting on "Notify me": tell them now, not at the
+        # next sweep. Never fails the save.
+        def queue_notify_sweep(item)
+          item = item.reload
+          return unless item.stock_qty.positive? && NotifyInterest.active.for_target("reward_item", item.id).exists?
+
+          NotifyInterestSweepJob.perform_later
+        rescue StandardError => e
+          Rails.logger.warn("[RewardItems] Notify me sweep not queued: #{e.class}")
         end
 
         # `visible_ids`: PublicVisibility.reward_item_ids for the list (looked up per item when nil).

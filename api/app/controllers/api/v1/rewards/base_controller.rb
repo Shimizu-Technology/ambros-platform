@@ -65,6 +65,8 @@ module Api
             # The newest prize drawing this member currently holds a win in (slice D1): the app
             # says "You won" once. Their own wins only.
             won_at: RewardDrawingWinner.current.where(consumer_account_id: account.id).maximum(:drawn_at)&.iso8601(6),
+            # The newest "Notify me" this member was told about (slice N3): { at, text }, said once.
+            notify_notice: NotifyMeSender.notice_for(account),
             created_at: account.created_at.iso8601
           }
         end
