@@ -734,6 +734,35 @@ export function createHarnessApi(): AdminApiClient {
             active_owner_count: 1,
             platform_mode: platformMode,
           };
+  // `?welcome=1`: a first visit (slice SI1), with an Owner to ask for help.
+  if (params.get("welcome") === "1") {
+    Object.assign(me, {
+      first_sign_in: true,
+      help_contact: { name: "Synthetic Second Owner", email: "second-owner@example.test" },
+    });
+  }
+  // `?gate=denied|mfa|ended`: the sign-in screens, as /admin/me answers them.
+  const gateErrors: Record<string, AdminApiError> = {
+    denied: new AdminApiError({
+      status: 403,
+      error: "access_denied",
+      code: "staff_not_invited",
+      message: "Your account is not authorized for Ambros Staff Admin.",
+    }),
+    mfa: new AdminApiError({
+      status: 403,
+      error: "mfa_required",
+      code: "staff_mfa_required",
+      message: "Two-step sign-in is required for your staff access.",
+    }),
+    ended: new AdminApiError({
+      status: 401,
+      error: "unauthorized",
+      code: "invalid_staff_token",
+      message: "Your sign-in has ended. Sign in again.",
+    }),
+  };
+  const gateError = gateErrors[params.get("gate") ?? ""];
   const desk = createPickupDeskMock({
     staffName: me.staff_user.full_name,
     storeIds: pickupOnly ? [1] : "all",
@@ -761,7 +790,10 @@ export function createHarnessApi(): AdminApiClient {
   const api: Partial<AdminApiClient> = {
     ...screenReaders(),
     ...createInquiriesMock(hooks.inquiryRequests),
-    getMe: async () => me,
+    getMe: async () => {
+      if (gateError) throw gateError;
+      return me;
+    },
     // Pickup-only staff see only their store's pickups due today.
     ...(pickupOnly
       ? {
@@ -827,6 +859,19 @@ export function createHarnessApi(): AdminApiClient {
             ending_soon_days: 7,
             low_stock_at: 5,
           }),
+        }
+      : {}),
+    // `?overview=failed`: the Overview's numbers don't load (slice O1).
+    ...(params.get("overview") === "failed"
+      ? {
+          getOverview: async () => {
+            throw new AdminApiError({
+              status: 0,
+              error: "unavailable",
+              code: "api_unreachable",
+              message: "offline",
+            });
+          },
         }
       : {}),
     listStaffUsers: async () => staffList(),

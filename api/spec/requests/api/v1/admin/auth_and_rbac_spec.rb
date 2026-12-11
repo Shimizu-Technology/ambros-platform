@@ -89,9 +89,12 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       get "/api/v1/admin/me", headers: auth_headers(expired)
       expect(response).to have_http_status(:unauthorized)
       expect(response.parsed_body["code"]).to eq("invalid_staff_token")
+      # Slice SI1: staff read a plain sentence, never the verifier's reason.
+      expect(response.parsed_body["message"]).to eq("Your sign-in has ended. Sign in again.")
 
       get "/api/v1/admin/me", headers: auth_headers("not.a.valid.jwt")
       expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body["message"]).to eq("Your sign-in has ended. Sign in again.")
     end
 
     it "returns 401 for cross-lane consumer tokens" do

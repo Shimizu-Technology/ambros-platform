@@ -399,7 +399,6 @@ export function AdminShell({
       <AuthStateScreen
         kind="access_denied"
         code={gate.code}
-        message={gate.message}
         userEmail={userEmail}
         onSignOut={onSignOut}
       />
@@ -411,7 +410,6 @@ export function AdminShell({
       <AuthStateScreen
         kind="mfa_required"
         code={gate.code}
-        message={gate.message}
         userEmail={userEmail}
         onOpenMfaSetup={onOpenMfaSetup}
         onRetry={() => void loadAuthorization()}
@@ -425,7 +423,6 @@ export function AdminShell({
       <AuthStateScreen
         kind="invalid_session"
         code={gate.code}
-        message={gate.message}
         userEmail={userEmail}
         onRetry={() => void loadAuthorization()}
         onSignOut={onSignOut}
@@ -438,7 +435,6 @@ export function AdminShell({
       <AuthStateScreen
         kind="unavailable"
         code={gate.code}
-        message={gate.message}
         userEmail={userEmail}
         onRetry={() => void loadAuthorization()}
         onSignOut={onSignOut}

@@ -5,6 +5,10 @@ module Api
       # authorization decision goes through StaffAbility (spec §3a): reads check `view`, writes
       # check `manage`, and nothing checks a role name.
       class BaseController < ApplicationController
+        # What staff read for any token that doesn't verify (slice SI1). The verifier's own reason
+        # goes to the log, never to the screen.
+        SIGN_IN_ENDED_MESSAGE = "Your sign-in has ended. Sign in again.".freeze
+
         before_action :authenticate_staff_user!
         before_action :enforce_staff_mfa!
 
@@ -44,7 +48,8 @@ module Api
         rescue ClerkStaffJwtVerifier::TokenExpiredError, ClerkStaffJwtVerifier::ConfigurationError => e
           # An expired token is a real one that ran out; a configuration problem is ours. Neither
           # counts as a failed sign-in.
-          render_auth_error(:unauthorized, error: "unauthorized", code: "invalid_staff_token", message: e.message)
+          Rails.logger.info("[admin auth] invalid_staff_token: #{e.message}")
+          render_auth_error(:unauthorized, error: "unauthorized", code: "invalid_staff_token", message: SIGN_IN_ENDED_MESSAGE)
         rescue ClerkStaffJwtVerifier::VerificationError => e
           render_failed_sign_in(e.message)
         end
@@ -61,7 +66,8 @@ module Api
                    status: :too_many_requests
             return
           end
-          render_auth_error(:unauthorized, error: "unauthorized", code: "invalid_staff_token", message: message)
+          Rails.logger.info("[admin auth] invalid_staff_token: #{message}")
+          render_auth_error(:unauthorized, error: "unauthorized", code: "invalid_staff_token", message: SIGN_IN_ENDED_MESSAGE)
         end
 
         # Spec §3a: two-step sign-in for the whole session, on every admin request, while an Owner

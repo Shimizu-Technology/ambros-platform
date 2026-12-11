@@ -2,16 +2,19 @@ require "rails_helper"
 
 # Slice F0: GET /api/v1/admin/overview. Each person gets only the counts they may see, each under
 # the same scope as the screen it links to, and the endpoint runs a fixed set of COUNT queries.
+# Slice O1 adds what needs this person now: inquiries given to them, HåfaPass events to review,
+# invites nobody used, and sold out counted apart from running low.
 RSpec.describe "Admin overview counts", type: :request do
   let!(:guam) { Branch.create!(slug: "spec-ov-guam", name: "Spec Guam", territory_code: "GU", timezone: "Pacific/Guam") }
   let!(:saipan) { Branch.create!(slug: "spec-ov-saipan", name: "Spec Saipan", territory_code: "MP", timezone: "Pacific/Guam") }
   let!(:store_a) { shop_store!(slug: "spec-ov-store-a") }
   let!(:store_b) { shop_store!(slug: "spec-ov-store-b") }
   let!(:item) { shop_item!(slug: "spec-ov-hat", points: 30, stock: 50) }
+  let!(:guam_desk) { staff_with_roles!([ "inquiries-desk", { branch: guam } ]) }
 
   ALL_KEYS = %w[
-    new_inquiries new_applications pickups_today photos_to_clear announcements_ending_soon low_stock_items
-    failed_alerts
+    new_inquiries assigned_to_me new_applications pickups_today photos_to_clear announcements_ending_soon
+    low_stock_items sold_out_items events_to_review failed_alerts stale_invites
   ].freeze
 
   before do
@@ -28,11 +31,15 @@ RSpec.describe "Admin overview counts", type: :request do
     JobApplication.update_all(status: "closed")
     MediaAsset.update_all(license_status: "licensed", needs_supplier_clearance: false)
     RewardRedemption.where(status: "pending_pickup").update_all(pickup_date: Date.new(2000, 1, 1))
+    ExternalEventSnapshot.where(status: "candidate").update_all(status: "ignored")
+    StaffUser.where(clerk_user_id: nil).update_all(deactivated_at: Time.current)
 
-    # Inquiries: two new in Guam, one new in Saipan, one already assigned in Guam.
+    # Inquiries: two new in Guam, one new in Saipan, one already given to the Guam desk, and one
+    # the Guam desk closed (no longer theirs to do).
     2.times { inquiry!(guam) }
     inquiry!(saipan)
-    inquiry!(guam).update!(status: "assigned", assigned_to_staff_user: staff_with_roles!("owner"))
+    inquiry!(guam).update!(status: "assigned", assigned_to_staff_user: guam_desk)
+    inquiry!(guam).update!(status: "closed", closing_outcome: "done", assigned_to_staff_user: guam_desk)
 
     # Applications: one new in Guam, two new in Saipan, one being reviewed in Saipan.
     guam_job = job!(guam, "spec-ov-guam-job")
@@ -62,11 +69,36 @@ RSpec.describe "Admin overview counts", type: :request do
     announcement!(guam, ends_in: 2.days, active: false)
     announcement!(guam, ends_in: 3.days, starts: 1.day.from_now)
 
-    # Prize items: two low (2 left, sold out), and three not counted (plenty, hidden, raffle).
+    # Prize items: one low (2 left), one sold out, and three not counted (plenty, hidden, raffle).
     shop_item!(slug: "spec-ov-low", stock: 2)
     shop_item!(slug: "spec-ov-out", stock: 0)
     shop_item!(slug: "spec-ov-hidden-low", stock: 1, active: false)
     shop_item!(slug: "spec-ov-raffle", kind: "raffle", stock: 0)
+
+    # HåfaPass events: two waiting (tomorrow, no date yet); not counted: started days ago, ignored.
+    snapshot!(starts_at: 1.day.from_now)
+    snapshot!(starts_at: nil)
+    snapshot!(starts_at: 3.days.ago)
+    snapshot!(starts_at: 2.days.from_now, status: "ignored")
+
+    # Invites: two need the Owner (sent days ago and unused; never sent, past the delivery window).
+    # Not counted: sent yesterday, turned off, already signed in, still being sent.
+    inviter = staff_with_roles!("owner")
+    invitee!(invited_at: 5.days.ago)
+    invitee!(invited_by: inviter, created_at: 10.minutes.ago)
+    invitee!(invited_at: 1.day.ago)
+    invitee!(invited_at: 5.days.ago, deactivated_at: 1.day.ago)
+    invitee!(invited_at: 5.days.ago, clerk_user_id: "user_spec_ov_#{SecureRandom.hex(3)}")
+    invitee!(invited_by: inviter)
+  end
+
+  def snapshot!(starts_at:, status: "candidate")
+    ExternalEventSnapshot.create!(source: "hafapass", external_id: "spec-ov-#{SecureRandom.hex(4)}", status: status,
+                                  synced_at: Time.current, starts_at: starts_at, payload_json: { "title" => "Spec event" })
+  end
+
+  def invitee!(**attrs)
+    StaffUser.create!({ email: "invitee-#{SecureRandom.hex(4)}@example.test", full_name: "Synthetic Invitee" }.merge(attrs))
   end
 
   def inquiry!(branch)
@@ -117,24 +149,28 @@ RSpec.describe "Admin overview counts", type: :request do
     it "gives the Owner every count, across every island and store" do
       body = overview_as(staff_with_roles!("owner"))
       expect(body["counts"]).to eq(
-        "new_inquiries" => 3, "new_applications" => 3, "pickups_today" => 3, "photos_to_clear" => 2,
-        "announcements_ending_soon" => 3, "low_stock_items" => 2, "failed_alerts" => 0
+        "new_inquiries" => 3, "assigned_to_me" => 0, "new_applications" => 3, "pickups_today" => 3,
+        "photos_to_clear" => 2, "announcements_ending_soon" => 3, "low_stock_items" => 1, "sold_out_items" => 1,
+        "events_to_review" => 2, "failed_alerts" => 0, "stale_invites" => 2
       )
       expect(body).to include("ending_soon_days" => 7, "low_stock_at" => 5)
       expect(response.headers["Cache-Control"]).to include("no-store")
     end
 
     {
-      "an inquiries desk for Guam" => [ [ "inquiries-desk", :guam ], { "new_inquiries" => 2 } ],
+      "an inquiries desk for Guam" => [ [ "inquiries-desk", :guam ], { "new_inquiries" => 2, "assigned_to_me" => 0 } ],
       "HR for Saipan" => [ [ "hr", :saipan ], { "new_applications" => 2 } ],
       "HR everywhere" => [ [ "hr", nil ], { "new_applications" => 3 } ],
       "pickup staff at store A" => [ [ "pickup-staff", :store_a ], { "pickups_today" => 2 } ],
       "Current Guam marketing (clears photos)" => [ [ "current-guam-marketing", nil ],
-                                                    { "photos_to_clear" => 2, "low_stock_items" => 2 } ],
+                                                    { "photos_to_clear" => 2, "low_stock_items" => 1, "sold_out_items" => 1,
+                                                      "events_to_review" => 2 } ],
       "the Ambros site editor (uploads, can't clear)" => [ [ "ambros-site-editor", nil ], { "announcements_ending_soon" => 3 } ],
       "an island manager for Guam" => [ [ "island-manager", :guam ],
-                                        { "new_inquiries" => 2, "announcements_ending_soon" => 1 } ],
-      "read-only staff" => [ [ "read-only", nil ], { "announcements_ending_soon" => 3, "low_stock_items" => 2 } ]
+                                        { "new_inquiries" => 2, "assigned_to_me" => 0, "announcements_ending_soon" => 1 } ],
+      # Can see the HåfaPass queue but not decide, so no events to review.
+      "read-only staff" => [ [ "read-only", nil ],
+                             { "announcements_ending_soon" => 3, "low_stock_items" => 1, "sold_out_items" => 1 } ]
     }.each do |persona, ((role, scope_name), expected)|
       it "gives #{persona} only their counts" do
         scope =
@@ -147,6 +183,14 @@ RSpec.describe "Admin overview counts", type: :request do
         expect(body["counts"]).to eq(expected)
         expect(body["counts"].keys - ALL_KEYS).to be_empty
       end
+    end
+
+    it "counts open inquiries given to this person, on their islands only" do
+      expect(overview_as(guam_desk)["counts"]).to include("new_inquiries" => 2, "assigned_to_me" => 1)
+
+      # Moved to Saipan, outside the desk's island: not on their list, so not counted.
+      Inquiry.where(assigned_to_staff_user: guam_desk, status: "assigned").update_all(branch_id: saipan.id)
+      expect(overview_as(guam_desk)["counts"]).to include("assigned_to_me" => 0)
     end
 
     it "counts photos to clear only for people who can also open the media library" do
@@ -186,11 +230,16 @@ RSpec.describe "Admin overview counts", type: :request do
       3.times { |i| photo!("spec-ov/more-#{i}.jpg", license_status: "placeholder") }
       announcement!(saipan, ends_in: 1.day)
       shop_item!(slug: "spec-ov-low-2", stock: 1)
+      shop_item!(slug: "spec-ov-out-2", stock: 0)
+      snapshot!(starts_at: 4.days.from_now)
+      invitee!(invited_at: 9.days.ago)
 
       after_total = count_queries { get "/api/v1/admin/overview", headers: headers }
       expect(after_total).to eq(before_total)
       expect(response.parsed_body["counts"]).to include("new_inquiries" => 6, "photos_to_clear" => 5,
-                                                        "announcements_ending_soon" => 4, "low_stock_items" => 3)
+                                                        "announcements_ending_soon" => 4, "low_stock_items" => 2,
+                                                        "sold_out_items" => 2, "events_to_review" => 3,
+                                                        "stale_invites" => 3)
     end
   end
 end

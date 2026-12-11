@@ -1082,17 +1082,18 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
 describe("apps/admin Clerk shell & RBAC views", () => {
   it("renders an explicit unconfigured state when VITE_CLERK_PUBLISHABLE_KEY is missing", () => {
     render(<App />);
-    expect(screen.getByText("Admin authentication is not configured")).toBeTruthy();
+    expect(screen.getByText("Staff sign-in isn't set up on this site yet")).toBeTruthy();
   });
 
-  it("renders the signed-out state with the Staff Sign In card", () => {
+  it("renders the signed-out state with the Staff sign in card", () => {
     const api = createMockApi();
     render(<AdminShell isLoaded={true} isSignedIn={false} api={api} onSignOut={vi.fn()} />);
-    expect(screen.getByText("Staff Sign In")).toBeTruthy();
+    expect(screen.getByText("Staff sign in")).toBeTruthy();
+    expect(screen.getByText(/Use the email address your invite was sent to/)).toBeTruthy();
     expect(api.getMe).not.toHaveBeenCalled();
   });
 
-  it("renders a non-looping Access Denied screen with Sign Out for uninvited staff", async () => {
+  it("tells uninvited staff which email they used and to sign in with the invited one (no loop)", async () => {
     const onSignOut = vi.fn();
     const api = createMockApi({
       getMe: vi.fn().mockRejectedValue(
@@ -1116,8 +1117,14 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Access Denied")).toBeTruthy();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "This email isn't on the staff list" }),
+      ).toBeTruthy();
     });
+    // The wrong-email hint names the address they signed in with (slice SI1).
+    expect(screen.getByTestId("auth-state-message").textContent).toContain(
+      "You're signed in as stranger@example.test. Your invite was sent to a different address.",
+    );
     expect(api.getMe).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: /Sign Out/i }));
@@ -1152,7 +1159,9 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       );
     });
     await waitFor(() => {
-      expect(screen.getByText("MFA Required")).toBeTruthy();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Set up two-step sign-in" }),
+      ).toBeTruthy();
     });
     expect(screen.queryByRole("heading", { level: 1, name: "Overview" })).toBeNull();
 
@@ -1160,7 +1169,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(unsubscribe).toHaveBeenCalled();
   });
 
-  it("renders the MFA Required screen with Set up MFA in Clerk, Re-check MFA status, and Sign out", async () => {
+  it("shows the two-step setup screen in plain words, with setup, I've set it up, and Sign out", async () => {
     const onOpenMfaSetup = vi.fn();
     const onSignOut = vi.fn();
     const api = createMockApi({
@@ -1186,19 +1195,23 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("MFA Required")).toBeTruthy();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Set up two-step sign-in" }),
+      ).toBeTruthy();
     });
+    // No developer words, and the server's own wording isn't shown.
+    expect(document.body.textContent).not.toMatch(/MFA|TOTP|Clerk|Multi-factor|Super Admin/);
 
-    fireEvent.click(screen.getByRole("button", { name: /Set up MFA in Clerk/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Set up two-step sign-in/i }));
     expect(onOpenMfaSetup).toHaveBeenCalledTimes(1);
 
-    expect(screen.getByRole("button", { name: /Re-check MFA status/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /I've set it up/i })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Sign out/i }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it("renders the Invalid or Expired Session screen when the API returns 401 while signed in", async () => {
+  it("says the sign-in has ended (never the verifier's reason) when the API returns 401", async () => {
     const onSignOut = vi.fn();
     const api = createMockApi({
       getMe: vi.fn().mockRejectedValue(
@@ -1222,10 +1235,13 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Invalid or Expired Session")).toBeTruthy();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Your sign-in has ended" }),
+      ).toBeTruthy();
     });
-    expect(screen.getByRole("button", { name: /Retry/i })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Sign out/i }));
+    expect(document.body.textContent).not.toContain("Staff session token has expired");
+    expect(screen.getByRole("button", { name: /Try again/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Sign in again/i }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
@@ -1244,9 +1260,14 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     render(<AdminShell isLoaded={true} isSignedIn={true} api={api} onSignOut={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByText("Admin Session Unavailable")).toBeTruthy();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "We can't open the staff admin right now" }),
+      ).toBeTruthy();
     });
-    expect(screen.getByRole("button", { name: /Retry/i })).toBeTruthy();
+    expect(screen.getByTestId("auth-state-message").textContent).toContain(
+      "You seem to be offline",
+    );
+    expect(screen.getByRole("button", { name: /Try again/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Sign Out/i })).toBeTruthy();
   });
 

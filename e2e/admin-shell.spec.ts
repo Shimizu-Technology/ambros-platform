@@ -533,8 +533,8 @@ test.describe("desktop (1280px)", () => {
     await page.keyboard.press("Enter");
     await expect(page.locator("#admin-main")).toBeFocused();
     await page.keyboard.press("Tab");
-    // The next stop is the first Overview task, not the sidebar.
-    await expect(page.locator(":focus")).toHaveAttribute("data-task", "announcements");
+    // The next stop is the most urgent "Needs you now" line (slice O1), not the sidebar.
+    await expect(page.locator(":focus")).toHaveAttribute("data-need", "pickups_today");
   });
 
   test("shows the Test site label only on the preview platform", async ({ page }) => {
