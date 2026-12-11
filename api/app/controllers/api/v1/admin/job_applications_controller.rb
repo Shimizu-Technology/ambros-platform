@@ -25,6 +25,10 @@ module Api
             applications = applications.where(status: status_filter)
           end
 
+          # Slice C5: paper (walk-in) applications, or only the ones that came in online.
+          source_filter = params[:source].to_s.strip.downcase
+          applications = applications.where(source: source_filter) if JobApplication::SOURCES.include?(source_filter)
+
           if params[:job_posting_id].present? && /\A\d+\z/.match?(params[:job_posting_id].to_s)
             applications = applications.where(job_posting_id: params[:job_posting_id].to_i)
           end
@@ -51,7 +55,7 @@ module Api
           total_pages = [ (total_count.to_f / per_page).ceil, 1 ].max
           # A page past the end (the last page emptied since the screen asked) shows the last one.
           page = [ page, total_pages ].min
-          paginated = applications.includes(:job_posting, :branch, :reviewed_by_staff_user, :job_application_documents)
+          paginated = applications.includes(:job_posting, :branch, :reviewed_by_staff_user, :entered_by_staff_user, :job_application_documents)
                                   .recent_first.offset((page - 1) * per_page).limit(per_page)
 
           render json: {
@@ -69,7 +73,7 @@ module Api
         end
 
         def show
-          application = JobApplication.includes(:job_posting, :branch, :reviewed_by_staff_user, :job_application_documents)
+          application = JobApplication.includes(:job_posting, :branch, :reviewed_by_staff_user, :entered_by_staff_user, :job_application_documents)
                                       .find_by(id: params[:id])
           return render_application_not_found if application.nil?
           return render_application_forbidden unless current_ability.view_applications?(branch_id: application.branch_id)
@@ -229,6 +233,8 @@ module Api
             consent_attested: application.consent_attested,
             consent_attested_at: application.consent_attested_at.iso8601,
             privacy_notice_version: application.privacy_notice_version,
+            source: application.source,
+            entered_by_name: application.entered_by_staff_user&.full_name,
             status: application.status,
             internal_notes: application.internal_notes,
             retain_until: application.retain_until.iso8601,

@@ -1610,6 +1610,10 @@ export interface AdminJobApplication {
   consent_attested: boolean;
   consent_attested_at: string;
   privacy_notice_version: string;
+  /** Slice C5: online through the apply page, or a paper form HR added. */
+  source?: JobApplicationSource;
+  /** Who added a paper application. */
+  entered_by_name?: string | null;
   status: JobApplicationStatus;
   internal_notes: string | null;
   retain_until: string;
@@ -1621,6 +1625,35 @@ export interface AdminJobApplication {
   documents?: AdminJobApplicationDocument[];
   created_at: string;
   updated_at: string;
+}
+
+export type JobApplicationSource = "online" | "paper";
+
+/** What HR types into a walk-in's paper application (slice C5). */
+export interface AdminPaperApplicationForm {
+  job: { id: number; title: string; branch_id: number; branch_name: string };
+  fields: CareerFieldDefinition[];
+  /** The current applicant notice version: the default for "version on the printed form". */
+  privacy_notice_version: string;
+}
+
+export interface AdminPaperApplicationInput {
+  job_posting_id: number;
+  applicant_full_name: string;
+  applicant_email: string;
+  applicant_phone: string;
+  applicant_address?: string | null;
+  answers: Record<string, string | boolean>;
+  notice_signed: boolean;
+  privacy_notice_version: string;
+  scan_upload_tokens: string[];
+}
+
+export interface AdminPaperScanUploadResponse {
+  upload_token: string;
+  filename: string;
+  content_type: string;
+  upload: MediaStorageTarget;
 }
 
 export interface AdminJobApplicationUpdateInput {

@@ -41,6 +41,9 @@ import type {
   AdminJobApplicationDocumentDownload,
   AdminJobApplicationsResponse,
   AdminJobApplicationUpdateInput,
+  AdminPaperApplicationForm,
+  AdminPaperApplicationInput,
+  AdminPaperScanUploadResponse,
   AdminJobPosting,
   AdminJobPostingInput,
   AdminJobPostingsResponse,
@@ -485,9 +488,23 @@ export interface AdminApiClient {
     /** A name or reference, searched on the server across every application the person can see. */
     q?: string;
     jobPostingId?: number;
+    /** "paper" or "online" (slice C5). */
+    source?: string;
     page?: number;
     perPage?: number;
   }) => Promise<AdminJobApplicationsResponse>;
+  /** The printable blank application for a job (slice C4), as a file to save. */
+  downloadJobApplicationPdf: (jobId: number, slug: string) => Promise<AdminDownloadedDocumentBlob>;
+  /** A walk-in's paper application (slice C5): the job's questions to type answers into. */
+  getPaperApplicationForm: (jobId: number) => Promise<AdminPaperApplicationForm>;
+  /** A presigned upload to the private bucket for a scan of the filled form. */
+  startPaperScanUpload: (
+    jobId: number,
+    file: { filename: string; contentType: string; byteSize: number },
+  ) => Promise<AdminPaperScanUploadResponse>;
+  createPaperApplication: (payload: AdminPaperApplicationInput) => Promise<{
+    job_application: { id: number; public_reference: string; documents_count: number };
+  }>;
   updateJobApplication: (
     id: number,
     payload: AdminJobApplicationUpdateInput,
@@ -1254,6 +1271,7 @@ export function createAdminApiClient(
       if (options?.ref) params.set("ref", options.ref);
       if (options?.q?.trim()) params.set("q", options.q.trim());
       if (options?.jobPostingId) params.set("job_posting_id", String(options.jobPostingId));
+      if (options?.source) params.set("source", options.source);
       if (options?.page && options.page > 0) params.set("page", String(options.page));
       if (options?.perPage && options.perPage > 0) params.set("per_page", String(options.perPage));
       const qs = params.toString();
@@ -1261,6 +1279,29 @@ export function createAdminApiClient(
         `/api/v1/admin/job_applications${qs ? `?${qs}` : ""}`,
       );
     },
+    downloadJobApplicationPdf: (jobId, slug) =>
+      requestBlob(
+        `/api/v1/admin/job_postings/${jobId}/application_pdf`,
+        `ambros-application-${slug}.pdf`,
+      ),
+    getPaperApplicationForm: (jobId) =>
+      request<AdminPaperApplicationForm>(
+        `/api/v1/admin/paper_job_applications/form?job_posting_id=${jobId}`,
+      ),
+    startPaperScanUpload: (jobId, file) =>
+      request<AdminPaperScanUploadResponse>("/api/v1/admin/paper_job_applications/upload_tokens", {
+        method: "POST",
+        body: JSON.stringify({
+          job_posting_id: jobId,
+          filename: file.filename,
+          content_type: file.contentType,
+          byte_size: file.byteSize,
+        }),
+      }),
+    createPaperApplication: (payload) =>
+      request<{
+        job_application: { id: number; public_reference: string; documents_count: number };
+      }>("/api/v1/admin/paper_job_applications", { method: "POST", body: JSON.stringify(payload) }),
     updateJobApplication: (id, payload) =>
       request<{ job_application: AdminJobApplication }>(`/api/v1/admin/job_applications/${id}`, {
         method: "PATCH",

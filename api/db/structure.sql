@@ -1634,7 +1634,10 @@ CREATE TABLE public.job_applications (
     submitted_ip_hash character varying,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    source character varying DEFAULT 'online'::character varying NOT NULL,
+    entered_by_staff_user_id bigint,
     CONSTRAINT job_applications_consent_required CHECK ((consent_attested = true)),
+    CONSTRAINT job_applications_valid_source CHECK (((source)::text = ANY ((ARRAY['online'::character varying, 'paper'::character varying])::text[]))),
     CONSTRAINT job_applications_valid_status CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'reviewing'::character varying, 'interview'::character varying, 'closed'::character varying])::text[])))
 );
 
@@ -4928,6 +4931,13 @@ CREATE INDEX index_job_applications_on_branch_status_created ON public.job_appli
 
 
 --
+-- Name: index_job_applications_on_entered_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_applications_on_entered_by_staff_user_id ON public.job_applications USING btree (entered_by_staff_user_id);
+
+
+--
 -- Name: index_job_applications_on_job_posting_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4960,6 +4970,13 @@ CREATE INDEX index_job_applications_on_retention_purge ON public.job_application
 --
 
 CREATE INDEX index_job_applications_on_reviewed_by_staff_user_id ON public.job_applications USING btree (reviewed_by_staff_user_id);
+
+
+--
+-- Name: index_job_applications_on_source_and_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_job_applications_on_source_and_created_at ON public.job_applications USING btree (source, created_at);
 
 
 --
@@ -6758,6 +6775,14 @@ ALTER TABLE ONLY public.job_applications
 
 
 --
+-- Name: job_applications fk_rails_b5a22355e4; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_applications
+    ADD CONSTRAINT fk_rails_b5a22355e4 FOREIGN KEY (entered_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: inquiry_notes fk_rails_afe4a24a84; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7068,6 +7093,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211310000'),
 ('20261211300100'),
 ('20261211300000'),
 ('20261211290100'),

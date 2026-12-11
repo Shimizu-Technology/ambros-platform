@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Briefcase, Copy, Pencil, Plus, Trash2, Users, XCircle } from "lucide-react";
+import { Briefcase, Copy, Pencil, Plus, Printer, Trash2, Users, XCircle } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canForBranch } from "../lib/permissions";
 import { recordPages } from "../lib/siteLinks";
@@ -44,6 +44,7 @@ import {
   TextArea,
   TextInput,
   Toast,
+  buttonClasses,
   useUnsavedChangesWarning,
 } from "../ui";
 import { OpenOnSite } from "./OpenOnSite";
@@ -444,6 +445,7 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
   const [rowError, setRowError] = useState<{ id: number; error: unknown } | null>(null);
   const [toast, setToast] = useState<{ message: string; nonce: number } | null>(null);
   const [copyingId, setCopyingId] = useState<number | null>(null);
+  const [printingId, setPrintingId] = useState<number | null>(null);
   const dirty = useRef(false);
   const onDirtyChange = useCallback((next: boolean) => {
     dirty.current = next;
@@ -535,6 +537,33 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
       setRowError({ id: job.id, error: err });
     } finally {
       setCopyingId(null);
+    }
+  }
+
+  // "Print blank applications" (slice C4): the printable form, saved as a PDF to print.
+  async function printBlank(job: AdminJobPosting) {
+    if (printingId !== null) return;
+    setPrintingId(job.id);
+    setRowError(null);
+    try {
+      const file = await api.downloadJobApplicationPdf(job.id, job.slug);
+      if (typeof URL.createObjectURL === "function") {
+        const objectUrl = URL.createObjectURL(file.blob);
+        const anchor = document.createElement("a");
+        anchor.href = objectUrl;
+        anchor.download = file.filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => {
+          if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(objectUrl);
+        }, 1000);
+      }
+      say(`Downloaded the blank application for "${job.title}". Open it to print.`);
+    } catch (err) {
+      setRowError({ id: job.id, error: err });
+    } finally {
+      setPrintingId(null);
     }
   }
 
@@ -694,6 +723,32 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <OpenOnSite page={recordPages.job(job)} name={job.title} />
+                      {job.printable_pdf_url ? (
+                        // The job has its own PDF (set in the job's details): print that one.
+                        <a
+                          href={job.printable_pdf_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid={`job-print-${job.id}`}
+                          aria-label={`Print blank applications for ${job.title} (opens the job's own PDF)`}
+                          className={buttonClasses({})}
+                        >
+                          <Printer className="h-4 w-4" aria-hidden="true" />
+                          Print blank applications
+                        </a>
+                      ) : (
+                        <Button
+                          data-testid={`job-print-${job.id}`}
+                          icon={<Printer className="h-4 w-4" aria-hidden="true" />}
+                          aria-label={`Print blank applications for ${job.title}`}
+                          loading={printingId === job.id}
+                          loadingLabel="Getting the form…"
+                          disabled={printingId !== null}
+                          onClick={() => void printBlank(job)}
+                        >
+                          Print blank applications
+                        </Button>
+                      )}
                       {manage ? (
                         <>
                           <Button

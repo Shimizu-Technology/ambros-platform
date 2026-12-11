@@ -254,6 +254,7 @@ class AuditLogPresenter
     },
     "careers.template.deleted" => ->(e) { "deleted #{e.the("application form", deleted: true)}" },
     "careers.application.updated" => ->(e) { e.application_updated },
+    "careers.application.paper_added" => ->(e) { e.paper_application_added },
     "careers.document_downloaded" => ->(e) { "downloaded a file from #{e.application_reference}" },
     "careers.retention_purge" => ->(e) { e.retention_purge },
 
@@ -776,6 +777,14 @@ class AuditLogPresenter
       rest = field_labels(fields - %w[status legal_hold_at legal_hold_reason])
       clauses << "updated #{ref} (#{fields_text(rest)})" if rest.any?
       clauses.any? ? clauses.join(" and ") : "updated #{ref}"
+    end
+
+    def paper_application_added
+      scans = meta["scans_attached"].to_i
+      scan_words = scans.positive? ? " with #{count_words(scans, "scan", "scans")} of the form" : ""
+      version = meta["privacy_notice_version"].presence
+      notice = version ? " (signed notice #{version})" : ""
+      "added paper #{application_reference}#{scan_words}#{notice}"
     end
 
     def retention_purge

@@ -35,6 +35,9 @@ services:
       # GET /s/{code} (printed Rewards QR) redirects to {CURRENT_GUAM_APP_URL}/scan#code=...
       - key: CURRENT_GUAM_APP_URL
         value: https://current.shimizu-technology.com
+      # Slice C4: the Ambros site, for the QR on printed job applications ({AMBROS_SITE_URL}/careers/{slug}/apply).
+      - key: AMBROS_SITE_URL
+        value: https://ambros.shimizu-technology.com
       # Slice N3: the API's own address, for the links in member emails (confirm, unsubscribe).
       - key: API_PUBLIC_URL
         value: https://ambros-api.shimizu-technology.com

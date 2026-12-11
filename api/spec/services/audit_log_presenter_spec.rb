@@ -260,6 +260,8 @@ RSpec.describe AuditLogPresenter do
                                       "Sam Example deleted the application form “Driver Questions”" ],
       "careers.application.updated" => [ "JobApplication", 999_021, { public_reference: "APP-7Q2", status: "interview", legal_hold: false, updated_fields: [ "status" ] }, :staff,
                                          "Sam Example moved application APP-7Q2 to Interview" ],
+      "careers.application.paper_added" => [ "JobApplication", 999_024, { public_reference: "APP-8P1", privacy_notice_version: "2026-12-v1", scans_attached: 1, answers_typed: 0 }, :staff,
+                                             "Sam Example added paper application APP-8P1 with 1 scan of the form (signed notice 2026-12-v1)" ],
       "careers.document_downloaded" => [ "JobApplicationDocument", 999_022, { public_reference: "APP-7Q2", content_type: "application/pdf" }, :staff,
                                          "Sam Example downloaded a file from application APP-7Q2" ],
       "careers.retention_purge" => [ "JobApplication", "batch", { purged_count: 12, skipped_legal_hold_count: 2 }, :system,

@@ -1018,6 +1018,14 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
       filename: "sample-resume.pdf",
       contentType: "application/pdf",
     }),
+    downloadJobApplicationPdf: vi.fn().mockResolvedValue({
+      blob: new Blob(["%PDF-1.4\nblank-form"], { type: "application/pdf" }),
+      filename: "ambros-application-synthetic.pdf",
+      contentType: "application/pdf",
+    }),
+    getPaperApplicationForm: vi.fn(),
+    startPaperScanUpload: vi.fn(),
+    createPaperApplication: vi.fn(),
     listRewardQrBatches: vi.fn().mockResolvedValue({
       reward_qr_batches: [],
       eligible_brands: [],

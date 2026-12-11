@@ -5,13 +5,16 @@ class CareersAnswerSnapshotBuilder
 
   Result = Data.define(:valid?, :snapshot, :errors)
 
-  def self.build(fields:, raw_answers:)
-    new(fields: fields, raw_answers: raw_answers).build
+  # enforce_required: false (a paper application with its scan attached, slice C5): the scan is
+  # the record, so HR may type in only some answers. What is typed is still checked.
+  def self.build(fields:, raw_answers:, enforce_required: true)
+    new(fields: fields, raw_answers: raw_answers, enforce_required: enforce_required).build
   end
 
-  def initialize(fields:, raw_answers:)
+  def initialize(fields:, raw_answers:, enforce_required: true)
     @fields = Array(fields)
     @raw_answers = normalize_answers_hash(raw_answers)
+    @enforce_required = enforce_required
   end
 
   def build
@@ -25,7 +28,9 @@ class CareersAnswerSnapshotBuilder
       required = field["required"] == true
       raw_value = @raw_answers[key]
 
-      normalized_value, field_error = coerce_and_validate(field: field, raw_value: raw_value, required: required)
+      normalized_value, field_error = coerce_and_validate(field: field, raw_value: raw_value, required: required && @enforce_required)
+      # A box HR didn't tick on a scanned paper form is no answer, not "No".
+      normalized_value = nil if field_type == "checkbox" && !@enforce_required && !present_raw?(raw_value)
       if field_error
         errors["answers.#{key}"] = [ field_error ]
       else
@@ -68,6 +73,10 @@ class CareersAnswerSnapshotBuilder
       end
       [ value, nil ]
     when "checkbox"
+      # Checked even when answering isn't required (a scanned paper form): "garbage" isn't "No".
+      unless checkbox_value?(raw_value)
+        return [ nil, "#{label} must be checked or left unchecked" ]
+      end
       checked = coerce_boolean(raw_value)
       if required && checked != true
         return [ nil, "#{label} must be checked" ]
@@ -149,6 +158,13 @@ class CareersAnswerSnapshotBuilder
     else
       nil
     end
+  end
+
+  def checkbox_value?(raw_value)
+    return true if [ true, false, nil ].include?(raw_value)
+    return false unless raw_value.is_a?(String)
+
+    %w[true 1 yes on false 0 no off].include?(raw_value.strip.downcase) || raw_value.strip.empty?
   end
 
   def coerce_boolean(raw_value)

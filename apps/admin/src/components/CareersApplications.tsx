@@ -10,11 +10,13 @@ import {
   Mail,
   Paperclip,
   Phone,
+  Plus,
   Search,
 } from "lucide-react";
 import { mailtoHref, telHref } from "@ambros/contact-links";
 import type { AdminApiClient } from "../lib/api";
 import { canForBranch } from "../lib/permissions";
+import { PaperApplicationForm } from "./PaperApplicationForm";
 import {
   APPLICATION_STATUSES,
   APPLICATION_STATUS_WORDS,
@@ -30,6 +32,7 @@ import type {
   AdminJobApplicationsMeta,
   AdminJobApplicationUpdateInput,
   AdminMeResponse,
+  JobApplicationSource,
   JobApplicationStatus,
 } from "../types/admin";
 import {
@@ -45,6 +48,7 @@ import {
   Select,
   TextArea,
   TextInput,
+  Toast,
   buttonClasses,
   useUnsavedChangesWarning,
 } from "../ui";
@@ -58,6 +62,7 @@ const PER_PAGE = 25;
 interface Filters {
   status: JobApplicationStatus | "";
   jobId: number | "";
+  source: JobApplicationSource | "";
   query: string;
   page: number;
 }
@@ -68,7 +73,13 @@ interface Filters {
  * follow staff around; a reference can name a person's application.
  */
 function readStartFilters(initialJobId: number | null): { filters: Filters; ref: string } {
-  const empty = { status: "" as const, jobId: initialJobId ?? ("" as const), query: "", page: 1 };
+  const empty = {
+    status: "" as const,
+    jobId: initialJobId ?? ("" as const),
+    source: "" as const,
+    query: "",
+    page: 1,
+  };
   if (typeof window === "undefined") return { filters: empty, ref: "" };
   const url = new URL(window.location.href);
   const status = url.searchParams.get("status")?.trim().toLowerCase() ?? "";
@@ -237,9 +248,10 @@ function ApplicationDetail({
               </a>
             )}
           </div>
-          <p className="pt-1 text-sm text-neutral-600">
-            Applied {formatDay(app.created_at)} for {app.job_title} ({app.branch_name}). They agreed
-            to the applicant notice.
+          <p className="pt-1 text-sm text-neutral-600" data-testid={`application-consent-${id}`}>
+            {app.source === "paper"
+              ? `Paper application for ${app.job_title} (${app.branch_name}), added ${formatDay(app.created_at)}${app.entered_by_name ? ` by ${app.entered_by_name}` : ""}. They signed the privacy notice on the form (version ${app.privacy_notice_version}).`
+              : `Applied ${formatDay(app.created_at)} for ${app.job_title} (${app.branch_name}). They agreed to the applicant notice (version ${app.privacy_notice_version}).`}
           </p>
         </section>
 
@@ -476,6 +488,7 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
         status: filters.status || undefined,
         q: filters.query || undefined,
         jobPostingId: filters.jobId === "" ? undefined : filters.jobId,
+        source: filters.source || undefined,
         page: filters.page,
         perPage: PER_PAGE,
       });
@@ -535,10 +548,49 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
   }
 
   const searching = filters.query.length > 0;
-  const filtered = searching || filters.status !== "" || filters.jobId !== "";
+  const filtered =
+    searching || filters.status !== "" || filters.jobId !== "" || filters.source !== "";
+  // Jobs this person can add a paper application to (they manage applications on its island).
+  const paperJobs = jobs.filter((job) =>
+    canForBranch(me, "careers.applications", "manage", job.branch_id),
+  );
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<{ message: string; nonce: number } | null>(null);
 
   return (
     <div className="space-y-5" data-testid="hr-applicant-inbox">
+      <Toast
+        message={added?.message ?? null}
+        nonce={added?.nonce}
+        onDismiss={() => setAdded(null)}
+      />
+      {adding ? (
+        <PaperApplicationForm
+          api={api}
+          jobs={paperJobs}
+          onCancel={() => setAdding(false)}
+          onAdded={(reference) => {
+            setAdding(false);
+            setAdded({ message: `Added the paper application ${reference}.`, nonce: Date.now() });
+            guard(() => setFilters((prev) => ({ ...prev, page: 1, source: "paper", query: "" })));
+            setSearchDraft("");
+          }}
+        />
+      ) : (
+        paperJobs.length > 0 && (
+          <div className="flex justify-end">
+            <Button
+              variant="primary"
+              icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => setAdding(true)}
+              data-testid="add-paper-application"
+              fullWidthOnMobile
+            >
+              Add a paper application
+            </Button>
+          </div>
+        )
+      )}
       <Card className="space-y-5">
         <form onSubmit={submitSearch} role="search" className="space-y-2">
           <Field
@@ -570,7 +622,7 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
             )}
           </div>
         </form>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label="Show" id="application-status-filter">
             <Select
               value={filters.status}
@@ -597,6 +649,16 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
                 getId={(job) => job.id}
                 getText={(job) => `${job.title} (${job.branch_name})`}
               />
+            </Select>
+          </Field>
+          <Field label="Came in" id="application-source-filter">
+            <Select
+              value={filters.source}
+              onChange={(e) => update({ source: e.target.value as JobApplicationSource | "" })}
+            >
+              <option value="">Online and paper</option>
+              <option value="online">Online</option>
+              <option value="paper">Paper</option>
             </Select>
           </Field>
         </div>
@@ -673,6 +735,11 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
                         >
                           {APPLICATION_STATUS_WORDS[app.status]}
                         </Badge>
+                        {app.source === "paper" && (
+                          <span data-testid={`application-paper-${app.id}`}>
+                            <Badge tone="neutral">Paper</Badge>
+                          </span>
+                        )}
                         {app.legal_hold && <Badge tone="warning">Being kept</Badge>}
                         {files > 0 && (
                           <span className="inline-flex items-center gap-1 text-sm text-neutral-700">
