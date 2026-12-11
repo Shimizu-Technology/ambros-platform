@@ -808,6 +808,11 @@ export interface MediaUploadPollResponse {
   media_asset: LibraryPhoto | null;
 }
 
+/** The upload tray's one status request for a batch (slice M-Q1): the person's own uploads only. */
+export interface MediaUploadBatchResponse {
+  media_uploads: MediaUploadPollResponse[];
+}
+
 export interface AdminMilestoneMedia {
   id: number;
   object_key: string;

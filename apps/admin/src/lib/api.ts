@@ -52,6 +52,7 @@ import type {
   MediaPhotoDetail,
   MediaStorageTarget,
   MediaUploadCheckInput,
+  MediaUploadBatchResponse,
   MediaUploadCheckResponse,
   MediaUploadFinalizeOptions,
   MediaUploadPollResponse,
@@ -375,6 +376,8 @@ export interface AdminApiClient {
     signal?: AbortSignal,
   ) => Promise<MediaUploadCheckResponse>;
   getMediaUpload: (uploadId: string) => Promise<MediaUploadPollResponse>;
+  /** The status of up to 50 of this person's own uploads at once (the upload tray's poll). */
+  getMediaUploads: (uploadIds: string[]) => Promise<MediaUploadBatchResponse>;
   createHistoryMilestone: (
     payload: AdminHistoryMilestoneInput,
   ) => Promise<{ history_milestone: AdminHistoryMilestone }>;
@@ -985,6 +988,10 @@ export function createAdminApiClient(
     getMediaUpload: (uploadId) =>
       request<MediaUploadPollResponse>(
         `/api/v1/admin/media_uploads/${encodeURIComponent(uploadId)}`,
+      ),
+    getMediaUploads: (uploadIds) =>
+      request<MediaUploadBatchResponse>(
+        `/api/v1/admin/media_uploads?${new URLSearchParams({ ids: uploadIds.join(",") }).toString()}`,
       ),
     createHistoryMilestone: (payload) =>
       request<{ history_milestone: AdminHistoryMilestone }>("/api/v1/admin/history_milestones", {

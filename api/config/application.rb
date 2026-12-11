@@ -51,6 +51,9 @@ module Api
     # its processes running inside Puma (config/puma.rb). Jobs survive restarts and deploys, and
     # config/recurring.yml runs through its scheduler. The test environment uses the :test adapter.
     config.active_job.queue_adapter = :solid_queue
+    # Mail sent with deliver_later runs on the general worker's queue (config/queue.yml lists its
+    # queues by name, so a mailer queue of its own would never run).
+    config.action_mailer.deliver_later_queue_name = :default
     # Let in-flight jobs finish on deploy instead of being released and run again (SOLID_QUEUE_SHUTDOWN_TIMEOUT).
     config.solid_queue.shutdown_timeout = SolidQueueSettings.shutdown_timeout_seconds.seconds
 

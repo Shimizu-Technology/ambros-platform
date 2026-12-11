@@ -43,6 +43,11 @@ export interface MediaDetailDialogProps {
   onNavigate: (section: AdminSectionId) => void;
   /** Bumped after a replacement finishes, to load the photo again. */
   reloadKey?: number;
+  /**
+   * Bumped when the upload tray finishes (or refuses) this photo: its picture and status are
+   * refreshed, never the answers someone may be editing.
+   */
+  imageRefreshKey?: number;
 }
 
 /**
@@ -60,6 +65,7 @@ export function MediaDetailDialog({
   onReplace,
   onNavigate,
   reloadKey = 0,
+  imageRefreshKey = 0,
 }: MediaDetailDialogProps) {
   const [detail, setDetail] = useState<MediaPhotoDetail | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -79,6 +85,8 @@ export function MediaDetailDialog({
   // A focus-point save belongs to the photo shown when it started: bumped only when the photo
   // changes (or is reloaded after a replacement), not by the reload a Save changes does.
   const focalTicketRef = useRef(0);
+  // A picture refresh (imageRefreshKey) belongs to the photo open when it started.
+  const imageTicketRef = useRef(0);
   const load = useCallback(async () => {
     const ticket = ++ticketRef.current;
     if (photoId === null) return;
@@ -102,12 +110,51 @@ export function MediaDetailDialog({
   useEffect(() => {
     setDetail(null);
     setAnswers(null);
-    // A save or its error for the photo shown before never carries over to this one.
+    // A save or its error for the photo shown before never carries over to this one, nor does a
+    // picture refresh still out for it.
     focalTicketRef.current += 1;
+    imageTicketRef.current += 1;
     setFocalSaving(false);
     setFocalError(null);
     void load();
   }, [load, reloadKey]);
+
+  // Only the picture and status: the answers (and any unsaved edits to them) stay as they are.
+  useEffect(() => {
+    if (!imageRefreshKey || photoId === null) return;
+    const ticket = ++imageTicketRef.current;
+    const id = photoId;
+    void api
+      .getLibraryPhoto(id)
+      .then((next) => {
+        if (ticket !== imageTicketRef.current) return;
+        setDetail((current) =>
+          current && current.media_asset.id === next.media_asset.id
+            ? {
+                ...current,
+                media_asset: {
+                  ...current.media_asset,
+                  status: next.media_asset.status,
+                  refusal_reason: next.media_asset.refusal_reason,
+                  url: next.media_asset.url,
+                  thumb_url: next.media_asset.thumb_url,
+                  variants: next.media_asset.variants,
+                  width: next.media_asset.width,
+                  height: next.media_asset.height,
+                  object_key: next.media_asset.object_key,
+                },
+                // Where it can be used follows its status (it was "still processing" before).
+                can_be_used_on: next.can_be_used_on,
+              }
+            : current,
+        );
+      })
+      .catch(() => {
+        // The picture stays as it was; the panel's own Reload still works.
+      });
+    // A refresh per bump, for the photo open now.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imageRefreshKey]);
 
   const photo = detail?.media_asset ?? null;
   const canManage = access.manage_library && photo !== null && photo.status !== "archived";

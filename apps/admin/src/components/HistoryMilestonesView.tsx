@@ -23,6 +23,8 @@ import type {
 import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
+import { usePhotoSaveHold } from "../lib/photoSaveHold";
+import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
 
 interface HistoryMilestonesViewProps {
   api: AdminApiClient;
@@ -86,6 +88,8 @@ interface MilestoneEditorFormProps {
   formError: string | null;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onCancel: () => void;
+  /** Which milestone the form is editing ("new" for a new one), for its photo fields. */
+  recordKey: number | string;
 }
 
 function MilestoneEditorForm({
@@ -99,10 +103,19 @@ function MilestoneEditorForm({
   formError,
   onSubmit,
   onCancel,
+  recordKey,
 }: MilestoneEditorFormProps) {
+  // The milestone's photos: Save waits while a new one uploads or is checked (slice M-Q1).
+  const photoHold = usePhotoSaveHold();
   return (
     <form
-      onSubmit={onSubmit}
+      onSubmit={(event) => {
+        if (photoHold.holding) {
+          event.preventDefault();
+          return;
+        }
+        onSubmit(event);
+      }}
       data-testid={mode === "create" ? "create-milestone-form" : "inline-edit-milestone-form"}
       className={
         mode === "create"
@@ -202,6 +215,8 @@ function MilestoneEditorForm({
             noneText="No photo (the archival plate shows)"
             value={form.media_id}
             onChange={(id) => setForm((prev) => ({ ...prev, media_id: id }))}
+            recordKey={recordKey}
+            onCheckingChange={photoHold.track("main")}
             testId="history-main-photo"
             altHint={nameHint(form.title)}
           />
@@ -217,6 +232,8 @@ function MilestoneEditorForm({
             noneText="No milestone photo"
             value={form.photo_media_id}
             onChange={(id) => setForm((prev) => ({ ...prev, photo_media_id: id }))}
+            recordKey={recordKey}
+            onCheckingChange={photoHold.track("small")}
             testId="history-small-photo"
             altHint={nameHint(form.title)}
           />
@@ -272,9 +289,10 @@ function MilestoneEditorForm({
           >
             Cancel
           </button>
+          <PhotoSaveHoldNote reason={photoHold.reason} />
           <button
             type="submit"
-            disabled={saving || waiting}
+            disabled={saving || waiting || photoHold.holding}
             className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
             style={{ backgroundColor: "var(--ambros-crimson)" }}
           >
@@ -300,6 +318,8 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   const [reordering, setReordering] = useState(false);
   const [createFormOpen, setCreateFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  // Counts new drafts (see openCreateForm).
+  const [draftCount, setDraftCount] = useState(0);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [form, setForm] = useState<MilestoneFormState>(emptyFormState);
   const [formError, setFormError] = useState<string | null>(null);
@@ -347,6 +367,9 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
   );
 
   const openCreateForm = () => {
+    // A new draft is a new record to its photo fields: a photo still uploading for the last one
+    // never fills it.
+    setDraftCount((n) => n + 1);
     setEditingId(null);
     setConfirmDeleteId(null);
     setForm(emptyFormState());
@@ -580,6 +603,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
         <MilestoneEditorForm
           api={api}
           mode="create"
+          recordKey={`new-${draftCount}`}
           form={form}
           setForm={setForm}
           saving={saving}
@@ -779,6 +803,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                     <MilestoneEditorForm
                       api={api}
                       mode="edit"
+                      recordKey={milestone.id}
                       form={form}
                       setForm={setForm}
                       attachedPhoto={milestone.photo ?? null}

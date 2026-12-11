@@ -28,6 +28,8 @@ import { recordPages } from "../lib/siteLinks";
 import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
+import { usePhotoSaveHold } from "../lib/photoSaveHold";
+import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
 
 interface BranchesAnnouncementsViewProps {
   api: AdminApiClient;
@@ -308,9 +310,13 @@ function BranchesAnnouncementsViewBody({
     setter((rows) => rows.filter((_, i) => i !== index));
   }
 
+  // The island's two photos: Save waits while a new one uploads or is checked (slice M-Q1).
+  const branchPhotoHold = usePhotoSaveHold();
+
   async function handleSaveBranch(event: FormEvent) {
     event.preventDefault();
-    if (!selectedBranch) return;
+    // A new photo still uploading (or being checked): Save waits for it.
+    if (!selectedBranch || branchPhotoHold.holding) return;
 
     setSavingBranch(true);
     setBranchFeedback(null);
@@ -698,6 +704,7 @@ function BranchesAnnouncementsViewBody({
                     value={branchHeroMediaId}
                     fallback={selectedBranch.hero_media ?? null}
                     onChange={(id) => setBranchHeroMediaId(id)}
+                    onCheckingChange={branchPhotoHold.track("hero")}
                     testId="island-hero"
                     altHint={nameHint(selectedBranch.name, "{name} main photo")}
                     disabled={!canForBranch(me, "ambros.branches", "manage", selectedBranch.id)}
@@ -711,6 +718,7 @@ function BranchesAnnouncementsViewBody({
                     value={branchCrestMediaId}
                     fallback={selectedBranch.crest_media ?? null}
                     onChange={(id) => setBranchCrestMediaId(id)}
+                    onCheckingChange={branchPhotoHold.track("crest")}
                     testId="island-crest"
                     altHint={nameHint(selectedBranch.name, "{name} crest")}
                     disabled={!canForBranch(me, "ambros.branches", "manage", selectedBranch.id)}
@@ -802,9 +810,10 @@ function BranchesAnnouncementsViewBody({
                     )}
                   </div>
 
+                  <PhotoSaveHoldNote reason={branchPhotoHold.reason} />
                   <button
                     type="submit"
-                    disabled={savingBranch}
+                    disabled={savingBranch || branchPhotoHold.holding}
                     className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-[#E22526] px-4 py-2 text-sm font-semibold text-white hover:bg-[#c81e1f] disabled:opacity-60"
                   >
                     <Save className="h-4 w-4" aria-hidden="true" />

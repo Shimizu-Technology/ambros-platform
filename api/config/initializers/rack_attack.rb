@@ -36,10 +36,40 @@ class Rack::Attack
     (req.get? || req.head?) && path_of(req).match?(PUBLIC_READ_PATH)
   end
 
+  # Staff admin calls (slice M-Q1). One staff member adding 20 photos makes about 60-100 calls
+  # (start, finalize and a check per photo, plus one batch status poll a tick for all of them),
+  # and several staff share one office IP, so the admin API has its own, wider per-IP budget
+  # instead of the 300 baseline. It's keyed by IP only: nothing in an unverified token can be
+  # trusted to pick a bucket.
+  #
+  # Tokens that don't verify are counted per IP too (admin_auth_failure!, called by
+  # Api::V1::Admin::BaseController). Past ADMIN_AUTH_FAILURE_LIMIT in the period, only requests
+  # that also fail are answered 429; a valid token is never refused, so one person's bad token
+  # can't lock the rest of the office out. Expired tokens and Clerk outages aren't counted.
+  ADMIN_PATH = %r{\A/api/v1/admin(?:[/.]|\z)}
+  ADMIN_THROTTLE_LIMIT = positive_int_env("ADMIN_RATE_LIMIT_MAX", 1500)
+  ADMIN_AUTH_FAILURE_LIMIT = positive_int_env("ADMIN_AUTH_FAILURE_LIMIT", 30)
+  ADMIN_AUTH_FAILURE_PERIOD = positive_int_env("ADMIN_AUTH_FAILURE_PERIOD_SECONDS", 300).seconds
+
+  def self.admin_path?(req)
+    path_of(req).match?(ADMIN_PATH)
+  end
+
+  # Counts one failed admin sign-in from this IP in the current period and returns the count.
+  def self.admin_auth_failure!(ip)
+    return 0 if ip.blank?
+
+    cache.count("admin_auth_failures:#{ip}", ADMIN_AUTH_FAILURE_PERIOD.to_i).to_i
+  end
+
   # Baseline IP throttle for writes and non-public reads; endpoint-specific OTP and form
-  # throttles are layered below.
+  # throttles are layered below. The admin API has its own budget (above).
   throttle("req/ip", limit: proc { BASELINE_THROTTLE_LIMIT }, period: 5.minutes) do |req|
-    req.ip unless UNTHROTTLED_PATHS.include?(path_of(req)) || public_read?(req)
+    req.ip unless UNTHROTTLED_PATHS.include?(path_of(req)) || public_read?(req) || admin_path?(req)
+  end
+
+  throttle("admin/ip", limit: proc { ADMIN_THROTTLE_LIMIT }, period: 5.minutes) do |req|
+    req.ip if admin_path?(req)
   end
 
   # Public read-only content (brands, branches, events, settings): a wider per-IP budget.

@@ -33,6 +33,8 @@ interface HeroMosaicEditorProps {
   canEdit?: boolean;
   /** True while the homepage saves: moves wait and Undo is withdrawn (the save sends this order). */
   saving?: boolean;
+  /** Each photo field reports while it's busy (a new photo uploading, a check), so Save waits. */
+  onPhotoBusy?: (field: string) => (busy: boolean) => void;
   onTargetChange: (id: number | null) => void;
   onTilesChange: (tiles: MosaicTileDraft[]) => void;
   slots?: OpenPageSlot[];
@@ -108,6 +110,7 @@ export function HeroMosaicEditor({
   tiles,
   canEdit = true,
   saving = false,
+  onPhotoBusy,
   onTargetChange,
   onTilesChange,
   slots = [],
@@ -154,6 +157,7 @@ export function HeroMosaicEditor({
         fallback={savedFallback(targetSaved)}
         onChange={(id) => onTargetChange(id)}
         disabled={!canEdit}
+        onCheckingChange={onPhotoBusy?.("hero")}
         testId="homepage-hero-photo"
       />
 
@@ -194,6 +198,7 @@ export function HeroMosaicEditor({
               fallback={savedFallback(slot.saved)}
               onChange={(id) => onSlotChange?.(slot.key, id)}
               disabled={!canEdit}
+              onCheckingChange={onPhotoBusy?.(slot.key)}
               testId={`homepage-${slot.key.replace(/_media_id$/, "").replace(/_/g, "-")}`}
             />
           ))}

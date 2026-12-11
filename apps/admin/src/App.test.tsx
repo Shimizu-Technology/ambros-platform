@@ -582,6 +582,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     finalizeMediaUpload: vi.fn(),
     checkMediaUpload: vi.fn(),
     getMediaUpload: vi.fn(),
+    getMediaUploads: vi.fn().mockResolvedValue({ media_uploads: [] }),
     createHistoryMilestone: vi.fn().mockImplementation(async (payload) => {
       const matchedMedia =
         payload.media_id != null
@@ -1907,10 +1908,28 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     });
     fireEvent.click(within(inlineEditForm).getByRole("button", { name: /^Cancel$/i }));
 
-    // Toggle active -> hidden on row 1
+    // Toggle active -> hidden on row 1. The answer takes a moment, as on a real connection: the
+    // row's buttons wait for it (and the test with them), so a slow CI runner can't click Delete
+    // while the row is still busy.
+    const update = api.updateHistoryMilestone as ReturnType<typeof vi.fn>;
+    const hideAnswer = update.getMockImplementation();
+    update.mockImplementationOnce(async (...args: unknown[]) => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return hideAnswer?.(...args);
+    });
     fireEvent.click(within(rowOne).getByRole("button", { name: /Hide/i }));
     await waitFor(() => {
       expect(api.updateHistoryMilestone).toHaveBeenCalledWith(1, { active: false });
+    });
+    // The row is busy until the answer is in; its buttons come back then.
+    await waitFor(() => {
+      expect(
+        (
+          within(rowOne).getByRole("button", {
+            name: "Delete Synthetic Founding Stop",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false);
     });
 
     // Inline Delete Confirmation (no window.confirm)
