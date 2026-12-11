@@ -4,13 +4,21 @@ module Api
       class JobApplicationsController < BaseController
         wrap_parameters false
         before_action :require_applications_access!
+        # Every answer here can carry an applicant's details: never let a browser or proxy keep it.
+        before_action { response.headers["Cache-Control"] = "no-store" }
 
         DEFAULT_PER_PAGE = 25
         MAX_PER_PAGE = 100
+        # Name search (slice C1-HR), the same way as inquiry search (I1): names are encrypted with a
+        # random IV, so the database can't match them. The newest SEARCH_SCAN_LIMIT applications the
+        # person can see (after the status and job filters) are decrypted SEARCH_BATCH at a time and
+        # matched in Ruby. The reference isn't encrypted, so it is matched in SQL across all of them.
+        SEARCH_SCAN_LIMIT = 2000
+        SEARCH_BATCH = 200
+        MAX_QUERY_LENGTH = 100
 
         def index
-          applications = scoped_applications.includes(:job_posting, :branch, :reviewed_by_staff_user, :job_application_documents)
-                                            .recent_first
+          applications = scoped_applications
 
           status_filter = params[:status].to_s.strip.downcase
           if status_filter.present? && JobApplication::STATUSES.include?(status_filter)
@@ -27,21 +35,35 @@ module Api
             applications = applications.where("LOWER(public_reference) LIKE ?", "%#{sanitized_ref}%")
           end
 
+          search = nil
+          query = params[:q].to_s.strip.first(MAX_QUERY_LENGTH)
+          if query.present?
+            matched_ids, limited = search_ids(applications, query)
+            applications = applications.where(id: matched_ids)
+            search = { query: query, scan_limit: SEARCH_SCAN_LIMIT, limited: limited }
+          end
+
           page = [ params.fetch(:page, 1).to_i, 1 ].max
           raw_per_page = params[:per_page].to_i
           per_page = raw_per_page.positive? ? raw_per_page.clamp(1, MAX_PER_PAGE) : DEFAULT_PER_PAGE
 
           total_count = applications.count
           total_pages = [ (total_count.to_f / per_page).ceil, 1 ].max
-          paginated = applications.offset((page - 1) * per_page).limit(per_page)
+          # A page past the end (the last page emptied since the screen asked) shows the last one.
+          page = [ page, total_pages ].min
+          paginated = applications.includes(:job_posting, :branch, :reviewed_by_staff_user, :job_application_documents)
+                                  .recent_first.offset((page - 1) * per_page).limit(per_page)
 
           render json: {
             job_applications: paginated.map { |app| serialize_application(app) },
+            # The jobs to filter by: every job on the islands this person reviews.
+            jobs: scoped_job_refs.map { |job| serialize_job_ref(job) },
             meta: {
               page: page,
               per_page: per_page,
               total_count: total_count,
-              total_pages: total_pages
+              total_pages: total_pages,
+              search: search
             }
           }
         end
@@ -130,6 +152,41 @@ module Api
           return JobApplication.all if branch_ids.nil?
 
           JobApplication.where(branch_id: branch_ids)
+        end
+
+        def scoped_job_refs
+          branch_ids = current_ability.accessible_hr_branch_ids
+          jobs = JobPosting.includes(:branch).order(Arel.sql("CASE status WHEN 'open' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END"), :title, :id)
+          branch_ids.nil? ? jobs : jobs.where(branch_id: branch_ids)
+        end
+
+        def serialize_job_ref(job)
+          { id: job.id, title: job.title, status: job.status, branch_id: job.branch_id, branch_name: job.branch.name }
+        end
+
+        # [matching ids, whether older applications were left out of the decrypted scan]
+        def search_ids(scope, query)
+          # A whole reference (APP-20261209-AB12CD, from an alert email) is matched exactly, in SQL
+          # alone: no names are decrypted for it.
+          if JobApplication::REFERENCE_FORMAT.match?(query)
+            return [ scope.where("LOWER(job_applications.public_reference) = ?", query.downcase).pluck(:id), false ]
+          end
+
+          words = query.downcase.split(/\s+/).reject(&:empty?)
+          reference_ids = scope.where("job_applications.public_reference ILIKE ?",
+                                      "%#{JobApplication.sanitize_sql_like(query)}%").pluck(:id)
+
+          # One more than the limit tells whether older applications were left out, without a COUNT.
+          newest_ids = scope.reorder(created_at: :desc, id: :desc).limit(SEARCH_SCAN_LIMIT + 1).pluck(:id)
+          limited = newest_ids.size > SEARCH_SCAN_LIMIT
+          matched = []
+          newest_ids.first(SEARCH_SCAN_LIMIT).each_slice(SEARCH_BATCH) do |ids|
+            JobApplication.where(id: ids).select(:id, :applicant_full_name).each do |row|
+              name = row.applicant_full_name.to_s.downcase
+              matched << row.id if words.all? { |word| name.include?(word) }
+            end
+          end
+          [ (reference_ids + matched).uniq, limited ]
         end
 
         def render_application_forbidden

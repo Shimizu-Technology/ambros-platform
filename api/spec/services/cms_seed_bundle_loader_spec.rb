@@ -225,6 +225,28 @@ RSpec.describe CmsSeedBundleLoader do
     }
   end
 
+  it "moves a question from a job to its form in one bundle (the job drops it before the form is checked)" do
+    CmsBundleStorage.adapter = memory_storage
+    first = valid_bundle.deep_dup
+    first["job_postings"][0]["custom_fields_json"] = [
+      { "key" => "shift", "label" => "Which shift?", "field_type" => "text", "required" => false }
+    ]
+    CmsBundleStorage.put_json(key: "seed-bundles/move-v1.json", payload: first)
+    described_class.load!(s3_key: "seed-bundles/move-v1.json")
+    expect(JobPosting.find_by!(slug: "seed-warehouse-driver").custom_fields_json.map { |f| f["key"] }).to eq([ "shift" ])
+
+    moved = valid_bundle.deep_dup
+    moved["application_form_templates"][0]["fields_json"] << {
+      "key" => "shift", "label" => "Which shift?", "field_type" => "text", "required" => false
+    }
+    CmsBundleStorage.put_json(key: "seed-bundles/move-v2.json", payload: moved)
+    expect { described_class.load!(s3_key: "seed-bundles/move-v2.json") }.not_to raise_error
+
+    expect(JobPosting.find_by!(slug: "seed-warehouse-driver").custom_fields_json).to eq([])
+    expect(ApplicationFormTemplate.find_by!(slug: "seed-standard-app").fields_json.map { |f| f["key"] })
+      .to eq(%w[work_authorized shift])
+  end
+
   it "idempotently upserts all supported CMS tables from private S3 storage and writes a non-PII audit log" do
     CmsBundleStorage.adapter = memory_storage
     CmsBundleStorage.put_json(key: "seed-bundles/test-v1.json", payload: valid_bundle)

@@ -32,7 +32,7 @@ RSpec.describe CareersFieldValidator do
       "field_type" => "date",
       "required" => true
     )
-    expect(errors[:fields_json].join).to include("field_type 'date' is not supported")
+    expect(errors[:fields_json].join).to include("has a kind of answer we don't support")
   end
 
   it "rejects more than 25 fields" do
@@ -42,7 +42,7 @@ RSpec.describe CareersFieldValidator do
 
     errors = ActiveModel::Errors.new(ApplicationFormTemplate.new)
     described_class.validate_fields(fields, errors: errors, attribute: :fields_json)
-    expect(errors[:fields_json].join).to include("cannot exceed 25")
+    expect(errors[:fields_json].join).to include("at most 25 questions")
   end
 
   it "rejects duplicate field keys" do
@@ -53,7 +53,7 @@ RSpec.describe CareersFieldValidator do
 
     errors = ActiveModel::Errors.new(ApplicationFormTemplate.new)
     described_class.validate_fields(fields, errors: errors, attribute: :fields_json)
-    expect(errors[:fields_json].join).to include("must be unique")
+    expect(errors[:fields_json].join).to include("clashes with another question")
   end
 
   describe "prohibited-field denylist" do
@@ -118,7 +118,7 @@ RSpec.describe CareersFieldValidator do
       it "blocks prohibited field: #{description}" do
         errors = validate_single({ "field_type" => "text", "required" => false }.merge(attrs))
         expect(errors[:fields_json]).not_to be_empty
-        expect(errors[:fields_json].join).to include("not allowed")
+        expect(errors[:fields_json].join).to include("can't be asked")
       end
     end
 
@@ -176,7 +176,7 @@ RSpec.describe CareersFieldValidator do
             "required" => false
           )
           expect(errors[:fields_json]).not_to be_empty, "Expected #{field_type} '#{label}' to be blocked"
-          expect(errors[:fields_json].join).to include("not allowed")
+          expect(errors[:fields_json].join).to include("can't be asked")
         end
       end
     end

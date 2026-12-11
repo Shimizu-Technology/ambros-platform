@@ -44,7 +44,7 @@ const SAMPLE_SETTINGS: PublicSiteSettings = {
   ...DEFAULT_SITE_SETTINGS,
 };
 
-function renderJobApplyPage() {
+function renderJobApplyPage(job: PublicJobDetail = SAMPLE_JOB) {
   return render(
     <MemoryRouter initialEntries={["/careers/synthetic-warehouse-associate-guam"]}>
       <Routes>
@@ -55,7 +55,7 @@ function renderJobApplyPage() {
               siteSettings={SAMPLE_SETTINGS}
               apiBaseUrl="https://api.example.test"
               skipRemoteFetch
-              initialJob={SAMPLE_JOB}
+              initialJob={job}
               initialPlatformMode="preview"
             />
           }
@@ -69,6 +69,142 @@ afterEach(() => {
   cleanup();
   window.sessionStorage.clear();
   vi.restoreAllMocks();
+});
+
+describe("JobApplyPage role details (slice C1-HR)", () => {
+  it("shows the duties and requirements staff typed, one per line, with the pay and the last day to apply", () => {
+    renderJobApplyPage({
+      ...SAMPLE_JOB,
+      responsibilities: "Load trucks.\nCount stock.",
+      qualifications: "Can lift 50 lb.",
+      compensation_note: "$15 to $18 an hour",
+      closes_at: "2027-01-31T13:59:59Z",
+    });
+    const duties = screen.getByText(/Load trucks\./);
+    expect(duties.textContent).toBe("Load trucks.\nCount stock.");
+    expect(duties.className).toContain("whitespace-pre-line");
+    expect(screen.getByText("Can lift 50 lb.")).toBeTruthy();
+    expect(screen.getByTestId("job-pay").textContent).toBe("$15 to $18 an hour");
+    // 11:59:59 pm on January 31 in Guam.
+    expect(screen.getByTestId("job-closes").textContent).toBe("Apply by January 31, 2027");
+  });
+
+  it("leaves the closing line out when there's no last day, or it can't be read", () => {
+    renderJobApplyPage({ ...SAMPLE_JOB, closes_at: "not a date" });
+    expect(screen.queryByTestId("job-closes")).toBeNull();
+    cleanup();
+    renderJobApplyPage();
+    expect(screen.queryByTestId("job-closes")).toBeNull();
+    expect(screen.getByTestId("job-pay").textContent).toBe("Competitive hourly pay");
+  });
+});
+
+describe("JobApplyPage when HR changed the questions (form_version)", () => {
+  it("reloads the questions, keeps answers whose question is the same kind, and asks the applicant to check", async () => {
+    const loaded: PublicJobDetail = {
+      ...SAMPLE_JOB,
+      form_version: "old-version",
+      effective_fields: [
+        {
+          key: "valid_drivers_license",
+          label: "Do you have a valid driver's license?",
+          field_type: "yes_no",
+          required: true,
+        },
+        { key: "job_notes", label: "Anything else?", field_type: "text", required: false },
+        {
+          key: "job_shift",
+          label: "Which shift?",
+          field_type: "select",
+          options: ["Day", "Night"],
+          required: false,
+        },
+      ],
+    };
+    const current: PublicJobDetail = {
+      ...loaded,
+      form_version: "new-version",
+      effective_fields: [
+        // Now a text question under a new key: the old "yes" must not carry over.
+        {
+          key: "valid_drivers_license_2",
+          label: "Do you have a valid driver's license?",
+          field_type: "text",
+          required: false,
+        },
+        { key: "job_notes", label: "Anything else?", field_type: "text", required: false },
+        // "Night" was renamed: the old choice must not stay picked behind an empty dropdown.
+        {
+          key: "job_shift",
+          label: "Which shift?",
+          field_type: "select",
+          options: ["Day", "Evening"],
+          required: false,
+        },
+      ],
+    };
+    const posted: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/applications")) {
+        posted.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            error: "conflict",
+            code: "form_changed",
+            message: "This form was updated. Please check your answers.",
+          }),
+        } as Response;
+      }
+      if (url.endsWith(`/jobs/${SAMPLE_JOB.slug}`)) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ job: current, platform_mode: "preview" }),
+        } as Response;
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderJobApplyPage(loaded);
+    fireEvent.change(screen.getByLabelText(/Full name/i), {
+      target: { value: "Synthetic Candidate" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
+      target: { value: "candidate@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/Phone number/i), {
+      target: { value: "+1 (671) 000-0123" },
+    });
+    fireEvent.click(screen.getByLabelText(/^Yes$/i));
+    fireEvent.change(screen.getByLabelText(/Anything else/i), {
+      target: { value: "Night shifts are fine" },
+    });
+    fireEvent.change(screen.getByLabelText(/Which shift/i), { target: { value: "Night" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant privacy notice/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Submit Application/i }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("application-submit-error").textContent).toContain(
+        "This form was updated. Please check your answers.",
+      ),
+    );
+    expect(posted[0]).toMatchObject({ form_version: "old-version" });
+    // The question is now a text box, empty; the unchanged one keeps its answer.
+    expect((screen.getByLabelText(/valid driver's license/i) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/Anything else/i) as HTMLInputElement).value).toBe(
+      "Night shifts are fine",
+    );
+    expect(posted[0]).toMatchObject({ answers: expect.objectContaining({ job_shift: "Night" }) });
+    expect((screen.getByLabelText(/Which shift/i) as HTMLSelectElement).value).toBe("");
+    expect(
+      (screen.getByRole("button", { name: /Submit Application/i }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    vi.unstubAllGlobals();
+  });
 });
 
 describe("JobApplyPage private applicant document upload", () => {
