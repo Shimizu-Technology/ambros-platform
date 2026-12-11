@@ -260,7 +260,7 @@ RSpec.describe "Rewards QR and ledger database constraints" do
       # TRUNCATE is refused by that foreign key first; truncating both reaches the trigger.
       expect { savepoint { connection.execute("TRUNCATE reward_ledger_entries") } }
         .to raise_error(ActiveRecord::StatementInvalid)
-      expect { savepoint { connection.execute("TRUNCATE reward_ledger_entries, reward_redemptions") } }
+      expect { savepoint { connection.execute("TRUNCATE reward_ledger_entries, reward_redemptions, reward_drawing_winners") } }
         .to raise_error(ActiveRecord::StatementInvalid, /append-only; TRUNCATE operations are forbidden/)
       expect { entry.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord)
     end

@@ -35,7 +35,26 @@ class RewardRedemptionError < StandardError
     wrong_store: [ :forbidden, "wrong_store", "This pickup is for another store." ],
     action_key_reused: [ :conflict, "request_key_reused", "That request was already used for a different action. Refresh and try again." ],
     lookup_limited: [ :too_many_requests, "rate_limited", "Too many member lookups in a short time. Wait a few minutes, or search by pickup code." ],
-    invalid_phone: [ :unprocessable_content, "invalid_phone", "Type the member's whole phone number, with the area code." ]
+    invalid_phone: [ :unprocessable_content, "invalid_phone", "Type the member's whole phone number, with the area code." ],
+    # Prize drawings (slice D1): the draw, redraw and call-off (staff), and a winner's prize pickup.
+    raffle_called_off: [ :unprocessable_content, "raffle_closed", "This drawing was called off. Everyone's points went back." ],
+    drawing_not_found: [ :not_found, "not_found", "We couldn't find that prize drawing." ],
+    draw_not_due: [ :unprocessable_content, "draw_not_due", "It isn't the draw date yet." ],
+    already_drawn: [ :conflict, "already_drawn", "Winners were already drawn for this drawing. Refresh to see them." ],
+    invalid_winner_count: [ :unprocessable_content, "invalid_winner_count",
+                            "Pick how many winners to draw, from 1 to #{RewardDrawingWinner::MAX_WINNERS}." ],
+    not_enough_entries: [ :unprocessable_content, "not_enough_entries", "There aren't enough members in this drawing to draw that many winners." ],
+    drawing_called_off: [ :conflict, "drawing_called_off", "This drawing was called off. Refresh to see it." ],
+    winner_not_found: [ :not_found, "not_found", "We couldn't find that winner." ],
+    winner_changed: [ :conflict, "winner_changed", "This winner was already redrawn, or the drawing was called off. Refresh to see the latest." ],
+    invalid_redraw_reason: [ :unprocessable_content, "invalid_redraw_reason", "Pick why you're drawing someone else." ],
+    claim_still_open: [ :unprocessable_content, "claim_still_open", "They still have time to claim it." ],
+    prize_booked: [ :conflict, "prize_booked",
+                    "They've booked a pickup for this prize. Wait for it, or redraw because they can't win." ],
+    prize_collected: [ :conflict, "prize_collected", "This prize was already picked up." ],
+    nobody_left: [ :unprocessable_content, "nobody_left", "Nobody else can win: every other member was drawn already, or is paused or closed." ],
+    claim_closed: [ :unprocessable_content, "claim_closed", "The time to claim this prize has ended." ],
+    prize_already_booked: [ :conflict, "prize_already_booked", "Your prize pickup is already booked." ]
   }.freeze
 
   attr_reader :status, :error, :code

@@ -9,6 +9,8 @@
 #                    email (Islands screen), then every team + every island (the default)
 #   new_application  island, every island, then the island's contact email
 #   inquiry_assigned the staff member the inquiry was given to (slice I1; see .assignee_route)
+#   drawing_winner   the winner's own Rewards account email (slice D1; see .member_route). A member
+#                    may use any mail domain. On the test site the copy never names the address.
 #
 # The "Where emails go now" table on the Owner's screen is built from .route, so it is this
 # routing, not a description of it.
@@ -66,7 +68,7 @@ class StaffAlertEmail
       end
 
       content = content_for(alert_kind, record, env: env)
-      mail = envelope(content, route.addresses, sandbox: sandbox, env: env)
+      mail = envelope(content, route.addresses, sandbox: sandbox, env: env, private_to: alert_kind == "drawing_winner")
       mail[:idempotency_key] = idempotency_key(idempotency_scope, mail) if idempotency_scope
       send_envelope(mail, recipient_count: sandbox ? 1 : route.addresses.size, sandbox: sandbox, env: env)
     rescue InquiryNotificationService::ConfigurationError => e
@@ -106,6 +108,7 @@ class StaffAlertEmail
 
     def route_for(alert_kind, record)
       return assignee_route(record) if alert_kind == "inquiry_assigned"
+      return member_route(record) if alert_kind == "drawing_winner"
 
       route(alert_kind, branch: record.branch, team: alert_kind == "new_inquiry" ? record.assigned_team : nil)
     end
@@ -124,6 +127,12 @@ class StaffAlertEmail
       end
 
       Route.new(addresses: [ address ], source: :assignee, skipped_personal: false)
+    end
+
+    def member_route(winner)
+      address = winner.consumer_account&.email.to_s.strip.downcase
+      addresses = PlatformMode::SIMPLE_EMAIL_REGEX.match?(address) ? [ address ] : []
+      Route.new(addresses: addresses, source: :member, skipped_personal: false)
     end
 
     # rows: the kind's notification_recipients, preloaded when routing many islands at once.
@@ -160,15 +169,20 @@ class StaffAlertEmail
       when "new_inquiry" then InquiryNotificationService.content(record, env: env)
       when "new_application" then CareersNotificationService.content(record, env: env)
       when "inquiry_assigned" then InquiryNotificationService.assigned_content(record, env: env)
+      when "drawing_winner" then RewardDrawingNotice.email_content(record)
       else raise ArgumentError, "unknown alert kind #{alert_kind}"
       end
     end
 
-    def envelope(content, addresses, sandbox:, env:)
+    # private_to: a member's email, so the test-inbox copy doesn't write their address down.
+    def envelope(content, addresses, sandbox:, env:, private_to: false)
       lines = content[:lines]
       if sandbox
-        intended = addresses.any? ? "On the live site this would go to: #{addresses.join(', ')}" :
-                                    "On the live site nobody is set up to get this email yet."
+        intended =
+          if private_to then "On the live site this would go to the member's own email."
+          elsif addresses.any? then "On the live site this would go to: #{addresses.join(', ')}"
+          else "On the live site nobody is set up to get this email yet."
+          end
         lines = [ "This email is from the test site, so it came to the test inbox.", intended, "", *lines ]
       end
       {

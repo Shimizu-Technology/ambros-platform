@@ -181,6 +181,8 @@ class AdminMemberHistory
   end
 
   def refund_words(redemption)
+    return "Points returned: the drawing was called off" if redemption&.kind == "raffle_entry"
+
     case redemption&.status
     when "no_show" then "Points returned: no-show"
     when "expired" then "Points returned: nobody picked it up in time"

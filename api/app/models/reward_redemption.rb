@@ -8,6 +8,9 @@ require "securerandom"
 #                            status = 'pending_pickup'.
 #   RewardPickupDesk         the store counter (p2.07): hand-over after a 21+ ID check, and no-show.
 #   RewardPickList           the warehouse's "To send to stores" list and its "Sent to store" mark.
+#   RewardDrawingCallOff     a called-off drawing: each entry 'cancelled' with its points refunded.
+# A drawing winner's prize pickup (slice D1) is a pickup linked to the win (reward_drawing_winner)
+# that cost nothing: points_spent 0, no ledger rows, and no stock taken or given back.
 # A pickup is held until expires_at = the end of its pickup window + 7 days (CHECK in the DB).
 # Never stores ID numbers or ID images.
 class RewardRedemption < ApplicationRecord
@@ -38,12 +41,14 @@ class RewardRedemption < ApplicationRecord
   # see it, and it never changes the pickup's status.
   belongs_to :dispatched_by, class_name: "StaffUser", optional: true
   belongs_to :refunded_ledger_entry, class_name: "RewardLedgerEntry", optional: true
+  belongs_to :reward_drawing_winner, optional: true, inverse_of: :prize_pickups
   has_many :reward_ledger_entries, dependent: :restrict_with_exception
 
   validates :confirmation_code, presence: true, uniqueness: true
   validates :kind, inclusion: { in: KINDS }
   validates :status, inclusion: { in: STATUSES }
-  validates :points_spent, numericality: { only_integer: true, greater_than: 0 }
+  validates :points_spent, numericality: { only_integer: true, greater_than: 0 }, unless: :prize?
+  validates :points_spent, numericality: { only_integer: true, equal_to: 0 }, if: :prize?
   validates :entries, numericality: { only_integer: true, in: 1..MAX_RAFFLE_ENTRIES }
   validates :pickup_window, inclusion: { in: PICKUP_WINDOWS.keys }, allow_nil: true
 
@@ -67,6 +72,11 @@ class RewardRedemption < ApplicationRecord
 
   def pickup?
     kind == "pickup"
+  end
+
+  # A drawing winner's prize pickup: no points in, none back.
+  def prize?
+    reward_drawing_winner_id.present?
   end
 
   def pending_pickup?

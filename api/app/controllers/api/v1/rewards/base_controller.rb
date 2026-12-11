@@ -59,6 +59,9 @@ module Api
             # When staff last unpaused this account (slice M5): the app says so once.
             # Microseconds, so two reopenings in one second still differ on the device.
             reopened_at: account.reopened_at&.iso8601(6),
+            # The newest prize drawing this member currently holds a win in (slice D1): the app
+            # says "You won" once. Their own wins only.
+            won_at: RewardDrawingWinner.current.where(consumer_account_id: account.id).maximum(:drawn_at)&.iso8601(6),
             created_at: account.created_at.iso8601
           }
         end

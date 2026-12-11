@@ -72,7 +72,7 @@ class RewardPickupDesk
         target_type: "RewardRedemption",
         target_id: locked.id,
         metadata: { confirmation_code: locked.confirmation_code, reward_item_id: locked.reward_item_id,
-                    pickup_store_id: locked.pickup_store_id, refunded_points: locked.points_spent,
+                    pickup_store_id: locked.pickup_store_id, refunded_points: RewardRedemptionRefund.refunded_points(locked),
                     before_window_end: early },
         request_id: request_id
       )

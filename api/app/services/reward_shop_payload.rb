@@ -94,8 +94,35 @@ module RewardShopPayload
       cancelled_at: redemption.cancelled_at&.iso8601,
       expired_at: redemption.expired_at&.iso8601,
       cancellable: redemption.pickup? && redemption.pending_pickup?,
+      # Slice D1: a drawing winner's free prize pickup.
+      prize: redemption.prize?,
       created_at: redemption.created_at.iso8601
     }
+  end
+
+  # Slice D1: one of the member's own drawing wins, for the "You won" card. Only ever built from the
+  # signed-in member's rows. Never the pool or anyone else's entries.
+  def member_win(winner, at: Time.current)
+    item = winner.reward_item
+    pickup = winner.live_prize_pickup
+    {
+      id: winner.id,
+      item_title: item.title,
+      status: member_win_status(winner, pickup, at),
+      drawn_at: winner.drawn_at.iso8601,
+      claim_by: winner.claim_by.iso8601,
+      pickup_code: pickup&.confirmation_code
+    }
+  end
+
+  # choose_pickup: book a pickup now; booked: waiting at the store; collected; closed: the claim time
+  # ran out with nothing booked (staff may draw someone else).
+  def member_win_status(winner, pickup, at)
+    return "collected" if pickup&.status == "fulfilled"
+    return "booked" if pickup
+    return "choose_pickup" if winner.claim_open?(at) && !winner.reward_item.drawing_called_off?
+
+    "closed"
   end
 
   # An item's photo for the staff screens (slice R5: the Pickups list, the pick list and the desk).
@@ -136,6 +163,7 @@ module RewardShopPayload
       expired_at: redemption.expired_at&.iso8601,
       collected_at: redemption.id_checked_at&.iso8601,
       no_show_at: redemption.no_show_at&.iso8601,
+      prize: redemption.prize?,
       # Internal only (the warehouse's "Sent to store" mark); never in a member's payload.
       dispatched_at: redemption.dispatched_at&.iso8601,
       created_at: redemption.created_at.iso8601
@@ -154,6 +182,8 @@ module RewardShopPayload
       status: redemption.status,
       member_reference: redemption.masked_member_reference,
       item_title: redemption.reward_item.title,
+      # Slice D1: a drawing winner's prize (no points were spent).
+      prize: redemption.prize?,
       item_image: staff_photo(redemption.reward_item, publishable_media_ids: publishable_media_ids),
       dispatched_at: redemption.dispatched_at&.iso8601,
       selected_size: redemption.selected_size,

@@ -1751,7 +1751,7 @@ CREATE TABLE public.notification_deliveries (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     target_staff_user_id bigint,
-    CONSTRAINT notification_deliveries_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying, 'inquiry_assigned'::character varying])::text[]))),
+    CONSTRAINT notification_deliveries_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying, 'inquiry_assigned'::character varying, 'drawing_winner'::character varying])::text[]))),
     CONSTRAINT notification_deliveries_status_check CHECK (((status)::text = ANY ((ARRAY['queued'::character varying, 'delivered'::character varying, 'failed'::character varying, 'skipped'::character varying])::text[])))
 );
 
@@ -2142,6 +2142,64 @@ ALTER SEQUENCE public.reward_categories_id_seq OWNED BY public.reward_categories
 
 
 --
+-- Name: reward_drawing_winners; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reward_drawing_winners (
+    id bigint NOT NULL,
+    reward_item_id bigint NOT NULL,
+    reward_redemption_id bigint NOT NULL,
+    consumer_account_id bigint NOT NULL,
+    "position" integer NOT NULL,
+    status character varying DEFAULT 'won'::character varying NOT NULL,
+    drawn_at timestamp(6) without time zone NOT NULL,
+    drawn_by_staff_user_id bigint,
+    request_key character varying NOT NULL,
+    pool jsonb NOT NULL,
+    pool_total integer NOT NULL,
+    random_value bigint NOT NULL,
+    claim_by timestamp(6) without time zone NOT NULL,
+    replaces_winner_id bigint,
+    redrawn_at timestamp(6) without time zone,
+    redrawn_by_staff_user_id bigint,
+    redraw_reason character varying,
+    voided_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT reward_drawing_winners_pool_array CHECK ((jsonb_typeof(pool) = 'array'::text)),
+    CONSTRAINT reward_drawing_winners_position_range CHECK ((("position" >= 1) AND ("position" <= 50))),
+    CONSTRAINT reward_drawing_winners_random_in_pool CHECK (((pool_total >= 1) AND (random_value >= 0) AND (random_value < pool_total))),
+    CONSTRAINT reward_drawing_winners_redraw_shape CHECK (
+CASE
+    WHEN ((status)::text = 'redrawn'::text) THEN ((redrawn_at IS NOT NULL) AND (redraw_reason IS NOT NULL) AND ((redraw_reason)::text = ANY ((ARRAY['did_not_claim'::character varying, 'not_eligible'::character varying])::text[])))
+    ELSE ((redrawn_at IS NULL) AND (redraw_reason IS NULL) AND (redrawn_by_staff_user_id IS NULL))
+END),
+    CONSTRAINT reward_drawing_winners_request_key_format CHECK (((request_key)::text ~ '^[A-Za-z0-9_-]{8,64}$'::text)),
+    CONSTRAINT reward_drawing_winners_valid_status CHECK (((status)::text = ANY ((ARRAY['won'::character varying, 'redrawn'::character varying, 'void'::character varying])::text[]))),
+    CONSTRAINT reward_drawing_winners_void_shape CHECK ((((status)::text = 'void'::text) = (voided_at IS NOT NULL)))
+);
+
+
+--
+-- Name: reward_drawing_winners_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.reward_drawing_winners_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: reward_drawing_winners_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.reward_drawing_winners_id_seq OWNED BY public.reward_drawing_winners.id;
+
+
+--
 -- Name: reward_item_categories; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2208,6 +2266,8 @@ CREATE TABLE public.reward_items (
     updated_at timestamp(6) without time zone NOT NULL,
     prize_content_attested boolean DEFAULT false NOT NULL,
     category_id bigint NOT NULL,
+    drawing_called_off_at timestamp(6) without time zone,
+    drawing_called_off_by_staff_user_id bigint,
     CONSTRAINT reward_items_draw_only_for_raffles CHECK (((draw_at IS NULL) OR ((kind)::text = 'raffle'::text))),
     CONSTRAINT reward_items_image_path_format CHECK (((image_path IS NULL) OR (((image_path)::text ~ '^[a-z0-9][a-z0-9/._-]{0,200}$'::text) AND ((image_path)::text !~ '(^|/)[.]{1,2}(/|$)'::text) AND ((image_path)::text !~ '//'::text)))),
     CONSTRAINT reward_items_official_rules_url_https CHECK (((official_rules_url IS NULL) OR ((official_rules_url)::text ~ '^https://[^/?#[:space:]]+([/?#][^[:space:]]*)?$'::text))),
@@ -2421,6 +2481,7 @@ CREATE TABLE public.reward_redemptions (
     staff_action_key character varying,
     dispatched_at timestamp(6) without time zone,
     dispatched_by_id bigint,
+    reward_drawing_winner_id bigint,
     CONSTRAINT reward_redemptions_cancelled_at_present CHECK ((((status)::text <> 'cancelled'::text) OR (cancelled_at IS NOT NULL))),
     CONSTRAINT reward_redemptions_confirmation_code_format CHECK (((confirmation_code)::text ~ '^CG-[A-Z0-9]{6}$'::text)),
     CONSTRAINT reward_redemptions_entries_range CHECK (((entries >= 1) AND (entries <= 10))),
@@ -2428,8 +2489,12 @@ CREATE TABLE public.reward_redemptions (
     CONSTRAINT reward_redemptions_fulfilled_id_checked CHECK ((((status)::text <> 'fulfilled'::text) OR (id_checked_at IS NOT NULL))),
     CONSTRAINT reward_redemptions_no_show_at_present CHECK ((((status)::text <> 'no_show'::text) OR (no_show_at IS NOT NULL))),
     CONSTRAINT reward_redemptions_pickup_shape CHECK ((((kind)::text <> 'pickup'::text) OR ((entries = 1) AND ((status)::text <> 'entered'::text) AND (pickup_store_id IS NOT NULL) AND (pickup_date IS NOT NULL) AND (pickup_window IS NOT NULL) AND (pickup_window_ends_at IS NOT NULL) AND (expires_at IS NOT NULL) AND (expires_at = (pickup_window_ends_at + '7 days'::interval))))),
-    CONSTRAINT reward_redemptions_points_positive CHECK ((points_spent > 0)),
-    CONSTRAINT reward_redemptions_raffle_entry_shape CHECK ((((kind)::text <> 'raffle_entry'::text) OR (((status)::text = 'entered'::text) AND (pickup_store_id IS NULL) AND (pickup_date IS NULL) AND (pickup_window IS NULL) AND (pickup_window_ends_at IS NULL) AND (expires_at IS NULL) AND (selected_size IS NULL)))),
+    CONSTRAINT reward_redemptions_points_positive CHECK (
+CASE
+    WHEN (reward_drawing_winner_id IS NULL) THEN (points_spent > 0)
+    ELSE (((kind)::text = 'pickup'::text) AND (points_spent = 0))
+END),
+    CONSTRAINT reward_redemptions_raffle_entry_shape CHECK ((((kind)::text <> 'raffle_entry'::text) OR (((status)::text = ANY ((ARRAY['entered'::character varying, 'cancelled'::character varying])::text[])) AND (pickup_store_id IS NULL) AND (pickup_date IS NULL) AND (pickup_window IS NULL) AND (pickup_window_ends_at IS NULL) AND (expires_at IS NULL) AND (selected_size IS NULL) AND (reward_drawing_winner_id IS NULL)))),
     CONSTRAINT reward_redemptions_request_key_format CHECK (((request_key IS NULL) OR ((request_key)::text ~ '^[A-Za-z0-9_-]{8,64}$'::text))),
     CONSTRAINT reward_redemptions_staff_action_key_format CHECK (((staff_action_key IS NULL) OR ((staff_action_key)::text ~ '^[A-Za-z0-9_-]{8,64}$'::text))),
     CONSTRAINT reward_redemptions_valid_cancel_source CHECK (((cancel_source IS NULL) OR ((cancel_source)::text = ANY ((ARRAY['consumer'::character varying, 'staff'::character varying])::text[])))),
@@ -3446,6 +3511,13 @@ ALTER TABLE ONLY public.reward_categories ALTER COLUMN id SET DEFAULT nextval('p
 
 
 --
+-- Name: reward_drawing_winners id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_drawing_winners ALTER COLUMN id SET DEFAULT nextval('public.reward_drawing_winners_id_seq'::regclass);
+
+
+--
 -- Name: reward_item_categories id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3921,6 +3993,14 @@ ALTER TABLE ONLY public.promotions
 
 ALTER TABLE ONLY public.reward_categories
     ADD CONSTRAINT reward_categories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reward_drawing_winners reward_drawing_winners_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_drawing_winners
+    ADD CONSTRAINT reward_drawing_winners_pkey PRIMARY KEY (id);
 
 
 --
@@ -5022,6 +5102,41 @@ CREATE UNIQUE INDEX index_reward_categories_one_system ON public.reward_categori
 
 
 --
+-- Name: index_reward_drawing_winners_on_consumer_account_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_drawing_winners_on_consumer_account_id ON public.reward_drawing_winners USING btree (consumer_account_id);
+
+
+--
+-- Name: index_reward_drawing_winners_on_replaces_winner_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_drawing_winners_on_replaces_winner_id ON public.reward_drawing_winners USING btree (replaces_winner_id) WHERE (replaces_winner_id IS NOT NULL);
+
+
+--
+-- Name: index_reward_drawing_winners_on_reward_redemption_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_drawing_winners_on_reward_redemption_id ON public.reward_drawing_winners USING btree (reward_redemption_id);
+
+
+--
+-- Name: index_reward_drawing_winners_one_current_per_place; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_drawing_winners_one_current_per_place ON public.reward_drawing_winners USING btree (reward_item_id, "position") WHERE ((status)::text = 'won'::text);
+
+
+--
+-- Name: index_reward_drawing_winners_one_win_per_member; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_drawing_winners_one_win_per_member ON public.reward_drawing_winners USING btree (reward_item_id, consumer_account_id);
+
+
+--
 -- Name: index_reward_item_categories_on_reward_category_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5278,6 +5393,13 @@ CREATE INDEX index_reward_redemptions_on_status_and_expires_at ON public.reward_
 --
 
 CREATE INDEX index_reward_redemptions_on_store_status_date ON public.reward_redemptions USING btree (pickup_store_id, status, pickup_date);
+
+
+--
+-- Name: index_reward_redemptions_one_live_prize_pickup; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_redemptions_one_live_prize_pickup ON public.reward_redemptions USING btree (reward_drawing_winner_id) WHERE ((reward_drawing_winner_id IS NOT NULL) AND ((status)::text = ANY ((ARRAY['pending_pickup'::character varying, 'fulfilled'::character varying])::text[])));
 
 
 --
@@ -5948,6 +6070,22 @@ ALTER TABLE ONLY public.consumer_otp_challenges
 --
 -- Name: reward_qr_codes fk_rails_11d34c8315; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
+-- Name: reward_items fk_rails_1922e176be; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_items
+    ADD CONSTRAINT fk_rails_1922e176be FOREIGN KEY (drawing_called_off_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: reward_drawing_winners fk_rails_1b10ee2a67; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_drawing_winners
+    ADD CONSTRAINT fk_rails_1b10ee2a67 FOREIGN KEY (reward_item_id) REFERENCES public.reward_items(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: media_assets fk_rails_10ef3fdaac; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6138,6 +6276,14 @@ ALTER TABLE ONLY public.promotions
 
 
 --
+-- Name: reward_drawing_winners fk_rails_595b533a9d; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_drawing_winners
+    ADD CONSTRAINT fk_rails_595b533a9d FOREIGN KEY (drawn_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: site_settings fk_rails_5e25956d16; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6199,6 +6345,14 @@ ALTER TABLE ONLY public.brands
 
 ALTER TABLE ONLY public.community_initiatives
     ADD CONSTRAINT fk_rails_763e140f50 FOREIGN KEY (media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: reward_redemptions fk_rails_76e12e3360; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_redemptions
+    ADD CONSTRAINT fk_rails_76e12e3360 FOREIGN KEY (reward_drawing_winner_id) REFERENCES public.reward_drawing_winners(id) ON DELETE RESTRICT;
 
 
 --
@@ -6314,6 +6468,14 @@ ALTER TABLE ONLY public.history_milestones
 
 
 --
+-- Name: reward_drawing_winners fk_rails_96fc5cb459; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_drawing_winners
+    ADD CONSTRAINT fk_rails_96fc5cb459 FOREIGN KEY (consumer_account_id) REFERENCES public.consumer_accounts(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: solid_queue_claimed_executions fk_rails_9cfe4d4944; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6386,11 +6548,27 @@ ALTER TABLE ONLY public.inquiry_notes
 
 
 --
+-- Name: reward_drawing_winners fk_rails_b4b58e2483; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_drawing_winners
+    ADD CONSTRAINT fk_rails_b4b58e2483 FOREIGN KEY (replaces_winner_id) REFERENCES public.reward_drawing_winners(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: leadership_profiles fk_rails_b7f540065c; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.leadership_profiles
     ADD CONSTRAINT fk_rails_b7f540065c FOREIGN KEY (photo_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: reward_drawing_winners fk_rails_b9728299da; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_drawing_winners
+    ADD CONSTRAINT fk_rails_b9728299da FOREIGN KEY (reward_redemption_id) REFERENCES public.reward_redemptions(id) ON DELETE RESTRICT;
 
 
 --
@@ -6538,6 +6716,14 @@ ALTER TABLE ONLY public.curated_events
 
 
 --
+-- Name: reward_drawing_winners fk_rails_e355ef1a58; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_drawing_winners
+    ADD CONSTRAINT fk_rails_e355ef1a58 FOREIGN KEY (redrawn_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: reward_qr_batches fk_rails_e8cf9bd8e2; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 -- Name: media_uploads fk_rails_e831dde586; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -6656,6 +6842,9 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211280200'),
+('20261211280100'),
+('20261211280000'),
 ('20261211270100'),
 ('20261211270000'),
 ('20261211260000'),
