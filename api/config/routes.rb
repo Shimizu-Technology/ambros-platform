@@ -141,9 +141,13 @@ Rails.application.routes.draw do
         # Current Guam multi-brand promotions (current.promotions, p2.03).
         resources :promotions, only: %i[index create update destroy]
 
-        resources :reward_qr_batches, only: %i[index create] do
+        # Slice Q6: the batch's one-time card file (download), its note (update) and its last day.
+        resources :reward_qr_batches, only: %i[index create update] do
+          post :proof, on: :collection
           member do
             post :void
+            post :extend_last_day
+            post :download
           end
         end
 

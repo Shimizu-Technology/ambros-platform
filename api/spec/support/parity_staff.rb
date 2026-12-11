@@ -22,7 +22,17 @@ module ParityStaff
   INTENDED_DIFFERENCES = {
     "marketing" => {
       "homepage.show" => { "status" => 200 },
-      "homepage.update" => { "status" => 200 }
+      "homepage.update" => { "status" => 200 },
+      # Slice Q6 tightening: current.qr_batches is sensitive (one batch can give out 5 million
+      # points), so with the Owner's switch on marketing signs in with two steps.
+      "me.show_without_mfa" => { "status" => 403 },
+      "me.show" => {
+        "status" => 200,
+        "fingerprint" => {
+          "sections" => %w[announcements brands contact_desks dashboard events history inquiries leadership promotions rewards_qr],
+          "mfa_required" => true
+        }
+      }
     },
     "branch_manager_saipan" => {
       "media_assets.index" => { "status" => 200, "fingerprint" => 0 }

@@ -50,7 +50,8 @@ class StaffPermissionCatalog
     [ "current.events", "current", "Current Guam events and HåfaPass picks", "global", BOTH, false, "Current Guam events" ],
     [ "current.promotions", "current", "Promotions and drops", "global", BOTH, false, "Current Guam promotions" ],
     [ "current.rewards_catalog", "current", "Rewards shop items and pickup stores", "global", BOTH, false, "the Rewards shop" ],
-    [ "current.qr_batches", "current", "Rewards QR batches", "global", BOTH, false, "Rewards QR batches" ],
+    # Sensitive since slice Q6: one batch can give out up to 5,000 cards (5 million points).
+    [ "current.qr_batches", "current", "Rewards QR batches", "global", BOTH, true, "Rewards QR batches" ],
     [ "current.redemptions", "current", "Redemption oversight (cancel, no-show)", "global", BOTH, false, "Rewards redemptions" ],
     # Members (slice M1): look up one member by phone, member code or pickup code, and see their
     # points and pickups. Lookup only, never a list. Sensitive: it reads one person's history.
