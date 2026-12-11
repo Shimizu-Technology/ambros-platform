@@ -6,7 +6,7 @@ module Api
 
         def index
           announcements = scoped_announcements.includes(:branch).order(starts_at: :desc, id: :desc).to_a
-          @public_announcement_ids = PublicVisibility.announcement_ids(announcements.map(&:id))
+          @public_announcement_ids = PublicVisibility.announcement_ids(announcements.map(&:id), now: status_now)
           branches = scoped_branch_refs.ordered
 
           render json: {
@@ -235,8 +235,14 @@ module Api
 
         # "See it on the website" (PublicVisibility): one query for the whole list on index, or one
         # for the single record a create or update returns.
+        # One moment per request, so an announcement's status and its "shown on the site" answer
+        # can never disagree at a start or end boundary.
+        def status_now
+          @status_now ||= Time.current
+        end
+
         def publicly_visible_announcement?(record)
-          ids = @public_announcement_ids || PublicVisibility.announcement_ids([ record.id ])
+          ids = @public_announcement_ids || PublicVisibility.announcement_ids([ record.id ], now: status_now)
           ids.include?(record.id)
         end
 
@@ -255,7 +261,7 @@ module Api
             starts_at: announcement.starts_at.iso8601,
             ends_at: announcement.ends_at&.iso8601,
             active: announcement.active,
-            status: announcement.status_at,
+            status: announcement.status_at(status_now),
             created_at: announcement.created_at.iso8601,
             updated_at: announcement.updated_at.iso8601
           }

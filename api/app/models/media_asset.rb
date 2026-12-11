@@ -235,6 +235,16 @@ class MediaAsset < ApplicationRecord
     cdn_base.empty? ? nil : "#{cdn_base.chomp('/')}/#{key}"
   end
 
+  # The small size an admin list row shows (the photo picker's thumbnail); nil until finished.
+  def list_thumb_url
+    ready? ? variant_url("thumb") : nil
+  end
+
+  # A record's chosen photo as an admin list shows it: enough for a thumbnail, nothing else.
+  def list_thumb_payload
+    { id: id, url: ready? ? resolved_url : nil, thumb_url: list_thumb_url, alt_text: alt_text }
+  end
+
   # True when this change marks the photo cleared for the live site: a cleared license, or a
   # supplier approval (needs_supplier_clearance going from true to false). Only media.rights
   # (and the Owner) may make it.

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@ambros/current-cards": "workspace:*",
+    "@ambros/contact-links": "workspace:*",
     "@ambros/rich-text": "workspace:*",
     "@ambros/ui-tokens": "workspace:*",
     "@clerk/react": "^6.20.1",

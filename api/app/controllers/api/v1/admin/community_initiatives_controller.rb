@@ -147,6 +147,8 @@ module Api
             metric_highlight: initiative.metric_highlight,
             body: initiative.body,
             media_id: initiative.media_id,
+            # The list thumbnail: the chosen photo's small size, or null.
+            media: initiative.media&.list_thumb_payload,
             sort_order: initiative.sort_order,
             active: initiative.active,
             created_at: initiative.created_at.iso8601,

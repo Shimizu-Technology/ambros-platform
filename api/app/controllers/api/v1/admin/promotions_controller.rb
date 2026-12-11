@@ -249,7 +249,8 @@ module Api
             license_status: asset.license_status,
             depicts_alcohol_or_tobacco: asset.depicts_alcohol_or_tobacco,
             needs_supplier_clearance: asset.needs_supplier_clearance,
-            url: asset.resolved_url
+            url: asset.ready? ? asset.resolved_url : nil,
+            thumb_url: asset.list_thumb_url
           }
         end
 

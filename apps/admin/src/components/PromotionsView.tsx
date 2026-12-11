@@ -4,7 +4,19 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "../lib/eventDateTime";
 import { fillComplianceTemplate, naAlcoholConflicts } from "../lib/promotions";
 import { slugify } from "../lib/slug";
-import { RichTextEditor } from "../ui";
+import { Button, ListThumb, RichTextEditor, TabRow } from "../ui";
+import {
+  openTab,
+  plainWhen,
+  PROMOTION_STATUS_LABEL,
+  PROMOTION_TABS,
+  promotionTab,
+  readListParam,
+  tabsWithCounts,
+  thumbSrc,
+  writeListParam,
+  type PromotionListTab,
+} from "../lib/contentLists";
 import type {
   AdminPromotion,
   AdminPromotionBrand,
@@ -87,14 +99,9 @@ function formFor(promotion: AdminPromotion): FormState {
   };
 }
 
+/** "Dec 1, 2026, 10:00 AM" in Guam time ("Date not set" for a missing or broken date). */
 function guamWhen(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: GUAM,
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return plainWhen(iso, GUAM, { zone: false });
 }
 
 export function PromotionsView({ api, canManage }: PromotionsViewProps) {
@@ -108,6 +115,21 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  // Running, Scheduled, Ended and Hidden (slice W1). Until someone picks a tab, the first one
+  // with promotions opens.
+  const [chosenTab, setChosenTab] = useState<PromotionListTab | null>(() =>
+    readListParam("promo_list", ["running", "scheduled", "ended", "hidden"] as const),
+  );
+  const promotions = data?.promotions ?? [];
+  const promotionTabs = tabsWithCounts(promotions, promotionTab, PROMOTION_TABS);
+  const shownTab = openTab(promotionTabs, chosenTab);
+  const shownPromotions = promotions.filter((promotion) => promotionTab(promotion) === shownTab);
+
+  function selectTab(next: PromotionListTab) {
+    setChosenTab(next);
+    writeListParam("promo_list", next);
+    setConfirmDeleteId(null);
+  }
   // Brands on the promotion being edited that are no longer offered (deactivated since). They
   // stay listed while selected so staff can remove them, but are never offered to add.
   const [retiredBrands, setRetiredBrands] = useState<AdminPromotionBrand[]>([]);
@@ -246,7 +268,7 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
       setNotice(
         saved.promotion.status === "live"
           ? `“${saved.promotion.title}” is live on the Current Guam Drop tab.`
-          : `Saved “${saved.promotion.title}” (${saved.promotion.status}).`,
+          : `Saved “${saved.promotion.title}” (${PROMOTION_STATUS_LABEL[promotionTab(saved.promotion)]}).`,
       );
       // Staff may have opened another promotion meanwhile: leave that editor alone.
       if (editorSession.current === session) resetForm();
@@ -549,76 +571,104 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
         ) : !data || data.promotions.length === 0 ? (
           <p className="p-8 text-center text-sm text-neutral-600">No promotions yet.</p>
         ) : (
-          <ul className="divide-y divide-neutral-200">
-            {data.promotions.map((promotion) => (
-              <li
-                key={promotion.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
-                data-testid="promotion-row"
+          <TabRow
+            label="Which promotions"
+            items={promotionTabs.map((tab) => ({
+              value: tab.value,
+              label: tab.label,
+              meta: `(${tab.count})`,
+            }))}
+            value={shownTab}
+            onSelect={selectTab}
+            listClassName="border-b border-neutral-200 px-4 py-3 sm:px-5"
+          >
+            {shownPromotions.length === 0 ? (
+              <p
+                className="p-8 text-center text-sm text-neutral-600"
+                data-testid="promotions-tab-empty"
               >
-                <div className="min-w-0 space-y-0.5">
-                  <p className="truncate text-sm font-semibold text-neutral-950">
-                    {promotion.title}
-                  </p>
-                  <p className="truncate text-xs text-neutral-600">{promotion.kicker}</p>
-                  <p className="text-xs text-neutral-600 tabular-nums">
-                    {guamWhen(promotion.starts_at)} – {guamWhen(promotion.ends_at)} ·{" "}
-                    {promotion.og.default_card ? "default 21+ share card" : "approved share image"}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${STATUS_STYLES[promotion.status]}`}
-                  >
-                    {promotion.status}
-                  </span>
-                  <OpenOnSite page={recordPages.promotion(promotion)} name={promotion.title} />
-                  {writable ? (
-                    confirmDeleteId === promotion.id ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={deletingId === promotion.id}
-                          onClick={() => void handleDelete(promotion)}
-                          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-red-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                No {PROMOTION_STATUS_LABEL[shownTab].toLowerCase()} promotions.
+              </p>
+            ) : null}
+            <ul className="divide-y divide-neutral-200">
+              {shownPromotions.map((promotion) => (
+                <li
+                  key={promotion.id}
+                  className="flex flex-col gap-3 px-4 sm:flex-row sm:items-start sm:justify-between py-4 sm:px-5"
+                  data-testid="promotion-row"
+                >
+                  <div className="flex min-w-0 flex-1 items-start gap-3 sm:min-w-[300px]">
+                    <ListThumb
+                      src={thumbSrc(promotion.hero_media)}
+                      data-testid={`promotion-thumb-${promotion.id}`}
+                    />
+                    <div className="min-w-0 flex-1 space-y-0.5" data-list-content>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-[15px] font-semibold text-neutral-950 [overflow-wrap:anywhere]">
+                          {promotion.title}
+                        </p>
+                        <span
+                          className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ${STATUS_STYLES[promotion.status]}`}
+                          data-testid={`promotion-status-${promotion.id}`}
                         >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          {deletingId === promotion.id ? "Deleting…" : "Delete promotion"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-3 py-2 text-xs font-semibold text-neutral-800"
-                        >
-                          Keep
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => startEdit(promotion)}
-                          aria-label={`Edit ${promotion.title}`}
-                          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                        >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(promotion.id)}
-                          aria-label={`Delete ${promotion.title}`}
-                          className="inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-                        >
-                          Delete
-                        </button>
-                      </>
-                    )
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
+                          {PROMOTION_STATUS_LABEL[promotionTab(promotion)]}
+                        </span>
+                      </div>
+                      {promotion.brands.length > 0 ? (
+                        <p className="text-sm text-neutral-700 [overflow-wrap:anywhere]">
+                          {promotion.brands.map((brand) => brand.name).join(", ")}
+                        </p>
+                      ) : null}
+                      <p className="text-sm text-neutral-600 tabular-nums">
+                        {guamWhen(promotion.starts_at)} – {guamWhen(promotion.ends_at)} (Guam time)
+                      </p>
+                      <p className="text-sm text-neutral-600">
+                        {promotion.og.default_card
+                          ? "Shares with the standard 21+ card"
+                          : "Shares with its own photo"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <OpenOnSite page={recordPages.promotion(promotion)} name={promotion.title} />
+                    {writable ? (
+                      confirmDeleteId === promotion.id ? (
+                        <>
+                          <Button
+                            variant="danger"
+                            disabled={deletingId === promotion.id}
+                            onClick={() => void handleDelete(promotion)}
+                            icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                          >
+                            {deletingId === promotion.id ? "Deleting…" : "Delete promotion"}
+                          </Button>
+                          <Button onClick={() => setConfirmDeleteId(null)}>Keep</Button>
+                        </>
+                      ) : (
+                        <>
+                          <Button
+                            onClick={() => startEdit(promotion)}
+                            aria-label={`Edit ${promotion.title}`}
+                            icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            onClick={() => setConfirmDeleteId(promotion.id)}
+                            aria-label={`Delete ${promotion.title}`}
+                            className="text-red-800"
+                            icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                          >
+                            Delete
+                          </Button>
+                        </>
+                      )
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </TabRow>
         )}
       </div>
     </section>

@@ -93,6 +93,16 @@ describe("desk channels", () => {
     expect(mailtoHref("a?b@example.test")).toBe("mailto:a%3Fb@example.test");
   });
 
+  // The shared rules (@ambros/contact-links): an extension now dials through, and a + anywhere
+  // but the start is not a phone number.
+  it("dials a desk extension and refuses a misplaced +", () => {
+    const withExt = desk({ phone: "+1 671 000 0202 ext. 12" });
+    const call = deskChannels(withExt).find((channel) => channel.kind === "phone");
+    expect(call?.href).toBe("tel:+16710000202;ext=12");
+    expect(call?.value).toBe("+1 671 000 0202 ext. 12");
+    expect(telHref("671+000-0202")).toBeNull();
+  });
+
   it("matches desks to a division", () => {
     expect(desksForCategory([BEER, JUICE, SAIPAN], "wine").map((d) => d.slug)).toEqual([
       "beer-wine",
