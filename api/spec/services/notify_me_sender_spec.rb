@@ -18,6 +18,12 @@ RSpec.describe NotifyMeSender, type: :request do
 
   def deliveries = NotificationDelivery.where(alert_kind: "notify_me")
 
+  # This example's own send entries: audit_logs is append-only, so committed specs (the race spec)
+  # leave theirs behind.
+  def sent_logs(target)
+    AuditLog.where(action: "notify_me.sent", target_type: target.class.name, target_id: target.id.to_s)
+  end
+
   it "tells an opted-in, confirmed member in the app and by email, with unsubscribe headers and the address" do
     sent = capture_member_emails!
     member = email_member!(demo_phone(81), email: "fan@example.test")
@@ -40,7 +46,7 @@ RSpec.describe NotifyMeSender, type: :request do
     expect(StaffAlertEmail.route_for("notify_me", interest).addresses).to eq([ "fan@example.test" ])
     expect(deliveries.sole.status).to eq("delivered")
 
-    log = AuditLog.where(action: "notify_me.sent").sole
+    log = sent_logs(promotion).sole
     expect(log).to have_attributes(actor_role: "system", target_type: "Promotion", target_id: promotion.id.to_s)
     expect(log.metadata_json).to include("notified" => 1, "mailed" => 1, "skipped" => 0)
   end
@@ -107,7 +113,7 @@ RSpec.describe NotifyMeSender, type: :request do
     again = travel_to(live + 10.minutes) { described_class.sweep! }
     expect(again).to eq({})
     expect(NotifyInterest.notified.count).to eq(1)
-    expect(AuditLog.where(action: "notify_me.sent").count).to eq(1)
+    expect(sent_logs(promotion).count).to eq(1)
   end
 
   it "waits until the promotion starts or the item is back, and drops interests on a deleted target" do
