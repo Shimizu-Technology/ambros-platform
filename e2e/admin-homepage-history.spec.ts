@@ -70,7 +70,7 @@ for (const width of [390, 1280]) {
       await expect
         .poll(async () => {
           const next = (await tile.boundingBox())!;
-          const settled = next.width === box.width && next.height === box.height;
+          const settled = next.height > 0 && next.width === box.width && next.height === box.height;
           box = next;
           return settled;
         })
