@@ -35,6 +35,16 @@ async function undersized(page: Page, scope: string) {
   }, scope);
 }
 
+/** True for a dark colour, from either rgb() or the oklch() Tailwind 4 computes to. */
+function isDark(color: string): boolean {
+  const oklch = /^oklch\(([\d.]+)(%?)/.exec(color);
+  if (oklch) return Number(oklch[1]) / (oklch[2] ? 100 : 1) < 0.4;
+  const rgb = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(color);
+  if (!rgb) return false;
+  if (rgb[4] !== undefined && Number(rgb[4]) === 0) return false; // transparent shows white paper
+  return Number(rgb[1]) + Number(rgb[2]) + Number(rgb[3]) < 200;
+}
+
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
@@ -190,6 +200,10 @@ for (const width of [390, 1280]) {
       await expect(panel.getByTestId("pick-list-store")).toHaveCount(1);
       await expect(panel.getByTestId("pick-list-store")).toContainText("Synthetic Store A");
       await expect(panel.getByRole("button", { name: /^Mark|^Undo/ })).toHaveCount(0);
+      // Their one store is shown, not offered as a choice, and nothing asks them to mark lines.
+      await expect(panel.getByTestId("pick-list-store-fixed")).toHaveText("Synthetic Store A");
+      await expect(panel.getByRole("combobox", { name: "Store", exact: true })).toHaveCount(0);
+      await expect(panel.getByTestId("pick-list-intro")).not.toContainText("mark each line");
       await expect(page.getByTestId("pickup-desk-view")).toBeHidden();
       await page.getByRole("button", { name: "Pickup desk", exact: true }).click();
       await expect(page.getByTestId("pickup-desk-view")).toBeVisible();
@@ -205,8 +219,22 @@ test("a long pick list flows onto several printed pages", async ({ page, browser
   await page.getByRole("button", { name: "To send to stores" }).click();
   const panel = page.getByTestId("pick-list-panel");
   await expect(panel.getByTestId("pick-list-store")).toHaveCount(12);
+  // Every line, so the already-sent ones print with their tick.
+  await panel.getByRole("switch", { name: "Still to send only" }).click();
 
   await page.emulateMedia({ media: "print" });
+  // The tick is dark ink on white paper: it stays visible with background graphics off (the
+  // browser default when printing).
+  const tick = panel
+    .locator("[data-testid='pick-list-line'][data-sent='true'] [data-testid='pick-list-check']")
+    .first();
+  await expect(tick.locator("svg")).toBeVisible();
+  const ink = await tick.evaluate((box) => {
+    const svg = box.querySelector("svg")!;
+    return { stroke: getComputedStyle(svg).color, paper: getComputedStyle(box).backgroundColor };
+  });
+  expect(isDark(ink.stroke)).toBe(true);
+  expect(isDark(ink.paper)).toBe(false);
   // Nothing clips the sheet: the last line sits far below the first page and the document is
   // as tall as the sheet, so the printer can carry on to the next pages.
   const last = panel.getByTestId("pick-list-line").last();
@@ -221,7 +249,7 @@ test("a long pick list flows onto several printed pages", async ({ page, browser
 
   // Chromium can print to PDF: the 12 stores take several pages.
   if (browserName === "chromium") {
-    const pdf = await page.pdf({ format: "Letter", printBackground: true });
+    const pdf = await page.pdf({ format: "Letter", printBackground: false });
     const pages = (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
     expect(pages).toBeGreaterThanOrEqual(4);
   }

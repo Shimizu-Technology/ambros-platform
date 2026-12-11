@@ -166,6 +166,13 @@ summary:focus-visible {
  * pages as it needs. A line never splits across pages; a store's heading stays with its first line.
  */
 @media print {
+  html:has(.pick-list-print),
+  body:has(.pick-list-print) {
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    background: #fff !important;
+  }
   body:has(.pick-list-print)
     *:not(:has(.pick-list-print)):not(.pick-list-print):not(.pick-list-print *) {
     display: none !important;
@@ -185,6 +192,7 @@ summary:focus-visible {
     border: 0 !important;
     box-shadow: none !important;
     transform: none !important;
+    background: transparent !important;
   }
   .pick-list-print {
     position: static;
@@ -200,11 +208,14 @@ summary:focus-visible {
     border-color: #171717;
   }
   .pick-list-print .pick-list-store-header {
+    display: block;
+    page-break-after: avoid;
     break-after: avoid;
     padding-left: 0;
     padding-right: 0;
   }
   .pick-list-print .pick-list-line {
+    page-break-inside: avoid;
     break-inside: avoid;
     padding-left: 0;
     padding-right: 0;

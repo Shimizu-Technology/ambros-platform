@@ -129,12 +129,13 @@ function bigPickList(from: string, to: string, today: string): AdminPickListResp
         },
         size: l % 3 === 0 ? "L" : null,
         count: 3,
-        sent_count: l % 4 === 0 ? 1 : 0,
-        waiting_count: l % 4 === 0 ? 2 : 3,
+        // Every fifth line went on the truck already (ticked on paper); every fourth went in part.
+        sent_count: l % 5 === 4 ? 3 : l % 4 === 0 ? 1 : 0,
+        waiting_count: l % 5 === 4 ? 0 : l % 4 === 0 ? 2 : 3,
         pickup_dates: [from],
-        waiting_ids: [id, id + 50],
-        sent_ids: l % 4 === 0 ? [id + 70] : [],
-        last_sent_at: null,
+        waiting_ids: l % 5 === 4 ? [] : [id, id + 50],
+        sent_ids: l % 5 === 4 ? [id, id + 50, id + 70] : l % 4 === 0 ? [id + 70] : [],
+        last_sent_at: l % 5 === 4 ? `${from}T00:00:00Z` : null,
       };
     });
     return {

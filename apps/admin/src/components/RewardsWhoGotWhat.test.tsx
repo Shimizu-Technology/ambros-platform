@@ -419,6 +419,9 @@ describe("To send to stores (slice R5)", () => {
     render(<RewardPickListPanel api={api} />);
     const store = await screen.findByTestId("pick-list-store");
     expect(within(store).queryByRole("button", { name: /Mark|Undo/ })).toBeNull();
+    expect(screen.getByTestId("pick-list-store-fixed").textContent).toBe("Synthetic Store A");
+    expect(screen.queryByRole("combobox", { name: "Store" })).toBeNull();
+    expect(screen.getByTestId("pick-list-intro").textContent).not.toContain("mark each line");
     fireEvent.change(screen.getByLabelText(/^Through/), { target: { value: "2099-01-07" } });
     await waitFor(() =>
       expect(api.getPickList).toHaveBeenLastCalledWith(

@@ -132,15 +132,18 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
       expect(log.metadata_json).to eq("by_member_code" => true)
       expect(log.metadata_json.to_s).not_to include(alice.public_reference)
 
-      # A next page of the same search isn't a new lookup.
+      # Every page of a member-code search is a lookup too: logged and counted.
       stub_const("RewardRedemptionSearch::PER_PAGE", 1)
       get "/api/v1/admin/reward_redemptions", params: { member: alice.public_reference, status: "" }, headers: h(viewer)
       cursor = response.parsed_body["next_cursor"]
-      expect { get "/api/v1/admin/reward_redemptions", params: { member: alice.public_reference, cursor: cursor }, headers: h(viewer) }
-        .not_to(change { AuditLog.where(action: "reward_redemption.member_lookup").count })
+      expect(cursor).to be_present
+      expect { get "/api/v1/admin/reward_redemptions", params: { member: alice.public_reference, status: "", cursor: cursor }, headers: h(viewer) }
+        .to change { AuditLog.where(action: "reward_redemption.member_lookup").count }.by(1)
+      expect(response).to have_http_status(:ok)
+      expect(AuditLog.where(action: "reward_redemption.member_lookup").count).to eq(3)
 
       # Desk lookups and list searches share one budget: 30 per staff member per 10 minutes.
-      28.times do
+      27.times do
         AuditLog.record!(actor: viewer, action: "pickup_desk.member_lookup", target_type: "PickupStore", target_id: store_a.id,
                          metadata: { method: "phone", has_pending_pickup: false })
       end
@@ -153,6 +156,32 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
       get "/api/v1/admin/reward_redemptions", params: { item_id: hat.id }, headers: h(viewer)
       expect(response).to have_http_status(:ok)
       expect(response.headers["Cache-Control"]).to include("no-store")
+    end
+
+    it "refuses a forged, shared or re-filtered page cursor" do
+      stub_const("RewardRedemptionSearch::PER_PAGE", 1)
+      get "/api/v1/admin/reward_redemptions", params: { status: "" }, headers: h(viewer)
+      cursor = response.parsed_body["next_cursor"]
+      expect(cursor).to be_present
+
+      stale = "That page link is out of date. Start again from the first page."
+      forged = Base64.urlsafe_encode64("#{Time.current.utc.iso8601(6)}|999999", padding: false)
+      [
+        [ viewer, { status: "", cursor: forged } ],                        # unsigned (the old format)
+        [ viewer, { status: "", cursor: "#{cursor}x" } ],                  # tampered
+        [ marketer, { status: "", cursor: cursor } ],                      # another staff member's
+        [ viewer, { status: "", item_id: hat.id, cursor: cursor } ],       # other filters
+        [ viewer, { status: "", member: bob.public_reference, cursor: cursor } ]
+      ].each do |user, params|
+        get "/api/v1/admin/reward_redemptions", params: params, headers: h(user)
+        expect(response).to have_http_status(:unprocessable_content), params.inspect
+        expect(response.parsed_body["message"]).to eq(stale)
+      end
+      # A refused member-code page is still counted (the lookup was asked for).
+      expect(AuditLog.where(action: "reward_redemption.member_lookup").count).to eq(1)
+
+      get "/api/v1/admin/reward_redemptions", params: { status: "", cursor: cursor }, headers: h(viewer)
+      expect(response).to have_http_status(:ok)
     end
 
     it "answers a filter it can't read in plain words" do
@@ -216,6 +245,22 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
       expect(log.metadata_json).to eq("row_count" => 3, "filters" => { "store_id" => store_a.id, "by_member_code" => true,
                                                                         "by_confirmation_code" => false })
       expect(log.metadata_json.to_s).not_to include(member.public_reference)
+    end
+
+    it "counts every member-code export against the lookup budget, even empty or too big ones" do
+      stub_const("Api::V1::Admin::RewardRedemptionsController::EXPORT_LIMIT", 0)
+      member = member!(71)
+      book!(member)
+      unknown = "CGR-ZZZZZZZZZZ"
+      30.times do |i|
+        get "/api/v1/admin/reward_redemptions/export.csv", params: { member: i.even? ? member.public_reference : unknown },
+                                                          headers: h(viewer)
+        expect(response.status).to be_in([ 200, 422 ])
+      end
+      expect(AuditLog.where(action: "reward_redemption.member_lookup").count).to eq(30)
+      expect(AuditLog.where(action: "reward_redemption.member_lookup").pluck(:metadata_json).uniq).to eq([ { "by_member_code" => true } ])
+      get "/api/v1/admin/reward_redemptions/export.csv", params: { member: member.public_reference }, headers: h(viewer)
+      expect(response).to have_http_status(:too_many_requests)
     end
 
     it "refuses an export that's too big, plainly, and logs nothing" do

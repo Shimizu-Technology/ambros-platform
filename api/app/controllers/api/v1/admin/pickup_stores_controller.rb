@@ -138,7 +138,7 @@ module Api
         # slug staff typed (older clients) keeps the error on the slug; otherwise it is about the
         # name the address was made from, since the screen never shows the slug.
         def render_duplicate_slug
-          if store_source.key?(:slug)
+          if store_source[:slug].present?
             render_validation_error(nil, message: "Another store already uses that web address. Pick a different one.",
                                          details: { slug: [ "is already used by another store" ] })
           else

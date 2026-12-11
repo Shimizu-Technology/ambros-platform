@@ -47,7 +47,7 @@ module Api
         # Marks pickups as sent to their store, or takes the mark off. Only waiting pickups at that
         # store change. Written to the activity log with the count, never the member.
         def sent
-          return render_permission_denied("Only the Rewards team can mark pickups as sent.") unless can_mark_sent?
+          return render_permission_denied("Only the Rewards team or all-store pickup staff can mark pickups as sent.") unless can_mark_sent?
 
           store_id = StaffAbility.strict_id(params[:store_id].to_s)
           store = store_id && PickupStore.find_by(id: store_id)

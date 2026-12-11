@@ -41,10 +41,10 @@ module Api
         end
 
         def index
-          search = RewardRedemptionSearch.new(params)
+          search = RewardRedemptionSearch.new(params, staff_id: current_staff_user.id)
           first_page = params[:cursor].blank?
-          # A new member-code search (not its next page) counts against the lookup budget.
-          member_lookup!(search) if first_page
+          # Every page of a member-code search is a lookup: logged and counted against the budget.
+          member_lookup!(search)
           rows, next_cursor = search.page
           publishable = RewardItem.publishable_media_ids(rows.map { |r| r.reward_item.media_id })
           payload = {
@@ -66,8 +66,10 @@ module Api
 
         # GET /api/v1/admin/reward_redemptions/export.csv: the filtered list as a spreadsheet.
         def export
-          search = RewardRedemptionSearch.new(params)
-          throttle_member_lookups! if search.filters[:member]
+          search = RewardRedemptionSearch.new(params, staff_id: current_staff_user.id)
+          # A member-code export is a lookup too: logged and counted even if it then finds nothing
+          # or is too big.
+          member_lookup!(search)
           # One query: one row past the limit says the export is too big, with no separate count.
           rows = search.scope.includes(:reward_item, :pickup_store, :consumer_account)
                        .order(created_at: :desc, id: :desc).limit(EXPORT_LIMIT + 1).to_a
@@ -105,7 +107,8 @@ module Api
                                         message: "You don't have access to Rewards redemptions.")
         end
 
-        # Member-code searches share the pickup desk's budget, counted from the activity log.
+        # Member-code searches and exports share the pickup desk's budget, counted from the
+        # activity log (each one writes the entry that counts it).
         def throttle_member_lookups!
           recent = AuditLog.where(actor_staff_user_id: current_staff_user.id, action: PickupDeskController::MEMBER_LOOKUP_ACTIONS)
                            .where(created_at: PickupDeskController::MEMBER_LOOKUP_WINDOW.ago..).count
@@ -133,7 +136,7 @@ module Api
         # A byte-order mark so Excel reads the accents, then one quoted row per pickup.
         def csv_for(rows)
           lines = [ CSV_HEADERS ] + rows.map { |r| csv_row(r) }
-          "﻿" + lines.map { |cells| cells.map { |cell| csv_cell(cell) }.join(",") }.join("\r\n") + "\r\n"
+          "\uFEFF" + lines.map { |cells| cells.map { |cell| csv_cell(cell) }.join(",") }.join("\r\n") + "\r\n"
         end
 
         def csv_row(redemption)

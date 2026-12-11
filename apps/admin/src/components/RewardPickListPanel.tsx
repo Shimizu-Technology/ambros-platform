@@ -152,8 +152,8 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
           : message(err, "We couldn't save that. Try again."),
       );
     } finally {
-      setBusyKey(null);
       await latestLoad.current();
+      setBusyKey(null);
     }
   }
 
@@ -188,13 +188,16 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
             <span
               aria-hidden="true"
               data-testid="pick-list-check"
-              className={`pick-list-checkbox hidden h-6 w-6 shrink-0 items-center justify-center rounded border-2 border-neutral-800 ${
-                allSent ? "bg-neutral-800 text-white" : ""
-              }`}
+              className="pick-list-checkbox hidden h-6 w-6 shrink-0 items-center justify-center rounded border-2 border-neutral-900 bg-white text-neutral-950"
             >
-              {allSent ? <Check className="h-4 w-4" /> : null}
+              {/* Dark ink on white: printers leave out background colours by default. */}
+              {allSent ? <Check className="h-4 w-4 text-neutral-950" strokeWidth={3} /> : null}
             </span>
-            <ListThumb src={photoSrc(line.item.image, data?.platform_mode)} emptyLabel="No photo" />
+            <ListThumb
+              src={photoSrc(line.item.image, data?.platform_mode)}
+              emptyLabel="No photo"
+              loading="eager"
+            />
             <div className="min-w-0 flex-1 space-y-1">
               <p className="text-[15px] font-semibold text-neutral-950">
                 <span className="tabular-nums" data-testid="pick-list-line-count">
@@ -261,10 +264,10 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
   return (
     <div className="space-y-4" data-testid="pick-list-panel">
       <div className="space-y-4 print:hidden">
-        <p className="max-w-3xl text-[15px] text-neutral-700">
-          What to send from {WAREHOUSE} to each store for the pickups members booked. Print it for
-          the warehouse, and mark each line sent when it goes on the truck. The store counter then
-          sees it’s on the way. Members never see this.
+        <p className="max-w-3xl text-[15px] text-neutral-700" data-testid="pick-list-intro">
+          {data && !data.can_mark_sent
+            ? `What ${WAREHOUSE} is sending to your store for the pickups members booked. A line shows "Sent" once it's on the truck. Members never see this.`
+            : `What to send from ${WAREHOUSE} to each store for the pickups members booked. Print it for the warehouse, and mark each line sent when it goes on the truck. The store counter then sees it's on the way. Members never see this.`}
         </p>
         <div
           className="grid gap-3 rounded-xl border border-hairline bg-white p-4 sm:grid-cols-2 lg:grid-cols-4"
@@ -282,21 +285,33 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
               onChange={(e) => setTo(e.target.value || from)}
             />
           </Field>
-          <Field label="Store">
-            <Select
-              value={storeId ?? ""}
-              onChange={(e) => setStoreId(e.target.value ? Number(e.target.value) : null)}
-            >
-              {storeChoices.length > 1 || storeId === null ? (
-                <option value="">All stores</option>
-              ) : null}
-              {storeChoices.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          {storeChoices.length === 1 ? (
+            <div className="space-y-1.5">
+              <p className="text-sm font-semibold text-neutral-800">Store</p>
+              <p
+                className="flex min-h-11 items-center text-[15px] text-neutral-950"
+                data-testid="pick-list-store-fixed"
+              >
+                {storeChoices[0]!.name}
+              </p>
+            </div>
+          ) : (
+            <Field label="Store">
+              <Select
+                value={storeId ?? ""}
+                onChange={(e) => setStoreId(e.target.value ? Number(e.target.value) : null)}
+              >
+                {storeChoices.length > 1 || storeId === null ? (
+                  <option value="">All stores</option>
+                ) : null}
+                {storeChoices.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
           <div className="flex flex-wrap items-end gap-2">
             <Button
               onClick={() => {

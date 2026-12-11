@@ -9,7 +9,9 @@
 #
 # A filter that can't be read raises Invalid with a plain message (the controller answers 422).
 # Rows are newest first, paged by a cursor (the last row's booked time and id), never by offset,
-# so a page never repeats or skips a row while new pickups come in.
+# so a page never repeats or skips a row while new pickups come in. The cursor is signed
+# (MessageVerifier) and bound to the staff member and the exact filters it was made for, so it
+# can't be forged, shared or reused under other filters (an unsigned or mismatched one is a 422).
 class RewardRedemptionSearch
   class Invalid < StandardError
     attr_reader :field
@@ -26,10 +28,15 @@ class RewardRedemptionSearch
   MEMBER_FORMAT = /\ACGR-[A-Z0-9]{10}\z/
   CODE_FORMAT = /\A(?:CG-?)?([A-Z0-9]{6})\z/
 
+  CURSOR_PURPOSE = "reward_redemption_cursor".freeze
+  STALE_CURSOR = "That page link is out of date. Start again from the first page.".freeze
+
   attr_reader :filters
 
-  def initialize(params)
+  # `staff_id`: who is searching; their cursors only work for them.
+  def initialize(params, staff_id:)
     @params = params
+    @staff_id = staff_id
     @filters = read_filters
   end
 
@@ -143,26 +150,40 @@ class RewardRedemptionSearch
     ActiveSupport::TimeZone[GUAM].local(date.year, date.month, date.day)
   end
 
+  def self.verifier
+    Rails.application.message_verifier(CURSOR_PURPOSE)
+  end
+
   def cursor
     return @cursor if defined?(@cursor)
 
     raw = @params[:cursor].to_s
-    @cursor =
-      if raw.empty?
-        nil
-      else
-        time, id = Base64.urlsafe_decode64(raw).split("|", 2)
-        parsed = Time.iso8601(time.to_s)
-        strict = StaffAbility.strict_id(id.to_s)
-        raise Invalid.new(:cursor, "That page link is out of date. Start again from the first page.") if strict.nil?
+    @cursor = raw.empty? ? nil : verified_cursor(raw)
+  end
 
-        [ parsed, strict ]
-      end
-  rescue ArgumentError
-    raise Invalid.new(:cursor, "That page link is out of date. Start again from the first page.")
+  # [time, id] from a cursor this staff member got for these same filters; anything else is a 422.
+  def verified_cursor(raw)
+    data = self.class.verifier.verified(raw, purpose: CURSOR_PURPOSE)
+    raise Invalid.new(:cursor, STALE_CURSOR) unless data.is_a?(Hash)
+    raise Invalid.new(:cursor, STALE_CURSOR) unless data["staff"] == @staff_id && data["filters"] == filter_digest
+
+    strict = StaffAbility.strict_id(data["id"])
+    raise Invalid.new(:cursor, STALE_CURSOR) if strict.nil?
+
+    [ Time.iso8601(data["at"].to_s), strict ]
+  rescue ArgumentError, ActiveSupport::MessageVerifier::InvalidSignature
+    raise Invalid.new(:cursor, STALE_CURSOR)
   end
 
   def encode_cursor(row)
-    Base64.urlsafe_encode64("#{row.created_at.utc.iso8601(6)}|#{row.id}", padding: false)
+    self.class.verifier.generate(
+      { "at" => row.created_at.utc.iso8601(6), "id" => row.id, "staff" => @staff_id, "filters" => filter_digest },
+      purpose: CURSOR_PURPOSE
+    )
+  end
+
+  # The filters a cursor belongs to (the member code included, so it never sits in the cursor).
+  def filter_digest
+    @filter_digest ||= Digest::SHA256.hexdigest(filters.transform_values { |v| v.respond_to?(:iso8601) ? v.iso8601 : v }.to_json)
   end
 end
