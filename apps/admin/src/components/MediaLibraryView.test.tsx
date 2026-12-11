@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
-import { nextPollDelay } from "../lib/mediaAnswers";
 import { lockScroll, scrollLockCount, unlockScroll } from "../ui";
 import { AdminApiError, UPLOAD_ABORTED_CODE, type AdminApiClient } from "../lib/api";
 import { OWNER_PERMISSIONS } from "../test/roleFixtures";
@@ -10,11 +9,10 @@ import type {
   LibraryPhoto,
   MediaLibraryAccess,
   MediaUploadPollResponse,
-  MediaUploadStartResponse,
   MediaPhotoDetail,
 } from "../types/admin";
 import { MediaLibraryView } from "./MediaLibraryView";
-import { MediaUploadDialog } from "./MediaUploadDialog";
+import { UploadQueueProvider } from "./UploadQueueProvider";
 
 afterEach(() => {
   cleanup();
@@ -143,7 +141,7 @@ function makeApi(
   photos: LibraryPhoto[],
   overrides: Partial<AdminApiClient> = {},
 ) {
-  return {
+  const api = {
     listLibraryPhotos: vi.fn().mockResolvedValue({
       media_assets: photos,
       meta: { page: 1, per_page: 24, total: photos.length },
@@ -182,13 +180,47 @@ function makeApi(
     checkMediaUpload: vi.fn().mockResolvedValue({ slot: "", conflicts: [] }),
     ...overrides,
   } as unknown as Omit<AdminApiClient, keyof MediaMocks> & MediaMocks;
+  // The upload tray asks about every photo in one request; here it reads each from getMediaUpload.
+  (api as unknown as { getMediaUploads: AdminApiClient["getMediaUploads"] }).getMediaUploads =
+    vi.fn(async (ids: string[]) => ({
+      media_uploads: await Promise.all(
+        ids.map((id) => api.getMediaUpload(id) as Promise<MediaUploadPollResponse>),
+      ),
+    }));
+  return api;
 }
 
-function renderView(api: AdminApiClient, onNavigate = vi.fn()) {
+/** The photo as chosen: jsdom can't open pictures, so nothing is shrunk here. */
+const sendAsChosen = async (file: File, contentType: string) => ({
+  file,
+  contentType,
+  shrunk: false,
+});
+
+/** The Photos screen inside the admin's upload tray, as the shell shows it. */
+function renderView(api: AdminApiClient, onNavigate = vi.fn(), onOpenPhoto = vi.fn()) {
   render(
-    <MediaLibraryView api={api} me={ME} onNavigate={onNavigate} searchDelayMs={0} pollMs={5} />,
+    <UploadQueueProvider
+      api={api}
+      onOpenPhoto={onOpenPhoto}
+      pollMs={5}
+      maxPollMs={5}
+      prepare={sendAsChosen}
+      checkDelayMs={0}
+    >
+      <MediaLibraryView api={api} me={ME} onNavigate={onNavigate} searchDelayMs={0} />
+    </UploadQueueProvider>,
   );
   return onNavigate;
+}
+
+function trayRow() {
+  return within(screen.getByTestId("upload-tray")).getByTestId("upload-row");
+}
+
+async function rowStatus(status: string) {
+  await waitFor(() => expect(trayRow().getAttribute("data-status")).toBe(status));
+  return trayRow();
 }
 
 function answer(question: string, option: string, scope: HTMLElement = document.body) {
@@ -219,7 +251,7 @@ function chooseFile(name = "dock.jpg", type = "image/jpeg") {
 }
 
 async function openUpload() {
-  fireEvent.click(await screen.findByRole("button", { name: "Add a photo" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add photos" }));
   return screen.getByTestId("media-upload-dialog");
 }
 
@@ -293,47 +325,25 @@ describe("MediaLibraryView", () => {
     );
   });
 
-  it("uploads straight to storage, shows progress, then waits until the photo is ready", async () => {
+  it("starts sending as soon as a photo is chosen, and the answers finish it in the tray", async () => {
     const api = makeApi(OWNER_ACCESS, [photo(1)]);
-    api.getMediaUpload
-      .mockResolvedValueOnce({
-        media_upload: {
-          id: "up-1",
-          purpose: "create",
-          status: "processing",
-          refusal_reason: null,
-          media_asset_id: 50,
-        },
-        media_asset: photo(50, { status: "processing" }),
-      })
-      .mockResolvedValue({
-        media_upload: {
-          id: "up-1",
-          purpose: "create",
-          status: "ready",
-          refusal_reason: null,
-          media_asset_id: 50,
-        },
-        media_asset: photo(50),
-      });
+    api.getMediaUpload.mockResolvedValueOnce(PROCESSING).mockResolvedValue(READY);
     renderView(api);
     const dialog = await openUpload();
     chooseFile();
-    answerAll(dialog, "Ambros");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-
-    expect(await within(dialog).findByText("Getting your photo ready…")).toBeTruthy();
-    expect(api.startMediaUpload).toHaveBeenCalledWith(
-      {
-        purpose: "create",
-        filename: "dock.jpg",
-        contentType: "image/jpeg",
-        byteSize: 9,
-        slot: undefined,
-        branchId: undefined,
-        mediaAssetId: undefined,
-      },
-      expect.any(AbortSignal),
+    // On its way before any question is answered (slice M-Q1).
+    await waitFor(() =>
+      expect(api.startMediaUpload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          purpose: "create",
+          filename: "dock.jpg",
+          contentType: "image/jpeg",
+          byteSize: 9,
+          slot: undefined,
+          mediaAssetId: undefined,
+        }),
+        expect.any(AbortSignal),
+      ),
     );
     expect(api.sendFileToStorage).toHaveBeenCalledWith(
       { url: "https://storage.example.test/", fields: { key: "incoming/up-1" } },
@@ -341,6 +351,12 @@ describe("MediaLibraryView", () => {
       expect.any(Function),
       expect.any(AbortSignal),
     );
+    // One progress area: the tray, never the dialog.
+    expect(within(dialog).queryByRole("progressbar")).toBeNull();
+    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
+    answerAll(dialog, "Ambros");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
+    await waitFor(() => expect(screen.queryByTestId("media-upload-dialog")).toBeNull());
     expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
       "up-1",
       {
@@ -354,12 +370,12 @@ describe("MediaLibraryView", () => {
       },
       expect.objectContaining({ keepInPhotos: false }),
     );
-    expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
-    expect(api.getMediaUpload).toHaveBeenCalledTimes(2);
+    await rowStatus("ready");
+    expect(screen.getByTestId("upload-tray-notice").textContent).toContain("Your photo is ready.");
     expect(api.listLibraryPhotos.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("shows the plain reason when the server refuses the photo", async () => {
+  it("shows the plain reason in the tray when the server refuses the photo", async () => {
     const api = makeApi(OWNER_ACCESS, []);
     api.getMediaUpload.mockResolvedValue({
       media_upload: {
@@ -376,23 +392,25 @@ describe("MediaLibraryView", () => {
     chooseFile("not-a-photo.png", "image/png");
     answerAll(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    const refused = await within(dialog).findByTestId("upload-refused");
-    expect(refused.textContent).toContain("This file isn't a photo we can use. Try a JPG or PNG.");
-    expect(within(dialog).getByRole("button", { name: "Try another photo" })).toBeTruthy();
+    const row = await rowStatus("failed");
+    expect(row.textContent).toContain("This file isn't a photo we can use. Try a JPG or PNG.");
+    // The same file would be refused again: no Retry.
+    expect(within(row).queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
-  it("checks the answers and the file before sending anything, and refuses tobacco", async () => {
+  it("checks the answers and the file before finishing anything, and refuses tobacco", async () => {
     const api = makeApi(OWNER_ACCESS, []);
     renderView(api);
     const dialog = await openUpload();
     fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    expect(await within(dialog).findByText("Choose a photo first.")).toBeTruthy();
+    expect(await within(dialog).findByText("Choose at least one photo first.")).toBeTruthy();
     expect(
       within(dialog).getByText("Describe the photo for someone who can't see it."),
     ).toBeTruthy();
 
     chooseFile("notes.pdf", "application/pdf");
     expect(within(dialog).getByText("Upload a JPG, PNG, WebP or HEIC photo.")).toBeTruthy();
+    expect(api.startMediaUpload).not.toHaveBeenCalled();
     chooseFile();
     answerAll(dialog);
     answer("Does it show tobacco or vaping?", "Yes", dialog);
@@ -402,7 +420,7 @@ describe("MediaLibraryView", () => {
         "We can't use photos that show tobacco or vaping on our websites. Choose a different photo.",
       ),
     ).toBeTruthy();
-    expect(api.startMediaUpload).not.toHaveBeenCalled();
+    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
   });
 
   it("keeps the clearing answers for people with the rights permission", async () => {
@@ -419,56 +437,58 @@ describe("MediaLibraryView", () => {
 
     chooseFile();
     answerAll(dialog, "Supplier photo – needs their approval");
-    api.getMediaUpload.mockResolvedValue({
-      media_upload: {
-        id: "up-1",
-        purpose: "create",
-        status: "ready",
-        refusal_reason: null,
-        media_asset_id: 50,
-      },
-      media_asset: photo(50, { cleared_for_live: false }),
-    });
+    api.getMediaUpload.mockResolvedValue(READY);
     fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    await within(dialog).findByTestId("upload-ready");
+    await rowStatus("ready");
     expect(api.finalizeMediaUpload).toHaveBeenCalledWith(
       "up-1",
       expect.objectContaining({ license_status: "needs_rights", needs_supplier_clearance: true }),
       expect.anything(),
     );
-    expect(within(dialog).getByText(/until the Owner or a marketing lead checks/)).toBeTruthy();
   });
 
-  it("shows the API's plain message when finishing is refused, and reuses the stored file", async () => {
+  it("shows the API's plain refusal with no Retry, which couldn't help", async () => {
     const api = makeApi(OWNER_ACCESS, []);
-    api.finalizeMediaUpload.mockRejectedValueOnce(
-      new AdminApiError({
-        status: 403,
-        error: "forbidden",
-        code: "media_rights_required",
-        message:
-          "Only the Owner or a marketing lead can mark a photo as cleared for the live site.",
-      }),
-    );
+    api.finalizeMediaUpload.mockRejectedValueOnce(rightsError());
     renderView(api);
     const dialog = await openUpload();
     chooseFile();
     answerAll(dialog, "Ambros");
     fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    expect(
-      await within(dialog).findByText(
-        "Only the Owner or a marketing lead can mark a photo as cleared for the live site.",
-      ),
-    ).toBeTruthy();
-    expect(within(dialog).getByText(/Your photo is uploaded/)).toBeTruthy();
-    answer("Who owns this photo?", "Not sure", dialog);
+    const row = await rowStatus("failed");
+    expect(row.textContent).toContain(
+      "Only the Owner or a marketing lead can mark a photo as cleared for the live site.",
+    );
+    expect(within(row).queryByRole("button", { name: "Retry" })).toBeNull();
+    // A refusal never sends the photo again.
+    expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Retry after connection trouble, and Retry reuses the stored file", async () => {
+    const api = makeApi(OWNER_ACCESS, []);
+    api.finalizeMediaUpload.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 0,
+        error: "unavailable",
+        code: "api_unreachable",
+        message: "You appear to be offline. Check your connection and try again.",
+      }),
+    );
+    api.getMediaUpload.mockResolvedValue(READY);
+    renderView(api);
+    const dialog = await openUpload();
+    chooseFile();
+    answerAll(dialog, "Ambros");
     fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2));
+    const row = await rowStatus("failed");
+    expect(row.textContent).toContain("You appear to be offline.");
+    fireEvent.click(within(row).getByRole("button", { name: "Retry" }));
+    await rowStatus("ready");
+    expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2);
     expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
     expect(api.sendFileToStorage).toHaveBeenCalledTimes(1);
   });
-
-  it("asks staff outside the library where the photo goes, and sends that spot", async () => {
+  it("asks staff outside the library where the photo goes, and sends it there once chosen", async () => {
     const api = makeApi(ISLAND_ACCESS, []);
     renderView(api);
     expect(await screen.findByText(/You see the photos you uploaded/)).toBeTruthy();
@@ -482,15 +502,17 @@ describe("MediaLibraryView", () => {
       (within(dialog).getByLabelText("Where will this photo go?") as HTMLSelectElement).value,
     ).toBe("island_hero");
     expect(await within(dialog).findByText("Choose the island.")).toBeTruthy();
+    // An upload is fixed to its spot when it starts: it waits for the island.
     expect(api.startMediaUpload).not.toHaveBeenCalled();
     fireEvent.change(within(dialog).getByLabelText("Which island?"), { target: { value: "2" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
     await waitFor(() =>
       expect(api.startMediaUpload).toHaveBeenCalledWith(
         expect.objectContaining({ slot: "island_hero", branchId: 2 }),
         expect.any(AbortSignal),
       ),
     );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
+    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(1));
   });
 
   it("is read-only for people who can only look", async () => {
@@ -499,7 +521,7 @@ describe("MediaLibraryView", () => {
     fireEvent.click(await screen.findByTestId("photo-tile"));
     const panel = await screen.findByTestId("media-detail-dialog");
     await within(panel).findByText("Can be used on");
-    expect(screen.queryByRole("button", { name: "Add a photo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add photos" })).toBeNull();
     expect(within(panel).queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(within(panel).queryByRole("button", { name: "Archive" })).toBeNull();
     expect(within(panel).queryByRole("button", { name: "Replace photo" })).toBeNull();
@@ -633,9 +655,13 @@ describe("MediaLibraryView", () => {
     fireEvent.click(await within(panel).findByRole("button", { name: "Replace photo" }));
     const dialog = await screen.findByTestId("media-upload-dialog");
     expect(within(dialog).getByRole("heading", { name: "Replace photo" })).toBeTruthy();
+    // One photo replaces one photo.
+    expect((within(dialog).getByTestId("photo-file-input") as HTMLInputElement).multiple).toBe(
+      false,
+    );
     chooseFile("new-dock.jpg");
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace photo" }));
-    expect(await within(dialog).findByText(/It now shows everywhere the old one did/)).toBeTruthy();
+    await rowStatus("ready");
     expect(api.startMediaUpload).toHaveBeenCalledWith(
       expect.objectContaining({ purpose: "replace", mediaAssetId: 1 }),
       expect.any(AbortSignal),
@@ -736,207 +762,89 @@ async function startUpload(api: AdminApiClient, owner = "Not sure") {
   return dialog;
 }
 
-describe("MediaLibraryView upload flow (review fixes)", () => {
-  it("shows the percentage in the button while sending", async () => {
+describe("MediaLibraryView upload tray (slice M-Q1)", () => {
+  it("shows the percentage in the tray only, while sending", async () => {
     const { fn, held } = heldStorage();
     const api = makeApi(OWNER_ACCESS, [], { sendFileToStorage: fn });
-    const dialog = await startUpload(api);
+    renderView(api);
+    const dialog = await openUpload();
+    chooseFile();
     await waitFor(() => expect(fn).toHaveBeenCalled());
-    held.progress(0.42);
-    expect(await within(dialog).findByRole("button", { name: /Uploading… 42%/ })).toBeTruthy();
+    act(() => held.progress(0.42));
+    const bar = within(screen.getByTestId("upload-tray")).getByRole("progressbar");
+    expect(bar.getAttribute("aria-valuenow")).toBe("42");
+    expect(within(dialog).queryByRole("progressbar")).toBeNull();
+    expect(within(dialog).queryByText(/42%/)).toBeNull();
   });
 
-  it("cancels an upload in flight, returns to the form, then uploads again", async () => {
-    const { fn } = heldStorage();
+  it("never cancels on close: the photo keeps sending and the tray asks for the answers", async () => {
+    const { fn, held } = heldStorage();
     const api = makeApi(OWNER_ACCESS, [], { sendFileToStorage: fn });
-    const dialog = await startUpload(api);
+    api.getMediaUpload.mockResolvedValue(READY);
+    renderView(api);
+    const dialog = await openUpload();
+    chooseFile();
     await waitFor(() => expect(fn).toHaveBeenCalledTimes(1));
-    const cancel = within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
-    expect(cancel.disabled).toBe(false);
-    fireEvent.click(cancel);
-    expect(
-      await within(dialog).findByText("The upload was stopped. Nothing was saved."),
-    ).toBeTruthy();
-    expect(fn.mock.calls[0]![3]!.aborted).toBe(true);
-    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
-    // Still open, answers kept: pressing Upload again starts a fresh upload.
-    api.sendFileToStorage.mockImplementation(async () => {});
-    api.getMediaUpload.mockResolvedValue(READY);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
-    expect(api.startMediaUpload).toHaveBeenCalledTimes(2);
-    expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Answer later" }));
+    await waitFor(() => expect(screen.queryByTestId("media-upload-dialog")).toBeNull());
+    expect(held.signal?.aborted).toBe(false);
+    act(() => held.release());
+    const row = await rowStatus("sent");
+    expect(row.textContent).toContain("waiting for your answers");
+    fireEvent.click(within(row).getByRole("button", { name: "Answer questions" }));
+    const again = await screen.findByTestId("media-upload-dialog");
+    answerAll(again, "Ambros");
+    fireEvent.click(within(again).getByRole("button", { name: "Upload photo" }));
+    await rowStatus("ready");
+    expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
   });
 
-  it("stops the upload when Escape closes the dialog", async () => {
+  it("stops a photo from the tray, and Retry sends it again", async () => {
     const { fn } = heldStorage();
     const api = makeApi(OWNER_ACCESS, [], { sendFileToStorage: fn });
-    const dialog = await startUpload(api);
-    await waitFor(() => expect(fn).toHaveBeenCalled());
-    fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByTestId("media-upload-dialog")).toBeNull());
-    expect(dialog.isConnected).toBe(false);
+    renderView(api);
+    await openUpload();
+    chooseFile();
+    await waitFor(() => expect(fn).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(trayRow()).getByRole("button", { name: "Stop" }));
+    await rowStatus("stopped");
     expect(fn.mock.calls[0]![3]!.aborted).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
+    fireEvent.click(within(trayRow()).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(fn).toHaveBeenCalledTimes(2));
   });
 
-  it("never finishes an upload after the screen is gone", async () => {
-    // A storage POST that ignores the signal, to prove the dialog bails out on its own.
-    let release = () => {};
-    let signal: AbortSignal | undefined;
-    const api = makeApi(OWNER_ACCESS, [], {
-      sendFileToStorage: vi.fn(
-        (_t: unknown, _f: File, _p: unknown, s?: AbortSignal) =>
-          new Promise<void>((resolve) => {
-            signal = s;
-            release = resolve;
-          }),
-      ),
-    });
-    const { unmount } = render(
-      <MediaLibraryView api={api} me={ME} onNavigate={vi.fn()} searchDelayMs={0} pollMs={5} />,
-    );
+  it("keeps uploading after the screen is gone, and the tray finishes it", async () => {
+    const api = makeApi(OWNER_ACCESS, []);
+    api.getMediaUpload.mockResolvedValue(READY);
+    const onOpenPhoto = vi.fn();
+    function Shell({ showPhotos }: { showPhotos: boolean }) {
+      return (
+        <UploadQueueProvider
+          api={api}
+          onOpenPhoto={onOpenPhoto}
+          pollMs={5}
+          maxPollMs={5}
+          prepare={sendAsChosen}
+          checkDelayMs={0}
+        >
+          {showPhotos ? (
+            <MediaLibraryView api={api} me={ME} onNavigate={vi.fn()} searchDelayMs={0} />
+          ) : (
+            <p>Another section</p>
+          )}
+        </UploadQueueProvider>
+      );
+    }
+    const view = render(<Shell showPhotos />);
     const dialog = await openUpload();
     chooseFile();
-    answerAll(dialog);
+    answerAll(dialog, "Ambros");
     fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    await waitFor(() => expect(api.sendFileToStorage).toHaveBeenCalled());
-    unmount();
-    expect(signal!.aborted).toBe(true);
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
-  });
-
-  it("checks the status less often the longer it takes", async () => {
-    expect([5, 8, 12, 18].map((d) => nextPollDelay(d, 15))).toEqual([8, 12, 15, 15]);
-    const timeout = vi.spyOn(window, "setTimeout");
-    const api = makeApi(OWNER_ACCESS, []);
-    api.getMediaUpload
-      .mockResolvedValueOnce(PROCESSING)
-      .mockResolvedValueOnce(PROCESSING)
-      .mockResolvedValue(READY);
-    const dialog = await startUpload(api);
-    expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
-    const delays = timeout.mock.calls
-      .map((call) => call[1])
-      .filter((d) => d === 5 || d === 8 || d === 12);
-    expect(delays).toEqual([5, 8, 12]);
-  });
-
-  it("stops checking at once when access is refused, with a clear message", async () => {
-    const api = makeApi(OWNER_ACCESS, []);
-    api.getMediaUpload.mockRejectedValue(
-      new AdminApiError({
-        status: 404,
-        error: "not_found",
-        code: "media_upload_not_found",
-        message: "That upload doesn't exist.",
-      }),
-    );
-    const dialog = await startUpload(api);
-    expect(await within(dialog).findByText("That upload doesn't exist.")).toBeTruthy();
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(api.getMediaUpload).toHaveBeenCalledTimes(1);
-  });
-
-  it("reports connection trouble after a few tries instead of waiting forever", async () => {
-    const api = makeApi(OWNER_ACCESS, []);
-    api.getMediaUpload.mockRejectedValue(new TypeError("Failed to fetch"));
-    const dialog = await startUpload(api);
-    expect(
-      await within(dialog).findByText(/We couldn't reach the server/, undefined, { timeout: 3000 }),
-    ).toBeTruthy();
-    expect(api.getMediaUpload).toHaveBeenCalledTimes(5);
-  });
-
-  it("stops checking once the screen is gone", async () => {
-    const api = makeApi(OWNER_ACCESS, []);
-    api.getMediaUpload.mockResolvedValue(PROCESSING);
-    renderView(api);
-    const dialog = await openUpload();
-    chooseFile();
-    answerAll(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    await waitFor(() => expect(api.getMediaUpload).toHaveBeenCalled());
-    cleanup();
-    const calls = api.getMediaUpload.mock.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    expect(api.getMediaUpload.mock.calls.length).toBe(calls);
-  });
-
-  it("uploads again when the stored file is gone", async () => {
-    const api = makeApi(OWNER_ACCESS, []);
-    api.finalizeMediaUpload.mockRejectedValueOnce(
-      new AdminApiError({
-        status: 422,
-        error: "validation_failed",
-        code: "upload_missing",
-        message: "We didn't receive the file. Try uploading it again.",
-      }),
-    );
-    api.getMediaUpload.mockResolvedValue(READY);
-    const dialog = await startUpload(api);
-    expect(
-      await within(dialog).findByText("We didn't receive the file. Try uploading it again."),
-    ).toBeTruthy();
-    expect(within(dialog).queryByText(/Your photo is uploaded/)).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
-    expect(api.startMediaUpload).toHaveBeenCalledTimes(2);
-  });
-
-  it("uploads again once the stored file's time is up", async () => {
-    const api = makeApi(OWNER_ACCESS, []);
-    api.startMediaUpload.mockResolvedValue({
-      media_upload: {
-        id: "up-1",
-        purpose: "create",
-        status: "pending",
-        refusal_reason: null,
-        media_asset_id: null,
-        expires_at: new Date(Date.now() - 1000).toISOString(),
-      },
-      upload: { url: "https://storage.example.test/", fields: {} },
-    });
-    api.finalizeMediaUpload.mockRejectedValueOnce(rightsError());
-    api.getMediaUpload.mockResolvedValue(READY);
-    const dialog = await startUpload(api, "Ambros");
-    await within(dialog).findByText(/Only the Owner or a marketing lead can mark/);
-    answer("Who owns this photo?", "Not sure", dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
-    expect(api.startMediaUpload).toHaveBeenCalledTimes(2);
-  });
-
-  it("uploads again when the spot or island changes", async () => {
-    const access: MediaLibraryAccess = {
-      ...ISLAND_ACCESS,
-      upload_slots: [...ISLAND_ACCESS.upload_slots, { key: "homepage", label: "Homepage" }],
-    };
-    const api = makeApi(access, []);
-    api.finalizeMediaUpload.mockRejectedValueOnce(rightsError());
-    api.getMediaUpload.mockResolvedValue(READY);
-    renderView(api);
-    const dialog = await openUpload();
-    chooseFile();
-    answerAll(dialog);
-    fireEvent.change(within(dialog).getByLabelText("Where will this photo go?"), {
-      target: { value: "island_hero" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Which island?"), { target: { value: "1" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    await within(dialog).findByText(/Your photo is uploaded/);
-    fireEvent.change(within(dialog).getByLabelText("Which island?"), { target: { value: "2" } });
-    expect(within(dialog).queryByText(/Your photo is uploaded/)).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
-    expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
-    expect(api.startMediaUpload).toHaveBeenCalledTimes(2);
-    expect(api.startMediaUpload).toHaveBeenLastCalledWith(
-      expect.objectContaining({ slot: "island_hero", branchId: 2 }),
-      expect.any(AbortSignal),
-    );
+    view.rerender(<Shell showPhotos={false} />);
+    expect(screen.getByText("Another section")).toBeTruthy();
+    await rowStatus("ready");
+    fireEvent.click(screen.getByRole("button", { name: "Open in Photos" }));
+    expect(onOpenPhoto).toHaveBeenCalledWith(50, expect.any(Function));
   });
 
   it("falls back to a note when the browser can't preview the photo (iPhone HEIC)", async () => {
@@ -949,19 +857,74 @@ describe("MediaLibraryView upload flow (review fixes)", () => {
     renderView(api);
     const dialog = await openUpload();
     chooseFile("IMG_1.HEIC", "");
-    const preview = within(dialog).getByAltText("The photo you chose");
-    fireEvent.error(preview);
+    const photos = within(dialog).getByTestId("upload-photos");
+    fireEvent.error(photos.querySelector("img")!);
     expect(within(dialog).getByText("Preview will appear after upload.")).toBeTruthy();
-    expect(within(dialog).queryByAltText("The photo you chose")).toBeNull();
+    expect(photos.querySelector("img")).toBeNull();
+  });
+
+  it("refreshes the open photo's picture when its replacement is ready, keeping unsaved edits", async () => {
+    let ready = false;
+    const api = makeApi(OWNER_ACCESS, [photo(1)]);
+    const replaced = photo(1, {
+      thumb_url: "https://media.example.test/1-new-thumb.webp",
+      variants: {
+        thumb: "https://media.example.test/1-new-thumb.webp",
+        medium: "https://media.example.test/1-new-medium.webp",
+        large: "https://media.example.test/1-new-large.webp",
+      },
+    });
+    api.getMediaUpload.mockImplementation(async () => ({
+      media_upload: {
+        id: "up-1",
+        purpose: "replace",
+        status: ready ? "ready" : "processing",
+        refusal_reason: null,
+        media_asset_id: 1,
+      },
+      media_asset: ready ? replaced : photo(1),
+    }));
+    renderView(api);
+    fireEvent.click(await screen.findByTestId("photo-tile"));
+    const panel = await screen.findByTestId("media-detail-dialog");
+    fireEvent.click(await within(panel).findByRole("button", { name: "Replace photo" }));
+    const dialog = await screen.findByTestId("media-upload-dialog");
+    chooseFile("new-dock.jpg");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace photo" }));
+    await rowStatus("processing");
+    const alt = (await within(panel).findByLabelText(
+      "Describe the photo for people who can't see it",
+    )) as HTMLTextAreaElement;
+    fireEvent.change(alt, { target: { value: "Synthetic edit in progress" } });
+    api.getLibraryPhoto.mockResolvedValue(detail(replaced));
+    const loads = api.getLibraryPhoto.mock.calls.length;
+    ready = true;
+    await rowStatus("ready");
+    await waitFor(() => expect(api.getLibraryPhoto.mock.calls.length).toBeGreaterThan(loads));
+    // The panel shows the new picture...
+    await waitFor(() =>
+      expect(
+        Array.from(panel.querySelectorAll("img")).some(
+          (img) => img.getAttribute("src") === "https://media.example.test/1-new-large.webp",
+        ),
+      ).toBe(true),
+    );
+    // ...and the answers being edited are untouched.
+    expect(
+      (
+        within(panel).getByLabelText(
+          "Describe the photo for people who can't see it",
+        ) as HTMLTextAreaElement
+      ).value,
+    ).toBe("Synthetic edit in progress");
   });
 
   it("doesn't reload (and wipe edits in) another photo's panel when an upload finishes", async () => {
     let ready = false;
     const api = makeApi(OWNER_ACCESS, [photo(1)]);
     api.getMediaUpload.mockImplementation(async () => (ready ? READY : PROCESSING));
-    const dialog = await startUpload(api);
-    await within(dialog).findByText("Getting your photo ready…");
-    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    await startUpload(api);
+    await rowStatus("processing");
     fireEvent.click(await screen.findByTestId("photo-tile"));
     const panel = await screen.findByTestId("media-detail-dialog");
     const alt = (await within(panel).findByLabelText(
@@ -1167,7 +1130,7 @@ describe("MediaDetailDialog (review fixes)", () => {
   });
 });
 
-describe("MediaUploadDialog session state (re-review fixes)", () => {
+describe("MediaDetailDialog session state (re-review fixes)", () => {
   /** A promise the test settles by hand. */
   function deferred<T>() {
     let resolve!: (value: T) => void;
@@ -1178,129 +1141,6 @@ describe("MediaUploadDialog session state (re-review fixes)", () => {
     });
     return { promise, resolve, reject };
   }
-
-  const STARTED: MediaUploadStartResponse = {
-    media_upload: {
-      id: "up-1",
-      purpose: "create",
-      status: "pending",
-      refusal_reason: null,
-      media_asset_id: null,
-    },
-    upload: { url: "https://storage.example.test/", fields: {} },
-  };
-
-  it("returns to the form when Cancel is pressed while the upload is still being set up", async () => {
-    const start = deferred<MediaUploadStartResponse>();
-    const api = makeApi(OWNER_ACCESS, [], { startMediaUpload: vi.fn(() => start.promise) });
-    const dialog = await startUpload(api);
-    await waitFor(() => expect(api.startMediaUpload).toHaveBeenCalled());
-    expect(api.startMediaUpload.mock.calls[0]![1]).toBeInstanceOf(AbortSignal);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(api.startMediaUpload.mock.calls[0]![1].aborted).toBe(true);
-    // The API answers anyway (a request that ignored the signal).
-    start.resolve(STARTED);
-    expect(
-      await within(dialog).findByText("The upload was stopped. Nothing was saved."),
-    ).toBeTruthy();
-    const upload = within(dialog).getByRole("button", {
-      name: "Upload photo",
-    }) as HTMLButtonElement;
-    expect(upload.disabled).toBe(false);
-    expect(api.sendFileToStorage).not.toHaveBeenCalled();
-  });
-
-  it("returns to the form when Cancel lands just as the file finishes sending", async () => {
-    const send = deferred<void>();
-    const api = makeApi(OWNER_ACCESS, [], { sendFileToStorage: vi.fn(() => send.promise) });
-    const dialog = await startUpload(api);
-    await waitFor(() => expect(api.sendFileToStorage).toHaveBeenCalled());
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    send.resolve(); // storage finished before it heard the abort
-    expect(
-      await within(dialog).findByText("The upload was stopped. Nothing was saved."),
-    ).toBeTruthy();
-    expect(
-      (within(dialog).getByRole("button", { name: "Upload photo" }) as HTMLButtonElement).disabled,
-    ).toBe(false);
-    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
-  });
-
-  it("stays open while the answers are with the server, even on Escape", async () => {
-    const finalize = deferred<MediaUploadPollResponse>();
-    const api = makeApi(OWNER_ACCESS, [], { finalizeMediaUpload: vi.fn(() => finalize.promise) });
-    api.getMediaUpload.mockResolvedValue(READY);
-    const dialog = await startUpload(api);
-    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalled());
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.getByTestId("media-upload-dialog")).toBe(dialog);
-    finalize.resolve(PROCESSING as MediaUploadPollResponse);
-    expect(await within(dialog).findByText("Your photo is ready.")).toBeTruthy();
-  });
-
-  it("uploads again after it was closed while the answers were still with the server", async () => {
-    const finalize = deferred<MediaUploadPollResponse>();
-    const second = deferred<MediaUploadPollResponse>();
-    const api = makeApi(OWNER_ACCESS, [], {
-      finalizeMediaUpload: vi
-        .fn()
-        .mockImplementationOnce(() => finalize.promise)
-        .mockImplementationOnce(() => second.promise),
-    });
-    api.getMediaUpload.mockResolvedValue(READY);
-    const dialog = (open: boolean) => (
-      <MediaUploadDialog
-        api={api}
-        open={open}
-        onClose={() => undefined}
-        access={OWNER_ACCESS}
-        onFinished={() => undefined}
-        pollMs={5}
-      />
-    );
-    const { rerender } = render(dialog(true));
-    let shown = screen.getByTestId("media-upload-dialog");
-    chooseFile();
-    answerAll(shown);
-    fireEvent.click(within(shown).getByRole("button", { name: "Upload photo" }));
-    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(1));
-    // The screen closes it (the person left) while finalize hasn't answered, then opens it again.
-    rerender(dialog(false));
-    rerender(dialog(true));
-    shown = await screen.findByTestId("media-upload-dialog");
-    chooseFile("pier.jpg");
-    answerAll(shown);
-    fireEvent.click(within(shown).getByRole("button", { name: "Upload photo" }));
-    await waitFor(() => expect(api.startMediaUpload).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2));
-    // The first finalize answers late, while the second is still out: the new upload keeps its
-    // own state ("Sending answers…"), then finishes on its own answer.
-    finalize.resolve(PROCESSING as MediaUploadPollResponse);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(within(shown).getByRole("button", { name: /Sending answers/ })).toBeTruthy();
-    expect(within(shown).queryByText("Getting your photo ready…")).toBeNull();
-    second.resolve(PROCESSING as MediaUploadPollResponse);
-    expect(await within(shown).findByText("Your photo is ready.")).toBeTruthy();
-    expect(api.getMediaUpload).toHaveBeenCalledWith("up-1");
-  });
-
-  it("keeps a request from an earlier opening out of the next one", async () => {
-    const start = deferred<MediaUploadStartResponse>();
-    const api = makeApi(OWNER_ACCESS, [], { startMediaUpload: vi.fn(() => start.promise) });
-    await startUpload(api);
-    await waitFor(() => expect(api.startMediaUpload).toHaveBeenCalled());
-    fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByTestId("media-upload-dialog")).toBeNull());
-    const reopened = await openUpload();
-    start.reject(new TypeError("Failed to fetch"));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(within(reopened).queryByText("The upload was stopped. Nothing was saved.")).toBeNull();
-    expect(within(reopened).queryByRole("alert")).toBeNull();
-    expect(
-      (within(reopened).getByRole("button", { name: "Upload photo" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
-  });
 
   it("never puts a slow focus point save on the photo opened since", async () => {
     const save = deferred<{ media_asset: LibraryPhoto }>();

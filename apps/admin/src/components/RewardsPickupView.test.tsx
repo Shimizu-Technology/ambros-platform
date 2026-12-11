@@ -541,3 +541,29 @@ describe("RewardsPickupView", () => {
     ).toBeTruthy();
   });
 });
+
+describe("RewardsPickupView: a sign-in that ran out (slice M-Q1 review)", () => {
+  it("stops the background refresh after a 401 instead of asking every minute", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const getPickupDesk = vi.fn().mockResolvedValueOnce(deskFor(5));
+      getPickupDesk.mockRejectedValue(
+        new AdminApiError({
+          status: 401,
+          error: "unauthorized",
+          code: "invalid_staff_token",
+          message: "Staff session token has expired",
+        }),
+      );
+      render(<RewardsPickupView api={makeApi({ getPickupDesk })} refreshMs={1000} />);
+      await screen.findByTestId("pickup-store-fixed");
+      expect(getPickupDesk).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1500);
+      await vi.waitFor(() => expect(getPickupDesk).toHaveBeenCalledTimes(2));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getPickupDesk).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

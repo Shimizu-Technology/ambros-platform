@@ -40,6 +40,8 @@ import { recordPages } from "../lib/siteLinks";
 import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
+import { usePhotoSaveHold } from "../lib/photoSaveHold";
+import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
 
 interface CommunityEventsViewProps {
   api: AdminApiClient;
@@ -197,7 +199,12 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // True while the event photo is checked against a changed 21+ setting: Save waits for it.
-  const [eventPhotoChecking, setEventPhotoChecking] = useState(false);
+  // The event's photo: Save waits while it's checked against a changed 21+ setting, or while a
+  // new one uploads (slice M-Q1).
+  const eventPhotoHold = usePhotoSaveHold();
+  const eventPhotoChecking = eventPhotoHold.holding;
+  // The initiative's photo: Save waits while a new one uploads or is checked (slice M-Q1).
+  const initiativePhotoHold = usePhotoSaveHold();
 
   const [statusMessage, setStatusMessage] = useState<{
     kind: "success" | "error";
@@ -207,6 +214,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [creatingInitiative, setCreatingInitiative] = useState(false);
   const [editingInitiativeId, setEditingInitiativeId] = useState<number | null>(null);
   const [initiativeForm, setInitiativeForm] = useState<InitiativeFormState>(EMPTY_INITIATIVE_FORM);
+  // Counts new drafts, so each one is a different record to its photo field.
+  const [draftCount, setDraftCount] = useState(0);
   const [confirmDeleteInitiativeId, setConfirmDeleteInitiativeId] = useState<number | null>(null);
 
   const [creatingEvent, setCreatingEvent] = useState(false);
@@ -419,6 +428,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   }
 
   function openCreateInitiative() {
+    // A new draft is a new record for its photo field: a photo still uploading for the last
+    // draft never fills this one.
+    setDraftCount((n) => n + 1);
     setEditingInitiativeId(null);
     setConfirmDeleteInitiativeId(null);
     setInitiativeForm(EMPTY_INITIATIVE_FORM);
@@ -444,6 +456,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   async function handleSaveInitiative(event: FormEvent) {
     event.preventDefault();
+    // A new photo still uploading (or being checked): Save waits for it.
+    if (initiativePhotoHold.holding) return;
     setSaving(true);
     setStatusMessage(null);
 
@@ -533,6 +547,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   }
 
   function openCreateEvent() {
+    setDraftCount((n) => n + 1);
     setEditingEvent(null);
     setConfirmDeleteEventId(null);
     setEventForm(emptyEventForm);
@@ -763,7 +778,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           label="Photo"
           help="Optional. No alcohol or tobacco, nobody under 21."
           value={initiativeForm.media_id}
-          recordKey={initiativeForm.id ?? "new"}
+          recordKey={initiativeForm.id ?? `new-${draftCount}`}
+          onCheckingChange={initiativePhotoHold.track("photo")}
           onChange={(id) => setInitiativeForm((prev) => ({ ...prev, media_id: id }))}
           testId="initiative-photo"
           altHint={nameHint(initiativeForm.title)}
@@ -786,9 +802,10 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           >
             Cancel
           </button>
+          <PhotoSaveHoldNote reason={initiativePhotoHold.reason} />
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || initiativePhotoHold.holding}
             className="rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50"
           >
             {saving ? "Saving..." : "Save Initiative"}
@@ -1030,8 +1047,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               : "Optional. All-ages events: no alcohol or tobacco, nobody under 21."
           }
           value={eventForm.media_id}
-          recordKey={eventForm.id ?? "new"}
-          onCheckingChange={setEventPhotoChecking}
+          recordKey={eventForm.id ?? `new-${draftCount}`}
+          onCheckingChange={eventPhotoHold.track("photo")}
           onChange={(id) => setEventForm((prev) => ({ ...prev, media_id: id }))}
           testId="event-photo"
           altHint={nameHint(eventForm.title)}
@@ -1074,6 +1091,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           >
             Cancel
           </button>
+          <PhotoSaveHoldNote reason={eventPhotoHold.reason} />
           <button
             type="submit"
             disabled={saving || eventPhotoChecking}

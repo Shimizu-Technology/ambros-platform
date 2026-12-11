@@ -114,6 +114,12 @@ export interface MediaAnswersFieldsProps {
   hideSite?: boolean;
   /** The description was filled in from the record the photo is for. */
   altPrefilled?: boolean;
+  /**
+   * The description's question when it's shared by several photos (slice M-Q1: "What's in these
+   * photos?"), and its help.
+   */
+  altLabel?: string;
+  altHelp?: string;
 }
 
 /**
@@ -131,6 +137,8 @@ export function MediaAnswersFields({
   warnings = {},
   hideSite = false,
   altPrefilled = false,
+  altLabel = "Describe the photo for people who can't see it",
+  altHelp,
 }: MediaAnswersFieldsProps) {
   const set = <K extends keyof PhotoAnswers>(key: K, value: PhotoAnswers[K]) =>
     onChange({ ...answers, [key]: value });
@@ -253,11 +261,12 @@ export function MediaAnswersFields({
       />
 
       <Field
-        label="Describe the photo for people who can't see it"
+        label={altLabel}
         help={`${
-          altPrefilled
+          altHelp ??
+          (altPrefilled
             ? "We filled this in for you. Change it if the photo shows more."
-            : "For example: “Three warehouse staff loading a truck at the Harmon warehouse.”"
+            : "For example: “Three warehouse staff loading a truck at the Harmon warehouse.”")
         } ${answers.altText.trim().length} of ${ALT_TEXT_MAX} letters.`}
         error={errors.altText}
       >

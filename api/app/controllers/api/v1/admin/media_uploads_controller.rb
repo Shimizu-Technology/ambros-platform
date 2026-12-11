@@ -8,6 +8,9 @@ module Api
       #                                            photo as `processing` (or starts a replacement) and
       #                                            queues MediaProcessingJob. The uploader's alone;
       #   GET  /admin/media_uploads/:id            the status poll;
+      #   GET  /admin/media_uploads?ids=a,b,c      (slice M-Q1) the upload tray's poll: the status of
+      #                                            up to BATCH_LIMIT of this person's own uploads in
+      #                                            one request, so a 20-photo batch asks once a tick;
       #   POST /admin/media_uploads/check          (slice M-Q0) would these answers fit this slot? The
       #                                            upload form asks while staff answer, before any
       #                                            file is sent. Finalize runs the same check and
@@ -24,6 +27,10 @@ module Api
         REPLACE_RIGHTS_MESSAGE =
           "Only the Owner or a marketing lead can replace a photo that's cleared for the live site, because " \
           "the new file needs their check too. Mark it as not cleared yet first, or ask them to replace it.".freeze
+
+        # The most uploads one batch status request answers for (the tray polls in pages of this).
+        BATCH_LIMIT = 50
+        UUID_FORMAT = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
 
         before_action :set_upload, only: %i[show]
         before_action :set_own_upload, only: %i[finalize]
@@ -55,7 +62,7 @@ module Api
           presigned = PrivateDocumentStorage.presign_post(
             key: upload.incoming_object_key, content_type: upload.declared_content_type,
             min_bytes: MediaUpload::MIN_BYTE_SIZE, max_bytes: upload.declared_byte_size,
-            expires_in: MediaUpload::TTL.to_i
+            expires_in: MediaUpload::SIGNATURE_TTL.to_i
           )
           ActiveRecord::Base.transaction do
             upload.save!
@@ -75,6 +82,22 @@ module Api
 
         def show
           render json: { media_upload: @upload.payload, media_asset: @upload.media_asset&.admin_payload }
+        end
+
+        # Only the person's own uploads: an id that isn't theirs (or doesn't exist) is left out of
+        # the answer, never reported, so the list can't be used to probe someone else's uploads.
+        def index
+          ids = params[:ids].to_s.split(",").map(&:strip).reject(&:empty?).uniq
+          if ids.empty? || ids.size > BATCH_LIMIT
+            return render_plain_error(:unprocessable_content, "invalid_ids",
+                                      "Ask about between 1 and #{BATCH_LIMIT} uploads at a time.")
+          end
+
+          ids = ids.grep(UUID_FORMAT)
+          uploads = MediaUpload.includes(:media_asset).where(staff_user_id: current_staff_user.id, public_id: ids)
+          render json: {
+            media_uploads: uploads.map { |upload| { media_upload: upload.payload, media_asset: upload.media_asset&.admin_payload } }
+          }
         end
 
         # The same permission check as starting an upload into this slot; nothing is saved.
@@ -104,6 +127,9 @@ module Api
           render_not_pending
         rescue MediaUploadFinalizer::NotReplaceable
           render_plain_error(:unprocessable_content, "media_asset_not_ready", "Only a finished photo that isn't archived can be replaced.")
+        rescue MediaUploadFinalizer::ReplaceInProgress
+          render_plain_error(:conflict, "replace_in_progress",
+                             "This photo is already being replaced. Wait for that one, then try again.")
         rescue MediaUploadFinalizer::RightsRequired => e
           render_plain_error(:forbidden, "media_rights_required", e.message)
         rescue ActiveRecord::RecordInvalid => e

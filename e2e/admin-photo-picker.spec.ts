@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // Slice M3 acceptance in a real browser, on a 390px phone and a 1280px desktop: the PhotoPicker
 // shows a grid of photos that fit the spot and a folded list of the ones that don't, with the
-// plain reasons; "Upload a new photo" uploads into that spot and chooses the photo once it's
-// ready, or says why it can't go there; an event's photo follows its 21+ setting; staff who
+// plain reasons; "Upload a new photo" uploads into that spot in the upload tray (slice M-Q1) and
+// the field fills in once it's ready, or says why it can't go there; an event's photo follows its 21+ setting; staff who
 // manage the library click the photo to set its focus point; and it all works from the keyboard
 // with 44px targets and no sideways scroll. The harness API is synthetic
 // (apps/admin/src/e2e-harness/mediaMock.ts).
@@ -194,15 +194,19 @@ for (const width of WIDTHS) {
         "need their rights cleared first",
       );
       await expect(upload.getByRole("button", { name: "Upload photo" })).toHaveCount(0);
-      expect((await mediaRequests(page)).some((r) => r.kind === "start")).toBe(false);
+      // The file is already on its way (slice M-Q1), but nothing is finished with these answers.
+      expect((await mediaRequests(page)).some((r) => r.kind === "finalize")).toBe(false);
       await upload.getByRole("button", { name: "Save to Photos only (can't go here)" }).click();
-      await expect(upload).toBeHidden({ timeout: 15_000 });
+      await expect(upload).toBeHidden();
+      await expect(dialog).toBeHidden();
+      const note = hero.getByTestId("island-hero-upload-note");
+      // Kept in Photos only, as chosen: never put in this spot.
+      await expect(note).toContainText("Your new photo is saved in Photos only.", {
+        timeout: 15_000,
+      });
       expect((await mediaRequests(page)).find((r) => r.kind === "finalize")!.body).toMatchObject({
         keepInPhotos: true,
       });
-      const note = dialog.getByTestId("photo-picker-upload-note");
-      // Kept in Photos only, as chosen: never put in this spot.
-      await expect(note).toContainText("Your photo is saved in Photos only.");
       await expect(hero.getByTestId("island-hero-current")).toHaveText("No photo");
       expect(await sideways(page)).toBe(0);
     });
@@ -247,7 +251,7 @@ for (const width of WIDTHS) {
       await expect(
         upload.getByRole("button", { name: "Save to Photos only (can't go here)" }),
       ).toBeVisible();
-      expect((await mediaRequests(page)).some((r) => r.kind === "start")).toBe(false);
+      expect((await mediaRequests(page)).some((r) => r.kind === "finalize")).toBe(false);
       expect(await undersized(page, "[data-testid='media-upload-dialog']")).toEqual([]);
       expect(await sideways(page)).toBe(0);
     });

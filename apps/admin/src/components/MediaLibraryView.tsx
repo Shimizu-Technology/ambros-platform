@@ -23,7 +23,7 @@ import {
   Toggle,
 } from "../ui";
 import { MediaDetailDialog } from "./MediaDetailDialog";
-import { MediaUploadDialog } from "./MediaUploadDialog";
+import { useUploadQueue, useUploadSnapshot } from "./UploadQueueProvider";
 import { ScreenHeader } from "./ScreenHeader";
 
 const PER_PAGE = 24;
@@ -52,7 +52,10 @@ export interface MediaLibraryViewProps {
   onNavigate: (section: AdminSectionId) => void;
   /** Search waits this long after the last key press. */
   searchDelayMs?: number;
-  pollMs?: number;
+  /** A photo to open, from the upload tray's "Open in Photos" (null: just the screen). */
+  openPhotoRequest?: { id: number | null; nonce: number } | null;
+  /** The request was acted on: the shell forgets it, so it isn't acted on again later. */
+  onPhotoRequestHandled?: () => void;
 }
 
 function FilterSwitch({
@@ -98,7 +101,8 @@ export function MediaLibraryView({
   me,
   onNavigate,
   searchDelayMs = 300,
-  pollMs,
+  openPhotoRequest = null,
+  onPhotoRequestHandled,
 }: MediaLibraryViewProps) {
   const [words, setWords] = useState("");
   const [q, setQ] = useState("");
@@ -117,9 +121,11 @@ export function MediaLibraryView({
   const [toast, setToast] = useState<{ message: string; nonce: number } | null>(null);
 
   const [openId, setOpenId] = useState<number | null>(initialPhotoId);
-  const [uploadOpen, setUploadOpen] = useState(false);
-  const [replacing, setReplacing] = useState<MediaPhotoDetail | null>(null);
-  const [detailReload, setDetailReload] = useState(0);
+  // A photo just made ready (or refused) by the tray: the open panel refreshes its picture
+  // and status, never the answers being edited.
+  const [detailImageRefresh, setDetailImageRefresh] = useState(0);
+  const uploads = useUploadQueue();
+  const uploadSnapshot = useUploadSnapshot(uploads?.queue);
   const requestRef = useRef(0);
 
   // The starting filter is used once: going back to Photos later starts unfiltered.
@@ -181,20 +187,55 @@ export function MediaLibraryView({
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
   const filtered =
     q !== "" || status !== "current" || place !== "" || showsAlcohol || waitingOnSupplier || mine;
-  // The photo open in the detail panel, read by the upload callback without re-creating it.
+  // The tray's "Open in Photos" (this screen may already be on view): acted on once.
+  const requestNonce = openPhotoRequest?.nonce ?? null;
+  const handledRef = useRef(onPhotoRequestHandled);
+  handledRef.current = onPhotoRequestHandled;
+  useEffect(() => {
+    if (requestNonce === null) return;
+    if (openPhotoRequest?.id) setOpenId(openPhotoRequest.id);
+    handledRef.current?.();
+    // Each request once, by its nonce.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestNonce]);
+
+  // Photos uploading in the tray, followed per upload (not per photo: a replacement keeps the
+  // photo's id): the list refreshes on each change, and the open panel refreshes its picture and
+  // status when its photo is made ready or refused.
+  const uploadStates = uploadSnapshot.items
+    .filter((item) => item.photo)
+    .map((item) => `${item.key}:${item.photo!.id}:${item.status}`)
+    .join(",");
+  const seenUploads = useRef(uploadStates);
   const openIdRef = useRef(openId);
   useEffect(() => {
     openIdRef.current = openId;
   }, [openId]);
-  // An upload finished (possibly in the background): refresh the list, and reload the detail
-  // panel only when it shows that same photo, so edits to another photo are never wiped.
-  const onFinished = useCallback(
-    (finished: LibraryPhoto | null) => {
-      void load();
-      if (finished && finished.id === openIdRef.current) setDetailReload((n) => n + 1);
-    },
-    [load],
-  );
+  useEffect(() => {
+    const before = new Set(seenUploads.current.split(","));
+    seenUploads.current = uploadStates;
+    const changed = uploadStates.split(",").filter((entry) => entry && !before.has(entry));
+    if (changed.length === 0) return;
+    void load();
+    const touchesOpen = changed.some((entry) => {
+      const [, photoId, status] = entry.split(":");
+      return (
+        Number(photoId) === openIdRef.current &&
+        (status === "ready" || status === "failed" || status === "conflict")
+      );
+    });
+    if (touchesOpen) setDetailImageRefresh((n) => n + 1);
+  }, [uploadStates, load]);
+
+  function addPhotos() {
+    if (!access || !uploads) return;
+    uploads.openUploader({ access, multiple: true, label: "Photos" });
+  }
+
+  function replacePhoto(detail: MediaPhotoDetail) {
+    if (!access || !uploads) return;
+    uploads.openUploader({ access, replacing: detail.media_asset, label: "Replacement photo" });
+  }
 
   return (
     <div className="space-y-6" data-testid="media-library-view">
@@ -212,9 +253,11 @@ export function MediaLibraryView({
             <Button
               variant="primary"
               icon={<ImagePlus className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => setUploadOpen(true)}
+              onClick={addPhotos}
+              disabled={!uploads}
+              data-testid="media-add-photos"
             >
-              Add a photo
+              Add photos
             </Button>
           ) : undefined
         }
@@ -299,7 +342,7 @@ export function MediaLibraryView({
             icon={<Images aria-hidden="true" />}
             action={
               !filtered && access?.can_upload ? (
-                <Button variant="primary" onClick={() => setUploadOpen(true)}>
+                <Button variant="primary" onClick={addPhotos} disabled={!uploads}>
                   Add the first photo
                 </Button>
               ) : undefined
@@ -405,26 +448,14 @@ export function MediaLibraryView({
             me={me}
             photoId={openId}
             access={access}
-            reloadKey={detailReload}
+            imageRefreshKey={detailImageRefresh}
             onClose={() => setOpenId(null)}
             onChanged={(message) => {
               say(message);
               void load();
             }}
-            onReplace={(detail) => setReplacing(detail)}
+            onReplace={replacePhoto}
             onNavigate={onNavigate}
-          />
-          <MediaUploadDialog
-            api={api}
-            open={uploadOpen || replacing !== null}
-            access={access}
-            replacing={replacing?.media_asset ?? null}
-            onClose={() => {
-              setUploadOpen(false);
-              setReplacing(null);
-            }}
-            onFinished={onFinished}
-            pollMs={pollMs}
           />
         </>
       )}

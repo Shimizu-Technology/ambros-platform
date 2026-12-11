@@ -5,6 +5,8 @@ import type { AdminHomepageSettings, AdminHomepageUpdateInput } from "../types/a
 import { HeroMosaicEditor, isValidFocalPoint, type MosaicTileDraft } from "./HeroMosaicEditor";
 import { WEBSITE_UPDATE_NOTE } from "../lib/siteLinks";
 import { ScreenHeader } from "./ScreenHeader";
+import { usePhotoSaveHold } from "../lib/photoSaveHold";
+import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
 
 /**
  * The Ambros homepage on /admin/homepage (`ambros.homepage`). The same singleton record also
@@ -164,9 +166,12 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
     return (await api.updateHomepage(payload)).homepage as AnySettings;
   };
 
+  // The homepage's photo fields: Save waits while a new one uploads or is checked (slice M-Q1).
+  const photoHold = usePhotoSaveHold();
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!form || !canEdit) return;
+    // A new photo still uploading (or being checked): Save waits for it.
+    if (!form || !canEdit || photoHold.holding) return;
 
     setSaving(true);
     setFeedback({ kind: "idle", message: "" });
@@ -350,6 +355,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
             tiles={form.hero_mosaic_tiles}
             canEdit={canEdit}
             saving={saving}
+            onPhotoBusy={photoHold.track}
             onTargetChange={(id) => updateField("hero_mosaic_target_media_id", id)}
             onTilesChange={(tiles) => updateField("hero_mosaic_tiles", tiles)}
             slots={[
@@ -401,10 +407,11 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
       {canEdit && (
         // Action bar + reserved-height status slot below so buttons never shift (UI-07)
         <div className="space-y-3">
+          <PhotoSaveHoldNote reason={photoHold.reason} />
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || photoHold.holding}
               className="inline-flex min-h-11 min-w-[180px] items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60 transition-transform duration-150 active:scale-[0.97]"
               style={{ backgroundColor: "var(--ambros-crimson)" }}
             >

@@ -19,6 +19,8 @@ import { RewardItemPreview } from "./RewardItemPreview";
 import { SizeChips } from "./SizeChips";
 import { drawingDemoNotice } from "../lib/rewardPreview";
 import { currentMediaUrl } from "../lib/siteLinks";
+import { usePhotoSaveHold } from "../lib/photoSaveHold";
+import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
 
 export interface PreviewPhoto {
   src: string | null;
@@ -180,8 +182,11 @@ export function RewardItemEditor({
     editingBrand && !(data?.eligible_brands ?? []).some((b) => b.id === editingBrand.id);
   const errorCount = Object.keys(errors).length;
 
+  const photoHold = usePhotoSaveHold();
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // A new photo still uploading (or being checked): Save waits for it.
+    if (photoHold.holding) return;
     onSubmit();
   }
 
@@ -477,6 +482,7 @@ export function RewardItemEditor({
                     alt: photo?.alt_text ?? "",
                   });
                 }}
+                onCheckingChange={photoHold.track("photo")}
                 testId="reward-item-photo"
                 altHint={nameHint(form.title)}
               />
@@ -628,11 +634,18 @@ export function RewardItemEditor({
             </Button>
           ) : null}
         </div>
+        <PhotoSaveHoldNote reason={photoHold.reason} />
         <div className="flex gap-2">
           <Button disabled={saving} onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" loading={saving} loadingLabel="Saving…">
+          <Button
+            type="submit"
+            variant="primary"
+            loading={saving}
+            loadingLabel="Saving…"
+            disabled={photoHold.holding}
+          >
             Save item
           </Button>
         </div>

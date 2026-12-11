@@ -24,6 +24,7 @@ import { LegalPagesView } from "./components/LegalPagesView";
 import { SiteSettingsView } from "./components/SiteSettingsView";
 import { StaffManagementView } from "./components/StaffManagementView";
 import { ThisWeekView } from "./components/ThisWeekView";
+import { UploadQueueProvider } from "./components/UploadQueueProvider";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "./lib/api";
 import { ACTIVITY_URL_KEYS } from "./lib/activityLog";
 import { URL_REPLACED_EVENT } from "./lib/inquiryWords";
@@ -133,6 +134,10 @@ export function AdminShell({
   const [gate, setGate] = useState<BackendGateState>({ status: "idle" });
   const [activeSection, setActiveSection] = useState<AdminSectionId>(() => parseSectionFromUrl());
   const [sectionSelectTick, setSectionSelectTick] = useState(0);
+  // "Open in Photos" from the upload tray: the photo the Photos screen opens (slice M-Q1).
+  const [photoRequest, setPhotoRequest] = useState<{ id: number | null; nonce: number } | null>(
+    null,
+  );
 
   // Screens with unsaved changes (useUnsavedChangesWarning). A section switch or Back/Forward
   // asks first instead of dropping what was typed.
@@ -161,11 +166,26 @@ export function AdminShell({
   const askingRef = useRef(false);
   askingRef.current = pendingLeave !== null;
 
+  // "Open in Photos" waiting on the move to Photos (which may ask about unsaved changes first):
+  // the request and what the tray does on success happen only once the move goes ahead.
+  const pendingPhoto = useRef<{ id: number | null; then?: () => void } | null>(null);
+  // Counts requests, so two in the same millisecond are still two.
+  const photoNonce = useRef(0);
+
   const showSection = useCallback((nextSection: AdminSectionId) => {
+    const photo = pendingPhoto.current;
+    pendingPhoto.current = null;
     setActiveSection(nextSection);
     setSectionSelectTick((tick) => tick + 1);
     syncSectionToUrl(nextSection, true);
     if (typeof window !== "undefined") shownUrl.current = window.location.href;
+    if (photo) {
+      photoNonce.current += 1;
+      setPhotoRequest({ id: photo.id, nonce: photoNonce.current });
+      photo.then?.();
+      // The photo's own panel opens and takes focus: the screen doesn't pull it away.
+      if (photo.id !== null) return;
+    }
     // A new screen starts at its top, with keyboard and screen-reader focus on its content.
     if (typeof window !== "undefined") {
       window.requestAnimationFrame?.(() => {
@@ -197,6 +217,7 @@ export function AdminShell({
       showSection(next.section);
       return;
     }
+    pendingPhoto.current = null;
     // A Back/Forward: the address is already where it went; only the screen follows.
     forgetScrollPosition();
     shownUrl.current = window.location.href;
@@ -206,6 +227,8 @@ export function AdminShell({
   const stay = () => {
     const next = pendingLeave;
     setPendingLeave(null);
+    // Staying: an "Open in Photos" that was waiting on the move is dropped.
+    pendingPhoto.current = null;
     // After a Back/Forward, the address returns to this screen as a new entry (the entries
     // forward of it are dropped, as after any new navigation).
     if (next?.kind === "pop") {
@@ -216,6 +239,15 @@ export function AdminShell({
       }
     }
   };
+
+  const openPhoto = useCallback(
+    (id: number | null, then?: () => void) => {
+      if (askingRef.current) return;
+      pendingPhoto.current = { id, then };
+      handleSelectSection("media");
+    },
+    [handleSelectSection],
+  );
 
   const loadAuthorization = useCallback(async () => {
     setGate({ status: "loading" });
@@ -273,6 +305,8 @@ export function AdminShell({
   // those entries shows that screen again.
   useEffect(() => {
     const onPop = () => {
+      // A Back or Forward replaces any move to Photos still waiting on a question.
+      pendingPhoto.current = null;
       const section = parseSectionFromUrl();
       // The same screen (an Activity log filter, the skip link's #admin-main): nothing to ask.
       if (section === activeRef.current) {
@@ -395,69 +429,87 @@ export function AdminShell({
 
   return (
     <UnsavedRegistryContext.Provider value={registry}>
-      <AdminLayout
-        me={me}
-        activeSection={shownSection}
-        onSelectSection={handleSelectSection}
-        onSignOut={onSignOut}
-      >
-        {shownSection === "dashboard" ? (
-          <SectionOverviewView me={me} api={api} onNavigate={handleSelectSection} />
-        ) : activeSection === "staff" ? (
-          <StaffManagementView api={api} currentStaffUserId={me.staff_user.id} />
-        ) : activeSection === "roles" && me.permitted_sections.includes("roles") ? (
-          <RolesView api={api} activeOwnerCount={me.active_owner_count} />
-        ) : activeSection === "notifications" && me.permitted_sections.includes("notifications") ? (
-          <NotificationRecipientsView api={api} onNavigate={handleSelectSection} />
-        ) : activeSection === "homepage" && me.permitted_sections.includes("homepage") ? (
-          <SiteSettingsView api={api} canEdit={canAny(me, "ambros.homepage", "manage")} />
-        ) : activeSection === "site_settings" && me.permitted_sections.includes("site_settings") ? (
-          <LegalPagesView api={api} canEdit={canAny(me, "admin.site_settings", "manage")} />
-        ) : activeSection === "branches" && me.permitted_sections.includes("branches") ? (
-          <BranchesAnnouncementsView api={api} me={me} mode="branches_and_announcements" />
-        ) : activeSection === "announcements" && me.permitted_sections.includes("announcements") ? (
-          <BranchesAnnouncementsView api={api} me={me} mode="announcements_only" />
-        ) : activeSection === "brands" && me.permitted_sections.includes("brands") ? (
-          <BrandsView api={api} />
-        ) : activeSection === "inquiries" && me.permitted_sections.includes("inquiries") ? (
-          <InquiriesView api={api} me={me} />
-        ) : activeSection === "history" && me.permitted_sections.includes("history") ? (
-          <HistoryMilestonesView api={api} me={me} />
-        ) : activeSection === "leadership" && me.permitted_sections.includes("leadership") ? (
-          <LeadershipView api={api} me={me} />
-        ) : activeSection === "contact_desks" && me.permitted_sections.includes("contact_desks") ? (
-          <ContactDesksView api={api} me={me} />
-        ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
-          <AuditLogsView api={api} />
-        ) : activeSection === "events" && me.permitted_sections.includes("events") ? (
-          <CommunityEventsView api={api} me={me} />
-        ) : activeSection === "this_week" && me.permitted_sections.includes("this_week") ? (
-          <ThisWeekView api={api} canManage={canAny(me, "current.events", "manage")} />
-        ) : activeSection === "promotions" && me.permitted_sections.includes("promotions") ? (
-          <PromotionsView api={api} canManage={canAny(me, "current.promotions", "manage")} />
-        ) : activeSection === "rewards_qr" && me.permitted_sections.includes("rewards_qr") ? (
-          <RewardQrBatchesView api={api} />
-        ) : activeSection === "rewards_shop" && me.permitted_sections.includes("rewards_shop") ? (
-          <RewardsShopView
-            api={api}
-            canViewCatalog={canAny(me, "current.rewards_catalog", "view")}
-            canManageCatalog={canAny(me, "current.rewards_catalog", "manage")}
-            canViewRedemptions={canAny(me, "current.redemptions", "view")}
-            canManageRedemptions={canAny(me, "current.redemptions", "manage")}
-          />
-        ) : activeSection === "rewards_pickup" &&
-          me.permitted_sections.includes("rewards_pickup") ? (
-          <RewardsPickupView api={api} />
-        ) : activeSection === "media" && me.permitted_sections.includes("media") ? (
-          <MediaLibraryView api={api} me={me} onNavigate={handleSelectSection} />
-        ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (
-          <CareersView api={api} me={me} initialTab="postings" resetNonce={sectionSelectTick} />
-        ) : activeSection === "applications" && me.permitted_sections.includes("applications") ? (
-          <CareersView api={api} me={me} initialTab="applications" resetNonce={sectionSelectTick} />
-        ) : (
-          <SectionOverviewView me={me} api={api} onNavigate={handleSelectSection} />
-        )}
-      </AdminLayout>
+      {/* Above the screens, so photos keep uploading while staff move between sections. */}
+      <UploadQueueProvider key={me.staff_user.id} api={api} onOpenPhoto={openPhoto}>
+        <AdminLayout
+          me={me}
+          activeSection={shownSection}
+          onSelectSection={handleSelectSection}
+          onSignOut={onSignOut}
+        >
+          {shownSection === "dashboard" ? (
+            <SectionOverviewView me={me} api={api} onNavigate={handleSelectSection} />
+          ) : activeSection === "staff" ? (
+            <StaffManagementView api={api} currentStaffUserId={me.staff_user.id} />
+          ) : activeSection === "roles" && me.permitted_sections.includes("roles") ? (
+            <RolesView api={api} activeOwnerCount={me.active_owner_count} />
+          ) : activeSection === "notifications" &&
+            me.permitted_sections.includes("notifications") ? (
+            <NotificationRecipientsView api={api} onNavigate={handleSelectSection} />
+          ) : activeSection === "homepage" && me.permitted_sections.includes("homepage") ? (
+            <SiteSettingsView api={api} canEdit={canAny(me, "ambros.homepage", "manage")} />
+          ) : activeSection === "site_settings" &&
+            me.permitted_sections.includes("site_settings") ? (
+            <LegalPagesView api={api} canEdit={canAny(me, "admin.site_settings", "manage")} />
+          ) : activeSection === "branches" && me.permitted_sections.includes("branches") ? (
+            <BranchesAnnouncementsView api={api} me={me} mode="branches_and_announcements" />
+          ) : activeSection === "announcements" &&
+            me.permitted_sections.includes("announcements") ? (
+            <BranchesAnnouncementsView api={api} me={me} mode="announcements_only" />
+          ) : activeSection === "brands" && me.permitted_sections.includes("brands") ? (
+            <BrandsView api={api} />
+          ) : activeSection === "inquiries" && me.permitted_sections.includes("inquiries") ? (
+            <InquiriesView api={api} me={me} />
+          ) : activeSection === "history" && me.permitted_sections.includes("history") ? (
+            <HistoryMilestonesView api={api} me={me} />
+          ) : activeSection === "leadership" && me.permitted_sections.includes("leadership") ? (
+            <LeadershipView api={api} me={me} />
+          ) : activeSection === "contact_desks" &&
+            me.permitted_sections.includes("contact_desks") ? (
+            <ContactDesksView api={api} me={me} />
+          ) : activeSection === "audit_logs" && me.permitted_sections.includes("audit_logs") ? (
+            <AuditLogsView api={api} />
+          ) : activeSection === "events" && me.permitted_sections.includes("events") ? (
+            <CommunityEventsView api={api} me={me} />
+          ) : activeSection === "this_week" && me.permitted_sections.includes("this_week") ? (
+            <ThisWeekView api={api} canManage={canAny(me, "current.events", "manage")} />
+          ) : activeSection === "promotions" && me.permitted_sections.includes("promotions") ? (
+            <PromotionsView api={api} canManage={canAny(me, "current.promotions", "manage")} />
+          ) : activeSection === "rewards_qr" && me.permitted_sections.includes("rewards_qr") ? (
+            <RewardQrBatchesView api={api} />
+          ) : activeSection === "rewards_shop" && me.permitted_sections.includes("rewards_shop") ? (
+            <RewardsShopView
+              api={api}
+              canViewCatalog={canAny(me, "current.rewards_catalog", "view")}
+              canManageCatalog={canAny(me, "current.rewards_catalog", "manage")}
+              canViewRedemptions={canAny(me, "current.redemptions", "view")}
+              canManageRedemptions={canAny(me, "current.redemptions", "manage")}
+            />
+          ) : activeSection === "rewards_pickup" &&
+            me.permitted_sections.includes("rewards_pickup") ? (
+            <RewardsPickupView api={api} />
+          ) : activeSection === "media" && me.permitted_sections.includes("media") ? (
+            <MediaLibraryView
+              api={api}
+              me={me}
+              onNavigate={handleSelectSection}
+              openPhotoRequest={photoRequest}
+              onPhotoRequestHandled={() => setPhotoRequest(null)}
+            />
+          ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (
+            <CareersView api={api} me={me} initialTab="postings" resetNonce={sectionSelectTick} />
+          ) : activeSection === "applications" && me.permitted_sections.includes("applications") ? (
+            <CareersView
+              api={api}
+              me={me}
+              initialTab="applications"
+              resetNonce={sectionSelectTick}
+            />
+          ) : (
+            <SectionOverviewView me={me} api={api} onNavigate={handleSelectSection} />
+          )}
+        </AdminLayout>
+      </UploadQueueProvider>
       <ConfirmDialog
         open={pendingLeave !== null}
         title="Leave without saving?"

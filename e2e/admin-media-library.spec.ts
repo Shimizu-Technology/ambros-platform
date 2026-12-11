@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // Slice M2 acceptance in a real browser, on a 390px phone and a 1280px desktop: the Photos screen
-// uploads a photo straight to storage and waits until it's ready, shows the plain refusal reason,
+// uploads a photo straight to storage through the upload tray (slice M-Q1) until it's ready, shows
+// the plain refusal reason,
 // opens a photo's detail panel, refuses to archive a photo that's in use (naming the places), and
 // is read-only for someone who can only look. Every target is 44px or more and nothing scrolls
 // sideways. The harness API is synthetic (apps/admin/src/e2e-harness/mediaMock.ts).
@@ -105,24 +106,31 @@ for (const width of WIDTHS) {
       }
     });
 
-    test("upload: straight to storage, then “Getting your photo ready…”, then ready", async ({
+    test("upload: sends on choosing, the answers finish it, and the tray shows it ready", async ({
       page,
     }) => {
       await openPhotos(page, width);
-      await page.getByRole("button", { name: "Add a photo" }).click();
+      await page.getByRole("button", { name: "Add photos" }).click();
       const dialog = page.getByTestId("media-upload-dialog");
       await expect(dialog).toBeVisible();
       await choosePhoto(page, "dock-crates.png");
       await expect(dialog).toContainText("dock-crates.png");
+      // The photo goes up while the questions are answered; only the tray shows it.
+      const tray = page.getByTestId("upload-tray");
+      await expect(tray).toBeVisible();
+      await expect(dialog.getByRole("progressbar")).toHaveCount(0);
       await answerAll(dialog);
       expect(await undersized(page, "[data-testid='media-upload-dialog']")).toEqual([]);
       expect(await sideways(page)).toBe(0);
 
       await dialog.getByRole("button", { name: "Upload photo" }).click();
-      await expect(dialog.getByText("Getting your photo ready…")).toBeVisible();
-      await expect(dialog.getByText("Your photo is ready.")).toBeVisible({ timeout: 15_000 });
+      await expect(dialog).toBeHidden();
+      await expect(tray.getByTestId("upload-row")).toHaveAttribute("data-status", "ready", {
+        timeout: 15_000,
+      });
+      await expect(tray.getByTestId("upload-tray-notice")).toContainText("Your photo is ready.");
 
-      const sent = await mediaRequests(page);
+      const sent = (await mediaRequests(page)).filter((r) => r.kind !== "status");
       expect(sent.map((r) => r.kind)).toEqual(["start", "storage", "finalize"]);
       expect(sent[0].body).toMatchObject({ purpose: "create", filename: "dock-crates.png" });
       expect(sent[1].body).toMatchObject({ url: "https://storage.example.test/" });
@@ -134,24 +142,26 @@ for (const width of WIDTHS) {
         shows_minors: false,
       });
 
-      await dialog.getByRole("button", { name: "Done" }).click();
-      await expect(dialog).toBeHidden();
       const first = page.getByTestId("photo-tile").first();
       await expect(first).toContainText("Synthetic crew stacking crates at the dock");
       await expect(first).toContainText("Ready");
+      expect(await undersized(page, "[data-testid='upload-tray']")).toEqual([]);
+      expect(await sideways(page)).toBe(0);
     });
 
-    test("a refused upload shows the plain reason", async ({ page }) => {
+    test("a refused upload shows the plain reason in the tray", async ({ page }) => {
       await openPhotos(page, width);
-      await page.getByRole("button", { name: "Add a photo" }).click();
+      await page.getByRole("button", { name: "Add photos" }).click();
       const dialog = page.getByTestId("media-upload-dialog");
       await choosePhoto(page, "not-a-photo.png");
       await answerAll(dialog, "Not sure");
       await dialog.getByRole("button", { name: "Upload photo" }).click();
-      const refused = dialog.getByTestId("upload-refused");
-      await expect(refused).toContainText("We couldn't use this photo.", { timeout: 15_000 });
-      await expect(refused).toContainText("This file isn't a photo we can use. Try a JPG or PNG.");
-      await expect(dialog.getByRole("button", { name: "Try another photo" })).toBeVisible();
+      const row = page.getByTestId("upload-tray").getByTestId("upload-row");
+      await expect(row).toHaveAttribute("data-status", "failed", { timeout: 15_000 });
+      await expect(row).toContainText("Couldn't be used");
+      await expect(row).toContainText("This file isn't a photo we can use. Try a JPG or PNG.");
+      // Trying the same file again can't help: no Retry.
+      await expect(row.getByRole("button", { name: "Retry" })).toHaveCount(0);
       expect(await sideways(page)).toBe(0);
     });
 
@@ -194,7 +204,7 @@ for (const width of WIDTHS) {
 
     test("read-only for someone who can only look", async ({ page }) => {
       await openPhotos(page, width, "viewer");
-      await expect(page.getByRole("button", { name: "Add a photo" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Add photos" })).toHaveCount(0);
       await expect(page.getByTestId("media-library-view")).toContainText(
         "You can look, but not change anything.",
       );

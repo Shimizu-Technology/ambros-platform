@@ -378,6 +378,9 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
 
   // When the desk was last asked for, so background refreshes don't pile up.
   const lastLoadedAt = useRef(0);
+  // The sign-in ran out (401): the background refresh stops asking until a load works again
+  // (staff press Refresh after signing in), instead of failing every minute.
+  const signedOut = useRef(false);
   // The open cards and the refresher for one card, read from inside loadDesk.
   const resultsMirror = useRef<PickupDeskPickup[] | null>(null);
   resultsMirror.current = results;
@@ -390,6 +393,7 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
       try {
         const res = await api.getPickupDesk(id);
         if (seq !== loadSeq.current) return;
+        signedOut.current = false;
         setDeskError(null);
         deskRef.current = res;
         setDesk(res);
@@ -432,7 +436,10 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
         }
         if (res.store_id !== null) setStoreId(res.store_id);
       } catch (err) {
+        // Only the latest load speaks for the sign-in: an older one's 401 doesn't stop the
+        // refresh after a newer load worked.
         if (seq !== loadSeq.current) return;
+        if (err instanceof AdminApiError && err.status === 401) signedOut.current = true;
         setDeskError(errorText(err, "Couldn't load today's pickups."));
       }
     },
@@ -453,7 +460,7 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
     if (storeId === null || refreshMs <= 0) return undefined;
     const gap = Math.min(refreshMs, MAX_REFRESH_GAP_MS);
     const backgroundReload = () => {
-      if (document.visibilityState === "hidden") return;
+      if (document.visibilityState === "hidden" || signedOut.current) return;
       if (Date.now() - lastLoadedAt.current < gap) return;
       void loadDesk(storeId);
     };

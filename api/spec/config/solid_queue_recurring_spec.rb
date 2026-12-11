@@ -68,14 +68,16 @@ RSpec.describe "Solid Queue recurring schedule" do
 
       expect(errors).to be_empty
       expect(valid).to be(true)
-      expect(processes.map(&:kind)).to contain_exactly(:dispatcher, :worker, :scheduler)
+      expect(processes.map(&:kind)).to contain_exactly(:dispatcher, :worker, :worker, :scheduler)
     end
   end
 
   it "polls for ready jobs every second and dispatches scheduled jobs every 5 seconds" do
     processes, = production_configuration(platform_mode: "preview")
 
-    expect(processes.find { |process| process.kind == :worker }.attributes).to include(polling_interval: 1, threads: 2)
+    workers = processes.select { |process| process.kind == :worker }.map(&:attributes)
+    expect(workers).to all(include(polling_interval: 1))
+    expect(workers.find { |worker| Array(worker[:queues]).include?("default") }).to include(threads: 2)
     expect(processes.find { |process| process.kind == :dispatcher }.attributes).to include(polling_interval: 5)
   end
 
