@@ -207,11 +207,20 @@ export function FormPreview({
                 )}
               </>
             );
+            // The instructions under a question, as the website shows them.
+            const help = question.help_text ? (
+              <span className="block text-sm font-normal text-neutral-600">
+                {question.help_text}
+              </span>
+            ) : null;
             if (question.field_type === "checkbox") {
               return (
                 <label key={index} className="flex min-h-11 items-center gap-3 text-[15px]">
                   <input type="checkbox" className="h-5 w-5" />
-                  <span>{label}</span>
+                  <span>
+                    {label}
+                    {help}
+                  </span>
                 </label>
               );
             }
@@ -221,6 +230,7 @@ export function FormPreview({
                   <p id={id} className="text-sm font-semibold text-neutral-800">
                     {label}
                   </p>
+                  {help}
                   <div className="flex gap-4">
                     {["Yes", "No"].map((choice) => (
                       <label key={choice} className="flex min-h-11 items-center gap-2 text-[15px]">
@@ -233,7 +243,7 @@ export function FormPreview({
               );
             }
             return (
-              <Field key={index} label={label} id={id}>
+              <Field key={index} label={label} id={id} help={question.help_text || undefined}>
                 {question.field_type === "textarea" ? (
                   <TextArea rows={3} />
                 ) : question.field_type === "select" ? (

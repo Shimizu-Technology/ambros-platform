@@ -76,6 +76,9 @@ module Api
               render_template_forbidden
               return
             end
+            # Then its jobs (form before job, the same order a job save takes them), so the keys
+            # those jobs use can't change while this form picks keys for new questions.
+            JobPosting.where(application_form_template_id: template.id).order(:id).lock.pluck(:id)
             template.assign_attributes(attrs)
             changed_fields = template.changed.sort
             template.save!

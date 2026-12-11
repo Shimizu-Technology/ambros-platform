@@ -108,9 +108,18 @@ interface DetailProps {
   onSaved: (app: AdminJobApplication) => void;
   /** Tells the list when there are unsaved changes, so another row or filter asks first. */
   onDirtyChange: (dirty: boolean) => void;
+  /** While a save is on its way, the list doesn't switch rows or reload. */
+  onSavingChange: (saving: boolean) => void;
 }
 
-function ApplicationDetail({ api, app, canManage, onSaved, onDirtyChange }: DetailProps) {
+function ApplicationDetail({
+  api,
+  app,
+  canManage,
+  onSaved,
+  onDirtyChange,
+  onSavingChange,
+}: DetailProps) {
   const stored = draftFrom(app);
   const [draft, setDraft] = useState<Draft>(stored);
   const [saving, setSaving] = useState(false);
@@ -122,6 +131,8 @@ function ApplicationDetail({ api, app, canManage, onSaved, onDirtyChange }: Deta
   useUnsavedChangesWarning(dirty);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+  useEffect(() => onSavingChange(saving), [saving, onSavingChange]);
+  useEffect(() => () => onSavingChange(false), [onSavingChange]);
 
   const email = mailtoHref(app.applicant_email);
   const call = telHref(app.applicant_phone);
@@ -172,9 +183,10 @@ function ApplicationDetail({ api, app, canManage, onSaved, onDirtyChange }: Deta
           anchor.click();
           anchor.remove();
         } finally {
-          if (typeof URL.revokeObjectURL === "function") {
-            setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-          }
+          // Checked again when it runs: the page (or a test) may have changed URL by then.
+          setTimeout(() => {
+            if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(objectUrl);
+          }, 1000);
         }
       }
       setDownload({ ok: `Downloaded "${filename}".` });
@@ -306,7 +318,8 @@ function ApplicationDetail({ api, app, canManage, onSaved, onDirtyChange }: Deta
 
       <form onSubmit={(e) => void save(e)} className="space-y-4">
         <fieldset
-          disabled={!canManage}
+          // Nothing can be changed while a save is on its way, so the save can't drop an edit.
+          disabled={!canManage || saving}
           data-testid={`app-review-fields-${id}`}
           className="m-0 min-w-0 space-y-4 border-0 p-0"
         >
@@ -419,10 +432,16 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
   const onDetailDirty = useCallback((dirty: boolean) => {
     detailDirty.current = dirty;
   }, []);
+  const detailSaving = useRef(false);
+  const onDetailSaving = useCallback((saving: boolean) => {
+    detailSaving.current = saving;
+  }, []);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
-  // `rowSwitch` actions open or close a row themselves; every other one (filters, search, page)
-  // closes the open row once staff choose to leave, so its unsaved changes really are dropped.
+  // `rowSwitch` actions open or close a row themselves. Every other one (filters, search, page)
+  // closes the open row right away, so nothing can be typed into a row the new list may not have.
+  // While a save is on its way, nothing switches.
   const guard = (action: () => void, rowSwitch = false) => {
+    if (detailSaving.current) return;
     const run = rowSwitch
       ? action
       : () => {
@@ -430,7 +449,7 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
           action();
         };
     if (detailDirty.current) setPendingAction(() => run);
-    else action();
+    else run();
   };
 
   const update = (patch: Partial<Filters>) =>
@@ -671,6 +690,8 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
                     </div>
                     <Button
                       onClick={() => guard(() => setExpandedId(expanded ? null : app.id), true)}
+                      // Rows of a list that is being replaced can't be opened (and typed into).
+                      disabled={loading && !expanded}
                       aria-expanded={expanded}
                       aria-controls={expanded ? `application-detail-${app.id}` : undefined}
                       aria-label={`${expanded ? "Close" : "Open"} the application from ${app.applicant_full_name}`}
@@ -693,9 +714,12 @@ export function CareersApplications({ api, me, initialJobId = null }: CareersApp
                       app={app}
                       canManage={canForBranch(me, "careers.applications", "manage", app.branch_id)}
                       onDirtyChange={onDetailDirty}
-                      onSaved={(saved) =>
-                        setApplications((prev) => prev.map((a) => (a.id === saved.id ? saved : a)))
-                      }
+                      onSavingChange={onDetailSaving}
+                      onSaved={(saved) => {
+                        setApplications((prev) => prev.map((a) => (a.id === saved.id ? saved : a)));
+                        // A list that was read before this save mustn't land after it: ask again.
+                        if (loading) void load();
+                      }}
                     />
                   )}
                 </li>

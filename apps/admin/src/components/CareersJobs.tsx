@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Briefcase, Copy, Pencil, Plus, Trash2, Users, XCircle } from "lucide-react";
-import type { AdminApiClient } from "../lib/api";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canForBranch } from "../lib/permissions";
 import { recordPages } from "../lib/siteLinks";
 import {
@@ -86,8 +86,15 @@ function draftFrom(job: AdminJobPosting | null, branchId: string, timeZone: stri
   };
 }
 
-function payloadFrom(draft: Draft, timeZone: string): AdminJobPostingInput {
+function payloadFrom(draft: Draft, initial: Draft, timeZone: string): AdminJobPostingInput {
+  // The date field shows only the day, so a stored deadline at another time (noon, say) is sent
+  // only when staff change the day: saving the pay never moves it to 11:59:59 pm.
+  const closing =
+    draft.closesOn === initial.closesOn
+      ? {}
+      : { closes_at: draft.closesOn ? closingDateToIso(draft.closesOn, timeZone) : null };
   return {
+    ...closing,
     title: draft.title.trim(),
     application_form_template_id: draft.templateId ? Number(draft.templateId) : null,
     department: draft.department.trim() || null,
@@ -97,7 +104,6 @@ function payloadFrom(draft: Draft, timeZone: string): AdminJobPostingInput {
     responsibilities: draft.responsibilities.trim() || null,
     qualifications: draft.qualifications.trim() || null,
     compensation_note: draft.pay.trim() || null,
-    closes_at: draft.closesOn ? closingDateToIso(draft.closesOn, timeZone) : null,
     status: draft.status,
     custom_fields_json: filledQuestions(draft.questions),
   };
@@ -116,6 +122,8 @@ interface JobEditorProps {
   onSaved: (job: AdminJobPosting, created: boolean) => void;
   onCancel: () => void;
   onDirtyChange: (dirty: boolean) => void;
+  /** While a save is on its way, the list doesn't open or close editors. */
+  onSavingChange: (saving: boolean) => void;
 }
 
 function JobEditor({
@@ -127,6 +135,7 @@ function JobEditor({
   onSaved,
   onCancel,
   onDirtyChange,
+  onSavingChange,
 }: JobEditorProps) {
   const [initial] = useState(() =>
     draftFrom(job, defaultBranchId, timeZoneOf(branches, job?.branch_id ?? defaultBranchId)),
@@ -141,6 +150,8 @@ function JobEditor({
   useUnsavedChangesWarning(dirty);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+  useEffect(() => onSavingChange(saving), [saving, onSavingChange]);
+  useEffect(() => () => onSavingChange(false), [onSavingChange]);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -174,7 +185,7 @@ function JobEditor({
     setSaving(true);
     setError(null);
     try {
-      const payload = payloadFrom(draft, timeZone);
+      const payload = payloadFrom(draft, initial, timeZone);
       const res = job
         ? await api.updateJobPosting(job.id, payload)
         : await api.createJobPosting({ ...payload, branch_id: Number(draft.branchId) });
@@ -193,197 +204,204 @@ function JobEditor({
       onSubmit={(e) => void save(e)}
       noValidate
       data-testid={job ? `job-editor-${job.id}` : "job-editor-new"}
-      className="space-y-5 border-t border-hairline bg-neutral-50 p-4 sm:p-6"
+      className="border-t border-hairline bg-neutral-50 p-4 sm:p-6"
     >
-      <h2 className="text-lg font-semibold text-neutral-950">
-        {job ? `Change "${job.title}"` : "Add a job"}
-      </h2>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Field label="Job title" id={`${idBase}-title`} error={problems.title}>
-          <TextInput
-            value={draft.title}
-            maxLength={160}
-            onChange={(e) => set("title", e.target.value)}
-          />
-        </Field>
-        {job ? (
-          <div className="space-y-1.5">
-            <p className="text-sm font-semibold text-neutral-800">Island</p>
-            <p className="flex min-h-11 items-center text-[15px] text-neutral-800">
-              {job.branch_name}
-            </p>
-          </div>
-        ) : (
-          <Field label="Island" id={`${idBase}-branch`}>
+      {/* Nothing can be changed while a save is on its way, so the save can't drop an edit. */}
+      <fieldset disabled={saving} className="m-0 min-w-0 space-y-5 border-0 p-0">
+        <h2 className="text-lg font-semibold text-neutral-950">
+          {job ? `Change "${job.title}"` : "Add a job"}
+        </h2>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Field label="Job title" id={`${idBase}-title`} error={problems.title}>
+            <TextInput
+              value={draft.title}
+              maxLength={160}
+              onChange={(e) => set("title", e.target.value)}
+            />
+          </Field>
+          {job ? (
+            <div className="space-y-1.5">
+              <p className="text-sm font-semibold text-neutral-800">Island</p>
+              <p className="flex min-h-11 items-center text-[15px] text-neutral-800">
+                {job.branch_name}
+              </p>
+            </div>
+          ) : (
+            <Field label="Island" id={`${idBase}-branch`}>
+              <Select
+                value={draft.branchId}
+                onChange={(e) => {
+                  const branchId = e.target.value;
+                  setDraft((prev) => ({
+                    ...prev,
+                    branchId,
+                    // A form for another island can't go on this job.
+                    templateId: templates.some(
+                      (t) =>
+                        String(t.id) === prev.templateId &&
+                        (t.branch_id === null || String(t.branch_id) === branchId),
+                    )
+                      ? prev.templateId
+                      : "",
+                  }));
+                }}
+              >
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          <Field label="Status" id={`${idBase}-status`}>
             <Select
-              value={draft.branchId}
-              onChange={(e) => {
-                const branchId = e.target.value;
-                setDraft((prev) => ({
-                  ...prev,
-                  branchId,
-                  // A form for another island can't go on this job.
-                  templateId: templates.some(
-                    (t) =>
-                      String(t.id) === prev.templateId &&
-                      (t.branch_id === null || String(t.branch_id) === branchId),
-                  )
-                    ? prev.templateId
-                    : "",
-                }));
-              }}
+              value={draft.status}
+              onChange={(e) => set("status", e.target.value as JobPostingStatus)}
             >
-              {branches.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
+              {JOB_STATUS_CHOICES.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {choice.label}
                 </option>
               ))}
             </Select>
           </Field>
-        )}
-        <Field label="Status" id={`${idBase}-status`}>
-          <Select
-            value={draft.status}
-            onChange={(e) => set("status", e.target.value as JobPostingStatus)}
-          >
-            {JOB_STATUS_CHOICES.map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {choice.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Kind of job" id={`${idBase}-type`}>
-          <Select
-            value={draft.employmentType}
-            onChange={(e) => set("employmentType", e.target.value as JobEmploymentType)}
-          >
-            {(Object.keys(EMPLOYMENT_WORDS) as JobEmploymentType[]).map((type) => (
-              <option key={type} value={type}>
-                {EMPLOYMENT_WORDS[type]}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Department (optional)" id={`${idBase}-dept`}>
-          <TextInput
-            value={draft.department}
-            maxLength={120}
-            onChange={(e) => set("department", e.target.value)}
-            placeholder="For example: Warehouse"
-          />
-        </Field>
-        <Field label="Where the job is (optional)" id={`${idBase}-location`}>
-          <TextInput
-            value={draft.location}
-            maxLength={160}
-            onChange={(e) => set("location", e.target.value)}
-            placeholder="For example: Harmon, Guam"
-          />
-        </Field>
-      </div>
-
-      <Field
-        label="About the job"
-        help="A sentence or two. It shows first on the job page and in the list of jobs."
-        id={`${idBase}-summary`}
-        error={problems.summary}
-      >
-        <TextArea rows={3} value={draft.summary} onChange={(e) => set("summary", e.target.value)} />
-      </Field>
-      <Field
-        label="What the job involves (optional)"
-        help="The duties. Put each one on its own line."
-        id={`${idBase}-duties`}
-      >
-        <TextArea
-          rows={4}
-          value={draft.responsibilities}
-          onChange={(e) => set("responsibilities", e.target.value)}
-        />
-      </Field>
-      <Field
-        label="What we're looking for (optional)"
-        help="Skills, licenses or experience. Put each one on its own line."
-        id={`${idBase}-requirements`}
-      >
-        <TextArea
-          rows={4}
-          value={draft.qualifications}
-          onChange={(e) => set("qualifications", e.target.value)}
-        />
-      </Field>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Field
-          label="Pay (optional)"
-          help="For example: $15 to $18 an hour. Leave it empty to not show pay."
-          id={`${idBase}-pay`}
-        >
-          <TextInput
-            value={draft.pay}
-            maxLength={160}
-            onChange={(e) => set("pay", e.target.value)}
-          />
-        </Field>
-        <Field
-          label="Last day to apply (optional)"
-          help={`The job comes off the website when this day ends, ${islandName} time. Leave it empty to keep it up until you close it.`}
-          id={`${idBase}-closes`}
-        >
-          <div className="flex flex-wrap items-center gap-2">
+          <Field label="Kind of job" id={`${idBase}-type`}>
+            <Select
+              value={draft.employmentType}
+              onChange={(e) => set("employmentType", e.target.value as JobEmploymentType)}
+            >
+              {(Object.keys(EMPLOYMENT_WORDS) as JobEmploymentType[]).map((type) => (
+                <option key={type} value={type}>
+                  {EMPLOYMENT_WORDS[type]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Department (optional)" id={`${idBase}-dept`}>
             <TextInput
-              type="date"
-              className="max-w-56"
-              value={draft.closesOn}
-              onChange={(e) => set("closesOn", e.target.value)}
+              value={draft.department}
+              maxLength={120}
+              onChange={(e) => set("department", e.target.value)}
+              placeholder="For example: Warehouse"
             />
-            {draft.closesOn && (
-              <Button variant="quiet" onClick={() => set("closesOn", "")}>
-                Clear the date
-              </Button>
-            )}
-          </div>
-        </Field>
-      </div>
-      <Field
-        label="Application form"
-        help="The questions applicants answer. Make forms in the Application forms tab."
-        id={`${idBase}-template`}
-      >
-        <Select value={draft.templateId} onChange={(e) => set("templateId", e.target.value)}>
-          <option value="">No form (only the questions below)</option>
-          {retiredTemplate && <option value={retiredTemplate.id}>{retiredTemplate.name}</option>}
-          <OptionList items={islandTemplates} getId={(t) => t.id} getText={(t) => t.name} />
-        </Select>
-      </Field>
+          </Field>
+          <Field label="Where the job is (optional)" id={`${idBase}-location`}>
+            <TextInput
+              value={draft.location}
+              maxLength={160}
+              onChange={(e) => set("location", e.target.value)}
+              placeholder="For example: Harmon, Guam"
+            />
+          </Field>
+        </div>
 
-      <QuestionsEditor
-        title="Extra questions for this job (optional)"
-        questions={draft.questions}
-        onChange={(questions) => set("questions", questions)}
-      />
-
-      {problems.questions ? (
-        <InlineStatus tone="error">{problems.questions}</InlineStatus>
-      ) : refused ? (
-        <InlineStatus tone="error">{refused}</InlineStatus>
-      ) : (
-        <ApiErrorMessage error={error} fallback="The job didn't save. Try again." />
-      )}
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button onClick={onCancel} disabled={saving} fullWidthOnMobile>
-          Cancel
-        </Button>
-        <Button
-          type="submit"
-          variant="primary"
-          loading={saving}
-          loadingLabel="Saving…"
-          fullWidthOnMobile
+        <Field
+          label="About the job"
+          help="A sentence or two. It shows first on the job page and in the list of jobs."
+          id={`${idBase}-summary`}
+          error={problems.summary}
         >
-          {job ? "Save changes" : "Add the job"}
-        </Button>
-      </div>
+          <TextArea
+            rows={3}
+            value={draft.summary}
+            onChange={(e) => set("summary", e.target.value)}
+          />
+        </Field>
+        <Field
+          label="What the job involves (optional)"
+          help="The duties. Put each one on its own line."
+          id={`${idBase}-duties`}
+        >
+          <TextArea
+            rows={4}
+            value={draft.responsibilities}
+            onChange={(e) => set("responsibilities", e.target.value)}
+          />
+        </Field>
+        <Field
+          label="What we're looking for (optional)"
+          help="Skills, licenses or experience. Put each one on its own line."
+          id={`${idBase}-requirements`}
+        >
+          <TextArea
+            rows={4}
+            value={draft.qualifications}
+            onChange={(e) => set("qualifications", e.target.value)}
+          />
+        </Field>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Field
+            label="Pay (optional)"
+            help="For example: $15 to $18 an hour. Leave it empty to not show pay."
+            id={`${idBase}-pay`}
+          >
+            <TextInput
+              value={draft.pay}
+              maxLength={160}
+              onChange={(e) => set("pay", e.target.value)}
+            />
+          </Field>
+          <Field
+            label="Last day to apply (optional)"
+            help={`The job comes off the website when this day ends, ${islandName} time. Leave it empty to keep it up until you close it.`}
+            id={`${idBase}-closes`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <TextInput
+                type="date"
+                className="max-w-56"
+                value={draft.closesOn}
+                onChange={(e) => set("closesOn", e.target.value)}
+              />
+              {draft.closesOn && (
+                <Button variant="quiet" onClick={() => set("closesOn", "")}>
+                  Clear the date
+                </Button>
+              )}
+            </div>
+          </Field>
+        </div>
+        <Field
+          label="Application form"
+          help="The questions applicants answer. Make forms in the Application forms tab."
+          id={`${idBase}-template`}
+        >
+          <Select value={draft.templateId} onChange={(e) => set("templateId", e.target.value)}>
+            <option value="">No form (only the questions below)</option>
+            {retiredTemplate && <option value={retiredTemplate.id}>{retiredTemplate.name}</option>}
+            <OptionList items={islandTemplates} getId={(t) => t.id} getText={(t) => t.name} />
+          </Select>
+        </Field>
+
+        <QuestionsEditor
+          title="Extra questions for this job (optional)"
+          questions={draft.questions}
+          onChange={(questions) => set("questions", questions)}
+        />
+
+        {problems.questions ? (
+          <InlineStatus tone="error">{problems.questions}</InlineStatus>
+        ) : refused ? (
+          <InlineStatus tone="error">{refused}</InlineStatus>
+        ) : (
+          <ApiErrorMessage error={error} fallback="The job didn't save. Try again." />
+        )}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button onClick={onCancel} disabled={saving} fullWidthOnMobile>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={saving}
+            loadingLabel="Saving…"
+            fullWidthOnMobile
+          >
+            {job ? "Save changes" : "Add the job"}
+          </Button>
+        </div>
+      </fieldset>
     </form>
   );
 }
@@ -396,7 +414,7 @@ export interface CareersJobsProps {
 }
 
 type Editing = number | "new" | null;
-type Confirm = { kind: "delete" | "close"; job: AdminJobPosting } | null;
+type Confirm = { kind: "delete" | "close"; job: AdminJobPosting; dropsDraft: boolean } | null;
 
 export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
   const [jobs, setJobs] = useState<AdminJobPosting[]>([]);
@@ -415,6 +433,10 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
   const dirty = useRef(false);
   const onDirtyChange = useCallback((next: boolean) => {
     dirty.current = next;
+  }, []);
+  const saving = useRef(false);
+  const onSavingChange = useCallback((next: boolean) => {
+    saving.current = next;
   }, []);
 
   const canManage = (branchId: number) => canForBranch(me, "careers.jobs", "manage", branchId);
@@ -441,21 +463,29 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
 
   const say = (message: string) => setToast({ message, nonce: Date.now() });
 
-  /** Opening another editor while one has unsaved changes asks first. */
+  /**
+   * Opening another editor while one has unsaved changes asks first; while one is saving, editors
+   * don't open or close at all.
+   */
   function requestEdit(next: Editing) {
-    if (next === editing) return;
+    if (next === editing || saving.current) return;
     if (dirty.current) setPendingEdit(next);
     else setEditing(next);
   }
 
+  /** A save closes the editor that started it, never whichever is open by then. */
   function saved(job: AdminJobPosting, created: boolean) {
+    const from: Editing = created ? "new" : job.id;
     setJobs((prev) => (created ? [job, ...prev] : prev.map((j) => (j.id === job.id ? job : j))));
-    setEditing(null);
+    setEditing((current) => (current === from ? null : current));
+    const onSite = job.publicly_visible ?? job.status === "open";
     say(
       created
-        ? job.status === "open"
+        ? onSite
           ? `Added "${job.title}". It's on the website now.`
-          : `Added "${job.title}" as a draft. Open it when it's ready.`
+          : job.status === "draft"
+            ? `Added "${job.title}" as a draft. Open it when it's ready.`
+            : `Added "${job.title}". It isn't on the website.`
         : `Saved "${job.title}".`,
     );
   }
@@ -497,6 +527,8 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
       setConfirm(null);
     } catch (err) {
       setActionError(err);
+      // Someone applied since the list loaded: show the real count (and Close instead of Delete).
+      if (err instanceof AdminApiError && err.code === "job_has_applications") void load();
     } finally {
       setBusy(false);
     }
@@ -513,6 +545,7 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
       onSaved={saved}
       onCancel={() => setEditing(null)}
       onDirtyChange={onDirtyChange}
+      onSavingChange={onSavingChange}
     />
   );
 
@@ -653,7 +686,11 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
                                 aria-label={`Close ${job.title}`}
                                 onClick={() => {
                                   setActionError(null);
-                                  setConfirm({ kind: "close", job });
+                                  setConfirm({
+                                    kind: "close",
+                                    job,
+                                    dropsDraft: editing === job.id && dirty.current,
+                                  });
                                 }}
                               >
                                 Close job
@@ -666,7 +703,11 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
                               aria-label={`Delete ${job.title}`}
                               onClick={() => {
                                 setActionError(null);
-                                setConfirm({ kind: "delete", job });
+                                setConfirm({
+                                  kind: "delete",
+                                  job,
+                                  dropsDraft: editing === job.id && dirty.current,
+                                });
                               }}
                             >
                               Delete
@@ -711,8 +752,8 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
                 confirm.job.applications_count ?? 0,
                 "application is",
                 "applications are",
-              )} kept. You can open it again later.`
-            : "It comes off the website and can't be brought back. Nobody has applied to it."
+              )} kept. You can open it again later.${confirm.dropsDraft ? " Your unsaved changes to it are dropped." : ""}`
+            : `It comes off the website and can't be brought back. Nobody has applied to it.${confirm?.dropsDraft ? " Your unsaved changes to it are dropped." : ""}`
         }
         confirmLabel={confirm?.kind === "close" ? "Close the job" : "Delete the job"}
         tone={confirm?.kind === "close" ? "primary" : "danger"}

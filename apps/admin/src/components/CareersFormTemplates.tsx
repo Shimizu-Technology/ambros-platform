@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ClipboardList, Eye, EyeOff, Pencil, Plus, Trash2 } from "lucide-react";
-import type { AdminApiClient } from "../lib/api";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canForBranch } from "../lib/permissions";
 import {
   filledQuestions,
@@ -49,6 +49,8 @@ interface EditorProps {
   onSaved: (template: AdminApplicationFormTemplate, created: boolean) => void;
   onCancel: () => void;
   onDirtyChange: (dirty: boolean) => void;
+  /** While a save is on its way, the list doesn't open or close editors. */
+  onSavingChange: (saving: boolean) => void;
 }
 
 function TemplateEditor({
@@ -59,6 +61,7 @@ function TemplateEditor({
   onSaved,
   onCancel,
   onDirtyChange,
+  onSavingChange,
 }: EditorProps) {
   const [initial] = useState<Draft>(() => ({
     name: template?.name ?? "",
@@ -80,6 +83,8 @@ function TemplateEditor({
   useUnsavedChangesWarning(dirty);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+  useEffect(() => onSavingChange(saving), [saving, onSavingChange]);
+  useEffect(() => () => onSavingChange(false), [onSavingChange]);
   const idBase = template ? `tpl-${template.id}` : "new-tpl";
 
   async function save(event: FormEvent) {
@@ -120,109 +125,112 @@ function TemplateEditor({
       onSubmit={(e) => void save(e)}
       noValidate
       data-testid={template ? `template-editor-${template.id}` : "template-editor-new"}
-      className="space-y-5 border-t border-hairline bg-neutral-50 p-4 sm:p-6"
+      className="border-t border-hairline bg-neutral-50 p-4 sm:p-6"
     >
-      <h2 className="text-lg font-semibold text-neutral-950">
-        {template ? `Change "${template.name}"` : "Make a form"}
-      </h2>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Field label="Form name" id={`${idBase}-name`} error={nameProblem}>
-          <TextInput
-            value={draft.name}
-            maxLength={160}
-            onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-            placeholder="For example: Warehouse questions"
+      {/* Nothing can be changed while a save is on its way, so the save can't drop an edit. */}
+      <fieldset disabled={saving} className="m-0 min-w-0 space-y-5 border-0 p-0">
+        <h2 className="text-lg font-semibold text-neutral-950">
+          {template ? `Change "${template.name}"` : "Make a form"}
+        </h2>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Field label="Form name" id={`${idBase}-name`} error={nameProblem}>
+            <TextInput
+              value={draft.name}
+              maxLength={160}
+              onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+              placeholder="For example: Warehouse questions"
+            />
+          </Field>
+          {template ? (
+            <div className="space-y-1.5">
+              <p className="text-sm font-semibold text-neutral-800">Islands</p>
+              <p className="flex min-h-11 items-center text-[15px] text-neutral-800">
+                {template.branch_name ?? "All islands"}
+              </p>
+            </div>
+          ) : canManageGlobal || branches.length > 1 ? (
+            <Field label="Islands that can use it" id={`${idBase}-branch`}>
+              <Select
+                value={draft.branchId}
+                onChange={(e) => setDraft((d) => ({ ...d, branchId: e.target.value }))}
+              >
+                {canManageGlobal && <option value="">All islands</option>}
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name} only
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : (
+            <div className="space-y-1.5">
+              <p className="text-sm font-semibold text-neutral-800">Islands that can use it</p>
+              <p
+                data-testid="locked-template-branch-scope"
+                className="flex min-h-11 items-center text-[15px] text-neutral-800"
+              >
+                {branches[0]?.name ?? "Your island"} only
+              </p>
+            </div>
+          )}
+        </div>
+        <Field label="What it's for (optional)" id={`${idBase}-desc`}>
+          <TextArea
+            rows={2}
+            value={draft.description}
+            maxLength={2000}
+            onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
           />
         </Field>
-        {template ? (
-          <div className="space-y-1.5">
-            <p className="text-sm font-semibold text-neutral-800">Islands</p>
-            <p className="flex min-h-11 items-center text-[15px] text-neutral-800">
-              {template.branch_name ?? "All islands"}
-            </p>
-          </div>
-        ) : canManageGlobal || branches.length > 1 ? (
-          <Field label="Islands that can use it" id={`${idBase}-branch`}>
-            <Select
-              value={draft.branchId}
-              onChange={(e) => setDraft((d) => ({ ...d, branchId: e.target.value }))}
-            >
-              {canManageGlobal && <option value="">All islands</option>}
-              {branches.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name} only
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : (
-          <div className="space-y-1.5">
-            <p className="text-sm font-semibold text-neutral-800">Islands that can use it</p>
-            <p
-              data-testid="locked-template-branch-scope"
-              className="flex min-h-11 items-center text-[15px] text-neutral-800"
-            >
-              {branches[0]?.name ?? "Your island"} only
-            </p>
-          </div>
-        )}
-      </div>
-      <Field label="What it's for (optional)" id={`${idBase}-desc`}>
-        <TextArea
-          rows={2}
-          value={draft.description}
-          maxLength={2000}
-          onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
+        <QuestionsEditor
+          title="Questions on this form"
+          questions={draft.questions}
+          onChange={(questions) => setDraft((d) => ({ ...d, questions }))}
         />
-      </Field>
-      <QuestionsEditor
-        title="Questions on this form"
-        questions={draft.questions}
-        onChange={(questions) => setDraft((d) => ({ ...d, questions }))}
-      />
-      <div className="space-y-3">
-        <Button
-          icon={
-            preview ? (
-              <EyeOff className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Eye className="h-4 w-4" aria-hidden="true" />
-            )
-          }
-          aria-expanded={preview}
-          onClick={() => setPreview((p) => !p)}
-        >
-          {preview ? "Hide the preview" : "Preview the form"}
-        </Button>
-        {preview && <FormPreview questions={draft.questions} />}
-      </div>
-      {template && (template.jobs_count ?? 0) > 0 && (
-        <InlineStatus tone="info">
-          Changes show on the {plural(template.jobs_count ?? 0, "job", "jobs")} using this form.
-          People who already applied keep the questions they answered.
-        </InlineStatus>
-      )}
-      {questionProblem ? (
-        <InlineStatus tone="error">{questionProblem}</InlineStatus>
-      ) : refused ? (
-        <InlineStatus tone="error">{refused}</InlineStatus>
-      ) : (
-        <ApiErrorMessage error={error} fallback="The form didn't save. Try again." />
-      )}
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button onClick={onCancel} disabled={saving} fullWidthOnMobile>
-          Cancel
-        </Button>
-        <Button
-          type="submit"
-          variant="primary"
-          loading={saving}
-          loadingLabel="Saving…"
-          fullWidthOnMobile
-        >
-          {template ? "Save changes" : "Save the form"}
-        </Button>
-      </div>
+        <div className="space-y-3">
+          <Button
+            icon={
+              preview ? (
+                <EyeOff className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Eye className="h-4 w-4" aria-hidden="true" />
+              )
+            }
+            aria-expanded={preview}
+            onClick={() => setPreview((p) => !p)}
+          >
+            {preview ? "Hide the preview" : "Preview the form"}
+          </Button>
+          {preview && <FormPreview questions={draft.questions} />}
+        </div>
+        {template && (template.jobs_count ?? 0) > 0 && (
+          <InlineStatus tone="info">
+            Changes show on the {plural(template.jobs_count ?? 0, "job", "jobs")} using this form.
+            People who already applied keep the questions they answered.
+          </InlineStatus>
+        )}
+        {questionProblem ? (
+          <InlineStatus tone="error">{questionProblem}</InlineStatus>
+        ) : refused ? (
+          <InlineStatus tone="error">{refused}</InlineStatus>
+        ) : (
+          <ApiErrorMessage error={error} fallback="The form didn't save. Try again." />
+        )}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button onClick={onCancel} disabled={saving} fullWidthOnMobile>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={saving}
+            loadingLabel="Saving…"
+            fullWidthOnMobile
+          >
+            {template ? "Save changes" : "Save the form"}
+          </Button>
+        </div>
+      </fieldset>
     </form>
   );
 }
@@ -251,6 +259,12 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
   const onDirtyChange = useCallback((next: boolean) => {
     dirty.current = next;
   }, []);
+  const saving = useRef(false);
+  const onSavingChange = useCallback((next: boolean) => {
+    saving.current = next;
+  }, []);
+  // Whether the form being deleted is open with unsaved changes (the dialog says they go too).
+  const [deleteDropsDraft, setDeleteDropsDraft] = useState(false);
 
   const canWrite = (template: AdminApplicationFormTemplate) =>
     template.branch_id === null
@@ -281,16 +295,19 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
   const say = (message: string) => setToast({ message, nonce: Date.now() });
 
   function requestEdit(next: Editing) {
-    if (next === editing) return;
+    // While a save is on its way, editors don't open or close.
+    if (next === editing || saving.current) return;
     if (dirty.current) setPendingEdit(next);
     else setEditing(next);
   }
 
+  /** A save closes the editor that started it, never whichever is open by then. */
   function saved(template: AdminApplicationFormTemplate, created: boolean) {
+    const from: Editing = created ? "new" : template.id;
     setTemplates((prev) =>
       created ? [...prev, template] : prev.map((t) => (t.id === template.id ? template : t)),
     );
-    setEditing(null);
+    setEditing((current) => (current === from ? null : current));
     say(created ? `Saved the form "${template.name}".` : `Saved "${template.name}".`);
   }
 
@@ -306,6 +323,8 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
       setDeleting(null);
     } catch (err) {
       setDeleteError(err);
+      // A job started using it since the list loaded: show the real count (Delete turns off).
+      if (err instanceof AdminApiError && err.code === "template_in_use") void load();
     } finally {
       setBusy(false);
     }
@@ -321,6 +340,7 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
       onSaved={saved}
       onCancel={() => setEditing(null)}
       onDirtyChange={onDirtyChange}
+      onSavingChange={onSavingChange}
     />
   );
 
@@ -437,6 +457,7 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
                             }
                             onClick={() => {
                               setDeleteError(null);
+                              setDeleteDropsDraft(editing === template.id && dirty.current);
                               setDeleting(template);
                             }}
                           >
@@ -471,8 +492,8 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
         title={`Delete the form "${deleting?.name ?? ""}"?`}
         message={
           (deleting?.jobs_count ?? 0) > 0
-            ? "It can't be brought back. Only closed jobs use it, and applications already sent keep their answers."
-            : "It can't be brought back. No job uses it."
+            ? `It can't be brought back. Only closed jobs use it, and applications already sent keep their answers.${deleteDropsDraft ? " Your unsaved changes to it are dropped." : ""}`
+            : `It can't be brought back. No job uses it.${deleteDropsDraft ? " Your unsaved changes to it are dropped." : ""}`
         }
         confirmLabel="Delete the form"
         busy={busy}

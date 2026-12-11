@@ -234,11 +234,19 @@ class CareersFieldValidator
   # form question will want later. With rekey_reserved, an existing key that is reserved (a job
   # moved to a form that asks something under the same key) gets a fresh one; stored answers are
   # snapshots with their own labels, so they are unaffected.
-  def self.normalize_fields(raw_fields, reserved_keys: [], prefix: nil, rekey_reserved: false)
+  #
+  # retired_keys are the keys the questions had before this save. One no longer on the form (its
+  # question was removed, or changed to another kind of answer and so sent without a key) is never
+  # handed to a new question in the same save, so an applicant still on the old form can't land a
+  # "yes" in what is now a text question.
+  def self.normalize_fields(raw_fields, reserved_keys: [], prefix: nil, rekey_reserved: false, retired_keys: [])
     return raw_fields unless raw_fields.is_a?(Array)
+    # Far too many questions is refused by validate_fields; making keys for them first is wasted
+    # (and grows with the square of the count).
+    return raw_fields if raw_fields.length > MAX_FIELDS
 
     reserved = reserved_keys.map(&:to_s).to_set
-    taken = reserved.dup
+    taken = reserved | retired_keys.map(&:to_s)
     raw_fields.each do |entry|
       taken << entry.transform_keys(&:to_s)["key"].to_s.strip.downcase if entry.is_a?(Hash)
     end
@@ -382,6 +390,13 @@ class CareersFieldValidator
   end
 
   QUESTION_ATTRIBUTES = %i[fields_json custom_fields_json].freeze
+
+  # The keys of a stored question list (nil or anything else: none).
+  def self.keys_of(fields)
+    return [] unless fields.is_a?(Array)
+
+    fields.filter_map { |f| f.is_a?(Hash) ? (f["key"] || f[:key]).to_s.presence : nil }
+  end
 
   # A record's errors as one message: question problems are already whole sentences ("The
   # question "Can you drive?" needs ..."), so they aren't prefixed with "Fields json".

@@ -14,6 +14,7 @@ class JobPosting < ApplicationRecord
   has_many :job_applications, dependent: :restrict_with_exception
   has_many :pending_uploads, dependent: :destroy
 
+  before_validation :read_form_for_keys
   before_validation :normalize_fields
   before_validation :assign_slug_from_title, on: :create
   before_validation :sync_published_at
@@ -88,9 +89,18 @@ class JobPosting < ApplicationRecord
       # A job's own questions get "job_" keys, and one that clashes with its form's (a job moved
       # to another form) gets a fresh key.
       self.custom_fields_json = CareersFieldValidator.normalize_fields(
-        custom_fields_json, reserved_keys: template_field_keys, prefix: "job_", rekey_reserved: true
+        custom_fields_json, reserved_keys: template_field_keys, prefix: "job_", rekey_reserved: true,
+                            retired_keys: CareersFieldValidator.keys_of(custom_fields_json_was)
       )
     end
+  end
+
+  # The job's form, read fresh under a FOR SHARE lock (held to the end of the save's transaction),
+  # so a form edit saved at the same moment can't hand one of its new questions a key this job is
+  # about to use. The form's own edits lock it FOR UPDATE, then its jobs: the same order.
+  def read_form_for_keys
+    @form_for_keys =
+      application_form_template_id && ApplicationFormTemplate.lock("FOR SHARE").find_by(id: application_form_template_id)
   end
 
   def assign_slug_from_title
@@ -98,9 +108,10 @@ class JobPosting < ApplicationRecord
   end
 
   def template_field_keys
-    return [] unless application_form_template&.active? && application_form_template.fields_json.is_a?(Array)
+    form = defined?(@form_for_keys) ? @form_for_keys : application_form_template
+    return [] unless form&.active?
 
-    application_form_template.fields_json.filter_map { |f| f.is_a?(Hash) ? (f["key"] || f[:key]) : nil }
+    CareersFieldValidator.keys_of(form.fields_json)
   end
 
   def sync_published_at

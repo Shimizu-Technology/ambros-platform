@@ -26,10 +26,11 @@ RSpec.describe "Careers delete races" do
     @branch.delete
   end
 
-  def delete_request(path)
+  def delete_request(path, method: "DELETE", payload: nil)
     env = Rack::MockRequest.env_for(
-      "http://www.example.com#{path}", method: "DELETE", "HTTP_ACCEPT" => "application/json",
-      "HTTP_AUTHORIZATION" => "Bearer #{build_staff_jwt(sub: @hr.clerk_user_id)}", "REMOTE_ADDR" => "203.0.113.62"
+      "http://www.example.com#{path}", method: method, "HTTP_ACCEPT" => "application/json",
+      "HTTP_AUTHORIZATION" => "Bearer #{build_staff_jwt(sub: @hr.clerk_user_id)}", "REMOTE_ADDR" => "203.0.113.62",
+      **(payload ? { input: payload.to_json, "CONTENT_TYPE" => "application/json" } : {})
     )
     status, _headers, rack_body = Rails.application.call(env)
     body = +""
@@ -50,13 +51,13 @@ RSpec.describe "Careers delete races" do
   # Holds `posting`'s row lock on a connection of its own (the gate), runs `request` on its own
   # thread until it waits behind that lock, then runs `change` (SQL on the gate) and commits.
   # Returns the request's result.
-  def race(posting, request, change)
+  def race(posting, request, change, table: "job_postings")
     gate = ActiveRecord::Base.connection_pool.checkout
     pid = gate.select_value("SELECT pg_backend_pid()").to_i
     gate.begin_db_transaction
     racer = nil
     begin
-      gate.execute("SELECT id FROM job_postings WHERE id = #{Integer(posting.id)} FOR UPDATE")
+      gate.execute("SELECT id FROM #{table} WHERE id = #{Integer(posting.id)} FOR UPDATE")
       racer = Thread.new { ActiveRecord::Base.connection_pool.with_connection { request.call } }
       deadline = Time.now + 15
       sleep 0.02 until waiting_on?(pid) || !racer.alive? || Time.now > deadline
@@ -74,6 +75,29 @@ RSpec.describe "Careers delete races" do
   def job!(status, template: nil)
     JobPosting.create!(branch: @branch, title: "Synthetic Race Job", employment_type: "full_time",
                        summary: "Synthetic summary.", status: status, application_form_template: template)
+  end
+
+  # CodeRabbit on #94: a job save read its form's keys from a copy loaded before a form edit
+  # committed, so both could hand out the same key. The job now reads its form under FOR SHARE.
+  it "a job question added while its form gains a question never takes the form's new key" do
+    form = ApplicationFormTemplate.create!(name: "Synthetic Key Race Form", branch: @branch, fields_json: [])
+    posting = job!("open", template: form)
+    form_question = { "key" => "job_availability", "label" => "Job availability", "field_type" => "text", "required" => false }
+
+    status, body = race(form,
+                        lambda {
+                          delete_request("/api/v1/admin/job_postings/#{posting.id}", method: "PATCH",
+                                         payload: { job_posting: { custom_fields_json: [ { label: "Availability", field_type: "text" } ] } })
+                        },
+                        lambda { |gate|
+                          gate.execute("UPDATE application_form_templates SET fields_json = " \
+                                       "#{gate.quote([ form_question ].to_json)}::jsonb WHERE id = #{Integer(form.id)}")
+                        },
+                        table: "application_form_templates")
+
+    expect(status).to eq(200)
+    keys = body["job_posting"]["custom_fields_json"].map { |f| f["key"] }
+    expect(keys).to eq([ "job_availability_2" ])
   end
 
   it "a form deleted while its closed job is reopened is refused, never leaving an open job without its form" do

@@ -139,6 +139,8 @@ function seedApplications(now: number): AdminJobApplication[] {
 
 export function createCareersMock(requests: CareerRequest[]): Partial<AdminApiClient> {
   let nextId = 50;
+  // Made-up question keys never repeat (the API never reuses one either).
+  let nextKey = 0;
   let jobs: AdminJobPosting[] = [
     job(1, {
       slug: "synthetic-warehouse-associate",
@@ -197,7 +199,10 @@ export function createCareersMock(requests: CareerRequest[]): Partial<AdminApiCl
     const mine = applications.filter((a) => a.job_posting_id === posting.id);
     return {
       ...posting,
-      publicly_visible: posting.status === "open",
+      // As the API: open, and not past its last day to apply.
+      publicly_visible:
+        posting.status === "open" &&
+        (!posting.closes_at || Date.parse(posting.closes_at) > Date.now()),
       applications_count: mine.length,
       new_applications_count: mine.filter((a) => a.status === "new").length,
     };
@@ -265,7 +270,8 @@ export function createCareersMock(requests: CareerRequest[]): Partial<AdminApiCl
       const copy: AdminJobPosting = {
         ...source,
         id: copyId,
-        slug: `${source.slug}-copy`,
+        // The API gives every copy its own address.
+        slug: `${source.slug}-copy-${copyId}`,
         title: `${source.title} (copy)`,
         status: "draft",
         closes_at: null,
@@ -361,9 +367,9 @@ export function createCareersMock(requests: CareerRequest[]): Partial<AdminApiCl
         slug: `synthetic-form-${id}`,
         name: payload.name ?? "",
         description: payload.description ?? null,
-        fields_json: (payload.fields_json ?? []).map((f, i) => ({
+        fields_json: (payload.fields_json ?? []).map((f) => ({
           ...f,
-          key: f.key || `q_${id}_${i}`,
+          key: f.key || `q_${(nextKey += 1)}`,
         })),
         active: true,
         created_at: T,
@@ -380,9 +386,9 @@ export function createCareersMock(requests: CareerRequest[]): Partial<AdminApiCl
         ...(payload.description !== undefined ? { description: payload.description } : {}),
         ...(payload.fields_json
           ? {
-              fields_json: payload.fields_json.map((f, i) => ({
+              fields_json: payload.fields_json.map((f) => ({
                 ...f,
-                key: f.key || `q_${id}_${i}`,
+                key: f.key || `q_${(nextKey += 1)}`,
               })),
             }
           : {}),

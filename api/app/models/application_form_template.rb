@@ -36,7 +36,10 @@ class ApplicationFormTemplate < ApplicationRecord
     return unless fields_json.is_a?(Array)
 
     # A new question never takes a key a job using this form already asks under.
-    self.fields_json = CareersFieldValidator.normalize_fields(fields_json, reserved_keys: job_question_keys.keys)
+    self.fields_json = CareersFieldValidator.normalize_fields(
+      fields_json, reserved_keys: job_question_keys.keys,
+                   retired_keys: persisted? ? CareersFieldValidator.keys_of(fields_json_was) : []
+    )
   end
 
   # { key => job title } for the jobs' own questions on every job using this form.
@@ -74,7 +77,8 @@ class ApplicationFormTemplate < ApplicationRecord
 
       subject = CareersFieldValidator.question_subject(field["label"].to_s.strip, index)
       errors.add(:fields_json, "#{subject} clashes with a question on the job \"#{title}\", which uses this form. " \
-                               "Change its words, or remove it from that job first.")
+                               "Remove the question and add it again (it then gets its own key), " \
+                               "or remove it from that job first.")
     end
   end
 

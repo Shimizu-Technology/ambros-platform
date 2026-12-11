@@ -254,7 +254,20 @@ describe("Applications", () => {
       .mockImplementation(() => undefined);
     const createObjectURL = vi.fn().mockReturnValue("blob:https://admin.example.test/doc");
     const revokeObjectURL = vi.fn();
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    // Own properties, put back exactly as they were (jsdom has neither), so no later test sees them.
+    const saved = (["createObjectURL", "revokeObjectURL"] as const).map(
+      (name) => [name, Object.getOwnPropertyDescriptor(URL, name)] as const,
+    );
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: revokeObjectURL,
+    });
 
     render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
     const row = await screen.findByTestId(
@@ -293,7 +306,10 @@ describe("Applications", () => {
     );
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('Downloaded "candidate-resume.pdf".')).toBeTruthy();
-    vi.unstubAllGlobals();
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(URL, name, descriptor);
+      else delete (URL as unknown as Record<string, unknown>)[name];
+    }
   });
 
   it("explains a refused download in plain words", async () => {
@@ -1060,5 +1076,154 @@ describe("Review fixes (Neon on 787b788)", () => {
     await waitFor(() => expect(window.location.search).not.toContain("ref="));
     expect(window.location.search).not.toContain("status=");
     expect(api.listJobApplications).not.toHaveBeenCalled();
+  });
+});
+
+describe("CodeRabbit on #94: saves don't swallow later edits", () => {
+  /** A promise the test settles by hand, so it can act while a save is on its way. */
+  function deferred<T>() {
+    let resolve: (value: T) => void = () => undefined;
+    let reject: (error: unknown) => void = () => undefined;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function jobsApi(jobs: AdminJobPosting[], overrides: Partial<AdminApiClient> = {}) {
+    return buildMockApi({
+      listJobPostings: vi.fn().mockResolvedValue({
+        job_postings: jobs,
+        branches: [GUAM],
+        templates: [],
+        can_manage_all_branches: true,
+      }),
+      ...overrides,
+    });
+  }
+
+  it("locks a job's fields while it saves, keeps its editor open, and unlocks them if the save fails", async () => {
+    const first = deferred<{ job_posting: AdminJobPosting }>();
+    const second = deferred<{ job_posting: AdminJobPosting }>();
+    const update = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    render(
+      <CareersView
+        api={jobsApi([posting(101), posting(102)], { updateJobPosting: update })}
+        me={buildMe("hr_manager")}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Change Posting 101" }));
+    fireEvent.change(screen.getByLabelText("Pay (optional)"), { target: { value: "$15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const pay = screen.getByLabelText("Pay (optional)") as HTMLInputElement;
+    expect(pay.matches(":disabled")).toBe(true);
+    // Another editor can't open, nor this one close, while the save is on its way.
+    fireEvent.click(screen.getByRole("button", { name: "Change Posting 102" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Posting 101" }));
+    expect(screen.queryByTestId("job-editor-102")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    await act(async () =>
+      first.reject(new AdminApiError({ status: 500, error: "x", code: "x", message: "HTTP 500" })),
+    );
+    expect(screen.getByLabelText("Pay (optional)").matches(":disabled")).toBe(false);
+    expect((screen.getByLabelText("Pay (optional)") as HTMLInputElement).value).toBe("$15");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await act(async () =>
+      second.resolve({ job_posting: posting(101, { compensation_note: "$15" }) }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("job-editor-101")).toBeNull());
+  });
+
+  it("keeps a deadline at another time of day when only the pay changes", async () => {
+    // Noon on January 31 in Guam.
+    const job = posting(103, { closes_at: "2027-01-31T02:00:00Z" });
+    const update = vi.fn().mockResolvedValue({ job_posting: job });
+    render(
+      <CareersView api={jobsApi([job], { updateJobPosting: update })} me={buildMe("hr_manager")} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Change Posting 103" }));
+    expect((screen.getByLabelText("Last day to apply (optional)") as HTMLInputElement).value).toBe(
+      "2027-01-31",
+    );
+    fireEvent.change(screen.getByLabelText("Pay (optional)"), { target: { value: "$16" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0]![1]).not.toHaveProperty("closes_at");
+    expect(update.mock.calls[0]![1]).toMatchObject({ compensation_note: "$16" });
+  });
+
+  it("locks a form's fields while it saves, and closes only the editor that saved", async () => {
+    const save = deferred<{ application_form_template: AdminApplicationFormTemplate }>();
+    const api = buildMockApi({
+      listApplicationFormTemplates: vi.fn().mockResolvedValue({
+        application_form_templates: [
+          template(1, { name: "Form one" }),
+          template(2, { name: "Form two" }),
+        ],
+        branches: [GUAM],
+        can_manage_global: true,
+      }),
+      updateApplicationFormTemplate: vi.fn().mockReturnValue(save.promise),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="templates" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change Form one" }));
+    fireEvent.change(screen.getByLabelText("Form name"), {
+      target: { value: "Form one, renamed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByLabelText("Form name").matches(":disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Change Form two" }));
+    expect(screen.queryByTestId("template-editor-2")).toBeNull();
+    await act(async () =>
+      save.resolve({ application_form_template: template(1, { name: "Form one, renamed" }) }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("template-editor-1")).toBeNull());
+  });
+
+  it("locks an application's review while it saves, and doesn't switch rows or filters meanwhile", async () => {
+    const save = deferred<{ job_application: AdminJobApplication }>();
+    const second = {
+      ...SAMPLE_APPLICATION,
+      id: 503,
+      public_reference: "APP-20261209-HRDOC3",
+      applicant_full_name: "Synthetic Applicant Three",
+    };
+    const api = buildMockApi({
+      listJobApplications: vi.fn().mockResolvedValue({
+        job_applications: [SAMPLE_APPLICATION, second],
+        jobs: [],
+        meta: { page: 1, per_page: 25, total_count: 2, total_pages: 1 },
+      }),
+      updateJobApplication: vi.fn().mockReturnValueOnce(save.promise),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+    await openApplication();
+    fireEvent.change(screen.getByLabelText(/^Notes for HR/), { target: { value: "A" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const notes = screen.getByLabelText(/^Notes for HR/) as HTMLTextAreaElement;
+    expect(notes.matches(":disabled")).toBe(true);
+    const loads = vi.mocked(api.listJobApplications).mock.calls.length;
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "closed" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open the application from Synthetic Applicant Three" }),
+    );
+    expect(vi.mocked(api.listJobApplications).mock.calls.length).toBe(loads);
+    expect(screen.queryByTestId("application-detail-503")).toBeNull();
+
+    await act(async () => save.reject(new TypeError("offline")));
+    expect(screen.getByLabelText(/^Notes for HR/).matches(":disabled")).toBe(false);
+    expect((screen.getByLabelText(/^Notes for HR/) as HTMLTextAreaElement).value).toBe("A");
+  });
+
+  it("closes the open application as soon as a filter changes, so nothing is typed into a row the new list may drop", async () => {
+    const api = buildMockApi();
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+    await openApplication();
+    fireEvent.change(screen.getByLabelText("Job"), { target: { value: "12" } });
+    expect(screen.queryByTestId("application-detail-501")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });

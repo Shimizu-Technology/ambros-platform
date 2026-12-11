@@ -19,7 +19,7 @@ async function horizontalOverflow(page: Page) {
   return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 }
 
-/** Controls under 44px tall. A checkbox or radio counts by its label, which is the target. */
+/** Controls under 44px tall or wide. A checkbox or radio counts by its label, which is the target. */
 async function undersized(page: Page) {
   return page.evaluate(() => {
     const root = document.querySelector('[data-testid="admin-careers-view"]')!;
@@ -34,8 +34,10 @@ async function undersized(page: Page) {
           : node;
       const box = target.getBoundingClientRect();
       if (box.width === 0 && box.height === 0) continue;
-      if (box.height < 43.5)
-        out.push(`${node.tagName.toLowerCase()} "${node.textContent?.trim()}"`);
+      if (box.height < 43.5 || box.width < 43.5)
+        out.push(
+          `${node.tagName.toLowerCase()} "${node.textContent?.trim()}" ${Math.round(box.width)}x${Math.round(box.height)}`,
+        );
     }
     return out;
   });

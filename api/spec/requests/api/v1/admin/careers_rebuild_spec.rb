@@ -365,9 +365,36 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["message"]).to eq(
         "The question \"Which shift?\" clashes with a question on the job \"Synthetic Night Loader\", which uses " \
-        "this form. Change its words, or remove it from that job first."
+        "this form. Remove the question and add it again (it then gets its own key), or remove it from that job first."
       )
       expect(response.parsed_body["message"]).not_to match(/field #|fields json/i)
+
+      # Following the advice works: the question sent again without a key gets its own.
+      patch_form(form, [ { label: "Which shift?", field_type: "text" } ])
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["application_form_template"]["fields_json"].map { |f| f["key"] }).to eq([ "which_shift" ])
+    end
+
+    it "retires a question's key when its kind of answer changes, so the new question never reuses it" do
+      form = form!("Synthetic Retype Form", fields: [ { "key" => "weekends", "label" => "Weekends?", "field_type" => "yes_no", "required" => true } ])
+      job = job!(guam, custom_fields_json: [ { "key" => "job_weekends", "label" => "Weekends?", "field_type" => "yes_no" } ])
+
+      # The admin sends a retyped question without its key.
+      patch_form(form, [ { label: "Weekends?", field_type: "text", required: true } ])
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["application_form_template"]["fields_json"].map { |f| f["key"] }).to eq([ "weekends_2" ])
+
+      patch "/api/v1/admin/job_postings/#{job.id}", as: :json, headers: staff_headers(guam_hr),
+            params: { job_posting: { custom_fields_json: [ { label: "Weekends?", field_type: "text" } ] } }
+      expect(response).to have_http_status(:ok)
+      expect(job.reload.custom_fields_json.map { |f| f["key"] }).to eq([ "job_weekends_2" ])
+    end
+
+    it "doesn't make keys for a question list far over the limit, and refuses it" do
+      form = form!("Synthetic Huge Form")
+      patch_form(form, Array.new(500) { { label: "Shift", field_type: "text" } })
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to include("at most 25 questions")
     end
 
     it "gives a job's clashing old question a fresh key when the job moves to a form that asks it" do
