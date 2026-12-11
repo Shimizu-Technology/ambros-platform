@@ -2,7 +2,8 @@
    Ported from mockups-cg-v3 (cg3.css + concept-b-drop.html + concept-a-stack.html Rewards).
    Rules: Oswald caps at headline scale, teal as a real block, white and ink, sharp photos (2px),
    10px tiles and 12px sheets, 6px buttons, pills only for tiny markers, hairlines not boxes.
-   The scan "+10" is the only expressive motion; everything respects prefers-reduced-motion. */
+   Motion (CG-Motion): the scan "+10", the drop countdown and go-live, the "You won" reveal,
+   sheets and list entrances. Transform and opacity only; everything respects reduced motion. */
 @import "@ambros/ui-tokens/tokens.css";
 /* The Rewards item tile, photo and sheet top, shared with the admin preview (scoped to <body class="cg-cards">). */
 @import "@ambros/current-cards/cards.css";
@@ -30,12 +31,45 @@
   --r-sheet: 12px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* A light spring (about 4% overshoot), for sheets and the reveals. Falls back to ease-out. */
+  --spring: var(--ease-out);
   --g: 16px;
   --head: 56px;
   --tabbar: 64px;
   --max: 1240px;
   --hd-bg: #ffffff;
   --hd-fg: var(--ink);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(
+      0,
+      0.0419,
+      0.1434,
+      0.2749,
+      0.4153,
+      0.5505,
+      0.6717,
+      0.7746,
+      0.8578,
+      0.922,
+      0.9689,
+      1.0013,
+      1.0219,
+      1.0333,
+      1.0379,
+      1.038,
+      1.035,
+      1.0304,
+      1.0251,
+      1.0197,
+      1.0148,
+      1.0105,
+      1.0069,
+      1.0041,
+      1
+    );
+  }
 }
 * {
   box-sizing: border-box;
@@ -1325,7 +1359,7 @@ main {
   height: 100%;
   background: var(--teal);
   transform-origin: left;
-  transition: transform 720ms var(--ease-out);
+  transition: transform 560ms var(--ease-out);
 }
 .sr-say {
   margin: 18px 0 0;
@@ -1372,7 +1406,7 @@ main {
   color: rgba(255, 255, 255, 0.75);
 }
 .sr.v1 .sr-plus.go {
-  animation: rise 520ms var(--ease-out) both;
+  animation: rise 480ms var(--ease-out) both;
 }
 .sr.v2 .sr-plus.go {
   animation: stamp 420ms var(--ease-out) both;
@@ -2621,6 +2655,360 @@ body[data-view="scan"] .tab[aria-current="page"] {
   }
   .legal .dh {
     --dh: 88px;
+  }
+}
+
+/* Motion (slice CG-Motion). Only transform and opacity move, and every element's resting style is
+   its end state, so the reduced-motion rule below (no animations) shows the finished screen.
+   Keyframes are written "from" only: they start somewhere and settle on the resting style. */
+
+/* Press feedback on the rows and tabs that didn't have it (buttons already scale on :active). */
+.tab svg,
+.tab-scan .ti,
+.ptschip b {
+  transition: transform 140ms var(--ease-out);
+}
+.tab:active svg,
+.tab-scan:active .ti,
+.ptschip:active b {
+  transform: scale(0.9);
+}
+.opt,
+button.promo,
+.cat {
+  touch-action: manipulation;
+}
+.opt > span:first-child,
+button.promo > .promo-m {
+  transition: transform 140ms var(--ease-out);
+}
+.opt:active > span:first-child,
+button.promo:active > .promo-m {
+  transform: translateX(3px);
+}
+
+/* Screen change: a quick fade (never on the first load). */
+.screen-in {
+  animation: cg-fade 200ms var(--ease-out) both;
+}
+
+/* Lists rise in, one after another, when a screen shows after a route change (never on the first
+   load, so the first paint shows content at rest). Capped at 8 steps. */
+.screen-in .evs > li,
+.screen-in .lad-a > li,
+.screen-in .promo-rows > li,
+.screen-in .cat-rows > li,
+.screen-in .draws > li {
+  animation: cg-rise 320ms var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 7), 7) * 35ms);
+}
+.screen-in .evs > li:nth-child(1),
+.screen-in .lad-a > li:nth-child(1),
+.screen-in .promo-rows > li:nth-child(1),
+.screen-in .cat-rows > li:nth-child(1),
+.screen-in .draws > li:nth-child(1) {
+  --i: 0;
+}
+.screen-in .evs > li:nth-child(2),
+.screen-in .lad-a > li:nth-child(2),
+.screen-in .promo-rows > li:nth-child(2),
+.screen-in .cat-rows > li:nth-child(2),
+.screen-in .draws > li:nth-child(2) {
+  --i: 1;
+}
+.screen-in .evs > li:nth-child(3),
+.screen-in .lad-a > li:nth-child(3),
+.screen-in .promo-rows > li:nth-child(3),
+.screen-in .cat-rows > li:nth-child(3),
+.screen-in .draws > li:nth-child(3) {
+  --i: 2;
+}
+.screen-in .evs > li:nth-child(4),
+.screen-in .lad-a > li:nth-child(4),
+.screen-in .promo-rows > li:nth-child(4),
+.screen-in .cat-rows > li:nth-child(4),
+.screen-in .draws > li:nth-child(4) {
+  --i: 3;
+}
+.screen-in .evs > li:nth-child(5),
+.screen-in .lad-a > li:nth-child(5),
+.screen-in .promo-rows > li:nth-child(5),
+.screen-in .cat-rows > li:nth-child(5),
+.screen-in .draws > li:nth-child(5) {
+  --i: 4;
+}
+.screen-in .evs > li:nth-child(6),
+.screen-in .lad-a > li:nth-child(6),
+.screen-in .promo-rows > li:nth-child(6),
+.screen-in .cat-rows > li:nth-child(6),
+.screen-in .draws > li:nth-child(6) {
+  --i: 5;
+}
+.screen-in .evs > li:nth-child(7),
+.screen-in .lad-a > li:nth-child(7),
+.screen-in .promo-rows > li:nth-child(7),
+.screen-in .cat-rows > li:nth-child(7),
+.screen-in .draws > li:nth-child(7) {
+  --i: 6;
+}
+
+/* Sheets open on a light spring. The white tail under the panel covers the overshoot. */
+.panel::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 48px;
+  background: inherit;
+}
+@media (max-width: 1023px) {
+  .panel.open {
+    transition: transform 460ms var(--spring);
+  }
+}
+/* A finger on the grab bar moves the sheet directly: no easing may trail it. */
+.panel.open.dragging {
+  transition: none;
+}
+
+/* Countdown: a digit that changes drops into place. */
+.cd-n .dg {
+  display: inline-block;
+}
+.cd-n .dg.tick {
+  animation: cg-tick 300ms var(--ease-out) backwards;
+}
+
+/* Go-live: the photo settles, the headline rises line by line, "N of M left" stamps in. */
+.go-live .hero-ph img {
+  animation: cg-zoom 1000ms var(--ease-out) backwards;
+}
+.go-live .hero-k,
+.go-live .hero-line,
+.go-live .hero-l {
+  animation: cg-rise-lg 560ms var(--ease-out) backwards;
+}
+.go-live .hero-k {
+  animation-delay: 80ms;
+}
+.go-live .hero-line:nth-child(1) {
+  animation-delay: 150ms;
+}
+.go-live .hero-line:nth-child(2) {
+  animation-delay: 220ms;
+}
+.go-live .hero-line:nth-child(n + 3) {
+  animation-delay: 290ms;
+}
+.go-live .hero-l {
+  animation-delay: 360ms;
+}
+.go-live .cd-k,
+.go-live .cd-btn {
+  animation: cg-rise 360ms var(--ease-out) 300ms backwards;
+}
+.go-live .cd-live {
+  position: relative;
+  transform-origin: left center;
+  animation: cg-stamp 420ms var(--spring) 380ms backwards;
+}
+
+/* The burst: a ring and eight sparks from the parent's center. It rests invisible. */
+.burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  --burst-1: var(--teal);
+  --burst-2: #fff;
+}
+.burst i {
+  position: absolute;
+  opacity: 0;
+  animation-delay: var(--burst-delay, 0ms);
+  animation-fill-mode: backwards;
+}
+.burst .ring {
+  left: -60px;
+  top: -60px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 3px var(--burst-1);
+  animation-name: cg-ring;
+  animation-duration: 620ms;
+  animation-timing-function: var(--ease-out);
+}
+.burst .spark {
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--burst-1);
+  animation-name: cg-spark;
+  animation-duration: 640ms;
+  animation-timing-function: var(--ease-out);
+}
+.burst .spark:nth-child(odd) {
+  background: var(--burst-2);
+}
+.burst .spark:nth-child(2) {
+  --a: 0deg;
+}
+.burst .spark:nth-child(3) {
+  --a: 45deg;
+}
+.burst .spark:nth-child(4) {
+  --a: 90deg;
+}
+.burst .spark:nth-child(5) {
+  --a: 135deg;
+}
+.burst .spark:nth-child(6) {
+  --a: 180deg;
+}
+.burst .spark:nth-child(7) {
+  --a: 225deg;
+}
+.burst .spark:nth-child(8) {
+  --a: 270deg;
+}
+.burst .spark:nth-child(9) {
+  --a: 315deg;
+}
+
+/* Scan: the burst sits behind the "+10", which gives a short tap-like pop when it lands. */
+.sr-plus {
+  position: relative;
+}
+.sr-plus > span[data-testid] {
+  position: relative;
+  display: inline-block;
+}
+.sr.v1 .sr-plus.go > span[data-testid],
+.sr.v2 .sr-plus.go > span[data-testid] {
+  animation: cg-pop 260ms var(--ease-out) 480ms;
+}
+.sr .burst .ring {
+  left: -90px;
+  top: -90px;
+  width: 180px;
+  height: 180px;
+}
+.cd-live .burst-left {
+  left: 1.1em;
+  --burst-1: var(--ink);
+  --burst-2: #fff;
+}
+
+/* "You won": a teal mark springs in with a burst, then the title, then the store list. */
+.win-rv {
+  text-align: center;
+  padding-top: 26px;
+}
+.win-rv .lbl {
+  padding: 14px 0 2px;
+  font: 700 40px/0.95 var(--fl);
+  text-transform: uppercase;
+  animation: cg-rise-lg 420ms var(--ease-out) 180ms backwards;
+}
+.win-rv .p-title {
+  animation: cg-rise 420ms var(--ease-out) 300ms backwards;
+}
+.win-rv .fine {
+  animation: cg-fade 360ms var(--ease-out) 380ms backwards;
+}
+.win-rv-mark {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--teal);
+  color: var(--ink);
+  animation: cg-mark 520ms var(--spring) backwards;
+}
+.win-rv-mark svg {
+  width: 32px;
+  height: 32px;
+}
+.win-rv-mark .burst {
+  --burst-1: var(--teal);
+  --burst-2: var(--ink);
+}
+.win-rv-after > :not(.prize-head) {
+  animation: cg-rise 360ms var(--ease-out) 300ms backwards;
+}
+
+@keyframes cg-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cg-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes cg-rise-lg {
+  from {
+    opacity: 0;
+    transform: translateY(40%);
+  }
+}
+@keyframes cg-tick {
+  from {
+    opacity: 0;
+    transform: translateY(-40%);
+  }
+}
+@keyframes cg-zoom {
+  from {
+    opacity: 0.35;
+    transform: scale(1.12);
+  }
+}
+@keyframes cg-stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+@keyframes cg-mark {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes cg-pop {
+  50% {
+    transform: scale(1.08);
+  }
+}
+@keyframes cg-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(0.35);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+@keyframes cg-spark {
+  from {
+    opacity: 1;
+    transform: rotate(var(--a, 0deg)) translateY(-14px) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: rotate(var(--a, 0deg)) translateY(-78px) scale(0.4);
   }
 }
 

@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { EventRow } from "../components/EventRow";
+import { Burst } from "../components/Burst";
 import { IconBell, IconCheck, IconChevron, IconScan } from "../components/Icons";
 import { Photo } from "../components/Media";
 import { Footer, useOpenJoin } from "../components/Shell";
@@ -14,11 +15,33 @@ import type { Promotion } from "../data/types";
 import { mediaUrl } from "../lib/config";
 import { countdownTo, promoRows, type DropPhase } from "../lib/dropState";
 import { filterEvents } from "../lib/events";
+import { useReducedMotion } from "../lib/motion";
 import { dropWhenLong, dropWhenShort, monthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
 
 const pad = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * The countdown's digits. A digit that changed since the last tick is a new element (keyed by its
+ * value) that drops into place; the rest stay still, and nothing moves on the first render.
+ */
+function TickNumber({ value }: { value: string }) {
+  const prev = useRef<string | null>(null);
+  const last = prev.current;
+  useEffect(() => {
+    prev.current = value;
+  }, [value]);
+  return (
+    <b className="num">
+      {[...value].map((d, i) => (
+        <span key={`${i}-${d}`} className={last !== null && last[i] !== d ? "dg tick" : "dg"}>
+          {d}
+        </span>
+      ))}
+    </b>
+  );
+}
 
 function CountdownBlock({ target, now }: { target: number; now: number }) {
   const c = countdownTo(target, now);
@@ -37,12 +60,31 @@ function CountdownBlock({ target, now }: { target: number; now: number }) {
     >
       {units.map(([v, label]) => (
         <span key={label}>
-          <b className="num">{pad(v)}</b>
+          <TickNumber value={pad(v)} />
           <i>{label}</i>
         </span>
       ))}
     </div>
   );
+}
+
+/**
+ * Counts how many times the featured drop has gone from "before" to "live" while the tab was open
+ * (the release time passing, or the demo switch). Each one replays the hero's reveal. A drop that
+ * is already live when the tab opens shows at rest, so the first paint stays fast.
+ */
+function useGoLive(dropId: string | null, phase: string | null): number {
+  // Adjusted during render (React's "storing information from previous renders" pattern), so the
+  // hero commits once, already keyed for the reveal, and never flashes its end state first.
+  const [seen, setSeen] = useState({ dropId, phase, reveals: 0 });
+  if (seen.dropId !== dropId || seen.phase !== phase) {
+    const wentLive =
+      dropId !== null && seen.dropId === dropId && seen.phase === "before" && phase === "live";
+    const reveals = seen.reveals + (wentLive ? 1 : 0);
+    setSeen({ dropId, phase, reveals });
+    return reveals;
+  }
+  return seen.reveals;
 }
 
 function DemoPhaseSwitch({ phase }: { phase: DropPhase }) {
@@ -76,6 +118,11 @@ export function DropScreen() {
   const sheet = useSheet();
   const openJoin = useOpenJoin();
   const { data } = app;
+  const reduceMotion = useReducedMotion();
+  const reveals = useGoLive(
+    hero.kind === "drop" ? hero.drop.id : null,
+    hero.kind === "drop" ? hero.phase : null,
+  );
   const openPromo = (promo: Promotion) => sheet.open(<PromoSheet promo={promo} />, "Promotion");
 
   if (data.status !== "ready") return <ScreenState status={data.status} onRetry={app.reload} />;
@@ -117,7 +164,12 @@ export function DropScreen() {
       app.requestNotify(drop.id, !notified).catch(() => undefined);
     };
     top = (
-      <div className="b-top" data-testid="drop-hero" data-phase={phase}>
+      <div
+        className={`b-top${reveals && phase === "live" ? " go-live" : ""}`}
+        key={phase === "live" ? `live-${reveals}` : "before"}
+        data-testid="drop-hero"
+        data-phase={phase}
+      >
         <section className="hero" aria-labelledby="h-drop">
           <div className="hero-ph">
             <Photo media={drop.heroPhoto} priority />
@@ -142,6 +194,7 @@ export function DropScreen() {
               <p className="k cd-k">Live now · {drop.perMemberLimit} per member</p>
               <p className="cd-live num" data-testid="drop-left">
                 {drop.stockLeft} of {drop.stockTotal} left
+                {reveals && !reduceMotion ? <Burst delay={420} className="burst-left" /> : null}
               </p>
             </>
           ) : (

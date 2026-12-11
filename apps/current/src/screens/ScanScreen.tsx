@@ -2,10 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { useOpenJoin } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
+import { Burst } from "../components/Burst";
 import { ItemPhoto } from "../components/Media";
 import { demoClaimCode, TYPED_CODE_MAX_LENGTH } from "../data/claims";
 import type { ClaimFailure, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
+import { prefersReducedMotion, tapHaptic } from "../lib/motion";
 import { crossedRung, goalCopy, nextRung, packsTo, progressTo } from "../lib/ladder";
 import { peekPendingScanCode, setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
 import { dropWhenLong } from "../lib/time";
@@ -37,9 +39,8 @@ const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out" | "stale">, [strin
   network: ["We couldn’t reach Rewards", "Check your connection and try again."],
 };
 
-const prefersReducedMotion = () =>
-  typeof window !== "undefined" &&
-  Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+/** When the "+10" count-up lands (ms); the burst, the tap and the bar all key off it. */
+const SCAN_LAND_MS = 480;
 
 /** Eases a number from `from` to `to`, writing straight to the element (no re-render per frame). */
 function countUp(
@@ -244,8 +245,8 @@ export function ScanScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.restoring, app.data.status, app.isMember, location.key, busy]);
 
-  // The "+10" moment: count up, then fill the bar and roll the balance, then the copy reacts.
-  // Reduced motion shows the settled state at once.
+  // The "+10" moment, about 1.1 s in all: count up, land with a burst and a tap, then fill the
+  // bar and roll the balance, then the copy reacts. Reduced motion shows the settled state at once.
   useLayoutEffect(() => {
     if (!result) return;
     resultActionRef.current?.focus({ preventScroll: true });
@@ -266,14 +267,15 @@ export function ScanScreen() {
       void bar.offsetWidth;
       bar.style.transition = "";
     }
-    countUp(plusRef.current, 0, result.points, 520, "+", frames);
+    countUp(plusRef.current, 0, result.points, SCAN_LAND_MS, "+", frames);
+    timers.push(window.setTimeout(tapHaptic, SCAN_LAND_MS));
     timers.push(
       window.setTimeout(() => {
         if (bar && target) bar.style.transform = `scaleX(${progressTo(result.balance, target)})`;
-        countUp(balRef.current, result.before, result.balance, 720, "", frames);
-      }, 560),
+        countUp(balRef.current, result.before, result.balance, 560, "", frames);
+      }, SCAN_LAND_MS + 40),
     );
-    timers.push(window.setTimeout(() => setSayIn(true), 1320));
+    timers.push(window.setTimeout(() => setSayIn(true), 1000));
     return () => {
       frames.forEach(cancelAnimationFrame);
       timers.forEach(clearTimeout);
@@ -336,6 +338,7 @@ export function ScanScreen() {
     overlay = (
       <div className={`sr v${1 + (scans % 2)}`} data-testid="scan-result">
         <p className="sr-plus num go">
+          {prefersReducedMotion() ? null : <Burst key={scans} delay={SCAN_LAND_MS - 40} />}
           <span ref={plusRef} data-testid="scan-plus" aria-hidden="true">
             +{result.points}
           </span>

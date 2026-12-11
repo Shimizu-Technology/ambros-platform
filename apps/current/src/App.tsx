@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { ScrollManager } from "./components/ScrollManager";
 import { SheetProvider } from "./components/Sheet";
@@ -34,6 +34,38 @@ function ViewMarker() {
   return null;
 }
 
+/**
+ * The screen a path shows, for the fade: a promo link is the Drop screen, and every Shop category
+ * is one Shop screen (switching categories is not a screen change).
+ */
+function screenKey(pathname: string): string {
+  if (pathname.startsWith("/promos/")) return "/";
+  if (pathname.startsWith("/rewards/shop")) return "/rewards/shop";
+  return pathname;
+}
+
+/**
+ * Fades each screen in, and lets its lists rise in, when the screen changes. Never on the first
+ * load, so the Drop hero and the Rewards ladder paint at once. Opacity only: a transform here would
+ * become the containing block for the Scan stage and the sheets, which are `position: fixed`. Scan
+ * has its own full-screen stage, so it skips this.
+ */
+function ScreenFade({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const screen = screenKey(pathname);
+  const [initial] = useState(screen);
+  const [moved, setMoved] = useState(false);
+  useEffect(() => {
+    if (screen !== initial) setMoved(true);
+  }, [screen, initial]);
+  const fade = (moved || screen !== initial) && tabFor(pathname) !== "/scan";
+  return (
+    <div key={screen} className={fade ? "screen-in" : undefined} data-testid="screen">
+      {children}
+    </div>
+  );
+}
+
 function Shell() {
   return (
     <>
@@ -45,21 +77,23 @@ function Shell() {
       <Header />
       <main id="main">
         <MemberNotice />
-        <Routes>
-          <Route path="/" element={<DropScreen />} />
-          <Route path="/promos/:slug" element={<PromoLanding />} />
-          <Route path="/events" element={<EventsScreen />} />
-          <Route path="/scan" element={<ScanScreen />} />
-          <Route path="/s/:code" element={<ShortLinkRedirect />} />
-          <Route path="/rewards" element={<RewardsScreen />} />
-          <Route path="/rewards/preferences" element={<PreferencesScreen />} />
-          <Route path="/rewards/shop" element={<ShopScreen />} />
-          <Route path="/rewards/shop/:category" element={<ShopScreen />} />
-          <Route path="/terms" element={<TermsPage />} />
-          <Route path="/privacy" element={<PrivacyPage />} />
-          <Route path="/rules" element={<RulesPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+        <ScreenFade>
+          <Routes>
+            <Route path="/" element={<DropScreen />} />
+            <Route path="/promos/:slug" element={<PromoLanding />} />
+            <Route path="/events" element={<EventsScreen />} />
+            <Route path="/scan" element={<ScanScreen />} />
+            <Route path="/s/:code" element={<ShortLinkRedirect />} />
+            <Route path="/rewards" element={<RewardsScreen />} />
+            <Route path="/rewards/preferences" element={<PreferencesScreen />} />
+            <Route path="/rewards/shop" element={<ShopScreen />} />
+            <Route path="/rewards/shop/:category" element={<ShopScreen />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/rules" element={<RulesPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </ScreenFade>
       </main>
       <TabBar />
     </>
