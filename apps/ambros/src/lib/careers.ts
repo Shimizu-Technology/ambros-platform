@@ -54,7 +54,8 @@ export type FetchPublicJobResult =
       status: "ok";
       job: PublicJobDetail;
       applicantPrivacyNotice: string;
-      privacyNoticeVersion: string;
+      /** The notice's version on the server (sent back on submit); undefined if the API sent none. */
+      privacyNoticeVersion?: string;
       platformMode: string;
     }
   | { status: "not_found" }
@@ -71,6 +72,8 @@ export interface SubmitJobApplicationInput {
   upload_tokens?: string[];
   answers: Record<string, string | boolean | number>;
   form_version?: string;
+  /** The applicant notice version this page showed; the server refuses a stale one (409). */
+  privacy_notice_version?: string;
 }
 
 export interface AttachedDocumentSummary {
@@ -217,6 +220,13 @@ export type SubmitJobApplicationResult =
   | { status: "rate_limited"; message: string }
   // HR changed the questions after this page loaded (409 form_changed).
   | { status: "form_changed"; message: string }
+  // The applicant privacy notice changed after this page loaded (409 notice_changed).
+  | {
+      status: "notice_changed";
+      message: string;
+      applicantPrivacyNotice: string | null;
+      privacyNoticeVersion: string | null;
+    }
   | { status: "error"; message: string };
 
 export const CAREERS_UNAVAILABLE_MESSAGE = "Open positions are unavailable right now.";
@@ -345,7 +355,11 @@ export async function fetchPublicJob(
       applicantPrivacyNotice:
         payload.applicant_privacy_notice ??
         "Information submitted through Ambros Inc. employment applications is encrypted at rest and accessible only to authorized Human Resources staff.",
-      privacyNoticeVersion: payload.privacy_notice_version ?? "2026-12-v1",
+      // No guessed default: a wrong version would make the server refuse the application.
+      privacyNoticeVersion:
+        typeof payload.privacy_notice_version === "string"
+          ? payload.privacy_notice_version
+          : undefined,
       platformMode: typeof payload.platform_mode === "string" ? payload.platform_mode : "preview",
     };
   } catch {
@@ -400,6 +414,20 @@ export async function submitJobApplication(
           typeof body.message === "string"
             ? body.message
             : "This form was updated. Please check your answers.",
+      };
+    }
+
+    if (response.status === 409 && body.code === "notice_changed") {
+      return {
+        status: "notice_changed",
+        message:
+          typeof body.message === "string"
+            ? body.message
+            : "Our applicant privacy notice changed. Please read it and confirm again.",
+        applicantPrivacyNotice:
+          typeof body.applicant_privacy_notice === "string" ? body.applicant_privacy_notice : null,
+        privacyNoticeVersion:
+          typeof body.privacy_notice_version === "string" ? body.privacy_notice_version : null,
       };
     }
 

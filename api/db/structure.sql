@@ -2540,6 +2540,16 @@ CREATE TABLE public.site_settings (
     company_cards jsonb,
     founder_media_id bigint,
     founder_family_media_id bigint,
+    current_terms_markdown text,
+    current_privacy_markdown text,
+    current_official_rules_markdown text,
+    applicant_notice_version character varying,
+    terms_updated_at timestamp(6) without time zone,
+    privacy_updated_at timestamp(6) without time zone,
+    applicant_privacy_notice_updated_at timestamp(6) without time zone,
+    current_terms_updated_at timestamp(6) without time zone,
+    current_privacy_updated_at timestamp(6) without time zone,
+    current_official_rules_updated_at timestamp(6) without time zone,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
     CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
 );
@@ -6643,6 +6653,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211260000'),
 ('20261211250200'),
 ('20261211250100'),
 ('20261211250000'),

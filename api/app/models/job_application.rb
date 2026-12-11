@@ -4,7 +4,6 @@ require "securerandom"
 class JobApplication < ApplicationRecord
   STATUSES = %w[new reviewing interview closed].freeze
   DEFAULT_RETENTION_PERIOD = 12.months
-  PRIVACY_NOTICE_VERSION = "2026-12-v1".freeze
   SHA256_HEX_REGEX = /\A[0-9a-f]{64}\z/
   # A whole reference as generate_public_reference makes it: APP-20261209-AB12CD (6 letters or
   # digits), or the rare 8-character hex fallback. Any case, so a pasted lowercase one matches.
@@ -76,7 +75,8 @@ class JobApplication < ApplicationRecord
     self.branch_id ||= job_posting&.branch_id
     self.public_reference ||= self.class.generate_public_reference
     self.retain_until ||= DEFAULT_RETENTION_PERIOD.from_now
-    self.privacy_notice_version = privacy_notice_version.presence || PRIVACY_NOTICE_VERSION
+    # The applicant notice's version on the server right now (SiteSetting bumps it on each edit).
+    self.privacy_notice_version = privacy_notice_version.presence || SiteSetting.current.applicant_notice_version
     if consent_attested == true && consent_attested_at.nil?
       self.consent_attested_at = Time.current
     end

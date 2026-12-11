@@ -19,8 +19,10 @@ module Api
         # Fields that are lists of objects, permitted with their own keys.
         NESTED_FIELDS = { "company_cards" => %i[branch_slug name detail label] }.freeze
 
+        # The applicant notice version and each "Last updated" stamp are set by the server only.
         LEGAL_FIELDS = %w[
           terms_markdown privacy_markdown applicant_privacy_notice
+          current_terms_markdown current_privacy_markdown current_official_rules_markdown
           responsible_drinking_notice age_gate_copy_version
         ].freeze
 

@@ -3,7 +3,8 @@ import { AwardPlaque } from "../components/ArchivalMediaFrame";
 import { FounderStorySection } from "../components/FounderStorySection";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
-import type { PublicSiteSettings } from "../lib/siteSettings";
+import { LastUpdated } from "../components/LastUpdated";
+import { lastUpdatedLabel, type PublicSiteSettings } from "../lib/siteSettings";
 import { usePageTitle } from "../lib/pageTitle";
 
 interface SubpageShellProps {
@@ -204,6 +205,7 @@ export function TermsPage({ siteSettings }: { siteSettings: PublicSiteSettings }
       title="Terms of Use"
       summary={siteSettings.responsible_drinking_notice}
     >
+      <LastUpdated label={lastUpdatedLabel(siteSettings.terms_updated_at)} testId="terms-updated" />
       <RichText
         markdown={siteSettings.terms_markdown}
         preset="full"

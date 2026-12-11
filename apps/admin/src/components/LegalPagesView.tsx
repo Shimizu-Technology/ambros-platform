@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Eye, RotateCcw, Save, UserCheck } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
+import type { SitePage } from "../lib/siteLinks";
 import type { AdminLegalSettings, AdminLegalSettingsUpdateInput } from "../types/admin";
 import {
   Button,
@@ -15,12 +16,15 @@ import {
   friendlyApiError,
   useUnsavedChangesWarning,
 } from "../ui";
+import { OpenOnSite } from "./OpenOnSite";
 import { ScreenHeader } from "./ScreenHeader";
 
 /**
- * Legal pages (`admin.site_settings`, sensitive): the Terms of use, the Privacy policy, the
- * applicant privacy notice, the drinking notice, and the Current Guam age check. Sends only these
- * fields; the homepage has its own screen and permission.
+ * Legal pages (`admin.site_settings`, sensitive): for the Ambros website, the Terms of use, the
+ * Privacy policy, the applicant privacy notice and the drinking notice; for Current Guam, the
+ * Terms, the Privacy policy, the prize drawing official rules and the age check. Each page shows
+ * when its words last changed and links to the live page. Sends only these fields; the homepage
+ * has its own screen and permission.
  */
 interface LegalPagesViewProps {
   api: AdminApiClient;
@@ -32,19 +36,29 @@ interface Draft {
   privacy_markdown: string;
   applicant_privacy_notice: string;
   responsible_drinking_notice: string;
+  current_terms_markdown: string;
+  current_privacy_markdown: string;
+  current_official_rules_markdown: string;
 }
 
+const DRAFT_KEYS: Array<keyof Draft> = [
+  "terms_markdown",
+  "privacy_markdown",
+  "applicant_privacy_notice",
+  "responsible_drinking_notice",
+  "current_terms_markdown",
+  "current_privacy_markdown",
+  "current_official_rules_markdown",
+];
+
 function draftFrom(settings: AdminLegalSettings): Draft {
-  return {
-    terms_markdown: settings.terms_markdown ?? "",
-    privacy_markdown: settings.privacy_markdown ?? "",
-    applicant_privacy_notice: settings.applicant_privacy_notice ?? "",
-    responsible_drinking_notice: settings.responsible_drinking_notice ?? "",
-  };
+  return Object.fromEntries(
+    DRAFT_KEYS.map((key) => [key, settings[key] ?? ""]),
+  ) as unknown as Draft;
 }
 
 function sameDraft(a: Draft, b: Draft) {
-  return (Object.keys(a) as Array<keyof Draft>).every((key) => a[key] === b[key]);
+  return DRAFT_KEYS.every((key) => a[key] === b[key]);
 }
 
 const GUAM_DATE = new Intl.DateTimeFormat("en-US", {
@@ -53,6 +67,30 @@ const GUAM_DATE = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
   year: "numeric",
 });
+
+/** "Last updated <Guam date>." and the link to the live page, under a page's heading. */
+function PageFacts({
+  updatedAt,
+  page,
+  name,
+  testId,
+}: {
+  updatedAt: string | null | undefined;
+  page: SitePage;
+  name: string;
+  testId: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <p className="text-sm text-neutral-700" data-testid={testId}>
+        {updatedAt
+          ? `Last updated ${GUAM_DATE.format(new Date(updatedAt))}.`
+          : "Not changed here yet."}
+      </p>
+      <OpenOnSite page={page} name={name} />
+    </div>
+  );
+}
 
 function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
   const [saved, setSaved] = useState<AdminLegalSettings | null>(null);
@@ -94,12 +132,9 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
 
   const save = async () => {
     if (!draft || !canEdit || saving) return;
-    const payload: AdminLegalSettingsUpdateInput = {
-      terms_markdown: draft.terms_markdown.trim(),
-      privacy_markdown: draft.privacy_markdown.trim(),
-      applicant_privacy_notice: draft.applicant_privacy_notice.trim(),
-      responsible_drinking_notice: draft.responsible_drinking_notice.trim(),
-    };
+    const payload: AdminLegalSettingsUpdateInput = Object.fromEntries(
+      DRAFT_KEYS.map((key) => [key, draft[key].trim()]),
+    );
     if (Object.values(payload).some((value) => !value)) {
       setError("Every legal page needs some text before it can be saved.");
       return;
@@ -110,7 +145,7 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
       const record = (await api.updateSiteSettings(payload)).site_settings;
       setSaved(record);
       setDraft(draftFrom(record));
-      // The Ambros legal pages read site_settings live, so the change is up as soon as it saves.
+      // Both sites read their legal pages live, so the change is up as soon as it saves.
       setToast("Legal pages saved. They're on the website now.");
     } catch (err) {
       setError(friendlyApiError(err, "That didn't save. Try again."));
@@ -178,11 +213,20 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
         </InlineStatus>
       )}
 
+      <h2 className="text-lg font-bold text-neutral-950">Ambros website</h2>
+
       <Section
         id="legal-terms"
+        headingLevel="h3"
         title="Terms of use"
         description="Shown on the Ambros website's Terms of Use page."
       >
+        <PageFacts
+          updatedAt={saved.terms_updated_at}
+          page={{ site: "ambros", path: "/terms" }}
+          name="Ambros Terms of use"
+          testId="legal-terms-updated"
+        />
         <RichTextEditor
           label="Terms of use text"
           value={draft.terms_markdown}
@@ -196,9 +240,16 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
 
       <Section
         id="legal-privacy"
+        headingLevel="h3"
         title="Privacy policy"
         description="Shown on the Ambros website's Privacy page."
       >
+        <PageFacts
+          updatedAt={saved.privacy_updated_at}
+          page={{ site: "ambros", path: "/privacy" }}
+          name="Ambros Privacy policy"
+          testId="legal-privacy-updated"
+        />
         <RichTextEditor
           label="Privacy policy text"
           value={draft.privacy_markdown}
@@ -212,9 +263,21 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
 
       <Section
         id="legal-applicant"
+        headingLevel="h3"
         title="Applicant privacy notice"
         description="Shown on the Careers page, on every job application and on the Privacy page."
       >
+        <PageFacts
+          updatedAt={saved.applicant_privacy_notice_updated_at}
+          page={{ site: "ambros", path: "/privacy" }}
+          name="Applicant privacy notice"
+          testId="legal-applicant-updated"
+        />
+        <p className="text-sm text-neutral-700" data-testid="legal-applicant-version">
+          Each application keeps the version the applicant agreed to. This is version{" "}
+          <span className="font-semibold text-neutral-950">{saved.applicant_notice_version}</span>.
+          Saving new words starts the next version.
+        </p>
         <RichTextEditor
           label="Applicant privacy notice text"
           value={draft.applicant_privacy_notice}
@@ -227,6 +290,7 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
 
       <Section
         id="legal-drinking"
+        headingLevel="h3"
         title="Responsible drinking notice"
         description="One short line shown in the Ambros website footer and at the top of the Terms page."
       >
@@ -237,6 +301,77 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
             disabled={readOnly}
           />
         </Field>
+      </Section>
+
+      <h2 className="pt-2 text-lg font-bold text-neutral-950">Current Guam</h2>
+
+      <Section
+        id="legal-current-terms"
+        headingLevel="h3"
+        title="Rewards terms"
+        description="Shown on Current Guam's Terms page: who can join, points, pickup and prize drawings."
+      >
+        <PageFacts
+          updatedAt={saved.current_terms_updated_at}
+          page={{ site: "current", path: "/terms" }}
+          name="Current Guam Terms"
+          testId="legal-current-terms-updated"
+        />
+        <RichTextEditor
+          label="Current Guam Terms text"
+          value={draft.current_terms_markdown}
+          onChange={(value) => update("current_terms_markdown", value)}
+          preset="full"
+          size="roomy"
+          disabled={readOnly}
+          data-testid="legal-current-terms-editor"
+        />
+      </Section>
+
+      <Section
+        id="legal-current-privacy"
+        headingLevel="h3"
+        title="Rewards privacy policy"
+        description="Shown on Current Guam's Privacy page."
+      >
+        <PageFacts
+          updatedAt={saved.current_privacy_updated_at}
+          page={{ site: "current", path: "/privacy" }}
+          name="Current Guam Privacy"
+          testId="legal-current-privacy-updated"
+        />
+        <RichTextEditor
+          label="Current Guam Privacy text"
+          value={draft.current_privacy_markdown}
+          onChange={(value) => update("current_privacy_markdown", value)}
+          preset="full"
+          size="roomy"
+          disabled={readOnly}
+          data-testid="legal-current-privacy-editor"
+        />
+      </Section>
+
+      <Section
+        id="legal-current-rules"
+        headingLevel="h3"
+        title="Prize drawing official rules"
+        description="Shown on Current Guam's Official Rules page, including the free way to enter by mail. A prize drawing's rules link can point to this page."
+      >
+        <PageFacts
+          updatedAt={saved.current_official_rules_updated_at}
+          page={{ site: "current", path: "/rules" }}
+          name="Official rules"
+          testId="legal-current-rules-updated"
+        />
+        <RichTextEditor
+          label="Official rules text"
+          value={draft.current_official_rules_markdown}
+          onChange={(value) => update("current_official_rules_markdown", value)}
+          preset="full"
+          size="roomy"
+          disabled={readOnly}
+          data-testid="legal-current-rules-editor"
+        />
       </Section>
 
       {!readOnly && (
@@ -272,6 +407,7 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
 
       <Section
         id="legal-age-check"
+        headingLevel="h3"
         title="Age check on Current Guam"
         description="After you change the age wording, ask everyone who already confirmed their age to confirm it again under the new wording. The Ambros website has no age check."
       >

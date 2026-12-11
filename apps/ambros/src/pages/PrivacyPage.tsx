@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
 import { ArrowLeft, Clock, Lock, ShieldCheck } from "lucide-react";
 import { RichText } from "@ambros/rich-text";
-import type { PublicSiteSettings } from "../lib/siteSettings";
+import { LastUpdated } from "../components/LastUpdated";
+import { lastUpdatedLabel, type PublicSiteSettings } from "../lib/siteSettings";
 import { usePageTitle } from "../lib/pageTitle";
 
 export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings }) {
@@ -21,9 +22,17 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
               Privacy policy.
             </h1>
             <p className="m-0 max-w-[60ch] text-[17px] leading-[1.6] text-ink-2">
-              Plain-English notice explaining how Ambros Inc. protects applicant information,
-              age-verification cookies, and wholesale inquiries.
+              Plain-English notice explaining how Ambros Inc. protects applicant information and
+              wholesale inquiries.
             </p>
+            {/* The page shows two texts: the newest change of either is the page's date. */}
+            <LastUpdated
+              label={lastUpdatedLabel(
+                siteSettings.privacy_updated_at,
+                siteSettings.applicant_privacy_notice_updated_at,
+              )}
+              testId="privacy-updated"
+            />
           </div>
 
           <section
@@ -66,12 +75,12 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
               <div className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5">
                 <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[13px] font-bold uppercase tracking-[0.12em] text-ink">
                   <Clock className="h-4 w-4 text-red-ink" aria-hidden="true" />
-                  <span>12-Month Automatic Retention Purge</span>
+                  <span>At least 12 months, then deleted</span>
                 </p>
                 <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
-                  Employment applications are retained for 12 months in line with federal employment
-                  recordkeeping rules (29 CFR 1602.14) and then automatically purged unless an
-                  active legal hold requires preservation.
+                  We keep each application for at least 12 months, as federal employment
+                  recordkeeping rules require (29 CFR 1602.14), then delete it automatically unless
+                  a legal hold requires us to keep it.
                 </p>
               </div>
             </div>

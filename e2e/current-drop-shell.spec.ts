@@ -7,7 +7,16 @@ import { promotionRow, stubPromotionsFeed } from "./fixtures/current-promotions"
 // every Rewards API call is stubbed here. No real phone numbers or birth dates of real people.
 
 const API = "**/api/v1/rewards/**";
-const ROUTES = ["/", "/events", "/scan", "/rewards", "/rewards/shop/hats", "/terms", "/privacy"];
+const ROUTES = [
+  "/",
+  "/events",
+  "/scan",
+  "/rewards",
+  "/rewards/shop/hats",
+  "/terms",
+  "/privacy",
+  "/rules",
+];
 
 async function blockMedia(page: Page) {
   await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());

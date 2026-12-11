@@ -44,6 +44,10 @@ async function stubApi(page: Page) {
             terms_markdown: TERMS,
             privacy_markdown: PRIVACY,
             applicant_privacy_notice: "Synthetic applicant notice with **bold** words.",
+            // 20:00 UTC on Dec 3 is already Dec 4 in Guam.
+            terms_updated_at: "2026-12-03T20:00:00Z",
+            privacy_updated_at: "2026-12-01T00:00:00Z",
+            applicant_privacy_notice_updated_at: "2026-12-09T00:00:00Z",
             footer_greeting: "Håfa adai.",
           },
         }
@@ -69,6 +73,9 @@ test.describe("Legal pages show formatting, never markdown symbols", () => {
     await expect(body.getByRole("heading", { level: 3 }).first()).toBeVisible();
     await expect(body).not.toContainText("#");
     await expect(body).not.toContainText("**");
+    if (!IS_LIVE_ENV) {
+      await expect(page.getByTestId("terms-updated")).toHaveText("Last updated December 4, 2026.");
+    }
   });
 
   test("links are safe and raw HTML never renders", async ({ page }) => {
@@ -105,6 +112,8 @@ test.describe("Legal pages show formatting, never markdown symbols", () => {
     ).toBeVisible();
     await expect(body).not.toContainText("#");
     await expect(body).not.toContainText("`");
+    // The newer of the privacy policy and the applicant notice.
+    await expect(page.getByTestId("privacy-updated")).toHaveText("Last updated December 9, 2026.");
     await page.goto("/careers");
     const notice = page.getByTestId("careers-applicant-notice");
     await expect(notice.locator("strong")).toHaveText("bold");
