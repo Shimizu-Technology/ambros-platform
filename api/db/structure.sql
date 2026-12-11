@@ -423,6 +423,46 @@ $$;
 
 
 --
+-- Name: protect_inquiry_notes(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.protect_inquiry_notes() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+  marker_env text;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.author_staff_user_id IS NOT NULL AND NEW.author_staff_user_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM public.staff_users WHERE id = OLD.author_staff_user_id)
+       AND NEW.id = OLD.id AND NEW.inquiry_id = OLD.inquiry_id AND NEW.body = OLD.body
+       AND NEW.source = OLD.source AND NEW.created_at = OLD.created_at THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'inquiry notes cannot be changed once added';
+  END IF;
+
+  IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM public.inquiries WHERE id = OLD.inquiry_id) THEN
+    RETURN OLD;
+  END IF;
+
+  SELECT platform_environment INTO marker_env FROM public.platform_runtime_markers LIMIT 1;
+  IF current_setting('ambros.inquiry_notes_purge', true) = 'on'
+     AND marker_env IN ('preview', 'development', 'test') THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NULL;
+  END IF;
+
+  RAISE EXCEPTION 'inquiry notes are append-only; % operations are forbidden (platform_environment=%)',
+    TG_OP, COALESCE(marker_env, 'unset');
+END;
+$$;
+
+
+--
 -- Name: protect_reward_ledger_entries(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1273,10 +1313,12 @@ CREATE TABLE public.inquiries (
     is_sample boolean DEFAULT false NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    closing_outcome character varying,
     CONSTRAINT inquiries_bulk_event_requires_21_plus CHECK ((((kind)::text <> 'bulk_event'::text) OR (attested_21_plus = true))),
+    CONSTRAINT inquiries_closing_outcome CHECK (((closing_outcome IS NULL) OR ((closing_outcome)::text = ANY ((ARRAY['done'::character varying, 'approved'::character varying, 'declined'::character varying, 'referred'::character varying])::text[])))),
     CONSTRAINT inquiries_valid_assigned_team CHECK (((assigned_team)::text = ANY ((ARRAY['sales_accounts'::character varying, 'events_orders'::character varying, 'marketing_community'::character varying, 'brand_partnerships'::character varying, 'island_desk'::character varying])::text[]))),
     CONSTRAINT inquiries_valid_kind CHECK (((kind)::text = ANY ((ARRAY['new_account'::character varying, 'bulk_event'::character varying, 'sponsorship'::character varying, 'brand_partner'::character varying, 'general'::character varying])::text[]))),
-    CONSTRAINT inquiries_valid_status CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'assigned'::character varying, 'closed'::character varying])::text[])))
+    CONSTRAINT inquiries_valid_status CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'assigned'::character varying, 'closed'::character varying, 'spam'::character varying])::text[])))
 );
 
 
@@ -1297,6 +1339,40 @@ CREATE SEQUENCE public.inquiries_id_seq
 --
 
 ALTER SEQUENCE public.inquiries_id_seq OWNED BY public.inquiries.id;
+
+
+--
+-- Name: inquiry_notes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inquiry_notes (
+    id bigint NOT NULL,
+    inquiry_id bigint NOT NULL,
+    author_staff_user_id bigint,
+    body text NOT NULL,
+    source character varying DEFAULT 'staff'::character varying NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT inquiry_notes_source_check CHECK (((source)::text = ANY ((ARRAY['staff'::character varying, 'imported'::character varying, 'legacy_tab'::character varying])::text[])))
+);
+
+
+--
+-- Name: inquiry_notes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.inquiry_notes_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: inquiry_notes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.inquiry_notes_id_seq OWNED BY public.inquiry_notes.id;
 
 
 --
@@ -1560,8 +1636,9 @@ CREATE TABLE public.notification_deliveries (
     delivered_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT notification_deliveries_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying])::text[]))),
-    CONSTRAINT notification_deliveries_status_check CHECK (((status)::text = ANY ((ARRAY['queued'::character varying, 'delivered'::character varying, 'failed'::character varying])::text[])))
+    target_staff_user_id bigint,
+    CONSTRAINT notification_deliveries_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying, 'inquiry_assigned'::character varying])::text[]))),
+    CONSTRAINT notification_deliveries_status_check CHECK (((status)::text = ANY ((ARRAY['queued'::character varying, 'delivered'::character varying, 'failed'::character varying, 'skipped'::character varying])::text[])))
 );
 
 
@@ -3031,6 +3108,13 @@ ALTER TABLE ONLY public.inquiries ALTER COLUMN id SET DEFAULT nextval('public.in
 
 
 --
+-- Name: inquiry_notes id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inquiry_notes ALTER COLUMN id SET DEFAULT nextval('public.inquiry_notes_id_seq'::regclass);
+
+
+--
 -- Name: job_application_documents id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3461,6 +3545,14 @@ ALTER TABLE ONLY public.history_milestones
 
 ALTER TABLE ONLY public.inquiries
     ADD CONSTRAINT inquiries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inquiry_notes inquiry_notes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inquiry_notes
+    ADD CONSTRAINT inquiry_notes_pkey PRIMARY KEY (id);
 
 
 --
@@ -4268,6 +4360,20 @@ CREATE UNIQUE INDEX index_inquiries_on_public_reference ON public.inquiries USIN
 
 
 --
+-- Name: index_inquiry_notes_on_author_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_inquiry_notes_on_author_staff_user_id ON public.inquiry_notes USING btree (author_staff_user_id);
+
+
+--
+-- Name: index_inquiry_notes_on_inquiry_id_and_created_at_and_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_inquiry_notes_on_inquiry_id_and_created_at_and_id ON public.inquiry_notes USING btree (inquiry_id, created_at, id);
+
+
+--
 -- Name: index_job_application_documents_on_app_and_created; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4440,6 +4546,13 @@ CREATE INDEX index_media_assets_on_usage_scope ON public.media_assets USING btre
 --
 
 CREATE INDEX index_notification_deliveries_on_branch_id ON public.notification_deliveries USING btree (branch_id);
+
+
+--
+-- Name: index_notification_deliveries_on_kind_subject_and_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_notification_deliveries_on_kind_subject_and_id ON public.notification_deliveries USING btree (alert_kind, subject_id, id);
 
 
 --
@@ -5269,6 +5382,20 @@ CREATE TRIGGER enforce_reward_qr_batch_brand_not_tobacco BEFORE INSERT OR UPDATE
 
 
 --
+-- Name: inquiry_notes inquiry_notes_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inquiry_notes_append_only BEFORE DELETE OR UPDATE ON public.inquiry_notes FOR EACH ROW EXECUTE FUNCTION public.protect_inquiry_notes();
+
+
+--
+-- Name: inquiry_notes inquiry_notes_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inquiry_notes_no_truncate BEFORE TRUNCATE ON public.inquiry_notes FOR EACH STATEMENT EXECUTE FUNCTION public.protect_inquiry_notes();
+
+
+--
 -- Name: platform_runtime_markers platform_runtime_markers_immutable_env_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -5590,6 +5717,14 @@ ALTER TABLE ONLY public.solid_queue_blocked_executions
 
 
 --
+-- Name: notification_deliveries fk_rails_50337240d7; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_deliveries
+    ADD CONSTRAINT fk_rails_50337240d7 FOREIGN KEY (target_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: promotions fk_rails_569bb5fae5; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5603,6 +5738,14 @@ ALTER TABLE ONLY public.promotions
 
 ALTER TABLE ONLY public.reward_items
     ADD CONSTRAINT fk_rails_620408ff74 FOREIGN KEY (updated_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: inquiry_notes fk_rails_66d68c546f; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inquiry_notes
+    ADD CONSTRAINT fk_rails_66d68c546f FOREIGN KEY (author_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
 
 
 --
@@ -5819,6 +5962,14 @@ ALTER TABLE ONLY public.job_postings
 
 ALTER TABLE ONLY public.job_applications
     ADD CONSTRAINT fk_rails_a83b7c1642 FOREIGN KEY (reviewed_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: inquiry_notes fk_rails_afe4a24a84; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inquiry_notes
+    ADD CONSTRAINT fk_rails_afe4a24a84 FOREIGN KEY (inquiry_id) REFERENCES public.inquiries(id) ON DELETE CASCADE;
 
 
 --
@@ -6044,6 +6195,9 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211160200'),
+('20261211160100'),
+('20261211160000'),
 ('20261211150200'),
 ('20261211150100'),
 ('20261211150050'),

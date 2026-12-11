@@ -46,6 +46,8 @@ const TASKS: Task[] = [
     viewTitle: "Check new inquiries",
     hint: "Messages customers sent from the website.",
     count: { key: "new_inquiries", words: NEW },
+    // Opens the list on New, the inquiries the count is about.
+    query: { inq_status: "new" },
   },
   {
     section: "careers",
@@ -332,8 +334,8 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
           action={<Button onClick={() => onNavigate("notifications")}>See what happened</Button>}
         >
           {failedAlerts === 1
-            ? "1 alert email didn't go out this week, so someone may not know about a new inquiry or job application."
-            : `${failedAlerts} alert emails didn't go out this week, so some people may not know about new inquiries or job applications.`}
+            ? "1 alert email didn't go out this week, so someone may not know about a new inquiry, an inquiry given to them, or a job application."
+            : `${failedAlerts} alert emails didn't go out this week, so some people may not know about new inquiries, inquiries given to them, or job applications.`}
         </InlineStatus>
       )}
 

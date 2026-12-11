@@ -8,6 +8,7 @@
 #   new_inquiry      team + island, team + every island, every team + island, the island's contact
 #                    email (Islands screen), then every team + every island (the default)
 #   new_application  island, every island, then the island's contact email
+#   inquiry_assigned the staff member the inquiry was given to (slice I1; see .assignee_route)
 #
 # The "Where emails go now" table on the Owner's screen is built from .route, so it is this
 # routing, not a description of it.
@@ -54,8 +55,14 @@ class StaffAlertEmail
     def deliver(alert_kind, record, env: ENV, idempotency_scope: nil)
       route = route_for(alert_kind, record)
       sandbox = InquiryNotificationService.preview_sandbox_mode?(env: env)
+      return failure("assignee_gone", sandboxed: sandbox) if route.source == :assignee_gone
       if !sandbox && route.addresses.empty?
-        return failure(route.skipped_personal ? "personal_address_only" : "no_recipient", sandboxed: false)
+        code = if alert_kind == "inquiry_assigned"
+          route.skipped_personal ? "assignee_personal_address" : "assignee_bad_address"
+        else
+          route.skipped_personal ? "personal_address_only" : "no_recipient"
+        end
+        return failure(code, sandboxed: false)
       end
 
       content = content_for(alert_kind, record, env: env)
@@ -98,7 +105,25 @@ class StaffAlertEmail
     end
 
     def route_for(alert_kind, record)
+      return assignee_route(record) if alert_kind == "inquiry_assigned"
+
       route(alert_kind, branch: record.branch, team: alert_kind == "new_inquiry" ? record.assigned_team : nil)
+    end
+
+    # inquiry_assigned goes to whoever has the inquiry when the job runs (so a quick hand-over
+    # emails the new person), at their own sign-in address. A personal address is skipped like
+    # everywhere else. Nobody has it any more (or they were switched off): :assignee_gone.
+    def assignee_route(inquiry)
+      staff = inquiry.assigned_to_staff_user
+      return Route.new(addresses: [], source: :assignee_gone, skipped_personal: false) if staff.nil? || !staff.active?
+
+      address = staff.email.to_s.strip.downcase
+      return Route.new(addresses: [], source: :assignee, skipped_personal: false) unless PlatformMode::SIMPLE_EMAIL_REGEX.match?(address)
+      if NotificationRecipient.personal_domain?(address)
+        return Route.new(addresses: [], source: :assignee, skipped_personal: true)
+      end
+
+      Route.new(addresses: [ address ], source: :assignee, skipped_personal: false)
     end
 
     # rows: the kind's notification_recipients, preloaded when routing many islands at once.
@@ -134,6 +159,7 @@ class StaffAlertEmail
       case alert_kind
       when "new_inquiry" then InquiryNotificationService.content(record, env: env)
       when "new_application" then CareersNotificationService.content(record, env: env)
+      when "inquiry_assigned" then InquiryNotificationService.assigned_content(record, env: env)
       else raise ArgumentError, "unknown alert kind #{alert_kind}"
       end
     end

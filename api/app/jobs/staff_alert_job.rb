@@ -26,6 +26,12 @@ class StaffAlertJob < ApplicationJob
     record = delivery.subject_record
     return delivery.mark_failed!("record_gone") if record.nil?
 
+    if delivery.alert_kind == "inquiry_assigned"
+      record, skip = current_assignment(delivery)
+      return if skip == :not_queued
+      return delivery.mark_skipped!(skip) if skip
+    end
+
     delivery.mark_attempt!
     result = send_alert(delivery, record)
 
@@ -43,6 +49,37 @@ class StaffAlertJob < ApplicationJob
   private
 
   RECORD_RETRIES = 2
+
+  # An "inquiry given to you" alert only goes out while it still applies: the inquiry is still
+  # Assigned to the person it was queued for. Otherwise it is skipped (not failed), so a quick A→B
+  # or a hand-back doesn't email the wrong person or warn the Owner. Checked again on every retry.
+  #
+  # The check reads the inquiry under a FOR SHARE row lock, so it waits for any save in progress
+  # (the controller updates the inquiry, and marks older waiting emails skipped, under FOR UPDATE)
+  # and sees the committed result. The email then goes to the assignee on that fresh copy. The lock
+  # is not held across the call to the email service (seconds, with retries): a hand-over that
+  # commits in that last moment, after this check and before the email leaves, can still let this
+  # one email go out. That window is accepted; the newer hand-over queues its own email, and this
+  # one only ever goes to the person who had the inquiry a moment before.
+  #
+  # Returns [fresh inquiry, nil] to send, [_, reason] to skip, or [_, :not_queued] when another
+  # run already settled this delivery.
+  def current_assignment(delivery)
+    Inquiry.transaction do
+      inquiry = Inquiry.lock("FOR SHARE").find_by(id: delivery.subject_id)
+      [ inquiry, assignment_skip_reason(delivery, inquiry) ]
+    end
+  end
+
+  def assignment_skip_reason(delivery, inquiry)
+    if inquiry.nil? then "superseded"
+    elsif delivery.reload.status != "queued" then :not_queued
+    elsif delivery.target_staff_user_id.nil? || inquiry.status != "assigned" ||
+          inquiry.assigned_to_staff_user_id != delivery.target_staff_user_id
+      "superseded"
+    elsif !inquiry.assigned_to_staff_user&.active? then "assignee_gone"
+    end
+  end
 
   # The email is already out, so this must never raise (a retry of this job would send it again).
   # Saving "delivered" is tried RECORD_RETRIES more times here; after that a database-only

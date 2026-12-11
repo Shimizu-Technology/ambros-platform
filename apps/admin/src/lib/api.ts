@@ -34,6 +34,8 @@ import type {
   AdminInquiriesFilters,
   AdminInquiriesResponse,
   AdminInquiry,
+  AdminInquiryHandoff,
+  AdminInquiryNote,
   AdminInquiryUpdateInput,
   AdminJobApplication,
   AdminJobApplicationDocumentDownload,
@@ -427,7 +429,17 @@ export interface AdminApiClient {
   updateInquiry: (
     id: number,
     payload: AdminInquiryUpdateInput,
-  ) => Promise<{ inquiry: AdminInquiry }>;
+  ) => Promise<{
+    inquiry: AdminInquiry;
+    /** The "given to you" email was queued. */ assignee_alert_queued?: boolean;
+  }>;
+  /** Adds one note to the inquiry's timeline (notes are never edited). */
+  addInquiryNote: (
+    id: number,
+    body: string,
+  ) => Promise<{ note: AdminInquiryNote; inquiry: AdminInquiry }>;
+  /** The printable summary for a sales rep; the API records each print in the activity log. */
+  printInquiryHandoff: (id: number) => Promise<{ handoff: AdminInquiryHandoff }>;
   listApplicationFormTemplates: () => Promise<AdminApplicationFormTemplatesResponse>;
   createApplicationFormTemplate: (
     payload: AdminApplicationFormTemplateInput,
@@ -1076,6 +1088,9 @@ export function createAdminApiClient(
       if (filters?.kind) params.set("kind", filters.kind);
       if (filters?.branch_id) params.set("branch_id", String(filters.branch_id));
       if (filters?.individual_team_only) params.set("individual_team_only", "true");
+      if (filters?.assigned_to) params.set("assigned_to", filters.assigned_to);
+      if (filters?.q?.trim()) params.set("q", filters.q.trim());
+      if (filters?.sort) params.set("sort", filters.sort);
       if (filters?.page) params.set("page", String(filters.page));
       if (filters?.per_page) params.set("per_page", String(filters.per_page));
       const qs = params.toString();
@@ -1083,9 +1098,21 @@ export function createAdminApiClient(
     },
     getInquiry: (id) => request<{ inquiry: AdminInquiry }>(`/api/v1/admin/inquiries/${id}`),
     updateInquiry: (id, payload) =>
-      request<{ inquiry: AdminInquiry }>(`/api/v1/admin/inquiries/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ inquiry: payload }),
+      request<{ inquiry: AdminInquiry; assignee_alert_queued?: boolean }>(
+        `/api/v1/admin/inquiries/${id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ inquiry: payload }),
+        },
+      ),
+    addInquiryNote: (id, body) =>
+      request<{ note: AdminInquiryNote; inquiry: AdminInquiry }>(
+        `/api/v1/admin/inquiries/${id}/notes`,
+        { method: "POST", body: JSON.stringify({ note: { body } }) },
+      ),
+    printInquiryHandoff: (id) =>
+      request<{ handoff: AdminInquiryHandoff }>(`/api/v1/admin/inquiries/${id}/handoff`, {
+        method: "POST",
       }),
     listApplicationFormTemplates: () =>
       request<AdminApplicationFormTemplatesResponse>("/api/v1/admin/application_form_templates"),

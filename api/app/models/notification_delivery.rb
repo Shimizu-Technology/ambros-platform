@@ -5,9 +5,14 @@
 #   queued     waiting for StaffAlertJob (or between retries)
 #   delivered  the email service accepted it (sandboxed = it went to the test inbox)
 #   failed     it will not be sent; error_code says why, and the Owner's Overview counts it
+#   skipped    not sent on purpose (an inquiry_assigned alert that no longer applies: handed to
+#              someone else, handed back or closed first); never counted as a problem
 class NotificationDelivery < ApplicationRecord
-  STATUSES = %w[queued delivered failed].freeze
-  SUBJECT_TYPES = { "new_inquiry" => "Inquiry", "new_application" => "JobApplication" }.freeze
+  STATUSES = %w[queued delivered failed skipped].freeze
+  # inquiry_assigned (slice I1): the person an inquiry was just given to.
+  SUBJECT_TYPES = {
+    "new_inquiry" => "Inquiry", "new_application" => "JobApplication", "inquiry_assigned" => "Inquiry"
+  }.freeze
   # How far back the Overview and the "Who gets emails" screen look for problems.
   PROBLEM_WINDOW = 7.days
   # A queued alert this old was never picked up (the job runner is down): count it as a problem.
@@ -27,7 +32,15 @@ class NotificationDelivery < ApplicationRecord
     "idempotency_conflict" =>
       "The email service refused this email because an earlier try didn't match it. Ask Shimizu Technology to check it.",
     "queue_failed" => "This email couldn't be lined up to send. Ask Shimizu Technology to check it.",
-    "stuck" => "This email has been waiting to send for a while. Ask Shimizu Technology to check it."
+    "stuck" => "This email has been waiting to send for a while. Ask Shimizu Technology to check it.",
+    "assignee_gone" =>
+      "The person given this inquiry no longer has access, so nobody was emailed. Give it to someone else.",
+    "assignee_bad_address" =>
+      "The person given this inquiry has a sign-in address that doesn't look like an email address. " \
+      "Fix it on the Staff screen and let them know by hand.",
+    "assignee_personal_address" =>
+      "The person given this inquiry signs in with a personal address (like Gmail), which can't get these " \
+      "emails. Let them know by hand."
   }.freeze
 
   belongs_to :branch, optional: true
@@ -44,27 +57,47 @@ class NotificationDelivery < ApplicationRecord
   # saved, and a queue hiccup must not turn the customer's submission into an error. A row that
   # was saved but couldn't be queued is marked failed ("queue_failed") for the Owner's Overview;
   # if even that write fails (the database is down), the error is only logged.
-  def self.queue_for!(alert_kind, record)
-    delivery = create!(
-      alert_kind: alert_kind,
-      subject_type: SUBJECT_TYPES.fetch(alert_kind),
-      subject_id: record.id,
-      reference: record.public_reference,
-      branch_id: record.branch_id
-    )
-    begin
-      StaffAlertJob.perform_later(delivery.id)
+  #
+  # Each step runs in its own savepoint (transaction requires_new) and a failure rolls back only
+  # that savepoint, so a database error here never leaves a caller's transaction aborted (the
+  # inquiry update queues this under the inquiry's row lock and must still commit). Returns the
+  # delivery, or nil when the row couldn't be written.
+  #
+  # target_staff_user_id: for inquiry_assigned, the person the inquiry was given to.
+  def self.queue_for!(alert_kind, record, target_staff_user_id: nil)
+    delivery = nil
+    transaction(requires_new: true) do
+      delivery = create!(
+        alert_kind: alert_kind,
+        subject_type: SUBJECT_TYPES.fetch(alert_kind),
+        subject_id: record.id,
+        reference: record.public_reference,
+        branch_id: record.branch_id,
+        target_staff_user_id: target_staff_user_id
+      )
     rescue StandardError => e
       log_queue_error(alert_kind, record, e)
-      begin
-        delivery.mark_failed!("queue_failed", e.class.name)
-      rescue StandardError => mark_error
-        log_queue_error(alert_kind, record, mark_error)
-      end
+      delivery = nil
+      raise ActiveRecord::Rollback
     end
-    delivery
-  rescue StandardError => e
-    log_queue_error(alert_kind, record, e)
+    return nil if delivery.nil?
+
+    queue_error = nil
+    transaction(requires_new: true) do
+      StaffAlertJob.perform_later(delivery.id)
+    rescue StandardError => e
+      queue_error = e
+      log_queue_error(alert_kind, record, e)
+      raise ActiveRecord::Rollback
+    end
+    return delivery if queue_error.nil?
+
+    transaction(requires_new: true) do
+      delivery.mark_failed!("queue_failed", queue_error.class.name)
+    rescue StandardError => e
+      log_queue_error(alert_kind, record, e)
+      raise ActiveRecord::Rollback
+    end
     delivery
   end
 
@@ -89,14 +122,21 @@ class NotificationDelivery < ApplicationRecord
 
   # A row already recorded as delivered never goes back to failed (a duplicate job run can't undo it).
   def mark_failed!(error_code, detail = nil)
-    return if status == "delivered"
+    return if status == "delivered" || status == "skipped"
 
     update!(status: "failed", error_code: error_code, last_error: detail.to_s.first(200).presence)
   end
 
+  # Not sent on purpose (see "skipped" above). A delivered row stays delivered.
+  def mark_skipped!(reason)
+    return if status == "delivered"
+
+    update!(status: "skipped", error_code: reason, last_error: nil)
+  end
+
   # Between retries: still queued, but the screen can show the last error.
   def note_retry!(error_code, detail = nil)
-    return if status == "delivered"
+    return if status == "delivered" || status == "skipped"
 
     update!(error_code: error_code, last_error: detail.to_s.first(200).presence)
   end

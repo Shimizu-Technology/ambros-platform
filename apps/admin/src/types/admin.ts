@@ -163,7 +163,8 @@ export interface NotificationRecipient {
 /** An alert email that failed (or never left the queue) in the last week. */
 export interface NotificationProblem {
   id: number;
-  alert_kind: NotificationAlertKind;
+  /** inquiry_assigned: the email to the person an inquiry was given to (slice I1). */
+  alert_kind: NotificationAlertKind | "inquiry_assigned";
   subject_id: number;
   reference: string | null;
   branch_name: string | null;
@@ -1175,13 +1176,34 @@ export interface AdminBrandsResponse {
 export type InquiryKind =
   "new_account" | "bulk_event" | "sponsorship" | "brand_partner" | "general";
 
-export type InquiryStatus = "new" | "assigned" | "closed";
+/** spam: "not a real inquiry". It leaves the New count and the open lists. */
+export type InquiryStatus = "new" | "assigned" | "closed" | "spam";
+
+/** How a closed inquiry ended. Approved and Declined are for sponsorship requests. */
+export type InquiryClosingOutcome = "done" | "approved" | "declined" | "referred";
+
+/** The list filter: one status, or "open" (New and Assigned), or "all" (everything but spam). */
+export type InquiryStatusFilter = InquiryStatus | "open" | "all";
+
+/** The tab: assigned to me, nobody has it, or everyone's. */
+export type InquiryTab = "mine" | "unassigned" | "all";
 
 export interface AdminAssignableStaffRef {
   id: number;
   full_name: string;
   can_manage_all_branches?: boolean;
   branch_ids?: number[];
+}
+
+/** One note on an inquiry's timeline. Notes are never edited. */
+export interface AdminInquiryNote {
+  id: number;
+  body: string;
+  /** "imported": moved from the old single notes box. */
+  source: "staff" | "imported" | "legacy_tab";
+  author_staff_user_id: number | null;
+  author_name: string | null;
+  created_at: string;
 }
 
 export interface AdminInquiry {
@@ -1203,20 +1225,31 @@ export interface AdminInquiry {
   attested_21_plus: boolean;
   is_individual_team_request: boolean;
   status: InquiryStatus;
+  closing_outcome: InquiryClosingOutcome | null;
   assigned_to_staff_user_id: number | null;
   assigned_to_staff_user_name: string | null;
-  internal_notes: string | null;
+  notes: AdminInquiryNote[];
   is_sample: boolean;
   created_at: string;
   updated_at: string;
 }
 
 export interface AdminInquiriesCounts {
+  /** Everything but spam. */
   total: number;
+  open?: number;
   new: number;
   assigned: number;
   closed: number;
+  spam?: number;
   individual_team_requests: number;
+}
+
+/** Open inquiries (New or Assigned) in each tab. */
+export interface AdminInquiriesTabCounts {
+  mine: number;
+  unassigned: number;
+  all: number;
 }
 
 export interface AdminInquiriesMeta {
@@ -1224,13 +1257,21 @@ export interface AdminInquiriesMeta {
   per_page: number;
   total_count: number;
   total_pages: number;
+  sort?: "oldest" | "newest";
+  /** limited: only the newest scan_limit inquiries were searched by name, email and phone. */
+  search?: { query: string; scan_limit: number; limited: boolean } | null;
 }
 
 export interface AdminInquiriesFilters {
-  status?: InquiryStatus | "";
+  status?: InquiryStatusFilter | "";
   kind?: InquiryKind | "";
   branch_id?: number | "";
   individual_team_only?: boolean;
+  /** "me" or "none" (nobody has it); left out for everyone's. */
+  assigned_to?: "me" | "none" | "";
+  /** Name, business, email, phone or reference. */
+  q?: string;
+  sort?: "oldest" | "newest" | "";
   page?: number;
   per_page?: number;
 }
@@ -1242,12 +1283,31 @@ export interface AdminInquiriesResponse {
   can_view_all_branches: boolean;
   meta: AdminInquiriesMeta;
   counts: AdminInquiriesCounts;
+  tab_counts?: AdminInquiriesTabCounts;
 }
 
 export interface AdminInquiryUpdateInput {
   status?: InquiryStatus;
   assigned_to_staff_user_id?: number | null;
-  internal_notes?: string | null;
+  closing_outcome?: InquiryClosingOutcome | null;
+}
+
+/** The printable summary for a sales rep (each print is recorded in the activity log). */
+export interface AdminInquiryHandoff {
+  public_reference: string;
+  kind_label: string;
+  assigned_team_label: string;
+  branch_name: string;
+  contact_name: string;
+  organization_name: string | null;
+  contact_email: string;
+  contact_phone: string | null;
+  details_json: Record<string, string | number | boolean | null>;
+  message: string;
+  assigned_to_staff_user_name: string | null;
+  created_at: string;
+  printed_at: string;
+  printed_by: string;
 }
 
 export type CareerFieldType =
