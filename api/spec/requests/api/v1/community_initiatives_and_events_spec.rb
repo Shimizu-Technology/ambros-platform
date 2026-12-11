@@ -737,5 +737,29 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       get "/api/v1/public/events/#{last_year.slug}"
       expect(response).to have_http_status(:not_found)
     end
+
+    it "finds the next same-name event past 200 unrelated ones, and matches non-Latin names" do
+      now = Time.current
+      rows = Array.new(205) do |i|
+        { slug: "w4-filler-#{i}", title: "W4 Filler #{i}", site_scope: "ambros", timezone: "Pacific/Guam",
+          starts_at: now + 1.day + i.minutes, summary: "Filler.", source_kind: "curated", created_at: now, updated_at: now }
+      end
+      CuratedEvent.insert_all!(rows)
+      past = CuratedEvent.create!(slug: "w4-island-fest-2025", title: "W4 Island Fest 2025", site_scope: "ambros",
+                                  starts_at: 200.days.ago, summary: "Past.", age_gate_21: false, active: true)
+      CuratedEvent.create!(slug: "w4-island-fest-2026", title: "W4 Island Fest 2026", site_scope: "ambros",
+                           starts_at: now + 10.days, summary: "Next.", age_gate_21: false, active: true)
+      get "/api/v1/public/events/#{past.slug}"
+      expect(response.parsed_body.dig("event", "next_event", "slug")).to eq("w4-island-fest-2026")
+
+      shima = CuratedEvent.create!(slug: "w4-shima-2025", title: "島祭 2025", site_scope: "ambros",
+                                   starts_at: 100.days.ago, summary: "Past.", age_gate_21: false, active: true)
+      CuratedEvent.create!(slug: "w4-shima-2026", title: "島祭 2026", site_scope: "ambros",
+                           starts_at: now + 20.days, summary: "Next.", age_gate_21: false, active: true)
+      CuratedEvent.create!(slug: "w4-other-2026", title: "花祭 2026", site_scope: "ambros",
+                           starts_at: now + 5.days, summary: "Other.", age_gate_21: false, active: true)
+      get "/api/v1/public/events/#{shima.slug}"
+      expect(response.parsed_body.dig("event", "next_event", "slug")).to eq("w4-shima-2026")
+    end
   end
 end

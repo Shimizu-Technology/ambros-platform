@@ -1167,6 +1167,110 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     expect(screen.queryByText("Late notice for A.")).toBeNull();
   });
 
+  it("keeps the rows and says so when an older page fails (slice M5)", async () => {
+    window.localStorage.clear();
+    const first = {
+      rows: [
+        {
+          id: 40,
+          kind: "qr_claim" as const,
+          points: 10,
+          title: "Scanned a Synthetic Lager card",
+          detail: null,
+          notice: null,
+          created_at: new Date().toISOString(),
+        },
+      ],
+      next: "40",
+    };
+    const listHistory = vi.fn(async (before?: string | null) => {
+      if (before) throw new RewardsApiError("service_unavailable", 503);
+      return first;
+    });
+    renderApp("/rewards", { clients: liveClients({ listHistory }), rewardsApi: restoring() });
+    const history = await screen.findByTestId("rewards-history");
+    await within(history).findByText("Scanned a Synthetic Lager card");
+    fireEvent.click(within(history).getByRole("button", { name: "Show older" }));
+    expect((await within(history).findByTestId("history-more-error")).textContent).toContain(
+      "We couldn’t load older history.",
+    );
+    expect(within(history).getByText("Scanned a Synthetic Lager card")).toBeTruthy();
+    expect(within(history).getByRole("button", { name: "Show older" })).toBeTruthy();
+  });
+
+  it("finds an unseen notice behind a page of newer scans (slice M5)", async () => {
+    window.localStorage.setItem(
+      "cg_member_seen_v3",
+      JSON.stringify({ "CGR-SYNTHETIC2": { id: 100, reopenedAt: null, at: 1 } }),
+    );
+    const scan = (id: number) => ({
+      id,
+      kind: "qr_claim" as const,
+      points: 10,
+      title: "Scanned a Synthetic Lager card",
+      detail: null,
+      notice: null,
+      created_at: new Date().toISOString(),
+    });
+    const listHistory = vi.fn(async (before?: string | null) =>
+      before
+        ? {
+            rows: [
+              {
+                ...scan(101),
+                kind: "staff_adjustment" as const,
+                notice: "Current Guam added 10 points (goodwill).",
+              },
+              scan(100),
+            ],
+            next: "100",
+          }
+        : { rows: Array.from({ length: 25 }, (_, i) => scan(126 - i)), next: "102" },
+    );
+    renderApp("/rewards", { clients: liveClients({ listHistory }), rewardsApi: restoring() });
+    expect((await screen.findByTestId("member-notice")).textContent).toContain(
+      "Current Guam added 10 points (goodwill).",
+    );
+    expect(listHistory).toHaveBeenCalledWith("102");
+    expect(listHistory).not.toHaveBeenCalledWith("100");
+  });
+
+  it("re-reads pickups when an item opens at its limit, so a staff cancel frees it (slice M6)", async () => {
+    let cancelledByStaff = false;
+    const listRedemptions = vi.fn(async () => ({
+      redemptions: [
+        pickupRow("CG-STL234", "bl-trucker", {
+          status: cancelledByStaff ? ("cancelled" as const) : ("pending_pickup" as const),
+          cancellable: !cancelledByStaff,
+        }),
+      ],
+      balance: 200,
+    }));
+    const clients = liveClients({ listRedemptions });
+    const fixtureCatalog = clients.catalog.getCatalog;
+    clients.catalog = {
+      ...clients.catalog,
+      getCatalog: async () => {
+        const catalog = await fixtureCatalog();
+        return {
+          ...catalog,
+          items: catalog.items.map((i) =>
+            i.id === "bl-trucker" ? { ...i, perMemberLimit: 1 } : i,
+          ),
+        };
+      },
+    };
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    await screen.findByTestId("order-CG-STL234");
+    cancelledByStaff = true;
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    await waitFor(() => expect(listRedemptions).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId("item-at-limit")).toBeNull());
+    expect(
+      within(screen.getByTestId("item-detail")).getByRole("button", { name: /Redeem · 80 pts/ }),
+    ).toBeTruthy();
+  });
+
   it("shows how long a waiting pickup is held, with the photo ID reminder (slice M5)", async () => {
     const clients = liveClients({
       listRedemptions: vi.fn(async () => ({

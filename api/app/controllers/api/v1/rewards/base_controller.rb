@@ -57,7 +57,8 @@ module Api
             sms_marketing_opt_in: account.sms_marketing_opt_in,
             sms_consent_at: account.sms_consent_at&.iso8601,
             # When staff last unpaused this account (slice M5): the app says so once.
-            reopened_at: account.reopened_at&.iso8601,
+            # Microseconds, so two reopenings in one second still differ on the device.
+            reopened_at: account.reopened_at&.iso8601(6),
             created_at: account.created_at.iso8601
           }
         end

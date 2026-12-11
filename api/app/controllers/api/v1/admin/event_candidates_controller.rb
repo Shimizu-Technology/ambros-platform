@@ -190,9 +190,12 @@ module Api
           }
         end
 
+        # The column is a 4-byte integer: an out-of-range price is dropped, never a failed promote.
+        PRICE_MAX_CENTS = 2_147_483_647
+
         def price_from_cents
           cents = @snapshot.payload["price_from_cents"]
-          cents.is_a?(Integer) && cents >= 0 ? cents : nil
+          cents.is_a?(Integer) && cents.between?(0, PRICE_MAX_CENTS) ? cents : nil
         end
 
         # Ends with the snapshot's own id, so two events whose upstream slugs share a truncated

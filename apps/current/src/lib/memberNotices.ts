@@ -6,8 +6,10 @@
  * Both come from the server, per member: history rows carry a `notice`, and `/rewards/me` carries
  * `reopened_at` when staff unpaused the account. What this device has shown is one marker per
  * member code, kept together in one localStorage key and capped at MAX_MEMBERS (the least recently
- * shown drop off), so a shared phone doesn't pile up keys. Reading it (preview) never writes; the marker moves only once the
- * notice is on screen (commit), so a cancelled load or a sign-out race can't swallow a notice.
+ * written drop off), so a shared phone doesn't pile up keys. Reading it (preview) never writes. A
+ * notice moves the marker only once it is on screen (commit); a load with nothing to show records
+ * the visit (recordVisit), so later changes aren't mistaken for a first look. Markers only ever
+ * move forward, so a stale tab can't put an older one back.
  * Storage can be blocked or empty; then the app shows the notice again, and the History list
  * still has every change.
  */
@@ -55,8 +57,36 @@ export interface PendingNotice {
   reopenedAt: string | null;
 }
 
-function readMarker(memberRef: string): SeenMarker {
-  return readAll()[memberRef] ?? { id: null, reopenedAt: null, at: 0 };
+function readMarker(memberRef: string): SeenMarker | null {
+  return readAll()[memberRef] ?? null;
+}
+
+/** The newest history row id this device has accounted for, and whether it has a marker at all. */
+export function seenHistory(memberRef: string): { known: boolean; id: number | null } {
+  const marker = readMarker(memberRef);
+  return { known: marker !== null, id: marker?.id ?? null };
+}
+
+const laterStamp = (a: string | null, b: string | null) =>
+  a === null ? b : b === null ? a : Date.parse(b) > Date.parse(a) ? b : a;
+
+/** Merges into the member's marker, never moving it backwards, and keeps the newest MAX_MEMBERS. */
+function writeMarker(memberRef: string, id: number | null, reopenedAt: string | null, now: number) {
+  const all = readAll();
+  const prev = all[memberRef];
+  all[memberRef] = {
+    id: prev?.id != null && (id === null || prev.id > id) ? prev.id : id,
+    reopenedAt: laterStamp(prev?.reopenedAt ?? null, reopenedAt),
+    at: now,
+  };
+  const kept = Object.entries(all)
+    .sort(([, a], [, b]) => b.at - a.at)
+    .slice(0, MAX_MEMBERS);
+  try {
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify(Object.fromEntries(kept)));
+  } catch {
+    // Blocked storage: the notice may show again, which is harmless.
+  }
 }
 
 /**
@@ -69,17 +99,16 @@ export function previewNotice(
   reopenedAt: string | null,
   now: number = Date.now(),
 ): PendingNotice | null {
+  // First look: this device has no marker for the member at all (no notice shown, no visit).
   const seen = readMarker(memberRef);
+  const recent = (at: string) => now - Date.parse(at) <= FIRST_LOOK_WINDOW_MS;
   const reopened =
     reopenedAt !== null &&
-    reopenedAt !== seen.reopenedAt &&
-    (seen.reopenedAt !== null || now - Date.parse(reopenedAt) <= FIRST_LOOK_WINDOW_MS);
+    (seen
+      ? seen.reopenedAt === null || Date.parse(reopenedAt) > Date.parse(seen.reopenedAt)
+      : recent(reopenedAt));
   const fresh = rows.filter(
-    (row) =>
-      row.notice &&
-      (seen.id !== null
-        ? row.id > seen.id
-        : now - Date.parse(row.created_at) <= FIRST_LOOK_WINDOW_MS),
+    (row) => row.notice && (seen ? seen.id === null || row.id > seen.id : recent(row.created_at)),
   );
   if (!reopened && !fresh.length) return null;
   const more = fresh.length - 1;
@@ -92,21 +121,25 @@ export function previewNotice(
   return {
     memberRef,
     text: [reopened ? REOPENED_NOTICE : null, history].filter(Boolean).join(" "),
-    seenId: rows[0] ? Math.max(rows[0].id, seen.id ?? 0) : seen.id,
-    reopenedAt: reopenedAt ?? seen.reopenedAt,
+    seenId: rows[0] ? Math.max(rows[0].id, seen?.id ?? 0) : (seen?.id ?? null),
+    reopenedAt: reopenedAt ?? seen?.reopenedAt ?? null,
   };
 }
 
 /** Records a notice as shown on this device. Call it once the notice is on screen. */
 export function commitNotice(notice: PendingNotice, now: number = Date.now()) {
-  const all = readAll();
-  all[notice.memberRef] = { id: notice.seenId, reopenedAt: notice.reopenedAt, at: now };
-  const kept = Object.entries(all)
-    .sort(([, a], [, b]) => b.at - a.at)
-    .slice(0, MAX_MEMBERS);
-  try {
-    window.localStorage.setItem(SEEN_KEY, JSON.stringify(Object.fromEntries(kept)));
-  } catch {
-    // Blocked storage: the notice may show again, which is harmless.
-  }
+  writeMarker(notice.memberRef, notice.seenId, notice.reopenedAt, now);
+}
+
+/**
+ * A load that found nothing to show still records the visit: the newest row and the reopen stamp
+ * are accounted for. Only call it with what previewNotice just returned null for.
+ */
+export function recordVisit(
+  memberRef: string,
+  rows: ApiHistoryRow[],
+  reopenedAt: string | null,
+  now: number = Date.now(),
+) {
+  writeMarker(memberRef, rows[0]?.id ?? null, reopenedAt, now);
 }

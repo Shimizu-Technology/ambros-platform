@@ -33,7 +33,17 @@ import {
   type ConsumerSummary,
   type RewardsApi,
 } from "../lib/rewardsApi";
-import { commitNotice, previewNotice, type PendingNotice } from "../lib/memberNotices";
+import {
+  commitNotice,
+  FIRST_LOOK_WINDOW_MS,
+  previewNotice,
+  recordVisit,
+  seenHistory,
+  type PendingNotice,
+} from "../lib/memberNotices";
+
+/** How many history pages the notice check reads at most, looking for unseen changes. */
+const NOTICE_PAGES = 4;
 import { peekPendingScanCode, setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
 
 export interface PickupOrder {
@@ -410,19 +420,39 @@ export function AppStateProvider({
     let cancelled = false;
     const generation = sessionGen.current;
     const current = () => !cancelled && sessionGen.current === generation;
-    const show = (rows: ApiHistoryRow[]) => {
+    const show = (rows: ApiHistoryRow[], loaded: boolean) => {
       if (!current()) return;
       const pending = previewNotice(liveAccountRef, rows, reopenedAt);
       if (pending) setNotice(pending);
+      // Nothing to show: the visit still counts, so later changes aren't a "first look".
+      else if (loaded) recordVisit(liveAccountRef, rows, reopenedAt);
     };
     const listHistory = clients.pickup.listHistory;
     if (clients.pickup.source !== "live" || !listHistory) {
-      show([]);
+      show([], false);
       return;
     }
-    listHistory().then(
-      (page) => show(page.rows),
-      () => show([]),
+    // Reads older pages until it reaches what this device has seen (or the first-look window),
+    // so a notice behind a run of newer scans isn't missed.
+    const collect = async () => {
+      const seen = seenHistory(liveAccountRef);
+      let page = await listHistory();
+      const rows = [...page.rows];
+      for (let pages = 1; page.next && pages < NOTICE_PAGES && current(); pages += 1) {
+        const oldest = rows[rows.length - 1];
+        if (!oldest) break;
+        const reached = seen.known
+          ? seen.id !== null && oldest.id <= seen.id
+          : Date.now() - Date.parse(oldest.created_at) > FIRST_LOOK_WINDOW_MS;
+        if (reached) break;
+        page = await listHistory(page.next);
+        rows.push(...page.rows);
+      }
+      return rows;
+    };
+    collect().then(
+      (rows) => show(rows, true),
+      () => show([], false),
     );
     return () => {
       cancelled = true;

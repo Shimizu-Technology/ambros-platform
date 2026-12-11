@@ -21,6 +21,10 @@ export function RewardsHistory() {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [more, setMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // The first page is being read again (the balance changed): "Show older" waits, so an old
+  // cursor can never be appended to the new first page.
+  const [refreshing, setRefreshing] = useState(false);
+  const [moreError, setMoreError] = useState(false);
   const read = useRef(0);
   const [shownFor, setShownFor] = useState(member);
 
@@ -38,17 +42,21 @@ export function RewardsHistory() {
     if (!member || !listHistory || app.clients.pickup.source !== "live") return;
     const id = ++read.current;
     setStatus((s) => (s === "ready" ? s : "loading"));
+    setRefreshing(true);
     listHistory().then(
       (page) => {
         if (id !== read.current) return;
         setRows(page.rows);
         setNext(page.next);
+        setMoreError(false);
         setStatus("ready");
+        setRefreshing(false);
       },
       (err) => {
         if (id !== read.current) return;
         if (err instanceof RewardsApiError && err.status === 401) app.endSession();
         setStatus("error");
+        setRefreshing(false);
       },
     );
     return () => {
@@ -61,16 +69,21 @@ export function RewardsHistory() {
   if (!member || !listHistory || app.clients.pickup.source !== "live") return null;
 
   async function loadMore() {
-    if (!next || more || !listHistory) return;
+    if (!next || more || refreshing || !listHistory) return;
     setMore(true);
+    setMoreError(false);
     const id = read.current;
     try {
       const page = await listHistory(next);
       if (id !== read.current) return;
       setRows((prev) => [...prev, ...page.rows.filter((r) => !prev.some((p) => p.id === r.id))]);
       setNext(page.next);
-    } catch {
-      // The button stays; a tap tries again.
+    } catch (err) {
+      if (id !== read.current) return;
+      // Same handling as the first page: a session that ended signs out; anything else keeps
+      // the rows and the cursor, and says so next to the button.
+      if (err instanceof RewardsApiError && err.status === 401) app.endSession();
+      else setMoreError(true);
     } finally {
       setMore(false);
     }
@@ -117,12 +130,17 @@ export function RewardsHistory() {
           ))}
         </ul>
       ) : null}
+      {moreError ? (
+        <p className="msg" role="alert" data-testid="history-more-error">
+          We couldn’t load older history. Tap Show older to try again.
+        </p>
+      ) : null}
       {next ? (
         <button
           type="button"
           className="btn btn-ghost btn-block hist-more"
           onClick={() => void loadMore()}
-          disabled={more}
+          disabled={more || refreshing}
         >
           {more ? "Loading…" : "Show older"}
         </button>

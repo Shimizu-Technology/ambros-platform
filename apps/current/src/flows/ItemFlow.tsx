@@ -125,6 +125,19 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     setStep("store");
   }, [storeGone]);
 
+  // At the limit by the app's own count (slice M6): re-read the member's pickups once when the
+  // item opens, so one staff cancelled meanwhile doesn't keep Redeem off.
+  const atLimitOnOpen =
+    typeof item?.perMemberLimit === "number" &&
+    item.perMemberLimit > 0 &&
+    (app.heldCounts[item.id] ?? 0) >= item.perMemberLimit;
+  const refreshedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!atLimitOnOpen || refreshedFor.current === itemId) return;
+    refreshedFor.current = itemId;
+    app.retryOrders();
+  }, [atLimitOnOpen, itemId, app]);
+
   if (!item) {
     return (
       <div className="p-in">

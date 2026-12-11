@@ -151,3 +151,24 @@ for (const width of [390, 1280]) {
     await expect(page.getByTestId("member-notice")).toHaveCount(0);
   });
 }
+
+for (const width of [390, 1280]) {
+  test(`on the Drop tab the notice sits below the fixed header at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signedIn(page);
+    await page.route("**/api/v1/public/promotions", (route) =>
+      json(route, 200, { promotions: [] }),
+    );
+    await page.route("**/api/v1/public/current_events", (route) =>
+      json(route, 200, { events: [] }),
+    );
+    await page.goto("/");
+    const notice = page.getByTestId("member-notice");
+    await expect(notice).toBeVisible();
+    const header = (await page.getByTestId("site-header").boundingBox())!;
+    const box = (await notice.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
+    await notice.getByRole("button", { name: "OK" }).click();
+    await expect(notice).toHaveCount(0);
+  });
+}

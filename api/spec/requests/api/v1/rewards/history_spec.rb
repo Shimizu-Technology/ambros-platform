@@ -148,7 +148,7 @@ RSpec.describe "GET /api/v1/rewards/history", type: :request do
     expect(member.reload.reopened_at).to be_nil
     AdminMemberActions.unsuspend!(account: member, staff_user: staff)
     get "/api/v1/rewards/me", headers: json_headers(bearer(member_access_token(member)))
-    expect(response.parsed_body.dig("consumer", "reopened_at")).to eq(member.reload.reopened_at.iso8601)
+    expect(response.parsed_body.dig("consumer", "reopened_at")).to eq(member.reload.reopened_at.iso8601(6))
     get "/api/v1/rewards/me", headers: json_headers(bearer(member_access_token(other)))
     expect(response.parsed_body.dig("consumer", "reopened_at")).to be_nil
 

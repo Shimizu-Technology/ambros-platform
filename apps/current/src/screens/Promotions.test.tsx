@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { createFixtureClients, type DataClients } from "../data/clients";
+import type { PromotionLookup } from "../data/promotions";
 import type { Promotion } from "../data/types";
 import type { RewardsApi } from "../lib/rewardsApi";
 
@@ -214,6 +215,24 @@ describe("promotion review fixes", () => {
       expect(screen.queryByTestId("promo-sheet")).toBeNull();
       cleanup();
     }
+  });
+
+  it("drops a promo lookup that answers after the member left the link (slice W4)", async () => {
+    const appClients = clients([]);
+    let answer: (value: PromotionLookup) => void = () => {};
+    const lookupPromotion = vi.fn(
+      () =>
+        new Promise<PromotionLookup>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    appClients.promotions = { ...appClients.promotions, lookupPromotion };
+    renderAt("/promos/synthetic-slow", appClients);
+    await waitFor(() => expect(lookupPromotion).toHaveBeenCalled());
+    fireEvent.click(screen.getAllByRole("link", { name: "Events" })[0]!);
+    answer({ status: "ended", title: "Synthetic Slow Promo", endsAt: "2026-11-30T14:00:00Z" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByTestId("promo-not-running")).toBeNull();
   });
 
   it("asks the API about a link the feed doesn't list, and says when it ended", async () => {

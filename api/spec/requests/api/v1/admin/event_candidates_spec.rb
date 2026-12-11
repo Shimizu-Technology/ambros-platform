@@ -59,6 +59,19 @@ RSpec.describe "Admin HåfaPass curation queue and outbound clicks", type: :requ
     expect(row).to include("price_from_cents" => 1500)
   end
 
+  it "keeps zero and ordinary prices, and drops one too big for the column instead of failing the promote" do
+    { 501 => 0, 502 => 1500, 503 => 2_147_483_648 }.each do |external_id, cents|
+      snap = snapshot(external_id)
+      snap.update_columns(payload_json: snap.payload.merge("price_from_cents" => cents))
+    end
+    expected = { 501 => 0, 502 => 1500, 503 => nil }
+    expected.each do |external_id, cents|
+      promote(marketer, external_id)
+      expect(response).to have_http_status(:created), response.body
+      expect(CuratedEvent.find(response.parsed_body.dig("curated_event", "id")).price_from_cents).to eq(cents)
+    end
+  end
+
   it "falls back to the HåfaPass event page with UTM tags and carries over the age marking" do
     promote(marketer, 502)
     expect(response).to have_http_status(:created)

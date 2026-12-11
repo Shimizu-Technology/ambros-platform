@@ -400,6 +400,14 @@ export function PromoLanding() {
   const promotions = app.data.promotions.promotions;
   const lookup = app.clients.promotions.lookupPromotion;
 
+  // Leaving the route drops any lookup still in flight, so it can't open a sheet over another tab.
+  useEffect(
+    () => () => {
+      opened.current = null;
+    },
+    [],
+  );
+
   useEffect(() => {
     if (promotionsStatus === "loading" || !slug || opened.current === slug) return;
     opened.current = slug;

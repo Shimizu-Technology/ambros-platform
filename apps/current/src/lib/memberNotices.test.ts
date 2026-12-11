@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
-import { commitNotice, MAX_MEMBERS, previewNotice, REOPENED_NOTICE } from "./memberNotices";
+import {
+  commitNotice,
+  MAX_MEMBERS,
+  previewNotice,
+  recordVisit,
+  REOPENED_NOTICE,
+} from "./memberNotices";
 import type { ApiHistoryRow } from "./rewardsApi";
 
 const NOW = Date.parse("2026-12-11T00:00:00Z");
@@ -67,5 +73,28 @@ describe("member notices (slice M5)", () => {
     // The oldest member was dropped, so their notice would show again; a kept one stays quiet.
     expect(previewNotice("CGR-0", [row(9, "For 0.")], null, NOW)).not.toBeNull();
     expect(previewNotice(`CGR-${MAX_MEMBERS + 4}`, [row(9, "x")], null, NOW)).toBeNull();
+  });
+
+  it("a first visit with nothing to show still counts, so a later old-looking change shows", () => {
+    // QR-only history on the first visit: no notice, but the visit is recorded.
+    const scans = [row(3, null, 1)];
+    expect(previewNotice("CGR-V", scans, null, NOW)).toBeNull();
+    recordVisit("CGR-V", scans, null, NOW);
+    // Ten days later an adjustment from nine days ago is still new to this device.
+    const later = NOW + 10 * DAY;
+    expect(previewNotice("CGR-V", [row(4, "Adjusted.", -1), ...scans], null, later)?.text).toBe(
+      "Adjusted.",
+    );
+    // A reopening older than the first-look window shows too, once the device has a marker.
+    const oldStamp = new Date(later - 8 * DAY).toISOString();
+    expect(previewNotice("CGR-V", scans, oldStamp, later)?.text).toBe(REOPENED_NOTICE);
+  });
+
+  it("never moves a marker backwards when a stale tab commits an older notice", () => {
+    const newer = previewNotice("CGR-M", [row(11, "Eleven."), row(10, "Ten.")], null, NOW)!;
+    const older = { ...newer, seenId: 10, reopenedAt: null };
+    commitNotice(newer, NOW);
+    commitNotice(older, NOW + 1);
+    expect(previewNotice("CGR-M", [row(11, "Eleven."), row(10, "Ten.")], null, NOW)).toBeNull();
   });
 });

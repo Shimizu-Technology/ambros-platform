@@ -101,13 +101,16 @@ module Api
           stem = title_stem(event.title)
           return nil if stem.empty?
 
-          upcoming = CuratedEvent.publicly_visible.for_site_scope(scope).where.not(id: event.id).order(:starts_at, :id)
-          match = upcoming.limit(200).find { |candidate| title_stem(candidate.title) == stem }
+          # Every upcoming event is checked (only the columns needed), so a match is never cut off.
+          upcoming = CuratedEvent.publicly_visible.for_site_scope(scope).where.not(id: event.id)
+                                 .order(:starts_at, :id).select(:id, :slug, :title, :starts_at)
+          match = upcoming.find { |candidate| title_stem(candidate.title) == stem }
           match && { slug: match.slug, title: match.title, starts_at: match.starts_at.iso8601 }
         end
 
         def title_stem(title)
-          title.to_s.downcase.gsub(/\b(19|20)\d{2}\b/, " ").gsub(/[^a-z0-9]+/, " ").squish
+          # Unicode-aware, so "島祭 2026" and "島祭 2027" share a stem.
+          title.to_s.downcase.gsub(/(?<!\p{Nd})(19|20)\d{2}(?!\p{Nd})/, " ").gsub(/[^\p{L}\p{N}]+/, " ").squish
         end
 
         def serialize_branch(branch)

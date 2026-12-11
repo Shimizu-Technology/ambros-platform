@@ -2794,6 +2794,10 @@ button.promo > svg {
   font-size: 14.5px;
   font-weight: 600;
 }
+/* The Drop tab's header is fixed over the hero: a notice there sits below it, not under it. */
+body[data-view="drop"] .mnotice {
+  margin-top: calc(var(--head) + env(safe-area-inset-top) + 8px);
+}
 .mnotice .btn {
   min-height: 44px;
   min-width: 56px;
