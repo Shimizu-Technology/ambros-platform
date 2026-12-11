@@ -141,15 +141,28 @@ module Api
         private
 
         def finalize_create
-          answers = classification_params
+          answers = classification_params.to_h
+          # "Supplier photo, approved" at upload (slice M-Rights): the approval is recorded with the photo.
+          approving = supplier_approval_requested?
+          if approving
+            answers.merge!(needs_supplier_clearance: false, license_status: "licensed", supplier_approved_at: Time.current,
+                           supplier_approved_by_staff_user_id: current_staff_user.id,
+                           supplier_approval_note: supplier_approval_note)
+          end
           if MediaAsset.new(answers).clearance_change? && !can_clear_rights?
             return render_rights_required
           end
-          conflicts = slot_conflicts(answers)
+          # A photo that only waits for approval may still go on a record that stays hidden (`hold`).
+          conflicts = MediaSlots.blocking_conflicts(slot_conflicts(answers))
           return render_slot_conflict(conflicts) if conflicts.any? && !keep_in_photos?
 
           asset = MediaUploadFinalizer.create!(upload: @upload, staff_user: current_staff_user,
                                                attributes: answers, request_id: request.request_id)
+          if approving
+            AuditLog.record!(actor: current_staff_user, action: "media_asset.supplier_approved", target_type: "MediaAsset",
+                             target_id: asset.id, metadata: { with_note: asset.supplier_approval_note.present? },
+                             request_id: request.request_id)
+          end
           render_accepted(asset)
         end
 

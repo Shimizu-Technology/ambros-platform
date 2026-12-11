@@ -83,7 +83,7 @@ RSpec.describe "Admin media upload check", type: :request do
     check(marketing, slot: "reward_item", answers: { usage_scope: "current_guam", shows_minors: true })
     expect(conflicts).to eq([ {
       "question" => "minors", "message" => "Photos for Rewards items can't show anyone who might be under 21.",
-      "reasons" => [ "It may show someone under 21." ]
+      "reasons" => [ "It may show someone under 21." ], "hold" => false
     } ])
 
     check(marketing, slot: "reward_item", answers: { usage_scope: "current_guam", shows_minors: false, depicts_alcohol_or_tobacco: true })
@@ -162,7 +162,9 @@ RSpec.describe "Admin media upload check", type: :request do
   end
 
   # The production rule for rights and supplier approval, for every slot and every rights answer:
-  # the check agrees with MediaSlots.eligible? and with each model's real attach validation.
+  # the check agrees with MediaSlots.eligible? and with each model's real attach validation. Slice
+  # M-Rights: where a record can be hidden, a photo that only waits for approval is a `hold`, not a
+  # refusal: a hidden record takes it, and a shown one says it's waiting for approval.
   describe "in production" do
     before { allow(PlatformMode).to receive(:current).and_return("production") }
 
@@ -202,10 +204,21 @@ RSpec.describe "Admin media upload check", type: :request do
           label = "#{slot} #{license} supplier=#{supplier}"
           check(owner, slot: slot, answers: answers, brand_id: brand&.id)
           expected = MediaSlots.eligible?(photo, slot, brand: brand, mode: "production")
+          held = MediaSlots.eligible?(photo, slot, brand: brand, mode: "production", hidden: true)
+          expect(held).to eq(expected), label unless MediaSlots.holds_for_approval?(slot)
           expect(conflicts.empty?).to eq(expected), label
+          expect(conflicts.any? { |c| c["hold"] }).to eq(held && !expected), label
           record = build.call(photo)
+          record.active = true if record.has_attribute?(:active)
           record.valid?
-          expect(record.errors[attribute].empty?).to eq(expected), "#{label}: #{record.errors[attribute]}"
+          expect(record.errors[attribute].empty?).to eq(held), "#{label}: #{record.errors[attribute]}"
+          expect(record.errors[:base].include?(MediaSlots::WAITING_FOR_APPROVAL_MESSAGE)).to eq(held && !expected), label
+          if record.has_attribute?(:active)
+            record.active = false
+            record.valid?
+            expect(record.errors[attribute].empty?).to eq(held), "#{label} hidden: #{record.errors[attribute]}"
+            expect(record.errors[:base]).not_to include(MediaSlots::WAITING_FOR_APPROVAL_MESSAGE), label
+          end
           expect(questions.uniq).to eq([ "owner" ]), label unless expected
         end
       end
@@ -214,9 +227,24 @@ RSpec.describe "Admin media upload check", type: :request do
 
   it "asks for cleared rights in production, at the owner question" do
     allow(PlatformMode).to receive(:current).and_return("production")
+    check(owner, slot: "homepage", answers: { usage_scope: "open_corporate", license_status: "needs_rights" })
+    expect(questions).to eq([ "owner" ])
+    expect(conflicts.first["hold"]).to be(false)
+    expect(conflicts.first["message"]).to include("Only the Owner or a marketing lead can do that.")
+  end
+
+  it "says a photo waiting for approval keeps a record hidden, where the record can be hidden (slice M-Rights)" do
+    allow(PlatformMode).to receive(:current).and_return("production")
     check(owner, slot: "reward_item", answers: { usage_scope: "current_guam", license_status: "needs_rights" })
     expect(questions).to eq([ "owner" ])
-    expect(conflicts.first["message"]).to include("Only the Owner or a marketing lead can do that.")
+    expect(conflicts.first["hold"]).to be(true)
+    expect(conflicts.first["message"]).to eq(
+      "Only the Owner or a marketing lead can approve this photo for the live site. You can still use it, " \
+      "but the Rewards item stays hidden on the live site until they approve it."
+    )
+    # A supplier photo is never fine on a leadership portrait (the open-page rule), hidden or not.
+    check(owner, slot: "leadership", answers: { usage_scope: "open_corporate", license_status: "licensed", needs_supplier_clearance: true })
+    expect(conflicts.map { |c| c["hold"] }).to eq([ false ])
   end
 
   describe "who may ask (the same as uploading into the slot)" do

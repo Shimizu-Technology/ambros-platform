@@ -659,7 +659,21 @@ export interface LibraryPhoto extends AdminMediaAsset {
   refusal_reason: string | null;
   shows_minors: boolean;
   cleared_for_live: boolean;
+  /** Slice M-Rights: the live site won't show it until the Owner or a marketing lead approves it. */
+  waiting_for_approval?: boolean;
+  /** "Supplier photo, approved": when, who recorded it (their name) and how it came in. */
+  supplier_approved_at?: string | null;
+  supplier_approved_by?: string | null;
+  supplier_approval_note?: string | null;
   archived_at: string | null;
+}
+
+/** The approval queue's size (slice M-Rights), for the Overview and the Photos screen. */
+export interface MediaApprovalQueue {
+  /** Finished photos waiting for approval. */
+  waiting: number;
+  /** Those already chosen for a record (each keeps its record hidden until approved). */
+  on_records: number;
 }
 
 /** Every photo spot the API knows (MediaSlots): the PhotoPicker asks for one of them. */
@@ -701,6 +715,10 @@ export interface PhotoPickerOption {
   height: number | null;
   eligible: boolean;
   reasons: string[];
+  /** Slice M-Rights: the live site won't show it until it's approved. */
+  waiting_for_approval?: boolean;
+  /** Production: it fits only while the record stays hidden. */
+  hidden_only?: boolean;
 }
 
 export interface PhotoPickerResponse {
@@ -753,6 +771,8 @@ export interface MediaUsage {
   record_type: string;
   record_id: number;
   allowed: boolean;
+  /** The record is hidden from the public (slice M-Rights). */
+  hidden?: boolean;
 }
 
 export interface MediaPlaceEligibility {
@@ -778,6 +798,9 @@ export interface MediaAnswersInput {
   depicts_alcohol_or_tobacco?: boolean;
   needs_supplier_clearance?: boolean;
   shows_minors?: boolean;
+  /** "Supplier photo, approved" (slice M-Rights; media.rights only), with an optional note. */
+  supplier_approved?: boolean;
+  supplier_approval_note?: string | null;
 }
 
 export type MediaUploadStatus = "pending" | "processing" | "ready" | "refused" | "expired";
@@ -813,6 +836,11 @@ export interface MediaSlotConflict {
   question: MediaQuestionKey | null;
   message: string;
   reasons: string[];
+  /**
+   * Slice M-Rights: not a refusal. The photo only waits for approval, so it can go on a record
+   * that stays hidden until it's approved.
+   */
+  hold?: boolean;
 }
 
 export interface MediaUploadCheckInput {

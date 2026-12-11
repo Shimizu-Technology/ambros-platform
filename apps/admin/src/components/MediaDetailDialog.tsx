@@ -10,6 +10,16 @@ import {
   type PhotoAnswers,
 } from "../lib/mediaAnswers";
 import { canOpen } from "../lib/sections";
+
+/** "12 Dec 2026", in Guam time. */
+function approvalDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Pacific/Guam",
+  });
+}
 import type {
   AdminMeResponse,
   AdminSectionId,
@@ -316,6 +326,25 @@ export function MediaDetailDialog({
                 <Badge tone="warning">Waiting on supplier OK</Badge>
               )}
             </div>
+            {photo.waiting_for_approval && (
+              <InlineStatus tone="warning" data-testid="photo-waiting-for-approval">
+                <p className="font-semibold">
+                  {access.clear_rights ? "Waiting for your approval" : "Waiting for approval"}
+                </p>
+                <p>
+                  {access.clear_rights
+                    ? "The live site won't show this photo, or the records it's on, until you approve it. Choose who owns it below, then save."
+                    : "The live site won't show this photo, or the records it's on, until the Owner or a marketing lead approves it."}
+                </p>
+              </InlineStatus>
+            )}
+            {photo.supplier_approved_at && (
+              <p className="text-[15px] text-neutral-700" data-testid="photo-supplier-approval">
+                {`The supplier approved it on ${approvalDate(photo.supplier_approved_at)}`}
+                {photo.supplier_approved_by ? ` (recorded by ${photo.supplier_approved_by})` : ""}.
+                {photo.supplier_approval_note ? ` How: ${photo.supplier_approval_note}` : ""}
+              </p>
+            )}
             {photo.status === "refused" && (
               <InlineStatus tone="error">
                 {photo.refusal_reason ?? "We couldn't use this photo. Try a different one."}
@@ -412,10 +441,12 @@ export function MediaDetailDialog({
                             className="inline-flex min-h-11 items-center text-[15px] font-semibold text-neutral-900 underline underline-offset-2"
                           >
                             {usage.label}
+                            {usage.hidden && " (hidden)"}
                           </a>
                         ) : (
                           <span className="inline-flex min-h-11 items-center text-[15px] text-neutral-800">
                             {usage.label}
+                            {usage.hidden && " (hidden)"}
                           </span>
                         )}
                       </li>

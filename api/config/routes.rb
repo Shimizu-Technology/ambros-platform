@@ -68,6 +68,7 @@ Rails.application.routes.draw do
         # Media library and uploads (slice M1).
         resources :media_assets, only: %i[index show create update] do
           get :picker, on: :collection
+          get :approval_queue, on: :collection
           member do
             post :archive
             get :usages

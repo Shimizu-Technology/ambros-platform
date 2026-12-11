@@ -370,7 +370,7 @@ RSpec.describe "Admin media uploads", type: :request do
 
     it "doesn't let trailing spaces slip a cleared license past the rights check" do
       upload_id = upload!(island_manager, slot: "island_hero", branch_id: guam.id)
-      [ "licensed ", " ambros_official", "licensed\t" ].each do |sneaky|
+      [ "licensed ", " licensed", "licensed\t" ].each do |sneaky|
         finalize(island_manager, upload_id, license_status: sneaky)
         expect(response).to have_http_status(:forbidden), sneaky.inspect
         expect(response.parsed_body["code"]).to eq("media_rights_required")
@@ -385,8 +385,10 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(response.parsed_body["code"]).to eq("media_rights_required")
       expect(response.parsed_body["message"]).to start_with("Only the Owner or a marketing lead")
 
-      finalize(island_manager, upload_id, license_status: "needs_rights")
+      # "Ambros owns it" needs no media.rights (slice M-Rights, PLAN decision 2).
+      finalize(island_manager, upload_id, license_status: "ambros_official")
       expect(response).to have_http_status(:accepted)
+      expect(MediaAsset.last.license_status).to eq("ambros_official")
 
       marketing_id = upload!(marketing, slot: "promotion_hero")
       finalize(marketing, marketing_id, license_status: "licensed", usage_scope: "current_guam")
@@ -499,6 +501,37 @@ RSpec.describe "Admin media uploads", type: :request do
       uncleared = ready_photo("spec-replace-uncleared", license_status: "needs_rights")
       presign(site_editor, purpose: "replace", media_asset_id: uncleared.id)
       expect(response).to have_http_status(:created)
+    end
+  end
+
+  # Slice M-Rights: a photo waiting for approval goes up for a spot whose record can stay hidden,
+  # never for the homepage; a supplier's approval can be recorded with the upload.
+  describe "production rights at finalize" do
+    before { allow(PlatformMode).to receive(:current).and_return("production") }
+
+    it "accepts a photo waiting for approval where the record can be hidden, and refuses it on the homepage" do
+      upload_id = upload!(island_manager, slot: "island_hero", branch_id: guam.id)
+      finalize(island_manager, upload_id, license_status: "needs_rights")
+      expect(response).to have_http_status(:accepted), response.body
+
+      homepage_id = upload!(site_editor, slot: "homepage")
+      finalize(site_editor, homepage_id, license_status: "needs_rights")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("slot_conflict")
+    end
+
+    it "records a supplier's approval sent with the upload, for media.rights only" do
+      upload_id = upload!(island_manager, slot: "island_hero", branch_id: guam.id)
+      finalize(island_manager, upload_id, supplier_approved: true)
+      expect(response).to have_http_status(:forbidden)
+
+      marketing_id = upload!(marketing, slot: "promotion_hero")
+      finalize(marketing, marketing_id, usage_scope: "current_guam", supplier_approved: true, supplier_approval_note: "Synthetic email")
+      expect(response).to have_http_status(:accepted), response.body
+      asset = MediaAsset.find(response.parsed_body.dig("media_asset", "id"))
+      expect(asset).to have_attributes(license_status: "licensed", needs_supplier_clearance: false,
+                                       supplier_approved_by_staff_user_id: marketing.id, supplier_approval_note: "Synthetic email")
+      expect(AuditLog.where(action: "media_asset.supplier_approved", target_id: asset.id).count).to eq(1)
     end
   end
 end

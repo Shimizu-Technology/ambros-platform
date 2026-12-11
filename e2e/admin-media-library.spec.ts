@@ -88,7 +88,7 @@ for (const width of WIDTHS) {
       await openPhotos(page, width);
       const tiles = page.getByTestId("photo-tile");
       await expect(tiles).toHaveCount(6);
-      await expect(page.getByTestId("photo-grid")).toContainText("Not cleared for the live site");
+      await expect(page.getByTestId("photo-grid")).toContainText("Waiting for approval");
       await expect(page.getByTestId("photo-grid")).toContainText("Refused");
       await expect(page.getByTestId("photo-grid")).toContainText(
         "This file isn't a photo we can use. Try a JPG or PNG.",
@@ -104,6 +104,35 @@ for (const width of WIDTHS) {
           page.getByRole("navigation").getByText("Photos", { exact: true }),
         ).toBeVisible();
       }
+    });
+
+    // Slice M-Rights: the approval queue and the owner question, on a phone and a desktop.
+    test("approval: the queue note, and the owner answers with the supplier's approval note", async ({
+      page,
+    }) => {
+      await openPhotos(page, width);
+      const note = page.getByTestId("media-approval-queue");
+      await expect(note).toContainText("2 photos are waiting for approval.");
+      await note.getByRole("button", { name: "Show them" }).click();
+      await expect(note).toHaveCount(0);
+
+      await page.getByTestId("photo-tile").first().click();
+      const dialog = page.getByTestId("media-detail-dialog");
+      await expect(dialog.getByTestId("photo-waiting-for-approval")).toContainText(
+        "Waiting for your approval",
+      );
+      await answer(dialog, "Who owns this photo?", "Supplier photo, approved");
+      await dialog.getByTestId("approval-note").fill("Synthetic supplier email, 12 Dec");
+      expect(await undersized(page, "[data-testid='media-detail-dialog']")).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+      await dialog.getByRole("button", { name: "Save changes" }).click();
+      await expect(dialog.getByTestId("photo-supplier-approval")).toContainText("Synthetic Owner");
+      const update = (await mediaRequests(page)).filter((r) => r.kind === "update").at(-1);
+      expect(update?.body).toMatchObject({
+        license_status: "licensed",
+        supplier_approved: true,
+        supplier_approval_note: "Synthetic supplier email, 12 Dec",
+      });
     });
 
     test("upload: sends on choosing, the answers finish it, and the tray shows it ready", async ({

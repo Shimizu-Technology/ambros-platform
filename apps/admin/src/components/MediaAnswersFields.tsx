@@ -2,6 +2,7 @@ import { useId } from "react";
 import { TriangleAlert } from "lucide-react";
 import {
   ALT_TEXT_MAX,
+  APPROVAL_NOTE_MAX,
   CLEARING_OWNER_ANSWERS,
   type AnswerErrors,
   type ConflictWarnings,
@@ -240,17 +241,22 @@ export function MediaAnswersFields({
         question="Who owns this photo?"
         help={
           canClearRights
-            ? undefined
-            : "Only the Owner or a marketing lead can choose “Ambros” or “We have permission”, because that clears the photo for the live site. Choose “Not sure” and they'll check it."
+            ? "Choose “Ambros” for photos our own staff took."
+            : "Choose “Ambros” for photos our own staff took. Only the Owner or a marketing lead can choose “We have permission” or “Supplier photo, approved”. If it's someone else's photo, choose “Not sure” and they'll check it."
         }
         options={[
-          { value: "ambros", label: "Ambros", disabled: ownerLocked("ambros") },
+          { value: "ambros", label: "Ambros" },
           {
             value: "permission",
             label: "We have permission",
             disabled: ownerLocked("permission"),
           },
           { value: "supplier", label: "Supplier photo – needs their approval" },
+          {
+            value: "supplier_approved",
+            label: "Supplier photo, approved",
+            disabled: ownerLocked("supplier_approved"),
+          },
           { value: "not_sure", label: "Not sure" },
         ]}
         value={answers.owner}
@@ -259,6 +265,22 @@ export function MediaAnswersFields({
         warning={warnings.owner}
         disabled={disabled}
       />
+
+      {answers.owner === "supplier_approved" && (
+        <Field
+          label="How did the supplier approve it? (optional)"
+          help={`For example: “AB InBev email, 12 Dec, J. Santos”. ${answers.approvalNote.trim().length} of ${APPROVAL_NOTE_MAX} letters.`}
+          error={errors.approvalNote}
+        >
+          <TextInput
+            value={answers.approvalNote}
+            maxLength={APPROVAL_NOTE_MAX + 50}
+            disabled={disabled || ownerLocked("supplier_approved")}
+            onChange={(event) => set("approvalNote", event.target.value)}
+            data-testid="approval-note"
+          />
+        </Field>
+      )}
 
       <Field
         label={altLabel}
@@ -301,6 +323,7 @@ export function MediaAnswersSummary({ answers }: { answers: PhotoAnswers }) {
     ambros: "Ambros",
     permission: "We have permission",
     supplier: "Supplier photo – needs their approval",
+    supplier_approved: "Supplier photo, approved",
     not_sure: "Not sure",
   };
   const rows: [string, string][] = [
@@ -313,6 +336,9 @@ export function MediaAnswersSummary({ answers }: { answers: PhotoAnswers }) {
     ["Shows alcohol or tobacco", yesNo(answers.alcohol)],
     ["Anyone could be under 21", answers.people === "no" ? "No people" : yesNo(answers.minors)],
     ["Who owns it", owner[answers.owner] ?? "Not sure"],
+    ...(answers.owner === "supplier_approved" && answers.approvalNote
+      ? ([["How the supplier approved it", answers.approvalNote]] as [string, string][])
+      : []),
   ];
   return (
     <dl className="grid gap-x-4 gap-y-2 text-[15px] sm:grid-cols-[minmax(0,14rem)_1fr]">

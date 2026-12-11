@@ -5,9 +5,9 @@ module Api
       # accept, the media.rights rule and plain-language errors.
       module MediaAccess
         RIGHTS_REQUIRED_MESSAGE =
-          "Only the Owner or a marketing lead can mark a photo as cleared for the live site " \
-          "(\"Ambros owns it\", \"We have permission\" or \"Supplier approved\"). Save it as not cleared yet, " \
-          "and ask them to clear it.".freeze
+          "Only the Owner or a marketing lead can approve a photo someone else owns for the live site " \
+          "(\"We have permission\" or \"Supplier photo, approved\"). Save it as waiting for approval, " \
+          "and ask them to approve it.".freeze
 
         private
 
@@ -18,6 +18,25 @@ module Api
 
         def can_clear_rights?
           current_ability.can?("media.rights", :manage)
+        end
+
+        # "Supplier photo, approved" (slice M-Rights), sent beside the answers with an optional note.
+        def supplier_approval_requested?
+          ActiveModel::Type::Boolean.new.cast(answers_source[:supplier_approved]) == true
+        end
+
+        # The owner answer moved off "Supplier photo, approved" without changing the license.
+        def supplier_approval_withdrawn?
+          ActiveModel::Type::Boolean.new.cast(answers_source[:supplier_approved]) == false
+        end
+
+        def supplier_approval_note
+          note = answers_source[:supplier_approval_note]
+          note.is_a?(String) ? note : nil
+        end
+
+        def answers_source
+          params[:media_asset].is_a?(ActionController::Parameters) ? params[:media_asset] : params
         end
 
         # The brand whose rule applies (slice M3): a saved brand, or, while staff create a brand or

@@ -298,12 +298,14 @@ export function MediaUploadDialog({
     return Array.isArray(result) ? result : [];
   };
   const shownConflicts = conflictsOf(shownKey);
+  // A photo that only waits for approval (`hold`, slice M-Rights) is warned about, not refused.
+  const refusing = (conflicts: MediaSlotConflict[]) => conflicts.some((c) => !c.hold);
   const itemBlocked = (key: string) =>
-    conflictsOf(checkKeyOf(checkInputFor(answersFor(key)))).length > 0;
+    refusing(conflictsOf(checkKeyOf(checkInputFor(answersFor(key)))));
   // Blocked by the answers photos actually use (with no photo yet, by the answers on screen).
   const blocked =
     checkTarget !== null &&
-    (items.length === 0 ? shownConflicts.length > 0 : items.some((item) => itemBlocked(item.key)));
+    (items.length === 0 ? refusing(shownConflicts) : items.some((item) => itemBlocked(item.key)));
   const checkFailed = [...neededInputs.keys()].some((key) => checked[key] === "failed");
   const allChecked = [...neededInputs.keys()].every((key) => Array.isArray(checked[key]));
   const spotCheck = neededInputs.size === 0 ? "none" : allChecked ? "done" : "pending";
@@ -488,7 +490,7 @@ export function MediaUploadDialog({
           .map((item) => checkKeyOf(checkInputFor(answersFor(item.key)))),
       );
       const conflicting = results.find(
-        ([key, conflicts]) => conflicts && conflicts.length > 0 && inUse.has(key),
+        ([key, conflicts]) => conflicts && refusing(conflicts) && inUse.has(key),
       );
       if (conflicting) {
         // Show the answers that can't go here.

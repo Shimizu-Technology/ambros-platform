@@ -575,6 +575,7 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     })),
     listLibraryPhotos: vi.fn(),
     getLibraryPhoto: vi.fn(),
+    getMediaApprovalQueue: vi.fn().mockResolvedValue({ waiting: 0, on_records: 0 }),
     updateLibraryPhoto: vi.fn(),
     archiveLibraryPhoto: vi.fn(),
     startMediaUpload: vi.fn(),
