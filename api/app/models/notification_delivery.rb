@@ -10,9 +10,14 @@
 class NotificationDelivery < ApplicationRecord
   STATUSES = %w[queued delivered failed skipped].freeze
   # inquiry_assigned (slice I1): the person an inquiry was just given to.
+  # drawing_winner (slice D1): the optional "You won" email to a prize drawing winner, at the
+  # email on their Rewards account. It isn't a staff alert, so it stays off the Owner's problem
+  # list; the Drawings tab shows whether it went out.
   SUBJECT_TYPES = {
-    "new_inquiry" => "Inquiry", "new_application" => "JobApplication", "inquiry_assigned" => "Inquiry"
+    "new_inquiry" => "Inquiry", "new_application" => "JobApplication", "inquiry_assigned" => "Inquiry",
+    "drawing_winner" => "RewardDrawingWinner"
   }.freeze
+  MEMBER_KINDS = %w[drawing_winner].freeze
   # How far back the Overview and the "Who gets emails" screen look for problems.
   PROBLEM_WINDOW = 7.days
   # A queued alert this old was never picked up (the job runner is down): count it as a problem.
@@ -49,7 +54,7 @@ class NotificationDelivery < ApplicationRecord
   validates :status, inclusion: { in: STATUSES }
 
   scope :needing_attention, lambda { |now = Time.current|
-    recent = where(created_at: (now - PROBLEM_WINDOW)..)
+    recent = where(created_at: (now - PROBLEM_WINDOW)..).where.not(alert_kind: MEMBER_KINDS)
     recent.where(status: "failed").or(recent.where(status: "queued", created_at: ..(now - STUCK_AFTER)))
   }
 

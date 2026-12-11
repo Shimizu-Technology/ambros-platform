@@ -36,6 +36,21 @@ class RewardRedemptionCreator
         expected_points: expected_points, request_key: request_key, now: now).call
   end
 
+  # Slice D1: a drawing winner books the pickup for their prize, like merch but free: no points,
+  # no stock, no member limit. Lock order: the member's ConsumerAuthLock, then the win's row FOR
+  # UPDATE (as a redraw and a call-off take them), then the drawing's reward_items row FOR SHARE,
+  # held to the end (a call-off marks itself under that row FOR UPDATE, so it either waits for this
+  # booking and then cancels it, or commits first and this refuses), then the store (FOR KEY SHARE).
+  # Only the member's own current win, before claim_by (checked again after the store lock), and
+  # one live (waiting or collected) prize pickup per win; a retry with the same request_key returns
+  # that pickup.
+  def self.book_prize(account:, winner_id:, pickup_store_ref: nil, pickup_date: nil, pickup_window: nil,
+                      request_key: nil, now: nil)
+    new(account: account, item_ref: nil, size: nil, pickup_store_ref: pickup_store_ref, pickup_date: pickup_date,
+        pickup_window: pickup_window, entries: nil, expected_kind: nil, expected_points: nil,
+        request_key: request_key, now: now).book_prize(winner_id)
+  end
+
   def initialize(account:, item_ref:, size:, pickup_store_ref:, pickup_date:, pickup_window:, entries:,
                  expected_kind:, expected_points:, request_key:, now:)
     @account = account
@@ -69,7 +84,8 @@ class RewardRedemptionCreator
       at = @now || Time.current
       # Under the member lock, so two retries of one intent can't both book.
       if @request_key && (prior = RewardRedemption.find_by(consumer_account_id: locked_account.id, request_key: @request_key))
-        raise RewardRedemptionError.new(:request_key_reused) unless prior.reward_item_id == locked_item.id
+        # A prize pickup shares its drawing's item id; its key never replays here as an entry.
+        raise RewardRedemptionError.new(:request_key_reused) if prior.prize? || prior.reward_item_id != locked_item.id
 
         next Result.new(redemption: prior, balance: RewardLedgerEntry.balance_for(locked_account.id), replayed: true)
       end
@@ -81,6 +97,57 @@ class RewardRedemptionCreator
       raise RewardRedemptionError.new(:item_changed) if @expected_kind && @expected_kind != kind
 
       locked_item.raffle? ? enter_raffle(locked_account, locked_item, at) : book_pickup(locked_account, locked_item, at)
+    end
+  end
+
+  def book_prize(winner_id)
+    raise RewardRedemptionError.new(:invalid_request_key) if @request_key && !REQUEST_KEY_FORMAT.match?(@request_key)
+
+    ConsumerAuthLock.for_account(@account, now: @now) do |locked_account, _account_locked_at|
+      raise ConsumerAuthError.new(:invalid_consumer_token) if locked_account.nil? || !locked_account.active?
+
+      # Only this member's own win: anyone else's id reads exactly like one that doesn't exist.
+      winner = RewardDrawingWinner.lock.find_by(id: winner_id, consumer_account_id: locked_account.id)
+      raise RewardRedemptionError.new(:winner_not_found) if winner.nil?
+
+      at = @now || Time.current
+      if @request_key && (prior = RewardRedemption.find_by(consumer_account_id: locked_account.id, request_key: @request_key))
+        raise RewardRedemptionError.new(:request_key_reused) unless prior.reward_drawing_winner_id == winner.id
+
+        next Result.new(redemption: prior, balance: RewardLedgerEntry.balance_for(locked_account.id), replayed: true)
+      end
+      raise RewardRedemptionError.new(:winner_changed) unless winner.won?
+      raise RewardRedemptionError.new(:prize_already_booked) if winner.live_prize_pickup
+
+      drawing = RewardItem.lock("FOR SHARE").find_by(id: winner.reward_item_id)
+      raise RewardRedemptionError.new(:raffle_called_off) if drawing.nil? || drawing.drawing_called_off?
+      raise RewardRedemptionError.new(:claim_closed) unless winner.claim_open?(at)
+
+      store = lock_store
+      # The locks can wait: the claim date and the pickup day are both checked at the time after.
+      at = @now || Time.current
+      raise RewardRedemptionError.new(:claim_closed) unless winner.claim_open?(at)
+
+      date, window = resolve_day_and_window(store, at)
+      window_ends_at = RewardRedemption.window_ends_at(date, window)
+      redemption = create_redemption!(
+        request_key: @request_key,
+        consumer_account: locked_account,
+        reward_item_id: winner.reward_item_id,
+        reward_drawing_winner: winner,
+        kind: "pickup",
+        status: "pending_pickup",
+        entries: 1,
+        points_spent: 0,
+        pickup_store: store,
+        pickup_date: date,
+        pickup_window: window,
+        pickup_window_ends_at: window_ends_at,
+        expires_at: window_ends_at + RewardRedemption::HOLD_AFTER_WINDOW,
+        created_at: at,
+        updated_at: at
+      )
+      Result.new(redemption: redemption, balance: RewardLedgerEntry.balance_for(locked_account.id), replayed: false)
     end
   end
 
@@ -138,8 +205,12 @@ class RewardRedemptionCreator
   # Checked under the member and item locks, so an admin clearing the rules or the AMOE
   # instructions can't race an entry through in production.
   def enter_raffle(account, item, at)
-    # Entries close at the draw: an entry after it could never win and can't be refunded.
+    # Entries close at the draw: an entry after it could never win. A called-off drawing (slice D1)
+    # is closed for good; RewardDrawingCallOff sets it under this same item lock.
+    raise RewardRedemptionError.new(:raffle_called_off) if item.drawing_called_off?
     raise RewardRedemptionError.new(:raffle_closed) if item.draw_at && at >= item.draw_at
+    # Drawn already (and the draw date since moved later): an entry now could never win.
+    raise RewardRedemptionError.new(:raffle_closed) if item.drawn?
     raise RewardRedemptionError.new(:raffle_rules_required) unless item.raffle_entries_open?(at: at)
 
     entries = Integer(@entries.to_s.presence || "1", 10, exception: false)

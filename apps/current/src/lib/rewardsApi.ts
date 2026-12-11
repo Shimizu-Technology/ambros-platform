@@ -9,6 +9,8 @@
  *   GET    /api/v1/rewards/redemptions     Bearer → 200 { redemptions, points_balance } (p2.06)
  *   POST   /api/v1/rewards/redemptions     Bearer, item + pickup (or raffle entries) → 201
  *   POST   /api/v1/rewards/redemptions/:code/cancel  Bearer → 200 (points back) or 409
+ *   POST   /api/v1/rewards/wins/:id/pickup  Bearer, store + day + window → 201 (slice D1: a
+ *          drawing winner books their free prize pickup)
  *   GET    /api/v1/rewards/history     Bearer, ?before= → 200 { history, history_next } (slice M5)
  *   PATCH  /api/v1/rewards/me          Bearer, email and marketing choices → 200 like GET (slice N2)
  *   DELETE /api/v1/rewards/me          Bearer → 200 { status: "closed" } (closes the account)
@@ -35,6 +37,8 @@ export interface ConsumerSummary {
   points_balance: number | null;
   /** When staff last unpaused this account (slice M5), or null. The app says so once. */
   reopened_at?: string | null;
+  /** The newest prize drawing this member holds a win in (slice D1), or null. Said once. */
+  won_at?: string | null;
 }
 
 export interface OtpSent {
@@ -114,6 +118,9 @@ export type RewardsErrorCode =
   | "request_key_reused"
   | "consent_text_outdated"
   | "email_required"
+  | "claim_closed"
+  | "prize_already_booked"
+  | "winner_changed"
   | "network"
   | "service_unavailable"
   | "unavailable"
@@ -161,6 +168,11 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   request_key_reused: "Something went wrong. Close this and try again.",
   consent_text_outdated: "This page is out of date. Refresh it and try again.",
   email_required: "Add your email address to get Current Guam emails.",
+  claim_closed:
+    "The time to claim this prize has ended. Contact Current Guam if you think that’s wrong.",
+  prize_already_booked: "Your prize pickup is already booked. Check “Your pickups”.",
+  winner_changed:
+    "This prize isn’t yours to book any more. Contact Current Guam if you think that’s wrong.",
   network: "We couldn’t reach Rewards. Check your connection and try again.",
   unavailable: "Rewards sign-up isn’t available in this preview right now.",
   unknown: "Something went wrong. Try again.",
@@ -271,6 +283,27 @@ export interface RewardsApi {
   updatePreferences(input: PreferencesInput): Promise<ConsumerSummary>;
   /** Closes the account for good (DELETE /me); the tokens are dropped either way it ends. */
   closeAccount(): Promise<void>;
+  /** A drawing winner books the free pickup for their prize (slice D1). */
+  bookPrize(winId: number, input: PrizeBookingInput): Promise<ApiRedemptionCreated>;
+}
+
+/** One of the member's own drawing wins (`RewardShopPayload.member_win`). */
+export interface ApiWin {
+  id: number;
+  item_title: string;
+  /** choose_pickup: book now; booked: waiting at the store; collected; closed: claim time ran out. */
+  status: "choose_pickup" | "booked" | "collected" | "closed";
+  drawn_at: string;
+  claim_by: string;
+  pickup_code: string | null;
+}
+
+export interface PrizeBookingInput {
+  storeId: string;
+  /** YYYY-MM-DD in Guam. */
+  day: string;
+  windowId: string;
+  requestKey?: string;
 }
 
 /** One row of the member's points history (`MemberRewardsHistory`), already in plain words. */
@@ -318,12 +351,16 @@ export interface ApiRedemption {
   pickup_window_label: string | null;
   expires_at: string | null;
   cancellable: boolean;
+  /** A drawing winner's free prize pickup (slice D1). */
+  prize?: boolean;
   created_at: string;
 }
 
 export interface ApiRedemptionList {
   redemptions: ApiRedemption[];
   points_balance: number;
+  /** The member's own current drawing wins (slice D1). */
+  wins?: ApiWin[];
 }
 
 export interface ApiRedemptionCreated {
@@ -409,6 +446,7 @@ export function createRewardsApi(
     email_marketing_opt_in: c.email_marketing_opt_in === true,
     points_balance: typeof balance === "number" ? balance : null,
     reopened_at: typeof c.reopened_at === "string" ? c.reopened_at : null,
+    won_at: typeof c.won_at === "string" ? c.won_at : null,
   });
 
   /** The member and balance. Session-bound: an expired access token is refreshed and retried. */
@@ -524,6 +562,13 @@ export function createRewardsApi(
       }),
     cancelRedemption: (code) =>
       authed<ApiRedemptionCancelled>("POST", `/redemptions/${encodeURIComponent(code)}/cancel`),
+    bookPrize: (winId, input) =>
+      authed<ApiRedemptionCreated>("POST", `/wins/${encodeURIComponent(String(winId))}/pickup`, {
+        pickup_store_id: input.storeId,
+        pickup_date: input.day,
+        pickup_window: input.windowId,
+        ...(input.requestKey ? { request_key: input.requestKey } : {}),
+      }),
     history: (before) =>
       authed<ApiHistoryPage>(
         "GET",

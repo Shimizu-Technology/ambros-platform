@@ -17,10 +17,17 @@
 # expiry job) gets the row first writes the one refund ledger entry and the one stock_qty + 1; the
 # other sees the new status and is refused with 409 (the job just skips it). The refund's unique
 # idempotency_key and the partial unique index on (reward_redemption_id, entry_kind) back this up.
+#
+# Slice D1 adds two cases on the same path:
+#   * cancel_drawing_entry! refunds one entry of a called-off drawing (RewardDrawingCallOff): only
+#     while status = 'entered', the same single refund ledger entry, and no stock (entries take none);
+#   * a winner's prize pickup cost nothing, so a cancel, no-show or expiry of one just closes it: no
+#     ledger entry and no stock back. The winner can then book again until the claim date.
 class RewardRedemptionRefund
   Result = Data.define(:redemption, :refund_entry, :balance)
 
   REFUND_REASON = { "cancelled" => "Cancelled", "expired" => "Expired", "no_show" => "No-show" }.freeze
+  DRAWING_REFUND_REASON = "Drawing called off".freeze
 
   BEFORE_LOCK_EVENT = "before_lock.reward_redemption_refund".freeze
   LOCKED_EVENT = "locked.reward_redemption_refund".freeze
@@ -48,7 +55,7 @@ class RewardRedemptionRefund
         action: "reward_redemption.cancelled",
         target_type: "RewardRedemption",
         target_id: locked.id,
-        metadata: { source: source.to_s, refunded_points: locked.points_spent, reward_item_id: locked.reward_item_id },
+        metadata: { source: source.to_s, refunded_points: refunded_points(locked), reward_item_id: locked.reward_item_id },
         request_id: request_id
       )
       result
@@ -67,10 +74,28 @@ class RewardRedemptionRefund
         action: "reward_redemption.expired",
         target_type: "RewardRedemption",
         target_id: locked.id,
-        metadata: { refunded_points: locked.points_spent, reward_item_id: locked.reward_item_id }
+        metadata: { refunded_points: refunded_points(locked), reward_item_id: locked.reward_item_id }
       )
       result
     end
+  end
+
+  # One entry of a called-off drawing: 'entered' to 'cancelled' with its points back, under the
+  # member's lock. nil when it was already cancelled (a retry of the call-off), so running it twice
+  # never refunds twice. Audited once per drawing by RewardDrawingCallOff, not per entry.
+  def self.cancel_drawing_entry!(redemption:, staff_user:, now: nil)
+    run(redemption, now: now) do |locked, at|
+      raise RewardRedemptionError.new(:not_cancellable) unless locked.kind == "raffle_entry"
+      next nil unless locked.status == "entered"
+
+      refund!(locked, at, "cancelled", from: "entered", cancelled_at: at, cancel_source: "staff",
+                                       cancelled_by_staff_user_id: staff_user&.id)
+    end
+  end
+
+  # What the audit entry and the desk say came back: nothing for a prize pickup.
+  def self.refunded_points(redemption)
+    redemption.prize? ? nil : redemption.points_spent
   end
 
   # Called by RewardPickupDesk.no_show! inside .with_lock, after its checks (status, window,
@@ -100,24 +125,32 @@ class RewardRedemptionRefund
   end
   private_class_method :run
 
-  def self.refund!(locked, at, status, **changes)
-    entry = RewardLedgerEntry.create!(
-      consumer_account_id: locked.consumer_account_id,
-      entry_kind: "redemption_refund",
-      delta_points: locked.points_spent,
-      idempotency_key: RewardLedgerEntry.redemption_refund_key(locked.id),
-      reward_redemption: locked,
-      reason: "#{REFUND_REASON.fetch(status)} pickup #{locked.confirmation_code}",
-      created_at: at
-    )
-    moved = RewardRedemption.where(id: locked.id, status: "pending_pickup")
-                            .update_all(changes.merge(status: status, refunded_ledger_entry_id: entry.id, updated_at: at))
+  # from: the status the row must still have. A prize pickup (no points) writes no ledger entry
+  # and returns no stock; a drawing entry returns no stock either.
+  def self.refund!(locked, at, status, from: "pending_pickup", **changes)
+    entry = nil
+    unless locked.prize?
+      reason = from == "entered" ? DRAWING_REFUND_REASON : "#{REFUND_REASON.fetch(status)} pickup"
+      entry = RewardLedgerEntry.create!(
+        consumer_account_id: locked.consumer_account_id,
+        entry_kind: "redemption_refund",
+        delta_points: locked.points_spent,
+        idempotency_key: RewardLedgerEntry.redemption_refund_key(locked.id),
+        reward_redemption: locked,
+        reason: "#{reason} #{locked.confirmation_code}",
+        created_at: at
+      )
+    end
+    moved = RewardRedemption.where(id: locked.id, status: from)
+                            .update_all(changes.merge(status: status, refunded_ledger_entry_id: entry&.id, updated_at: at))
     # Unreachable while the row lock is held; refuse rather than refund twice if it ever happens.
     raise RewardRedemptionError.new(:not_pending) unless moved == 1
 
-    RewardItem.where(id: locked.reward_item_id).update_all([ "stock_qty = stock_qty + 1, updated_at = ?", at ])
-    ActiveSupport::Notifications.instrument(STOCK_RETURNED_EVENT, reward_item_id: locked.reward_item_id,
-                                                                  reward_redemption_id: locked.id)
+    if locked.pickup? && !locked.prize?
+      RewardItem.where(id: locked.reward_item_id).update_all([ "stock_qty = stock_qty + 1, updated_at = ?", at ])
+      ActiveSupport::Notifications.instrument(STOCK_RETURNED_EVENT, reward_item_id: locked.reward_item_id,
+                                                                    reward_redemption_id: locked.id)
+    end
     Result.new(
       redemption: locked.reload,
       refund_entry: entry,

@@ -6,13 +6,15 @@ import { PickupStoresPanel } from "./PickupStoresPanel";
 import { RewardCategoriesPanel } from "./RewardCategoriesPanel";
 import { RewardPickupsPanel, type PickupFilters } from "./RewardPickupsPanel";
 import { RewardPickListPanel } from "./RewardPickListPanel";
+import { RewardDrawingsPanel } from "./RewardDrawingsPanel";
 import { ConfirmDialog } from "../ui";
 
 /**
  * Current Guam Rewards shop (p2.06). Items and pickup stores need `current.rewards_catalog`;
  * the pickups list needs `current.redemptions`. View-only staff see the lists with no write
  * controls; the API checks every request either way. Slice R5 adds "To send to stores", the
- * warehouse pick list, for the Rewards team (manage on either key).
+ * warehouse pick list, for the Rewards team (manage on either key). Slice D1 adds Drawings: each
+ * prize drawing's entries, the draw, the winners and "Call off and refund" (current.redemptions).
  */
 interface RewardsShopViewProps {
   api: AdminApiClient;
@@ -24,7 +26,7 @@ interface RewardsShopViewProps {
   openPickupCode?: string | null;
 }
 
-type Tab = "items" | "categories" | "stores" | "pickups" | "pick_list";
+type Tab = "items" | "categories" | "stores" | "pickups" | "drawings" | "pick_list";
 
 const UNSAVED_THING: Partial<Record<Tab, string>> = {
   items: "item",
@@ -50,7 +52,12 @@ export function RewardsShopView({
           { id: "stores" as const, label: "Pickup stores" },
         ]
       : []),
-    ...(canViewRedemptions ? [{ id: "pickups" as const, label: "Pickups" }] : []),
+    ...(canViewRedemptions
+      ? [
+          { id: "pickups" as const, label: "Pickups" },
+          { id: "drawings" as const, label: "Drawings" },
+        ]
+      : []),
     ...(canPickList ? [{ id: "pick_list" as const, label: "To send to stores" }] : []),
   ];
   const [tab, setTab] = useState<Tab>(openOnPickup ? "pickups" : (tabs[0]?.id ?? "items"));
@@ -140,6 +147,8 @@ export function RewardsShopView({
           canManage={canManageRedemptions}
           initialFilters={pickupFilters}
         />
+      ) : tab === "drawings" && canViewRedemptions ? (
+        <RewardDrawingsPanel api={api} />
       ) : tab === "pick_list" && canPickList ? (
         <RewardPickListPanel api={api} />
       ) : null}

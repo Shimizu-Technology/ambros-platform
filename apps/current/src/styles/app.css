@@ -2966,3 +2966,35 @@ body[data-view="drop"] .mnotice {
   margin-bottom: 6px;
   overflow-wrap: anywhere;
 }
+
+/* Prize drawing wins (slice D1): the "You won" card on Rewards and the prize pickup sheet. */
+.wins {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.win-card {
+  padding: 14px var(--g);
+  background: var(--teal-soft);
+  border-left: 4px solid var(--teal-ink);
+}
+.win-card h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.win-card p {
+  margin: 0 0 8px;
+  font-size: 14.5px;
+}
+.win-card .btn {
+  min-height: 44px;
+}
+.prize-head {
+  padding: 0 var(--g) 8px;
+}
+.prize-head .p-title {
+  overflow-wrap: anywhere;
+}

@@ -55,6 +55,7 @@ Rails.application.routes.draw do
         get :redemptions, to: "redemptions#index"
         post :redemptions, to: "redemptions#create"
         post "redemptions/:confirmation_code/cancel", to: "redemptions#cancel", as: :redemption_cancel
+        post "wins/:id/pickup", to: "redemptions#book_prize", as: :win_pickup
       end
 
       namespace :admin do
@@ -176,6 +177,14 @@ Rails.application.routes.draw do
           end
         end
         # The warehouse's "To send to stores" list and its "Sent to store" mark (slice R5).
+        # Slice D1: prize drawings (current.redemptions): draw, redraw and call off.
+        resources :reward_drawings, only: %i[index] do
+          member do
+            post :draw
+            post :call_off
+          end
+        end
+        post "reward_drawing_winners/:id/redraw", to: "reward_drawings#redraw", as: :reward_drawing_winner_redraw
         get "reward_pick_list", to: "reward_pick_list#show"
         post "reward_pick_list/sent", to: "reward_pick_list#sent", as: :reward_pick_list_sent
 

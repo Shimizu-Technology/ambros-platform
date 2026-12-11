@@ -194,6 +194,7 @@ function PickupCard({
           </p>
           <div className="mt-1 flex min-h-6 flex-wrap items-center gap-1.5">
             <Badge tone={badge.tone}>{badge.label}</Badge>
+            {pickup.prize ? <Badge tone="success">Drawing prize</Badge> : null}
             <SentBadge pickup={pickup} />
           </div>
         </div>

@@ -92,7 +92,7 @@ export interface RewardItem {
   /** Raffles: false when entries are closed (production, until rules and AMOE exist). */
   entriesOpen?: boolean;
   /** Why entries are closed: the draw passed, or the rules and AMOE aren't published yet. */
-  entriesClosedReason?: "draw_passed" | "rules_required" | null;
+  entriesClosedReason?: "draw_passed" | "rules_required" | "called_off" | null;
   /**
    * Raffles: the demo notice, or null for a live raffle (rules and AMOE published, production).
    * Undefined (demo fixtures) counts as demo.

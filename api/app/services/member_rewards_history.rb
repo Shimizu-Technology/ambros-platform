@@ -53,6 +53,8 @@ class MemberRewardsHistory
         "#{item_title(redemption)} pickup #{redemption&.confirmation_code}".strip
       end
     when "redemption_refund"
+      return "Points back: #{item_title(redemption)} drawing called off" if redemption&.kind == "raffle_entry"
+
       "Points back: #{item_title(redemption)} pickup"
     when "staff_adjustment"
       RewardLedgerEntry.adjustment_words(entry.adjustment_reason)
@@ -68,6 +70,9 @@ class MemberRewardsHistory
     if entry.entry_kind == "redemption_refund"
       return refund_words(redemption)
     end
+    if entry.entry_kind == "redemption" && redemption.kind == "raffle_entry"
+      return redemption.status == "cancelled" ? "Drawing called off: points returned #{day(redemption.cancelled_at)}" : nil
+    end
     return nil unless entry.entry_kind == "redemption" && redemption.kind == "pickup"
 
     case redemption.status
@@ -81,6 +86,8 @@ class MemberRewardsHistory
   end
 
   def refund_words(redemption)
+    return "Drawing called off: points returned #{day(redemption.cancelled_at)}" if redemption.kind == "raffle_entry"
+
     case redemption.status
     when "no_show" then "Missed: points returned #{day(redemption.no_show_at)}"
     when "expired" then "Not picked up in time: points returned #{day(redemption.expired_at)}"
@@ -99,6 +106,8 @@ class MemberRewardsHistory
       "Current Guam #{verb} #{points_words(points.abs)} (#{reason})."
     when "redemption_refund"
       back = "#{points_words(entry.delta_points)} #{entry.delta_points == 1 ? "is" : "are"} back."
+      return "Current Guam called off the #{item_title(redemption)} drawing. #{back}" if redemption&.kind == "raffle_entry"
+
       pickup = "#{item_title(redemption)} pickup"
       case redemption&.status
       when "no_show" then "You missed your #{pickup}. #{back}"

@@ -19,6 +19,9 @@ RSpec.describe CreateRewardItemsAndRedemptions do
     # The category links (20261211170000) point at reward_items; drop them first, as rolling back
     # in order would. The example's transaction puts them back.
     connection.execute("DROP TABLE reward_item_categories")
+    # So do the drawing winners (20261211280000) and the prize pickup link to them (20261211280100).
+    connection.execute("ALTER TABLE reward_redemptions DROP COLUMN reward_drawing_winner_id")
+    connection.execute("DROP TABLE reward_drawing_winners")
     migrate(:down)
     long = "L" * 121
     connection.execute(<<~SQL)

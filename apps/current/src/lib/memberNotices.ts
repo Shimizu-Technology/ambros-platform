@@ -4,7 +4,8 @@
  * change, then never again on this device.
  *
  * Both come from the server, per member: history rows carry a `notice`, and `/rewards/me` carries
- * `reopened_at` when staff unpaused the account. What this device has shown is one marker per
+ * `reopened_at` when staff unpaused the account, and `won_at` when they won a prize drawing (slice
+ * D1; the "You won" card on Rewards stays until they book, this is the one-time heads-up). What this device has shown is one marker per
  * member code, kept together in one localStorage key and capped at MAX_MEMBERS (the least recently
  * written drop off), so a shared phone doesn't pile up keys. Reading it (preview) never writes. A
  * notice moves the marker only once it is on screen (commit); a load with nothing to show records
@@ -21,11 +22,13 @@ export const MAX_MEMBERS = 30;
 /** On a device that has never seen this member's history, only changes this recent count. */
 export const FIRST_LOOK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const REOPENED_NOTICE = "Your account is open again. Welcome back.";
+export const WON_NOTICE = "You won a prize drawing! Open Rewards to choose where to pick it up.";
 
-/** What this device last showed a member: the newest history row id and the reopen stamp. */
+/** What this device last showed a member: the newest history row id, the reopen and win stamps. */
 interface SeenMarker {
   id: number | null;
   reopenedAt: string | null;
+  wonAt: string | null;
   /** When it was last written (ms), to drop the oldest past MAX_MEMBERS. */
   at: number;
 }
@@ -40,6 +43,7 @@ function readAll(): Record<string, SeenMarker> {
       out[ref] = {
         id: typeof raw.id === "number" && Number.isInteger(raw.id) ? raw.id : null,
         reopenedAt: typeof raw.reopenedAt === "string" ? raw.reopenedAt : null,
+        wonAt: typeof raw.wonAt === "string" ? raw.wonAt : null,
         at: typeof raw.at === "number" ? raw.at : 0,
       };
     }
@@ -55,6 +59,7 @@ export interface PendingNotice {
   text: string;
   seenId: number | null;
   reopenedAt: string | null;
+  wonAt: string | null;
 }
 
 function readMarker(memberRef: string): SeenMarker | null {
@@ -71,12 +76,19 @@ const laterStamp = (a: string | null, b: string | null) =>
   a === null ? b : b === null ? a : Date.parse(b) > Date.parse(a) ? b : a;
 
 /** Merges into the member's marker, never moving it backwards, and keeps the newest MAX_MEMBERS. */
-function writeMarker(memberRef: string, id: number | null, reopenedAt: string | null, now: number) {
+function writeMarker(
+  memberRef: string,
+  id: number | null,
+  reopenedAt: string | null,
+  now: number,
+  wonAt: string | null = null,
+) {
   const all = readAll();
   const prev = all[memberRef];
   all[memberRef] = {
     id: prev?.id != null && (id === null || prev.id > id) ? prev.id : id,
     reopenedAt: laterStamp(prev?.reopenedAt ?? null, reopenedAt),
+    wonAt: laterStamp(prev?.wonAt ?? null, wonAt),
     at: now,
   };
   const kept = Object.entries(all)
@@ -89,15 +101,29 @@ function writeMarker(memberRef: string, id: number | null, reopenedAt: string | 
   }
 }
 
+/** A server stamp newer than what this device showed (on a first look: a recent one). */
+function freshStamp(
+  stamp: string | null,
+  seen: string | null | undefined,
+  known: boolean,
+  now: number,
+) {
+  if (stamp === null) return false;
+  if (!known) return now - Date.parse(stamp) <= FIRST_LOOK_WINDOW_MS;
+  return seen == null || Date.parse(stamp) > Date.parse(seen);
+}
+
 /**
  * The notice to show this member now, without recording anything. `rows` is the newest history
- * page (newest first); `reopenedAt` is the account's stamp from `/rewards/me`. null: nothing new.
+ * page (newest first); `reopenedAt` and `wonAt` are the account's stamps from `/rewards/me`.
+ * null: nothing new.
  */
 export function previewNotice(
   memberRef: string,
   rows: ApiHistoryRow[],
   reopenedAt: string | null,
   now: number = Date.now(),
+  wonAt: string | null = null,
 ): PendingNotice | null {
   // First look: this device has no marker for the member at all (no notice shown, no visit).
   const seen = readMarker(memberRef);
@@ -107,10 +133,11 @@ export function previewNotice(
     (seen
       ? seen.reopenedAt === null || Date.parse(reopenedAt) > Date.parse(seen.reopenedAt)
       : recent(reopenedAt));
+  const won = freshStamp(wonAt, seen?.wonAt, seen !== null, now);
   const fresh = rows.filter(
     (row) => row.notice && (seen ? seen.id === null || row.id > seen.id : recent(row.created_at)),
   );
-  if (!reopened && !fresh.length) return null;
+  if (!reopened && !won && !fresh.length) return null;
   const more = fresh.length - 1;
   const history =
     fresh.length === 0
@@ -120,15 +147,18 @@ export function previewNotice(
         : fresh[0]!.notice;
   return {
     memberRef,
-    text: [reopened ? REOPENED_NOTICE : null, history].filter(Boolean).join(" "),
+    text: [won ? WON_NOTICE : null, reopened ? REOPENED_NOTICE : null, history]
+      .filter(Boolean)
+      .join(" "),
     seenId: rows[0] ? Math.max(rows[0].id, seen?.id ?? 0) : (seen?.id ?? null),
     reopenedAt: reopenedAt ?? seen?.reopenedAt ?? null,
+    wonAt: wonAt ?? seen?.wonAt ?? null,
   };
 }
 
 /** Records a notice as shown on this device. Call it once the notice is on screen. */
 export function commitNotice(notice: PendingNotice, now: number = Date.now()) {
-  writeMarker(notice.memberRef, notice.seenId, notice.reopenedAt, now);
+  writeMarker(notice.memberRef, notice.seenId, notice.reopenedAt, now, notice.wonAt);
 }
 
 /**
@@ -140,6 +170,7 @@ export function recordVisit(
   rows: ApiHistoryRow[],
   reopenedAt: string | null,
   now: number = Date.now(),
+  wonAt: string | null = null,
 ) {
-  writeMarker(memberRef, rows[0]?.id ?? null, reopenedAt, now);
+  writeMarker(memberRef, rows[0]?.id ?? null, reopenedAt, now, wonAt);
 }

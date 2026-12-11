@@ -344,6 +344,20 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           You’ve got yours · 1 per member
         </button>
       );
+    } else if (raffle && item.entriesClosedReason === "called_off") {
+      footer = (
+        <>
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            disabled
+            data-testid="raffle-called-off"
+          >
+            Drawing called off
+          </button>
+          <p className="hint">This drawing was called off. Everyone’s points went back.</p>
+        </>
+      );
     } else if (raffle && item.entriesClosedReason === "draw_passed") {
       footer = (
         <>
@@ -355,7 +369,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           >
             Draw closed
           </button>
-          <p className="hint">This draw has closed. Watch for the winners on @currentguam.</p>
+          <p className="hint">This draw has closed. If you won, you’ll see it here in Rewards.</p>
         </>
       );
     } else if (raffle && item.entriesOpen === false) {
@@ -479,7 +493,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           ? "Drop · Draw"
           : shopItemKicker({ drawing: raffle, drawWhen, isNew: item.isNew });
     const text = isDraw
-      ? `Only ${item.made ?? 12} were made, so it’s a draw, not a race. Each entry is ${item.points} points. Winners are drawn ${drawWhen}${demoDate}, contacted directly, and pick up at a store with ID.`
+      ? `Only ${item.made ?? 12} were made, so it’s a draw, not a race. Each entry is ${item.points} points. Winners are drawn ${drawWhen}${demoDate}, told here in Rewards, and pick up at a store with ID.`
       : isLead && drop && !raffle
         ? `Red camo, double canopy, made for Guam beaches. ${live ? `${drop.stockLeft} of ${drop.stockTotal} left.` : `Goes live ${dropWhenLong(Date.parse(drop.startsAt))}.`} Pick it up at one of 7 stores. Bring a valid 21+ photo ID and your pickup code.`
         : shopItemText({
@@ -867,8 +881,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         <h2>You’re in the draw</h2>
         <p>
           {submittedQty} {submittedQty > 1 ? "entries" : "entry"} for the {item.name}
-          {item.drawAt ? `, drawn ${weekdayMonthDay(Date.parse(item.drawAt))}` : ""}. Winners are
-          announced on @currentguam and contacted directly.
+          {item.drawAt ? `, drawn ${weekdayMonthDay(Date.parse(item.drawAt))}` : ""}. Winners see it
+          here in Rewards, and by email if you gave one when you joined.
         </p>
         <div className="code num">{code}</div>
       </div>
